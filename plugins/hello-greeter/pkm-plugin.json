@@ -1,0 +1,26 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "example.hello-greeter",
+  "name": "Hello Greeter",
+  "description": "Pilot suite member: greets twice through Hello's example.greeting capability.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "requires": {
+    "capabilities": {
+      "example.greeting": 1
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "greet-twice",
+        "title": "Greet twice"
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "23804abad7433c110bb89c3ee72cb61732baf3a26ba51d335682b642d8042d58"
+  }
+}

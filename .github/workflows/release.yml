@@ -1,0 +1,46 @@
+# Build, test, sign and publish the plugins of this repository, then update the signed catalog.
+# Secrets: PKM_SIGNING_KEY (PEM Ed25519 private key from `pkm-plugin keygen`), PKM_SIGNING_KEY_ID (its id in pkm-repo.json).
+# Nothing secret is stored in the repository; the catalog and release assets are public when the repository is.
+name: release
+on:
+  push:
+    branches: [main]
+    paths: ["plugins/**", "pkm-repo.json"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build --workspaces --if-present
+      # Unit tests run on the SDK test host (@pkm/sdk/testing), which mirrors the kernel's rules.
+      - run: npm test --workspaces --if-present
+      - name: Sign plugins and build the catalog
+        env:
+          PKM_SIGNING_KEY: ${{ secrets.PKM_SIGNING_KEY }}
+          PKM_SIGNING_KEY_ID: ${{ secrets.PKM_SIGNING_KEY_ID }}
+        run: |
+          umask 077
+          printf '%s\n' "$PKM_SIGNING_KEY" > "$RUNNER_TEMP/signing.key"
+          for dir in plugins/*/; do npx pkm-plugin sign "$dir" --key "$RUNNER_TEMP/signing.key" --key-id "$PKM_SIGNING_KEY_ID"; done
+          npx pkm-plugin catalog build .
+          npx pkm-plugin catalog sign . --key "$RUNNER_TEMP/signing.key" --key-id "$PKM_SIGNING_KEY_ID"
+          npx pkm-plugin catalog verify .
+          rm -f "$RUNNER_TEMP/signing.key"
+      - name: Publish new artifacts as GitHub Releases
+        env: { GH_TOKEN: ${{ github.token }} }
+        run: |
+          node -e 'for (const r of require("./dist/release-plan.json").releases) console.log(r.tag + " " + r.file)' | while read tag file; do
+            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" "$file" --title "$tag" --notes-file "$file.notes.md"
+          done
+      - name: Commit the signed catalog
+        run: |
+          git config user.name "pkm-release"; git config user.email "pkm-release@users.noreply.github.com"
+          git add pkm-plugins.json pkm-plugins.sig artifacts 2>/dev/null || true
+          git diff --cached --quiet || { git commit -m "catalog: publish $(node -p 'require("./pkm-plugins.json").sequence')"; git push; }
