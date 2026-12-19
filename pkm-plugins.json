@@ -5,13 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 2,
-  "keys": [
-    {
-      "id": "pkm-official-2026",
-      "publicKey": "d736054fc06d60cd31ca3c0dc0caa58957e0c00c092c319a58d4bab6f76a4708"
-    }
-  ],
+  "sequence": 3,
   "plugins": [
     {
       "id": "example.hello",
@@ -28,8 +22,8 @@
             "any"
           ],
           "artifact": {
-            "sha256": "7bcef227568b7ca5ca9a466d159d86d88004316ba4f8c24c76e419f5130a816a",
-            "size": 68731,
+            "sha256": "56c468a714892376fee6e2d38dcc1e99729d3844cd677a492cd53ed40670ed39",
+            "size": 68597,
             "path": "artifacts/example.hello-1.1.0.tgz"
           },
           "manifestSha256": "892ed4466dd70b9251ee9e51680cdc6088c2360e0536d4bdbeb9567fdeed71b2",
@@ -45,8 +39,8 @@
             "any"
           ],
           "artifact": {
-            "sha256": "2a28e3e5550cc6b6c9ac4b4b31da961216f4897dba5c10f1e8fd0571c12dad15",
-            "size": 68731,
+            "sha256": "d2dc52a24a576aa07870092a42b8bfdfd6af2c5173186fad72f94d47b6a0004c",
+            "size": 68597,
             "path": "artifacts/example.hello-1.0.0.tgz"
           },
           "manifestSha256": "dedca72de523e4733c43b97b6ab7815042acba3d2783f3d2b96928a7a3551cc2",
@@ -73,8 +67,8 @@
             "example.hello": "^1.0.0"
           },
           "artifact": {
-            "sha256": "9082a4a6bd1e8aeeb158887dda1a75c93547352141aded88d56dfecfa5c7bacf",
-            "size": 772,
+            "sha256": "b33676670ab2c92e4bfbdf72bdba66af509ca36a4a28a5626bb3af28f95d9f90",
+            "size": 625,
             "path": "artifacts/example.hello-greeter-1.0.0.tgz"
           },
           "manifestSha256": "a42070e6edd0ed0af860d74f73c1d3335c23a897125138fc499262207829d9f7",
@@ -109,5 +103,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-19T04:29:06.746Z"
+  "generatedAt": "2026-12-19T07:11:29.709Z"
 }
