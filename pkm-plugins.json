@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 1,
+  "sequence": 2,
   "keys": [
     {
       "id": "pkm-official-2026",
@@ -19,6 +19,23 @@
       "description": "Template plugin: one command, one MCP tool, one capability and one view.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "7bcef227568b7ca5ca9a466d159d86d88004316ba4f8c24c76e419f5130a816a",
+            "size": 68731,
+            "path": "artifacts/example.hello-1.1.0.tgz"
+          },
+          "manifestSha256": "892ed4466dd70b9251ee9e51680cdc6088c2360e0536d4bdbeb9567fdeed71b2",
+          "changelog": "- Pilot update: published from the plugin repository.",
+          "publishedAt": "2026-12-19T04:29:06.746Z"
+        },
         {
           "version": "1.0.0",
           "minKernel": "0.1.0",
@@ -74,6 +91,14 @@
       "description": "Pilot: the template plugin and a plugin that depends on it.",
       "versions": [
         {
+          "version": "1.1.0",
+          "plugins": {
+            "example.hello": "1.1.0",
+            "example.hello-greeter": "1.0.0"
+          },
+          "changelog": "example.hello 1.1.0, example.hello-greeter 1.0.0"
+        },
+        {
           "version": "1.0.0",
           "plugins": {
             "example.hello": "1.0.0",
@@ -84,5 +109,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-19T04:29:02.810Z"
+  "generatedAt": "2026-12-19T04:29:06.746Z"
 }
