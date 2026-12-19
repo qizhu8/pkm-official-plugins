@@ -1,0 +1,4 @@
+{
+  "keyId": "pkm-official-2026",
+  "signature": "ed9c5e7ba7f7e6470358ed86ad2fc468f92117cd4194aa1ff4fa9a88f93397e3e243d731d343dbc906011b0d4149de85e9a9216bdca6f369c9c6e6013a526c0a"
+}

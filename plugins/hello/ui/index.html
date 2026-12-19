@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="hello.title">Hello</title>
+  <!-- The PKM UI kit (pkm-plugin ui-kit .): tokens, components, theme, calls and i18n. No colors or fonts of our own. -->
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <script src="locales/es.js"></script>
+  <script src="locales/ja.js"></script>
+  <script src="locales/ko.js"></script>
+  <script src="locales/fr.js"></script>
+  <script src="locales/de.js"></script>
+  <script src="locales/pt-br.js"></script>
+  <script src="locales/it.js"></script>
+  <script src="locales/ru.js"></script>
+  <script src="locales/ar.js"></script>
+</head>
+<body>
+  <div class="pkm-view">
+    <div class="pkm-content">
+      <div class="pkm-section-head"><h2 data-i18n="hello.title">Hello</h2></div>
+      <p class="pkm-muted" data-i18n="hello.intro">This view is rendered by every UI host and talks only to its own plugin.</p>
+      <div class="pkm-toolbar">
+        <input id="name" class="pkm-input" data-i18n-placeholder="hello.name" placeholder="Your name">
+        <button id="greet" class="pkm-btn primary"><span class="codicon codicon-smiley"></span><span data-i18n="hello.greet">Greet</span></button>
+      </div>
+      <output id="out"></output>
+    </div>
+  </div>
+  <script>
+    // Plugin views call their own plugin through the shell; PKM.command wraps the pkm.call / pkm.reply messages.
+    document.getElementById("greet").onclick = async () => {
+      const out = document.getElementById("out");
+      try {
+        const result = await PKM.command("greet", { name: document.getElementById("name").value });
+        out.textContent = PKM.t("hello.result", { message: result.message, count: result.count });
+      } catch (error) { out.textContent = error.message; }
+    };
+  </script>
+</body>
+</html>

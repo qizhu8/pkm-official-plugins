@@ -1,0 +1,88 @@
+{
+  "schema": "pkm.plugins.catalog/v1",
+  "publisher": {
+    "id": "qizhu8",
+    "name": "PKM Official Plugins",
+    "url": "https://github.com/qizhu8/pkm-official-plugins"
+  },
+  "sequence": 1,
+  "keys": [
+    {
+      "id": "pkm-official-2026",
+      "publicKey": "d736054fc06d60cd31ca3c0dc0caa58957e0c00c092c319a58d4bab6f76a4708"
+    }
+  ],
+  "plugins": [
+    {
+      "id": "example.hello",
+      "name": "Hello",
+      "description": "Template plugin: one command, one MCP tool, one capability and one view.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "2a28e3e5550cc6b6c9ac4b4b31da961216f4897dba5c10f1e8fd0571c12dad15",
+            "size": 68731,
+            "path": "artifacts/example.hello-1.0.0.tgz"
+          },
+          "manifestSha256": "dedca72de523e4733c43b97b6ab7815042acba3d2783f3d2b96928a7a3551cc2",
+          "changelog": "- Template plugin: one command, one MCP tool, one capability and one view.",
+          "publishedAt": "2026-12-19T04:29:02.810Z"
+        }
+      ]
+    },
+    {
+      "id": "example.hello-greeter",
+      "name": "Hello Greeter",
+      "description": "Pilot suite member: greets twice through Hello's example.greeting capability.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "dependencies": {
+            "example.hello": "^1.0.0"
+          },
+          "artifact": {
+            "sha256": "9082a4a6bd1e8aeeb158887dda1a75c93547352141aded88d56dfecfa5c7bacf",
+            "size": 772,
+            "path": "artifacts/example.hello-greeter-1.0.0.tgz"
+          },
+          "manifestSha256": "a42070e6edd0ed0af860d74f73c1d3335c23a897125138fc499262207829d9f7",
+          "changelog": "- First version: greet-twice.",
+          "publishedAt": "2026-12-19T04:29:02.810Z"
+        }
+      ]
+    }
+  ],
+  "suites": [
+    {
+      "id": "hello",
+      "name": "Hello suite (pilot)",
+      "description": "Pilot: the template plugin and a plugin that depends on it.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "example.hello": "1.0.0",
+            "example.hello-greeter": "1.0.0"
+          },
+          "changelog": "example.hello 1.0.0, example.hello-greeter 1.0.0"
+        }
+      ]
+    }
+  ],
+  "generatedAt": "2026-12-19T04:29:02.810Z"
+}

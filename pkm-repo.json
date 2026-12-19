@@ -1,0 +1,27 @@
+{
+  "schema": "pkm.plugins.repo/v1",
+  "publisher": {
+    "id": "qizhu8",
+    "name": "PKM Official Plugins",
+    "url": "https://github.com/qizhu8/pkm-official-plugins"
+  },
+  "keys": [
+    {
+      "id": "pkm-official-2026",
+      "publicKey": "d736054fc06d60cd31ca3c0dc0caa58957e0c00c092c319a58d4bab6f76a4708"
+    }
+  ],
+  "artifacts": "in-repo",
+  "github": "qizhu8/pkm-official-plugins",
+  "suites": [
+    {
+      "id": "hello",
+      "name": "Hello suite (pilot)",
+      "description": "Pilot: the template plugin and a plugin that depends on it.",
+      "plugins": [
+        "example.hello",
+        "example.hello-greeter"
+      ]
+    }
+  ]
+}

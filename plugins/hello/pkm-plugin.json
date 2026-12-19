@@ -1,0 +1,85 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "example.hello",
+  "name": "Hello",
+  "description": "Template plugin: one command, one MCP tool, one capability and one view.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "example.greeting": 1
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "greet",
+        "title": "Say hello"
+      }
+    ],
+    "tools": [
+      {
+        "name": "greet",
+        "description": "Greet someone by name.",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "views": [
+      {
+        "id": "hello",
+        "title": "Hello",
+        "titles": {
+          "zh-hans": "你好",
+          "es": "Hola",
+          "ja": "こんにちは",
+          "ko": "안녕하세요",
+          "fr": "Bonjour",
+          "de": "Hallo",
+          "pt-br": "Olá",
+          "it": "Ciao",
+          "ru": "Привет",
+          "ar": "مرحبًا"
+        },
+        "location": "main",
+        "entry": "ui/index.html",
+        "group": "other"
+      }
+    ],
+    "settings": [
+      {
+        "key": "greeting",
+        "title": "Greeting word",
+        "default": "Hello"
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "083500f2b63ec133e37c883dc3d2d2dbc5cd1c1bceb0aa9aa12901fc5a697568",
+    "ui/index.html": "071a27a4a927183e71c56b951006f80af8a3ae156d6ddfa0ebd0dd0effbc2c05",
+    "ui/locales/ar.js": "596049e0bc2f1999b2badd3c71a009cc92e74fc9644f96f96f2062bb5db68e84",
+    "ui/locales/de.js": "403514987fd3ac7964e6365b9e5ff8c02db5c46f6a5d767666d885e6c06252ce",
+    "ui/locales/en.js": "5223f6f77940c3fac63d294c038fdfa248c095ce58f571c7977f34c0733981af",
+    "ui/locales/es.js": "c87774a743dbeca80ea6815c55786c2a3290ea5b51b4a42922e8a73089b22d83",
+    "ui/locales/fr.js": "2bb2ffd3b7421ec1577ac5832b939bfd6fa8daf358a4496437235d84d07c41c6",
+    "ui/locales/it.js": "29ea4d10d59bdf3c8b06c9b0d01f64c1ddc8b60731ebc034e13881ea9ddc72d5",
+    "ui/locales/ja.js": "57c73e019ddea2f5daad8494abfb18fb8bc5bb40e02acf8d76c66496fbd259d8",
+    "ui/locales/ko.js": "2c2ca6d55aaa604c41fbbd3f966d54bdc5b838b08d50bd67889fa70f371630e1",
+    "ui/locales/pt-br.js": "2caf40ff829abd324ab9332bcc429dc485b4627072e4e328759e013f908dafc3",
+    "ui/locales/ru.js": "759767202ce43778930f46ae1e0be3af819390e79e0cf257812b681566be32ab",
+    "ui/locales/zh-hans.js": "faa329fcb19a02763d4e58bf714c4b376a95718df94e5487dd316c9073ee57f1",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "a097166db66392006377c6bfeda873aff6a2fc05a5a12e0eb412831c08639a8c",
+    "ui/pkm-ui/pkm-ui.js": "05fc31b374821c03f3a69e7836eebad0c7e6807eebe2e6c1f084516654498ca0"
+  }
+}
