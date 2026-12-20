@@ -1,0 +1,343 @@
+// L0: the pure parts of pkm.realbrowser — emulation and flag builders, identity store, cookie formats, proxy
+// validation and tunnelling, ZIP extraction, engine download/verification, grants and audio helpers.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import zlib from "node:zlib";
+import { load } from "./support/load.mjs";
+import { startProxy } from "./support/proxy.mjs";
+
+const scratch = t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-rb-unit-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+const identity = (over = {}) => ({ id: "abc", name: "Test", createdAt: 0, updatedAt: 0, burn: false, proxy: null, emulation: {},
+  audio: { mute: false, microphone: "ask", camera: "ask", sites: [] }, engine: "bundled", ...over });
+
+test("country presets, emulation commands and the consistency check", async () => {
+  const e = await load("emulation");
+  const de = e.presetFor("DE");
+  assert.deepEqual([de.country, de.locale, de.timezone, de.languages], ["DE", "de-DE", "Europe/Berlin", ["de-DE", "de", "en"]]);
+  assert.equal(e.acceptLanguage(de.languages), "de-DE,de,en");
+  const ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  const page = Object.fromEntries(e.targetCommands(de, ua, "page"));
+  assert.deepEqual(page["Network.setUserAgentOverride"], { userAgent: ua, acceptLanguage: "de-DE,de,en" });
+  assert.deepEqual(page["Emulation.setTimezoneOverride"], { timezoneId: "Europe/Berlin" });
+  assert.deepEqual(page["Emulation.setLocaleOverride"], { locale: "de-DE" });
+  assert.equal(page["Emulation.setGeolocationOverride"].latitude, 52.52);
+  // Workers take no locale or geolocation override.
+  assert.deepEqual(e.targetCommands(de, ua, "worker").map(c => c[0]), ["Network.setUserAgentOverride", "Emulation.setTimezoneOverride"]);
+  // A custom User-Agent carries client hints for its platform.
+  const custom = Object.fromEntries(e.targetCommands({ userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.1.2 Safari/537.36", uaPlatform: "Windows" }, ua));
+  assert.equal(custom["Network.setUserAgentOverride"].platform, "Win32");
+  assert.equal(custom["Network.setUserAgentOverride"].userAgentMetadata.platform, "Windows");
+  assert.equal(custom["Network.setUserAgentOverride"].userAgentMetadata.fullVersion, "150.0.1.2");
+  assert.deepEqual(e.targetCommands({}, ua), [], "nothing to emulate, nothing sent");
+
+  assert.deepEqual(e.validateEmulation(de), []);
+  assert.equal(e.validateEmulation({ timezone: "Mars/Base", locale: "x y", country: "ZZ", geolocation: { latitude: 99, longitude: 0 }, webrtc: "leak" }).length, 5);
+
+  const status = checks => Object.fromEntries(checks.map(c => [c.id, c.status]));
+  assert.deepEqual(status(e.consistency(de, { exitCountry: "DE", proxy: true })), { timezone: "ok", language: "ok", geolocation: "ok", exit: "ok", webrtc: "ok" });
+  const mixed = status(e.consistency({ ...de, timezone: "Asia/Tokyo", languages: ["ja-JP"], geolocation: { latitude: 35.6, longitude: 139.6 } }, { exitCountry: "US", proxy: true }));
+  assert.deepEqual(mixed, { timezone: "warn", language: "warn", geolocation: "warn", exit: "warn", webrtc: "ok" });
+  assert.equal(status(e.consistency(de, { proxy: false })).exit, "warn", "no proxy: the real IP shows");
+  assert.equal(status(e.consistency({ ...de, webrtc: "default" }, { proxy: true, exitCountry: "DE" })).webrtc, "warn", "WebRTC may leak past the proxy");
+});
+
+test("launch flags, environment and profile preferences", async () => {
+  const f = await load("flags");
+  const plain = f.launchArgs(identity(), "/p", {});
+  assert.ok(plain.includes("--remote-debugging-pipe") && plain.includes("--user-data-dir=/p"));
+  assert.ok(!plain.some(a => /proxy|webrtc|mute|fake|headless/.test(a)), plain.join(" "));
+  assert.equal(plain.at(-1), "about:blank");
+
+  const proxied = identity({ proxy: { scheme: "socks5", host: "p.example", port: 1080 }, emulation: { locale: "fr-FR", timezone: "Europe/Paris", userAgent: "UA/1" }, audio: { mute: true, microphone: "ask", camera: "ask", sites: [] } });
+  const args = f.launchArgs(proxied, "/p", { bridgePort: 4321, headless: true, tabCapture: true, fakeMicFile: "/m.wav%noloop", extraArgs: ["--autoplay-policy=no-user-gesture-required"] });
+  for (const flag of ["--proxy-server=http://127.0.0.1:4321", "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--lang=fr-FR", "--user-agent=UA/1", "--mute-audio", "--headless=new",
+    "--auto-accept-this-tab-capture", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=/m.wav%noloop", "--autoplay-policy=no-user-gesture-required"])
+    assert.ok(args.includes(flag), `missing ${flag}`);
+  assert.ok(!args.some(a => a.includes("p.example")), "the real proxy (and its credentials) never reach the command line");
+
+  assert.deepEqual(f.launchEnv(proxied, "linux"), { TZ: "Europe/Paris", LANGUAGE: "fr_FR" });
+  assert.deepEqual(f.launchEnv(identity({ audio: { mute: false, outputDevice: "sink1", inputDevice: "src1", microphone: "ask", camera: "ask", sites: [] } }), "linux"), { PULSE_SINK: "sink1", PULSE_SOURCE: "src1" });
+  assert.deepEqual(f.launchEnv(proxied, "win32"), { TZ: "Europe/Paris" });
+
+  const prefs = f.preferencesPatch(identity({ proxy: { scheme: "http", host: "h", port: 1 }, emulation: { languages: ["de-DE", "en"] },
+    audio: { mute: false, microphone: "block", camera: "ask", sites: [{ origin: "https://meet.example", microphone: "allow" }] } }));
+  assert.equal(prefs.intl.accept_languages, "de-DE,en");
+  assert.equal(prefs.webrtc.ip_handling_policy, "disable_non_proxied_udp");
+  assert.equal(prefs.profile.default_content_setting_values.media_stream_mic, 2);
+  assert.deepEqual(prefs.profile.content_settings.exceptions.media_stream_mic, { "https://meet.example,*": { setting: 1, last_modified: "0" } });
+  assert.deepEqual(f.mergePrefs({ a: { b: 1, c: 2 }, d: [1] }, { a: { b: 3 }, d: [2] }), { a: { b: 3, c: 2 }, d: [2] });
+
+  assert.ok(f.launchArgs(identity(), "/p", { passwordStore: "basic" }).includes("--password-store=basic"));
+  assert.equal(f.linuxSecretService(() => null), false);
+  assert.equal(f.linuxSecretService(() => ":1.5 1234 gnome-keyring-d user :1.5 user@1000.service - -\norg.freedesktop.secrets 1234 gnome-keyring-d"), true);
+  assert.equal(f.linuxSecretService(() => "org.freedesktop.Notifications 99 dunst"), false);
+  assert.equal(f.hasDisplay({}, "linux"), false, "Remote-SSH Linux: no desktop, windows go through Portal");
+  assert.equal(f.hasDisplay({ WAYLAND_DISPLAY: "wayland-0" }, "linux"), true);
+  assert.equal(f.hasDisplay({}, "win32"), true);
+  assert.throws(() => f.checkExtraArgs(["--remote-debugging-port=9222"]), /may only hold/);
+  assert.throws(() => f.checkExtraArgs(["--load-extension=/x"]), /may only hold/);
+});
+
+test("identity store: create, update, clone (profile copied, locks skipped), rename, wipe, delete", async t => {
+  const { IdentityStore, dirSize } = await load("identities");
+  const dir = scratch(t);
+  const store = new IdentityStore(dir);
+  assert.deepEqual(store.list(), []);
+  const a = store.create({ name: "  Work DE ", emulation: { country: "DE", timezone: "Europe/Berlin" }, proxy: { scheme: "socks5", host: "10.0.0.1", port: 1080, username: "u" } });
+  assert.equal(a.name, "Work DE");
+  assert.equal(a.proxy.hasPassword, false);
+  assert.ok(fs.statSync(store.profileDir(a.id)).isDirectory());
+  assert.throws(() => store.create({ name: "" }), /name/);
+  assert.throws(() => store.create({ name: "x", proxy: { scheme: "ftp", host: "h", port: 0 } }), /scheme.*port/);
+  assert.throws(() => store.create({ name: "x", emulation: { timezone: "Nowhere/City" } }), /time zone/);
+  assert.throws(() => store.create({ name: "x", audio: { sites: [{ origin: "https://a.example/path" }] } }), /origin/);
+  assert.throws(() => store.get("../etc"), /no identity/);
+
+  fs.mkdirSync(path.join(store.profileDir(a.id), "Default"), { recursive: true });
+  fs.writeFileSync(path.join(store.profileDir(a.id), "Default", "Cookies"), "cookie-db");
+  fs.writeFileSync(path.join(store.profileDir(a.id), "SingletonLock"), "lock");
+  const b = store.clone(a.id);
+  assert.equal(b.name, "Work DE (copy)");
+  assert.equal(fs.readFileSync(path.join(store.profileDir(b.id), "Default", "Cookies"), "utf8"), "cookie-db");
+  assert.ok(!fs.existsSync(path.join(store.profileDir(b.id), "SingletonLock")));
+  assert.ok(dirSize(store.dir) >= 9);
+
+  const renamed = store.rename(b.id, "Shop US");
+  assert.equal(store.get(b.id).name, "Shop US");
+  assert.ok(renamed.updatedAt >= renamed.createdAt);
+  assert.equal(store.update(a.id, { proxy: null }).proxy, null);
+  store.wipeProfile(a.id);
+  assert.deepEqual(fs.readdirSync(store.profileDir(a.id)), []);
+  const burn = store.create({ name: "Private", burn: true });
+  assert.deepEqual(store.list().map(i => [i.name, i.burn]), [["Work DE", false], ["Shop US", false], ["Private", true]]);
+  store.delete(b.id);
+  assert.ok(!fs.existsSync(path.join(store.dir, b.id)));
+  assert.equal(store.list().length, 2);
+  assert.ok(burn.id);
+  assert.ok(!fs.readFileSync(path.join(store.dir, a.id, "identity.json"), "utf8").includes("password"));
+});
+
+test("cookies: JSON (CDP and extension exports) and Netscape round trips", async () => {
+  const c = await load("cookies");
+  const list = [
+    { name: "sid", value: "abc", domain: ".example.com", path: "/", expires: 2000000000, httpOnly: true, secure: true, sameSite: "Lax" },
+    { name: "pref", value: "x=1", domain: "www.example.com", path: "/app", expires: -1, httpOnly: false, secure: false },
+  ];
+  assert.throws(() => c.parseJson(JSON.stringify([{ name: "a", value: "b;c", domain: "x.com" }])), /bad value/);
+  const json = c.parseCookies(c.toJson(list));
+  assert.deepEqual(json, list);
+  const netscape = c.toNetscape(list);
+  assert.match(netscape, /^#HttpOnly_\.example\.com\tTRUE\t\/\tTRUE\t2000000000\tsid\tabc$/m);
+  assert.match(netscape, /^www\.example\.com\tFALSE\t\/app\tFALSE\t0\tpref\tx=1$/m);
+  assert.deepEqual(c.parseCookies(netscape), list.map(x => ({ ...x, sameSite: undefined })).map(({ sameSite, ...x }) => x));
+  // EditThisCookie / Cookie-Editor shape.
+  const ext = c.parseJson(JSON.stringify([{ name: "t", value: "1", domain: "shop.example", hostOnly: false, expirationDate: 1999999999.5, sameSite: "no_restriction", session: false }]));
+  assert.deepEqual(ext, [{ name: "t", value: "1", domain: ".shop.example", path: "/", expires: 1999999999, httpOnly: false, secure: false, sameSite: "None" }]);
+  assert.throws(() => c.parseNetscape("a\tb\tc"), /7 tab-separated/);
+  assert.throws(() => c.parseJson("{}"), /list of cookies/);
+  assert.deepEqual(c.forHost(list, "app.example.com").map(x => x.name), ["sid"]);
+  assert.deepEqual(c.forHost(list, "www.example.com").map(x => x.name), ["sid", "pref"]);
+  assert.deepEqual(c.toCdp(list[1]), { name: "pref", value: "x=1", domain: "www.example.com", path: "/app", secure: false, httpOnly: false });
+});
+
+/** A server that answers every request with JSON { ip, country, path }. */
+async function echoServer(t, country = "DE") {
+  const server = http.createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ ip: "203.0.113.7", country, path: req.url })); });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return server.address().port;
+}
+
+test("proxies: validation, tunnels through HTTP and SOCKS5 with credentials, the loopback bridge and the exit check", async t => {
+  const p = await load("proxy");
+  assert.deepEqual(p.validateProxy({ scheme: "socks5", host: "proxy.example", port: 1080 }), []);
+  assert.equal(p.validateProxy({ scheme: "socks4", host: "bad host", port: 70000, username: "a:b" }).length, 4);
+  assert.deepEqual(p.parseProxyUrl("socks5://ada:s%40cret@10.1.2.3:9050"), { proxy: { scheme: "socks5", host: "10.1.2.3", port: 9050, username: "ada", hasPassword: true }, password: "s@cret" });
+  assert.equal(p.proxyLabel({ scheme: "http", host: "::1", port: 8080, username: "u" }), "http://u@[::1]:8080");
+
+  const echo = await echoServer(t);
+  const proxy = await startProxy({ hosts: { "ip.test": { host: "127.0.0.1", port: echo } }, user: "ada", password: "pw" });
+  t.after(() => proxy.close());
+  for (const scheme of ["http", "socks5"]) {
+    const upstream = { scheme, host: "127.0.0.1", port: scheme === "http" ? proxy.httpPort : proxy.socksPort, username: "ada" };
+    const exit = await p.checkExit(upstream, "pw", "http://ip.test/json");
+    assert.deepEqual([exit.ok, exit.ip, exit.country], [true, "203.0.113.7", "DE"], `${scheme}: ${exit.error}`);
+    const wrong = await p.checkExit(upstream, "nope", "http://ip.test/json");
+    assert.equal(wrong.ok, false);
+    assert.match(wrong.error, scheme === "http" ? /407/ : /user name or password/);
+  }
+  assert.ok(proxy.seen.every(s => s === "ip.test:80"), "the proxy resolved the name (no local DNS)");
+
+  // The bridge: Chromium speaks plain HTTP proxy to 127.0.0.1; the bridge adds the SOCKS5 credentials.
+  const bridge = await p.startBridge({ scheme: "socks5", host: "127.0.0.1", port: proxy.socksPort, username: "ada" }, async () => "pw", () => {});
+  t.after(() => bridge.close());
+  const viaBridge = await new Promise((resolve, reject) => {
+    const s = net.connect(bridge.port, "127.0.0.1", () => s.write("GET http://ip.test/abs?x=1 HTTP/1.1\r\nHost: ip.test\r\nProxy-Connection: keep-alive\r\n\r\n"));
+    let out = "";
+    s.on("data", d => { out += d; }).on("end", () => resolve(out)).on("error", reject);
+  });
+  assert.match(viaBridge, /"path":"\/abs\?x=1"/);
+  const tunnelled = await p.checkExit({ scheme: "http", host: "127.0.0.1", port: bridge.port }, undefined, "http://ip.test/via-connect");
+  assert.equal(tunnelled.ok, true, tunnelled.error);
+  assert.equal(bridge.connections, 2);
+});
+
+/** A ZIP with a stored file, a deflated executable, a directory and a relative symlink (Unix "made by"). */
+function makeZip(entries) {
+  const locals = [], central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name);
+    const raw = Buffer.from(e.data ?? "");
+    const data = e.deflate ? zlib.deflateRawSync(raw) : raw;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(e.deflate ? 8 : 0, 8);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, data);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE((3 << 8) | 20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(e.deflate ? 8 : 0, 10);
+    c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(name.length, 28);
+    c.writeUInt32LE(((e.mode ?? 0o100644) << 16) >>> 0, 38); c.writeUInt32LE(offset, 42);
+    central.push(c, name);
+    offset += 30 + name.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+
+test("ZIP extraction: modes, symlinks, and entries that try to escape", async t => {
+  const { extractZip } = await load("zip");
+  const dir = scratch(t);
+  const zip = path.join(dir, "a.zip");
+  fs.writeFileSync(zip, makeZip([
+    { name: "eng/", mode: 0o040755 },
+    { name: "eng/chrome", data: "#!/bin/sh\necho hi\n".repeat(50), deflate: true, mode: 0o100755 },
+    { name: "eng/README", data: "plain" },
+    { name: "eng/current", data: "chrome", mode: 0o120777 },
+  ]));
+  assert.equal(await extractZip(zip, path.join(dir, "out")), 2);
+  assert.equal(fs.readFileSync(path.join(dir, "out/eng/chrome"), "utf8").length, 900);
+  assert.ok(fs.statSync(path.join(dir, "out/eng/chrome")).mode & 0o100);
+  assert.equal(fs.readlinkSync(path.join(dir, "out/eng/current")), "chrome");
+  fs.writeFileSync(zip, makeZip([{ name: "../evil", data: "x" }]));
+  await assert.rejects(extractZip(zip, path.join(dir, "out2")), /outside the destination/);
+  fs.writeFileSync(zip, makeZip([{ name: "link", data: "/etc/passwd", mode: 0o120777 }]));
+  await assert.rejects(extractZip(zip, path.join(dir, "out3")), /points outside/);
+});
+
+test("engine: nothing without the user's confirmed size; pinned SHA-256 decides; remove frees it", async t => {
+  const engine = await load("engine");
+  const dir = scratch(t);
+  const zip = makeZip([{ name: "chrome-test/", mode: 0o040755 }, { name: "chrome-test/chrome", data: "binary", deflate: true, mode: 0o100755 }]);
+  engine.ENGINE.platforms.test = { sha256: createHash("sha256").update(zip).digest("hex"), bytes: zip.length, executable: "chrome-test/chrome" };
+  let fetched = 0;
+  const fetchImpl = async url => { fetched++; assert.match(url, /\/159\.0\.8154\.112\/test\/chrome-test\.zip$/); return new Response(zip); };
+  assert.equal(engine.status(dir, "test").installed, false);
+  await assert.rejects(engine.download(dir, { key: "test", confirmBytes: 1, fetchImpl }), e => e.code === "CONFIRM_REQUIRED" && e.bytes === zip.length);
+  assert.equal(fetched, 0, "no confirmation, no request");
+  assert.ok(!fs.existsSync(engine.engineRoot(dir)), "nothing written either");
+
+  const s = await engine.download(dir, { key: "test", confirmBytes: zip.length, fetchImpl });
+  assert.equal(s.installed, true);
+  assert.equal(fs.readFileSync(s.executable, "utf8"), "binary");
+  assert.equal(s.download.phase, "done");
+  assert.deepEqual(fs.readdirSync(engine.engineRoot(dir)), ["159.0.8154.112-test"], "no partial files left");
+
+  engine.remove(dir);
+  assert.equal(engine.status(dir, "test").installed, false);
+  const tampered = Buffer.from(zip); tampered[40] ^= 1;
+  await assert.rejects(engine.download(dir, { key: "test", confirmBytes: zip.length, fetchImpl: async () => new Response(tampered) }), /verification failed/);
+  assert.deepEqual(fs.readdirSync(engine.engineRoot(dir)), [], "a failed download leaves nothing behind");
+  assert.equal(engine.platformKey("linux", "x64"), "linux64");
+  assert.equal(engine.platformKey("win32", "arm64"), "win64");
+  assert.equal(engine.platformKey("darwin", "arm64"), "mac-arm64");
+  assert.equal(engine.platformKey("freebsd", "x64"), null);
+  for (const pin of Object.values(engine.ENGINE.platforms)) assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+});
+
+test("agent grants: off by default, scoped, time-limited, revocable; audit redaction", async () => {
+  const { Grants, redact } = await load("agent");
+  let now = 1_000_000;
+  const g = new Grants(() => now);
+  assert.equal(g.find("id1", "w1", "control"), null);
+  assert.throws(() => g.grant({ identityId: "id1", minutes: 0 }, "user:local"), /minutes/);
+  assert.throws(() => g.grant({ identityId: "id1", kinds: ["root"], minutes: 5 }, "user:local"), /kinds/);
+  const window = g.grant({ identityId: "id1", windowId: "w1", kinds: ["audio"], minutes: 10 }, "user:local");
+  assert.deepEqual(window.kinds, ["control", "audio"], "audio implies control");
+  assert.ok(g.find("id1", "w1", "audio"));
+  assert.equal(g.find("id1", "w2", "control"), null, "another window of the identity is not covered");
+  assert.equal(g.find("id1", "w1", "cookies"), null);
+  g.grant({ identityId: "id1", minutes: 5 }, "user:local");
+  assert.ok(g.find("id1", "w2", "control"), "an identity grant covers every window");
+  assert.deepEqual(g.covers("id1", "w1").kinds.sort(), ["audio", "control"]);
+  now += 6 * 60_000;
+  assert.equal(g.find("id1", "w2", "control"), null, "expired");
+  assert.ok(g.find("id1", "w1", "control"));
+  assert.equal(g.revoke({ windowId: "w1" }), 1);
+  assert.deepEqual(g.active(), []);
+  assert.deepEqual(redact({ actions: [{ type: "type", text: "secret" }], cookies: [{ value: "v" }] }), { actions: [{ type: "type", text: "<6 characters>" }], cookies: [{ value: "<1 characters>" }] });
+});
+
+test("audio helpers: WAV writing and parsing, tone detection", async () => {
+  const a = await load("audio");
+  const wav = a.toneWav(440, 0.5, 16000);
+  const parsed = a.parseWav(wav);
+  assert.deepEqual([parsed.sampleRate, parsed.channels, parsed.bits, parsed.data.length], [16000, 1, 16, 16000]);
+  assert.ok(a.toneStrength(parsed.data, 16000, 440) > 0.8);
+  assert.ok(a.toneStrength(parsed.data, 16000, 880) < 0.05);
+  assert.throws(() => a.parseWav(Buffer.from("OggS....")), /not a WAV/);
+});
+
+test("new sites: site of a URL, user input, approvals per identity, grants that allow any site", async () => {
+  const { siteOf, parseSite, SiteApprovals } = await load("sites");
+  assert.equal(siteOf("https://www.example.com/x?y"), "example.com");
+  assert.equal(siteOf("https://a.b.example.co.uk/"), "example.co.uk");
+  assert.equal(siteOf("http://127.0.0.1:8080/"), "127.0.0.1");
+  assert.equal(siteOf("http://[::1]:9/"), "[::1]");
+  assert.equal(siteOf("http://localhost:3000/"), "localhost");
+  assert.equal(siteOf("about:blank"), null);
+  assert.equal(siteOf("chrome://settings"), null);
+  assert.equal(parseSite("WWW.Example.com"), "example.com");
+  assert.equal(parseSite("https://mail.example.org/inbox"), "example.org");
+  assert.throws(() => parseSite("not a site"), /not a site/);
+  const approvals = new SiteApprovals();
+  approvals.approve("id1", "example.com");
+  assert.ok(approvals.has("id1", "example.com") && !approvals.has("id2", "example.com"), "per identity");
+  approvals.remove("id1");
+  assert.deepEqual(approvals.list("id1"), []);
+  const { Grants } = await load("agent");
+  const g = new Grants();
+  assert.equal(g.grant({ identityId: "id1", minutes: 5 }, "user:local").sites, "ask", "asking is the default");
+  assert.equal(g.anySite("id1", "w1"), false);
+  g.grant({ identityId: "id1", windowId: "w1", minutes: 5, sites: "any" }, "user:local");
+  assert.ok(g.anySite("id1", "w1") && !g.anySite("id1", "w2"));
+  assert.throws(() => g.grant({ identityId: "id1", minutes: 5, sites: "some" }, "user:local"), /sites is ask or any/);
+});
+
+test("agent microphone: any PCM WAV becomes 16-bit mono chunks of bounded size", async () => {
+  const { micChunks } = await load("mic");
+  const a = await load("audio");
+  const stereo = Buffer.concat([a.wavHeader(8, 8000, 2), Buffer.from([0x10, 0x00, 0x30, 0x00, 0xf0, 0xff, 0xd0, 0xff])]);
+  const s = micChunks(stereo);
+  assert.deepEqual([s.rate, s.seconds], [8000, 2 / 8000]);
+  assert.deepEqual([...new Int16Array(new Uint8Array(Buffer.from(s.chunks[0], "base64")).buffer)], [0x20, -0x20], "channels averaged");
+  const long = micChunks(a.toneWav(440, 1, 48_000), 10_000);
+  assert.equal(long.chunks.length, Math.ceil(96_000 / 10_000));
+  assert.ok(long.chunks.every(c => Buffer.from(c, "base64").length <= 10_000));
+  assert.throws(() => micChunks(Buffer.from("nope")), /not a WAV/);
+});

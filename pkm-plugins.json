@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 3,
+  "sequence": 4,
   "plugins": [
     {
       "id": "example.hello",
@@ -76,6 +76,31 @@
           "publishedAt": "2026-12-19T04:29:02.810Z"
         }
       ]
+    },
+    {
+      "id": "pkm.realbrowser",
+      "name": "Real Browser",
+      "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.46.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3bb863f9181d80b80ff0078d09993c231c42e27fdf2db749925a97495210e22e",
+            "size": 184168,
+            "path": "artifacts/pkm.realbrowser-0.2.0.tgz"
+          },
+          "manifestSha256": "198a69ff5f7e8eb03120fbdcf0f5dd6171d2b5eeaa9ffb9f101bc2fd5ad57ce9",
+          "changelog": "- Live view: see and use a window's tabs inside PKM (screencast, mouse, keys, address field); \"Inside PKM\" opens an\n  identity without a separate window, also on a machine without a desktop (Remote-SSH).\n- Session list: each open tab with a small screenshot and the window's recent agent actions.\n- New sites need you: an agent opening a site the window does not show (typed, linked, redirected) asks first; grants\n  can allow any site or list sites up front; you see and remove the sites agents may open.\n- Agents can sign in with a saved credential (`credential_fill` through the Credentials plugin; never shown to them).\n- The agent microphone is live (heard at once while a page listens); `audio_say` speaks text through a speech plugin.\n- After PKM was killed, the next start removes what windows left (private identities, microphone and upload files).",
+          "publishedAt": "2026-12-20T22:17:44.480Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -101,7 +126,21 @@
           "changelog": "example.hello 1.0.0, example.hello-greeter 1.0.0"
         }
       ]
+    },
+    {
+      "id": "browser",
+      "name": "Browser",
+      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. (The agent browser pkm.browser still ships with PKM.)",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.realbrowser": "0.2.0"
+          },
+          "changelog": "pkm.realbrowser 0.2.0"
+        }
+      ]
     }
   ],
-  "generatedAt": "2026-12-19T07:11:29.709Z"
+  "generatedAt": "2026-12-20T22:17:44.480Z"
 }

@@ -1,0 +1,189 @@
+// L2: the real browser engine (Chrome for Testing, cached; see support/engine.mjs) launched headless through the
+// kernel: proxy routing (HTTP proxy with credentials through the plugin's bridge; DNS at the proxy), time zone,
+// locale, languages and geolocation emulation, cookie isolation between identities and cookie import/export,
+// "burn after use", and an agent driving a window over MCP only while the user grants it: snapshot refs, typing,
+// clicks, shortcuts, right click, upload, confirmation of a submit, takeover on a login page, revoke.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { cachedEngine } from "./support/engine.mjs";
+import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
+import { startProxy } from "./support/proxy.mjs";
+import { startSite } from "./support/site.mjs";
+
+const engine = available() && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build or not Linux" };
+const json = r => { assert.ok(!r.isError, r.content?.[0]?.text); return JSON.parse(r.content[0].text); };
+
+test("identities with proxy and country emulation, cookie isolation, and an agent driving a granted window over MCP", { skip: !engine.executable && engine.reason, timeout: 240_000 }, async t => {
+  const scratch = scratchDir("pkm-rb-e2e-");
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const site = await startSite();
+  t.after(() => site.close());
+  const proxy = await startProxy({ hosts: { "site.test:80": { host: "127.0.0.1", port: site.port }, "ip.test:80": { host: "127.0.0.1", port: site.port }, "away.test:80": { host: "127.0.0.1", port: site.port } }, user: "ada", password: "s3cret" });
+  t.after(() => proxy.close());
+  const root = path.join(scratch, "root");
+  const k = await startKernel(root);
+  t.after(() => k.stop());
+  await (await firstParty(k, scratch))(pluginDir);
+  const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 90_000 });
+  const system = { engine: "system", systemBrowser: engine.executable };
+
+  // Tokyo: through an authenticated HTTP proxy (password in pkm.secrets), Japanese emulation.
+  const tokyo = await rb("identities.create", { name: "Tokyo", country: "JP", ...system });
+  assert.equal(tokyo.emulation.timezone, "Asia/Tokyo");
+  await rb("proxy.set", { id: tokyo.id, url: `http://ada:s3cret@127.0.0.1:${proxy.httpPort}` });
+  const stored = fs.readFileSync(path.join(root, ".pkm/kernel/data/pkm.realbrowser/identities", tokyo.id, "identity.json"), "utf8");
+  assert.ok(!stored.includes("s3cret"), "the proxy password is not in identity.json");
+  const check = await rb("proxy.check", { id: tokyo.id, echoUrl: "http://ip.test/ip" });
+  assert.deepEqual([check.ok, check.ip, check.country], [true, "198.51.100.9", "JP"], check.error);
+  assert.deepEqual(check.identity.checks.map(c => c.status), ["ok", "ok", "ok", "ok", "ok"], JSON.stringify(check.identity.checks));
+
+  const tw = await rb("launch", { identity: tokyo.id, headless: true });
+  const windowId = tw.windowId;
+  assert.equal(tw.tabs.length, 1);
+
+  // Agents: nothing until the user grants; then the tools work on this window.
+  const mcp = await startMcp(root);
+  t.after(() => mcp.stop());
+  const tool = (name, args) => mcp.call("tools/call", { name: `pkm_realbrowser__${name}`, arguments: { window: windowId, ...args } });
+  const denied = await tool("navigate", { url: "http://site.test/env.html" });
+  assert.equal(JSON.parse(denied.content[0].text).code, "ACCESS_REQUIRED");
+  assert.equal(json(await tool("windows", {})).windows[0].tabs, 1, "without a grant, no tab URLs");
+  const grant = await rb("grants.grant", { identityId: tokyo.id, windowId, kinds: ["control"], minutes: 10 });
+  assert.deepEqual(grant.kinds, ["control"]);
+
+  // New sites need the user: the window shows nothing yet, so opening site.test asks first (bound to the site).
+  const ask = json(await tool("navigate", { url: "http://site.test/env.html" }));
+  assert.deepEqual([ask.status, ask.code, ask.blocked.site], ["approval-required", "APPROVAL_REQUIRED", "site.test"], JSON.stringify(ask));
+  assert.equal((await k.call("approvals.get", { id: ask.approvalId })).action, "realbrowser.navigate");
+  await k.call("approvals.decide", { id: ask.approvalId, decision: "approve" });
+  // Emulation and routing: site.test exists only at the proxy, so reaching it proves routing and remote DNS.
+  const approved = json(await tool("navigate", { url: "http://site.test/env.html", approval: ask.approvalId }));
+  assert.equal(approved.status, "completed", JSON.stringify(approved));
+  assert.deepEqual((await rb("sites.list", { identityId: tokyo.id })).sites, ["site.test"]);
+  await rb("sites.add", { identityId: tokyo.id, site: "127.0.0.1" });
+  const env = JSON.parse(json(await tool("read", { what: "text", selector: "#env" })).text);
+  assert.deepEqual([env.tz, env.locale, env.languages[0]], ["Asia/Tokyo", "ja-JP", "ja-JP"]);
+  assert.ok(proxy.seen.includes("site.test:80"), proxy.seen.join(" "));
+  await tool("navigate", { url: "http://site.test/headers" });
+  const headers = JSON.parse(json(await tool("read", { what: "text" })).text);
+  assert.match(headers["accept-language"], /^ja-JP,ja;q=0\.9,en;q=0\.8$/);
+  // A new tab is emulated before it runs anything.
+  const tab = json(await tool("tab", { action: "new", url: "http://site.test/env.html" })).targetId;
+  await tool("wait", { tab, selector: "#env", timeoutMs: 10_000 });
+  assert.equal(JSON.parse(json(await tool("read", { tab, what: "text", selector: "#env" })).text).tz, "Asia/Tokyo");
+  await tool("tab", { action: "close", targetId: tab });
+  await tool("navigate", { url: site.url("/env.html") });
+  const live = await rb("consistency", { id: tokyo.id });
+  assert.equal(live.live.timezone, "Asia/Tokyo");
+  assert.equal(live.live.offsetMinutes, 540);
+  assert.ok(Math.abs(live.live.geolocation.latitude - 35.6762) < 0.001, JSON.stringify(live.live));
+
+  // The agent flow: snapshot with refs and a screenshot; type and click by ref; shortcuts; right click; upload.
+  await tool("navigate", { url: "http://site.test/" });
+  const snap = await tool("snapshot", {});
+  const page = json(snap);
+  assert.equal(snap.content[1].type, "image");
+  assert.equal(Buffer.from(snap.content[1].data, "base64").subarray(1, 4).toString(), "PNG");
+  assert.equal(page.screenshot.mime, "image/png", "and as a blob for PKM agents");
+  const ref = name => page.nodes.find(n => n.name === name || n.field === name).ref;
+  const typed = json(await tool("act", { actions: [{ type: "type", ref: ref("name"), text: "MCP" }, { type: "click", ref: ref("Greet") },
+    { type: "keypress", keys: ["CTRL", "k"] }, { type: "right_click", selector: "#out" }] }));
+  assert.equal(typed.status, "completed", JSON.stringify(typed));
+  const text = json(await tool("read", { what: "text" })).text;
+  assert.match(text, /hello MCP/);
+  assert.match(text, /ctrl\+k/);
+  assert.match(text, /context 2/);
+  // A link to another site is stopped in the browser and asks; the page stays where it was.
+  const away = json(await tool("act", { actions: [{ type: "click", selector: "#away" }] }));
+  assert.deepEqual([away.status, away.blocked.site, away.blocked.url], ["approval-required", "away.test", "http://away.test/"], JSON.stringify(away));
+  assert.equal(json(await tool("read", { what: "text" })).url, "http://site.test/");
+  assert.ok(!proxy.seen.includes("away.test:80"), "nothing was sent to the new site");
+  await k.call("approvals.decide", { id: away.approvalId, decision: "deny" });
+  // A refused approval is no receipt: the page stays and the agent is asked to get a new approval.
+  const refusedSite = json(await tool("navigate", { url: "http://away.test/", approval: away.approvalId }));
+  assert.equal(refusedSite.status, "approval-required", JSON.stringify(refusedSite));
+  assert.notEqual(refusedSite.approvalId, away.approvalId);
+  assert.ok(refusedSite.reasons.some(r => /not an approved, unused receipt/.test(r)));
+  assert.ok(!proxy.seen.includes("away.test:80"));
+  await tool("navigate", { url: "http://site.test/upload.html" });
+  json(await tool("upload", { selector: "#f", files: [{ name: "note.txt", base64: Buffer.from("from the agent").toString("base64") }] }));
+  assert.ok(await json(await tool("wait", { text: "note.txt:from the agent", timeoutMs: 5000 })).found);
+
+  // Confirmation: sending a form needs the user's approval, bound to what is sent.
+  await tool("navigate", { url: "http://site.test/submit.html" });
+  const send = json(await tool("act", { actions: [{ type: "type", selector: "textarea", text: "hi" }, { type: "click", selector: "#send" }] }));
+  assert.equal(send.status, "approval-required", JSON.stringify(send));
+  assert.deepEqual(send.results.map(r => r.status), ["skipped", "skipped"], "nothing ran before the approval");
+  await k.call("approvals.decide", { id: send.approvalId, decision: "approve" });
+  const sent = json(await tool("act", { actions: [{ type: "type", selector: "textarea", text: "hi" }, { type: "click", selector: "#send" }], approval: send.approvalId }));
+  assert.equal(sent.status, "completed", JSON.stringify(sent));
+  assert.match(sent.url, /\/sent$/);
+  assert.deepEqual(site.posts.splice(0), [{ msg: "hi" }]);
+
+  // Takeover: a login page hands the tab to the user; the agent waits until the user resumes.
+  const login = json(await tool("navigate", { url: "http://site.test/login.html" }));
+  assert.equal(login.status, "handoff");
+  assert.equal(login.handoff.kind, "login");
+  assert.equal(json(await tool("act", { actions: [{ type: "click", x: 5, y: 5 }] })).status, "handoff");
+  const target = (await rb("state")).windows[0].tabs.find(x => x.handoff).targetId;
+  assert.equal((await rb("handoff.resume", { window: windowId, tab: target })).resumed, true);
+
+  // Credentials: the Credentials plugin types the saved password in; the agent never sees it, the user consents first.
+  await (await firstParty(k, scratch))(path.join(pluginDir, "../credentials"));
+  const cred = await k.call("capabilities.call", { capability: "pkm.credentials", method: "create",
+    params: { name: "site", kind: "password", secret: { username: "ada", password: "cr3d-pw" }, scope: { domains: ["site.test"] } } });
+  const fill = { type: "credential_fill", selector: "#password", credentialRef: cred.credential.id };
+  const consent = json(await tool("act", { actions: [fill] }));
+  assert.equal(consent.status, "approval-required", JSON.stringify(consent));
+  await k.call("approvals.decide", { id: consent.approvalId, decision: "approve" });
+  const filled = json(await tool("act", { actions: [{ type: "type", selector: "input[name=user]", text: "ada" }, fill, { type: "keypress", keys: ["Enter"] }] }));
+  assert.ok(["completed", "handoff"].includes(filled.status), JSON.stringify(filled));
+  assert.deepEqual(site.posts.splice(0), [{ user: "ada", password: "cr3d-pw" }]);
+  const seenByAgent = JSON.stringify([consent, filled, (await rb("audit.list", { limit: 50 })).entries]);
+  assert.ok(!seenByAgent.includes("cr3d-pw"), "the password is in no result and no audit entry");
+  for (const tab of (await rb("state")).windows[0].tabs.filter(x => x.handoff)) await rb("handoff.resume", { window: windowId, tab: tab.targetId });
+
+  // Cookies: values only with the cookies grant.
+  await tool("navigate", { url: `${site.url("/cookie?set=who=tokyo")}` });
+  const redacted = json(await tool("cookies_get", { url: site.url("/") })).cookies;
+  assert.deepEqual(redacted.map(c => [c.name, c.value]), [["who", "<5 characters>"]]);
+  assert.equal(JSON.parse((await tool("cookies_get", { url: site.url("/"), includeValues: true })).content[0].text).code, "ACCESS_REQUIRED");
+
+  // Revoke: one click ends it.
+  await rb("grants.revoke", { windowId });
+  assert.equal(JSON.parse((await tool("read", {})).content[0].text).code, "ACCESS_REQUIRED");
+  const audit = (await rb("audit.list", { limit: 500 })).entries;
+  assert.ok(audit.some(e => e.op === "act" && e.outcome === "approval-required") && audit.some(e => e.op === "grant") && audit.some(e => e.op === "revoke"));
+  assert.ok(!JSON.stringify(audit).includes("from the agent") && !JSON.stringify(audit).includes("s3cret"), "typed text, uploads and secrets stay out of the audit");
+
+  // Isolation: another identity (no proxy) sees none of Tokyo's cookies on the same site; export/import moves them.
+  const plain = await rb("identities.create", { name: "Plain", ...system });
+  const pw = await rb("launch", { identity: plain.id, headless: true });
+  await rb("grants.grant", { identityId: plain.id, kinds: ["control", "cookies"], minutes: 5, sites: "any" });
+  const ptool = (name, args) => mcp.call("tools/call", { name: `pkm_realbrowser__${name}`, arguments: { window: pw.windowId, ...args } });
+  await ptool("navigate", { url: site.url("/cookie") });
+  assert.equal(json(await ptool("read", { what: "text" })).text.trim(), "cookies:");
+  const exported = await rb("cookies.export", { id: tokyo.id, format: "netscape" });
+  assert.match(exported.text, /\twho\ttokyo$/m);
+  assert.equal((await rb("cookies.import", { id: plain.id, text: exported.text })).imported, exported.count);
+  await ptool("navigate", { url: site.url("/cookie") });
+  assert.match(json(await ptool("read", { what: "text" })).text, /who=tokyo/);
+  assert.equal(json(await ptool("cookies_get", { url: site.url("/"), includeValues: true })).cookies[0].value, "tokyo");
+  await rb("cookies.clear", { id: plain.id });
+  await ptool("navigate", { url: site.url("/cookie") });
+  assert.equal(json(await ptool("read", { what: "text" })).text.trim(), "cookies:");
+
+  // Burn after use: a private identity disappears with its window.
+  const burner = await rb("identities.create", { name: "Private", burn: true, ...system });
+  const bw = await rb("launch", { identity: burner.id, headless: true });
+  await rb("close", { window: bw.windowId });
+  for (let i = 0; i < 100 && (await rb("state")).identities.some(x => x.id === burner.id); i++) await new Promise(r => setTimeout(r, 50));
+  assert.ok(!(await rb("state")).identities.some(x => x.id === burner.id));
+  assert.ok(!fs.existsSync(path.join(root, ".pkm/kernel/data/pkm.realbrowser/identities", burner.id)));
+
+  await rb("close", { window: windowId });
+  await rb("close", { window: pw.windowId });
+  assert.deepEqual((await rb("state")).windows, []);
+});

@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.2.0
+
+- Live view: see and use a window's tabs inside PKM (screencast, mouse, keys, address field); "Inside PKM" opens an
+  identity without a separate window, also on a machine without a desktop (Remote-SSH).
+- Session list: each open tab with a small screenshot and the window's recent agent actions.
+- New sites need you: an agent opening a site the window does not show (typed, linked, redirected) asks first; grants
+  can allow any site or list sites up front; you see and remove the sites agents may open.
+- Agents can sign in with a saved credential (`credential_fill` through the Credentials plugin; never shown to them).
+- The agent microphone is live (heard at once while a page listens); `audio_say` speaks text through a speech plugin.
+- After PKM was killed, the next start removes what windows left (private identities, microphone and upload files).
+
+## 0.1.0
+
+First release: an optional real browser for the user — isolated identities, proxies and country emulation, cookies,
+audio — that agents may drive only while the user grants a window (`pkm.computer` environment `realbrowser`).
+Listed in the Plugin Marketplace (official source); never bundled or installed by default.

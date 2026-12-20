@@ -1,0 +1,16 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "example.speech",
+  "name": "Fake speech",
+  "description": "Test fixture: a pkm.speech v1 provider that 'speaks' any text as an 880 Hz tone (0.1 s per character, at most 3 s).",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "index.mjs",
+  "provides": {
+    "capabilities": {
+      "pkm.speech": 1
+    }
+  },
+  "files": {}
+}
