@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="rmap.view.title">Research Map</title>
+  <!-- Knowledge › Research Map (pkm.research-map): the papers of Knowledge › Research as a 3D point cloud. -->
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <script src="locales/es.js"></script>
+  <script src="locales/ja.js"></script>
+  <script src="locales/ko.js"></script>
+  <script src="locales/fr.js"></script>
+  <script src="locales/de.js"></script>
+  <script src="locales/pt-br.js"></script>
+  <script src="locales/it.js"></script>
+  <script src="locales/ru.js"></script>
+  <script src="locales/ar.js"></script>
+  <style>
+    #toolbar { margin: 0; padding: 6px var(--pkm-gap-m); border-bottom: 1px solid var(--pkm-border); }
+    #find > input { width: 240px; }
+    #search-count { min-width: 42px; text-align: center; }
+    #main { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+    #map-pane { flex: none; height: clamp(260px, 56vh, 720px); margin: var(--pkm-gap-m) var(--pkm-gap-l) 0; }
+    #detail { flex: 1; min-height: 0; overflow: auto; padding: 20px 28px; }
+    .rm-topic-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .d-title { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .d-path { margin: 2px 0 9px; padding: 5px 8px; border-inline-start: 2px solid var(--pkm-accent); background: var(--pkm-input); font-family: var(--pkm-font-mono); overflow-wrap: anywhere; }
+    .d-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--pkm-gap-m); }
+    .d-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .d-links { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-xs); }
+  </style>
+</head>
+<body>
+  <div class="pkm-view">
+    <div class="pkm-toolbar" id="toolbar">
+      <div class="pkm-find" id="find">
+        <input id="searchbox" type="search" data-i18n-placeholder="rmap.find.placeholder" placeholder="Search…" data-i18n-title="rmap.find.hint" title="Highlight papers by title, author, topic or tag">
+        <span id="search-count" class="pkm-count">0/0</span>
+        <button id="search-prev" type="button" data-i18n-title="rmap.find.previous" title="Previous match" data-i18n-aria-label="rmap.find.previous" aria-label="Previous match"><span class="codicon codicon-arrow-up"></span></button>
+        <button id="search-next" type="button" data-i18n-title="rmap.find.next" title="Next match" data-i18n-aria-label="rmap.find.next" aria-label="Next match"><span class="codicon codicon-arrow-down"></span></button>
+        <button id="search-close" type="button" data-i18n-title="rmap.find.close" title="Close search" data-i18n-aria-label="rmap.find.close" aria-label="Close search"><span class="codicon codicon-close"></span></button>
+      </div>
+      <span class="pkm-spacer"></span>
+      <button class="pkm-btn icon" id="refresh" data-i18n-title="rmap.action.reload" title="Reload the map" data-i18n-aria-label="rmap.action.reload" aria-label="Reload the map"><span class="codicon codicon-refresh"></span></button>
+    </div>
+    <div class="pkm-split" id="layout">
+      <aside class="pkm-nav" id="sidebar">
+        <div class="pkm-nav-head" id="topic-head">
+          <span data-i18n="rmap.topics">Topics</span><span class="pkm-count" id="topic-count"></span>
+          <button class="pkm-btn icon" id="topic-clear" data-i18n-title="rmap.clearTopics" title="Show all topics" data-i18n-aria-label="rmap.clearTopics" aria-label="Show all topics"><span class="codicon codicon-clear-all"></span></button>
+        </div>
+        <div class="pkm-nav-body">
+          <ul class="pkm-tree" id="topic-list" role="listbox" aria-multiselectable="true" data-i18n-aria-label="rmap.topics" aria-label="Topics"></ul>
+        </div>
+      </aside>
+      <div class="pkm-divider"><button></button></div>
+      <main class="pkm-content" id="main">
+        <section class="pkm-chart pkm-cloud" id="map-pane">
+          <canvas id="map-canvas" data-i18n-aria-label="rmap.canvas" aria-label="Map of the papers"></canvas>
+          <div class="pkm-cloud-chips" id="map-legend"></div>
+          <div class="pkm-cloud-tools">
+            <button class="pkm-btn icon" id="map-spin" aria-pressed="false" data-i18n-title="rmap.spin" title="Rotate" data-i18n-aria-label="rmap.spin" aria-label="Rotate"><span class="codicon codicon-sync"></span></button>
+            <button class="pkm-btn icon" id="map-cites" aria-pressed="true" data-i18n-title="rmap.citations" title="Show citations" data-i18n-aria-label="rmap.citations" aria-label="Show citations"><span class="codicon codicon-references"></span></button>
+            <button class="pkm-btn icon" id="map-focus" aria-pressed="true" data-i18n-title="rmap.focus" title="Zoom to the selected topics" data-i18n-aria-label="rmap.focus" aria-label="Zoom to the selected topics"><span class="codicon codicon-zoom-in"></span></button>
+            <button class="pkm-btn icon" id="map-fit" data-i18n-title="rmap.fit" title="Reset view" data-i18n-aria-label="rmap.fit" aria-label="Reset view"><span class="codicon codicon-screen-full"></span></button>
+          </div>
+          <div class="pkm-cloud-hint"><span class="codicon codicon-move" data-i18n-title="rmap.hint" title="Drag to rotate, Shift+drag to pan, wheel to zoom"></span><span id="map-status" role="status"></span></div>
+        </section>
+        <div id="detail"><p class="pkm-empty" data-i18n="rmap.select">Click a point on the map to open the paper.</p></div>
+      </main>
+    </div>
+  </div>
+  <script>
+    // This view talks to its own plugin (pkm.research-map) through the shell.
+    const cap = (method, args) => PKM.capability("pkm.research-map", method, args);
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const t = (key, vars) => esc(PKM.t(key, vars));
+    const empty = key => `<p class="pkm-empty">${t(key)}</p>`;
+    const pkmUrl = id => `pkm://papers/${String(id).split("/").map(encodeURIComponent).join("/")}`;
+
+    // ---- state (in memory: sandboxed views have no storage) ----
+    const state = { data: null, error: null, loading: false, topics: new Set(), colored: [], hits: null, cites: true, focus: true, seq: 0,
+      search: "", matches: [], matchIndex: -1, active: null, paper: null, paperSeq: 0 };
+    const topicName = name => name ? name : PKM.t("rmap.noTopic");
+    const pointOn = p => !state.topics.size || state.topics.has(p.topic);
+    // Colors: the selected topics in the order of the topic list; without a selection the 7 largest topics and "other".
+    function seriesOf(topic) {
+      const i = state.colored.indexOf(topic);
+      return i >= 0 ? (i % 8) + 1 : 8;
+    }
+    const byLine = authors => { const list = (authors || []).slice(0, 3).join(", "); return (authors || []).length > 3 ? PKM.t("rmap.paper.etAl", { authors: list }) : list; };
+
+    let cloud = null;
+    function mapCloud() {
+      if (cloud) return cloud;
+      cloud = PKM.pointCloud($("map-canvas"), {
+        look(n, theme) {
+          const p = n.p, on = pointOn(p), hit = state.hits?.has(p.id);
+          return { color: theme.palette[seriesOf(p.topic) - 1], alpha: on ? (state.hits && !hit ? .3 : .92) : .1,
+            r: 2.5 + Math.min(p.weight - 1, 14) * .3 + (p.kind === "idea" ? 1 : 0), ring: hit && on ? theme.fg : null };
+        },
+        tooltip(n) {
+          const p = n.p, meta = [byLine(p.authors), p.year].filter(Boolean).join(" · ");
+          const ideaLabel = t("rmap.paper.idea"), idea = p.kind === "idea" ? `<span class="codicon codicon-lightbulb" title="${ideaLabel}"></span> ` : "";
+          return `<div><b>${idea}${esc(p.title)}</b></div><div class="pkm-muted">${esc(meta)}</div><div><span class="pkm-dot s${seriesOf(p.topic)}"></span> ${esc(topicName(p.topic))}</div>`;
+        },
+        onSelect(id) { if (id) openPaper(id); },
+      });
+      return cloud;
+    }
+
+    async function loadMap() {
+      const seq = ++state.seq;
+      state.loading = !state.data; state.error = null; render();
+      try {
+        let page = await cap("map", {});
+        const points = [...page.points];
+        while (page.next !== null && page.next !== undefined) { page = await cap("map", { offset: page.next }); points.push(...page.points); }
+        if (seq !== state.seq) return;
+        const changed = state.data?.revision !== page.revision;
+        state.data = { ...page, points, byId: new Map(points.map(p => [p.id, p])) };
+        const known = new Set(page.topics.map(x => x.name));
+        for (const x of [...state.topics]) if (!known.has(x)) state.topics.delete(x);
+        if (changed) mapCloud().setPoints(points.map(p => ({ id: p.id, x: p.x, y: p.y, z: p.z, group: p.topic, p })));
+        state.loading = false;
+        render();
+        if (changed) fit(true);
+        if (!state.paper) renderPaper();
+        if (state.active && !state.data.byId.has(state.active)) { state.active = null; state.paper = null; renderPaper(); }
+      } catch (error) {
+        if (seq !== state.seq) return;
+        state.loading = false; state.error = error.message; render();
+      }
+    }
+    function fit(force) {
+      const d = state.data;
+      if (!d || (!force && !state.focus)) return;
+      mapCloud().fit(state.focus && state.topics.size ? d.points.filter(pointOn).map(p => p.id) : undefined);
+    }
+
+    function render() {
+      const d = state.data;
+      $("map-status").textContent = state.error ? PKM.t("rmap.error", { error: state.error }) : state.loading ? PKM.t("rmap.loading") : "";
+      if (!d) { $("topic-list").innerHTML = ""; $("map-legend").innerHTML = ""; return; }
+      const ranked = d.topics.map(x => x.name);
+      state.colored = state.topics.size ? ranked.filter(x => state.topics.has(x)) : ranked.slice(0, 7);
+      // Search highlights the papers it matches (title, authors, topic, tags) among those in view; arrows step through them.
+      const q = state.search.trim().toLowerCase();
+      const text = p => `${p.title} ${(p.authors || []).join(" ")} ${p.topic} ${(p.tags || []).join(" ")}`.toLowerCase();
+      const hits = q ? d.points.filter(p => pointOn(p) && text(p).includes(q)) : null;
+      state.hits = hits ? new Set(hits.map(p => p.id)) : null;
+      state.matches = hits ? hits.sort((a, b) => a.title.localeCompare(b.title)).map(p => p.id) : [];
+      if (state.matchIndex >= state.matches.length) state.matchIndex = state.matches.length - 1;
+      $("search-count").textContent = q ? `${state.matches.length ? state.matchIndex + 1 : 0}/${state.matches.length}` : "0/0";
+      // Topic list (navigation panel): "All topics", then every topic with its count; a click toggles it.
+      const row = (attr, label, n, selected, dot) => `<li class="pkm-tree-item${selected ? " active" : ""}" role="option" aria-selected="${selected}" ${attr} tabindex="0" title="${esc(label)}">${dot}<span class="pkm-title">${esc(label)}</span><span class="pkm-count">${n}</span></li>`;
+      const rows = [row("data-topic-all", PKM.t("rmap.allTopics"), d.points.length, !state.topics.size, `<span class="codicon codicon-layers"></span>`),
+        ...d.topics.map(x => row(`data-topic="${esc(x.name)}"`, topicName(x.name), x.count, state.topics.has(x.name), `<span class="pkm-dot s${seriesOf(x.name)}"></span>`))];
+      $("topic-list").innerHTML = rows.join("");
+      $("topic-count").textContent = state.topics.size ? PKM.t("rmap.selectedCount", { n: state.topics.size, total: d.topics.length }) : String(d.topics.length);
+      $("topic-clear").disabled = !state.topics.size;
+      // Legend over the map: the colored topics (and "other topics" without a selection).
+      const counts = new Map(d.topics.map(x => [x.name, x.count]));
+      const chip = (value, label, n, cls) => `<button class="pkm-chip" data-topic="${esc(value)}" aria-pressed="${state.topics.has(value)}" title="${esc(label)}"><span class="pkm-dot ${cls}"></span><span class="rm-topic-name">${esc(label)}</span><b>${n}</b></button>`;
+      const others = state.topics.size ? 0 : d.points.length - state.colored.reduce((s, x) => s + counts.get(x), 0);
+      const otherLabel = PKM.t("rmap.otherTopics");
+      $("map-legend").innerHTML = state.colored.map((x, i) => chip(x, topicName(x), counts.get(x), `s${(i % 8) + 1}`)).join("")
+        + (others > 0 ? `<span class="pkm-chip" title="${esc(otherLabel)}"><span class="pkm-dot s8"></span><span class="rm-topic-name">${esc(otherLabel)}</span><b>${others}</b></span>` : "");
+      const shown = d.points.filter(pointOn).length;
+      $("map-pane").dataset.shown = String(shown);
+      if (!state.error && !state.loading) $("map-status").textContent = d.points.length ? PKM.t("rmap.status", { shown, total: d.points.length }) : PKM.t("rmap.empty");
+      // Citations among the papers in view.
+      const edges = [];
+      if (state.cites) for (const p of d.points) if (pointOn(p)) for (const c of p.cites || []) { const o = d.byId.get(c); if (o && pointOn(o)) edges.push([p.id, c]); }
+      const view = mapCloud();
+      view.setEdges(edges);
+      view.select(d.byId.has(state.active) ? state.active : null);
+    }
+
+    // ---- the open paper (below the map) ----
+    async function openPaper(id) {
+      state.active = id;
+      const seq = ++state.paperSeq;
+      if (state.data) mapCloud().select(state.data.byId.has(id) ? id : null);
+      try {
+        const { paper } = await cap("paper", { id });
+        if (seq !== state.paperSeq) return;
+        state.paper = paper ?? { gone: id };
+      } catch (error) {
+        if (seq !== state.paperSeq) return;
+        state.paper = { error: error.message };
+      }
+      renderPaper();
+    }
+    function renderPaper() {
+      const p = state.paper;
+      if (!p) { $("detail").innerHTML = empty(state.data && !state.data.points.length ? "rmap.empty" : "rmap.select"); return; }
+      if (p.gone) { $("detail").innerHTML = empty("rmap.paper.gone"); return; }
+      if (p.error) { $("detail").innerHTML = `<p class="pkm-empty">${t("rmap.error", { error: p.error })}</p>`; return; }
+      const ideaLabel = t("rmap.paper.idea"), openLabel = t("rmap.action.open"), copyLabel = t("rmap.action.copy");
+      const idea = p.kind === "idea" ? `<span class="codicon codicon-lightbulb" title="${ideaLabel}"></span>` : "";
+      const meta = [byLine(p.authors), p.year, p.publisher].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(" · ");
+      const topic = `<span class="pkm-chip"><span class="pkm-dot s${seriesOf(p.topic)}"></span>${esc(topicName(p.topic))}</span>`;
+      const tags = (p.tags || []).map(x => `<span class="pkm-chip">#${esc(x)}</span>`).join("");
+      const chips = list => list.map(c => `<button class="pkm-chip" data-paper="${esc(c.id)}">${esc(c.title)}</button>`).join("");
+      const links = (list, key) => list.length ? `<h3>${t(key)}</h3><div class="d-links">${chips(list)}</div>` : "";
+      $("detail").innerHTML = `
+        <h1 class="d-title">${idea}${esc(p.title)}
+          <button class="pkm-btn icon" id="open-research" title="${openLabel}" aria-label="${openLabel}"><span class="codicon codicon-go-to-file"></span></button>
+          <button class="pkm-btn icon" id="copy-url" title="${copyLabel}" aria-label="${copyLabel}"><span class="codicon codicon-link"></span></button>
+        </h1>
+        <div class="d-path">${esc(p.path)}</div>
+        <div class="d-meta">${meta}${topic}${tags}</div>
+        ${p.conclusions.length ? `<h3>${t("rmap.paper.conclusions")}</h3><ul>${p.conclusions.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
+        ${links(p.cites || [], "rmap.paper.cites")}${links(p.citedBy || [], "rmap.paper.citedBy")}
+        <h3>${t("rmap.paper.content")}</h3>
+        ${p.content.trim() ? `<div class="d-body">${esc(p.content.trim())}${p.truncated ? "…" : ""}</div>` : empty("rmap.paper.noContent")}`;
+      $("open-research").onclick = () => parent.postMessage({ type: "pkm.open", url: pkmUrl(p.id) }, "*");
+      $("copy-url").onclick = () => PKM.copy(pkmUrl(p.id));
+    }
+    $("detail").addEventListener("click", e => { const b = e.target.closest("[data-paper]"); if (b) openPaper(b.dataset.paper); });
+
+    // ---- topics, legend and map tools ----
+    function toggleTopic(value) {
+      if (value === null) state.topics.clear();
+      else if (state.topics.has(value)) state.topics.delete(value); else state.topics.add(value);
+      render(); fit(false);
+    }
+    const topicOfRow = row => (row.hasAttribute("data-topic-all") ? null : row.dataset.topic);
+    $("topic-list").addEventListener("click", e => { const r = e.target.closest("[data-topic], [data-topic-all]"); if (r) toggleTopic(topicOfRow(r)); });
+    $("topic-list").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-topic], [data-topic-all]")) { e.preventDefault(); toggleTopic(topicOfRow(e.target)); } });
+    $("map-legend").addEventListener("click", e => { const r = e.target.closest("button[data-topic]"); if (r) toggleTopic(r.dataset.topic); });
+    $("topic-clear").onclick = () => toggleTopic(null);
+    const pressed = (id, on) => $(id).setAttribute("aria-pressed", String(on));
+    let spinning = false;
+    $("map-spin").onclick = () => { spinning = !spinning; pressed("map-spin", spinning); mapCloud().setSpin(spinning); };
+    $("map-cites").onclick = () => { state.cites = !state.cites; pressed("map-cites", state.cites); render(); };
+    $("map-focus").onclick = () => { state.focus = !state.focus; pressed("map-focus", state.focus); if (state.focus) fit(true); };
+    $("map-fit").onclick = () => { mapCloud().reset(); fit(true); };
+    $("refresh").onclick = () => loadMap();
+
+    // ---- search: highlight, step through the matches ----
+    function step(by) {
+      if (!state.matches.length) return;
+      state.matchIndex = (state.matchIndex + by + state.matches.length) % state.matches.length;
+      render();
+      openPaper(state.matches[state.matchIndex]);
+    }
+    $("searchbox").addEventListener("input", () => { state.search = $("searchbox").value; state.matchIndex = -1; render(); });
+    $("searchbox").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); } else if (e.key === "Escape") $("search-close").click(); });
+    $("search-next").onclick = () => step(1);
+    $("search-prev").onclick = () => step(-1);
+    $("search-close").onclick = () => { $("searchbox").value = ""; state.search = ""; state.matchIndex = -1; render(); };
+
+    // Script-built text follows the language: re-render on pkm:locale (data-i18n markup updates by itself).
+    addEventListener("pkm:locale", () => { render(); renderPaper(); });
+    // Shown again after another tab (the shell kept this view): the papers may have changed meanwhile.
+    PKM.onShow(() => loadMap());
+    loadMap();
+  </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "example.teams",
+  "name": "Teams connector (fixture)",
+  "description": "Test fixture: a pkm.channel provider that posts through pkm.credentials fill.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "index.mjs",
+  "provides": { "capabilities": { "pkm.channel": { "major": 1, "multi": true } } },
+  "requires": { "capabilities": { "pkm.credentials": 1 } },
+  "contributes": { "commands": [{ "id": "configure", "title": "Configure" }, { "id": "check", "title": "Check the account" }] },
+  "files": {}
+}

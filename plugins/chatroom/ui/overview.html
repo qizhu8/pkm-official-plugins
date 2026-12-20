@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="chatroom.overview.title">Overview</title>
+  <!-- Port of the legacy Projects overview (legacy/src/webview/panel/15-projects.js, Projects › Overview) on the PKM UI kit; read-only. -->
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <link rel="stylesheet" href="chatroom.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <script src="locales/es.js"></script>
+  <script src="locales/ja.js"></script>
+  <script src="locales/ko.js"></script>
+  <script src="locales/fr.js"></script>
+  <script src="locales/de.js"></script>
+  <script src="locales/pt-br.js"></script>
+  <script src="locales/it.js"></script>
+  <script src="locales/ru.js"></script>
+  <script src="locales/ar.js"></script>
+  <script src="common.js"></script>
+</head>
+<body>
+  <div class="pkm-view">
+    <div class="pkm-split" id="split">
+      <aside class="pkm-nav">
+        <div class="pkm-nav-head">
+          <span data-i18n="chatroom.overview.projects">Projects</span>
+          <span class="pkm-count" id="projectCount">0</span>
+          <button class="pkm-btn icon" id="refresh" data-i18n-title="chatroom.refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
+        </div>
+        <div class="pkm-nav-body" id="navBody"></div>
+      </aside>
+      <div class="pkm-divider"><button></button></div>
+      <main class="pkm-content" id="main"></main>
+    </div>
+  </div>
+  <div class="pkm-dialog" id="dialog" hidden></div>
+  <script src="overview.js"></script>
+</body>
+</html>

@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 3,
+  "sequence": 4,
   "plugins": [
     {
       "id": "example.hello",
@@ -13,6 +13,23 @@
       "description": "Template plugin: one command, one MCP tool, one capability and one view.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "a9630d62e5c463241a39c7c719944a61f4ab7ae9d89a0815b8f4bea3c66b4bdf",
+            "size": 83686,
+            "path": "artifacts/example.hello-1.2.0.tgz"
+          },
+          "manifestSha256": "31e9c15371c732a5f9951fc697f3302a946970c4fcb9b34857ccd68497873208",
+          "changelog": "- Current PKM UI kit; name, command and setting titles in all 11 PKM languages (passes `pkm-plugin check`).",
+          "publishedAt": "2026-12-20T22:15:29.525Z"
+        },
         {
           "version": "1.1.0",
           "minKernel": "0.1.0",
@@ -76,6 +93,84 @@
           "publishedAt": "2026-12-19T04:29:02.810Z"
         }
       ]
+    },
+    {
+      "id": "pkm.chatroom",
+      "name": "Chatroom",
+      "description": "Hosted and joined Chatrooms: the legacy Chat Hub protocol and Room storage (<Root>/chatrooms), Magic Links, presence, moderation, reconnect and resume; the legacy MCP chat tools, managed agents (pkm.chat.inbox) and Meetings. A pkm.channel connector, so messages sent on someone's behalf pass pkm.outbound.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "dependencies": {
+            "pkm.outbound": "^1.1.0"
+          },
+          "artifact": {
+            "sha256": "ef536b8ad07051f1521bb6f2d759e65cad3e9285f375da128ace9dff4a0bf394",
+            "size": 256429,
+            "path": "artifacts/pkm.chatroom-1.1.0.tgz"
+          },
+          "manifestSha256": "d97d8d9d5c56acef69a5f473d5189d0ebbb89c03395e382ba62beb22bb9dfa78",
+          "changelog": "- Ships from PKM Official Plugins (Chatroom suite) instead of inside PKM; no change in behavior or stored data.",
+          "publishedAt": "2026-12-20T22:15:29.525Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.outbound",
+      "name": "Outbound",
+      "description": "Speaking externally on someone's behalf: draft first; sending needs an allow rule or the user's approval of the exact message; per channel rate limits; unknown outcomes are reconciled, never resent blindly; everything audited.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "1ca99f3670bfbed8e1741104acfaa4c99badb0fad648b1f531db5b6a97aa0e5a",
+            "size": 7202,
+            "path": "artifacts/pkm.outbound-1.1.0.tgz"
+          },
+          "manifestSha256": "90992fc2e673f995c42cd98b69a46f855af5617185194ea65d3b0cd6bd127da5",
+          "changelog": "- Ships from PKM Official Plugins (Chatroom suite) instead of inside PKM; no change in behavior or stored data.",
+          "publishedAt": "2026-12-20T22:15:29.525Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.research-map",
+      "name": "Research Map",
+      "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "512f32074c6d72a47565296ec1359bf25d9a3e0a1382d8ed89cf931e5344125b",
+            "size": 98625,
+            "path": "artifacts/pkm.research-map-1.0.0.tgz"
+          },
+          "manifestSha256": "b3ba14e881bafb7ad403c9317cc9114d9ba7e7a8ce0c6a6f770af2f647095490",
+          "changelog": "- Research Map as its own view (Knowledge › Research Map), moved out of PKM's Knowledge browser (Research › Map) into\n  the Research suite: topics, legend, citations, hover, open a paper, search highlight; 11 languages.",
+          "publishedAt": "2026-12-20T22:15:29.525Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -84,6 +179,14 @@
       "name": "Hello suite (pilot)",
       "description": "Pilot: the template plugin and a plugin that depends on it.",
       "versions": [
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "example.hello": "1.2.0",
+            "example.hello-greeter": "1.0.0"
+          },
+          "changelog": "example.hello 1.2.0, example.hello-greeter 1.0.0"
+        },
         {
           "version": "1.1.0",
           "plugins": {
@@ -101,7 +204,36 @@
           "changelog": "example.hello 1.0.0, example.hello-greeter 1.0.0"
         }
       ]
+    },
+    {
+      "id": "chatroom",
+      "name": "Chatroom",
+      "description": "Host and join Chatrooms with people and agents (Magic Links, Meetings, managed agents); messages sent for someone pass Outbound approval.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.outbound": "1.1.0",
+            "pkm.chatroom": "1.1.0"
+          },
+          "changelog": "pkm.outbound 1.1.0, pkm.chatroom 1.1.0"
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.research-map": "1.0.0"
+          },
+          "changelog": "pkm.research-map 1.0.0"
+        }
+      ]
     }
   ],
-  "generatedAt": "2026-12-19T07:11:29.709Z"
+  "generatedAt": "2026-12-20T22:15:29.525Z"
 }

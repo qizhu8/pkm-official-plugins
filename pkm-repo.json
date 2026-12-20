@@ -16,6 +16,23 @@
         "example.hello",
         "example.hello-greeter"
       ]
+    },
+    {
+      "id": "chatroom",
+      "name": "Chatroom",
+      "description": "Host and join Chatrooms with people and agents (Magic Links, Meetings, managed agents); messages sent for someone pass Outbound approval.",
+      "plugins": [
+        "pkm.outbound",
+        "pkm.chatroom"
+      ]
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
+      "plugins": [
+        "pkm.research-map"
+      ]
     }
   ]
 }

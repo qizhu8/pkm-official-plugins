@@ -1,0 +1,151 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.outbound",
+  "name": "Outbound",
+  "names": {
+    "zh-hans": "外发消息",
+    "es": "Envíos salientes",
+    "ja": "送信",
+    "ko": "발신",
+    "fr": "Envois sortants",
+    "de": "Ausgehend",
+    "pt-br": "Envios de saída",
+    "it": "In uscita",
+    "ru": "Исходящие",
+    "ar": "الصادر"
+  },
+  "description": "Speaking externally on someone's behalf: draft first; sending needs an allow rule or the user's approval of the exact message; per channel rate limits; unknown outcomes are reconciled, never resent blindly; everything audited.",
+  "version": "1.1.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "pkm.outbound": 1
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.authorize": 1,
+      "pkm.approvals": 1,
+      "pkm.channel": 1
+    }
+  },
+  "privileges": [
+    "approvals"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "list",
+        "title": "List outbound messages",
+        "titles": {
+          "zh-hans": "列出外发消息",
+          "es": "Mostrar los mensajes salientes",
+          "ja": "送信メッセージの一覧",
+          "ko": "발신 메시지 목록",
+          "fr": "Lister les messages sortants",
+          "de": "Ausgehende Nachrichten auflisten",
+          "pt-br": "Listar mensagens de saída",
+          "it": "Elenca i messaggi in uscita",
+          "ru": "Список исходящих сообщений",
+          "ar": "عرض الرسائل الصادرة"
+        }
+      },
+      {
+        "id": "send",
+        "title": "Send a drafted message",
+        "titles": {
+          "zh-hans": "发送草稿消息",
+          "es": "Enviar un borrador",
+          "ja": "下書きを送信",
+          "ko": "초안 메시지 보내기",
+          "fr": "Envoyer un brouillon",
+          "de": "Entwurf senden",
+          "pt-br": "Enviar um rascunho",
+          "it": "Invia una bozza",
+          "ru": "Отправить черновик",
+          "ar": "إرسال مسودة"
+        }
+      },
+      {
+        "id": "discard",
+        "title": "Discard a draft",
+        "titles": {
+          "zh-hans": "丢弃草稿",
+          "es": "Descartar un borrador",
+          "ja": "下書きを破棄",
+          "ko": "초안 삭제",
+          "fr": "Abandonner un brouillon",
+          "de": "Entwurf verwerfen",
+          "pt-br": "Descartar um rascunho",
+          "it": "Scarta una bozza",
+          "ru": "Удалить черновик",
+          "ar": "تجاهل مسودة"
+        }
+      },
+      {
+        "id": "reconcile",
+        "title": "Reconcile a send with an unknown outcome",
+        "titles": {
+          "zh-hans": "核对结果未知的发送",
+          "es": "Conciliar un envío con resultado desconocido",
+          "ja": "結果不明の送信を照合",
+          "ko": "결과를 알 수 없는 전송 확인",
+          "fr": "Rapprocher un envoi au résultat inconnu",
+          "de": "Sendung mit unbekanntem Ergebnis abgleichen",
+          "pt-br": "Conciliar um envio com resultado desconhecido",
+          "it": "Riconcilia un invio con esito sconosciuto",
+          "ru": "Сверить отправку с неизвестным результатом",
+          "ar": "مطابقة إرسال بنتيجة غير معروفة"
+        }
+      },
+      {
+        "id": "resolve",
+        "title": "Resolve an unknown send by hand",
+        "titles": {
+          "zh-hans": "手动处理结果未知的发送",
+          "es": "Resolver a mano un envío desconocido",
+          "ja": "不明な送信を手動で解決",
+          "ko": "알 수 없는 전송 직접 해결",
+          "fr": "Résoudre manuellement un envoi inconnu",
+          "de": "Unbekannte Sendung manuell klären",
+          "pt-br": "Resolver manualmente um envio desconhecido",
+          "it": "Risolvi a mano un invio sconosciuto",
+          "ru": "Вручную разрешить неизвестную отправку",
+          "ar": "حل إرسال غير معروف يدويًا"
+        }
+      },
+      {
+        "id": "limits",
+        "title": "Set outbound rate limits",
+        "titles": {
+          "zh-hans": "设置外发频率限制",
+          "es": "Definir los límites de envío",
+          "ja": "送信レート制限を設定",
+          "ko": "발신 속도 제한 설정",
+          "fr": "Définir les limites d’envoi",
+          "de": "Sendelimits festlegen",
+          "pt-br": "Definir limites de envio",
+          "it": "Imposta i limiti di invio",
+          "ru": "Задать ограничения частоты отправки",
+          "ar": "تعيين حدود معدل الإرسال"
+        }
+      }
+    ]
+  },
+  "events": {
+    "publish": [
+      "pkm.outbound.*"
+    ],
+    "subscribe": [
+      {
+        "topic": "pkm.approval.changed",
+        "wake": true
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "94a599dfb289a021d74f2cbb9c13b7a026b4b5b18a99318e67dfdd4100e95ed7"
+  }
+}

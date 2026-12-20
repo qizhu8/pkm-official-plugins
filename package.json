@@ -8,10 +8,12 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
-    "catalog": "pkm-plugin catalog build . && pkm-plugin catalog verify ."
+    "catalog": "pkm-plugin catalog build . && pkm-plugin catalog verify .",
+    "check": "node scripts/check.mjs"
   },
   "devDependencies": {
     "@pkm/sdk": "file:vendor/pkm-sdk.tgz",
+    "@types/node": "^22.0.0",
     "esbuild": "^0.28.0",
     "typescript": "^6.0.0"
   }

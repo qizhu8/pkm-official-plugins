@@ -1,0 +1,21 @@
+{
+  "name": "@pkm/plugin-outbound",
+  "version": "1.1.0",
+  "description": "pkm.outbound: draft-first policy for speaking externally on someone's behalf.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js && pkm-plugin pin .",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "check": "pkm-plugin check ."
+  },
+  "dependencies": {
+    "@pkm/sdk": "^1.55.0"
+  },
+  "pkm": {
+    "minKernel": "0.1.0",
+    "platforms": [
+      "any"
+    ]
+  }
+}
