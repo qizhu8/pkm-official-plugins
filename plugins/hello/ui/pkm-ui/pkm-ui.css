@@ -102,6 +102,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-split.collapsed > .pkm-divider { cursor: default; }
 .pkm-divider > button { width: 12px; height: 60px; padding: 0; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); background: transparent; cursor: pointer; color: var(--pkm-muted); }
 .pkm-divider > button:hover { color: var(--pkm-fg); border-color: var(--pkm-accent); }
+/* Narrow (.narrow, set by the kit below `data-narrow` px): the navigation panel opens as a drawer over the content. */
+.pkm-split.narrow { position: relative; grid-template-columns: 0 14px minmax(0, 1fr); }
+.pkm-split.narrow > .pkm-divider { grid-column: 2; grid-row: 1; cursor: default; }
+.pkm-split.narrow > .pkm-divider ~ * { grid-column: 3; grid-row: 1; }
+.pkm-split.narrow:not(.collapsed) > .pkm-nav { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 30; width: min(var(--pkm-nav-width), calc(100% - 40px)); box-shadow: var(--pkm-shadow); }
 .pkm-content { min-width: 0; overflow: auto; padding: var(--pkm-gap-m) var(--pkm-gap-l) var(--pkm-gap-l); }
 .pkm-content.full { padding: 0; }
 /* Side panel at the inline end (like VS Code's chat; left in RTL): .pkm-split.end > content, .pkm-divider, .pkm-side.
@@ -192,6 +197,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ── Controls ───────────────────────────────────────────────────────────────────────────────────────────── */
 .pkm-toolbar { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; margin-bottom: var(--pkm-gap-m); }
 .pkm-toolbar .pkm-spacer { flex: 1; }
+/* PKM.overflow(bar): one line; buttons that do not fit move into the "…" (.pkm-overflow) menu. */
+.pkm-overflow-bar { flex-wrap: nowrap; overflow: hidden; }
+.pkm-overflowed { display: none !important; }
+.pkm-overflow { flex: none; }
 .pkm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 11px; border-radius: var(--pkm-radius-s); border: 1px solid var(--pkm-border); background: var(--vscode-button-secondaryBackground, #313131); color: var(--vscode-button-secondaryForeground, #cccccc); cursor: pointer; font-size: var(--pkm-fs-s); }
 .pkm-btn:hover:not(:disabled) { border-color: var(--pkm-accent); }
 .pkm-btn:disabled { opacity: .4; cursor: default; }
@@ -269,11 +278,62 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-table th { text-align: start; color: var(--pkm-muted); font-weight: 600; border-bottom: 1px solid var(--pkm-border); padding: 5px 8px; }
 .pkm-table td { border-bottom: 1px solid color-mix(in srgb, var(--pkm-border) 60%, transparent); padding: 5px 8px; }
 .pkm-table tr:hover td { background: var(--pkm-hover); }
+/* Sortable columns: th[aria-sort] > button (the header cell's label); numbers align at the end (td.num) */
+.pkm-table th > button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; }
+.pkm-table th > button:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: 2px; }
+.pkm-table th[aria-sort="ascending"] > button::after { content: "\eab7"; font: 12px/1 codicon; }    /* chevron-up */
+.pkm-table th[aria-sort="descending"] > button::after { content: "\eab4"; font: 12px/1 codicon; }   /* chevron-down */
+.pkm-table th.num, .pkm-table td.num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pkm-table tr.current td { background: var(--pkm-accent-soft); }
+.pkm-table tr[tabindex] { cursor: pointer; }
+.pkm-table tr[tabindex]:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: -1px; }
 
 /* Charts: a frame; series colors come from PKM.chart.theme() / --pkm-chart-* */
 .pkm-chart { position: relative; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); background: color-mix(in srgb, var(--pkm-fg) 2%, transparent); min-height: 160px; }
 .pkm-chart svg text { fill: var(--pkm-chart-axis); font: var(--pkm-fs-xs) var(--pkm-font); }
 .pkm-chart svg .grid { stroke: var(--pkm-chart-grid); }
+/* Series colors for legends and labels: .pkm-dot.s1 … .s8 = --pkm-chart-1 … 8 */
+.pkm-dot.s1 { background: var(--pkm-chart-1); } .pkm-dot.s2 { background: var(--pkm-chart-2); } .pkm-dot.s3 { background: var(--pkm-chart-3); } .pkm-dot.s4 { background: var(--pkm-chart-4); }
+.pkm-dot.s5 { background: var(--pkm-chart-5); } .pkm-dot.s6 { background: var(--pkm-chart-6); } .pkm-dot.s7 { background: var(--pkm-chart-7); } .pkm-dot.s8 { background: var(--pkm-chart-8); }
+/* 3D point cloud (PKM.pointCloud): .pkm-chart.pkm-cloud > canvas, overlays at the corners (logical, RTL-safe), a tooltip */
+.pkm-cloud { position: relative; overflow: hidden; }
+.pkm-cloud > canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.pkm-cloud > canvas.dragging { cursor: grabbing; }
+.pkm-cloud > canvas:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: -1px; }
+.pkm-cloud-chips, .pkm-cloud-tools, .pkm-cloud-hint { position: absolute; display: flex; gap: var(--pkm-gap-xs); flex-wrap: wrap; align-items: center; }
+.pkm-cloud-chips { inset-block-start: var(--pkm-gap-m); inset-inline-start: var(--pkm-gap-m); inset-inline-end: 120px; }
+.pkm-cloud-tools { inset-block-start: var(--pkm-gap-m); inset-inline-end: var(--pkm-gap-m); }
+.pkm-cloud-hint { inset-block-end: var(--pkm-gap-m); inset-inline-start: var(--pkm-gap-m); color: var(--pkm-muted); }
+.pkm-cloud-tip { position: absolute; pointer-events: none; max-width: 280px; background: var(--pkm-raised); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); padding: 6px 10px; font-size: var(--pkm-fs-s); }
+/* Small charts drawn by PKM.chart.donut / .spark: shares of a whole (status counts) and a trend in a line of text */
+.pkm-donut { position: relative; display: inline-grid; place-items: center; width: var(--pkm-donut-size, 96px); aspect-ratio: 1; flex: none; }
+.pkm-donut > svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+[dir="rtl"] .pkm-donut > svg { transform: rotate(-90deg) scaleY(-1); }
+.pkm-donut circle { fill: none; stroke-width: 4.2; stroke: var(--pkm-border); }
+.pkm-donut circle.ok { stroke: var(--pkm-ok); } .pkm-donut circle.info { stroke: var(--pkm-info); } .pkm-donut circle.warn { stroke: var(--pkm-warn); }
+.pkm-donut circle.err { stroke: var(--pkm-err); } .pkm-donut circle.idle { stroke: var(--pkm-idle); } .pkm-donut circle.accent { stroke: var(--pkm-accent); }
+.pkm-donut > span { position: relative; display: grid; justify-items: center; line-height: 1.1; }
+.pkm-donut > span > b { font-size: var(--pkm-fs-xl); font-weight: 600; }
+.pkm-donut > span > small { font-size: var(--pkm-fs-xs); color: var(--pkm-muted); }
+.pkm-spark { display: inline-block; width: var(--pkm-spark-width, 100%); height: var(--pkm-spark-height, 24px); vertical-align: middle; color: var(--pkm-accent); overflow: visible; }
+.pkm-spark path.line { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.pkm-spark path.area { fill: currentColor; opacity: .14; stroke: none; }
+.pkm-spark.ok { color: var(--pkm-ok); } .pkm-spark.info { color: var(--pkm-info); } .pkm-spark.warn { color: var(--pkm-warn); } .pkm-spark.err { color: var(--pkm-err); } .pkm-spark.idle { color: var(--pkm-idle); }
+/* A key figure: label, value (with unit), an optional sparkline or progress bar and a note */
+.pkm-stat { display: grid; gap: 2px; min-width: 0; }
+.pkm-stat > .pkm-stat-label { color: var(--pkm-muted); font-size: var(--pkm-fs-xs); display: flex; align-items: center; gap: 5px; }
+.pkm-stat > .pkm-stat-value { font-size: var(--pkm-fs-l); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkm-stat > .pkm-stat-value small { font-size: var(--pkm-fs-xs); color: var(--pkm-muted); font-weight: 400; margin-inline-start: 3px; }
+.pkm-stat > .pkm-stat-note { color: var(--pkm-muted); font-size: var(--pkm-fs-xs); overflow-wrap: anywhere; }
+.pkm-stat.warn > .pkm-stat-value { color: var(--pkm-warn); } .pkm-stat.err > .pkm-stat-value { color: var(--pkm-err); }
+/* A status banner at the top of a view: what needs attention (err / warn) or that all is well (ok) */
+.pkm-banner { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; padding: 7px 12px; border-radius: var(--pkm-radius-m); border: 1px solid var(--pkm-border);
+  border-inline-start-width: 3px; background: var(--pkm-raised); }
+.pkm-banner > .codicon { flex: none; }
+.pkm-banner > :nth-child(2) { margin-inline-end: auto; }
+.pkm-banner.ok { border-inline-start-color: var(--pkm-ok); } .pkm-banner.ok > .codicon { color: var(--pkm-ok); }
+.pkm-banner.warn { border-inline-start-color: var(--pkm-warn); background: color-mix(in srgb, var(--pkm-warn) 8%, var(--pkm-raised)); } .pkm-banner.warn > .codicon { color: var(--pkm-warn); }
+.pkm-banner.err { border-inline-start-color: var(--pkm-err); background: color-mix(in srgb, var(--pkm-err) 8%, var(--pkm-raised)); } .pkm-banner.err > .codicon { color: var(--pkm-err); }
 
 /* Feedback */
 .pkm-empty { margin: var(--pkm-gap-l) auto; padding: var(--pkm-gap-l); text-align: center; color: var(--pkm-muted); border: 1px dashed var(--pkm-border); border-radius: var(--pkm-radius-l); max-width: 520px; }
@@ -336,9 +396,24 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-dialog-actions { display: flex; justify-content: flex-end; gap: var(--pkm-gap-s); }
 .pkm-dialog-box.wide { width: min(920px, 94vw); max-height: 80vh; overflow: auto; }   /* an editor, a record or a long text */
 .pkm-dialog-box.full { width: 96vw; height: 90vh; max-height: none; }
+.pkm-copy-dialog textarea { width: 100%; resize: vertical; font-family: var(--pkm-font-mono); font-size: var(--pkm-fs-s); }   /* PKM.copy by hand */
 
 .pkm-menu.up { top: auto; bottom: calc(100% + 4px); inset-inline-end: auto; inset-inline-start: 0; }
 .pkm-menu > button.sel { background: var(--pkm-selected); color: var(--pkm-selected-fg); }
+
+/* Context menu (PKM.menu.context / PKM.menu.bind): a .pkm-menu at the pointer, like VS Code's — icon column, label,
+   key hint, submenu chevron; hr separators; .danger items in the error color */
+.pkm-menu.pkm-context { position: fixed; z-index: 1000; top: 0; left: 0; inset-inline-end: auto; min-width: 200px; max-width: min(360px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow-y: auto; outline: none; }
+.pkm-menu.pkm-context > button { padding: 4px 8px; color: var(--vscode-menu-foreground, var(--pkm-fg)); }
+.pkm-menu.pkm-context > button > .codicon { flex: none; width: 16px; font-size: 14px; }
+.pkm-menu.pkm-context > button > .codicon-blank { visibility: hidden; }
+.pkm-menu.pkm-context > button > .pkm-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-menu.pkm-context > button > kbd { margin-inline-start: var(--pkm-gap-l); color: var(--pkm-muted); font: inherit; font-size: var(--pkm-fs-xs); }
+.pkm-menu.pkm-context > button > .pkm-sub { margin-inline-start: var(--pkm-gap-m); }
+[dir="rtl"] .pkm-menu.pkm-context > button > .pkm-sub { transform: scaleX(-1); }
+.pkm-menu.pkm-context > button:focus-visible, .pkm-menu.pkm-context > button:focus, .pkm-menu.pkm-context > button[aria-expanded="true"] { outline: none; background: var(--vscode-menu-selectionBackground, var(--pkm-selected)); color: var(--vscode-menu-selectionForeground, var(--pkm-selected-fg)); }
+.pkm-menu.pkm-context > button.danger { color: var(--pkm-err); }
+.pkm-menu > hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--pkm-border)); }
 
 /* Flow graph (Recipe and Action definitions): layers of nodes left to right (mirrored in RTL), links drawn by PKM.flow */
 .pkm-flow { position: relative; display: flex; align-items: flex-start; gap: 40px; overflow: auto; padding: var(--pkm-gap-m); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); background: color-mix(in srgb, var(--pkm-fg) 2%, transparent); }
@@ -350,6 +425,8 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-flow-node:hover { border-color: var(--pkm-muted); }
 .pkm-flow-node.active { border-color: var(--pkm-accent); background: var(--pkm-accent-soft); }
 .pkm-flow-node > .pkm-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-flow.compact { gap: 26px; }   /* many layers (e.g. the retrieval pipeline): narrower nodes */
+.pkm-flow.compact .pkm-flow-node { width: 148px; }
 .pkm-flow-node > .pkm-meta { grid-column: 2; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Icons: codicons only (pkm-ui/codicon.css). Icon-only controls need a title (translated with data-i18n-title). */
