@@ -18,21 +18,20 @@ A suite is a set of plugins that install and update together. PKM is already sub
 built-in source "PKM Official Plugins"), so:
 
 1. Open the **Plugin Marketplace** (the four-squares button at the bottom of the rail) › **Available**.
-2. Under **PKM Official Plugins**, expand the suite (for example **Chatroom** or **Research**) and click **Install suite**.
+2. Under **PKM Official Plugins**, expand the suite (for example **Research**) and click **Install suite**.
    You can also install one member on its own.
 3. PKM shows what will be installed: every plugin with its version, the privileges and permissions it asks for, and
    where it comes from (repository, commit). Click **Install** to agree. Nothing is installed before you agree.
-4. The suite's views appear at once (Chatroom: Tools › Chatroom and Projects › Overview; Research: Knowledge ›
-   Research Map). New views carry a "Preview" badge until they are final; "Hide preview views" on the Plugin
+4. The suite's views appear at once (Research: Knowledge › Research Map). New views carry a "Preview" badge until they are final; "Hide preview views" on the Plugin
    Marketplace page hides them.
 
 **Installed** lists each plugin with "From PKM Official Plugins": turn it off or on, update it ("Update suite" updates
 all members to one suite version), roll back to the version before, or remove it. Updates never install by themselves
-unless you turn on auto-update for that plugin. Removing a plugin keeps what it stored in your Knowledge Root (for
-example `<Root>/chatrooms/`), so installing it again shows the same Rooms.
+unless you turn on auto-update for that plugin. Removing a plugin keeps what it stored in your Knowledge Root and its
+data folder, so installing it again finds it.
 
 From the command line (a local PKM client, e.g. `pkm-kernel` over its socket) the same steps are
-`sources.catalog` → `sources.install {source: "pkm-official", suite: "chatroom"}` → (repeat with the returned `consent`)
+`sources.catalog` → `sources.install {source: "pkm-official", suite: "research"}` → (repeat with the returned `consent`)
 → `plugins.disable|enable|uninstall {id}`.
 
 ## Suites
@@ -40,10 +39,12 @@ From the command line (a local PKM client, e.g. `pkm-kernel` over its socket) th
 | Suite | Plugins | Notes |
 | --- | --- | --- |
 | Hello (pilot) | example.hello, example.hello-greeter | template plugin and a plugin that depends on it |
-| Chatroom | pkm.outbound, pkm.chatroom | moved out of PKM 5.1: Rooms (Magic Links, Meetings, managed agents); Outbound asks before anything is sent for someone. Data: `<Root>/chatrooms/` and the plugin's data folder, unchanged |
 | Research | pkm.research-map | moved out of PKM 5.1: Knowledge › Research Map (papers as a 3D map by topic and citations); reads `<Root>/papers/`, keeps one cache file |
 | Retrieval models | embedding / rerank pkm.retrieval.backend providers | planned |
 | Browser | pkm.browser, pkm.realbrowser | planned |
+
+Chatroom (pkm.chatroom, pkm.outbound) is a required part of PKM and ships in PKM's bundle (a plugin is hot-upgradable,
+not necessarily optional); it is not published here.
 
 See the PKM design note "plugin repositories" for the split between the PKM core and these optional suites.
 
@@ -57,7 +58,7 @@ PKM_REPO=/path/to/pkm npm run check   # pkm-plugin check for every plugin in a t
 ```
 
 `PKM_REPO` is a built PKM checkout (`npm run build:framework` there): it supplies the kernel, the plugin host, PKM's
-core plugins (e.g. pkm.policy for Outbound's tests) and its kernel test helpers (`test-support/pkm.mjs`). PKM's own
+core plugins and its kernel test helpers (`test-support/pkm.mjs`). PKM's own
 integration and UI tests install these suites from a built checkout of this repository (`PKM_OFFICIAL_PLUGINS`).
 
 The SDK is vendored (`vendor/pkm-sdk.tgz`, built with `npm pack` in PKM's `framework/sdk`; it carries the UI kit for
