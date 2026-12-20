@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 4,
+  "sequence": 5,
   "plugins": [
     {
       "id": "example.hello",
@@ -13,6 +13,23 @@
       "description": "Template plugin: one command, one MCP tool, one capability and one view.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "a9630d62e5c463241a39c7c719944a61f4ab7ae9d89a0815b8f4bea3c66b4bdf",
+            "size": 83686,
+            "path": "artifacts/example.hello-1.2.0.tgz"
+          },
+          "manifestSha256": "31e9c15371c732a5f9951fc697f3302a946970c4fcb9b34857ccd68497873208",
+          "changelog": "- Current PKM UI kit; name, command and setting titles in all 11 PKM languages (passes `pkm-plugin check`).",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        },
         {
           "version": "1.1.0",
           "minKernel": "0.1.0",
@@ -84,6 +101,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.46.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "dcfbfdfa4ce414edae0a8e8608f6d74455216a081b6b7a5348891fe98c59ab42",
+            "size": 184160,
+            "path": "artifacts/pkm.realbrowser-0.3.0.tgz"
+          },
+          "manifestSha256": "6c68699d23e943f9888283255c5bcb7a549f1b75c67e100075e2712e71a0edb1",
+          "changelog": "- The Browser view (live view and session lists) is final: no \"Preview\" badge. Asking before new sites stays the default.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        },
+        {
           "version": "0.2.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -101,6 +135,81 @@
           "publishedAt": "2026-12-20T22:17:44.480Z"
         }
       ]
+    },
+    {
+      "id": "pkm.research-map",
+      "name": "Research Map",
+      "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "512f32074c6d72a47565296ec1359bf25d9a3e0a1382d8ed89cf931e5344125b",
+            "size": 98625,
+            "path": "artifacts/pkm.research-map-1.0.0.tgz"
+          },
+          "manifestSha256": "b3ba14e881bafb7ad403c9317cc9114d9ba7e7a8ce0c6a6f770af2f647095490",
+          "changelog": "- Research Map as its own view (Knowledge › Research Map), moved out of PKM's Knowledge browser (Research › Map) into\n  the Research suite: topics, legend, citations, hover, open a paper, search highlight; 11 languages.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.retrieval-adaptive",
+      "name": "Adaptive retrieval",
+      "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "00b96c9904f26ecb94f5e2100fe268017a82f7b5798ce134c137d4e7b4ec3a2b",
+            "size": 96894,
+            "path": "artifacts/pkm.retrieval-adaptive-1.0.0.tgz"
+          },
+          "manifestSha256": "eb6298412eee4cd5bea0ae4357c56f4ad71c34489c0ad820487ebf0b733291e6",
+          "changelog": "- pkm.retrieval-adaptive 1.0.0: learns locally which results you use and re-ranks the router's results (shadow, promotion, rollback; Settings › Retrieval learning). Moved out of PKM 5.1's bundle into the Retrieval models suite.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.retrieval-dense",
+      "name": "Dense retrieval (local model)",
+      "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "743adb8247ac1ab0dc6f3853f97660c3456c8a5a7cc55312f1aa09c867e8b783",
+            "size": 107192,
+            "path": "artifacts/pkm.retrieval-dense-1.0.0.tgz"
+          },
+          "manifestSha256": "66944a86a93e483ac988151f42c56cbc0073b0c2c46ebe0cfc1e0b83f5616c8a",
+          "changelog": "- pkm.retrieval-dense 1.0.0: dense (model-based) retrieval with a local embedding model (multilingual-e5), index generations, model packages; serves the router's dense and hybrid routes. Moved out of PKM 5.1's bundle into the Retrieval models suite.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -109,6 +218,14 @@
       "name": "Hello suite (pilot)",
       "description": "Pilot: the template plugin and a plugin that depends on it.",
       "versions": [
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "example.hello": "1.2.0",
+            "example.hello-greeter": "1.0.0"
+          },
+          "changelog": "example.hello 1.2.0, example.hello-greeter 1.0.0"
+        },
         {
           "version": "1.1.0",
           "plugins": {
@@ -133,6 +250,13 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. (The agent browser pkm.browser still ships with PKM.)",
       "versions": [
         {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.realbrowser": "0.3.0"
+          },
+          "changelog": "pkm.realbrowser 0.3.0"
+        },
+        {
           "version": "1.0.0",
           "plugins": {
             "pkm.realbrowser": "0.2.0"
@@ -140,7 +264,36 @@
           "changelog": "pkm.realbrowser 0.2.0"
         }
       ]
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.research-map": "1.0.0"
+          },
+          "changelog": "pkm.research-map 1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "retrieval-models",
+      "name": "Retrieval models",
+      "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.0.0",
+            "pkm.retrieval-adaptive": "1.0.0"
+          },
+          "changelog": "pkm.retrieval-dense 1.0.0, pkm.retrieval-adaptive 1.0.0"
+        }
+      ]
     }
   ],
-  "generatedAt": "2026-12-20T22:17:44.480Z"
+  "generatedAt": "2026-12-20T23:39:12.652Z"
 }

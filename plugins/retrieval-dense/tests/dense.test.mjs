@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createTestHost } from "@pkm/sdk/testing";
+import definition from "../dist/index.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const manifest = JSON.parse(fs.readFileSync(path.join(here, "../pkm-plugin.json"), "utf8"));
+const ID = "pkm.retrieval-dense";
+// The router is a PKM core plugin: from a built PKM checkout (PKM_REPO).
+const routerDir = process.env.PKM_REPO ? path.join(path.resolve(process.env.PKM_REPO), "plugins/retrieval") : path.join(here, "../../retrieval");
+const hasRouter = fs.existsSync(path.join(routerDir, "dist/index.js"));
+const python3 = (() => { try { execFileSync("python3", ["-c", "pass"]); return true; } catch { return false; } })();
+
+const doc = (kind, name, title, body, extra = {}) => ({
+  skill_id: `${kind}:${name}`, source_id: `pkm://${kind}s/${name}.md`, source_revision: "r1", source_uri: `pkm://${kind}s/${name}.md`,
+  content_type: kind, content_hash: `h-${name}`, title, description: "", body, metadata: {}, provenance: { provider: "pkm" }, read_only: false, ...extra,
+});
+const DOCS = [
+  doc("note", "Cars", "Garage notes", "# Garage\n\nThe automobile needs fresh oil.\n\n## Tyres\n\nRotate the wheels every spring.\n\n## Engine\n\nThe motor runs hot in summer; check the coolant.\n"),
+  doc("note", "Cooking", "Kitchen", "# Recipes\n\nBake bread with flour, water and yeast.\n"),
+  doc("skill", "Deploy", "Deploy a service", "# Deploy\n\nShip the release to production with the pipeline.\n"),
+  doc("note", "Hidden", "Hidden note", "automobile automobile", { visibility: "hidden" }),
+];
+
+/** The tiny test model (format pkm-hash): feature hashing over words, with a synonym table so it "understands" paraphrases. */
+function tinyModel(dir, synonyms = { vehicle: ["car", "automobile", "auto", "vehicle"], repair: ["repair", "fix", "maintenance", "service"], engine: ["engine", "motor"] }) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ format: "pkm-hash", dimensions: 256, name: "Tiny test model" }));
+  fs.writeFileSync(path.join(dir, "synonyms.json"), JSON.stringify(synonyms));
+  fs.writeFileSync(path.join(dir, "README.md"), "---\nlicense: mit\n---\n# Tiny\n");
+  return dir;
+}
+
+function knowledge(documents) {
+  const corpus = new Map(documents.map(d => [d.skill_id, d]));
+  return {
+    corpus,
+    stub: {
+      documents: params => {
+        const all = [...corpus.values()], offset = params.cursor ? Number(params.cursor) : 0;
+        return { corpusRevision: `rev-${corpus.size}`, documents: all.slice(offset, offset + 2), next: offset + 2 < all.length ? String(offset + 2) : null };
+      },
+      document: ({ kind, path: p }) => ({ document: corpus.get(`${kind}:${p.replace(/\.md$/, "")}`) ?? null }),
+    },
+  };
+}
+
+async function setup(t, { documents = DOCS, plugins = [], stubs = {} } = {}) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-dense-test-"));
+  const k = knowledge(documents);
+  const host = await createTestHost([{ manifest, definition }, ...plugins], { "pkm.knowledge": k.stub, ...stubs });
+  t.after(async () => { await host.dispose(); fs.rmSync(scratch, { recursive: true, force: true }); });
+  const models = (method, params = {}) => host.call("pkm.retrieval.models", method, params);
+  const backend = (method, params = {}) => host.call("pkm.retrieval.backend", method, params, undefined, { provider: ID });
+  return { host, k, scratch, models, backend };
+}
+
+/** Import a folder, approving the folder permission the plugin asks for (as the user would in Settings). */
+async function importApproved(host, models, folder, params = {}) {
+  const first = await models("import", { path: folder, ...params });
+  if (first.result.state !== "needs-approval") return first;
+  assert.equal(first.result.approval.state, "pending");
+  await host.decideApproval(first.result.approval.id, "approve");
+  return models("import", { path: folder, ...params });
+}
+
+const until = async (check, ms = 10_000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value || Date.now() > end) return value;
+    await new Promise(r => setTimeout(r, 25));
+  }
+};
+const ready = backend => until(async () => { const s = await backend("status"); return s.ready && !s.building ? s : null; });
+
+test("model packages: import asks for the folder, checks every file, registers with pkm.gc; damage is found; remove frees it", async t => {
+  const { host, scratch, models } = await setup(t);
+  const folder = tinyModel(path.join(scratch, "tiny"));
+  const r = await importApproved(host, models, folder, { id: "tiny" });
+  assert.deepEqual(host.permissions(ID)[0].filesystem, [{ path: folder, access: "ro" }]);
+  const m = r.result;
+  assert.deepEqual([m.id, m.format, m.dimensions, m.licence, m.pinned, m.verified, Object.keys(m.files).sort()],
+    ["tiny", "pkm-hash", 256, "mit", false, true, ["README.md", "config.json", "synonyms.json"]]);
+  assert.match(m.digest, /^[0-9a-f]{64}$/);
+  const overview = r.overview;
+  assert.equal(overview.status.state, "no-model");
+  assert.match(overview.status.message, /Dense search is off/);
+  assert.equal(overview.models[0].folder, path.join(overview.storage.folder, "tiny"));
+  assert.deepEqual(overview.catalog.map(c => [c.id, c.licence, c.installed]), [["multilingual-e5-small", "MIT", false], ["multilingual-e5-base", "MIT", false]]);
+  const record = host.gcRecords(ID).find(g => g.path.endsWith("/models/tiny"));
+  assert.ok(record && record.kind === "cache" && record.releasedAt === null, "the installed model is a pinned pkm.gc cache");
+  assert.ok(host.gcRecords(ID).filter(g => g.kind === "temp").every(g => g.releasedAt !== null), "the staging folder is released");
+
+  assert.equal((await models("verify", { id: "tiny" })).result.verified, true);
+  fs.appendFileSync(path.join(overview.storage.folder, "tiny", "synonyms.json"), " ");
+  const damaged = await models("verify", { id: "tiny" });
+  assert.equal(damaged.result.verified, false);
+  assert.match(damaged.result.problems[0], /^synonyms\.json: /);
+  await assert.rejects(models("use", { id: "tiny" }), /failed its last check/);
+
+  const removed = await models("remove", { id: "tiny" });
+  assert.equal(removed.result.removed, true);
+  assert.ok(removed.result.freedBytes > 0);
+  assert.equal(fs.existsSync(path.join(overview.storage.folder, "tiny")), false);
+  assert.notEqual(host.gcRecords(ID).find(g => g.path.endsWith("/models/tiny")).releasedAt, null);
+  await assert.rejects(importApproved(host, models, path.join(scratch, "nothing-here")), /does not exist|cannot read|has no files/);
+});
+
+test("dense search: generations embed documents and L2 sections, find paraphrases, update incrementally and roll back", async t => {
+  const { host, k, scratch, models, backend } = await setup(t);
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  assert.deepEqual((await backend("status")).routes, [], "no model: the backend serves no route");
+  await models("use", { id: "tiny" });
+  let s = await ready(backend);
+  assert.equal(s.state, "ready");
+  assert.equal(s.generation, 1);
+  assert.equal(s.documents, DOCS.length);
+  assert.equal(s.sections, 3, "Garage has three Markdown sections; one-section documents only embed their head");
+  assert.deepEqual(s.routes, ["semantic"]);
+  assert.deepEqual(s.model, { id: "tiny", name: "Tiny test model", dimensions: 256, digest: s.model.digest, revision: null, pinned: false });
+
+  // "car repair" shares no word with the Garage note ("automobile", "fix" … "maintenance"); the model maps them.
+  let r = await backend("search", { query: "car motor", limit: 2 });
+  assert.equal(r.ok, true);
+  assert.equal(r.hits[0].skill_id, "note:Cars");
+  assert.ok(!r.hits.some(h => h.skill_id === "note:Hidden"), "hidden documents are never returned");
+  const [best] = r.hits[0].passages;
+  assert.equal(best.level, "l2-section");
+  assert.equal(best.scope, "# Garage > ## Engine");
+  assert.match(best.id, /^passage:[0-9a-f]{64}$/);
+  assert.ok(r.hits[0].snippets[0].text.startsWith("## Engine"));
+  assert.ok(r.hits[0].dense.section >= r.hits[0].dense.head, "a document scores its best unit (max-pool)");
+  assert.deepEqual((await backend("search", { query: "car", kinds: ["skill"] })).hits.map(h => h.content_type), ["skill"]);
+  assert.deepEqual((await backend("search", { query: "car", route: "lexical" })).code, "route-unavailable");
+  const c = await backend("candidates", { query: "automobile", limit: 2 });
+  assert.equal(c.schema, "pkm.retrieval-dense.candidates/v1");
+  assert.deepEqual(Object.keys(c.candidates[0]).sort(), ["best_section", "content_type", "head_score", "rank", "score", "section_score", "skill_id", "source_id"]);
+
+  // One note changes: generation 2 embeds only that note, every other unit is reused.
+  k.corpus.set("note:Cooking", { ...k.corpus.get("note:Cooking"), body: "# Recipes\n\nService the vehicle after dinner.\n", source_revision: "r2" });
+  await host.emit("knowledge.changed", { kind: "note", path: "Cooking.md", skillId: "note:Cooking" });
+  s = await ready(backend);
+  const g2 = s.generations.find(g => g.id === 2);
+  assert.deepEqual([s.generation, g2.reason, g2.embedded, g2.reused], [2, "knowledge.changed", 1, s.generations.find(g => g.id === 1).units - 1]);
+  assert.ok((await backend("search", { query: "car repair" })).hits.slice(0, 2).some(h => h.skill_id === "note:Cooking"));
+  // Roll back to generation 1; a rebuild makes generation 3 from the corpus (all reused).
+  s = await backend("activate", { generation: 1 });
+  assert.deepEqual(s.generations.map(g => [g.id, g.state]), [[2, "previous"], [1, "active"]]);
+  s = await backend("rebuild");
+  assert.equal(s.generation, 3);
+  assert.equal(s.generations[0].embedded, 1, "only the changed note is embedded again");
+  assert.ok(host.gcRecords(ID).some(g => g.path.endsWith("/generations")), "index generations are registered with pkm.gc");
+
+  // Turning dense search off keeps the package; removing the model drops its generations.
+  await models("use", { id: null });
+  assert.equal((await backend("status")).state, "no-model");
+  assert.equal((await backend("search", { query: "car" })).code, "no-model");
+  await models("remove", { id: "tiny" });
+  assert.deepEqual((await backend("status")).generations, []);
+});
+
+test("the Python helper speaks the JSON-lines protocol through pkm.process and embeds like the in-process model", { skip: !python3 && "python3 is not installed" }, async t => {
+  const { host, scratch, models, backend } = await setup(t);
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("use", { id: "tiny" });
+  const inProcess = await ready(backend);
+  const expected = await backend("search", { query: "automobile maintenance", limit: 3 });
+  await models("configure", { python: "python3", hashInPython: true });
+  const check = await models("check");
+  assert.equal(check.ok, true, check.message);
+  assert.match(check.versions.python, /^3\./);
+  assert.equal(host.processes().filter(p => p.running).length, 1, "one long-lived helper");
+  const viaPython = await backend("search", { query: "automobile maintenance", limit: 3 });
+  assert.deepEqual(viaPython.hits.map(h => h.skill_id), expected.hits.map(h => h.skill_id));
+  for (const [i, h] of viaPython.hits.entries()) assert.ok(Math.abs(h.score - expected.hits[i].score) < 1e-6);
+  const rebuilt = await backend("rebuild");
+  assert.deepEqual([rebuilt.generations[0].embedded, rebuilt.generations[0].reused], [0, inProcess.generations[0].units], "same model bundle: every vector is reused");
+  // A Python that cannot load the model: the status says so in plain language and search answers "runtime-error".
+  await models("configure", { python: path.join(scratch, "no-such-python") });
+  const broken = await models("check");
+  assert.equal(broken.ok, false);
+  assert.equal((await backend("search", { query: "car" })).ok, false);
+});
+
+test("download: asks for network access, refuses files that differ from the published checksums and cleans up", async t => {
+  const server = http.createServer((req, res) => { res.writeHead(200); res.end("not the real model"); });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const { host, models } = await setup(t);
+  await models("configure", { baseUrl: base });
+  const asked = await models("install", { model: "multilingual-e5-small" });
+  assert.equal(asked.result.state, "needs-approval");
+  assert.match(asked.result.reason, /Download Multilingual E5 Small \(\d+ MB, licence MIT\)/);
+  await host.decideApproval(asked.result.approval.id, "approve");
+  const started = await models("install", { model: "multilingual-e5-small" });
+  assert.equal(started.result.state, "running");
+  const job = await until(async () => (await models("list")).jobs.find(j => j.id === "multilingual-e5-small" && j.state !== "running"));
+  assert.equal(job.state, "failed");
+  assert.match(job.error, /size or checksum differs/);
+  assert.deepEqual((await models("list")).models, []);
+  assert.ok(host.gcRecords(ID).filter(g => g.kind === "temp").every(g => g.releasedAt !== null && !fs.existsSync(g.path)));
+  await assert.rejects(models("install", { model: "unknown" }), /not in the model catalog/);
+  await assert.rejects(models("configure", { baseUrl: "http://example.com" }), /https/);
+});
+
+test("router: route lexical | dense | hybrid per query, auto default, fallback to keyword search without a model, learning hooks", { skip: !hasRouter && "needs PKM's plugins/retrieval built: set PKM_REPO" }, async t => {
+  const router = { manifest: JSON.parse(fs.readFileSync(path.join(routerDir, "pkm-plugin.json"), "utf8")), definition: (await import(path.join(routerDir, "dist/index.js"))).default };
+  // A lexical (bm25-level) backend that knows only literal words: "car" finds nothing, "deploy" finds the skill.
+  const lexicalHit = d => ({ ...d, score: 2, snippets: [] });
+  const bm25 = { manifest: { schema: "pkm.plugin/v3", id: "t.bm25", name: "t", description: "t", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "x.js",
+    provides: { capabilities: { "pkm.retrieval.backend": { major: 1, multi: true } } }, files: {} },
+  definition: { capabilities: { "pkm.retrieval.backend": {
+    status: () => ({ backend: "bm25", level: "bm25", ready: true, routes: ["lexical"], generation: 7 }),
+    search: p => p.route !== "lexical" ? { ok: false, code: "route-unavailable", hits: [] }
+      : { ok: true, generation: 7, hits: DOCS.filter(d => d.visibility !== "hidden" && p.query.toLowerCase().split(/\s+/).some(w => d.body.toLowerCase().includes(w))).map(lexicalHit) },
+  } } } };
+  const { host, scratch, models, backend } = await setup(t, { plugins: [router, bm25] });
+  const search = params => host.call("pkm.retrieval", "search", params);
+
+  let r = await search({ query: "car" });
+  assert.deepEqual([r.requested_route, r.route, r.semantic_status], ["auto", "lexical", "off"], "auto without a model is keyword search");
+  r = await search({ query: "deploy", route: "dense" });
+  assert.deepEqual([r.ok, r.route, r.semantic_status, r.fallback?.to, r.hits.map(h => h.skill_id)], [true, "dense", "fallback", "lexical", ["skill:Deploy"]]);
+  r = await search({ query: "deploy", route: "hybrid" });
+  assert.deepEqual([r.semantic_status, r.fallback?.from, r.hits.map(h => h.skill_id)], ["fallback", "hybrid", ["skill:Deploy"]]);
+  assert.deepEqual((await search({ query: "deploy", route: "semantic" })).hits, [], "legacy semantic keeps answering no hits without a model");
+
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("use", { id: "tiny" });
+  await ready(backend);
+  await new Promise(resolve => setTimeout(resolve, 2_100)); // the router caches backend status for 2 s
+  r = await search({ query: "car", route: "lexical" });
+  assert.deepEqual(r.hits, [], "keyword search does not know cars are automobiles");
+  r = await search({ query: "car", route: "dense", features: true });
+  assert.deepEqual([r.route, r.semantic_status, r.hits[0].skill_id, r.hits[0].sources, r.fallback], ["dense", "ready", "note:Cars", ["semantic"], undefined]);
+  assert.equal(r.hits[0].passages[0].level, "l2-section");
+  r = await search({ query: "deploy car", features: true });
+  assert.deepEqual([r.requested_route, r.route, r.semantic_status], ["auto", "hybrid", "ready"], "auto is hybrid once a dense index is ready");
+  const both = r.hits.find(h => h.skill_id === "skill:Deploy");
+  assert.deepEqual([both.score_semantics, both.sources], ["rrf", ["lexical", "semantic"]]);
+  assert.deepEqual(Object.keys(both.features).sort(), ["dense", "fused_rank", "lexical", "priority", "rrf"]);
+  assert.deepEqual([both.features.lexical.backend, both.features.lexical.level, both.features.dense.backend, both.features.dense.level], ["t.bm25", "bm25", ID, "dense"]);
+  assert.ok(both.features.dense.score > 0 && both.features.rrf > 0);
+  assert.equal(r.ready_generation, 7, "the keyword generation stays the reported one");
+  // Hooks: one durable retrieval.searched per answered search, with candidates and features but no query text.
+  const events = host.published.filter(e => e.topic === "retrieval.searched");
+  const last = events.at(-1).payload;
+  assert.deepEqual([last.schema, last.route, last.effective_route, last.retrieval_id], ["pkm.retrieval.searched/v1", "auto", "hybrid", r.retrieval_id]);
+  assert.equal(last.query, undefined);
+  assert.match(last.query_sha256, /^[0-9a-f]{64}$/);
+  assert.equal(last.query_terms.length, 2);
+  assert.ok(last.candidates[0].features.fused_rank === 1);
+  const feedback = await host.callTool("pkm.retrieval", "retrieval_feedback", { retrieval_id: r.retrieval_id, relevant_source_ids: [both.source_id], complete: true });
+  assert.equal(JSON.parse(feedback.content[0].text).recorded, true);
+  const judged = host.published.filter(e => e.topic === "retrieval.feedback").at(-1).payload;
+  assert.deepEqual([judged.retrieval_id, judged.relevant_source_ids, judged.complete], [r.retrieval_id, [both.source_id], true]);
+});

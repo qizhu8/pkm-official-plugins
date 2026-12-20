@@ -1,0 +1,80 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.research-map",
+  "name": "Research Map",
+  "names": {
+    "zh-hans": "研究地图",
+    "es": "Mapa de investigación",
+    "ja": "リサーチマップ",
+    "ko": "연구 지도",
+    "fr": "Carte de la recherche",
+    "de": "Forschungskarte",
+    "pt-br": "Mapa de pesquisa",
+    "it": "Mappa della ricerca",
+    "ru": "Карта исследований",
+    "ar": "خريطة الأبحاث"
+  },
+  "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "pkm.research-map": 1
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.root": 1,
+      "pkm.gc": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "map",
+        "title": "Research Map",
+        "titles": {
+          "zh-hans": "研究地图",
+          "es": "Mapa de investigación",
+          "ja": "リサーチマップ",
+          "ko": "연구 지도",
+          "fr": "Carte de la recherche",
+          "de": "Forschungskarte",
+          "pt-br": "Mapa de pesquisa",
+          "it": "Mappa della ricerca",
+          "ru": "Карта исследований",
+          "ar": "خريطة الأبحاث"
+        },
+        "location": "main",
+        "entry": "ui/index.html",
+        "preview": true,
+        "group": "knowledge",
+        "icon": "graph-scatter"
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "fb3c4c6d01bde28ad3eff2732f7d04b724eeb07cccc9e34a237e9c8467b3fe88",
+    "ui/index.html": "bf532424a067b07b4e8d556511c04dc4c3e745a4979a764cb42bdfcc27e491b1",
+    "ui/locales/ar.js": "820c4c67b921002be00d18344075924ae219ed0bdd1194ef7b8c9fab4f0e695e",
+    "ui/locales/de.js": "d8c98d35d494560b8795e280185c21b4cb1fa20738bb465af3c66aea3baee352",
+    "ui/locales/en.js": "8fda7cd6ca182dd2bf85ea215a3e916e2fbc28ed7661e4f2251711d2be57ef28",
+    "ui/locales/es.js": "4eb24ab42f9ec4adc12d891ee541a0a98b2ba6fe4cbd33d0553aa683856358b4",
+    "ui/locales/fr.js": "0092cb24b40d791873db1715a5a754e2ef50110aeb56e7ffec7c4482d2a5cb14",
+    "ui/locales/it.js": "af84387ace499368f68b286ff0ee7740ce7613201a44514aaece3412f76c6229",
+    "ui/locales/ja.js": "f5143208de03e679a099153be1d0168613f781e1878ea2a723e7555185606474",
+    "ui/locales/ko.js": "8b0ff8d653e546dea5b4b7b9054dbca6c5492e845c8a17190704e4f03ecd4ce5",
+    "ui/locales/pt-br.js": "1edf8acfe20519ea3bc51395a1b197645c8d6917b2a3077ba9834dfe89393446",
+    "ui/locales/ru.js": "d5212f97067b3568b68c6f94628ad447f82e8694bd40564a8a64eed4bfdc1a30",
+    "ui/locales/zh-hans.js": "adb1be5293d1bcf467f79a619e5554f89733ffc1286dba0405d4cd7173658d86",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
+    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+  }
+}

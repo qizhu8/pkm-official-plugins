@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="learn.title">Retrieval learning</title>
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <style>
+    .learn-stack { display: flex; flex-direction: column; gap: var(--pkm-gap-m); max-width: 1080px; }
+    .learn-row { display: flex; align-items: center; gap: var(--pkm-gap-m); flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="pkm-view">
+    <div class="pkm-content learn-stack">
+      <div class="pkm-section-head"><h2 data-i18n="learn.title">Retrieval learning</h2>
+        <div class="pkm-toolbar">
+          <button id="train" class="pkm-btn icon" data-i18n-title="learn.train" title="Train now"><span class="codicon codicon-play"></span></button>
+          <button id="rollback" class="pkm-btn icon" data-i18n-title="learn.rollback" title="Roll back"><span class="codicon codicon-discard"></span></button>
+          <button id="forget" class="pkm-btn icon danger" data-i18n-title="learn.forget" title="Forget collected data"><span class="codicon codicon-trash"></span></button>
+          <button id="refresh" class="pkm-btn icon" data-i18n-title="learn.refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
+        </div>
+      </div>
+      <div id="banner" class="pkm-banner"><span id="banner-icon" class="codicon codicon-info"></span><span id="headline"></span></div>
+      <div class="learn-row">
+        <span class="pkm-muted" data-i18n="learn.mode">Mode</span>
+        <div class="pkm-seg" id="mode">
+          <button data-value="off" aria-pressed="false"><span class="codicon codicon-circle-slash"></span><span data-i18n="learn.mode.off">Off</span></button>
+          <button data-value="shadow" aria-pressed="false"><span class="codicon codicon-eye"></span><span data-i18n="learn.mode.shadow">Test in background</span></button>
+          <button data-value="auto" aria-pressed="false"><span class="codicon codicon-rocket"></span><span data-i18n="learn.mode.auto">Automatic</span></button>
+        </div>
+      </div>
+      <p id="mode-help" class="pkm-muted"></p>
+      <dl class="pkm-facts" id="facts"></dl>
+      <div class="pkm-section-head"><h3 data-i18n="learn.versions">Model versions</h3><span id="version-count" class="pkm-count">0</span></div>
+      <table class="pkm-table">
+        <thead><tr>
+          <th data-i18n="learn.col.version">Version</th><th data-i18n="learn.col.state">State</th><th data-i18n="learn.col.created">Created</th>
+          <th class="num" data-i18n="learn.col.trained">Trained on</th><th data-i18n="learn.col.offline">Offline test (L1 → model)</th>
+          <th data-i18n="learn.col.online">On your searches</th><th></th>
+        </tr></thead>
+        <tbody id="versions"></tbody>
+      </table>
+      <p id="no-versions" class="pkm-empty" data-i18n="learn.noVersions">No model yet. The first one is trained once enough searches have feedback.</p>
+      <div class="pkm-section-head"><h3 data-i18n="learn.privacy">Privacy</h3><span class="pkm-chip ok" data-i18n="learn.privacy.badge">On this computer</span></div>
+      <p class="pkm-muted" data-i18n="learn.privacy.text">Everything stays on this computer. PKM keeps salted fingerprints of query words and documents, which result was opened, read, cited or rated, and the models it trained. It never stores your query text or document content, and it never learns from folders marked private.</p>
+    </div>
+  </div>
+  <script>
+    const t = (key, vars) => PKM.t(key, vars);
+    const $ = id => document.getElementById(id);
+    const el = (tag, attrs = {}, ...children) => {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === "class") node.className = v; else if (k === "text") node.textContent = v; else node.setAttribute(k, v);
+      }
+      node.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false && c !== ""));
+      return node;
+    };
+    const num = n => Number(n).toLocaleString(PKM.i18n.locale);
+    const pct = x => `${(x * 100).toLocaleString(PKM.i18n.locale, { maximumFractionDigits: 1 })}%`;
+    const when = at => (at ? new Date(at).toLocaleString(PKM.i18n.locale) : t("learn.never"));
+    const searches = n => (n === 1 ? t("learn.search1") : t("learn.searches", { n: num(n) }));
+    const fact = (label, value) => el("div", {}, el("dt", { text: label }), el("dd", { text: String(value) }));
+    const runText = run => t(`learn.run.${run.outcome === "waiting" && run.reason === "no-new-feedback" ? "noNew" : run.outcome}`,
+      { have: num(run.have ?? 0), need: num(run.need ?? 0), version: run.version ?? "" });
+    const call = (method, args = {}) => PKM.capability("pkm.retrieval-adaptive", method, args);
+    const TONE = { off: "", idle: "", collecting: "info", learning: "info", shadow: "info", serving: "ok" };
+    const STATE_TONE = { serving: "ok", shadow: "info", retired: "idle", rejected: "err" };
+    let data = null, busy = false;
+
+    function render() {
+      const s = data;
+      $("banner").className = `pkm-banner ${TONE[s.summary] ?? ""}`;
+      $("banner-icon").className = `codicon codicon-${s.summary === "serving" ? "check" : s.summary === "off" ? "circle-slash" : "info"}`;
+      $("headline").textContent = t(`learn.summary.${s.summary}`, { have: num(s.collected.withFeedback), need: num(s.collected.needed), version: s.serving ?? s.shadow ?? "" });
+      for (const b of $("mode").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === s.mode));
+      $("mode-help").textContent = t(`learn.mode.${s.mode}.help`);
+      const run = s.lastRun;
+      $("facts").replaceChildren(
+        fact(t("learn.fact.searches"), num(s.collected.searches)),
+        fact(t("learn.fact.feedback"), num(s.collected.withFeedback)),
+        fact(t("learn.fact.serving"), s.serving ?? t("learn.l1")),
+        fact(t("learn.fact.shadow"), s.shadow ?? t("learn.none")),
+        fact(t("learn.fact.lastRun"), run ? `${when(run.at)} · ${runText(run)}` : t("learn.never")),
+        fact(t("learn.fact.budget"), run?.cpuMs ? t("learn.cpu", { used: num(run.cpuMs), budget: num(s.budgetMs) }) : t("learn.cpuBudget", { budget: num(s.budgetMs) })));
+      $("version-count").textContent = num(s.versions.length);
+      $("no-versions").hidden = s.versions.length > 0;
+      $("versions").replaceChildren(...s.versions.map(v => {
+        const off = v.offline;
+        const offline = off.holdout ? `${pct(off.baseline.mrr)} → ${pct(off.model.mrr)} (${searches(off.holdout)})` : t("learn.tooFew");
+        const o = v.online;
+        const online = o && o.searches ? (v.state === "shadow" ? t("learn.online.shadow", { served: pct(o.served), model: pct(o.candidate), n: num(o.searches) })
+          : t("learn.online.serving", { l1: pct(o.baseline), model: pct(o.candidate), n: num(o.searches) })) : "—";
+        const actions = el("span", {});
+        if (v.state === "shadow" || v.state === "retired") actions.append(el("button", { class: "pkm-btn icon", "data-promote": v.version, title: t("learn.promote") }, el("span", { class: "codicon codicon-arrow-up" })));
+        return el("tr", { class: v.state === "serving" ? "current" : null },
+          el("td", { class: "pkm-mono", text: v.version }), el("td", {}, el("span", { class: `pkm-chip ${STATE_TONE[v.state] ?? ""}`, text: t(`learn.state.${v.state}`) })),
+          el("td", { text: when(v.createdAt) }), el("td", { class: "num", text: searches(v.trainedOn.searches) }),
+          el("td", { text: offline, title: t("learn.mrrHelp") }), el("td", { text: online, title: t("learn.mrrHelp") }), el("td", {}, actions));
+      }));
+      $("rollback").disabled = !s.serving || busy;
+      $("rollback").title = s.serving ? t(s.rollbackTo ? "learn.rollbackTo" : "learn.rollbackL1", { version: s.rollbackTo ?? "" }) : t("learn.rollback");
+      $("train").disabled = s.mode === "off" || busy;
+    }
+
+    // Actions run one after another (a click during a refresh waits for it instead of being lost).
+    let chain = Promise.resolve();
+    function act(work, done) {
+      chain = chain.then(async () => {
+        busy = true;
+        if (data) render();
+        try { const next = await work(); data = next.status ?? next; if (done) PKM.toast(done(next), { icon: "check" }); }
+        catch (error) { PKM.toast(error.message, { icon: "error" }); }
+        finally { busy = false; if (data) render(); }
+      });
+      return chain;
+    }
+    const load = () => act(() => call("status"));
+    $("refresh").onclick = load;
+    $("mode").addEventListener("click", e => {
+      const b = e.target.closest("button[data-value]");
+      if (b && data && b.dataset.value !== data.mode) act(() => call("setMode", { mode: b.dataset.value }));
+    });
+    $("train").onclick = () => act(() => call("train"), r => runText(r.run));
+    $("rollback").onclick = () => act(() => call("rollback"), () => t("learn.rolledBack"));
+    $("versions").addEventListener("click", e => {
+      const b = e.target.closest("button[data-promote]");
+      if (b) act(() => call("promote", { version: b.dataset.promote }), () => t("learn.promoted", { version: b.dataset.promote }));
+    });
+    $("forget").onclick = async () => {
+      if (await PKM.confirm({ title: t("learn.forget"), message: t("learn.forget.confirm"), ok: t("learn.forget.ok"), danger: true }))
+        act(() => call("forget"), () => t("learn.forgotten"));
+    };
+    PKM.onShow(load);
+    load();
+  </script>
+</body>
+</html>

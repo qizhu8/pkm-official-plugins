@@ -1,0 +1,114 @@
+{
+  "model": {
+    "id": "multilingual-e5-small",
+    "name": "Multilingual E5 Small",
+    "dimensions": 384,
+    "pinned": true,
+    "real": true
+  },
+  "corpus": {
+    "documents": 240,
+    "targets": 40,
+    "sections": 80,
+    "units": 320
+  },
+  "buildMs": 7457,
+  "results": {
+    "keyword/lexical": {
+      "recall@1": 1,
+      "recall@5": 1,
+      "recall@10": 1,
+      "mrr": 1,
+      "p50ms": 2,
+      "p95ms": 6
+    },
+    "keyword/dense": {
+      "recall@1": 1,
+      "recall@5": 1,
+      "recall@10": 1,
+      "mrr": 1,
+      "p50ms": 16,
+      "p95ms": 23
+    },
+    "keyword/hybrid": {
+      "recall@1": 1,
+      "recall@5": 1,
+      "recall@10": 1,
+      "mrr": 1,
+      "p50ms": 19,
+      "p95ms": 24
+    },
+    "paraphrase/lexical": {
+      "recall@1": 0.05,
+      "recall@5": 0.225,
+      "recall@10": 0.3,
+      "mrr": 0.125,
+      "p50ms": 1,
+      "p95ms": 3
+    },
+    "paraphrase/dense": {
+      "recall@1": 0.65,
+      "recall@5": 0.9,
+      "recall@10": 0.9,
+      "mrr": 0.76,
+      "p50ms": 15,
+      "p95ms": 20
+    },
+    "paraphrase/hybrid": {
+      "recall@1": 0.625,
+      "recall@5": 0.9,
+      "recall@10": 0.9,
+      "mrr": 0.748,
+      "p50ms": 20,
+      "p95ms": 24
+    },
+    "zh/lexical": {
+      "recall@1": 0.025,
+      "recall@5": 0.025,
+      "recall@10": 0.025,
+      "mrr": 0.025,
+      "p50ms": 1,
+      "p95ms": 3
+    },
+    "zh/dense": {
+      "recall@1": 0.825,
+      "recall@5": 0.95,
+      "recall@10": 0.975,
+      "mrr": 0.887,
+      "p50ms": 15,
+      "p95ms": 19
+    },
+    "zh/hybrid": {
+      "recall@1": 0.825,
+      "recall@5": 0.95,
+      "recall@10": 0.975,
+      "mrr": 0.887,
+      "p50ms": 18,
+      "p95ms": 20
+    },
+    "identifier/lexical": {
+      "recall@1": 1,
+      "recall@5": 1,
+      "recall@10": 1,
+      "mrr": 1,
+      "p50ms": 1,
+      "p95ms": 5
+    },
+    "identifier/dense": {
+      "recall@1": 0.425,
+      "recall@5": 0.7,
+      "recall@10": 0.7,
+      "mrr": 0.532,
+      "p50ms": 14,
+      "p95ms": 18
+    },
+    "identifier/hybrid": {
+      "recall@1": 0.95,
+      "recall@5": 1,
+      "recall@10": 1,
+      "mrr": 0.975,
+      "p50ms": 18,
+      "p95ms": 21
+    }
+  }
+}

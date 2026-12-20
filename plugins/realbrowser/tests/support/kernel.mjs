@@ -11,7 +11,10 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
 export const pluginDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const monorepo = path.resolve(pluginDir, "../..");
+// A built PKM checkout (PKM_REPO) supplies the kernel, plugin host and shell; else the PKM monorepo layout.
+const monorepo = process.env.PKM_REPO ? path.resolve(process.env.PKM_REPO) : path.resolve(pluginDir, "../..");
+/** A PKM core plugin folder (e.g. "credentials") of that checkout. */
+export const corePluginDir = name => path.join(monorepo, "plugins", name);
 export const kernelBin = process.env.PKM_KERNEL_BIN ?? path.join(monorepo, "framework/kernel/target/debug/pkm-kernel");
 export const pluginHost = process.env.PKM_PLUGIN_HOST ?? path.join(monorepo, "framework/plugin-host/dist/main.js");
 export const uiShell = process.env.PKM_UI_SHELL ?? path.join(monorepo, "framework/ui-shell");

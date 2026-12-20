@@ -24,6 +24,23 @@
       "plugins": [
         "pkm.realbrowser"
       ]
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
+      "plugins": [
+        "pkm.research-map"
+      ]
+    },
+    {
+      "id": "retrieval-models",
+      "name": "Retrieval models",
+      "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
+      "plugins": [
+        "pkm.retrieval-dense",
+        "pkm.retrieval-adaptive"
+      ]
     }
   ]
 }

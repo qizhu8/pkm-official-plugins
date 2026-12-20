@@ -2,8 +2,20 @@
   "schema": "pkm.plugin/v3",
   "id": "example.hello",
   "name": "Hello",
+  "names": {
+    "zh-hans": "你好",
+    "es": "Hola",
+    "ja": "こんにちは",
+    "ko": "안녕하세요",
+    "fr": "Bonjour",
+    "de": "Hallo",
+    "pt-br": "Olá",
+    "it": "Ciao",
+    "ru": "Привет",
+    "ar": "مرحبًا"
+  },
   "description": "Template plugin: one command, one MCP tool, one capability and one view.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -16,7 +28,19 @@
     "commands": [
       {
         "id": "greet",
-        "title": "Say hello"
+        "title": "Say hello",
+        "titles": {
+          "zh-hans": "打个招呼",
+          "es": "Saludar",
+          "ja": "あいさつする",
+          "ko": "인사하기",
+          "fr": "Dire bonjour",
+          "de": "Hallo sagen",
+          "pt-br": "Dizer olá",
+          "it": "Saluta",
+          "ru": "Поздороваться",
+          "ar": "قل مرحبًا"
+        }
       }
     ],
     "tools": [
@@ -59,7 +83,19 @@
       {
         "key": "greeting",
         "title": "Greeting word",
-        "default": "Hello"
+        "default": "Hello",
+        "titles": {
+          "zh-hans": "问候语",
+          "es": "Palabra de saludo",
+          "ja": "あいさつの言葉",
+          "ko": "인사말",
+          "fr": "Mot de salutation",
+          "de": "Grußwort",
+          "pt-br": "Palavra de saudação",
+          "it": "Parola di saluto",
+          "ru": "Слово приветствия",
+          "ar": "كلمة التحية"
+        }
       }
     ]
   },
@@ -79,7 +115,7 @@
     "ui/locales/zh-hans.js": "faa329fcb19a02763d4e58bf714c4b376a95718df94e5487dd316c9073ee57f1",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "a097166db66392006377c6bfeda873aff6a2fc05a5a12e0eb412831c08639a8c",
-    "ui/pkm-ui/pkm-ui.js": "05fc31b374821c03f3a69e7836eebad0c7e6807eebe2e6c1f084516654498ca0"
+    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
+    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
   }
 }
