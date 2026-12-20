@@ -1,0 +1,754 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.realbrowser",
+  "name": "Real Browser",
+  "names": {
+    "zh-hans": "真实浏览器",
+    "es": "Navegador real",
+    "ja": "リアル ブラウザー",
+    "ko": "실제 브라우저",
+    "fr": "Navigateur réel",
+    "de": "Echter Browser",
+    "pt-br": "Navegador real",
+    "it": "Browser reale",
+    "ru": "Настоящий браузер",
+    "ar": "متصفح حقيقي"
+  },
+  "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+  "version": "0.2.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "pkm.realbrowser": 1,
+      "pkm.computer": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.cleanup": {
+        "major": 1,
+        "multi": true
+      }
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.process": 1,
+      "pkm.secrets": 1,
+      "pkm.authorize": 1,
+      "pkm.settings": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.portal": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.speech": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.credentials": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "privileges": [
+    "process",
+    "unconfined",
+    "approvals"
+  ],
+  "resources": {
+    "memoryMb": 512
+  },
+  "events": {
+    "publish": [
+      "realbrowser.*"
+    ]
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "windows",
+        "title": "Real Browser: list windows",
+        "titles": {
+          "zh-hans": "真实浏览器：列出窗口",
+          "es": "Navegador real: listar ventanas",
+          "ja": "リアル ブラウザー: ウィンドウを一覧表示",
+          "ko": "실제 브라우저: 창 목록",
+          "fr": "Navigateur réel : lister les fenêtres",
+          "de": "Echter Browser: Fenster auflisten",
+          "pt-br": "Navegador real: listar janelas",
+          "it": "Browser reale: elenca le finestre",
+          "ru": "Настоящий браузер: список окон",
+          "ar": "متصفح حقيقي: سرد النوافذ"
+        }
+      },
+      {
+        "id": "revoke-all",
+        "title": "Real Browser: revoke all agent access",
+        "titles": {
+          "zh-hans": "真实浏览器：撤销智能体的全部访问权限",
+          "es": "Navegador real: revocar todo el acceso de los agentes",
+          "ja": "リアル ブラウザー: エージェントのアクセスをすべて取り消す",
+          "ko": "실제 브라우저: 에이전트 액세스 모두 취소",
+          "fr": "Navigateur réel : révoquer tous les accès des agents",
+          "de": "Echter Browser: Gesamten Agentenzugriff widerrufen",
+          "pt-br": "Navegador real: revogar todo o acesso dos agentes",
+          "it": "Browser reale: revoca tutti gli accessi degli agenti",
+          "ru": "Настоящий браузер: отозвать весь доступ агентов",
+          "ar": "متصفح حقيقي: إلغاء كل وصول الوكلاء"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "identities",
+        "description": "List the user's browser identities (name, country, proxy, whether agents have access). Agents get nothing else until the user grants access to an identity or window in PKM › Tools › Browser.",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [],
+          "properties": {}
+        }
+      },
+      {
+        "name": "windows",
+        "description": "List open windows; tabs (url, title, targetId) only for windows the user let agents use.",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [],
+          "properties": {}
+        }
+      },
+      {
+        "name": "open_window",
+        "description": "Open a window of an identity (needs the user's grant for that identity; audio: true needs the audio grant and gives the window agent audio capture and a microphone fed by audio_inject). Returns windowId and tabs.",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "identity"
+          ],
+          "properties": {
+            "identity": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "audio": {
+              "type": "boolean"
+            },
+            "headless": {
+              "type": "boolean"
+            },
+            "approval": {
+              "type": "string",
+              "description": "approval id from an approval-required reply, once the user approved"
+            }
+          }
+        }
+      },
+      {
+        "name": "close_window",
+        "description": "Close a window (needs control).",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            }
+          }
+        }
+      },
+      {
+        "name": "tab",
+        "description": "Tabs of a window: action list | new (url) | activate (targetId) | close (targetId).",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "action": {
+              "enum": [
+                "list",
+                "new",
+                "activate",
+                "close"
+              ]
+            },
+            "targetId": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "approval": {
+              "type": "string",
+              "description": "approval id from an approval-required reply, once the user approved"
+            }
+          }
+        }
+      },
+      {
+        "name": "navigate",
+        "description": "Navigate a tab to url, or action back | forward | reload. Login, MFA, captcha and payment pages hand the tab to the user (status handoff). Opening a site the window does not show yet asks the user first (approval-required with approvalId and blocked.site; resend with approval).",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "url": {
+              "type": "string"
+            },
+            "action": {
+              "enum": [
+                "back",
+                "forward",
+                "reload"
+              ]
+            },
+            "approval": {
+              "type": "string",
+              "description": "approval id from an approval-required reply, once the user approved"
+            }
+          }
+        }
+      },
+      {
+        "name": "snapshot",
+        "description": "Read a tab: what = snapshot (interactive elements with refs usable in act/upload), accessibility (tree), text; plus a PNG screenshot (screenshot: false to skip). Password values are never returned.",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "what": {
+              "enum": [
+                "snapshot",
+                "accessibility",
+                "text"
+              ]
+            },
+            "screenshot": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      {
+        "name": "act",
+        "description": "Simulated mouse and keyboard (CDP Input): actions = [{type: click|double_click|right_click|move (x,y | ref | selector, modifiers?), drag (path | from/to), scroll|wheel (dx, dy at x,y/ref), type (text, ref?/selector?, clear?), keypress (keys, e.g. [\"CTRL\",\"L\"]), wait (ms), navigate (url), credential_fill (ref/selector, credentialRef \"<credential id>[#field]\": a saved credential typed in by the Credentials plugin, never shown)}]. Submit/send/purchase/delete-like actions return approval-required until the user confirms (pass approval). A link, redirect or form leading to a site the window does not show yet is stopped and asks the user (approval-required, blocked.url): navigate there with approval once approved. Status handoff: the user has the tab.",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window",
+            "actions"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "approval": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "wait",
+        "description": "Wait in a tab for a selector, a text, the next navigation or network idle (timeoutMs ≤ 60000).",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "selector": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "navigation": {
+              "type": "boolean"
+            },
+            "networkIdle": {
+              "type": "boolean"
+            },
+            "idleMs": {
+              "type": "integer"
+            },
+            "timeoutMs": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      {
+        "name": "read",
+        "description": "Read a tab's text (what: text, optional selector) or links (what: links).",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "what": {
+              "enum": [
+                "text",
+                "links"
+              ]
+            },
+            "selector": {
+              "type": "string"
+            },
+            "maxChars": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      {
+        "name": "upload",
+        "description": "Put files into a file input (ref or selector): files = [{name, base64} | {name, blob}].",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window",
+            "files"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "ref": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "selector": {
+              "type": "string"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "downloads",
+        "description": "Downloads of a window since agents got access; with guid, the finished file as a blob.",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "guid": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "cookies_get",
+        "description": "Cookies of a window (url or domain to filter). Values only with includeValues and the user's cookies grant.",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "url": {
+              "type": "string"
+            },
+            "domain": {
+              "type": "string"
+            },
+            "includeValues": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      {
+        "name": "cookies_set",
+        "description": "Set cookies in a window (needs the cookies grant): cookies = [{name, value, domain, path?, expires?, secure?, httpOnly?, sameSite?}].",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window",
+            "cookies"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "cookies": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "audio_capture",
+        "description": "Record a tab's audio output (needs the audio grant and a window opened with audio): action start (format wav|webm) → captureId; read → what was recorded since the last read (blob); stop → the recording (blob, kept for the user under the retention setting).",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window",
+            "action"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "action": {
+              "enum": [
+                "start",
+                "read",
+                "stop"
+              ]
+            },
+            "captureId": {
+              "type": "string"
+            },
+            "format": {
+              "enum": [
+                "wav",
+                "webm"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "audio_inject",
+        "description": "Feed a PCM WAV (base64 or blob) to the page's microphone in a window opened with audio (needs the audio grant). Live: heard at once while the page has the microphone open, otherwise as soon as it opens it; several calls play back to back. Returns listening and queuedSeconds.",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "base64": {
+              "type": "string"
+            },
+            "blob": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      {
+        "name": "audio_say",
+        "description": "Speak text into the page's microphone (text-to-speech through an installed pkm.speech provider) in a window opened with audio (needs the audio grant); queued like audio_inject. Without a speech provider: code NO_SPEECH_PROVIDER.",
+        "readOnly": false,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "window",
+            "text"
+          ],
+          "properties": {
+            "window": {
+              "type": "string",
+              "description": "windowId from windows/open_window"
+            },
+            "tab": {
+              "type": "string",
+              "description": "tab targetId (default: the active tab)"
+            },
+            "text": {
+              "type": "string"
+            },
+            "voice": {
+              "type": "string"
+            },
+            "lang": {
+              "type": "string",
+              "description": "BCP 47 language, e.g. en-US"
+            }
+          }
+        }
+      }
+    ],
+    "views": [
+      {
+        "id": "browser",
+        "title": "Browser",
+        "titles": {
+          "zh-hans": "浏览器",
+          "es": "Navegador",
+          "ja": "ブラウザー",
+          "ko": "브라우저",
+          "fr": "Navigateur",
+          "de": "Browser",
+          "pt-br": "Navegador",
+          "it": "Browser",
+          "ru": "Браузер",
+          "ar": "المتصفح"
+        },
+        "location": "main",
+        "entry": "ui/index.html",
+        "group": "tools",
+        "icon": "globe",
+        "preview": true
+      }
+    ],
+    "settings": [
+      {
+        "key": "ipEcho",
+        "title": "Service that reports the exit IP and country of a proxy (JSON with ip and country)",
+        "titles": {
+          "zh-hans": "报告代理出口 IP 和国家/地区的服务（含 ip 和 country 的 JSON）",
+          "es": "Servicio que informa la IP de salida y el país de un proxy (JSON con ip y country)",
+          "ja": "プロキシの出口 IP と国を返すサービス (ip と country を含む JSON)",
+          "ko": "프록시의 출구 IP와 국가를 알려 주는 서비스(ip와 country가 있는 JSON)",
+          "fr": "Service qui indique l'IP de sortie et le pays d'un proxy (JSON avec ip et country)",
+          "de": "Dienst, der die Ausgangs-IP und das Land eines Proxys meldet (JSON mit ip und country)",
+          "pt-br": "Serviço que informa o IP de saída e o país de um proxy (JSON com ip e country)",
+          "it": "Servizio che indica l'IP di uscita e il paese di un proxy (JSON con ip e country)",
+          "ru": "Сервис, сообщающий выходной IP-адрес и страну прокси (JSON с ip и country)",
+          "ar": "خدمة تُبلغ عن عنوان IP للخروج وبلد الوكيل (JSON يحتوي على ip وcountry)"
+        },
+        "type": "string",
+        "default": "https://ipinfo.io/json",
+        "maxLength": 512
+      },
+      {
+        "key": "engineMirror",
+        "title": "Download the engine from this mirror instead of Google's storage (same layout; the pinned SHA-256 still decides)",
+        "titles": {
+          "zh-hans": "从此镜像而不是 Google 存储下载引擎（布局相同；仍以固定的 SHA-256 为准）",
+          "es": "Descargar el motor desde este espejo en lugar del almacenamiento de Google (misma estructura; el SHA-256 fijado sigue decidiendo)",
+          "ja": "Google のストレージではなくこのミラーからエンジンをダウンロードする (同じ構成。固定された SHA-256 で検証)",
+          "ko": "Google 저장소 대신 이 미러에서 엔진 다운로드(동일한 구조, 고정된 SHA-256으로 검증)",
+          "fr": "Télécharger le moteur depuis ce miroir au lieu du stockage de Google (même structure ; le SHA-256 épinglé fait foi)",
+          "de": "Engine von diesem Spiegel statt aus Googles Speicher herunterladen (gleiche Struktur; der festgelegte SHA-256 entscheidet)",
+          "pt-br": "Baixar o mecanismo deste espelho em vez do armazenamento do Google (mesma estrutura; o SHA-256 fixado continua decidindo)",
+          "it": "Scarica il motore da questo mirror invece che dallo storage di Google (stessa struttura; decide comunque lo SHA-256 fissato)",
+          "ru": "Загружать движок с этого зеркала вместо хранилища Google (та же структура; решает закреплённый SHA-256)",
+          "ar": "تنزيل المحرك من هذه المرآة بدلاً من تخزين Google (البنية نفسها؛ ويظل SHA-256 المثبت هو الحَكَم)"
+        },
+        "type": "string",
+        "default": "",
+        "maxLength": 512,
+        "scope": "machine"
+      },
+      {
+        "key": "recordingRetentionDays",
+        "title": "Keep agent audio recordings this many days",
+        "titles": {
+          "zh-hans": "智能体音频录音的保留天数",
+          "es": "Conservar las grabaciones de audio de los agentes durante estos días",
+          "ja": "エージェントの音声録音を保持する日数",
+          "ko": "에이전트 오디오 녹음 보관 일수",
+          "fr": "Conserver les enregistrements audio des agents pendant ce nombre de jours",
+          "de": "Audioaufnahmen von Agenten so viele Tage behalten",
+          "pt-br": "Manter as gravações de áudio dos agentes por este número de dias",
+          "it": "Conserva le registrazioni audio degli agenti per questo numero di giorni",
+          "ru": "Хранить аудиозаписи агентов указанное число дней",
+          "ar": "الاحتفاظ بتسجيلات الصوت للوكلاء لهذا العدد من الأيام"
+        },
+        "type": "integer",
+        "default": 7,
+        "minimum": 1,
+        "maximum": 365
+      },
+      {
+        "key": "confirm",
+        "title": "Agent actions that need your confirmation",
+        "titles": {
+          "zh-hans": "需要你确认的智能体操作",
+          "es": "Acciones de agentes que requieren tu confirmación",
+          "ja": "確認が必要なエージェントの操作",
+          "ko": "확인이 필요한 에이전트 작업",
+          "fr": "Actions des agents qui demandent votre confirmation",
+          "de": "Agentenaktionen, die deine Bestätigung brauchen",
+          "pt-br": "Ações de agentes que precisam da sua confirmação",
+          "it": "Azioni degli agenti che richiedono la tua conferma",
+          "ru": "Действия агентов, требующие вашего подтверждения",
+          "ar": "إجراءات الوكلاء التي تحتاج إلى تأكيدك"
+        },
+        "type": "array",
+        "default": [
+          "submit",
+          "send",
+          "purchase",
+          "delete"
+        ]
+      },
+      {
+        "key": "takeover",
+        "title": "Pages that hand the tab back to you",
+        "titles": {
+          "zh-hans": "将标签页交还给你的页面",
+          "es": "Páginas que te devuelven la pestaña",
+          "ja": "タブをあなたに戻すページ",
+          "ko": "탭을 다시 사용자에게 넘기는 페이지",
+          "fr": "Pages qui vous rendent l'onglet",
+          "de": "Seiten, die dir den Tab zurückgeben",
+          "pt-br": "Páginas que devolvem a guia para você",
+          "it": "Pagine che ti restituiscono la scheda",
+          "ru": "Страницы, возвращающие вкладку вам",
+          "ar": "الصفحات التي تُعيد علامة التبويب إليك"
+        },
+        "type": "array",
+        "default": [
+          "login",
+          "mfa",
+          "captcha",
+          "payment"
+        ]
+      },
+      {
+        "key": "maxGrantMinutes",
+        "title": "Longest agent access you can grant at once (minutes)",
+        "titles": {
+          "zh-hans": "一次可授予智能体访问的最长时间（分钟）",
+          "es": "Acceso máximo que puedes conceder a un agente de una vez (minutos)",
+          "ja": "一度に許可できるエージェント アクセスの最大時間 (分)",
+          "ko": "한 번에 허용할 수 있는 최대 에이전트 액세스 시간(분)",
+          "fr": "Accès agent maximal que vous pouvez accorder en une fois (minutes)",
+          "de": "Längster Agentenzugriff, den du auf einmal gewähren kannst (Minuten)",
+          "pt-br": "Acesso máximo de agente que você pode conceder de uma vez (minutos)",
+          "it": "Accesso massimo degli agenti concedibile in una volta (minuti)",
+          "ru": "Максимальный доступ агента, который можно выдать за раз (минуты)",
+          "ar": "أطول وصول للوكيل يمكنك منحه دفعة واحدة (بالدقائق)"
+        },
+        "type": "integer",
+        "default": 240,
+        "minimum": 5,
+        "maximum": 1440
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "440020cc960a73cef2b550163e4acda104b9965b58927f90ebc97863b213157d",
+    "dist/launcher.js": "80190d3d1e5c12f0b65d676c96db5779674b4f6d15c550beaf5d94d819dc5773",
+    "ui/app.js": "6e9bed5c784f71a1191a5cc99e6584b88bb7e0e2e643f60f949f415182f62e68",
+    "ui/index.html": "956b4c82ffdd267baab180e567d29d759d21fb5530a615938c97183b4810711f",
+    "ui/locales/ar.js": "a0a3ea97c71c829fcf1c62406dd6b90f5ba199b3b150f404ce0440036aba7e9b",
+    "ui/locales/de.js": "a538b13a7c59b910c85888d0b03a044f1338a9582b0001ebe8e485efb481de63",
+    "ui/locales/en.js": "530760824f0011d10f9f518aa54549a1e5b16b3ce78e2fb8487d40d9e7666c5e",
+    "ui/locales/es.js": "7bea6a641f784afcc3cb1f1e35c00b3c425f2e9516ed8bd71505c1a6db559dc3",
+    "ui/locales/fr.js": "695f4547326e09843cfe5c5adff8acbb75f9490df02bd65098e5e54660d93bab",
+    "ui/locales/it.js": "c0c757a0cd23017784136eb9786557144edf82a3bf2ced50178c460d3dd8068e",
+    "ui/locales/ja.js": "2768414568d8ad8b30e9388f37800b1ad49ab204c0d09daf00a9af558b181599",
+    "ui/locales/ko.js": "45bf5846ae98c897198926c8b8ac686c803be2166b47befad27b52d430ed919f",
+    "ui/locales/pt-br.js": "097e8105046ec381c22379c643e79601944b348ba5fd34515eb4e25f510fcfde",
+    "ui/locales/ru.js": "c13f23d26b35cff09d7120c723d07fa6c55d372591841af3ecff6229fb9f3f68",
+    "ui/locales/zh-hans.js": "7b823f6f9ccccb4e92b291ba137e0d4ce2500b564ed99a5dfda9b0d223a498b7",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
+    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+  }
+}

@@ -20,7 +20,7 @@ npx pkm-plugin catalog build .
 npx pkm-plugin catalog verify .
 ```
 
-## Suites (planned)
+## Suites
 
 | Suite | Plugins (to move here from the PKM repository) |
 | --- | --- |
@@ -28,6 +28,6 @@ npx pkm-plugin catalog verify .
 | Research | pkm.environments, pkm.servers, pkm.data |
 | Chatroom | pkm.chatroom, pkm.outbound |
 | Retrieval models | embedding / rerank pkm.retrieval.backend providers (new) |
-| Browser | pkm.browser (agent browser), pkm.realbrowser (real browser; GitHub Releases artifacts) |
+| Browser (published: pkm.realbrowser 0.2.0) | pkm.realbrowser (real browser); pkm.browser (agent browser) still ships with PKM — moving it here is a decision for later |
 
 See the PKM design note "plugin repositories" for the split between the PKM core and these optional suites.

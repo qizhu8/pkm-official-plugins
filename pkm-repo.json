@@ -16,6 +16,14 @@
         "example.hello",
         "example.hello-greeter"
       ]
+    },
+    {
+      "id": "browser",
+      "name": "Browser",
+      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. (The agent browser pkm.browser still ships with PKM.)",
+      "plugins": [
+        "pkm.realbrowser"
+      ]
     }
   ]
 }

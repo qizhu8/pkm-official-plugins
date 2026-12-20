@@ -1,0 +1,91 @@
+/** A minimal Chrome DevTools Protocol client over `--remote-debugging-pipe` (NUL-terminated JSON messages). Same as pkm.browser's; copied so this optional plugin stays self-contained. */
+
+import { budget } from "./deadline.js";
+
+export type CdpEvent = { method: string; params: any; sessionId?: string };
+
+export class CdpError extends Error {
+  constructor(public readonly method: string, message: string) { super(`${method}: ${message}`); }
+}
+
+export class Cdp {
+  private next = 1;
+  private pending = new Map<number, { resolve(v: any): void; reject(e: Error): void; method: string; timer?: NodeJS.Timeout }>();
+  private buffer: Buffer = Buffer.alloc(0);
+  private listeners = new Set<(event: CdpEvent) => void>();
+  private chain: Promise<unknown> = Promise.resolve();
+  closed: Error | null = null;
+  /**
+   * Fault injection for tests: replies to these methods are dropped (count per method), as when Chromium fails to
+   * write a message into the pipe ("Could not write into pipe") and the caller never hears back.
+   */
+  dropReplies = new Map<string, number>();
+
+  /** `write` delivers one message (with its NUL terminator) to Chromium; writes are kept in order. */
+  constructor(private readonly write: (text: string) => Promise<unknown>) {}
+
+  feed(chunk: Uint8Array) {
+    this.buffer = this.buffer.length ? Buffer.concat([this.buffer, chunk]) : Buffer.from(chunk);
+    let end: number;
+    while ((end = this.buffer.indexOf(0)) >= 0) {
+      const text = this.buffer.subarray(0, end).toString("utf8");
+      this.buffer = this.buffer.subarray(end + 1);
+      let message: any;
+      try { message = JSON.parse(text); } catch { continue; }
+      if (typeof message.id === "number") {
+        const waiter = this.pending.get(message.id);
+        if (!waiter) continue;
+        const drop = this.dropReplies.get(waiter.method) ?? 0;
+        if (drop > 0) { this.dropReplies.set(waiter.method, drop - 1); continue; }
+        this.pending.delete(message.id);
+        clearTimeout(waiter.timer);
+        if (message.error) waiter.reject(new CdpError(waiter.method, message.error.message ?? "error"));
+        else waiter.resolve(message.result ?? {});
+      } else if (message.method) {
+        for (const listener of this.listeners) {
+          try { listener(message); } catch { /* a listener's problem is its own */ }
+        }
+      }
+    }
+  }
+
+  /** `timeoutMs` defaults to what the current request has left (at most 30 s; see deadline.ts). */
+  send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = budget()): Promise<T> {
+    if (this.closed) return Promise.reject(this.closed);
+    const id = this.next++;
+    const text = JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }) + "\0";
+    const result = new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new CdpError(method, `no answer within ${timeoutMs} ms`)); }, timeoutMs);
+      timer.unref?.();
+      this.pending.set(id, { resolve, reject, method, timer });
+    });
+    this.chain = this.chain.then(() => this.write(text)).catch(error => {
+      const waiter = this.pending.get(id);
+      if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(error as Error); }
+    });
+    return result;
+  }
+
+  on(listener: (event: CdpEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Resolve with the first matching event, or null after `timeoutMs`. */
+  waitFor(match: (event: CdpEvent) => boolean, timeoutMs: number): Promise<CdpEvent | null> {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => { off(); resolve(null); }, timeoutMs);
+      const off = this.on(event => { if (match(event)) { clearTimeout(timer); off(); resolve(event); } });
+    });
+  }
+
+  close(reason: Error) {
+    if (this.closed) return;
+    this.closed = reason;
+    for (const [id, waiter] of this.pending) { clearTimeout(waiter.timer); waiter.reject(reason); this.pending.delete(id); }
+    for (const listener of this.listeners) {
+      try { listener({ method: "$closed", params: { reason: reason.message } }); } catch { /* ignore */ }
+    }
+    this.listeners.clear();
+  }
+}

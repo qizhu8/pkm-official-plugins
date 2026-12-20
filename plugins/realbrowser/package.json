@@ -1,0 +1,23 @@
+{
+  "name": "@pkm/plugin-real-browser",
+  "version": "0.2.0",
+  "description": "Optional PKM plugin: a real browser for the user (isolated identities, proxies and country emulation, cookies, audio) that agents may drive only with the user's grant. Not installed by default.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js && esbuild src/launcher.ts --bundle --platform=node --format=esm --outfile=dist/launcher.js && pkm-plugin pin . dist ui",
+    "test": "npm run build && node --test tests/*.test.mjs && pkm-plugin check .",
+    "test:unit": "node --test tests/unit.test.mjs"
+  },
+  "dependencies": {
+    "@pkm/sdk": "^1.46.0"
+  },
+  "pkm": {
+    "optional": true,
+    "minKernel": "0.1.0",
+    "platforms": [
+      "any"
+    ],
+    "dependencies": {}
+  }
+}
