@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="dense.view.title">Retrieval models</title>
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <style>
+    .page { padding: var(--pkm-gap-m); max-width: 1100px; display: grid; gap: var(--pkm-gap-m); }
+    .where { font-family: var(--pkm-font-mono); font-size: var(--pkm-fs-xs); overflow-wrap: anywhere; }
+    .actions { white-space: nowrap; }
+    .problems { margin: var(--pkm-gap-xs) 0 0; font-size: var(--pkm-fs-xs); }
+  </style>
+</head>
+<body>
+  <div class="pkm-view"><div class="page">
+    <div id="banner" class="pkm-banner" role="status"></div>
+    <div id="approval"></div>
+
+    <section>
+      <div class="pkm-section-head">
+        <h2 data-i18n="dense.models.title">Models</h2>
+        <div class="pkm-toolbar">
+          <button id="import" class="pkm-btn icon" type="button" data-i18n-title="dense.models.import" title="Import a model folder" data-i18n-aria-label="dense.models.import" aria-label="Import a model folder"><span class="codicon codicon-folder-opened"></span></button>
+          <button id="refresh" class="pkm-btn icon" type="button" data-i18n-title="dense.refresh" title="Refresh" data-i18n-aria-label="dense.refresh" aria-label="Refresh"><span class="codicon codicon-refresh"></span></button>
+        </div>
+      </div>
+      <p class="pkm-meta" data-i18n="dense.models.hint">Models run on this computer. PKM downloads nothing until you press download, and checks every file against its published checksum.</p>
+      <table class="pkm-table" id="models">
+        <thead><tr><th data-i18n="dense.col.model">Model</th><th class="num" data-i18n="dense.col.size">Size</th><th data-i18n="dense.col.licence">Licence</th><th data-i18n="dense.col.state">State</th><th data-i18n="dense.col.where">Stored in</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section>
+      <div class="pkm-section-head"><h2 data-i18n="dense.runtime.title">How the model runs</h2></div>
+      <div class="pkm-field"><label for="env" data-i18n="dense.runtime.env">Python environment</label>
+        <select id="env" class="pkm-select"></select></div>
+      <div class="pkm-field"><label for="threads" data-i18n="dense.runtime.threads">CPU threads</label>
+        <input id="threads" class="pkm-input" type="number" min="1" max="32"></div>
+      <div class="pkm-field"><label for="base" data-i18n="dense.runtime.base">Download from</label>
+        <input id="base" class="pkm-input" type="url"></div>
+      <div class="pkm-toolbar">
+        <button id="save" class="pkm-btn" type="button" data-i18n="dense.runtime.save">Save</button>
+        <button id="check" class="pkm-btn" type="button" data-i18n-title="dense.runtime.checkHint" title="Load the model and embed a test sentence"><span class="codicon codicon-pulse"></span> <span data-i18n="dense.runtime.check">Check the model</span></button>
+      </div>
+      <p id="checked" class="pkm-meta"></p>
+    </section>
+
+    <section>
+      <div class="pkm-section-head">
+        <h2 data-i18n="dense.index.title">Dense index</h2>
+        <div class="pkm-toolbar"><button id="rebuild" class="pkm-btn icon" type="button" data-i18n-title="dense.index.rebuild" title="Rebuild the index" data-i18n-aria-label="dense.index.rebuild" aria-label="Rebuild the index"><span class="codicon codicon-debug-restart"></span></button></div>
+      </div>
+      <table class="pkm-table" id="generations">
+        <thead><tr><th class="num">#</th><th data-i18n="dense.col.built">Built</th><th class="num" data-i18n="dense.col.documents">Documents</th><th class="num" data-i18n="dense.col.sections">Sections</th><th class="num" data-i18n="dense.col.embedded">Embedded / reused</th><th class="num" data-i18n="dense.col.size">Size</th><th data-i18n="dense.col.reason">Reason</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </div></div>
+  <script src="models.js"></script>
+</body>
+</html>

@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -598,8 +598,7 @@
         "location": "main",
         "entry": "ui/index.html",
         "group": "tools",
-        "icon": "globe",
-        "preview": true
+        "icon": "globe"
       }
     ],
     "settings": [

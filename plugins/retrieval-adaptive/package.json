@@ -1,0 +1,22 @@
+{
+  "name": "@pkm/plugin-retrieval-adaptive",
+  "version": "1.0.0",
+  "description": "PKM adaptive retrieval: learns locally which results get used and re-ranks L1 results with a residual model (pkm.retrieval.reranker v1).",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js && pkm-plugin pin .",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "check": "pkm-plugin check ."
+  },
+  "dependencies": {
+    "@pkm/sdk": "^1.54.0"
+  },
+  "pkm": {
+    "optional": true,
+    "minKernel": "0.1.0",
+    "platforms": [
+      "any"
+    ]
+  }
+}

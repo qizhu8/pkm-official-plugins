@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- The Browser view (live view and session lists) is final: no "Preview" badge. Asking before new sites stays the default.
+
 ## 0.2.0
 
 - Live view: see and use a window's tabs inside PKM (screencast, mouse, keys, address field); "Inside PKM" opens an

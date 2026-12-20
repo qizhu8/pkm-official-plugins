@@ -1,0 +1,109 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.retrieval-adaptive",
+  "name": "Adaptive retrieval",
+  "names": {
+    "zh-hans": "自适应检索"
+  },
+  "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "pkm.retrieval.reranker": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.retrieval-adaptive": 1
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.scheduler": 1,
+      "pkm.settings": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.knowledge": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "events": {
+    "subscribe": [
+      {
+        "topic": "content.used",
+        "wake": true
+      },
+      {
+        "topic": "retrieval.searched",
+        "wake": true
+      },
+      {
+        "topic": "retrieval.feedback",
+        "wake": true
+      }
+    ]
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "learning",
+        "title": "Retrieval learning",
+        "titles": {
+          "zh-hans": "检索学习"
+        },
+        "location": "main",
+        "entry": "ui/index.html",
+        "preview": true,
+        "group": "settings"
+      }
+    ],
+    "settings": [
+      {
+        "key": "learningMode",
+        "title": "Retrieval learning",
+        "titles": {
+          "zh-hans": "检索学习"
+        },
+        "type": "string",
+        "enum": [
+          "off",
+          "shadow",
+          "auto"
+        ],
+        "default": "off",
+        "description": "off: nothing is collected. shadow: PKM learns from the results you use and tests new models in the background; results change only when you promote a model. auto: a model that did better in the background test is promoted by itself.",
+        "descriptions": {
+          "zh-hans": "关闭时不收集任何数据。后台测试时 PKM 从你实际使用的结果中学习，并在后台测试新模型；只有你提升某个模型后结果才会变化。自动时，在后台测试中表现更好的模型会自动提升。"
+        }
+      },
+      {
+        "key": "cpuBudgetMs",
+        "title": "Training CPU budget (ms per run)",
+        "titles": {
+          "zh-hans": "训练 CPU 预算（每次毫秒）"
+        },
+        "type": "integer",
+        "default": 2000,
+        "description": "At most this much computing time per training run (100–60000 ms), using at most half of one processor core.",
+        "descriptions": {
+          "zh-hans": "每次训练最多使用的计算时间（100–60000 毫秒），最多占用一个处理器核心的一半。"
+        }
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "d88b0754a1385ea651ee709a32da786fce5b8782070624c8a3ef5164dd5b61d4",
+    "ui/index.html": "f07f4e940f3e7b883c5e4f73e674dca476c08712ae14808bb6476434772b50c2",
+    "ui/locales/en.js": "f5b40a367350965d634f63be196d5499ec827534302a66e86852a15479aa4528",
+    "ui/locales/zh-hans.js": "31f222f45200fe9c19423e0d8ad72ed5d74a6b9dea97ba94e482852cc01fc7c4",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
+    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+  }
+}

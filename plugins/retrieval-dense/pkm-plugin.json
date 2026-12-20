@@ -1,0 +1,78 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.retrieval-dense",
+  "name": "Dense retrieval (local model)",
+  "names": {
+    "zh-hans": "向量检索（本地模型）"
+  },
+  "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "privileges": [
+    "process"
+  ],
+  "provides": {
+    "capabilities": {
+      "pkm.retrieval.backend": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.retrieval.models": 1
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.knowledge": 1,
+      "pkm.process": 1,
+      "pkm.permissions": 1,
+      "pkm.gc": 1,
+      "pkm.environments": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "events": {
+    "subscribe": [
+      {
+        "topic": "knowledge.changed",
+        "wake": true
+      },
+      {
+        "topic": "root.changed",
+        "wake": true
+      }
+    ]
+  },
+  "resources": {
+    "memoryMb": 1536
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "models",
+        "title": "Retrieval models",
+        "titles": {
+          "zh-hans": "检索模型"
+        },
+        "location": "main",
+        "entry": "ui/index.html",
+        "preview": true,
+        "group": "settings"
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "d022ba2d3a9c9252bcf38fe5c639ecbd88b21ae583e62a3948f52e9a8d0d8a8b",
+    "ui/index.html": "9a017937d499a4ee39e77b3116bf9982bcc0ddf992b605ab7caf3eb323ddb8ed",
+    "ui/locales/en.js": "cd582155345d2da840e9b163cfd0750e75cd4b9b8d59b54448f3c8b63316d1c3",
+    "ui/locales/zh-hans.js": "0424cd821c14e81d7e450efe43ffa12c4b55a37bf54084762042f1ec10307374",
+    "ui/models.js": "f874f4f50df6a2858cc13086137957dd37d8b9cd6e00269f4d64965cf93350b7",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
+    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+  }
+}

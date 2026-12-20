@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { cachedEngine } from "./support/engine.mjs";
-import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
+import { available, corePluginDir, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
 import { startProxy } from "./support/proxy.mjs";
 import { startSite } from "./support/site.mjs";
 
@@ -131,7 +131,7 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   assert.equal((await rb("handoff.resume", { window: windowId, tab: target })).resumed, true);
 
   // Credentials: the Credentials plugin types the saved password in; the agent never sees it, the user consents first.
-  await (await firstParty(k, scratch))(path.join(pluginDir, "../credentials"));
+  await (await firstParty(k, scratch))(corePluginDir("credentials"));
   const cred = await k.call("capabilities.call", { capability: "pkm.credentials", method: "create",
     params: { name: "site", kind: "password", secret: { username: "ada", password: "cr3d-pw" }, scope: { domains: ["site.test"] } } });
   const fill = { type: "credential_fill", selector: "#password", credentialRef: cred.credential.id };
