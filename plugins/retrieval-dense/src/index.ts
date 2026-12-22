@@ -5,6 +5,9 @@ import { type Document, type Generation, KEEP, type ModelRef, score, Store } fro
 import { download, find, type Installed, importFolder, installed, jobs, mb, modelDir, removeModel, verify } from "./models.js";
 import { causeOf, type FolderTarget, inFolder, rootChanges } from "./root-changes.js";
 import { hash } from "./sections.js";
+import { denseSetup } from "./setup.js";
+import fs from "node:fs";
+import path from "node:path";
 
 export { documentFor, rootChanges } from "./root-changes.js";
 
@@ -251,7 +254,8 @@ async function status(context: PluginContext) {
   }[state];
   return {
     backend: BACKEND, level: "dense", label: "Dense (local model)", state, message,
-    ready: !!g, routes: model ? ["semantic"] : [], documents: g?.meta.documents ?? 0, sections: g?.meta.sections ?? 0,
+    // The router lists the semantic route once there is an index to answer it.
+    ready: !!g, routes: g ? ["semantic"] : [], documents: g?.meta.documents ?? 0, sections: g?.meta.sections ?? 0,
     builtAt: g?.meta.builtAt ?? null, corpusRevision: g?.meta.corpusRevision ?? null, generation: g?.meta.id ?? null,
     building, error: lastError, runtime: { environment: cfg.environment, python: cfg.python, threads: cfg.threads, running: !!embedder?.value,
       versions: embedder?.value?.versions ?? null, problem: runtimeProblem },
@@ -391,6 +395,32 @@ const models = {
   },
 };
 
+const sizeOf = (dir: string): number => {
+  let total = 0;
+  try { for (const e of fs.readdirSync(dir, { withFileTypes: true })) total += e.isDirectory() ? sizeOf(path.join(dir, e.name)) : e.isFile() ? fs.statSync(path.join(dir, e.name)).size : 0; } catch { /* none */ }
+  return total;
+};
+
+/** At uninstall (the shell asks): the model packages and the index, with their sizes; deleted only when ticked. */
+const cleanup = {
+  plan: async (_p: unknown, c: PluginContext) => ({ items: [
+    { id: "models", bytes: sizeOf(path.join(c.dataDir, "models")), count: installed(c).length, title: { en: "the model packages", "zh-hans": "模型包" } },
+    { id: "indexes", bytes: sizeOf(path.join(c.dataDir, "generations")), title: { en: "the dense index", "zh-hans": "向量索引" } },
+  ] }),
+  purge: async (p: any, c: PluginContext) => {
+    const items: string[] = Array.isArray(p?.items) ? p.items : [];
+    const freed: Record<string, number> = {};
+    if (items.length) { await useModel(c, null); await stopEmbedder(); }
+    for (const [id, folder] of [["models", "models"], ["indexes", "generations"]] as const) {
+      if (!items.includes(id)) continue;
+      freed[id] = sizeOf(path.join(c.dataDir, folder));
+      fs.rmSync(path.join(c.dataDir, folder), { recursive: true, force: true });
+      await c.call("pkm.gc", "release", { path: folder }).catch(() => undefined);
+    }
+    return { freed };
+  },
+};
+
 export default definePlugin({
   async activate(context) {
     await context.timers.set("resync", { everyMs: RESYNC_MS });
@@ -438,5 +468,8 @@ export default definePlugin({
       }),
     },
     "pkm.retrieval.models": models,
+    "pkm.setup": denseSetup({ config, setConfig: (c, change) => setConfig(c, change as Partial<Config>), python, useModel,
+      rebuild: c => exclusive(() => build(c, "setup")), status, building: () => building }),
+    "pkm.cleanup": cleanup,
   },
 });

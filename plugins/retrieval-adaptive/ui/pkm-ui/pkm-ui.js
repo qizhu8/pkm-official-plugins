@@ -1,7 +1,7 @@
-/* PKM UI kit 1.2 runtime — theme bridge, calls to the view's own plugin, i18n and the few behaviours the kit's
+/* PKM UI kit 1.3 runtime — theme bridge, calls to the view's own plugin, i18n and the few behaviours the kit's
    components need (collapsible navigation panel, tabs, toasts, chart colors). See framework/ui-kit/README.md. */
 (() => {
-  const VERSION = "1.2.0";
+  const VERSION = "1.3.0";
   const root = document.documentElement;
   // The shell loads the kit only for its components (context menus, confirm): it owns the language, so the kit leaves
   // <html lang/dir> and the page alone there.
@@ -76,6 +76,28 @@
     ["ru", "Скопировано в буфер обмена.", "Копировать", "Эта страница не может обратиться к буферу обмена. Нажмите Ctrl+C, чтобы скопировать выделенный текст.", "Эта страница не может обратиться к буферу обмена. Нажмите ⌘C, чтобы скопировать выделенный текст."],
     ["ar", "تم النسخ إلى الحافظة.", "نسخ", "لا يمكن لهذه الصفحة الوصول إلى الحافظة. اضغط Ctrl+C لنسخ النص المحدد.", "لا يمكن لهذه الصفحة الوصول إلى الحافظة. اضغط ⌘C لنسخ النص المحدد."]])
     i18n.register(lang, { "pkm.ui.copied": copied, "pkm.ui.copyTitle": title, "pkm.ui.copyHand": hand, "pkm.ui.copyHandMac": handMac });
+
+
+  // Long actions (1.3): busy buttons, steppers, progress strips, danger menus, long confirmation lists.
+  for (const [lang, working, step, sec, min, sel, still, lost, cancel, all] of [
+    ["en", "Working…", "Step {i}/{n}", "{n} s", "{m} min {s} s", "{n} of {total} selected", "Still working — this can take a while.", "The result is no longer available. Reload to see the current state.", "Cancel", "Select all"],
+    ["zh-hans", "正在处理…", "第 {i}/{n} 步", "{n} 秒", "{m} 分 {s} 秒", "已选 {n}/{total}", "仍在处理，可能需要一些时间。", "结果已不可用。请刷新查看当前状态。", "取消", "全选"],
+    ["es", "Trabajando…", "Paso {i}/{n}", "{n} s", "{m} min {s} s", "{n} de {total} seleccionados", "Sigue trabajando; puede tardar un poco.", "El resultado ya no está disponible. Recargue para ver el estado actual.", "Cancelar", "Seleccionar todo"],
+    ["ja", "処理中…", "ステップ {i}/{n}", "{n} 秒", "{m} 分 {s} 秒", "{total} 件中 {n} 件を選択", "処理を続けています。時間がかかる場合があります。", "結果はもう利用できません。再読み込みして現在の状態を確認してください。", "キャンセル", "すべて選択"],
+    ["ko", "작업 중…", "{i}/{n}단계", "{n}초", "{m}분 {s}초", "{total}개 중 {n}개 선택", "아직 작업 중입니다. 시간이 걸릴 수 있습니다.", "결과를 더 이상 사용할 수 없습니다. 새로 고쳐 현재 상태를 확인하세요.", "취소", "모두 선택"],
+    ["fr", "En cours…", "Étape {i}/{n}", "{n} s", "{m} min {s} s", "{n} sur {total} sélectionnés", "Toujours en cours : cela peut prendre un moment.", "Le résultat n’est plus disponible. Rechargez pour voir l’état actuel.", "Annuler", "Tout sélectionner"],
+    ["de", "Wird ausgeführt…", "Schritt {i}/{n}", "{n} s", "{m} min {s} s", "{n} von {total} ausgewählt", "Läuft noch – das kann etwas dauern.", "Das Ergebnis ist nicht mehr verfügbar. Neu laden, um den aktuellen Stand zu sehen.", "Abbrechen", "Alle auswählen"],
+    ["pt-br", "Trabalhando…", "Etapa {i}/{n}", "{n} s", "{m} min {s} s", "{n} de {total} selecionados", "Ainda trabalhando — isso pode levar um tempo.", "O resultado não está mais disponível. Recarregue para ver o estado atual.", "Cancelar", "Selecionar tudo"],
+    ["it", "In corso…", "Passo {i}/{n}", "{n} s", "{m} min {s} s", "{n} di {total} selezionati", "Ancora in corso: può richiedere un po’ di tempo.", "Il risultato non è più disponibile. Ricarica per vedere lo stato attuale.", "Annulla", "Seleziona tutto"],
+    ["ru", "Выполняется…", "Шаг {i}/{n}", "{n} с", "{m} мин {s} с", "Выбрано {n} из {total}", "Всё ещё выполняется — это может занять время.", "Результат больше недоступен. Обновите, чтобы увидеть текущее состояние.", "Отмена", "Выбрать все"],
+    ["ar", "جارٍ العمل…", "الخطوة {i}/{n}", "{n} ث", "{m} د {s} ث", "تم تحديد {n} من {total}", "لا يزال العمل جاريًا — قد يستغرق ذلك بعض الوقت.", "لم تعد النتيجة متاحة. أعد التحميل لعرض الحالة الحالية.", "إلغاء", "تحديد الكل"]])
+    i18n.register(lang, { "pkm.ui.working": working, "pkm.ui.step": step, "pkm.ui.seconds": sec, "pkm.ui.minutes": min, "pkm.ui.selected": sel,
+      "pkm.ui.stillWorking": still, "pkm.ui.lost": lost, "pkm.ui.cancelAction": cancel, "pkm.ui.selectAll": all });
+
+  for (const [lang, unchanged] of [["en", "{n} unchanged lines"], ["zh-hans", "{n} 行未更改"], ["es", "{n} líneas sin cambios"], ["ja", "変更のない {n} 行"],
+    ["ko", "변경되지 않은 {n}줄"], ["fr", "{n} lignes inchangées"], ["de", "{n} unveränderte Zeilen"], ["pt-br", "{n} linhas sem alterações"],
+    ["it", "{n} righe invariate"], ["ru", "Строк без изменений: {n}"], ["ar", "{n} سطرًا دون تغيير"]])
+    i18n.register(lang, { "pkm.ui.unchanged": unchanged });
 
   /* ── Theme ── Sandboxed views inherit nothing: the shell posts { type: "pkm.theme", kind, vars, locale? }. */
   addEventListener("message", event => {
@@ -211,6 +233,24 @@
         el.hidden = !open;
       }
     });
+  }
+  /* A .pkm-nav-dock (e.g. Trash at the bottom of a tree pane): its .pkm-dock-row opens and closes the .pkm-dock-panel
+     above it (click, Enter, Space; Escape closes and returns focus to the row). Buttons inside the row act on their own.
+     onToggle(open) follows every change, so the view renders the panel's content when it opens.
+     Returns { open(value = toggle), get isOpen }. */
+  function dock(el, { onToggle } = {}) {
+    const row = el.querySelector(".pkm-dock-row"), panel = el.querySelector(".pkm-dock-panel");
+    let isOpen = row?.getAttribute("aria-expanded") === "true";
+    const open = (value = !isOpen) => {
+      isOpen = !!value;
+      row?.setAttribute("aria-expanded", String(isOpen));
+      if (panel) panel.hidden = !isOpen;
+      onToggle?.(isOpen);
+    };
+    row?.addEventListener("click", event => { if (!event.target.closest("button, a, input, select")) open(); });
+    row?.addEventListener("keydown", event => { if ((event.key === "Enter" || event.key === " ") && event.target === row) { event.preventDefault(); open(); } });
+    el.addEventListener("keydown", event => { if (event.key === "Escape" && isOpen) { event.stopPropagation(); open(false); row?.focus(); } });
+    return { open, get isOpen() { return isOpen; } };
   }
   /* Multi-selection of the rows of a .pkm-tree / .pkm-list (`rows` selector, `key(row)` its identity). Ctrl/Cmd+click
      toggles a row, Shift+click selects the visible range from the last clicked row (Ctrl+Shift adds it); in select mode
@@ -569,12 +609,13 @@
      key for the elements matching selector. items: [{ label, icon, run, disabled, danger, checked, keys, items }, "-"].
      Labels are already translated. The browser's own menu stays wherever build returns nothing and in text fields. */
   const textField = el => el?.closest?.("input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, [contenteditable]:not([contenteditable=false])");
-  let openMenus = [], menuOrigin = null, closeListeners = null;
+  let openMenus = [], menuOrigin = null, closeListeners = null, menuClosed = null;
   function closeMenus(level = 0, { focus = false } = {}) {
     for (const m of openMenus.splice(level)) m.remove();
     if (level) openMenus[level - 1]?.querySelector('[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
     if (!openMenus.length) {
       if (closeListeners) { closeListeners(); closeListeners = null; }
+      if (menuClosed) { const fn = menuClosed; menuClosed = null; fn(); }
       if (focus && menuOrigin?.isConnected) menuOrigin.focus({ preventScroll: true });
       menuOrigin = null;
     }
@@ -611,7 +652,13 @@
       icon.setAttribute("aria-hidden", "true");
       const label = document.createElement("span");
       label.className = "pkm-title"; label.textContent = it.label;
-      b.append(icon, label);
+      if (it.hint) {
+        // An item that explains itself: the label, then one plain line under it.
+        const text = document.createElement("span"), hint = document.createElement("span");
+        text.className = "pkm-menu-text"; hint.className = "pkm-menu-hint"; hint.textContent = it.hint;
+        text.append(label, hint);
+        b.append(icon, text);
+      } else b.append(icon, label);
       if (it.keys) { const k = document.createElement("kbd"); k.textContent = it.keys; b.append(k); }
       if (it.items?.length) {
         b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
@@ -665,19 +712,21 @@
     } else return;
     event.preventDefault(); event.stopPropagation();
   }
-  function contextMenu(target, items, at) {
+  function contextMenu(target, items, at, { className = "", focusFirst = false, onClose = null } = {}) {
     closeMenus();
     const list = (items ?? []).filter(Boolean);
     if (!list.some(it => it !== "-")) return null;
     menuOrigin = document.activeElement && document.activeElement !== document.body ? document.activeElement : target;
     const menu = buildMenu(list, 0);
+    if (className) menu.classList.add(...className.split(/\s+/).filter(Boolean));
+    menuClosed = onClose;
     document.body.append(menu);
     openMenus.push(menu);
     let x = at?.clientX ?? at?.x, y = at?.clientY ?? at?.y;
     const keyboard = x == null;
     if (keyboard) { const r = target.getBoundingClientRect(); x = root.dir === "rtl" ? r.right - 8 : r.left + 8; y = Math.min(r.bottom, r.top + 24); }
     place(menu, x, y);
-    (keyboard ? menuButtons(menu)[0] : menu).focus({ preventScroll: true });
+    (keyboard || focusFirst ? menuButtons(menu)[0] : menu).focus({ preventScroll: true });
     const inside = event => event.target instanceof Node && openMenus.some(m => m.contains(event.target));
     const outside = event => { if (!inside(event)) closeMenus(); };
     const blur = () => closeMenus();
@@ -806,6 +855,208 @@
      hidden text area while the click's user activation lasts, else shows the text selected in a dialog ("Press Ctrl+C").
      On success the view shows `toast` (already translated; default "Copied to the clipboard."; false: none);
      `manual: false` skips the dialog (when the view shows the text itself anyway). */
+  /* ── Cached data ── PKM.cachedQuery(key, fetch, { render, topics, status, keep, onError, persist, maxAge }): stale-while-
+     revalidate for a view's data. `render(data, { stale, at })` runs at once with the last known data (this frame's, else
+     what the shell kept for this view: memory, then IndexedDB / the host, per Root and plugin version), then again only
+     when the fresh answer differs. Concurrent loads of one key share one call. `topics` are kernel event topics
+     (`knowledge.changed`, `pkm.board.*`) that make it load again, instead of polling; shown again after another tab, it
+     loads again too. `status` is a .pkm-freshness element ("Updating…", "Updated 3 s ago"). `keep` (an element, default
+     document.body) keeps scroll, focus, selection and typed input across a re-render (PKM.keep). `query.fresh()` always
+     asks the plugin (confirm dialogs, actions that need the current state). */
+  for (const [lang, updating, now, sec, min, hour, day, failed] of [
+    ["en", "Updating…", "Updated just now", "Updated {n} s ago", "Updated {n} min ago", "Updated {n} h ago", "Updated {n} d ago", "Not updated: {reason}"],
+    ["zh-hans", "正在更新…", "刚刚更新", "{n} 秒前更新", "{n} 分钟前更新", "{n} 小时前更新", "{n} 天前更新", "未能更新：{reason}"],
+    ["es", "Actualizando…", "Actualizado ahora", "Actualizado hace {n} s", "Actualizado hace {n} min", "Actualizado hace {n} h", "Actualizado hace {n} d", "Sin actualizar: {reason}"],
+    ["ja", "更新中…", "たった今更新", "{n} 秒前に更新", "{n} 分前に更新", "{n} 時間前に更新", "{n} 日前に更新", "更新できませんでした: {reason}"],
+    ["ko", "업데이트 중…", "방금 업데이트됨", "{n}초 전 업데이트됨", "{n}분 전 업데이트됨", "{n}시간 전 업데이트됨", "{n}일 전 업데이트됨", "업데이트하지 못했습니다: {reason}"],
+    ["fr", "Mise à jour…", "Mis à jour à l’instant", "Mis à jour il y a {n} s", "Mis à jour il y a {n} min", "Mis à jour il y a {n} h", "Mis à jour il y a {n} j", "Non mis à jour : {reason}"],
+    ["de", "Wird aktualisiert…", "Gerade aktualisiert", "Vor {n} s aktualisiert", "Vor {n} min aktualisiert", "Vor {n} h aktualisiert", "Vor {n} T aktualisiert", "Nicht aktualisiert: {reason}"],
+    ["pt-br", "Atualizando…", "Atualizado agora", "Atualizado há {n} s", "Atualizado há {n} min", "Atualizado há {n} h", "Atualizado há {n} d", "Não atualizado: {reason}"],
+    ["it", "Aggiornamento…", "Aggiornato ora", "Aggiornato {n} s fa", "Aggiornato {n} min fa", "Aggiornato {n} h fa", "Aggiornato {n} g fa", "Non aggiornato: {reason}"],
+    ["ru", "Обновление…", "Обновлено только что", "Обновлено {n} с назад", "Обновлено {n} мин назад", "Обновлено {n} ч назад", "Обновлено {n} дн. назад", "Не обновлено: {reason}"],
+    ["ar", "جارٍ التحديث…", "تم التحديث الآن", "تم التحديث قبل {n} ث", "تم التحديث قبل {n} د", "تم التحديث قبل {n} س", "تم التحديث قبل {n} ي", "لم يتم التحديث: {reason}"]])
+    i18n.register(lang, { "pkm.ui.fresh.updating": updating, "pkm.ui.fresh.now": now, "pkm.ui.fresh.sec": sec, "pkm.ui.fresh.min": min,
+      "pkm.ui.fresh.hour": hour, "pkm.ui.fresh.day": day, "pkm.ui.fresh.failed": failed });
+
+  const CACHE_MAX = 4 << 20;
+  const viaShell = !embedded && parent !== window;
+  let shellCache = viaShell;
+  const cacheStore = {
+    // An older shell without the cache answers with an error: the view still works, from its own memory only.
+    get: key => shellCache ? call("cache", "", null, { op: "get", key }).catch(() => { shellCache = false; return null; }) : Promise.resolve(null),
+    put: (key, value, at) => { if (shellCache) call("cache", "", null, { op: "put", key, value, at }).catch(() => {}); },
+    drop: key => { if (shellCache) call("cache", "", null, { op: "drop", key }).catch(() => {}); },
+    watch: topics => { if (viaShell && topics.length) call("cache", "", null, { op: "watch", topics }).catch(() => {}); },
+  };
+  const entries = new Map();
+  const live = new Set();
+  const topicMatch = (pattern, topic) => pattern === topic || (pattern.endsWith(".*") && topic.startsWith(pattern.slice(0, -1)));
+  addEventListener("message", event => {
+    const m = event.data;
+    if (event.source !== parent || m?.type !== "pkm.cache.event" || typeof m.topic !== "string") return;
+    for (const q of live) q.notify(m.topic);
+  });
+  const toJson = value => { try { return JSON.stringify(value) ?? null; } catch { return null; } };
+  function entryOf(key) {
+    let e = entries.get(key);
+    if (!e) entries.set(key, e = { key, data: undefined, json: null, at: 0, fresh: false, loading: null, stored: null, queries: new Set() });
+    return e;
+  }
+  function loadEntry(e, fetch, persist) {
+    if (e.loading) return e.loading;
+    e.loading = Promise.resolve().then(fetch).then(data => {
+      const json = toJson(data), changed = json === null || json !== e.json;
+      Object.assign(e, { data, json, at: Date.now(), fresh: true, loading: null });
+      if (persist && json !== null && json.length <= CACHE_MAX) cacheStore.put(e.key, data, e.at);
+      return { data, changed };
+    }, error => { e.loading = null; throw error; });
+    for (const q of e.queries) q.paint();
+    return e.loading;
+  }
+  function age(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (s < 10) return t("pkm.ui.fresh.now");
+    if (s < 60) return t("pkm.ui.fresh.sec", { n: s });
+    if (s < 3600) return t("pkm.ui.fresh.min", { n: Math.floor(s / 60) });
+    if (s < 86400) return t("pkm.ui.fresh.hour", { n: Math.floor(s / 3600) });
+    return t("pkm.ui.fresh.day", { n: Math.floor(s / 86400) });
+  }
+  let ticker = 0;
+  const tick = () => { if (!document.hidden) for (const q of live) q.paint(); };
+  addEventListener("pkm:locale", () => { for (const q of live) q.paint(); });
+  function cachedQuery(key, fetch, o = {}) {
+    key = String(key);
+    const e = entryOf(key), persist = o.persist !== false, maxAge = Number(o.maxAge) || 7 * 86400_000;
+    const topics = [...new Set((o.topics ?? []).map(String).filter(Boolean))];
+    let shown = null, disposed = false, error = null, dirty = false, timer = 0, painted = false;
+    const container = () => (o.keep === false ? null : typeof o.keep === "function" ? o.keep() : o.keep ?? document.body);
+    const draw = stale => {
+      if (disposed || !o.render) return;
+      const run = () => o.render(e.data, { stale, at: e.at, query });
+      if (painted && container()) keep(container(), run); else run();
+      painted = true;
+      shown = e.json;
+    };
+    const load = () => loadEntry(e, fetch, persist).then(({ data, changed }) => {
+      error = null;
+      for (const q of e.queries) q.settle(changed);
+      return data;
+    }, err => { error = err; query.paint(); throw err; });
+    const query = {
+      key,
+      get data() { return e.data; },
+      get at() { return e.at; },
+      get busy() { return !!e.loading; },
+      get error() { return error; },
+      /** Load again (deduplicated); renders only when the answer changed. Resolves with the data (the last known on failure). */
+      async refresh() {
+        try { return await load(); } catch (err) {
+          if (o.onError) o.onError(err, { cached: e.data !== undefined }); else if (e.data === undefined) throw err;
+          return e.data;
+        }
+      },
+      /** The plugin's answer to a call made now, never the cache nor a call already under way: for a confirmation or
+       *  an action that needs the current state. Rejects when the call fails. */
+      async fresh() {
+        if (e.loading) await e.loading.catch(() => {});
+        return load();
+      },
+      /** Forget the data (also what the shell kept), e.g. after the user deleted what it shows. */
+      invalidate() { cacheStore.drop(key); e.fresh = false; return query.refresh(); },
+      dispose() { disposed = true; live.delete(query); e.queries.delete(query); clearTimeout(timer); offShow(); if (!live.size) { clearInterval(ticker); ticker = 0; } },
+      // internal: another query of this key loaded; an event arrived; repaint the status
+      settle(changed) { if (!disposed && (changed || shown !== e.json)) draw(false); query.paint(); },
+      stale() { if (!disposed && shown === null) draw(true); query.paint(); },
+      notify(topic) {
+        if (disposed || !topics.some(p => topicMatch(p, topic))) return;
+        if (document.hidden) { dirty = true; return; }
+        // Throttled: a burst of events (a Chat streaming) loads once, shortly after the first.
+        if (!timer) timer = setTimeout(() => { timer = 0; query.refresh(); }, 250);
+      },
+      paint() {
+        const el = o.status;
+        if (!el || disposed) return;
+        el.classList.add("pkm-freshness");
+        const busy = !!e.loading, failed = !busy && error;
+        el.classList.toggle("busy", busy);
+        el.classList.toggle("err", !!failed);
+        el.setAttribute("role", "status");
+        const text = busy ? t("pkm.ui.fresh.updating") : failed ? t("pkm.ui.fresh.failed", { reason: String(error.message ?? error).slice(0, 200) }) : e.at ? age(Date.now() - e.at) : "";
+        const icon = failed ? "warning" : "sync";
+        if (el.dataset.text !== text) {
+          el.dataset.text = text;
+          el.replaceChildren(Object.assign(document.createElement("span"), { className: `codicon codicon-${icon}` }), Object.assign(document.createElement("span"), { textContent: text }));
+        }
+        const when = e.at ? new Date(e.at).toLocaleString(locale) : "";
+        // .compact (a crowded head): the icon only; the text is its tooltip.
+        el.title = el.classList.contains("compact") ? [text, when].filter(Boolean).join(" · ") : when;
+        if (el.classList.contains("compact")) el.setAttribute("aria-label", text); else el.removeAttribute("aria-label");
+        el.hidden = !text;
+      },
+    };
+    const offShow = onShow(() => { if (dirty || o.refreshOnShow !== false) { dirty = false; query.refresh(); } });
+    e.queries.add(query);
+    live.add(query);
+    cacheStore.watch(topics);
+    if (!ticker) ticker = setInterval(tick, 1000);
+    // What is known now: this frame's data, else (in parallel with the call) what the shell kept.
+    if (e.data !== undefined) draw(!e.fresh);
+    else if (persist && !e.stored) {
+      e.stored = cacheStore.get(key).then(kept => {
+        if (!kept || e.data !== undefined || !(Date.now() - kept.at < maxAge)) return;
+        Object.assign(e, { data: kept.value, json: toJson(kept.value), at: kept.at });
+        for (const q of e.queries) q.stale();
+      });
+    }
+    query.paint();
+    query.ready = query.refresh();
+    query.ready.catch(() => {});
+    return query;
+  }
+
+  /* ── Keep the user's place ── PKM.keep(container, render): run render (which rebuilds the container's markup) and put
+     back the scroll positions, the focused element (with its text selection) and what the user typed in fields that the
+     new markup has again (found by id, data-key / data-id / name, else position). */
+  const KEY_ATTRS = ["data-key", "data-id", "data-template", "data-open", "data-node", "data-board", "data-chat", "data-route", "name"];
+  function pathOf(el, container) {
+    const parts = [];
+    for (let node = el; node && node !== container; node = node.parentElement) {
+      if (node.id) { parts.unshift(`#${CSS.escape(node.id)}`); return { root: document, selector: parts.join(" > ") }; }
+      const tag = node.localName, attr = KEY_ATTRS.find(a => node.hasAttribute(a));
+      parts.unshift(attr ? `${tag}[${attr}="${CSS.escape(node.getAttribute(attr))}"]` : `${tag}:nth-child(${[...node.parentElement?.children ?? []].indexOf(node) + 1})`);
+    }
+    return inside(el, container) ? { root: container, selector: parts.length ? `:scope > ${parts.join(" > ")}` : null } : null;
+  }
+  const inside = (el, container) => el === container || container.contains(el);
+  const find = p => { if (!p) return null; if (!p.selector) return p.root; try { return p.root.querySelector(p.selector); } catch { return null; } };
+  const typed = el => el.matches("select") ? [...el.options].some(o => o.selected !== o.defaultSelected)
+    : el.matches("input[type=checkbox], input[type=radio]") ? el.checked !== el.defaultChecked
+      : el.matches("input:not([type=file]):not([type=hidden]), textarea") && el.value !== el.defaultValue;
+  function keep(container, render) {
+    container ??= document.body;
+    const scrolls = [], values = [];
+    for (const el of [container, ...container.querySelectorAll("*")]) if (el.scrollTop || el.scrollLeft) scrolls.push([pathOf(el, container), el.scrollTop, el.scrollLeft]);
+    const page = document.scrollingElement, pageAt = page ? [page.scrollTop, page.scrollLeft] : null;
+    for (const el of container.querySelectorAll("input, textarea, select")) if (typed(el)) values.push([pathOf(el, container), el.matches("select") ? [...el.options].map(o => o.selected) : el.matches("[type=checkbox], [type=radio]") ? el.checked : el.value]);
+    const active = document.activeElement, focused = active && active !== container && container.contains(active) ? pathOf(active, container) : null;
+    const range = focused && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    const result = render();
+    for (const [p, value] of values) {
+      const el = find(p);
+      if (!el || typed(el)) continue;
+      if (Array.isArray(value)) [...el.options].forEach((o, i) => { o.selected = !!value[i]; });
+      else if (typeof value === "boolean") el.checked = value;
+      else el.value = value;
+    }
+    for (const [p, top, left] of scrolls) { const el = find(p); if (el) { el.scrollTop = top; el.scrollLeft = left; } }
+    if (page && pageAt) { page.scrollTop = pageAt[0]; page.scrollLeft = pageAt[1]; }
+    if (focused && document.activeElement !== find(focused)) {
+      const el = find(focused);
+      if (el?.focus) { el.focus({ preventScroll: true }); if (range && typeof el.setSelectionRange === "function") try { el.setSelectionRange(...range); } catch { /* not a text field */ } }
+    }
+    return result;
+  }
+
   const MAX_COPY = 1 << 20;
   function copyByCommand(text) {
     const area = document.createElement("textarea");
@@ -868,10 +1119,398 @@
     return copied;
   }
 
+
+  /* ── Long actions (1.3) ── Anything that may take over 300 ms shows feedback within 100 ms: PKM.busy on the clicked
+     button at once, then a PKM.longAction strip (phases, elapsed time, current item, bar, Cancel) fed by the plugin's
+     operation events (SDK startOperation → PKM.operation). See README › Long actions. */
+  const eventListeners = new Set();
+  addEventListener("message", event => {
+    const m = event.data;
+    if (event.source !== parent || m?.type !== "pkm.event" || typeof m.topic !== "string") return;
+    for (const entry of eventListeners) if (entry.match(m.topic)) { try { entry.fn(m.topic, m.payload); } catch (error) { console.error(error); } }
+  });
+  const topicsMatch = patterns => topic => patterns.some(p => p === topic || (p.endsWith(".*") && topic.startsWith(p.slice(0, -1))));
+  /** Live events of the view's own plugin on these topics (patterns may end in `.*`); the shell relays them. Returns off(). */
+  function events(topics, fn) {
+    const list = [].concat(topics).map(String);
+    const entry = { match: topicsMatch(list), fn };
+    eventListeners.add(entry);
+    if (!embedded) parent.postMessage({ type: "pkm.events.subscribe", topics: list }, "*");
+    return () => eventListeners.delete(entry);
+  }
+  function elapsed(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return s < 60 ? t("pkm.ui.seconds", { n: s }) : t("pkm.ui.minutes", { m: Math.floor(s / 60), s: String(s % 60).padStart(2, "0") });
+  }
+  /** The clicked button shows it works, at once: spinner, `label` (default "Working…"), disabled, aria-busy. Returns restore(). */
+  function busy(button, { label } = {}) {
+    if (!button || button.getAttribute("aria-busy") === "true") return () => {};
+    const html = button.innerHTML, disabled = button.disabled;
+    const text = button.querySelector(":scope > span:not(.codicon)") ?? (button.classList.contains("icon") ? null : button);
+    let icon = button.querySelector(":scope > .codicon");
+    if (!icon) { icon = document.createElement("span"); button.prepend(icon); }
+    icon.className = "codicon codicon-loading";
+    if (text && text !== button) text.textContent = label ?? t("pkm.ui.working");
+    else if (text === button && label !== null) { const span = document.createElement("span"); span.textContent = label ?? t("pkm.ui.working"); button.replaceChildren(icon, span); }
+    button.setAttribute("aria-busy", "true");
+    button.disabled = true;
+    return () => { if (!button.isConnected && !button.parentNode) return; button.innerHTML = html; button.disabled = disabled; button.removeAttribute("aria-busy"); };
+  }
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  /* PKM.stepper(container, { steps: [{ id, label }], oneline, outcome(id) → label }): equal circles joined by lines with
+     the label under each node. update(state): an operation snapshot { state, phase, phases: [{ id, state, startedAt,
+     endedAt, outcome }], updatedAt, done, total } or a still picture { current: index, kind: "ok" | "info" | "warn" | "err" |
+     "running", branch: { at: index, label } }. Narrow (≤ 440 px) it is "Step 4/8 · Fetch / Pull" with a mini bar. */
+  function stepper(container, { steps = [], oneline = false, outcome, label: aria } = {}) {
+    const wrap = el("div", "pkm-stepper-wrap"), list = el("ol", `pkm-stepper${oneline ? " oneline" : ""}`), compact = el("div", "pkm-stepper-compact");
+    if (aria) list.setAttribute("aria-label", aria);
+    const count = el("span", "pkm-step-count"), name = el("span", "pkm-title"), bar = el("span", "pkm-bar"), fill = el("i");
+    bar.append(fill); compact.append(count, name, bar);
+    wrap.append(list, compact);
+    container?.append(wrap);
+    let last = null, received = 0, ticker = 0;
+    const items = steps.map(step => {
+      const li = el("li", "pkm-step"), node = el("span", "pkm-step-node"), text = el("span", "pkm-step-label", step.label), time = el("span", "pkm-step-time");
+      li.dataset.step = step.id; text.title = step.label;
+      node.setAttribute("aria-hidden", "true");
+      li.append(node, text, time);
+      list.append(li);
+      return { step, li, node, text, time };
+    });
+    list.style.setProperty("--pkm-steps", String(Math.max(1, steps.length)));
+    const icons = { done: "check", current: "loading", failed: "error", skipped: "", pending: "", warn: "circle-filled" };
+    const paint = () => {
+      const s = last;
+      if (!s) return;
+      const phases = s.phases ?? steps.map((step, i) => ({ id: step.id, state: s.current === undefined || s.current < 0 ? "pending"
+        : i < s.current ? "done" : i === s.current ? (s.kind === "err" ? "failed" : s.kind === "warn" ? "warn" : s.kind === "ok" ? "done" : "running")
+        : s.branch && i > s.branch.at ? "skipped" : "pending",
+        outcome: s.branch?.at === i ? s.branch.label : undefined }));
+      const running = s.state ? s.state === "running" : s.kind === "running" || s.kind === "info";
+      list.classList.toggle("running", running);
+      list.classList.toggle("ok", s.state === "succeeded" || s.kind === "ok");
+      const now = Date.now(), base = (s.updatedAt ?? now) + (now - received);
+      let at = -1;
+      items.forEach((item, i) => {
+        const p = phases.find(x => x.id === item.step.id) ?? { state: "pending" };
+        const cls = p.state === "running" ? "current" : p.state;
+        item.li.className = `pkm-step ${cls}${p.outcome ? " branched" : ""}`;
+        if (p.state === "running" || p.state === "failed" || p.state === "warn") at = i;
+        if (p.state === "done" && at < i) at = Math.max(at, i);
+        const icon = p.state === "running" && !running ? "circle-filled" : icons[p.state === "running" ? "current" : p.state] ?? "";
+        item.node.innerHTML = icon ? `<span class="codicon codicon-${icon}"></span>` : "";
+        item.li.setAttribute("aria-current", p.state === "running" ? "step" : "false");
+        const ms = p.startedAt ? (p.endedAt ?? (p.state === "running" && running ? base : p.startedAt)) - p.startedAt : null;
+        item.time.textContent = ms !== null && (p.state === "running" || p.state === "done" || p.state === "failed") && ms >= 0 ? elapsed(ms) : "";
+        item.li.querySelector(".pkm-step-branch")?.remove();
+        if (p.outcome) {
+          const branch = el("span", "pkm-step-branch"), text = typeof outcome === "function" ? outcome(p.outcome) : p.outcome;
+          branch.innerHTML = '<span class="codicon codicon-check"></span>';
+          branch.title = text; branch.setAttribute("aria-label", text);
+          item.li.append(branch);
+          item.time.textContent = text;
+        }
+      });
+      const index = Math.max(0, at), current = items[index];
+      const fraction = s.total ? Math.min(1, (s.done ?? 0) / s.total) : 0;
+      count.textContent = t("pkm.ui.step", { i: index + 1, n: items.length });
+      name.textContent = current ? current.step.label : "";
+      name.title = name.textContent;
+      const all = phases.every(p => p.state === "done" || p.state === "skipped");
+      fill.style.width = `${Math.round((all ? 1 : (index + fraction) / Math.max(1, items.length)) * 100)}%`;
+      bar.classList.toggle("indeterminate", false);
+      if (!running) { clearInterval(ticker); ticker = 0; } else if (!ticker) ticker = setInterval(() => { if (!wrap.isConnected) return; paint(); }, 1000);
+    };
+    return {
+      el: wrap,
+      update(state) { last = state; received = Date.now(); paint(); return this; },
+      stop() { clearInterval(ticker); ticker = 0; },
+    };
+  }
+  /* PKM.longAction(container, { title, steps, outcome, phaseLabel(id), onCancel, stepper: false }): a strip that says what
+     runs and that it takes time. update(snapshot) follows an operation; finish({ ok, text, remedy }) shows the result. */
+  function longAction(container, { title = "", steps = [], outcome, phaseLabel, onCancel, stepper: withStepper = true } = {}) {
+    const box = el("div", "pkm-longaction"), head = el("div", "pkm-longaction-head"), icon = el("span", "codicon codicon-loading codicon-modifier-spin");
+    const name = el("span", "pkm-longaction-title", title), meta = el("span", "pkm-longaction-meta"), bar = el("div", "pkm-bar indeterminate"), fill = el("i");
+    const detail = el("div", "pkm-longaction-detail"), remedy = el("div", "pkm-longaction-remedy");
+    box.setAttribute("role", "status"); box.setAttribute("aria-live", "polite");
+    icon.setAttribute("aria-hidden", "true");
+    bar.append(fill);
+    head.append(icon, name, meta);
+    let cancel = null;
+    if (onCancel) {
+      cancel = el("button", "pkm-btn icon");
+      cancel.type = "button";
+      cancel.innerHTML = '<span class="codicon codicon-debug-stop"></span>';
+      cancel.title = t("pkm.ui.cancelAction"); cancel.setAttribute("aria-label", cancel.title);
+      cancel.addEventListener("click", () => { cancel.disabled = true; onCancel(); });
+      head.append(cancel);
+    }
+    remedy.hidden = true;
+    box.append(head, bar, detail, remedy);
+    const steps2 = withStepper && steps.length ? stepper(box, { steps, outcome, oneline: true }) : null;
+    container?.append(box);
+    let last = null, received = Date.now(), started = Date.now(), ended = false, ticker = 0;
+    const paintMeta = () => {
+      const s = last, now = Date.now();
+      const ms = s ? s.elapsedMs + (now - received) : now - started;
+      const parts = [];
+      if (s?.total) parts.push(`${s.done ?? 0}/${s.total}`);
+      parts.push(elapsed(ms));
+      meta.textContent = parts.join(" · ");
+      if (!s?.detail && ms > 10_000) detail.textContent = t("pkm.ui.stillWorking");
+    };
+    ticker = setInterval(() => { if (ended) return clearInterval(ticker); if (box.isConnected) paintMeta(); }, 1000);
+    paintMeta();
+    const api = {
+      el: box,
+      stepper: steps2,
+      update(s) {
+        if (ended || !s) return api;
+        last = s; received = Date.now();
+        const label = s.phase ? (phaseLabel?.(s.phase) ?? steps.find(x => x.id === s.phase)?.label) : null;
+        name.textContent = label ? (title ? `${title} · ${label}` : label) : title;
+        name.title = name.textContent;
+        bar.classList.toggle("indeterminate", !s.total);
+        fill.style.width = s.total ? `${Math.round(Math.min(1, (s.done ?? 0) / s.total) * 100)}%` : "";
+        detail.textContent = s.detail ?? "";
+        detail.title = s.detail ?? "";
+        if (cancel) cancel.hidden = !s.cancellable;
+        steps2?.update(s);
+        paintMeta();
+        if (s.state && s.state !== "running") api.finish({ ok: s.state === "succeeded", text: s.state === "succeeded" ? undefined : s.error?.message, remedy: s.error?.remedy });
+        return api;
+      },
+      /** The end: `text` replaces the title (e.g. "Synced · 3 conflicts resolved · pushed abc123"); the time stays. */
+      finish({ ok = true, text, remedy: fix, elapsedMs } = {}) {
+        if (ended) return api;
+        ended = true; clearInterval(ticker);
+        if (elapsedMs !== undefined) meta.textContent = elapsed(elapsedMs); else if (!last) paintMeta();
+        box.classList.add(ok ? "ok" : "err");
+        box.setAttribute("role", ok ? "status" : "alert");
+        icon.className = `codicon codicon-${ok ? "pass-filled" : "error"}`;
+        if (text) { name.textContent = text; name.title = text; }
+        bar.classList.remove("indeterminate"); bar.classList.add(ok ? "ok" : "err"); fill.style.width = "100%";
+        if (ok) detail.textContent = "";
+        if (fix) { remedy.textContent = fix; remedy.hidden = false; }
+        if (cancel) cancel.remove();
+        steps2?.stop();
+        return api;
+      },
+      remove() { ended = true; clearInterval(ticker); steps2?.stop(); box.remove(); },
+    };
+    return api;
+  }
+  /* PKM.operation(id, { topic, get, onUpdate }): follow an operation the view's plugin started (it returned
+     { operationId }). Updates come as live events on `topic`; when none came for a while (a dropped event, a reconnect)
+     `get()` (the plugin's operations.get) is asked. Resolves with the final snapshot (null if the plugin lost it). */
+  function operation(id, { topic, get, onUpdate, pollMs = 1500 } = {}) {
+    let seq = -1, lastAt = Date.now(), finished = false, resolve;
+    const promise = new Promise(r => { resolve = r; });
+    const take = s => {
+      if (finished || !s || s.id !== id || !(s.seq > seq)) return;
+      seq = s.seq; lastAt = Date.now();
+      try { onUpdate?.(s); } catch (error) { console.error(error); }
+      if (s.state !== "running") end(s);
+    };
+    const off = topic ? events(topic, (_topic, payload) => take(payload)) : () => {};
+    let asking = false;
+    const timer = setInterval(async () => {
+      if (finished || asking || !get || Date.now() - lastAt < pollMs) return;
+      asking = true;
+      try { const s = await get(); if (s === null) end(null); else take(s); } catch { /* next time */ } finally { asking = false; lastAt = Date.now(); }
+    }, 250);
+    function end(s) { if (finished) return; finished = true; clearInterval(timer); off(); resolve(s); }
+    promise.stop = () => end(null);
+    return promise;
+  }
+  /* PKM.dangerMenu(button, items | () => items): the button becomes a red "Danger Zone ▾" (chevron, aria-haspopup,
+     aria-expanded) opening its items in red, each with a one-line `hint`; an item with `confirm: { title, message, ok }`
+     asks first. Opens on click, Enter, Space and ArrowDown. Items: { label, hint, icon, run, disabled, confirm }. */
+  // Registered before any menu's own outside-press listener, so it sees the menu still open.
+  let pressedOpenMenu = null;
+  addEventListener("pointerdown", event => { pressedOpenMenu = event.target?.closest?.('.pkm-danger-menu[aria-expanded="true"]') ?? null; }, true);
+  function dangerMenu(button, items) {
+    button.classList.add("pkm-btn", "danger", "pkm-danger-menu");
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+    if (!button.querySelector(".pkm-chevron")) { const c = el("span", "codicon codicon-chevron-down pkm-chevron"); c.setAttribute("aria-hidden", "true"); button.append(c); }
+    const open = keyboard => {
+      if (button.getAttribute("aria-expanded") === "true") { closeMenus(0, { focus: true }); return; }
+      // The press of this very click closed the open menu (it closes on any press outside it): keep it closed.
+      if (pressedOpenMenu === button) { pressedOpenMenu = null; return; }
+      const list = (typeof items === "function" ? items() : items).map(it => it === "-" ? it : { ...it, danger: true, run: async () => {
+        if (it.confirm && !await confirmDialog({ ...it.confirm, danger: true })) return;
+        return it.run?.();
+      } });
+      const r = button.getBoundingClientRect(), rtl = root.dir === "rtl";
+      const opened = contextMenu(button, list, { x: rtl ? r.right : r.left, y: r.bottom + 2 }, { className: "danger", focusFirst: keyboard,
+        onClose: () => button.setAttribute("aria-expanded", "false") });
+      if (opened) button.setAttribute("aria-expanded", "true");
+    };
+    button.addEventListener("click", event => { event.stopPropagation(); open(event.detail === 0); });
+    button.addEventListener("keydown", event => {
+      if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") { event.preventDefault(); if (button.getAttribute("aria-expanded") !== "true") open(true); }
+    });
+    return { open: () => open(true), close: () => closeMenus() };
+  }
+  /* PKM.confirmList({ title, message, summary, groups: [{ label, meta, items: [{ id, label, checked }] }], warning, ok,
+     cancel, danger }) → Promise<string[] | null>: a long list to confirm, summary first, groups collapsed with counts and
+     checkboxes in a scrolling area, the actions always visible. Resolves the checked ids (null when cancelled). */
+  function confirmList({ title = "", message = "", summary = "", groups = [], warning = "", ok, cancel, danger = true } = {}) {
+    return new Promise(resolve => {
+      const back = el("div", "pkm-dialog"), box = el("form", "pkm-dialog-box pkm-confirm-list");
+      box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", title);
+      box.append(el("h3", "", title));
+      if (message) box.append(el("p", "", message));
+      if (summary) { const s = el("div", "pkm-confirm-summary"); s.textContent = summary; box.append(s); }
+      if (warning) { const w = el("div", "pkm-banner warn"); w.innerHTML = '<span class="codicon codicon-warning"></span><span></span>'; w.lastChild.textContent = warning; box.append(w); }
+      const area = el("div", "pkm-confirm-groups"), boxes = [];
+      for (const group of groups) {
+        const details = el("details", "pkm-confirm-group"), head = el("summary"), all = el("input"), name = el("span", "pkm-title", group.label), meta = el("span", "pkm-meta", group.meta ?? String(group.items.length));
+        all.type = "checkbox"; all.setAttribute("aria-label", group.label);
+        head.append(all, name, meta);
+        details.append(head);
+        const mine = group.items.map(item => {
+          const row = el("label"), check = el("input"), text = el("span", "", item.label);
+          check.type = "checkbox"; check.checked = item.checked !== false; check.value = item.id;
+          row.append(check, text); details.append(row);
+          boxes.push(check);
+          return check;
+        });
+        const sync = () => { const n = mine.filter(c => c.checked).length; all.checked = n === mine.length; all.indeterminate = n > 0 && n < mine.length; };
+        all.addEventListener("click", event => event.stopPropagation());
+        all.addEventListener("change", () => { for (const c of mine) c.checked = all.checked; sync(); count(); });
+        for (const c of mine) c.addEventListener("change", () => { sync(); count(); });
+        sync();
+        area.append(details);
+      }
+      box.append(area);
+      const actions = el("div", "pkm-dialog-actions"), counter = el("span", "pkm-confirm-count");
+      const no = el("button", "pkm-btn", cancel ?? t("pkm.ui.cancel")), yes = el("button", `pkm-btn ${danger ? "danger" : "primary"}`, ok ?? t("pkm.ui.ok"));
+      no.type = "button"; yes.type = "submit";
+      actions.append(counter, no, yes);
+      box.append(actions);
+      function count() { const n = boxes.filter(c => c.checked).length; counter.textContent = t("pkm.ui.selected", { n, total: boxes.length }); yes.disabled = !n; }
+      count();
+      back.append(box);
+      const origin = document.activeElement;
+      const done = value => { back.remove(); origin?.focus?.({ preventScroll: true }); resolve(value); };
+      box.addEventListener("submit", event => { event.preventDefault(); done(boxes.filter(c => c.checked).map(c => c.value)); });
+      no.addEventListener("click", () => done(null));
+      back.addEventListener("click", event => { if (event.target === back) done(null); });
+      back.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); done(null); } });
+      document.body.append(back);
+      no.focus();
+    });
+  }
+
+  /*
+   * An item PKM cannot load (a Recipe, an Action, a note, a manifest …): `.pkm-invalid` card with what is wrong in plain
+   * words, how to fix it, and buttons that do it. `actions`: [{ id, icon, label, primary, danger, disabled }] (labels
+   * translated); a click calls `onAction(id, button)`. `off`: a disabled item (grey, not red).
+   */
+  function invalidItem({ title, path = "", problems = [], actions = [], icon = "error", off = false, onAction } = {}) {
+    const card = document.createElement("article");
+    card.className = `pkm-invalid${off ? " off" : ""}`;
+    const head = document.createElement("header");
+    const mark = document.createElement("span"); mark.className = `codicon codicon-${icon}`;
+    const name = document.createElement("span"); name.className = "pkm-title"; name.textContent = title ?? "";
+    const where = document.createElement("span"); where.className = "pkm-meta"; where.textContent = path; where.title = path;
+    head.append(mark, name, where);
+    card.append(head);
+    if (problems.length) {
+      const list = document.createElement("ul");
+      for (const problem of problems) {
+        const item = document.createElement("li");
+        item.append(document.createTextNode(problem.text ?? String(problem)));
+        if (problem.fix) { const fix = document.createElement("span"); fix.className = "pkm-invalid-fix"; fix.textContent = problem.fix; item.append(fix); }
+        list.append(item);
+      }
+      card.append(list);
+    }
+    if (actions.length) {
+      const bar = document.createElement("div"); bar.className = "pkm-invalid-actions";
+      for (const action of actions) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `pkm-btn${action.primary ? " primary" : ""}${action.danger ? " danger" : ""}`;
+        button.dataset.invalidAction = action.id;
+        button.title = action.title ?? action.label;
+        button.disabled = !!action.disabled;
+        const glyph = document.createElement("span"); glyph.className = `codicon codicon-${action.icon}`;
+        const label = document.createElement("span"); label.textContent = action.label;
+        button.append(glyph, label);
+        button.addEventListener("click", () => onAction?.(action.id, button));
+        bar.append(button);
+      }
+      card.append(bar);
+    }
+    return card;
+  }
+
+  /** Line changes between two texts (longest common subsequence; very long texts: all removed, then all added). */
+  function diffLines(before, after) {
+    const a = String(before ?? "").split("\n"), b = String(after ?? "").split("\n");
+    if (a.length * b.length > 4_000_000) return [...a.map(text => ({ op: "-", text })), ...b.map(text => ({ op: "+", text }))];
+    const n = a.length, m = b.length, lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    const out = [];
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) { out.push({ op: " ", text: a[i], from: i + 1, to: j + 1 }); i++; j++; }
+      else if (lcs[i + 1][j] >= lcs[i][j + 1]) out.push({ op: "-", text: a[i++], from: i });
+      else out.push({ op: "+", text: b[j++], to: j });
+    }
+    while (i < n) out.push({ op: "-", text: a[i++], from: i });
+    while (j < m) out.push({ op: "+", text: b[j++], to: j });
+    return out;
+  }
+
+  /**
+   * One-column diff (`.pkm-diff.inline.wrap`): removed lines `.del`, added `.add`, unchanged runs longer than
+   * 2 × `context` folded into a `.fold` row that opens them. `label` heads the column.
+   */
+  function lineDiff(before, after, { context = 3, label = "" } = {}) {
+    const root = document.createElement("div"); root.className = "pkm-diff inline wrap";
+    const side = document.createElement("div");
+    if (label) { const header = document.createElement("header"); header.textContent = label; side.append(header); }
+    const row = line => {
+      const el = document.createElement("div");
+      if (line.op === "+") el.className = "add"; else if (line.op === "-") el.className = "del";
+      const no = document.createElement("span"); no.className = "no"; no.textContent = String(line.op === "+" ? line.to : line.from);
+      const sign = document.createElement("span"); sign.className = "sign"; sign.textContent = line.op === " " ? "" : line.op;
+      el.append(no, sign, document.createTextNode(line.text));
+      return el;
+    };
+    const lines = diffLines(before, after);
+    for (let k = 0; k < lines.length;) {
+      if (lines[k].op !== " ") { side.append(row(lines[k++])); continue; }
+      let end = k; while (end < lines.length && lines[end].op === " ") end++;
+      const head = k === 0 ? 0 : context, tail = end === lines.length ? 0 : context;
+      if (end - k > head + tail + 1) {
+        for (let x = k; x < k + head; x++) side.append(row(lines[x]));
+        const hidden = lines.slice(k + head, end - tail);
+        const fold = document.createElement("div"); fold.className = "fold";
+        const open = document.createElement("button"); open.type = "button"; open.textContent = t("pkm.ui.unchanged", { n: hidden.length });
+        open.addEventListener("click", () => fold.replaceWith(...hidden.map(row)));
+        fold.append(open); side.append(fold);
+        for (let x = end - tail; x < end; x++) side.append(row(lines[x]));
+      } else for (let x = k; x < end; x++) side.append(row(lines[x]));
+      k = end;
+    }
+    root.append(side);
+    return root;
+  }
+
   window.PKM = Object.freeze({
-    uiKit: VERSION, t, i18n, toast, chart, pointCloud, nav, tabs, tree, multiSelect, flow, onShow, menu, overflow, share, onShared, confirm: confirmDialog, prompt: promptDialog,
+    uiKit: VERSION, t, i18n, toast, cachedQuery, keep, chart, pointCloud, nav, tabs, tree, dock, multiSelect, flow, onShow, menu, overflow, share, onShared, confirm: confirmDialog, prompt: promptDialog,
+    invalidItem, lineDiff, diffLines,
     copy,
+    // The web UI's address of a pkm:// link (`<origin>/#open=<link>`), when browser access is running; else null.
+    webLink: url => call("weblink", "", null, { url: String(url) }).then(r => r?.url ?? null, () => null),
     call,
+    events, busy, stepper, longAction, operation, dangerMenu, confirmList, elapsed,
     command: (name, args) => call("command", name, args),
     tool: (name, args) => call("tool", name, args),
     capability: (name, method, args) => call("capability", name, args, { method }),

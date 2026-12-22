@@ -6,7 +6,7 @@
     "zh-hans": "向量检索（本地模型）"
   },
   "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -19,7 +19,15 @@
         "major": 1,
         "multi": true
       },
-      "pkm.retrieval.models": 1
+      "pkm.retrieval.models": 1,
+      "pkm.setup": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.cleanup": {
+        "major": 1,
+        "multi": true
+      }
     }
   },
   "requires": {
@@ -66,14 +74,161 @@
     ]
   },
   "files": {
-    "dist/index.js": "86946325fc5409f85614441460f221336d798117bcd79aede7259abf38382043",
+    "dist/index.js": "e89eff9dc710fc3ef61738ea567ff006f6fa7707afbc4e6910f178037b9b342b",
     "ui/index.html": "9a017937d499a4ee39e77b3116bf9982bcc0ddf992b605ab7caf3eb323ddb8ed",
     "ui/locales/en.js": "cd582155345d2da840e9b163cfd0750e75cd4b9b8d59b54448f3c8b63316d1c3",
     "ui/locales/zh-hans.js": "0424cd821c14e81d7e450efe43ffa12c4b55a37bf54084762042f1ec10307374",
     "ui/models.js": "f874f4f50df6a2858cc13086137957dd37d8b9cd6e00269f4d64965cf93350b7",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
-    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+    "ui/pkm-ui/pkm-ui.css": "158b80eb6633364f25bad40952e7a3e64c4bb0658f9cb719cf5db20fe6ae341f",
+    "ui/pkm-ui/pkm-ui.js": "49f202bcae3c11fb9df226dde80f2da5029cf682c8b4acbf326575d28b351ecf"
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "Search by meaning: notes, skills and papers are found even when they use other words or another language than your query.",
+        "zh-hans": "按意思检索：即使笔记、技能和论文用的词或语言与你的查询不同，也能找到。"
+      },
+      {
+        "en": "Hybrid search: the router combines it with keyword search (Exact + BM25); keyword search keeps answering while the model loads.",
+        "zh-hans": "混合检索：路由器把它与关键词检索（精确 + BM25）结合；模型加载期间仍由关键词检索回答。"
+      }
+    ],
+    "why": {
+      "en": "It runs a local embedding model on this computer: your text never leaves it.",
+      "zh-hans": "它在这台电脑上运行本地嵌入模型：你的文字不会离开这台电脑。"
+    },
+    "next": {
+      "en": "Installing adds only the code (about 0.3 MB). PKM then opens its setup: choose a Python environment and a model (multilingual-e5-small is about 490 MB), then build the index. Nothing is downloaded until you click.",
+      "zh-hans": "安装只添加代码（约 0.3 MB）。随后 PKM 打开它的设置：选择 Python 环境和模型（multilingual-e5-small 约 490 MB），再构建索引。你点击之前不会下载任何东西。"
+    },
+    "steps": [
+      {
+        "id": "python",
+        "kind": "environment",
+        "title": {
+          "en": "Python for the model",
+          "zh-hans": "运行模型的 Python"
+        },
+        "description": {
+          "en": "A Python environment with sentence-transformers runs the model, sandboxed. PKM checks that its packages import (a few seconds) and offers to install what is missing. Use one from Tools › Environments, or let PKM create one (pkm-dense).",
+          "zh-hans": "模型由装有 sentence-transformers 的 Python 环境在沙箱里运行。PKM 会检查这些包能否导入（几秒钟），并提出安装缺少的包。使用 工具 › 环境 里的一个，或让 PKM 创建一个（pkm-dense）。"
+        },
+        "choices": [
+          {
+            "id": "create",
+            "title": {
+              "en": "Create a Python environment (pkm-dense) with sentence-transformers",
+              "zh-hans": "创建装有 sentence-transformers 的 Python 环境（pkm-dense）"
+            },
+            "description": {
+              "en": "Downloads PyTorch and transformers from PyPI.",
+              "zh-hans": "从 PyPI 下载 PyTorch 和 transformers。"
+            },
+            "downloadBytes": 2500000000,
+            "diskBytes": 5000000000,
+            "seconds": 600,
+            "cpu": "medium"
+          }
+        ]
+      },
+      {
+        "id": "model",
+        "kind": "download",
+        "title": {
+          "en": "Embedding model",
+          "zh-hans": "嵌入模型"
+        },
+        "description": {
+          "en": "A pinned model package; every file is checked against its published checksum. You can also import a model folder in Settings › Retrieval models.",
+          "zh-hans": "固定版本的模型包；每个文件都按公布的校验和检查。也可以在 设置 › 检索模型 里导入模型文件夹。"
+        },
+        "choices": [
+          {
+            "id": "multilingual-e5-small",
+            "title": "Multilingual E5 Small",
+            "description": {
+              "en": "384 dimensions · 100+ languages · MIT · fast on a laptop CPU",
+              "zh-hans": "384 维 · 100 多种语言 · MIT · 笔记本 CPU 上也快"
+            },
+            "downloadBytes": 492795290,
+            "diskBytes": 492795290,
+            "recommended": true
+          },
+          {
+            "id": "multilingual-e5-base",
+            "title": "Multilingual E5 Base",
+            "description": {
+              "en": "768 dimensions · 100+ languages · MIT · better results, about 2× slower",
+              "zh-hans": "768 维 · 100 多种语言 · MIT · 效果更好，约慢 2 倍"
+            },
+            "downloadBytes": 1134355035,
+            "diskBytes": 1134355035
+          }
+        ]
+      },
+      {
+        "id": "index",
+        "kind": "index",
+        "title": {
+          "en": "Build the dense index",
+          "zh-hans": "构建向量索引"
+        },
+        "after": [
+          "python",
+          "model"
+        ],
+        "description": {
+          "en": "Embeds every document and its Markdown sections once; later changes update only what changed. Searches keep using keywords until it is ready.",
+          "zh-hans": "把每篇文档和它的 Markdown 章节嵌入一次；之后只更新改动的部分。就绪之前检索仍使用关键词。"
+        },
+        "seconds": 300,
+        "cpu": "high"
+      }
+    ],
+    "changes": [
+      {
+        "kind": "view",
+        "id": "models",
+        "text": {
+          "en": "Models, Python, index generations and turning dense search off or on.",
+          "zh-hans": "模型、Python、索引代，以及关闭或开启向量检索。"
+        }
+      },
+      {
+        "kind": "route",
+        "text": {
+          "en": "Settings › Router shows the “Embedding-based retrieval” method once the index is ready; search uses hybrid (keywords + meaning) by default. Turn the method off there or stop the model in Settings › Retrieval models.",
+          "zh-hans": "索引就绪后，设置 › 路由器 显示“基于嵌入的检索”方法；默认使用混合检索（关键词 + 意思）。可以在那里关闭该方法，或在 设置 › 检索模型 里停用模型。"
+        }
+      },
+      {
+        "kind": "background",
+        "text": {
+          "en": "When notes change, only those are embedded again; the model stops after 15 idle minutes. A full rebuild uses the CPU for a few minutes.",
+          "zh-hans": "笔记变化时只重新嵌入变化的部分；模型空闲 15 分钟后停止。完整重建会占用几分钟 CPU。"
+        }
+      }
+    ],
+    "resources": {
+      "diskBytes": 550000000,
+      "memoryMb": 900,
+      "cpu": "high",
+      "text": {
+        "en": "CPU while building the index; 2 threads by default.",
+        "zh-hans": "构建索引时占用 CPU；默认 2 个线程。"
+      }
+    },
+    "keeps": [
+      {
+        "en": "The model packages and the index, unless you tick them above.",
+        "zh-hans": "模型包和索引（除非在上面勾选）。"
+      },
+      {
+        "en": "The Python environment (remove it in Tools › Environments).",
+        "zh-hans": "Python 环境（在 工具 › 环境 里删除）。"
+      }
+    ]
   }
 }

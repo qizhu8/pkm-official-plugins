@@ -55,6 +55,27 @@ test("installed on request only; no download or prompt until the user confirms; 
   // The user's side is not reachable for agents (it is no tool; plugins calling it are refused as non-users).
   assert.ok(!names.some(n => /grant|engine|cleanup/.test(n)));
 
+  // Plugins › Set up (pkm.setup): needs setup until an engine is chosen; the choices say what they cost; the download
+  // never starts without its size confirmed.
+  const setup = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.setup", provider: "pkm.realbrowser", method, params });
+  const s = await setup("status");
+  assert.equal(s.state, "needs-setup");
+  const [engineStep, identityStep] = s.steps;
+  assert.equal(engineStep.state, "todo");
+  const download = engineStep.choices.find(c => c.id === "download");
+  assert.equal(download.downloadBytes, state.engine.downloadBytes, "the exact size for this platform");
+  const system = engineStep.choices.filter(c => c.id.startsWith("system"));
+  assert.ok(system.length, JSON.stringify(engineStep.choices));
+  assert.deepEqual([identityStep.state, identityStep.detail], ["done", { en: "1 identities", "zh-hans": "1 个身份" }]);
+  await assert.rejects(setup("run", { step: "engine", choice: "download" }), /confirm that size/);
+  await assert.rejects(setup("run", { step: "engine", choice: "download", confirmBytes: 1 }), /confirm that size/);
+  if (system[0].unavailable) await assert.rejects(setup("run", { step: "engine", choice: "system" }), /choose one of: download/);
+  else {
+    await setup("run", { step: "engine", choice: system[0].id });
+    assert.equal((await setup("status")).state, "ready", "a browser on this computer: ready, nothing downloaded");
+  }
+  assert.ok(!fs.existsSync(engineDir) || fs.readdirSync(engineDir).length === 0, "setup downloaded nothing unasked");
+
   // Uninstall: what would be deleted, separately and with sizes; nothing is deleted unless chosen.
   fs.mkdirSync(path.join(engineDir, "fake"), { recursive: true });
   fs.writeFileSync(path.join(engineDir, "fake", "blob"), Buffer.alloc(4096));

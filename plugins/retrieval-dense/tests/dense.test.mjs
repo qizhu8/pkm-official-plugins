@@ -289,3 +289,81 @@ test("router: route lexical | dense | hybrid per query, auto default, fallback t
   const judged = host.published.filter(e => e.topic === "retrieval.feedback").at(-1).payload;
   assert.deepEqual([judged.retrieval_id, judged.relevant_source_ids, judged.complete], [r.retrieval_id, [both.source_id], true]);
 });
+
+// Setup after install (SDK 1.74, Plugins › Set up): Python, model, index — each started by the user, with progress.
+test("setup: needs setup after install; a download needs its size confirmed and fails with a remedy; an installed model, then the index with progress; ready; cleanup lists sizes", async t => {
+  const server = http.createServer((req, res) => { res.writeHead(200); res.end("not the real model"); });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  // A Python environment whose packages are missing until "Install missing packages" ran (a fake python: the deep
+  // check's import probe answers from a marker file).
+  const envDir = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-dense-env-"));
+  t.after(() => fs.rmSync(envDir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(envDir, "bin"));
+  const fakePython = path.join(envDir, "bin/python");
+  fs.writeFileSync(fakePython, `#!/bin/sh\nif [ -f "${envDir}/installed" ]; then echo '{"missing":[],"versions":{"torch":"2.5.0","transformers":"4.46.0","sentence-transformers":"3.3.0"},"errors":{}}'; `
+    + `else echo '{"missing":["torch","sentence-transformers"],"versions":{"transformers":"4.46.0"},"errors":{}}'; fi\n`, { mode: 0o755 });
+  const envs = [{ id: "env-dense", name: "pkm-dense", runtime: "python", python: fakePython, path: envDir, isDefault: true }];
+  const installs = [];
+  const environments = { list: () => ({ environments: envs }),
+    "packages.install": p => { installs.push(p); fs.writeFileSync(path.join(envDir, "installed"), ""); return { id: "job-1", state: "running" }; },
+    "jobs.list": () => ({ jobs: [{ id: "job-1", state: "done" }] }) };
+  const { host, scratch, models, backend } = await setup(t, { stubs: { "pkm.environments": environments } });
+  const setupCall = (method, params = {}) => host.call("pkm.setup", method, params, undefined, { provider: ID, userAction: true });
+  let s = await setupCall("status");
+  assert.equal(s.state, "needs-setup", JSON.stringify(s));
+  assert.deepEqual(s.steps.map(x => [x.id, x.state]), [["python", "todo"], ["model", "todo"], ["index", "blocked"]]);
+  assert.match(s.steps[0].detail.en, /Start lets PKM read .* and check its packages/);
+  // Start: reading the folder asks the user once; then the deep check finds what is missing and offers to install it.
+  const asked = await setupCall("run", { step: "python", choice: "env-env-dense" }).catch(e => e);
+  assert.match(asked.message, /needs your permission to read/);
+  const pending = host.approvals("pending");
+  assert.equal(pending.length, 1);
+  await host.decideApproval(pending[0].id, "approve");
+  await setupCall("run", { step: "python", choice: "env-env-dense" });
+  s = await until(async () => { const x = await setupCall("status"); return x.steps[0].state === "todo" && x.steps[0].choice === "install-missing" ? x : null; });
+  assert.match(s.steps[0].detail.en, /Missing in .*: torch; sentence-transformers/);
+  const install = s.steps[0].choices.find(c => c.id === "install-missing");
+  assert.deepEqual([install.downloadBytes, install.recommended, install.unavailable], [2_500_000_000, true, undefined]);
+  await assert.rejects(setupCall("run", { step: "python", choice: "install-missing" }), /confirm that size/);
+  await setupCall("run", { step: "python", choice: "install-missing", confirmBytes: 2_500_000_000 });
+  s = await until(async () => { const x = await setupCall("status"); return x.steps[0].state === "done" ? x : null; });
+  assert.deepEqual(installs.map(i => [i.id, i.spec]), [["env-dense", "sentence-transformers"]]);
+  assert.match(s.steps[0].detail.en, /torch 2\.5\.0, transformers 4\.46\.0, sentence-transformers 3\.3\.0/);
+  assert.deepEqual(s.steps[1].choices.map(c => [c.id, c.downloadBytes, !!c.recommended]),
+    [["multilingual-e5-small", 492795290, true], ["multilingual-e5-base", 1134355035, false]]);
+  // Nothing downloads without the size the user was shown.
+  await assert.rejects(setupCall("run", { step: "model", choice: "multilingual-e5-small" }), /confirm that size/);
+  await models("configure", { baseUrl: `http://127.0.0.1:${server.address().port}` });
+  let started = await setupCall("run", { step: "model", choice: "multilingual-e5-small", confirmBytes: 492795290 }).catch(e => e);
+  if (started instanceof Error) {
+    // Without the kernel's user-action grant the test host files an approval: the step says what to do.
+    assert.match(started.message, /needs your permission to download from 127\.0\.0\.1/);
+    const pending = host.approvals?.().find?.(a => a.state === "pending") ?? (await models("install", { model: "multilingual-e5-small" })).result.approval;
+    await host.decideApproval(pending.id, "approve");
+    started = await setupCall("run", { step: "model", choice: "multilingual-e5-small", confirmBytes: 492795290 });
+  }
+  s = await until(async () => { const x = await setupCall("status"); return x.steps[1].state === "failed" ? x : null; });
+  assert.equal(s.state, "problem");
+  assert.match(s.steps[1].error.message, /size or checksum differs/);
+  assert.match(s.steps[1].error.remedy.en, /Check the network/);
+  // A model already installed (imported) is offered and used; then the index is built with progress.
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  s = await setupCall("status");
+  assert.ok(s.steps[1].choices.some(c => c.id === "tiny" && !c.downloadBytes), JSON.stringify(s.steps[1].choices));
+  await setupCall("run", { step: "model", choice: "tiny" });
+  s = await until(async () => { const x = await setupCall("status"); return x.steps[1].state === "done" ? x : null; });
+  assert.match(s.steps[1].detail.en, /Tiny test model · .* · every file checked/);
+  assert.equal(s.steps[2].state, "todo");
+  assert.deepEqual((await backend("status")).routes, [], "no route before the index is built");
+  await setupCall("run", { step: "index" });
+  await assert.rejects(setupCall("cancel", { step: "index" }), /runs to the end/);
+  s = await until(async () => { const x = await setupCall("status"); return x.state === "ready" ? x : null; });
+  assert.match(s.steps[2].detail.en, /4 documents and 3 sections indexed/);
+  assert.deepEqual((await backend("status")).routes, ["semantic"], "the router gets the semantic route once the index is ready");
+  // Uninstall: what it would delete, with sizes.
+  const plan = await host.call("pkm.cleanup", "plan", {}, undefined, { provider: ID });
+  assert.deepEqual(plan.items.map(i => [i.id, i.bytes > 0, i.title.en]), [["models", true, "the model packages"], ["indexes", true, "the dense index"]]);
+  await host.call("pkm.cleanup", "purge", { items: ["indexes"] }, undefined, { provider: ID });
+  assert.equal((await host.call("pkm.cleanup", "plan", {}, undefined, { provider: ID })).items[1].bytes, 0);
+});
