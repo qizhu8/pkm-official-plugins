@@ -1,8 +1,8 @@
-import { definePlugin, type PkmEvent, type PluginContext } from "@pkm/sdk";
+import { definePlugin, type Operation, type PkmEvent, type PluginContext, startOperation } from "@pkm/sdk";
 import { CATALOG, catalogBytes } from "./catalog.js";
 import { detached, type Embedder, HashEmbedder, PythonEmbedder } from "./embedder.js";
 import { type Document, type Generation, KEEP, type ModelRef, score, Store } from "./generations.js";
-import { cancelDownload, download, downloadCustom, find, inspectRemote, type Installed, importFolder, installed, jobs, mb, modelDir, removeModel, verify } from "./models.js";
+import { cancelDownload, download, downloadCustom, find, inspectRemote, type Installed, importFolder, installed, type Job, jobs, mb, modelDir, onJob, removeModel, verify } from "./models.js";
 import { causeOf, type FolderTarget, inFolder, rootChanges } from "./root-changes.js";
 import { hash } from "./sections.js";
 import { denseSetup } from "./setup.js";
@@ -27,9 +27,68 @@ interface Config { model: string | null; environment: string | null; python: str
 const DEFAULT_CONFIG: Config = { model: null, environment: null, python: null, threads: 2, baseUrl: DEFAULT_BASE_URL, hashInPython: false };
 
 let active: Generation | null = null;
-let building: { since: number; reason: string; done: number; total: number } | null = null;
+/** What changed, for an update (Status › Who is busy, the Router's "Updating index (12 changed)"). */
+type Cause = { kind: "files" | "folder"; count: number; where: string };
+let building: { since: number; reason: string; done: number; total: number; cause?: Cause } | null = null;
 let lastError: string | null = null;
-let runtimeProblem: { message: string; approval?: unknown; request?: object } | null = null;
+/** Why the model cannot run; `needs`: what the user has to give (a Python environment, its packages, a permission). */
+let runtimeProblem: { message: string; approval?: unknown; request?: object; needs?: "environment" | "packages" | "permission" } | null = null;
+
+// ---- live state (the Router's Retrieval worker; Status › Who is busy) --------------------------------------------
+// Long work runs as SDK operations on `retrieval.backend.operation` (pkm.retrieval relays them to its views):
+//   build / update  phases read → prepare → load → embed (done / total texts)
+//   start           prepare (Python, packages, permission) → load (the model): the model starts outside a build
+//   download        download (bytes) of a model package
+const OPERATION_TOPIC = "retrieval.backend.operation";
+const BUILD_PHASES = ["read", "prepare", "load", "embed"];
+let buildOp: Operation | null = null, startOp: Operation | null = null;
+/** The step the model start is in (null once it runs or failed). */
+let starting: "prepare" | "load" | null = null;
+const downloadOps = new Map<string, Operation>();
+let lastActivity = 0;
+const heartbeat = (context: PluginContext, activity: object | null) =>
+  void context.call("pkm.monitor", "heartbeat", { status: "ok", activity }, { deadlineMs: 5_000 }).catch(() => undefined);
+/** Status › Who is busy: what runs, at a phase change at once, its counts at most every 5 s. */
+function reportActivity(context: PluginContext, force = false) {
+  if (!force && Date.now() - lastActivity < 5_000) return;
+  lastActivity = Date.now();
+  const op = buildOp ?? startOp ?? [...downloadOps.values()][0] ?? null;
+  if (!op) return heartbeat(context, null);
+  const s = op.snapshot(), since = s.phases.find(p => p.id === s.phase)?.startedAt ?? s.startedAt;
+  const phase = s.kind === "download" ? "download" : s.phase === "prepare" || s.phase === "load" ? s.phase : s.kind === "update" ? "update" : "build";
+  const cause = building?.cause;
+  heartbeat(context, { kind: cause ? cause.kind : "rebuild", ...(cause ? { count: cause.count, where: cause.where } : { reason: building?.reason ?? s.kind }),
+    phase, since, ...(s.total ? { done: s.done ?? 0, total: s.total } : {}), ...(s.kind === "download" && s.subject ? { where: s.subject } : {}) });
+}
+/** The model start enters a step: inside a build, the build's phase; else a `start` operation of its own. */
+function enterStep(context: PluginContext, step: "prepare" | "load") {
+  starting = step;
+  if (buildOp) buildOp.phase(step);
+  else (startOp ??= startOperation(context, { topic: OPERATION_TOPIC, kind: "start", phases: ["prepare", "load"] })).phase(step);
+  reportActivity(context, true);
+}
+function leaveStart(context: PluginContext, error?: unknown) {
+  starting = null;
+  if (startOp) { if (error) startOp.fail(error); else startOp.succeed(); startOp = null; reportActivity(context, true); }
+}
+function followJob(context: PluginContext, job: Job) {
+  if (job.kind !== "download") return;
+  let op = downloadOps.get(job.id);
+  if (job.state === "running") {
+    if (!op) {
+      op = startOperation(context, { topic: OPERATION_TOPIC, kind: "download", subject: job.id, phases: ["download"], cancellable: true });
+      op.phase("download", { done: job.done, total: job.total });
+      downloadOps.set(job.id, op);
+      reportActivity(context, true);
+    } else { op.progress(job.done, job.total); reportActivity(context); }
+    return;
+  }
+  if (!op) return;
+  downloadOps.delete(job.id);
+  if (job.state === "done") op.succeed();
+  else { if (job.state === "cancelled") op.cancel(); op.fail(new Error(job.error ?? "the download was stopped")); }
+  reportActivity(context, true);
+}
 let queue: Promise<unknown> = Promise.resolve();
 const exclusive = <T>(work: () => Promise<T>): Promise<T> => {
   const next = queue.then(work, work);
@@ -73,18 +132,31 @@ async function python(context: PluginContext, cfg: Config): Promise<{ python: st
 
 async function startEmbedder(context: PluginContext, m: Installed, cfg: Config): Promise<Embedder> {
   if (m.format === "pkm-hash" && !cfg.hashInPython) return HashEmbedder.load(modelDir(context, m.id));
-  const py = await python(context, cfg);
-  if (py.folder && py.folder !== "/usr" && !py.folder.startsWith("/usr/")) {
-    const request = { filesystem: [{ path: py.folder, access: "ro" }], reason: `Run the embedding model with the Python in ${py.folder}` };
-    const r = await context.call<{ granted: boolean; approval?: any }>("pkm.permissions", "request", request);
-    if (!r.granted) {
-      runtimeProblem = { message: `PKM needs your permission to use the Python in ${py.folder}.`, approval: r.approval, request };
-      throw new Error(runtimeProblem.message);
+  try {
+    enterStep(context, "prepare");
+    let py: { python: string; folder: string | null };
+    try { py = await python(context, cfg); }
+    catch (error) { runtimeProblem = { message: (error as Error).message, needs: "environment" }; throw error; }
+    if (py.folder && py.folder !== "/usr" && !py.folder.startsWith("/usr/")) {
+      const request = { filesystem: [{ path: py.folder, access: "ro" }], reason: `Run the embedding model with the Python in ${py.folder}` };
+      const r = await context.call<{ granted: boolean; approval?: any }>("pkm.permissions", "request", request);
+      if (!r.granted) {
+        runtimeProblem = { message: `PKM needs your permission to use the Python in ${py.folder}.`, approval: r.approval, request, needs: "permission" };
+        throw new Error(runtimeProblem.message);
+      }
     }
-  }
-  const e = await PythonEmbedder.start(context, { python: py.python, modelDir: modelDir(context, m.id), format: m.format, threads: cfg.threads });
-  if (e.dimensions !== m.dimensions) { await e.close(); throw new Error(`the model gives ${e.dimensions} values, its package says ${m.dimensions}`); }
-  return e;
+    enterStep(context, "load");
+    let e: PythonEmbedder;
+    try { e = await PythonEmbedder.start(context, { python: py.python, modelDir: modelDir(context, m.id), format: m.format, threads: cfg.threads }); }
+    catch (error) {
+      const message = (error as Error).message;
+      if (/ModuleNotFoundError|No module named/.test(message)) runtimeProblem = { message, needs: "packages" };
+      throw error;
+    }
+    if (e.dimensions !== m.dimensions) { await e.close(); throw new Error(`the model gives ${e.dimensions} values, its package says ${m.dimensions}`); }
+    leaveStart(context);
+    return e;
+  } catch (error) { leaveStart(context, error); throw error; }
 }
 
 /** The running embedder of the active model, starting it in the background when needed. */
@@ -127,11 +199,15 @@ function current(context: PluginContext, model: Installed | null): Generation | 
   return active;
 }
 
-async function track<T>(reason: string, work: () => Promise<T>): Promise<T> {
-  building = { since: Date.now(), reason, done: 0, total: 0 };
-  try { const r = await work(); lastError = null; return r; }
-  catch (error) { lastError = (error as Error).message; throw error; }
-  finally { building = null; }
+async function track<T>(context: PluginContext, reason: string, work: () => Promise<T>, cause?: Cause): Promise<T> {
+  building = { since: Date.now(), reason, done: 0, total: 0, ...(cause ? { cause } : {}) };
+  const update = !!cause || reason === "knowledge.changed" || reason === "root.changed";
+  buildOp = startOperation(context, { topic: OPERATION_TOPIC, kind: update ? "update" : "build", phases: BUILD_PHASES, ...(cause?.where ? { subject: cause.where } : {}) });
+  buildOp.phase("read");
+  reportActivity(context, true);
+  try { const r = await work(); lastError = null; buildOp.succeed(); return r; }
+  catch (error) { lastError = (error as Error).message; buildOp.fail(error); throw error; }
+  finally { building = null; buildOp = null; reportActivity(context, true); }
 }
 
 async function corpus(context: PluginContext): Promise<{ documents: Document[]; corpusRevision: string | null }> {
@@ -146,16 +222,22 @@ async function corpus(context: PluginContext): Promise<{ documents: Document[]; 
   return { documents, corpusRevision };
 }
 
-async function build(context: PluginContext, reason: string, documents?: Document[], corpusRevision: string | null = null): Promise<Generation | null> {
+async function build(context: PluginContext, reason: string, documents?: Document[], corpusRevision: string | null = null, cause?: Cause): Promise<Generation | null> {
   const { cfg, model } = await activeModel(context);
   if (!model) return null;
-  return track(reason, async () => {
+  return track(context, reason, async () => {
     const started = Date.now();
     const base = current(context, model);
     if (!documents) ({ documents, corpusRevision } = await corpus(context));
     const e = await embedderFor(context, model, cfg);
+    buildOp?.phase("embed", { done: 0 });
+    reportActivity(context, true);
     const g = await store(context).publish(documents, base, modelRef(model), texts => e.embed(texts, model.prompts.document),
-      { corpusRevision, reason, started }, (done, total) => { if (building) Object.assign(building, { done, total }); });
+      { corpusRevision, reason, started }, (done, total) => {
+        if (building) Object.assign(building, { done, total });
+        buildOp?.progress(done, total);
+        reportActivity(context);
+      });
     await context.call("pkm.gc", "register", { path: "generations", kind: "cache", pinned: true, group: "dense-index" }).catch(() => undefined);
     active = g;
     return g;
@@ -166,14 +248,14 @@ async function build(context: PluginContext, reason: string, documents?: Documen
 const buildLater = (context: PluginContext, reason: string) =>
   detached(() => void exclusive(() => build(context, reason)).catch(error => context.log.warn(`dense build failed: ${(error as Error).message}`)));
 
-async function update(context: PluginContext, reason: string, change: (docs: Map<string, Document>) => Promise<void>) {
+async function update(context: PluginContext, reason: string, change: (docs: Map<string, Document>) => Promise<void>, cause?: Cause) {
   const { model } = await activeModel(context);
   if (!model) return;
   const base = current(context, model);
   if (!base) { await build(context, "initial"); return; }
   const docs = new Map(base.documents.map(d => [d.skill_id, d]));
   await change(docs);
-  await build(context, reason, [...docs.values()]);
+  await build(context, reason, [...docs.values()], null, cause);
 }
 
 /** The documents below one folder, from Knowledge (paged). */
@@ -198,7 +280,7 @@ async function applyChange(event: PkmEvent<any>, context: PluginContext) {
     const { document } = await context.call<any>("pkm.knowledge", "document", { kind: change.kind, path: change.path });
     if (document) docs.set(document.skill_id, document);
     else if (change.skillId) docs.delete(change.skillId);
-  });
+  }, { kind: "files", count: 1, where: change.path.split("/").slice(0, -1).join("/") || change.kind });
 }
 
 /** root.changed: refetch the changed documents and rescan changed folders; outside the content areas nothing happens. */
@@ -223,11 +305,11 @@ async function applyRootChange(event: PkmEvent<any>, context: PluginContext) {
       } else docs.delete(`${kind}:${rel.replace(/\.md$/i, "")}`);
       if (document) docs.set(document.skill_id, document);
     }
-  });
+  }, cause);
 }
 
 // ---- status in plain language --------------------------------------------------------------------------------
-type State = "no-model" | "needs-permission" | "runtime-error" | "building" | "ready" | "error" | "loading";
+type State = "no-model" | "needs-permission" | "runtime-error" | "building" | "ready" | "error" | "loading" | "preparing";
 
 async function status(context: PluginContext) {
   const { cfg, model } = await activeModel(context);
@@ -244,13 +326,15 @@ async function status(context: PluginContext) {
   const g = current(context, model), m = store(context).manifest();
   const loading = !!(model && embedder && !embedder.value);
   const state: State = !model ? "no-model" : runtimeProblem?.approval ? "needs-permission" : building ? "building"
-    : g ? (loading ? "loading" : "ready") : runtimeProblem ? "runtime-error" : lastError ? "error" : "building";
+    : g ? (loading ? (starting === "prepare" ? "preparing" : "loading") : "ready") : runtimeProblem ? "runtime-error" : lastError ? "error" : "building";
+  const downloaded = installed(context);
   const message = {
     "no-model": "Dense search is off: no model is selected. Keyword search (Exact + BM25) answers every search.",
     "needs-permission": runtimeProblem?.message ?? "",
     "runtime-error": `The model cannot run: ${runtimeProblem?.message}. Keyword search answers meanwhile.`,
     building: building?.total ? `Building the dense index: ${building.done} of ${building.total} texts embedded.` : "Building the dense index.",
     loading: "The model is loading. Searches use keyword results until it is ready.",
+    preparing: "Preparing the model: starting Python and checking its packages.",
     ready: `Ready: ${model?.name}, ${g?.meta.documents ?? 0} documents and ${g?.meta.sections ?? 0} sections indexed.`,
     error: `The last index build failed: ${lastError}. Keyword search answers meanwhile.`,
   }[state];
@@ -260,7 +344,13 @@ async function status(context: PluginContext) {
     ready: !!g, routes: g ? ["semantic"] : [], documents: g?.meta.documents ?? 0, sections: g?.meta.sections ?? 0,
     builtAt: g?.meta.builtAt ?? null, corpusRevision: g?.meta.corpusRevision ?? null, generation: g?.meta.id ?? null,
     building, error: lastError, runtime: { environment: cfg.environment, python: cfg.python, threads: cfg.threads, running: !!embedder?.value,
-      versions: embedder?.value?.versions ?? null, problem: runtimeProblem },
+      versions: embedder?.value?.versions ?? null, problem: runtimeProblem, starting },
+    // What the user has to give before dense search answers (the Router's "Needs setup" / "Choose model").
+    needs: !model ? "model" : runtimeProblem?.needs ?? null,
+    operation: (buildOp ?? startOp)?.snapshot() ?? null,
+    downloads: [...jobs.values()].filter(j => j.kind === "download" && j.state === "running").map(j => ({ id: j.id, state: j.state, done: j.done, total: j.total, startedAt: j.startedAt })),
+    // Models on this computer, whether used or not ("Downloaded, not in use" while none is selected).
+    downloaded: downloaded.map(d => ({ id: d.id, name: d.name, bytes: d.bytes, catalog: d.catalog, verified: d.verified, inUse: d.id === model?.id })),
     model: model ? { id: model.id, name: model.name, dimensions: model.dimensions, digest: model.digest, revision: model.revision, pinned: model.pinned } : null,
     generations: m.generations.map(meta => ({ ...meta, state: meta.id === g?.meta.id ? "active" : !model ? "kept"
       : meta.model.id === model.id && meta.model.digest === model.digest ? "previous" : "other-model" })),
@@ -451,6 +541,7 @@ const cleanup = {
 
 export default definePlugin({
   async activate(context) {
+    onJob(job => followJob(context, job));
     await context.timers.set("resync", { everyMs: RESYNC_MS });
     const { cfg, model } = await activeModel(context);
     if (!model) return;

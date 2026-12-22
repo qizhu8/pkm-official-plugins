@@ -247,6 +247,12 @@ button.pkm-chip { cursor: pointer; }
 .pkm-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--pkm-idle); }
 .pkm-dot.ok { background: var(--pkm-ok); } .pkm-dot.info { background: var(--pkm-info); }
 .pkm-dot.warn { background: var(--pkm-warn); } .pkm-dot.err { background: var(--pkm-err); }
+/* A dot that works (in progress): a spinning ring in its status colour (.pkm-dot.busy.warn) */
+.pkm-dot.busy { background: none; box-sizing: border-box; border: 2px solid var(--pkm-idle); border-inline-end-color: transparent; animation: pkm-spin 1s linear infinite; }
+.pkm-dot.busy.ok { border-color: var(--pkm-ok); } .pkm-dot.busy.info { border-color: var(--pkm-info); }
+.pkm-dot.busy.warn { border-color: var(--pkm-warn); } .pkm-dot.busy.err { border-color: var(--pkm-err); }
+.pkm-dot.busy.ok, .pkm-dot.busy.info, .pkm-dot.busy.warn, .pkm-dot.busy.err { border-inline-end-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .pkm-dot.busy { animation: none; } }
 .pkm-dot.short { background: var(--pkm-tier-short); } .pkm-dot.mid { background: var(--pkm-tier-mid); } .pkm-dot.long { background: var(--pkm-tier-long); }
 /* GitHub Sync status of content (a tab, a folder): a codicon cloud (`codicon-cloud`, `codicon-cloud-upload` pending, `codicon-sync`
    syncing) — distinct from .pkm-dot, which means attention. ok synced · warn not synced yet / syncing · err failing · idle not
@@ -501,6 +507,10 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-flow-node > .pkm-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkm-flow.compact { gap: 26px; }   /* many layers (e.g. the retrieval pipeline): narrower nodes */
 .pkm-flow.compact .pkm-flow-node { width: 148px; }
+.pkm-flow-node > .pkm-meta.wrap { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }   /* a state in words */
+.pkm-flow-node > .pkm-bar { grid-column: 1 / -1; margin-top: 4px; }   /* a node that works: its progress */
+.pkm-flow-node.ok { border-inline-start: 3px solid var(--pkm-ok); } .pkm-flow-node.warn { border-inline-start: 3px solid var(--pkm-warn); }
+.pkm-flow-node.err { border-inline-start: 3px solid var(--pkm-err); } .pkm-flow-node.idle { border-inline-start: 3px solid var(--pkm-idle); }
 .pkm-flow-node > .pkm-meta { grid-column: 2; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Icons: codicons only (pkm-ui/codicon.css). Icon-only controls need a title (translated with data-i18n-title). */

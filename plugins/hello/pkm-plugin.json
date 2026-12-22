@@ -15,7 +15,7 @@
     "ar": "مرحبًا"
   },
   "description": "Template plugin: one command, one MCP tool, one capability and one view.",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -115,7 +115,7 @@
     "ui/locales/zh-hans.js": "faa329fcb19a02763d4e58bf714c4b376a95718df94e5487dd316c9073ee57f1",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "158b80eb6633364f25bad40952e7a3e64c4bb0658f9cb719cf5db20fe6ae341f",
+    "ui/pkm-ui/pkm-ui.css": "e312333a163e84cc18271f858ff8ba5da0e08d41e50c2016026f9a286cfe4e85",
     "ui/pkm-ui/pkm-ui.js": "49f202bcae3c11fb9df226dde80f2da5029cf682c8b4acbf326575d28b351ecf"
   },
   "setup": {

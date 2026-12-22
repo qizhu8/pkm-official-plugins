@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).
+
 ## 1.3.0
 
 - Template: a `setup` section (what you get, what changes) for the install consent and the tour.

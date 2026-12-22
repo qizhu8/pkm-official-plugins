@@ -34,7 +34,7 @@ PKM.i18n.register("zh-hans", {
   "dense.model.downloaded": "已下载",
   "dense.model.imported": "已导入",
   "dense.model.inUse": "使用中",
-  "dense.model.installed": "已安装",
+  "dense.model.installed": "已下载，未使用",
   "dense.model.pinned": "文件与公布的校验和一致",
   "dense.model.unpinned": "按导入时记录的校验和检查",
   "dense.model.damaged": "已损坏",
@@ -86,7 +86,7 @@ PKM.i18n.register("zh-hans", {
   "dense.models.chooseOne": "选择一个模型。只需要一个；以后可以切换。",
   "dense.models.switch": "切换到其他模型",
   "dense.model.recommended": "推荐",
-  "dense.model.active": "使用中 · 用于索引",
+  "dense.model.active": "使用中 · 构建索引并回答",
   "dense.model.cancel": "取消下载",
   "dense.model.downloadingNamed": "正在下载 {model}…",
   "dense.model.switchTo": "切换到 {model}",
@@ -116,5 +116,7 @@ PKM.i18n.register("zh-hans", {
   "dense.custom.check": "检查",
   "dense.custom.checking": "正在检查…",
   "dense.custom.line": "{repository}，提交 {revision}",
-  "dense.custom.unmeasured": "未经测量——不在研究范围内；评估之前请把它的结果当作试用。"
+  "dense.custom.unmeasured": "未经测量——不在研究范围内；评估之前请把它的结果当作试用。",
+  "dense.state.downloadedOff": "已下载但未启用：选择模型之前向量检索保持关闭。期间由关键词检索回答。",
+  "dense.state.preparing": "正在准备模型：启动 Python 并检查它的包。"
 });

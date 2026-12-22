@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-retrieval-adaptive",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "PKM adaptive retrieval: learns locally which results get used and re-ranks L1 results with a residual model (pkm.retrieval.reranker v1).",
   "type": "module",
   "private": true,
