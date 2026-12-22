@@ -1,0 +1,257 @@
+//! A scripted fake desktop: Outlook-like mail, Notepad, File Explorer, and on demand a password dialog and a UAC prompt.
+//! The helper runs it with `--backend sim` (PKM's tests and the Linux harness); the engine's unit tests use it directly.
+
+use super::frame::Bgra;
+use super::keys::Key;
+use super::{Button, Desktop, Element, Node, Point, Rect, WindowInfo};
+
+#[derive(Debug, Clone)]
+pub struct SimWindow {
+    pub app: String,
+    pub title: String,
+    pub rect: Rect,
+    pub elevated: bool,
+    pub elements: Vec<Element>,
+    pub color: [u8; 3],
+}
+
+pub struct SimDesktop {
+    /// Top-level windows, the first is in front (foreground).
+    pub windows: Vec<SimWindow>,
+    pub cursor: Point,
+    /// What happened, in words: `click Send`, `keys CTRL+S`, `typed 7 characters`, `sent`, …
+    pub log: Vec<String>,
+    focus: Option<(String, String)>,
+    held_keys: Vec<Key>,
+    held_buttons: Vec<Button>,
+    chord_logged: bool,
+}
+
+fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
+    Element { role: role.into(), name: name.into(), rect: Rect { x, y, width: w, height: h }, enabled: true, ..Default::default() }
+}
+
+fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
+    SimWindow { app: app.into(), title: title.into(), rect, elevated: false, elements, color }
+}
+
+impl SimDesktop {
+    /// 1280×800: Mail in front, Notepad and File Explorer behind it.
+    pub fn scene() -> SimDesktop {
+        let mail = win("OUTLOOK.EXE", "Inbox - Outlook", Rect { x: 40, y: 30, width: 900, height: 560 }, [235, 240, 250], vec![
+            el("list item", "Anna Berg — Invoice #4471", 50, 80, 260, 40),
+            el("list item", "GitHub — CI passed", 50, 120, 260, 40),
+            el("button", "Reply", 330, 70, 70, 26),
+            el("button", "Send", 410, 70, 60, 26),
+            el("edit", "Message body", 330, 110, 590, 300),
+        ]);
+        let notepad = win("notepad.exe", "Untitled - Notepad", Rect { x: 700, y: 400, width: 520, height: 330 }, [250, 250, 250], vec![
+            el("edit", "Text editor", 705, 440, 510, 280),
+            el("menu item", "File", 705, 410, 40, 24),
+        ]);
+        let explorer = win("explorer.exe", "Invoices - File Explorer", Rect { x: 200, y: 450, width: 460, height: 300 }, [245, 245, 235], vec![
+            el("list item", "2026-Q4.xlsx", 210, 500, 440, 30),
+            el("list item", "old-invoices.zip", 210, 530, 440, 30),
+        ]);
+        SimDesktop { windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false }
+    }
+
+    pub fn show_password_dialog(&mut self) {
+        let mut pwd = vec![el("edit", "Password", 470, 330, 340, 30), el("button", "Sign in", 690, 380, 120, 30)];
+        pwd[0].password = true;
+        self.windows.insert(0, win("msedge.exe", "Sign in to Contoso Billing", Rect { x: 450, y: 280, width: 380, height: 160 }, [255, 255, 255], pwd));
+    }
+
+    pub fn show_uac(&mut self) {
+        let mut uac = win("consent.exe", "User Account Control", Rect { x: 440, y: 260, width: 400, height: 240 }, [30, 60, 120],
+            vec![el("button", "Yes", 560, 450, 100, 30), el("button", "No", 680, 450, 100, 30)]);
+        uac.elevated = true;
+        self.windows.insert(0, uac);
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn element_center(&self, name: &str) -> Point {
+        self.windows.iter().flat_map(|w| &w.elements).find(|e| e.name == name).map(|e| e.rect.center()).expect(name)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn value_of(&self, name: &str) -> Option<String> {
+        self.windows.iter().flat_map(|w| &w.elements).find(|e| e.name == name).and_then(|e| e.value.clone())
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn held(&self) -> Vec<String> {
+        self.held_keys.iter().map(|k| format!("{k:?}")).chain(self.held_buttons.iter().map(|b| format!("{b:?}"))).collect()
+    }
+
+    fn top_at(&self, p: Point) -> Option<usize> {
+        self.windows.iter().position(|w| w.rect.contains(p))
+    }
+
+    fn info(w: &SimWindow) -> WindowInfo {
+        WindowInfo { app: w.app.clone(), title: w.title.clone(), pid: 1000 + w.title.len() as u32, elevated: w.elevated, own: false }
+    }
+
+    fn focused_mut(&mut self) -> Option<&mut Element> {
+        let (title, name) = self.focus.clone()?;
+        self.windows.iter_mut().find(|w| w.title == title)?.elements.iter_mut().find(|e| e.name == name)
+    }
+
+    fn key_name(k: Key) -> String {
+        use super::keys::*;
+        match k {
+            Key::Vk(VK_CONTROL) => "CTRL".into(),
+            Key::Vk(VK_MENU) => "ALT".into(),
+            Key::Vk(VK_SHIFT) => "SHIFT".into(),
+            Key::Vk(VK_LWIN) => "WIN".into(),
+            Key::Vk(VK_RETURN) => "ENTER".into(),
+            Key::Vk(VK_DELETE) => "DELETE".into(),
+            Key::Vk(VK_ESCAPE) => "ESC".into(),
+            Key::Vk(VK_TAB) => "TAB".into(),
+            Key::Vk(v) if (0x30..=0x5A).contains(&v) => (v as u8 as char).to_string(),
+            Key::Vk(v) => format!("VK{v:02X}"),
+            Key::Char(c) => c.to_string(),
+        }
+    }
+}
+
+impl Desktop for SimDesktop {
+    fn screen(&self) -> Rect {
+        Rect { x: 0, y: 0, width: 1280, height: 800 }
+    }
+
+    fn capture(&mut self) -> Result<Bgra, String> {
+        let (w, h) = (1280usize, 800usize);
+        let mut data = vec![0u8; w * h * 4];
+        for px in data.chunks_mut(4) {
+            px.copy_from_slice(&[120, 70, 30, 255]);
+        }
+        let mut paint = |r: Rect, rgb: [u8; 3]| {
+            for y in r.y.max(0)..(r.y + r.height).min(h as i32) {
+                for x in r.x.max(0)..(r.x + r.width).min(w as i32) {
+                    let i = (y as usize * w + x as usize) * 4;
+                    data[i..i + 4].copy_from_slice(&[rgb[2], rgb[1], rgb[0], 255]);
+                }
+            }
+        };
+        for win in self.windows.iter().rev() {
+            paint(win.rect, win.color);
+            for e in &win.elements {
+                // Text shows as a bar whose length follows the value, so typing changes the frame.
+                let len = e.value.as_ref().map_or(0, |v| v.chars().count() as i32 * 6).min(e.rect.width);
+                paint(Rect { x: e.rect.x, y: e.rect.y, width: e.rect.width, height: 2 }, [180, 180, 180]);
+                paint(Rect { x: e.rect.x + 2, y: e.rect.y + 6, width: len, height: 8 }, [20, 20, 20]);
+            }
+        }
+        Ok(Bgra { width: w, height: h, data })
+    }
+
+    fn cursor(&self) -> Point {
+        self.cursor
+    }
+
+    fn foreground(&self) -> WindowInfo {
+        self.windows.first().map(Self::info).unwrap_or_default()
+    }
+
+    fn window_at(&self, p: Point) -> WindowInfo {
+        self.top_at(p).map(|i| Self::info(&self.windows[i])).unwrap_or(WindowInfo { app: "explorer.exe".into(), title: "Desktop".into(), ..Default::default() })
+    }
+
+    fn element_at(&self, p: Point) -> Option<Element> {
+        let w = &self.windows[self.top_at(p)?];
+        w.elements.iter().filter(|e| e.rect.contains(p)).last().cloned()
+    }
+
+    fn focused(&self) -> Option<Element> {
+        let (title, name) = self.focus.clone()?;
+        let mut e = self.windows.iter().find(|w| w.title == title)?.elements.iter().find(|e| e.name == name)?.clone();
+        e.focused = true;
+        Some(e)
+    }
+
+    fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Vec<Node> {
+        let Some(w) = self.windows.first() else { return Vec::new() };
+        let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
+        let focused = self.focus.clone();
+        for e in &w.elements {
+            let mut e = e.clone();
+            e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
+            if e.password {
+                e.value = None;
+            }
+            nodes.push(Node { element: e, parent: Some(0) });
+        }
+        nodes.truncate(max_nodes);
+        nodes
+    }
+
+    fn move_to(&mut self, p: Point) {
+        self.cursor = p;
+    }
+
+    fn button(&mut self, b: Button, down: bool) {
+        if down {
+            self.held_buttons.push(b);
+            return;
+        }
+        self.held_buttons.retain(|x| *x != b);
+        let p = self.cursor;
+        let Some(i) = self.top_at(p) else { return };
+        // A click brings the window to the front and focuses the element.
+        let w = self.windows.remove(i);
+        self.windows.insert(0, w);
+        let target = self.windows[0].elements.iter().filter(|e| e.rect.contains(p)).last().cloned();
+        if let Some(e) = target {
+            self.log.push(format!("click {}", e.name));
+            if e.name == "Send" {
+                self.log.push("sent".into());
+            }
+            self.focus = Some((self.windows[0].title.clone(), e.name.clone()));
+        }
+    }
+
+    fn wheel(&mut self, dx: i32, dy: i32) {
+        self.log.push(format!("wheel {dx} {dy}"));
+    }
+
+    fn key(&mut self, k: Key, down: bool) -> Result<(), String> {
+        if down {
+            self.held_keys.push(k);
+            self.chord_logged = false;
+            return Ok(());
+        }
+        if self.held_keys.contains(&k) {
+            if !self.chord_logged {
+                let chord: Vec<String> = self.held_keys.iter().map(|k| Self::key_name(*k)).collect();
+                self.log.push(format!("keys {}", chord.join("+")));
+                self.chord_logged = true;
+            }
+            self.held_keys.retain(|x| *x != k);
+        }
+        Ok(())
+    }
+
+    fn text(&mut self, text: &str) {
+        let n = text.chars().count();
+        if let Some(e) = self.focused_mut() {
+            e.value.get_or_insert_with(String::new).push_str(text);
+        }
+        self.log.push(format!("typed {n} characters"));
+    }
+
+    fn focus_app(&mut self, app: &str, blocked: &dyn Fn(&WindowInfo) -> bool) -> Result<String, String> {
+        let needle = app.to_lowercase();
+        let i = self.windows.iter().position(|w| w.app.to_lowercase().trim_end_matches(".exe") == needle.trim_end_matches(".exe")
+            || w.title.to_lowercase().contains(&needle)).ok_or_else(|| format!("no open window of {app}"))?;
+        if blocked(&Self::info(&self.windows[i])) {
+            return Err(format!("{app} is blocked"));
+        }
+        let w = self.windows.remove(i);
+        let title = w.title.clone();
+        self.windows.insert(0, w);
+        self.log.push(format!("focus {title}"));
+        Ok(title)
+    }
+}

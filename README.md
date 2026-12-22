@@ -55,6 +55,7 @@ From the command line (a local PKM client, e.g. `pkm-kernel` over its socket) th
 | Research | pkm.research-map | moved out of PKM 5.1: Knowledge › Research Map (papers as a 3D map by topic and citations); reads `<Root>/papers/`, keeps one cache file |
 | Retrieval models | pkm.retrieval-dense, pkm.retrieval-adaptive | moved out of PKM 5.1: dense / hybrid search with a local embedding model (model packages, index generations) and the learned re-ranking (Settings › Retrieval learning). Without it PKM's router keeps keyword search (Exact + BM25, grep) |
 | Browser | pkm.realbrowser | moved out of PKM 5.1: the real browser for you (Tools › Browser › My browser: identities, proxies, live view and session lists inside PKM; agents drive a window only with your grant and ask before new sites). What agents do in their own browser (pkm.browser, Tools › Browser › Agent activity) ships with PKM; until this suite is installed, My browser offers to install it |
+| Desktop Control (Preview) | pkm.desktop | Windows: PKM Chat does a task with your screen, mouse and keyboard while you watch, only in a session you allow on the screen (consent shows the `desktop` privilege: a separate helper outside PKM's sandbox). Moving the mouse takes over; Esc twice stops; sends wait for a countdown, permanent deletes for your approval; frames are memory-only and never stored |
 
 Chatroom (pkm.chatroom, pkm.outbound) is a required part of PKM and ships in PKM's bundle (a plugin is hot-upgradable,
 not necessarily optional); it is not published here.

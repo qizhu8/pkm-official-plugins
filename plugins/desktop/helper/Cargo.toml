@@ -1,0 +1,32 @@
+[package]
+name = "pkm-desktop-helper"
+version = "0.1.0"
+edition = "2021"
+description = "PKM Desktop Control helper: screen frames, UI Automation, input and the overlay for pkm.desktop (one JSON message per line on stdio)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "pkm-desktop-helper"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+jpeg-encoder = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_HiDpi", "Win32_System_Threading", "Win32_System_Com", "Win32_UI_Accessibility", "Win32_System_RemoteDesktop",
+  "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_StationsAndDesktops", "Win32_System_Variant", "Win32_System_Ole",
+  "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_System_ProcessStatus",
+] }
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"
