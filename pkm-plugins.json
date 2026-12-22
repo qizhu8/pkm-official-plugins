@@ -28,7 +28,7 @@
           },
           "manifestSha256": "be0a0cabbe4538e25cfc340dd78b5393fb73de9f71bedec5d39a40fdebafd3df",
           "changelog": "- Template: a `setup` section (what you get, what changes) for the install consent and the tour.",
-          "publishedAt": "2026-12-22T04:16:46.588Z"
+          "publishedAt": "2026-12-22T04:37:12.595Z"
         },
         {
           "version": "1.2.0",
@@ -107,7 +107,7 @@
           },
           "manifestSha256": "ad27a9d6bb0dfab6bbdac56de21c3e1ce28f674687c3c833e99c7fc2f75fb850",
           "changelog": "- Rebuilt with SDK 1.74 (no change in behaviour).",
-          "publishedAt": "2026-12-22T04:16:46.588Z"
+          "publishedAt": "2026-12-22T04:37:12.595Z"
         },
         {
           "version": "1.0.0",
@@ -152,7 +152,7 @@
           },
           "manifestSha256": "1965ebf4e8d8e3307c0a615c369cd3924e217e054938fed754389894f18597a2",
           "changelog": "- Set up after install (Plugins › Set up): use Chrome, Edge or Chromium already on this computer (nothing to download) or\n  download the pinned engine with its size, progress and Stop; optionally create a first identity. New identities use\n  the chosen engine.\n- The consent page says what you get, where the windows open, what agents may do and what happens next.",
-          "publishedAt": "2026-12-22T04:16:46.588Z"
+          "publishedAt": "2026-12-22T04:37:12.595Z"
         },
         {
           "version": "0.3.0",
@@ -211,7 +211,7 @@
           },
           "manifestSha256": "3bb6852b447646b9adaf954edaeb117084ae937878527dbd1b7bff0b457a6170",
           "changelog": "- The consent page says what you get; PKM shows where Knowledge › Research Map is after install.",
-          "publishedAt": "2026-12-22T04:16:46.588Z"
+          "publishedAt": "2026-12-22T04:37:12.595Z"
         },
         {
           "version": "1.0.0",
@@ -253,7 +253,7 @@
           },
           "manifestSha256": "a7a27e6e40b3e975fcced596e4f68bf96953f47e48c1ef47cea85e53726c12da",
           "changelog": "- The consent page says why it comes with Retrieval models, what you get and what runs in the background; PKM shows\n  where Settings › Retrieval learning is after install.",
-          "publishedAt": "2026-12-22T04:16:46.588Z"
+          "publishedAt": "2026-12-22T04:37:12.595Z"
         },
         {
           "version": "1.0.0",
@@ -284,18 +284,18 @@
           "version": "1.1.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
-          "sdk": "^1.74.0",
+          "sdk": "^1.75.0",
           "platforms": [
             "any"
           ],
           "artifact": {
-            "sha256": "241b5bafed1f8e4d08f76dc58bcd78cd80ef9cd185491c33ed5a79a8ed501074",
-            "size": 135555,
+            "sha256": "8095f8a1915d9a03f9a8ba0e56273c41354eacf4b41db169a34bb32677fa4692",
+            "size": 146239,
             "path": "artifacts/pkm.retrieval-dense-1.1.0.tgz"
           },
-          "manifestSha256": "a1ee5d4ce8c4ec67dcdf885b7ce3567b9b56c368ad5ea641a6b022f1e567035b",
-          "changelog": "- Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`); PKM checks that\n  torch, transformers and sentence-transformers import and offers \"Install missing packages\" with its size; choose and download a\n  model with its size (or use an installed one; every file checked), then build the index with progress and the time\n  left. Nothing downloads before the click. The router lists the semantic route once the index is ready.\n- Uninstall says what it would delete (model packages, index, with sizes); only ticked items are deleted.\n- The consent page says what you get, what it needs and what happens next.\n- Root changes outside Knowledge (build output, source checkouts) are ignored and a changed folder is rescanned alone,\n  not the whole corpus; the plugin runs at background CPU priority.",
-          "publishedAt": "2026-12-22T04:16:46.588Z"
+          "manifestSha256": "8efbdda7e7daf9c698d60cbaae6daa86c2877dd93c8ee289ac3cabc83162593b",
+          "changelog": "- Models follow the user's retrieval research: Recommended E5 small (the delivered engine, L1 documents + L2 sections),\n  E5 base (the research control), and under \"More models\" the experimental BGE-M3 and GTE + reranker (best on 8\n  validation samples; PKM cannot run it yet) and a custom model (any sentence-transformers model pinned to a commit,\n  marked unmeasured). Each has \"Why this model?\" (the research note or file).\n- One choice, one button (\"Download and use E5 small (493 MB)\"); once a model is active the others are \"Switch to…\".\n  One download at a time (a second asks \"Use this instead?\"), Cancel on a download, the old model offered for removal\n  after a switch; the storage path shortened with the full path in its tooltip and Copy. Sizes in decimal units.\n- Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`); PKM checks that\n  torch, transformers and sentence-transformers import and offers \"Install missing packages\" with its size; choose and download a\n  model with its size (or use an installed one; every file checked), then build the index with progress and the time\n  left. Nothing downloads before the click. The router lists the semantic route once the index is ready.\n- Uninstall says what it would delete (model packages, index, with sizes); only ticked items are deleted.\n- The consent page says what you get, what it needs and what happens next.\n- Root changes outside Knowledge (build output, source checkouts) are ignored and a changed folder is rescanned alone,\n  not the whole corpus; the plugin runs at background CPU priority.",
+          "publishedAt": "2026-12-22T04:37:12.595Z"
         },
         {
           "version": "1.0.0",
@@ -430,5 +430,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-22T04:16:46.588Z"
+  "generatedAt": "2026-12-22T04:37:12.595Z"
 }

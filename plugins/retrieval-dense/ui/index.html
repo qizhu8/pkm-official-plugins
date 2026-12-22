@@ -14,6 +14,14 @@
     .where { font-family: var(--pkm-font-mono); font-size: var(--pkm-fs-xs); overflow-wrap: anywhere; }
     .actions { white-space: nowrap; }
     .problems { margin: var(--pkm-gap-xs) 0 0; font-size: var(--pkm-fs-xs); }
+    .explain { margin: 0 0 var(--pkm-gap-xs); }
+    .choices { display: grid; gap: var(--pkm-gap-s); margin: var(--pkm-gap-s) 0; }
+    .choice { display: grid; grid-template-columns: auto 1fr auto; gap: var(--pkm-gap-xs) var(--pkm-gap-m); align-items: start; }
+    .choice input { margin-top: 3px; }
+    .choice .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-s); }
+    .choice .side { display: grid; justify-items: end; gap: var(--pkm-gap-xs); }
+    .choice .line { display: block; }
+    .where-line { display: flex; align-items: center; gap: var(--pkm-gap-xs); }
   </style>
 </head>
 <body>
@@ -29,11 +37,13 @@
           <button id="refresh" class="pkm-btn icon" type="button" data-i18n-title="dense.refresh" title="Refresh" data-i18n-aria-label="dense.refresh" aria-label="Refresh"><span class="codicon codicon-refresh"></span></button>
         </div>
       </div>
+      <p class="explain" data-i18n="dense.models.explain">An embedding model turns each note into numbers that capture its meaning, so search also finds notes that say the same thing in other words or in another language. PKM uses one model at a time: the active one builds the index and answers searches.</p>
       <p class="pkm-meta" data-i18n="dense.models.hint">Models run on this computer. PKM downloads nothing until you press download, and checks every file against its published checksum.</p>
-      <table class="pkm-table" id="models">
-        <thead><tr><th data-i18n="dense.col.model">Model</th><th class="num" data-i18n="dense.col.size">Size</th><th data-i18n="dense.col.licence">Licence</th><th data-i18n="dense.col.state">State</th><th data-i18n="dense.col.where">Stored in</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
+      <div id="unused"></div>
+      <div id="active"></div>
+      <div id="choose"></div>
+      <p class="pkm-meta where-line"><span data-i18n="dense.models.storedIn">Stored in</span> <span id="where" class="where"></span>
+        <button id="copyWhere" class="pkm-btn icon" type="button" data-i18n-title="dense.models.copyPath" title="Copy the full path" data-i18n-aria-label="dense.models.copyPath" aria-label="Copy the full path"><span class="codicon codicon-copy"></span></button></p>
     </section>
 
     <section>
