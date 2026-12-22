@@ -15,7 +15,7 @@
     "ar": "خريطة الأبحاث"
   },
   "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -59,7 +59,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "fb3c4c6d01bde28ad3eff2732f7d04b724eeb07cccc9e34a237e9c8467b3fe88",
+    "dist/index.js": "31aaaec6ef7e11aec9b25592f03f6ba057a13feb3bf69af137d3fbc49e2130ca",
     "ui/index.html": "bf532424a067b07b4e8d556511c04dc4c3e745a4979a764cb42bdfcc27e491b1",
     "ui/locales/ar.js": "820c4c67b921002be00d18344075924ae219ed0bdd1194ef7b8c9fab4f0e695e",
     "ui/locales/de.js": "d8c98d35d494560b8795e280185c21b4cb1fa20738bb465af3c66aea3baee352",
@@ -74,7 +74,42 @@
     "ui/locales/zh-hans.js": "adb1be5293d1bcf467f79a619e5554f89733ffc1286dba0405d4cd7173658d86",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
-    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+    "ui/pkm-ui/pkm-ui.css": "612e5af8bb32403751b961b0d1860344cfe6b420c6b3f4946b3a78b9238c3657",
+    "ui/pkm-ui/pkm-ui.js": "ee4df9e3c0ad1b3ccab75469fee4aa0cbc2e67f86b1e70c4ef568539cb16e2ee"
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "Your papers and ideas as a 3D map: near papers that share words, colored by topic, citations as lines.",
+        "zh-hans": "把你的论文和想法画成 3D 地图：共享词语的论文彼此靠近，按主题着色，引用画成线。"
+      }
+    ],
+    "next": {
+      "en": "Nothing to set up: it reads papers/ of your Knowledge Root when you open it.",
+      "zh-hans": "无需设置：打开时读取知识库根目录里的 papers/。"
+    },
+    "changes": [
+      {
+        "kind": "view",
+        "id": "map",
+        "text": {
+          "en": "Drag to turn, click a point to open the paper.",
+          "zh-hans": "拖动旋转，点击一个点打开论文。"
+        }
+      },
+      {
+        "kind": "background",
+        "text": {
+          "en": "Keeps one cache file; nothing runs while the map is closed.",
+          "zh-hans": "只保留一个缓存文件；地图关闭时什么都不运行。"
+        }
+      }
+    ],
+    "keeps": [
+      {
+        "en": "Its cache file (rebuilt on demand).",
+        "zh-hans": "它的缓存文件（需要时重建）。"
+      }
+    ]
   }
 }

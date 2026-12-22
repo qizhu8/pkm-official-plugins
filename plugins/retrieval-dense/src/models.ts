@@ -26,7 +26,9 @@ export interface Installed {
   verifiedAt: number | null; verified: boolean | null; problems?: string[];
 }
 
-export interface Job { id: string; kind: "download" | "import"; state: "running" | "failed" | "done"; done: number; total: number; error?: string; startedAt: number }
+export interface Job { id: string; kind: "download" | "import"; state: "running" | "failed" | "done"; done: number; total: number; error?: string; startedAt: number;
+  /** Set to stop a download (Plugins › Set up › Stop); the staging folder is removed. */
+  cancelled?: boolean }
 export const jobs = new Map<string, Job>();
 
 export const modelsDir = (context: PluginContext) => path.join(context.dataDir, "models");
@@ -168,6 +170,7 @@ export async function download(context: PluginContext, modelId: string, baseUrl:
         let size = 0;
         try {
           for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+            if (job.cancelled) throw new Error("the download was stopped");
             size += chunk.byteLength;
             if (size > want.bytes) throw new Error(`${name} is larger than the published file`);
             h.update(chunk);

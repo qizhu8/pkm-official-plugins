@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 5,
+  "sequence": 6,
   "plugins": [
     {
       "id": "example.hello",
@@ -13,6 +13,23 @@
       "description": "Template plugin: one command, one MCP tool, one capability and one view.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f5133f286d55f6c4e2535392f99a1146213dd2378e2305fbf1c9ceb1962815f1",
+            "size": 85637,
+            "path": "artifacts/example.hello-1.3.0.tgz"
+          },
+          "manifestSha256": "790f5c5ef2a32a165ddee7f241e7fd0fb774cf9b109b2c9d52f57dc2f588b0ed",
+          "changelog": "- Template: a `setup` section (what you get, what changes) for the install consent and the tour.",
+          "publishedAt": "2026-12-22T00:19:54.177Z"
+        },
         {
           "version": "1.2.0",
           "minKernel": "0.1.0",
@@ -73,6 +90,26 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.0.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "dependencies": {
+            "example.hello": "^1.0.0"
+          },
+          "artifact": {
+            "sha256": "3e4355b1b98ca80f98f948fb1e33a3ed5df16cd8dd172d6107681ad8753dd475",
+            "size": 906,
+            "path": "artifacts/example.hello-greeter-1.0.1.tgz"
+          },
+          "manifestSha256": "fa2a33a89fd94fad5eb4cecf90f992b9e55612847f6e979544543af12b11ea8d",
+          "changelog": "- Rebuilt with SDK 1.70 (no change in behaviour).",
+          "publishedAt": "2026-12-22T00:19:54.177Z"
+        },
+        {
           "version": "1.0.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -100,6 +137,23 @@
       "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.4.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.70.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3d0b6389c6e295b3060db062e34310c7396bb07f4fd5b0452c5738b8f77f4574",
+            "size": 191959,
+            "path": "artifacts/pkm.realbrowser-0.4.0.tgz"
+          },
+          "manifestSha256": "b69f9fb897b46a7ed36fdafa6530b37c00a50b7033aac9763a321ab2ec50d2b7",
+          "changelog": "- Set up after install (Plugins › Set up): use Chrome, Edge or Chromium already on this computer (nothing to download) or\n  download the pinned engine with its size, progress and Stop; optionally create a first identity. New identities use\n  the chosen engine.\n- The consent page says what you get, where the windows open, what agents may do and what happens next.",
+          "publishedAt": "2026-12-22T00:19:54.177Z"
+        },
         {
           "version": "0.3.0",
           "minKernel": "0.1.0",
@@ -143,6 +197,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f41795e170383fd500998115a4a7e20e0962391c6fa5331575310958ae9a8886",
+            "size": 100989,
+            "path": "artifacts/pkm.research-map-1.1.0.tgz"
+          },
+          "manifestSha256": "ab2b7828a75ade9f604d3b60de166b36ef351707d28453706ec1c9b71d8ca6f6",
+          "changelog": "- The consent page says what you get; PKM shows where Knowledge › Research Map is after install.",
+          "publishedAt": "2026-12-22T00:19:54.177Z"
+        },
+        {
           "version": "1.0.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -167,6 +238,23 @@
       "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "682ccb17723d4e7f3e4ee7080885079731d7927c47ed0db2b15dd0bee7f0cb72",
+            "size": 99285,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.0.tgz"
+          },
+          "manifestSha256": "4d428ff972aced107f891bd9dca06e3079049f9eef6ec5f0ae893d424ad20b79",
+          "changelog": "- The consent page says why it comes with Retrieval models, what you get and what runs in the background; PKM shows\n  where Settings › Retrieval learning is after install.",
+          "publishedAt": "2026-12-22T00:19:54.177Z"
+        },
         {
           "version": "1.0.0",
           "minKernel": "0.1.0",
@@ -193,6 +281,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.70.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "e300ea32160abc5d5ce529aa6cdac29ba4a0b22783ecbc40f9df21ed5dec498c",
+            "size": 116237,
+            "path": "artifacts/pkm.retrieval-dense-1.1.0.tgz"
+          },
+          "manifestSha256": "360740eb4e873c79eb5b769bb2e8fe7290a3a5ac25394d348c0bcdfc4d0a14e1",
+          "changelog": "- Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`), choose and download a\n  model with its size (or use an installed one; every file checked), then build the index with progress and the time\n  left. Nothing downloads before the click. The router lists the semantic route once the index is ready.\n- Uninstall says what it would delete (model packages, index, with sizes); only ticked items are deleted.\n- The consent page says what you get, what it needs and what happens next.",
+          "publishedAt": "2026-12-22T00:19:54.177Z"
+        },
+        {
           "version": "1.0.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -218,6 +323,14 @@
       "name": "Hello suite (pilot)",
       "description": "Pilot: the template plugin and a plugin that depends on it.",
       "versions": [
+        {
+          "version": "1.3.0",
+          "plugins": {
+            "example.hello": "1.3.0",
+            "example.hello-greeter": "1.0.1"
+          },
+          "changelog": "example.hello 1.3.0, example.hello-greeter 1.0.1"
+        },
         {
           "version": "1.2.0",
           "plugins": {
@@ -250,6 +363,13 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. (The agent browser pkm.browser still ships with PKM.)",
       "versions": [
         {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.realbrowser": "0.4.0"
+          },
+          "changelog": "pkm.realbrowser 0.4.0"
+        },
+        {
           "version": "1.1.0",
           "plugins": {
             "pkm.realbrowser": "0.3.0"
@@ -271,6 +391,13 @@
       "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
       "versions": [
         {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.research-map": "1.1.0"
+          },
+          "changelog": "pkm.research-map 1.1.0"
+        },
+        {
           "version": "1.0.0",
           "plugins": {
             "pkm.research-map": "1.0.0"
@@ -285,6 +412,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.1.0",
+            "pkm.retrieval-adaptive": "1.1.0"
+          },
+          "changelog": "pkm.retrieval-dense 1.1.0, pkm.retrieval-adaptive 1.1.0"
+        },
+        {
           "version": "1.0.0",
           "plugins": {
             "pkm.retrieval-dense": "1.0.0",
@@ -295,5 +430,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-20T23:39:12.652Z"
+  "generatedAt": "2026-12-22T00:19:54.177Z"
 }

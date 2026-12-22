@@ -212,6 +212,24 @@
       }
     });
   }
+  /* A .pkm-nav-dock (e.g. Trash at the bottom of a tree pane): its .pkm-dock-row opens and closes the .pkm-dock-panel
+     above it (click, Enter, Space; Escape closes and returns focus to the row). Buttons inside the row act on their own.
+     onToggle(open) follows every change, so the view renders the panel's content when it opens.
+     Returns { open(value = toggle), get isOpen }. */
+  function dock(el, { onToggle } = {}) {
+    const row = el.querySelector(".pkm-dock-row"), panel = el.querySelector(".pkm-dock-panel");
+    let isOpen = row?.getAttribute("aria-expanded") === "true";
+    const open = (value = !isOpen) => {
+      isOpen = !!value;
+      row?.setAttribute("aria-expanded", String(isOpen));
+      if (panel) panel.hidden = !isOpen;
+      onToggle?.(isOpen);
+    };
+    row?.addEventListener("click", event => { if (!event.target.closest("button, a, input, select")) open(); });
+    row?.addEventListener("keydown", event => { if ((event.key === "Enter" || event.key === " ") && event.target === row) { event.preventDefault(); open(); } });
+    el.addEventListener("keydown", event => { if (event.key === "Escape" && isOpen) { event.stopPropagation(); open(false); row?.focus(); } });
+    return { open, get isOpen() { return isOpen; } };
+  }
   /* Multi-selection of the rows of a .pkm-tree / .pkm-list (`rows` selector, `key(row)` its identity). Ctrl/Cmd+click
      toggles a row, Shift+click selects the visible range from the last clicked row (Ctrl+Shift adds it); in select mode
      (the list gets .selecting and its .pkm-select-check boxes show) a plain click toggles. A .pkm-select-check in a
@@ -869,7 +887,7 @@
   }
 
   window.PKM = Object.freeze({
-    uiKit: VERSION, t, i18n, toast, chart, pointCloud, nav, tabs, tree, multiSelect, flow, onShow, menu, overflow, share, onShared, confirm: confirmDialog, prompt: promptDialog,
+    uiKit: VERSION, t, i18n, toast, chart, pointCloud, nav, tabs, tree, dock, multiSelect, flow, onShow, menu, overflow, share, onShared, confirm: confirmDialog, prompt: promptDialog,
     copy,
     call,
     command: (name, args) => call("command", name, args),

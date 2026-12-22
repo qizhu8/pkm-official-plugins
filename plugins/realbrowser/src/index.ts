@@ -22,6 +22,7 @@ import { checkExit, parseProxyUrl, proxyLabel, startBridge } from "./proxy.js";
 import { parseSite, SiteApprovals, siteOf } from "./sites.js";
 import { inputCommands, LiveView } from "./live.js";
 import { BrowserWindow } from "./window.js";
+import { browserSetup, engineChoice } from "./setup.js";
 
 interface Settings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
 
@@ -754,7 +755,9 @@ function userApi() {
       for (const w of [...windows.values()]) if (w.identity.engine === "bundled") await w.close().catch(() => undefined);
       return { freed: engine.remove(ctx.dataDir) };
     }),
-    "identities.create": u("identities.create", async p => identitySummary(store.create({ ...p, ...(p.country && !p.emulation ? { emulation: presetFor(p.country) } : {}) }))),
+    // Without an engine of its own, a new identity uses the one chosen in Plugins › Set up.
+    "identities.create": u("identities.create", async (p, ctx) => identitySummary(store.create({ ...(p.engine ? {} : await engineChoice(ctx) ?? {}), ...p,
+      ...(p.country && !p.emulation ? { emulation: presetFor(p.country) } : {}) }))),
     "identities.update": u("identities.update", async p => {
       const { id, ...patch } = p;
       const next = store.update(id, patch);
@@ -987,6 +990,7 @@ export default definePlugin({
   tools: agentTools(),
   capabilities: {
     "pkm.realbrowser": userApi(),
+    "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {
       plan: async (_p: unknown, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return cleanupPlan(ctx); },
       purge: async (p: any, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return purge(ctx, Array.isArray(p?.items) ? p.items : []); },
