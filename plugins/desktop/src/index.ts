@@ -1,0 +1,299 @@
+/**
+ * pkm.desktop — Desktop Control (Preview, Windows): PKM Chat uses the user's screen, mouse and keyboard to do a task
+ * while the user watches, only during a session the user allows on the screen.
+ *
+ * - Tools for agents: `desktop_task` (start; returns at once), `desktop_task_status` (follow, may wait),
+ *   `desktop_task_steer`, `desktop_task_stop`, `desktop_status`.
+ * - `pkm.desktop` v1 for PKM's UI (the PKM Chat card): `status`, `tasks.get|list`, and the user's own decisions
+ *   `user.grant`, `user.control`, `user.confirm` (accepted only from a click: a view call with `userAction`, a local
+ *   user client, or pkm.chat relaying its view's click).
+ * - `pkm.computer` v2 (environment `local-desktop`) for other agents that run their own loop.
+ *
+ * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
+ */
+import { definePlugin, type CallInfo, type PluginContext } from "@pkm/sdk";
+import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
+import { DEFAULTS, DesktopTask, type Settings, type TaskRecord, type Timing } from "./desktop.js";
+import { helperPath, ProcessLink, type HelperLink } from "./link.js";
+import { chooseModel, runTask, type ModelChoice } from "./runner.js";
+import { systemLang, words, type Lang } from "./text.js";
+
+export { review } from "./safety.js";
+export { Lines, Wire } from "./link.js";
+export { treeText } from "./runner.js";
+export type { HelperLink } from "./link.js";
+
+export interface Options {
+  /** Start the helper for a task (default: the pinned helper through pkm.process). */
+  link?: (ctx: PluginContext, executionId: string) => Promise<HelperLink>;
+  timing?: Partial<Timing>;
+  lang?: Lang;
+  /** Skip model selection (tests). */
+  model?: (ctx: PluginContext, preferred: string) => Promise<ModelChoice>;
+}
+
+const LEASE_MS = 60_000;
+
+export function createPlugin(options: Options = {}) {
+  let ctx: PluginContext;
+  const tasks = new Map<string, DesktopTask>();
+  let current: DesktopTask | null = null;
+  const sessions = new Map<string, DesktopTask>();
+  const timing: Timing = { grantTimeoutMs: 5 * 60_000, approveTimeoutMs: 2 * 60_000, ...options.timing };
+  const lang = options.lang ?? systemLang();
+  const saveTimers = new Map<string, NodeJS.Timeout>();
+
+  async function settings(): Promise<Settings> {
+    try {
+      const { values } = await ctx.call<{ values: Partial<Settings> }>("pkm.settings", "values", { plugin: ctx.id }, { deadlineMs: 5000 });
+      return { ...DEFAULTS, ...Object.fromEntries(Object.entries(values ?? {}).filter(([, v]) => v !== undefined && v !== null)) } as Settings;
+    } catch {
+      return { ...DEFAULTS };
+    }
+  }
+
+  function persist(task: DesktopTask, durable: boolean) {
+    const write = () => {
+      saveTimers.delete(task.id);
+      void ctx.store.commit({ changes: [{ key: `task:${task.id}`, value: task.view() }] }).catch(e => ctx.log.warn(`saving task ${task.id}: ${(e as Error).message}`));
+    };
+    clearTimeout(saveTimers.get(task.id));
+    if (durable) write();
+    else { const t = setTimeout(write, 400); t.unref?.(); saveTimers.set(task.id, t); }
+    void ctx.publish("desktop.task.changed", { taskId: task.id, state: task.state, step: task.record.step }, { durable: false }).catch(() => undefined);
+    if (task.final && durable) void ctx.publish("desktop.task.ended", { taskId: task.id, state: task.state, reason: task.record.reason ?? null }).catch(() => undefined);
+  }
+
+  async function startLink(executionId: string): Promise<HelperLink> {
+    if (options.link) return options.link(ctx, executionId);
+    const program = helperPath(ctx);
+    if (!program) throw new Error(`Desktop Control works on Windows; this PKM runs on ${process.platform}. From another machine, ask the Windows PKM (Portal) — coming in a later version.`);
+    return ProcessLink.start(ctx, program, executionId);
+  }
+
+  /** A task with its helper and execution; ends both with the task. */
+  async function open(goal: { goal: string; context?: string; apps?: string[] }, s: Settings): Promise<DesktopTask> {
+    if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
+    const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
+    const execution = { id: created.execution.id, epoch: created.lease!.epoch };
+    let link: HelperLink;
+    try {
+      link = await startLink(execution.id);
+      const hello = await link.request<{ interactive: boolean; reason?: string | null }>("hello", {}, 10_000);
+      if (!hello.interactive) { await link.close(); throw new Error(hello.reason || "PKM cannot reach your desktop now"); }
+    } catch (error) {
+      await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
+      throw error;
+    }
+    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist);
+    tasks.set(task.id, task);
+    current = task;
+    const beat = setInterval(() => void ctx.executions.heartbeat(execution.id, execution.epoch, { leaseMs: LEASE_MS }).catch(() => undefined), LEASE_MS / 3);
+    beat.unref?.();
+    void (async () => {
+      while (!task.final) await task.waitChange(5000);
+      clearInterval(beat);
+      await link.close().catch(() => undefined);
+      await ctx.executions.update(execution.id, execution.epoch, task.state === "failed"
+        ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
+      if (current === task) current = null;
+      // Keep the last 20 tasks in memory; the store keeps their text record.
+      if (tasks.size > 20) for (const id of [...tasks.keys()].slice(0, tasks.size - 20)) tasks.delete(id);
+    })();
+    persist(task, true);
+    return task;
+  }
+
+  async function startTask(goal: { goal: string; context?: string; apps?: string[] }) {
+    const s = await settings();
+    const choice = options.model ? await options.model(ctx, s.model) : await chooseModel(ctx, s.model);
+    const task = await open(goal, s);
+    void (async () => {
+      try {
+        if (await task.requestGrant(choice.label)) await runTask(ctx, task, choice, s.maxSteps);
+      } catch (error) {
+        await task.end("failed", (error as Error).message);
+      }
+    })();
+    return task;
+  }
+
+  const find = (taskId: unknown): DesktopTask => {
+    const t = typeof taskId === "string" ? tasks.get(taskId) ?? sessions.get(taskId) : undefined;
+    if (!t) throw new Error(`no desktop task ${String(taskId)} (it may have ended before PKM restarted)`);
+    return t;
+  };
+
+  /** A click by the user: a view call, a local user's client, or pkm.chat relaying its view's click. */
+  const byUser = (info: CallInfo, args: any): string | null => {
+    if (info.userAction) return "user:click";
+    if (info.caller === null && /^user:/.test(info.actor ?? "")) return info.actor!;
+    if (info.caller === "pkm.chat" && args?.userAction === true && !info.scopes) return "user:chat";
+    return null;
+  };
+  const needUser = (info: CallInfo, args: any): string => {
+    const who = byUser(info, args);
+    if (!who) throw new Error("only you can do this, with a click in PKM or on your screen");
+    return who;
+  };
+
+  function summary(task: DesktopTask) {
+    const r = task.record;
+    const last = r.steps[r.steps.length - 1];
+    const waiting = {
+      "needs-grant": "Waiting for the user to allow it on their screen.",
+      paused: r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
+        : r.reason === "agent:ask_user" ? `Waiting for the user's answer: ${r.banner?.text ?? ""} Pass the answer with desktop_task_steer.` : `Paused (${r.reason ?? "paused"}); the user resumes it.`,
+      confirm: `Waiting for the user's review: ${r.confirm?.label ?? ""}.`,
+      handoff: `The user must do a step themselves: ${r.banner?.text ?? ""}`,
+    } as Record<string, string>;
+    return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}),
+      ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
+      ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
+      ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
+  }
+
+  async function status() {
+    const program = (() => { try { return helperPath(ctx); } catch { return null; } })();
+    const ready = !!options.link || (process.platform === "win32" && !!program);
+    return { ready, platform: `${process.platform}-${process.arch}`,
+      ...(ready ? {} : { reason: process.platform === "win32" ? "the desktop helper is missing from this installation; reinstall Desktop Control" : `Desktop Control works on Windows; this PKM runs on ${process.platform}` }),
+      task: current && !current.final ? summary(current) : null };
+  }
+
+  const remaining = (info: CallInfo, max: number) => Math.max(0, Math.min(max, (info.deadline ?? Date.now() + max) - Date.now() - 2000));
+
+  return definePlugin({
+    activate(context) {
+      ctx = context;
+    },
+    async deactivate() {
+      for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
+    },
+    commands: {
+      status: () => status(),
+      "stop-all": async () => {
+        const live = [...tasks.values(), ...sessions.values()].filter(t => !t.final);
+        for (const t of live) await t.end("stopped", "you stopped every session");
+        return { stopped: live.length };
+      },
+    },
+    tools: {
+      desktop_task: async (args: any) => {
+        const goal = String(args?.goal ?? "").trim();
+        if (!goal) throw new Error("goal is required");
+        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined,
+          apps: Array.isArray(args?.apps) ? args.apps.map(String).slice(0, 10) : undefined });
+        return { ...summary(task), message: words("en").grantStop };
+      },
+      desktop_task_status: async (args: any, _c, info) => {
+        const task = find(args?.taskId);
+        const wait = remaining(info, Math.min(Number(args?.waitSeconds ?? 0), 100) * 1000);
+        if (wait > 0 && !task.final) {
+          const before = JSON.stringify([task.state, task.record.step]);
+          const until = Date.now() + wait;
+          while (!task.final && JSON.stringify([task.state, task.record.step]) === before && Date.now() < until) await task.waitChange(until - Date.now());
+        }
+        return summary(task);
+      },
+      desktop_task_steer: async (args: any) => {
+        const task = find(args?.taskId);
+        if (task.final) throw new Error(`the task is ${task.state}`);
+        task.steer(String(args?.message ?? ""));
+        // The agent paused itself to ask: the answer lets it go on. A pause the user made stays until they resume.
+        if (task.state === "paused" && task.record.reason === "agent:ask_user") await task.resume("agent:answer");
+        return summary(task);
+      },
+      desktop_task_stop: async (args: any) => {
+        const task = find(args?.taskId);
+        await task.end("stopped", `stopped: ${String(args?.reason ?? "asked to stop")}`);
+        return summary(task);
+      },
+      desktop_status: () => status(),
+    },
+    capabilities: {
+      "pkm.desktop": {
+        status: () => status(),
+        "tasks.get": (args: any) => ({ task: find(args?.taskId).view() }),
+        "tasks.list": async () => {
+          const live = [...tasks.values()].map(t => t.view());
+          const { entries } = await ctx.store.list<TaskRecord>({ prefix: "task:", limit: 50 }).catch(() => ({ entries: [] as Array<{ key: string; value: TaskRecord }> }));
+          const seen = new Set(live.map(t => t.id));
+          return { tasks: [...live, ...entries.map(e => e.value).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
+        },
+        "user.grant": (args: any, _c, info) => {
+          const by = needUser(info, args);
+          const ok = find(args?.taskId).decideGrant(args?.decision === "allow", Number(args?.minutes) || undefined, by);
+          if (!ok) throw new Error("this task is not waiting for your permission");
+          return { decided: true };
+        },
+        "user.control": async (args: any, _c, info) => {
+          const task = find(args?.taskId);
+          const op = String(args?.op ?? "");
+          if (op === "pause") await task.pause(byUser(info, args) ?? `plugin:${info.caller ?? "client"}`);
+          else if (op === "stop") await task.end("stopped", `stopped by ${byUser(info, args) ?? info.caller ?? "a client"}`);
+          else if (op === "resume") { if (!(await task.resume(needUser(info, args)))) throw new Error(`the task is ${task.state}; nothing to resume`); }
+          else if (op === "speed") { needUser(info, args); await task.setSpeed(String(args?.value ?? "normal")); }
+          else throw new Error("op must be pause, resume, stop or speed");
+          return { task: task.view() };
+        },
+        "user.confirm": (args: any, _c, info) => {
+          const by = needUser(info, args);
+          if (!find(args?.taskId).decideConfirm(String(args?.confirmId ?? ""), args?.decision === "proceed" ? "proceed" : "stop", by)) throw new Error("this review is no longer open");
+          return { decided: true };
+        },
+        "history.clear": async (_args: any, _c, info) => {
+          needUser(info, _args);
+          const { entries } = await ctx.store.list({ prefix: "task:", limit: 1000 });
+          const done = entries.filter(e => !tasks.get(e.key.slice(5)) || tasks.get(e.key.slice(5))!.final);
+          if (done.length) await ctx.store.commit({ changes: done.map(e => ({ key: e.key, value: null })) });
+          return { cleared: done.length };
+        },
+      },
+      "pkm.computer": {
+        describe: async () => {
+          const s = await status();
+          return { environment: "local-desktop", ready: s.ready, ...(s.reason ? { reason: s.reason } : {}),
+            actions: ["click", "double_click", "triple_click", "move", "drag", "scroll", "type", "keypress", "key_down", "key_up", "wait", "focus_app", "annotate", "annotate_clear", "handoff"],
+            displays: [], features: { stream: false, uiTree: true, overlay: true, elementTargets: true, speed: true } };
+        },
+        "session.open": async (args: any, _c, info) => {
+          const problems = checkParamsV2("session.open", args);
+          if (problems.length) throw new Error(problems.join("; "));
+          const s = await settings();
+          const task = await open({ goal: String(args.title), apps: args.apps?.allow }, s);
+          tasks.delete(task.id);
+          sessions.set(task.id, task);
+          const granted = task.requestGrant(info.caller ?? "the calling agent's model");
+          await Promise.race([granted, new Promise(r => setTimeout(r, remaining(info, 120_000)))]);
+          return { sessionId: task.id, state: task.state === "running" ? "active" : task.final ? "ended" : "needs-grant", displays: [],
+            expiresAt: task.record.grant?.expiresAt ?? null };
+        },
+        observe: async (args: any) => {
+          const task = find(args?.sessionId);
+          if (task.state !== "running") throw new Error(`the session is ${task.state}`);
+          const f = await task.observe({ uiTree: args?.uiTree !== false, maxEdge: args?.maxEdge });
+          return { frame: f.ref, seq: f.seq, width: f.width, height: f.height, scale: f.scale, cursor: f.cursor, foreground: f.foreground, uiTree: f.uiTree, changed: f.changed };
+        },
+        "ui.tree": async (args: any) => (await find(args?.sessionId).observe({ uiTree: true })).uiTree,
+        act: async (args: any) => find(args?.sessionId).act((args?.actions ?? []) as ActionV2[], String(args?.intent ?? ""), args?.expect),
+        control: async (args: any, _c, info) => {
+          const task = find(args?.sessionId);
+          if (args?.op === "resume") { if (!(await task.resume(needUser(info, args)))) throw new Error(`the session is ${task.state}`); }
+          else if (args?.op === "pause") await task.pause(info.caller ?? "client");
+          else if (args?.op === "stop") await task.end("stopped", "stopped by the caller");
+          else if (args?.op === "speed") await task.setSpeed(String(args?.value));
+          return { state: task.state };
+        },
+        "confirm.decide": (args: any, _c, info) => ({ decided: find(args?.sessionId).decideConfirm(String(args?.confirmId), args?.decision === "proceed" ? "proceed" : "stop", needUser(info, args)) }),
+        "session.close": async (args: any) => {
+          const task = find(args?.sessionId);
+          await task.end("done", "closed by the caller");
+          return { closed: true };
+        },
+      },
+    },
+  });
+}
+
+export default createPlugin();

@@ -41,6 +41,14 @@
         "pkm.retrieval-dense",
         "pkm.retrieval-adaptive"
       ]
+    },
+    {
+      "id": "desktop",
+      "name": "Desktop Control (Preview)",
+      "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
+      "plugins": [
+        "pkm.desktop"
+      ]
     }
   ]
 }

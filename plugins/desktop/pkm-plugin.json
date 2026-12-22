@@ -1,0 +1,318 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.desktop",
+  "name": "Desktop Control",
+  "names": {
+    "zh-hans": "桌面操控"
+  },
+  "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "pkm.computer": {
+        "major": 2,
+        "multi": true
+      },
+      "pkm.desktop": 1
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.process": 1,
+      "pkm.model": 1,
+      "pkm.settings": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.authorize": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "privileges": [
+    "process",
+    "desktop"
+  ],
+  "desktop": {
+    "helpers": {
+      "win32-x64": "bin/win32-x64/pkm-desktop-helper.exe"
+    }
+  },
+  "resources": {
+    "memoryMb": 384
+  },
+  "events": {
+    "publish": [
+      "desktop.*"
+    ]
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "status",
+        "title": "Desktop Control: status",
+        "titles": {
+          "zh-hans": "桌面操控：状态"
+        }
+      },
+      {
+        "id": "stop-all",
+        "title": "Desktop Control: stop every session now",
+        "titles": {
+          "zh-hans": "桌面操控：立即停止所有会话"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "desktop_task",
+        "description": "Do a task on the user's Windows computer with its screen, mouse and keyboard, while the user watches (Desktop Control, Preview). Returns at once with a taskId; the user must allow the session on their screen first. Use desktop_task_status to follow it. Write the goal in plain words, with every detail the task needs; never include passwords. Sending, posting, paying, deleting and installing are reviewed by the user.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "context": {
+              "type": "string",
+              "maxLength": 8000
+            },
+            "apps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "description": "Only these apps (exe or window title words), optional"
+            }
+          },
+          "required": [
+            "goal"
+          ]
+        },
+        "authorizes": true
+      },
+      {
+        "name": "desktop_task_status",
+        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over), waiting for a review, done (summary) or failed. waitSeconds (0-100) waits for a change.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "taskId"
+          ]
+        },
+        "readOnly": true
+      },
+      {
+        "name": "desktop_task_steer",
+        "description": "Tell a running Desktop Control task what the user said (a correction or more detail). It reads it before its next step. It cannot resume a task the user paused.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "taskId",
+            "message"
+          ]
+        },
+        "authorizes": true
+      },
+      {
+        "name": "desktop_task_stop",
+        "description": "Stop a Desktop Control task now.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "taskId"
+          ]
+        },
+        "authorizes": true
+      },
+      {
+        "name": "desktop_status",
+        "description": "Whether Desktop Control can run on this computer (Windows desktop, helper ready) and the current task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "readOnly": true
+      }
+    ],
+    "settings": [
+      {
+        "key": "grantMinutes",
+        "title": "How long a session you allow lasts by default (minutes)",
+        "titles": {
+          "zh-hans": "你允许的会话默认持续多久（分钟）"
+        },
+        "type": "integer",
+        "default": 30,
+        "minimum": 5,
+        "maximum": 480
+      },
+      {
+        "key": "countdownSeconds",
+        "title": "Countdown before sending or posting (seconds); stop it with the Stop button or by moving the mouse",
+        "titles": {
+          "zh-hans": "发送或发布前的倒计时（秒）；点“停止”或移动鼠标即可停下"
+        },
+        "type": "integer",
+        "default": 5,
+        "minimum": 3,
+        "maximum": 15
+      },
+      {
+        "key": "idleMinutes",
+        "title": "Pause when you have not touched the mouse or keyboard for this long (minutes)",
+        "titles": {
+          "zh-hans": "你多久没碰鼠标或键盘就暂停（分钟）"
+        },
+        "type": "integer",
+        "default": 10,
+        "minimum": 2,
+        "maximum": 60
+      },
+      {
+        "key": "speed",
+        "title": "Cursor speed",
+        "titles": {
+          "zh-hans": "光标速度"
+        },
+        "type": "string",
+        "enum": [
+          "slow",
+          "normal",
+          "fast",
+          "instant"
+        ],
+        "default": "normal"
+      },
+      {
+        "key": "blockedApps",
+        "title": "Apps PKM may never use (exe name like powershell.exe, or words of the window title); it hands them to you",
+        "titles": {
+          "zh-hans": "PKM 永远不能使用的应用（如 powershell.exe 这样的程序名，或窗口标题中的词）；遇到时交给你"
+        },
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "powershell.exe",
+          "pwsh.exe",
+          "cmd.exe",
+          "WindowsTerminal.exe",
+          "wt.exe",
+          "conhost.exe",
+          "regedit.exe",
+          "Taskmgr.exe",
+          "mmc.exe",
+          "SecHealthUI.exe",
+          "SystemSettings.exe",
+          "Code.exe",
+          "1Password",
+          "Bitwarden",
+          "KeePass",
+          "LastPass",
+          "Dashlane",
+          "Credential Manager",
+          "bank",
+          "银行",
+          "PayPal",
+          "支付宝"
+        ]
+      },
+      {
+        "key": "allowedApps",
+        "title": "Apps you allow although they are on the block list (Windows security and sign-in windows can never be allowed)",
+        "titles": {
+          "zh-hans": "虽在屏蔽列表中但你允许的应用（Windows 安全和登录窗口永远不能允许）"
+        },
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": []
+      },
+      {
+        "key": "model",
+        "title": "Model for desktop tasks (provider/model id); empty: Copilot through VS Code, else another model that can see images",
+        "titles": {
+          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：通过 VS Code 使用 Copilot，否则使用其他能看图的模型"
+        },
+        "type": "string",
+        "default": "",
+        "maxLength": 200
+      },
+      {
+        "key": "maxSteps",
+        "title": "Most steps one task may take",
+        "titles": {
+          "zh-hans": "一个任务最多步数"
+        },
+        "type": "integer",
+        "default": 60,
+        "minimum": 5,
+        "maximum": 300
+      }
+    ]
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "PKM Chat can do tasks on this Windows computer with its screen, mouse and keyboard while you watch: you allow each session on the screen, for a limited time.",
+        "zh-hans": "PKM Chat 可以在你观看时用这台 Windows 电脑的屏幕、鼠标和键盘完成任务：每次会话都由你在屏幕上允许，并有时限。"
+      },
+      {
+        "en": "You stay in charge: moving the mouse pauses it at once, Esc twice or Ctrl+Alt+Space stops it; sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are always yours.",
+        "zh-hans": "一切由你掌控：动一下鼠标立即暂停，按两下 Esc 或 Ctrl+Alt+Space 停止；发送、发布和删除前等你确认；密码框、管理员提示和被屏蔽的应用始终由你处理。"
+      }
+    ],
+    "why": {
+      "en": "A separate helper program (pkm-desktop-helper.exe, in this plugin) sees the screen and uses the mouse and keyboard outside PKM's sandbox, which cannot do either. It has no network access and stores nothing; screen images go only to the model you chose.",
+      "zh-hans": "一个单独的助手程序（本插件中的 pkm-desktop-helper.exe）在 PKM 沙箱之外查看屏幕并使用鼠标和键盘——沙箱本身做不到这些。它不联网，也不保存任何东西；屏幕画面只发给你选择的模型。"
+    },
+    "next": {
+      "en": "Installing adds the plugin and its helper (about 1 MB). Nothing runs until a PKM Chat task asks and you click Allow on your screen.",
+      "zh-hans": "安装会添加插件及其助手（约 1 MB）。在 PKM Chat 任务请求并且你在屏幕上点击“允许”之前，什么都不会运行。"
+    }
+  },
+  "files": {
+    "bin/win32-x64/pkm-desktop-helper.exe": "cd6edcc4ed3c53e5dfd2fb91cd4e3bd499578133260b37348aa52934e35958e0",
+    "dist/index.js": "71bb5006e54aefd1c610b26707544783320711a8cda8616b52be292755ac93bd"
+  }
+}
