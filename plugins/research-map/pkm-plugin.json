@@ -15,7 +15,7 @@
     "ar": "خريطة الأبحاث"
   },
   "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -74,8 +74,8 @@
     "ui/locales/zh-hans.js": "adb1be5293d1bcf467f79a619e5554f89733ffc1286dba0405d4cd7173658d86",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "e312333a163e84cc18271f858ff8ba5da0e08d41e50c2016026f9a286cfe4e85",
-    "ui/pkm-ui/pkm-ui.js": "49f202bcae3c11fb9df226dde80f2da5029cf682c8b4acbf326575d28b351ecf"
+    "ui/pkm-ui/pkm-ui.css": "de8de7c79e4f52a88a09ce4fc40e0eef762fd6e2d0a16b4d5ba7b1b0e0828b57",
+    "ui/pkm-ui/pkm-ui.js": "14c915daddde9dbef2551537ac9b1497d62b2def2835ad5797044889165b42b7"
   },
   "setup": {
     "gives": [

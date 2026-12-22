@@ -14,6 +14,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.3.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "cbd87a5cd2e5f8d8755d3e675515db3c782061e8bef6a02cc3dfecbf7fe0d959",
+            "size": 103787,
+            "path": "artifacts/example.hello-1.3.2.tgz"
+          },
+          "manifestSha256": "cb5a24ad19b1326486ab0a5b1260b494f1f72ee1f4c0c3aad3e498055b560838",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
           "version": "1.3.1",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -163,13 +180,13 @@
             "any"
           ],
           "artifact": {
-            "sha256": "deb1afa19c6cd93ea8fa47f54e9c29e4cad5eed0fe48107e5a98a6c1c0692691",
-            "size": 209081,
+            "sha256": "e790a8ed3380d379e4fc81198d9056fb744af893f91962406483226ff5632424",
+            "size": 210243,
             "path": "artifacts/pkm.realbrowser-0.5.0.tgz"
           },
-          "manifestSha256": "58e59963dfa210ff83ab5cc5628af8aeb2c03cdf59bf4a91db8553b64e6d8adc",
-          "changelog": "- One Browser tab in Tools (PKM 5.1.x with the Browser section): this view is its **My browser** sub-tab, next to\n  **Agent activity** (the browser agents use for you, part of PKM). The view is titled \"My browser\" in every UI language;\n  links to the view (`pkm.realbrowser/browser`) keep working. Texts that point to it say Tools › Browser › My browser.",
-          "publishedAt": "2026-12-22T08:57:01.767Z"
+          "manifestSha256": "a4d5b952a60f45d715bc49175feb568e62f8726a63f82325197b47d46b9a8e2e",
+          "changelog": "- One Browser tab in Tools (PKM 5.1.x with the Browser section): this view is its **My browser** sub-tab, next to\n  **Agent activity** (the browser agents use for you, part of PKM). The view is titled \"My browser\" in every UI language;\n  links to the view (`pkm.realbrowser/browser`) keep working. Texts that point to it say Tools › Browser › My browser.\n- UI kit refreshed with SDK 1.82 (views follow their pane's width).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
         },
         {
           "version": "0.4.1",
@@ -248,6 +265,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.1.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "9f04e257e2bc70e5a6ca09d5fa5a5542cd4caff3eb90eb3183c9419bed20cef7",
+            "size": 119185,
+            "path": "artifacts/pkm.research-map-1.1.2.tgz"
+          },
+          "manifestSha256": "3e0ae2af0af76a808a8d35dc2a7f9cae03e7509e8f8a302d46b0ae086104a2b1",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
           "version": "1.1.1",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -306,6 +340,23 @@
       "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.1.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "63149bd37f0303ec3865fecfe27acd62007aaa275be086d4535fd16cfea49740",
+            "size": 117434,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.2.tgz"
+          },
+          "manifestSha256": "a545ccd14ebc11175cdffb566be6b4bd267d8b49bf1ceffd69f038a82816d6d2",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
         {
           "version": "1.1.1",
           "minKernel": "0.1.0",
@@ -366,6 +417,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.2.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.75.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "19b8e8592f336a5f547a528c9841a4ce58fcf013fc333dbc0ddefa97bd7118f9",
+            "size": 151494,
+            "path": "artifacts/pkm.retrieval-dense-1.2.1.tgz"
+          },
+          "manifestSha256": "f39fed34f0364653d799df78bec66e159dfb4d93930fcb2f5c5ca37a839bd761",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
           "version": "1.2.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -425,6 +493,14 @@
       "name": "Hello suite (pilot)",
       "description": "Pilot: the template plugin and a plugin that depends on it.",
       "versions": [
+        {
+          "version": "1.5.0",
+          "plugins": {
+            "example.hello": "1.3.2",
+            "example.hello-greeter": "1.0.1"
+          },
+          "changelog": "example.hello 1.3.2, example.hello-greeter 1.0.1"
+        },
         {
           "version": "1.4.0",
           "plugins": {
@@ -515,6 +591,13 @@
       "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
       "versions": [
         {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.research-map": "1.1.2"
+          },
+          "changelog": "pkm.research-map 1.1.2"
+        },
+        {
           "version": "1.2.0",
           "plugins": {
             "pkm.research-map": "1.1.1"
@@ -543,6 +626,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.2.1",
+            "pkm.retrieval-adaptive": "1.1.2"
+          },
+          "changelog": "pkm.retrieval-dense 1.2.1, pkm.retrieval-adaptive 1.1.2"
+        },
+        {
           "version": "1.2.0",
           "plugins": {
             "pkm.retrieval-dense": "1.2.0",
@@ -569,5 +660,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-22T08:57:01.767Z"
+  "generatedAt": "2026-12-22T09:48:55.942Z"
 }

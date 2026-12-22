@@ -5,6 +5,7 @@
 - One Browser tab in Tools (PKM 5.1.x with the Browser section): this view is its **My browser** sub-tab, next to
   **Agent activity** (the browser agents use for you, part of PKM). The view is titled "My browser" in every UI language;
   links to the view (`pkm.realbrowser/browser`) keep working. Texts that point to it say Tools › Browser › My browser.
+- UI kit refreshed with SDK 1.82 (views follow their pane's width).
 
 ## 0.4.1
 

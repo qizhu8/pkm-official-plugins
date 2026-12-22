@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).
+
 ## 1.2.0
 
 - Says what it is doing, live: the index build or update, the model start (preparing: Python and its packages; loading
