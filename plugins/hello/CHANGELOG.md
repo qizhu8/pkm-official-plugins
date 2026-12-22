@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+- Template: a `setup` section (what you get, what changes) for the install consent and the tour.
+
 ## 1.2.0
 
 - Current PKM UI kit; name, command and setting titles in all 11 PKM languages (passes `pkm-plugin check`).

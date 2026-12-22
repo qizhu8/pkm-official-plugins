@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -27,6 +27,10 @@
         "multi": true
       },
       "pkm.cleanup": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.setup": {
         "major": 1,
         "multi": true
       }
@@ -730,7 +734,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "440020cc960a73cef2b550163e4acda104b9965b58927f90ebc97863b213157d",
+    "dist/index.js": "f805234921d82246a7a71ceda00478e5b2946e3392d8e18cd74abfd5ea5f4974",
     "dist/launcher.js": "80190d3d1e5c12f0b65d676c96db5779674b4f6d15c550beaf5d94d819dc5773",
     "ui/app.js": "6e9bed5c784f71a1191a5cc99e6584b88bb7e0e2e643f60f949f415182f62e68",
     "ui/index.html": "956b4c82ffdd267baab180e567d29d759d21fb5530a615938c97183b4810711f",
@@ -747,7 +751,136 @@
     "ui/locales/zh-hans.js": "7b823f6f9ccccb4e92b291ba137e0d4ce2500b564ed99a5dfda9b0d223a498b7",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
-    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+    "ui/pkm-ui/pkm-ui.css": "612e5af8bb32403751b961b0d1860344cfe6b420c6b3f4946b3a78b9238c3657",
+    "ui/pkm-ui/pkm-ui.js": "ee4df9e3c0ad1b3ccab75469fee4aa0cbc2e67f86b1e70c4ef568539cb16e2ee"
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "A real browser for you, with separate identities: each keeps its own cookies, logins, history, proxy, country, language and time zone.",
+        "zh-hans": "一个给你用的真实浏览器，带相互隔离的身份：每个身份有自己的 Cookie、登录、历史、代理、国家、语言和时区。"
+      },
+      {
+        "en": "Agents can use a window only while you grant it, and ask you before opening a new site.",
+        "zh-hans": "只有在你授权期间智能体才能使用窗口，打开新网站前会先问你。"
+      }
+    ],
+    "why": {
+      "en": "PKM's own agent browser (pkm.browser) keeps working without it.",
+      "zh-hans": "PKM 自带的智能体浏览器（pkm.browser）不依赖它。"
+    },
+    "next": {
+      "en": "Installing adds only the code (about 0.6 MB). PKM then opens its setup: use Chrome or Edge already on this computer, or download the pinned engine (about 210 MB). Nothing is downloaded until you click.",
+      "zh-hans": "安装只添加代码（约 0.6 MB）。随后 PKM 打开它的设置：使用这台电脑上已有的 Chrome 或 Edge，或下载固定版本的引擎（约 210 MB）。你点击之前不会下载任何东西。"
+    },
+    "steps": [
+      {
+        "id": "engine",
+        "kind": "choose",
+        "title": {
+          "en": "Browser engine",
+          "zh-hans": "浏览器引擎"
+        },
+        "description": {
+          "en": "Which browser runs your windows. A browser on this computer needs no download; the pinned engine is separate from your own browser and is checked before use.",
+          "zh-hans": "用哪个浏览器运行你的窗口。使用这台电脑上的浏览器无需下载；固定版本的引擎与你自己的浏览器分开，使用前会校验。"
+        },
+        "choices": [
+          {
+            "id": "system",
+            "title": {
+              "en": "Use Chrome, Edge or Chromium on this computer",
+              "zh-hans": "使用这台电脑上的 Chrome、Edge 或 Chromium"
+            },
+            "description": {
+              "en": "Nothing to download.",
+              "zh-hans": "无需下载。"
+            },
+            "recommended": true
+          },
+          {
+            "id": "download",
+            "title": {
+              "en": "Download Chrome for Testing",
+              "zh-hans": "下载 Chrome for Testing"
+            },
+            "downloadBytes": 209036698,
+            "diskBytes": 438977066,
+            "seconds": 60
+          }
+        ]
+      },
+      {
+        "id": "identity",
+        "kind": "account",
+        "title": {
+          "en": "A first identity",
+          "zh-hans": "第一个身份"
+        },
+        "required": false,
+        "description": {
+          "en": "Creates “Personal” with that engine. Add identities with a country, proxy or burn-after-use in Tools › Browser at any time.",
+          "zh-hans": "用该引擎创建“Personal”。随时可以在 工具 › 浏览器 里添加带国家、代理或用后即焚的身份。"
+        }
+      }
+    ],
+    "changes": [
+      {
+        "kind": "view",
+        "id": "browser",
+        "text": {
+          "en": "Your identities, open windows with a live view and session list, agent access and recordings.",
+          "zh-hans": "你的身份、打开的窗口（实时画面和会话列表）、智能体访问权限和录音。"
+        }
+      },
+      {
+        "kind": "window",
+        "text": {
+          "en": "A window opens as its own browser window on your desktop. Without a desktop (e.g. Remote-SSH) choose “Inside PKM” and use it in Tools › Browser.",
+          "zh-hans": "窗口作为独立的浏览器窗口在你的桌面上打开。没有桌面时（例如 Remote-SSH）选择“在 PKM 内”，在 工具 › 浏览器 里使用。"
+        }
+      },
+      {
+        "kind": "tool",
+        "id": "open_window",
+        "text": {
+          "en": "Agents see your identities; they open, read and drive a window only after you grant it in Tools › Browser › Agent access.",
+          "zh-hans": "智能体能看到你的身份；只有你在 工具 › 浏览器 › 智能体访问 里授权后，它们才能打开、读取和操作窗口。"
+        }
+      },
+      {
+        "kind": "setting",
+        "id": "confirm",
+        "text": {
+          "en": "Which agent actions you confirm first (submit, send, purchase, delete).",
+          "zh-hans": "哪些智能体操作需要你先确认（提交、发送、购买、删除）。"
+        }
+      },
+      {
+        "kind": "background",
+        "text": {
+          "en": "Nothing runs until you open a window; closing PKM closes its windows.",
+          "zh-hans": "打开窗口之前什么都不运行；关闭 PKM 会关闭它的窗口。"
+        }
+      }
+    ],
+    "resources": {
+      "diskBytes": 440000000,
+      "memoryMb": 512,
+      "text": {
+        "en": "Each open window uses memory like a normal browser window.",
+        "zh-hans": "每个打开的窗口像普通浏览器窗口一样占用内存。"
+      }
+    },
+    "keeps": [
+      {
+        "en": "Your identities (cookies, history), the engine and recordings, unless you tick them above.",
+        "zh-hans": "你的身份（Cookie、历史）、引擎和录音（除非在上面勾选）。"
+      },
+      {
+        "en": "The browser on your computer is never changed.",
+        "zh-hans": "你电脑上的浏览器永远不会被改动。"
+      }
+    ]
   }
 }

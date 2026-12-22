@@ -263,3 +263,53 @@ test("router: route lexical | dense | hybrid per query, auto default, fallback t
   const judged = host.published.filter(e => e.topic === "retrieval.feedback").at(-1).payload;
   assert.deepEqual([judged.retrieval_id, judged.relevant_source_ids, judged.complete], [r.retrieval_id, [both.source_id], true]);
 });
+
+// Setup after install (SDK 1.70, Plugins › Set up): Python, model, index — each started by the user, with progress.
+test("setup: needs setup after install; a download needs its size confirmed and fails with a remedy; an installed model, then the index with progress; ready; cleanup lists sizes", async t => {
+  const server = http.createServer((req, res) => { res.writeHead(200); res.end("not the real model"); });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const envs = [{ id: "env-retrieval", name: "pkm-retrieval", runtime: "python", python: "/usr/bin/python3", path: "/usr", managedKind: "retrieval-runtime" }];
+  const { host, scratch, models, backend } = await setup(t, { stubs: { "pkm.environments": { list: () => ({ environments: envs }) } } });
+  const setupCall = (method, params = {}) => host.call("pkm.setup", method, params, undefined, { provider: ID, userAction: true });
+  let s = await setupCall("status");
+  assert.equal(s.state, "needs-setup", JSON.stringify(s));
+  assert.deepEqual(s.steps.map(x => [x.id, x.state]), [["python", "done"], ["model", "todo"], ["index", "blocked"]]);
+  assert.match(s.steps[0].detail.en, /Python: \/usr\/bin\/python3/);
+  assert.deepEqual(s.steps[1].choices.map(c => [c.id, c.downloadBytes, !!c.recommended]),
+    [["multilingual-e5-small", 492795290, true], ["multilingual-e5-base", 1134355035, false]]);
+  // Nothing downloads without the size the user was shown.
+  await assert.rejects(setupCall("run", { step: "model", choice: "multilingual-e5-small" }), /confirm that size/);
+  await models("configure", { baseUrl: `http://127.0.0.1:${server.address().port}` });
+  let started = await setupCall("run", { step: "model", choice: "multilingual-e5-small", confirmBytes: 492795290 }).catch(e => e);
+  if (started instanceof Error) {
+    // Without the kernel's user-action grant the test host files an approval: the step says what to do.
+    assert.match(started.message, /needs your permission to download from 127\.0\.0\.1/);
+    const pending = host.approvals?.().find?.(a => a.state === "pending") ?? (await models("install", { model: "multilingual-e5-small" })).result.approval;
+    await host.decideApproval(pending.id, "approve");
+    started = await setupCall("run", { step: "model", choice: "multilingual-e5-small", confirmBytes: 492795290 });
+  }
+  s = await until(async () => { const x = await setupCall("status"); return x.steps[1].state === "failed" ? x : null; });
+  assert.equal(s.state, "problem");
+  assert.match(s.steps[1].error.message, /size or checksum differs/);
+  assert.match(s.steps[1].error.remedy.en, /Check the network/);
+  // A model already installed (imported) is offered and used; then the index is built with progress.
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  s = await setupCall("status");
+  assert.ok(s.steps[1].choices.some(c => c.id === "tiny" && !c.downloadBytes), JSON.stringify(s.steps[1].choices));
+  await setupCall("run", { step: "model", choice: "tiny" });
+  s = await until(async () => { const x = await setupCall("status"); return x.steps[1].state === "done" ? x : null; });
+  assert.match(s.steps[1].detail.en, /Tiny test model · .* · every file checked/);
+  assert.equal(s.steps[2].state, "todo");
+  assert.deepEqual((await backend("status")).routes, [], "no route before the index is built");
+  await setupCall("run", { step: "index" });
+  await assert.rejects(setupCall("cancel", { step: "index" }), /runs to the end/);
+  s = await until(async () => { const x = await setupCall("status"); return x.state === "ready" ? x : null; });
+  assert.match(s.steps[2].detail.en, /4 documents and 3 sections indexed/);
+  assert.deepEqual((await backend("status")).routes, ["semantic"], "the router gets the semantic route once the index is ready");
+  // Uninstall: what it would delete, with sizes.
+  const plan = await host.call("pkm.cleanup", "plan", {}, undefined, { provider: ID });
+  assert.deepEqual(plan.items.map(i => [i.id, i.bytes > 0, i.title.en]), [["models", true, "the model packages"], ["indexes", true, "the dense index"]]);
+  await host.call("pkm.cleanup", "purge", { items: ["indexes"] }, undefined, { provider: ID });
+  assert.equal((await host.call("pkm.cleanup", "plan", {}, undefined, { provider: ID })).items[1].bytes, 0);
+});

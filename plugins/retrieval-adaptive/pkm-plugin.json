@@ -6,7 +6,7 @@
     "zh-hans": "自适应检索"
   },
   "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -97,13 +97,60 @@
     ]
   },
   "files": {
-    "dist/index.js": "d88b0754a1385ea651ee709a32da786fce5b8782070624c8a3ef5164dd5b61d4",
+    "dist/index.js": "4201deb0ecab8ee1e5c7e0cca41c9c026316e7fd8430032dede49dd39579220b",
     "ui/index.html": "f07f4e940f3e7b883c5e4f73e674dca476c08712ae14808bb6476434772b50c2",
     "ui/locales/en.js": "f5b40a367350965d634f63be196d5499ec827534302a66e86852a15479aa4528",
     "ui/locales/zh-hans.js": "31f222f45200fe9c19423e0d8ad72ed5d74a6b9dea97ba94e482852cc01fc7c4",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "15d32f75b5f5004bef2ae1e0f8a77332008295c89d7a5233963b729905af88ed",
-    "ui/pkm-ui/pkm-ui.js": "1c0613af6e9d4af68cb36ec564791554a5f8f6f7ce52029a2bd0a0eb3975b314"
+    "ui/pkm-ui/pkm-ui.css": "612e5af8bb32403751b961b0d1860344cfe6b420c6b3f4946b3a78b9238c3657",
+    "ui/pkm-ui/pkm-ui.js": "ee4df9e3c0ad1b3ccab75469fee4aa0cbc2e67f86b1e70c4ef568539cb16e2ee"
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "Search results get better with use: a small model learns on this computer from what you open, read and cite.",
+        "zh-hans": "检索结果越用越好：一个小模型在这台电脑上从你打开、阅读和引用的内容中学习。"
+      }
+    ],
+    "why": {
+      "en": "It comes with Dense retrieval but works on its own too: it re-ranks keyword results (Exact + BM25, grep), and dense results once Dense retrieval is set up.",
+      "zh-hans": "它与向量检索一起安装，但也能单独工作：对关键词检索（精确 + BM25、grep）的结果重新排序；向量检索设置好后也对其结果排序。"
+    },
+    "next": {
+      "en": "Nothing to set up. It starts in shadow mode: it only watches and evaluates until you promote a model in Settings › Retrieval learning.",
+      "zh-hans": "无需设置。它从影子模式开始：只观察和评估，直到你在 设置 › 检索学习 里启用一个模型。"
+    },
+    "changes": [
+      {
+        "kind": "view",
+        "id": "learning",
+        "text": {
+          "en": "Learning mode, models in shadow, promotion and rollback.",
+          "zh-hans": "学习模式、影子中的模型、启用和回滚。"
+        }
+      },
+      {
+        "kind": "setting",
+        "id": "learningMode",
+        "text": {
+          "en": "Off, shadow (default) or on.",
+          "zh-hans": "关闭、影子（默认）或开启。"
+        }
+      },
+      {
+        "kind": "background",
+        "text": {
+          "en": "Trains a small model now and then within a CPU budget (Settings › Retrieval learning); data stays on this computer, nothing is downloaded.",
+          "zh-hans": "在 CPU 预算内（设置 › 检索学习）不时训练一个小模型；数据留在这台电脑上，不下载任何东西。"
+        }
+      }
+    ],
+    "keeps": [
+      {
+        "en": "What it learned (in its data folder), so installing it again continues.",
+        "zh-hans": "它学到的内容（在它的数据文件夹里），重新安装后会继续。"
+      }
+    ]
   }
 }
