@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -751,7 +751,7 @@
     "ui/locales/zh-hans.js": "7b823f6f9ccccb4e92b291ba137e0d4ce2500b564ed99a5dfda9b0d223a498b7",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "158b80eb6633364f25bad40952e7a3e64c4bb0658f9cb719cf5db20fe6ae341f",
+    "ui/pkm-ui/pkm-ui.css": "e312333a163e84cc18271f858ff8ba5da0e08d41e50c2016026f9a286cfe4e85",
     "ui/pkm-ui/pkm-ui.js": "49f202bcae3c11fb9df226dde80f2da5029cf682c8b4acbf326575d28b351ecf"
   },
   "setup": {

@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 6,
+  "sequence": 7,
   "plugins": [
     {
       "id": "example.hello",
@@ -13,6 +13,23 @@
       "description": "Template plugin: one command, one MCP tool, one capability and one view.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.3.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "96ce15f1690e96cab5c9f60263ad44caaa9aeaf9f74666554b0c3530c614a94e",
+            "size": 102634,
+            "path": "artifacts/example.hello-1.3.1.tgz"
+          },
+          "manifestSha256": "88203a6c740fc5f5bed599c3579f26753d3ba6d38abd4675cce052a2dc674da9",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
         {
           "version": "1.3.0",
           "minKernel": "0.1.0",
@@ -138,6 +155,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.74.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d799df59a1c13543f2bbe33e27560a28296117f3c13a308db03552142e50fbf3",
+            "size": 208969,
+            "path": "artifacts/pkm.realbrowser-0.4.1.tgz"
+          },
+          "manifestSha256": "f1e289d391f6ab45b72d6e31ccfed7fcfa7e72ebb26ad26d1ff14df84254d1a7",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
           "version": "0.4.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -197,6 +231,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.1.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "aaac96e368ef278023c0a6d14536ebafdbd1361c98e7e49d2cb67d6a808c0246",
+            "size": 118021,
+            "path": "artifacts/pkm.research-map-1.1.1.tgz"
+          },
+          "manifestSha256": "992cf866cefeea32426c5ad4b465dd510a2414090eecd1c65260f84c8aa7661a",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
           "version": "1.1.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -239,6 +290,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.1.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3f39ab5b9ae07fec374d157a62ad36617fec3bc01445546a4d6a85440171f3f1",
+            "size": 116277,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.1.tgz"
+          },
+          "manifestSha256": "4bc768db5f5e5a7f4605945af389d44c911af364f15b1b9d2b0771c7a05fda9d",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
           "version": "1.1.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -280,6 +348,23 @@
       "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.75.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3e167c5e95de2e23ac18f7d48838f05c5bfaa4c24e94f1d8354a91fe05378c4c",
+            "size": 150336,
+            "path": "artifacts/pkm.retrieval-dense-1.2.0.tgz"
+          },
+          "manifestSha256": "3541ae993760a215e8d99c0f2353728781e0ad74be399df78f9e36bf280eebcb",
+          "changelog": "- Says what it is doing, live: the index build or update, the model start (preparing: Python and its packages; loading\n  the model) and a model download run as operations on `retrieval.backend.operation` (phases, counts, the end), which\n  PKM's Router shows on the Retrieval worker, its side panel and the method card (\"Building index 1,234/10,512 docs ·\n  3 min left\", \"Downloading model 43%\", \"Needs setup: choose Python environment\"); Status › Who is busy shows the same\n  step. `status` adds `needs` (model, environment, packages, permission), `operation`, `downloads`, `downloaded` and the\n  `preparing` state; an update records what changed (`building.cause`).\n- Settings › Retrieval models: models are \"In use\" or \"Downloaded, not in use\"; models downloaded while none is switched\n  on show \"Downloaded but not switched on\" with one button, \"Use E5 Small\". The view follows the plugin's operations\n  instead of polling every 2 s.\n- Needs PKM SDK 1.75 or newer (operations, setup choices).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
         {
           "version": "1.1.0",
           "minKernel": "0.1.0",
@@ -324,6 +409,14 @@
       "description": "Pilot: the template plugin and a plugin that depends on it.",
       "versions": [
         {
+          "version": "1.4.0",
+          "plugins": {
+            "example.hello": "1.3.1",
+            "example.hello-greeter": "1.0.1"
+          },
+          "changelog": "example.hello 1.3.1, example.hello-greeter 1.0.1"
+        },
+        {
           "version": "1.3.0",
           "plugins": {
             "example.hello": "1.3.0",
@@ -363,6 +456,13 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. (The agent browser pkm.browser still ships with PKM.)",
       "versions": [
         {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.realbrowser": "0.4.1"
+          },
+          "changelog": "pkm.realbrowser 0.4.1"
+        },
+        {
           "version": "1.2.0",
           "plugins": {
             "pkm.realbrowser": "0.4.0"
@@ -391,6 +491,13 @@
       "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
       "versions": [
         {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.research-map": "1.1.1"
+          },
+          "changelog": "pkm.research-map 1.1.1"
+        },
+        {
           "version": "1.1.0",
           "plugins": {
             "pkm.research-map": "1.1.0"
@@ -412,6 +519,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.2.0",
+            "pkm.retrieval-adaptive": "1.1.1"
+          },
+          "changelog": "pkm.retrieval-dense 1.2.0, pkm.retrieval-adaptive 1.1.1"
+        },
+        {
           "version": "1.1.0",
           "plugins": {
             "pkm.retrieval-dense": "1.1.0",
@@ -430,5 +545,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-22T04:37:12.595Z"
+  "generatedAt": "2026-12-22T05:15:39.520Z"
 }

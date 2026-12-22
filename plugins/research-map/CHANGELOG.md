@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).
+
 ## 1.1.0
 
 - The consent page says what you get; PKM shows where Knowledge › Research Map is after install.

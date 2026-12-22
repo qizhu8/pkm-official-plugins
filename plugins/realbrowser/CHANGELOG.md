@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).
+
 ## 0.4.0
 
 - Set up after install (Plugins › Set up): use Chrome, Edge or Chromium already on this computer (nothing to download) or
