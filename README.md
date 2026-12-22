@@ -22,14 +22,26 @@ built-in source "PKM Official Plugins"), so:
    You can also install one member on its own.
 3. PKM shows what will be installed: every plugin with its version, the privileges and permissions it asks for, and
    where it comes from (repository, commit). Click **Install** to agree. Nothing is installed before you agree.
-4. The suite's views appear at once (Research: Knowledge › Research Map; Retrieval models: Settings › Retrieval models
-   and Retrieval learning; Browser: Tools › Browser). New views carry a "Preview" badge until they are final; "Hide preview views" on the Plugin
-   Marketplace page hides them.
+   The consent page says, per plugin and in plain words, what you get, what it needs (downloads with their size, time and
+   CPU), what happens next and why it comes along (its suite, or the plugin that needs it).
+4. PKM opens **Plugins › Set up**: what each plugin still needs, one step at a time, each started by your click (nothing
+   is downloaded before): Retrieval models — a Python environment, a model (multilingual-e5-small about 490 MB, or base
+   1.1 GB), then the first index with progress; Browser — Chrome or Edge already on this computer, or the pinned engine
+   (about 210 MB). Steps show progress, can be stopped and resumed, and say what to do when they fail. Until then the
+   plugin shows "Needs setup" (its card, a dot on the Plugins button and on its tab, a strip above its view).
+5. When it is ready PKM shows where its views are (Research: Knowledge › Research Map; Retrieval models: Settings ›
+   Retrieval models, Retrieval learning, and the method in Settings › Router; Browser: Tools › Browser), its agent tools
+   and settings. "Show me around" on its card (and Help › Guide) shows it again. New views carry a "Preview" badge until
+   they are final; "Hide preview views" on the Plugin Marketplace page hides them.
+
+Plugins declare this in their manifest's `setup` (what you get, steps with sizes, what changes, what stays at removal)
+and implement the steps with the SDK's `setupProvider` (`pkm.setup` v1); see `plugins/retrieval-dense/src/setup.ts`.
 
 **Installed** lists each plugin with "From PKM Official Plugins": turn it off or on, update it ("Update suite" updates
 all members to one suite version), roll back to the version before, or remove it. Updates never install by themselves
-unless you turn on auto-update for that plugin. Removing a plugin keeps what it stored in your Knowledge Root and its
-data folder, so installing it again finds it.
+unless you turn on auto-update for that plugin. Removing a plugin says what it removes (with sizes: model
+packages, the index, the browser engine, identities) and what stays; it keeps what it stored in your Knowledge Root and,
+unless you tick it, its data folder, so installing it again finds it.
 
 From the command line (a local PKM client, e.g. `pkm-kernel` over its socket) the same steps are
 `sources.catalog` → `sources.install {source: "pkm-official", suite: "research"}` → (repeat with the returned `consent`)

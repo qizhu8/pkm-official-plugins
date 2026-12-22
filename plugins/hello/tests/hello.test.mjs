@@ -17,7 +17,7 @@ test("command, tool and capability greet with plugin-owned state", async t => {
 });
 
 test("undeclared callers are denied exactly as the kernel denies them", async t => {
-  const stranger = { manifest: { ...manifest, id: "example.stranger", provides: {}, contributes: {} }, definition: {} };
+  const stranger = { manifest: { ...manifest, id: "example.stranger", provides: {}, contributes: {}, setup: undefined }, definition: {} };
   const host = await createTestHost([{ manifest, definition }, stranger]);
   t.after(() => host.dispose());
   await assert.rejects(host.call("example.greeting", "greet", {}, "example.stranger"), /did not declare capability example\.greeting/);

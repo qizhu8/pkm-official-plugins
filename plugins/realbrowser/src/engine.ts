@@ -84,6 +84,8 @@ export interface DownloadOptions {
   mirror?: string;
   key?: string;
   fetchImpl?: typeof fetch;
+  /** Stops the download (Plugins › Set up › Stop); the partial file is removed. */
+  signal?: AbortSignal;
 }
 
 /** Throws unless this platform has a pinned engine and `confirmBytes` is its download size. */
@@ -112,12 +114,13 @@ async function run(dataDir: string, key: string, pin: PlatformPin, o: DownloadOp
   const staging = path.join(root, `.${ENGINE.version}-${key}.staging`);
   progress = { phase: "downloading", received: 0, total: pin.bytes, startedAt: Date.now() };
   try {
-    const response = await (o.fetchImpl ?? fetch)(engineUrl(key, o.mirror));
+    const response = await (o.fetchImpl ?? fetch)(engineUrl(key, o.mirror), o.signal ? { signal: o.signal } : undefined);
     if (!response.ok || !response.body) throw new Error(`download failed: HTTP ${response.status}`);
     const hash = createHash("sha256");
     const out = fs.createWriteStream(part);
     for await (const chunk of Readable.fromWeb(response.body as any)) {
       const bytes = chunk as Buffer;
+      if (o.signal?.aborted) throw new Error("the download was stopped");
       progress.received += bytes.length;
       if (progress.received > pin.bytes) throw new Error("the download is larger than the pinned engine; refused");
       hash.update(bytes);

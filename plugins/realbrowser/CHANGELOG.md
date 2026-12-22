@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Set up after install (Plugins › Set up): use Chrome, Edge or Chromium already on this computer (nothing to download) or
+  download the pinned engine with its size, progress and Stop; optionally create a first identity. New identities use
+  the chosen engine.
+- The consent page says what you get, where the windows open, what agents may do and what happens next.
+
 ## 0.3.0
 
 - The Browser view (live view and session lists) is final: no "Preview" badge. Asking before new sites stays the default.
