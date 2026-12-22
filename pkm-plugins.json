@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 7,
+  "sequence": 8,
   "plugins": [
     {
       "id": "example.hello",
@@ -151,9 +151,26 @@
     {
       "id": "pkm.realbrowser",
       "name": "Real Browser",
-      "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+      "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.5.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.74.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "deb1afa19c6cd93ea8fa47f54e9c29e4cad5eed0fe48107e5a98a6c1c0692691",
+            "size": 209081,
+            "path": "artifacts/pkm.realbrowser-0.5.0.tgz"
+          },
+          "manifestSha256": "58e59963dfa210ff83ab5cc5628af8aeb2c03cdf59bf4a91db8553b64e6d8adc",
+          "changelog": "- One Browser tab in Tools (PKM 5.1.x with the Browser section): this view is its **My browser** sub-tab, next to\n  **Agent activity** (the browser agents use for you, part of PKM). The view is titled \"My browser\" in every UI language;\n  links to the view (`pkm.realbrowser/browser`) keep working. Texts that point to it say Tools › Browser › My browser.",
+          "publishedAt": "2026-12-22T08:57:01.767Z"
+        },
         {
           "version": "0.4.1",
           "minKernel": "0.1.0",
@@ -453,8 +470,15 @@
     {
       "id": "browser",
       "name": "Browser",
-      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. (The agent browser pkm.browser still ships with PKM.)",
+      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.realbrowser": "0.5.0"
+          },
+          "changelog": "pkm.realbrowser 0.5.0"
+        },
         {
           "version": "1.3.0",
           "plugins": {
@@ -545,5 +569,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-22T05:15:39.520Z"
+  "generatedAt": "2026-12-22T08:57:01.767Z"
 }

@@ -203,7 +203,7 @@ function need(w: BrowserWindow, kind: GrantKind) {
   if (!grants.find(w.identity.id, w.id, kind)) {
     void w.ctx.publish("realbrowser.access.requested", { windowId: w.id, identityId: w.identity.id, kind }, { durable: false }).catch(() => undefined);
     throw new AccessError(`the user has not let agents ${kind === "control" ? "use" : kind === "audio" ? "use the audio of" : "see the cookies of"} this window; `
-      + `ask them to grant ${kind} access in PKM › Tools › Browser (identity "${w.identity.name}")`, { identityId: w.identity.id, windowId: w.id, kind });
+      + `ask them to grant ${kind} access in PKM › Tools › Browser › My browser (identity "${w.identity.name}")`, { identityId: w.identity.id, windowId: w.id, kind });
   }
 }
 
@@ -478,7 +478,7 @@ function agentTools() {
     open_window: tool("open_window", async (p, ctx, call) => {
       const identity = store.get(p.identity);
       if (!grants.find(identity.id, null, "control") || (p.audio && !grants.find(identity.id, null, "audio")))
-        throw new AccessError(`the user has not let agents open windows of identity "${identity.name}"${p.audio ? " with audio" : ""}; ask them to grant access in PKM › Tools › Browser`,
+        throw new AccessError(`the user has not let agents open windows of identity "${identity.name}"${p.audio ? " with audio" : ""}; ask them to grant access in PKM › Tools › Browser › My browser`,
           { identityId: identity.id, windowId: null, kind: p.audio ? "audio" : "control" });
       if (p.url !== undefined && (typeof p.url !== "string" || !navigable(p.url))) throw fail("url must be http(s) or about:blank", "INVALID_ARGUMENT");
       const w = await launch(ctx, { identity: identity.id, headless: p.headless === true, agentAudio: p.audio === true, ...(isUser(call) ? { extraArgs: p.extraArgs } : {}) }, actorOf(call));
