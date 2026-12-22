@@ -73,11 +73,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "d5adfe3ad41a7e7eaf682802ccdb17b88f374142892668926c1a77028b05e55b",
-    "ui/index.html": "9a017937d499a4ee39e77b3116bf9982bcc0ddf992b605ab7caf3eb323ddb8ed",
-    "ui/locales/en.js": "cd582155345d2da840e9b163cfd0750e75cd4b9b8d59b54448f3c8b63316d1c3",
-    "ui/locales/zh-hans.js": "0424cd821c14e81d7e450efe43ffa12c4b55a37bf54084762042f1ec10307374",
-    "ui/models.js": "f874f4f50df6a2858cc13086137957dd37d8b9cd6e00269f4d64965cf93350b7",
+    "dist/index.js": "9e1164c41ff23a952da53be0a1e9c277c48067d717ce191d1e8c3a0eab08fbba",
+    "ui/index.html": "ece0d733f2f300c6f398acd9aced3188e49e3f3272f28ee62501671bea7587df",
+    "ui/locales/en.js": "31a325eb6e10bf59c719d074248fca08a6ad9dc2c1146bbaec4ed75342ad8375",
+    "ui/locales/zh-hans.js": "a21320f79add81bd139b7b33bd05ea1a7b9a49478465a73d770145a9156056f7",
+    "ui/models.js": "63b7bdbc5afa15b925d3dc3d05047425b38d1c50e924c7fe0e50ce775428fc88",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "612e5af8bb32403751b961b0d1860344cfe6b420c6b3f4946b3a78b9238c3657",
@@ -136,34 +136,36 @@
         "id": "model",
         "kind": "download",
         "title": {
-          "en": "Embedding model",
-          "zh-hans": "嵌入模型"
+          "en": "Embedding model (choose one)",
+          "zh-hans": "嵌入模型（选择一个）"
         },
         "description": {
-          "en": "A pinned model package; every file is checked against its published checksum. You can also import a model folder in Settings › Retrieval models.",
-          "zh-hans": "固定版本的模型包；每个文件都按公布的校验和检查。也可以在 设置 › 检索模型 里导入模型文件夹。"
+          "en": "PKM uses one model at a time, for both L1 (documents) and L2 (sections). The choices follow your retrieval research; experimental and custom models are under More choices. Every file is checked against its published checksum.",
+          "zh-hans": "PKM 一次只用一个模型，同时用于 L1（文档）和 L2（章节）。选项依据你的检索研究；实验性模型和自定义模型在“更多选择”里。每个文件都按公布的校验和检查。"
         },
         "choices": [
           {
             "id": "multilingual-e5-small",
             "title": "Multilingual E5 Small",
-            "description": {
-              "en": "384 dimensions · 100+ languages · MIT · fast on a laptop CPU",
-              "zh-hans": "384 维 · 100 多种语言 · MIT · 笔记本 CPU 上也快"
-            },
+            "recommended": true,
             "downloadBytes": 492795290,
             "diskBytes": 492795290,
-            "recommended": true
+            "why": "pkm://notes/Research/PKM/Project%20Records/Retrieval%20Engineering/Handoffs/PCA%20Retrieval%20Engine%20Source%20Handoff%202026-10-13",
+            "description": {
+              "en": "The delivered engine (L1 documents MRR 0.929, L2 sections MRR 0.786); light, about 0.2 s per query on a CPU.",
+              "zh-hans": "已交付引擎所用（L1 文档 MRR 0.929，L2 章节 MRR 0.786）；轻量，CPU 上每次查询约 0.2 秒。"
+            }
           },
           {
             "id": "multilingual-e5-base",
             "title": "Multilingual E5 Base",
-            "description": {
-              "en": "768 dimensions · 100+ languages · MIT · better results, about 2× slower",
-              "zh-hans": "768 维 · 100 多种语言 · MIT · 效果更好，约慢 2 倍"
-            },
             "downloadBytes": 1134355035,
-            "diskBytes": 1134355035
+            "diskBytes": 1134355035,
+            "why": "/data/yuwang8/SelfLearning/Research/adaptive-skill-retrieval/EMBEDDING_EXPERIMENTS.md",
+            "description": {
+              "en": "The research control E5 Small was measured against; larger and slower. Choose it to compare.",
+              "zh-hans": "研究对照，E5 Small 就是与它比较的；更大更慢。用于比较时选择。"
+            }
           }
         ]
       },

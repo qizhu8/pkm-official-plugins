@@ -2,7 +2,7 @@ import { definePlugin, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { CATALOG, catalogBytes } from "./catalog.js";
 import { detached, type Embedder, HashEmbedder, PythonEmbedder } from "./embedder.js";
 import { type Document, type Generation, KEEP, type ModelRef, score, Store } from "./generations.js";
-import { download, find, type Installed, importFolder, installed, jobs, mb, modelDir, removeModel, verify } from "./models.js";
+import { cancelDownload, download, downloadCustom, find, inspectRemote, type Installed, importFolder, installed, jobs, mb, modelDir, removeModel, verify } from "./models.js";
 import { hash } from "./sections.js";
 import { denseSetup } from "./setup.js";
 import fs from "node:fs";
@@ -17,6 +17,8 @@ const WARM_WAIT_MS = 1_500;
 const DEFAULT_BASE_URL = "https://huggingface.co";
 
 interface Config { model: string | null; environment: string | null; python: string | null; threads: number; baseUrl: string;
+  /** The model used before the last switch, offered for removal until removed or kept. */
+  unused?: string | null;
   /** Diagnostics and tests: run the pkm-hash test model in the Python helper too (it runs in process otherwise). */
   hashInPython: boolean }
 const DEFAULT_CONFIG: Config = { model: null, environment: null, python: null, threads: 2, baseUrl: DEFAULT_BASE_URL, hashInPython: false };
@@ -327,7 +329,10 @@ async function overview(context: PluginContext) {
   return {
     status: s, config: cfg, environments, storage: { folder: `${context.dataDir}/models`, generations: `${context.dataDir}/generations` },
     catalog: CATALOG.map(c => ({ id: c.id, name: c.name, names: c.names, repository: c.repository, revision: c.revision, licence: c.licence,
-      licenceUrl: c.licenceUrl, dimensions: c.dimensions, bytes: catalogBytes(c), languages: c.languages, installed: list.some(m => m.catalog === c.id) })),
+      licenceUrl: c.licenceUrl, dimensions: c.dimensions, bytes: catalogBytes(c), languages: c.languages, installed: list.some(m => m.catalog === c.id),
+      recommended: c.tier === "recommended", tier: c.tier, tradeoff: c.tradeoff, evidence: c.evidence, why: c.why, unavailable: c.unavailable ?? null })),
+    // The model used before a switch, until it is removed or kept (the view offers to remove it, with its size).
+    unused: cfg.unused && cfg.unused !== cfg.model ? list.filter(m => m.id === cfg.unused).map(m => ({ id: m.id, name: m.name, bytes: m.bytes }))[0] ?? null : null,
     models: list.map(m => ({ ...m, files: Object.keys(m.files).length, folder: modelDir(context, m.id), active: cfg.model === m.id })),
     jobs: [...jobs.values()],
   };
@@ -340,18 +345,40 @@ async function useModel(context: PluginContext, id: string | null) {
     if (m.verified === false) throw new Error(`model ${id} failed its last check; verify or reinstall it first`);
   }
   const before = await config(context);
-  await setConfig(context, { model: id });
+  // Switching from one model to another: the old one is offered for removal.
+  await setConfig(context, { model: id, ...(before.model && id && before.model !== id ? { unused: before.model } : {}) });
   if (before.model !== id) { await stopEmbedder(); active = null; runtimeProblem = null; lastError = null; }
   if (id) buildLater(context, "model");
 }
 
 const models = {
   list: (_p: any, c: PluginContext) => overview(c),
-  /** `{ model }` → download a catalog model (asks for network access first). */
+  /**
+   * `{ model, replace?, use? }` → download a catalog model (asks for network access first). One download at a time:
+   * `replace` stops another running one; `use` makes it the model of dense search once its files are checked.
+   */
   install: async (p: any, c: PluginContext) => {
     const cfg = await config(c);
-    return { result: await download(c, String(p?.model ?? ""), String(p?.baseUrl ?? cfg.baseUrl)), overview: await overview(c) };
+    const options = { replace: p?.replace === true, onDone: p?.use === true ? (id: string) => useModel(c, id) : undefined };
+    const base = String(p?.baseUrl ?? cfg.baseUrl);
+    let result;
+    if (p?.custom) {
+      // A custom model: the file list is read again here (never taken from the view), pinned to the revision.
+      const spec = await inspectRemote(c, base, String(p.custom.repository ?? ""), String(p.custom.revision ?? ""));
+      result = "state" in spec ? spec : await downloadCustom(c, spec, base, options);
+    } else result = await download(c, String(p?.model ?? ""), base, options);
+    return { result, overview: await overview(c) };
   },
+  /** `{ repository, revision }` → a custom model's files and size (asks for network access first); nothing is downloaded. */
+  inspect: async (p: any, c: PluginContext) => {
+    const cfg = await config(c);
+    const spec = await inspectRemote(c, String(p?.baseUrl ?? cfg.baseUrl), String(p?.repository ?? ""), String(p?.revision ?? ""));
+    return { result: "state" in spec ? spec : { ...spec, bytes: Object.values(spec.files).reduce((n, f) => n + f.bytes, 0), measured: false } };
+  },
+  /** Keep the model used before a switch: no more offer to remove it. */
+  keep: async (_p: any, c: PluginContext) => { await setConfig(c, { unused: null }); return overview(c); },
+  /** `{ model }` → stop its download. */
+  cancel: async (p: any, c: PluginContext) => ({ result: { cancelled: cancelDownload(String(p?.model ?? "")) }, overview: await overview(c) }),
   /** `{ path, id?, name?, prompts? }` → import a local model folder (asks to read it first). */
   import: async (p: any, c: PluginContext) => ({ result: await importFolder(c, p ?? {}), overview: await overview(c) }),
   verify: async (p: any, c: PluginContext) => {
@@ -363,6 +390,7 @@ const models = {
     if ((await config(c)).model === id) await useModel(c, null);
     await exclusive(async () => store(c).clear(id));
     const r = await removeModel(c, id);
+    if ((await config(c)).unused === id) await setConfig(c, { unused: null });
     return { result: { ...r, message: r.removed ? `Removed; ${mb(r.freedBytes)} freed.` : "Nothing to remove." }, overview: await overview(c) };
   },
   /** `{ id | null }` → use this model for dense search (builds its index in the background), or turn dense search off. */

@@ -55,8 +55,13 @@
 | `configure {environment?, python?, threads?, baseUrl?}` | Python 环境 / 程序、线程数、下载来源（https 镜像，或本机地址用于测试） |
 | `check` | 见上 |
 
-目录（`src/catalog.ts`）：`intfloat/multilingual-e5-small`（修订 614241f6…，384 维，约 470 MB，MIT，与 legacy
-`retrieval-default-model.json` 相同）和 `intfloat/multilingual-e5-base`（修订 d1287505…，768 维，约 1.1 GB，MIT）。
+目录（`src/catalog.ts`）依据用户的检索研究，不临时挑选：**推荐** `intfloat/multilingual-e5-small@614241f6`（已交付引擎 v0.3.0
+同时用于 L1 文档与 L2 章节，`PCA Retrieval Engine Source Handoff 2026-10-13`）；**研究对照** `intfloat/multilingual-e5-base@d1287505`
+（`EMBEDDING_EXPERIMENTS.md` 的固定对照）；**实验性**（“更多模型”，折叠）`BAAI/bge-m3@5617a9f6`（计划中的长上下文挑战者，未测量）和
+`Alibaba-NLP/gte-multilingual-base@9bbca17d` + reranker `@8215cf04`（2026-09-18 基准最佳，只有 8 条验证样本；PKM 暂不能运行）；
+以及**自定义模型**（Hugging Face 上任何 sentence-transformers 模型，必须固定到提交 ID，`inspect` 读取文件和大小，标为“未经测量”）。
+每项带“为什么选这个模型？”（研究笔记链接或文件路径）。一次只用一个模型；一次只下载一个（另一个需用户确认“改用这个”，原下载停止），
+下载可取消；切换后提供移除不再使用的模型（显示大小）。
 
 存放：`<dataDir>/models/<id>/`（模型文件 + `pkm-model.json` 记录：来源、许可证、维度、提示词、每个文件的大小和 SHA-256、
 包摘要、校验时间）。安装先进 pkm.gc 临时目录（1 天，放弃的安装会被回收），完成后原子改名，并登记为 pkm.gc 的固定缓存
@@ -82,6 +87,20 @@ CPU 4 线程，索引 320 个单元用时约 7.5 s。结果（`bench/results-e5-
 | paraphrase | lexical / dense / hybrid | 0.05 / 0.65 / 0.63 | 0.23 / 0.90 / 0.90 | 0.30 / 0.90 / 0.90 | 0.13 / 0.76 / 0.75 | 1 / 15 / 20 |
 | zh | lexical / dense / hybrid | 0.03 / 0.83 / 0.83 | 0.03 / 0.95 / 0.95 | 0.03 / 0.98 / 0.98 | 0.03 / 0.89 / 0.89 | 1 / 15 / 18 |
 | identifier | lexical / dense / hybrid | 1.00 / 0.43 / 0.95 | 1.00 / 0.70 / 1.00 | 1.00 / 0.70 / 1.00 | 1.00 / 0.53 / 0.98 | 1 / 14 / 18 |
+
+模型对比（2026-12-22，同一份合成数据，CPU 4 线程；recall@1 / MRR）：
+
+| 模型 | 测量方式 | 改写 | 中文 | 标识符 | 每次查询 |
+|---|---|---|---|---|---|
+| E5 small（推荐，已交付引擎） | 本插件（dense 路由） | 0.65 / 0.76 | 0.83 / 0.89 | 0.43 / 0.53 | 15 ms |
+| E5 base（研究对照） | 本插件（dense 路由） | 0.80 / 0.88 | 0.93 / 0.96 | 0.03 / 0.14 | 32 ms |
+| E5 small | 研究加载方式（`bench/research_bench.py`） | 0.65 / 0.78 | 0.85 / 0.89 | 0.55 / 0.63 | 12 ms |
+| GTE multilingual base | 研究加载方式 | 0.88 / 0.92 | 0.95 / 0.97 | 0.38 / 0.47 | 32 ms |
+| GTE + GTE reranker（L1 前 20） | 研究加载方式 | 0.85 / 0.91 | 0.95 / 0.98 | 0.65 / 0.76 | 1.5 s |
+
+结论：数据是合成的小集合，不代替研究里的验证集（`All Logical Paths Measured Benchmark 2026-09-18` 只有 8 条验证样本）。
+E5 base 与 GTE 在改写和跨语言上更好，但更大更慢；GTE 需要模型自带的 Python 代码（trust_remote_code），PKM 暂不运行；
+reranker 在 CPU 上每次查询约 1.5 s，只改善标识符查询——L2 重排序作为后续事项，不阻塞发布。结果：`bench/results-*.json`。
 
 `hybridLexical` 的取舍（同一数据，hybrid 的 recall@1）：`all`（全部 BM25 结果参与 RRF）改写 0.45、标识符 0.90；`exact`（只要
 Exact 路由）改写 0.65、标识符 0.43；`auto` 改写 0.63、标识符 0.95。注意：数据是合成的、规模小，`auto` 的门槛（1.5 倍）是在这份

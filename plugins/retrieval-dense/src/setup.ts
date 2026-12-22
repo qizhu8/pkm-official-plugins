@@ -200,12 +200,16 @@ export function denseSetup(deps: SetupDeps) {
         const list = installed(context);
         const running = [...jobs.values()].find(j => j.state === "running" && (j.id === started || !started));
         const choices: SetupFoundChoice[] = list.filter(m => !m.catalog).map(m => ({ id: m.id.replace(/[^a-z0-9-]+/g, "-").slice(0, 40), title: L(`Use ${m.name} (installed)`, `使用 ${m.name}（已安装）`),
-          description: `${mb(m.bytes)} · ${m.dimensions}d`, model: m.id } as SetupFoundChoice & { model: string }));
+          description: L(`${mb(m.bytes)} · ${m.dimensions}d · unmeasured: treat its results as a trial until evaluated`, `${mb(m.bytes)} · ${m.dimensions} 维 · 未经测量：评估之前请当作试用`), more: true, model: m.id } as SetupFoundChoice & { model: string }));
+        // The catalog follows the research: recommended (the delivered engine), the control, and experimental ones (More choices).
+        const both = (a: any, b: any): Localized => ({ en: `${typeof a === "string" ? a : a.en} ${typeof b === "string" ? b : b.en}`,
+          "zh-hans": `${typeof a === "string" ? a : a["zh-hans"] ?? a.en} ${typeof b === "string" ? b : b["zh-hans"] ?? b.en}` });
         for (const c of CATALOG) {
           const have = list.find(m => m.catalog === c.id);
           choices.push({ id: c.id, title: L(have ? `${c.name} (installed)` : c.name, have ? `${c.names["zh-hans"] ?? c.name}（已安装）` : c.names["zh-hans"] ?? c.name),
-            description: L(`${c.dimensions} dimensions · ${c.languages} · licence ${c.licence}`, `${c.dimensions} 维 · ${c.languages} · 许可证 ${c.licence}`),
-            ...(have ? {} : { downloadBytes: catalogBytes(c), diskBytes: catalogBytes(c) }), recommended: c.id === "multilingual-e5-small" });
+            description: both(c.tradeoff, c.evidence), why: c.why, more: c.tier === "experimental",
+            ...(have || c.unavailable ? {} : { downloadBytes: catalogBytes(c), diskBytes: catalogBytes(c) }), recommended: c.tier === "recommended",
+            ...(c.unavailable ? { unavailable: c.unavailable as Localized } : {}) });
         }
         const use = (cfg.model ? find(context, cfg.model) : null) ?? list.find(m => m.verified !== false) ?? null;
         const idOf = (m: { id: string; catalog: string | null }) => m.catalog ?? m.id.replace(/[^a-z0-9-]+/g, "-").slice(0, 40);
@@ -227,7 +231,8 @@ export function denseSetup(deps: SetupDeps) {
         const c = CATALOG.find(x => x.id === choice);
         if (!c || installed(context).some(m => m.catalog === c.id)) return null;
         const cfg = await deps.config(context);
-        const job = await download(context, c.id, cfg.baseUrl);
+        // The user chose this model in Set up: another running download is replaced, not run in parallel.
+        const job = await download(context, c.id, cfg.baseUrl, { replace: true });
         if ("state" in job && job.state === "needs-approval")
           throw new SetupError(`PKM needs your permission to download from ${new URL(cfg.baseUrl).host}`, L("Approve it in Agentify › Activity, then click Try again.", "在 Agentify › 活动 里批准后，点击“重试”。"), "needs-approval");
         started = c.id;

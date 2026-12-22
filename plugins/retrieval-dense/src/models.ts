@@ -24,9 +24,11 @@ export interface Installed {
   /** The files are exactly those of a catalog model (published checksums), not just the checksums taken at import. */
   pinned: boolean; catalog: string | null; source: { kind: "download" | "import"; from: string }; installedAt: number;
   verifiedAt: number | null; verified: boolean | null; problems?: string[];
+  /** False for a custom or imported model nobody evaluated yet (shown "Unmeasured"); catalog models are measured or the control. */
+  measured?: boolean;
 }
 
-export interface Job { id: string; kind: "download" | "import"; state: "running" | "failed" | "done"; done: number; total: number; error?: string; startedAt: number;
+export interface Job { id: string; kind: "download" | "import"; state: "running" | "failed" | "done" | "cancelled"; done: number; total: number; error?: string; startedAt: number;
   /** Set to stop a download (Plugins › Set up › Stop); the staging folder is removed. */
   cancelled?: boolean }
 export const jobs = new Map<string, Job>();
@@ -142,26 +144,113 @@ async function permission(context: PluginContext, request: object, reason: strin
   return r.granted ? null : { state: "needs-approval", approval: r.approval!, reason };
 }
 
-/** Download a catalog model from `baseUrl` (Hugging Face or a mirror), pinned revision, every file checked. */
-export async function download(context: PluginContext, modelId: string, baseUrl: string): Promise<Job | NeedsApproval> {
+/** Stop a running download; its staging folder is removed. */
+export function cancelDownload(modelId: string): boolean {
+  const job = jobs.get(modelId);
+  if (job?.state !== "running") return false;
+  job.cancelled = true;
+  job.state = "cancelled";
+  return true;
+}
+
+export interface DownloadOptions {
+  /** Stop another running download first (the user confirmed "use this instead"); without it a second download is refused. */
+  replace?: boolean;
+  /** After the files are in place and checked (e.g. use the model). */
+  onDone?: (id: string) => Promise<void>;
+}
+
+/**
+ * Download a catalog model from `baseUrl` (Hugging Face or a mirror), pinned revision, every file checked. One download at
+ * a time: another one is refused unless `replace` (then it is stopped).
+ */
+export async function download(context: PluginContext, modelId: string, baseUrl: string, options: DownloadOptions = {}): Promise<Job | NeedsApproval> {
   const c = CATALOG.find(m => m.id === modelId);
   if (!c) throw new Error(`${modelId} is not in the model catalog`);
-  const running = jobs.get(c.id);
-  if (running?.state === "running") return running;
-  ensureSpace(context, catalogBytes(c));
+  if (c.unavailable) throw new Error(`${c.name} cannot run in PKM yet: ${typeof c.unavailable === "string" ? c.unavailable : c.unavailable.en}`);
+  return fetchModel(context, { id: c.id, name: c.name, repository: c.repository, revision: c.revision, licence: c.licence, files: c.files },
+    baseUrl, options, () => fromCatalog(c, { kind: "download", from: new URL(baseUrl).origin }));
+}
+
+/** A model to download: pinned revision; `sha256: null` for small files the hub publishes no SHA-256 for (taken at download). */
+export interface RemoteModel { id: string; name: string; repository: string; revision: string; licence: string; files: Record<string, { bytes: number; sha256: string | null }> }
+
+const hostsOf = (base: URL) => [`${base.hostname}:${base.port || (base.protocol === "http:" ? 80 : 443)}`,
+  ...(base.hostname === "huggingface.co" ? ["*.huggingface.co:443", "*.hf.co:443"] : [])];
+
+/** Files of a sentence-transformers model worth downloading (no images, docs, ONNX/TF/Flax copies, other weights). */
+function modelFiles(siblings: Array<{ rfilename: string; size?: number; lfs?: { sha256?: string; size?: number } }>): RemoteModel["files"] {
+  const names = new Set(siblings.map(s => s.rfilename));
+  const files: RemoteModel["files"] = {};
+  for (const s of siblings) {
+    const n = s.rfilename;
+    if (n.includes("/") && !/^(1_Pooling|2_Normalize)\//.test(n)) continue;
+    if (/\.(md|jpg|jpeg|png|webp|gif|pt|h5|msgpack|onnx|ot)$/i.test(n) || n.startsWith(".") || n === "pytorch_model.bin" && names.has("model.safetensors")) continue;
+    const bytes = s.lfs?.size ?? s.size;
+    if (!Number.isInteger(bytes)) throw new Error(`the hub does not say how large ${n} is`);
+    files[n] = { bytes: bytes as number, sha256: s.lfs?.sha256 ?? null };
+  }
+  if (!files["modules.json"]) throw new Error("this is not a sentence-transformers model (no modules.json)");
+  return files;
+}
+
+/**
+ * A custom model (any sentence-transformers model on Hugging Face or a mirror) at a pinned revision: its files and sizes
+ * from the hub's API. Asks for the network access first, like a download.
+ */
+export async function inspectRemote(context: PluginContext, baseUrl: string, repository: string, revision: string): Promise<RemoteModel | NeedsApproval> {
+  if (!/^[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}$/.test(repository)) throw new Error("the repository is owner/name, e.g. BAAI/bge-m3");
+  if (!/^[0-9a-f]{40}$/.test(revision)) throw new Error("pin the model: the revision is a 40-character commit id (Hugging Face › Files › history)");
   const base = new URL(baseUrl);
-  const hosts = [`${base.hostname}:${base.port || (base.protocol === "http:" ? 80 : 443)}`,
-    ...(base.hostname === "huggingface.co" ? ["*.huggingface.co:443", "*.hf.co:443"] : [])];
-  const pending = await permission(context, { network: hosts },
-    `Download ${c.name} (${mb(catalogBytes(c))}, licence ${c.licence}) from ${base.host}`);
+  const pending = await permission(context, { network: hostsOf(base) }, `Read the file list of ${repository} from ${base.host}`);
   if (pending) return pending;
-  const job: Job = { id: c.id, kind: "download", state: "running", done: 0, total: catalogBytes(c), startedAt: Date.now() };
-  jobs.set(c.id, job);
+  const response = await fetch(new URL(`${base.pathname.replace(/\/$/, "")}/api/models/${repository}/revision/${revision}?blobs=true`, base));
+  if (!response.ok) throw new Error(`the hub answered ${response.status} for ${repository}@${revision.slice(0, 12)}`);
+  const info = await response.json() as any;
+  if (info.sha !== revision) throw new Error(`the hub returned revision ${String(info.sha).slice(0, 12)}, not ${revision.slice(0, 12)}`);
+  const licence = String(info.cardData?.license ?? info.tags?.find((x: string) => x.startsWith("license:"))?.slice(8) ?? "unknown");
+  const id = repository.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").slice(0, 64);
+  return { id, name: repository.split("/")[1], repository, revision, licence, files: modelFiles(info.siblings ?? []) };
+}
+
+/** Download a custom model the user pinned (`inspectRemote` first): unmeasured until evaluated. */
+export async function downloadCustom(context: PluginContext, spec: RemoteModel, baseUrl: string, options: DownloadOptions = {}): Promise<Job | NeedsApproval> {
+  if (CATALOG.some(c => c.id === spec.id)) throw new Error(`${spec.repository} is in the catalog: choose it there`);
+  return fetchModel(context, spec, baseUrl, options, files => {
+    const stage = files.dir;
+    const pooling = readJson(path.join(stage, "1_Pooling/config.json")), config = readJson(path.join(stage, "config.json"));
+    const dimensions = Number(pooling?.word_embedding_dimension ?? config?.hidden_size);
+    if (!Number.isInteger(dimensions) || dimensions < 2 || dimensions > 8192) throw new Error("the model does not say how many dimensions it has");
+    const e5 = /e5/i.test(spec.repository);
+    return { schema: MODEL_SCHEMA, id: spec.id, name: spec.name, format: "sentence-transformers", repository: spec.repository, revision: spec.revision,
+      licence: spec.licence, licenceUrl: `https://huggingface.co/${spec.repository}`, dimensions,
+      prompts: e5 ? { query: "query: ", document: "passage: " } : { query: "", document: "" }, files: files.entries,
+      bytes: Object.values(files.entries).reduce((n, f) => n + f.bytes, 0), digest: bundleDigest(files.entries), pinned: false, catalog: null,
+      source: { kind: "download", from: new URL(baseUrl).origin }, installedAt: Date.now(), verifiedAt: Date.now(), verified: true, measured: false };
+  });
+}
+
+async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: string, options: DownloadOptions,
+  record: (files: { dir: string; entries: Record<string, FileEntry> }) => Installed): Promise<Job | NeedsApproval> {
+  const running = jobs.get(spec.id);
+  if (running?.state === "running") return running;
+  const other = [...jobs.values()].find(j => j.state === "running" && j.kind === "download" && j.id !== spec.id);
+  if (other && !options.replace)
+    throw Object.assign(new Error(`${other.id} is downloading; confirm using ${spec.id} instead (replace) to stop it`), { code: "DOWNLOAD_RUNNING", running: other.id });
+  const total = Object.values(spec.files).reduce((n, f) => n + f.bytes, 0);
+  ensureSpace(context, total);
+  const base = new URL(baseUrl);
+  const pending = await permission(context, { network: hostsOf(base) }, `Download ${spec.name} (${mb(total)}, licence ${spec.licence}) from ${base.host}`);
+  if (pending) return pending;
+  if (other) cancelDownload(other.id);
+  const job: Job = { id: spec.id, kind: "download", state: "running", done: 0, total, startedAt: Date.now() };
+  jobs.set(spec.id, job);
   detached(() => void (async () => {
-    const stage = await staging(context, `model-${c.id}-`);
+    const stage = await staging(context, `model-${spec.id}-`);
     try {
-      for (const [name, want] of Object.entries(c.files)) {
-        const url = new URL(`${base.pathname.replace(/\/$/, "")}/${c.repository}/resolve/${c.revision}/${name}`, base);
+      const entries: Record<string, FileEntry> = {};
+      for (const [name, want] of Object.entries(spec.files)) {
+        const url = new URL(`${base.pathname.replace(/\/$/, "")}/${spec.repository}/resolve/${spec.revision}/${name}`, base);
         const response = await fetch(url, { redirect: "follow" });
         if (!response.ok || !response.body) throw new Error(`download failed (${response.status}): ${name}`);
         const file = path.join(stage.abs, name);
@@ -178,13 +267,16 @@ export async function download(context: PluginContext, modelId: string, baseUrl:
             job.done += chunk.byteLength;
           }
         } finally { fs.closeSync(out); }
-        if (size !== want.bytes || h.digest("hex") !== want.sha256) throw new Error(`${name}: size or checksum differs from the published file`);
+        const digest = h.digest("hex");
+        if (size !== want.bytes || (want.sha256 && digest !== want.sha256)) throw new Error(`${name}: size or checksum differs from the published file`);
+        entries[name] = { bytes: size, sha256: digest };
       }
-      await finish(context, stage, fromCatalog(c, { kind: "download", from: base.origin }));
+      await finish(context, stage, record({ dir: stage.abs, entries }));
       job.state = "done";
+      await options.onDone?.(spec.id).catch(error => context.log.warn(`after downloading ${spec.id}: ${(error as Error).message}`));
     } catch (error) {
-      job.state = "failed";
-      job.error = (error as Error).message;
+      job.state = job.cancelled ? "cancelled" : "failed";
+      if (!job.cancelled) job.error = (error as Error).message;
       fs.rmSync(stage.abs, { recursive: true, force: true });
       await context.call("pkm.gc", "release", { path: stage.rel }).catch(() => undefined);
     }

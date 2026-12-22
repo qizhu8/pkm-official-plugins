@@ -93,7 +93,11 @@ test("model packages: import asks for the folder, checks every file, registers w
   assert.equal(overview.status.state, "no-model");
   assert.match(overview.status.message, /Dense search is off/);
   assert.equal(overview.models[0].folder, path.join(overview.storage.folder, "tiny"));
-  assert.deepEqual(overview.catalog.map(c => [c.id, c.licence, c.installed]), [["multilingual-e5-small", "MIT", false], ["multilingual-e5-base", "MIT", false]]);
+  // The catalog follows the research: the delivered engine, the control, then experimental challengers (GTE cannot run yet).
+  assert.deepEqual(overview.catalog.map(c => [c.id, c.tier, c.installed, !!c.unavailable]), [["multilingual-e5-small", "recommended", false, false],
+    ["multilingual-e5-base", "control", false, false], ["bge-m3", "experimental", false, false], ["gte-multilingual-base", "experimental", false, true]]);
+  assert.match(overview.catalog[0].why, /^pkm:\/\/notes\/Research\/PKM\/.*Handoff%202026-10-13$/);
+  assert.match(overview.catalog[3].evidence.en, /MRR 0\.817.*8 validation samples/);
   const record = host.gcRecords(ID).find(g => g.path.endsWith("/models/tiny"));
   assert.ok(record && record.kind === "cache" && record.releasedAt === null, "the installed model is a pinned pkm.gc cache");
   assert.ok(host.gcRecords(ID).filter(g => g.kind === "temp").every(g => g.releasedAt !== null), "the staging folder is released");
@@ -305,7 +309,10 @@ test("setup: needs setup after install; a download needs its size confirmed and 
   assert.deepEqual(installs.map(i => [i.id, i.spec]), [["env-dense", "sentence-transformers"]]);
   assert.match(s.steps[0].detail.en, /torch 2\.5\.0, transformers 4\.46\.0, sentence-transformers 3\.3\.0/);
   assert.deepEqual(s.steps[1].choices.map(c => [c.id, c.downloadBytes, !!c.recommended]),
-    [["multilingual-e5-small", 492795290, true], ["multilingual-e5-base", 1134355035, false]]);
+    [["multilingual-e5-small", 492795290, true], ["multilingual-e5-base", 1134355035, false], ["bge-m3", 2293315801, false], ["gte-multilingual-base", undefined, false]]);
+  assert.deepEqual(s.steps[1].choices.map(c => [c.id, !!c.more, !!c.unavailable, !!c.why]),
+    [["multilingual-e5-small", false, false, true], ["multilingual-e5-base", false, false, true], ["bge-m3", true, false, true], ["gte-multilingual-base", true, true, true]]);
+  await assert.rejects(setupCall("run", { step: "model", choice: "gte-multilingual-base" }), /choose one of/);
   // Nothing downloads without the size the user was shown.
   await assert.rejects(setupCall("run", { step: "model", choice: "multilingual-e5-small" }), /confirm that size/);
   await models("configure", { baseUrl: `http://127.0.0.1:${server.address().port}` });
@@ -340,4 +347,52 @@ test("setup: needs setup after install; a download needs its size confirmed and 
   assert.deepEqual(plan.items.map(i => [i.id, i.bytes > 0, i.title.en]), [["models", true, "the model packages"], ["indexes", true, "the dense index"]]);
   await host.call("pkm.cleanup", "purge", { items: ["indexes"] }, undefined, { provider: ID });
   assert.equal((await host.call("pkm.cleanup", "plan", {}, undefined, { provider: ID })).items[1].bytes, 0);
+});
+
+// A custom model: any sentence-transformers model at a pinned commit, from the hub's API (a local stand-in here); unmeasured.
+test("custom model: pinned revision required, file list from the hub, size shown, downloaded and checked, unmeasured", async t => {
+  const rev = "a".repeat(40);
+  const files = { "modules.json": JSON.stringify([{ idx: 0, name: "0", path: "", type: "sentence_transformers.models.Transformer" }]),
+    "1_Pooling/config.json": JSON.stringify({ word_embedding_dimension: 64 }), "config.json": JSON.stringify({ hidden_size: 64 }), "README.md": "# docs" };
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith(`/api/models/acme/tiny-st/revision/${rev}`)) {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ sha: rev, cardData: { license: "apache-2.0" }, siblings: Object.entries(files).map(([rfilename, v]) => ({ rfilename, size: Buffer.byteLength(v) })) }));
+    }
+    const m = /^\/acme\/tiny-st\/resolve\/[0-9a-f]{40}\/(.+)$/.exec(req.url);
+    if (m && files[m[1]] !== undefined) { res.writeHead(200); return res.end(files[m[1]]); }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const { host, models } = await setup(t);
+  await models("configure", { baseUrl: `http://127.0.0.1:${server.address().port}` });
+  await assert.rejects(models("inspect", { repository: "acme/tiny-st", revision: "main" }), /pin the model/);
+  let r = await models("inspect", { repository: "acme/tiny-st", revision: rev });
+  if (r.result.state === "needs-approval") { await host.decideApproval(r.result.approval.id, "approve"); r = await models("inspect", { repository: "acme/tiny-st", revision: rev }); }
+  assert.deepEqual([r.result.id, r.result.licence, r.result.measured, Object.keys(r.result.files).sort()], ["acme-tiny-st", "apache-2.0", false, ["1_Pooling/config.json", "config.json", "modules.json"]]);
+  assert.equal(r.result.bytes, Buffer.byteLength(files["modules.json"]) + Buffer.byteLength(files["1_Pooling/config.json"]) + Buffer.byteLength(files["config.json"]));
+  await models("install", { custom: { repository: "acme/tiny-st", revision: rev } });
+  const m = await until(async () => (await models("list")).models.find(x => x.id === "acme-tiny-st"));
+  assert.deepEqual([m.dimensions, m.pinned, m.measured, m.revision, m.verified], [64, false, false, rev, true]);
+});
+
+test("downloads: one at a time — a second is refused unless it replaces the first (which stops); Cancel stops one", async t => {
+  // A hub that never finishes sending a file.
+  const server = http.createServer((req, res) => { res.writeHead(200); res.write("x"); });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const { host, models } = await setup(t);
+  await models("configure", { baseUrl: `http://127.0.0.1:${server.address().port}` });
+  let r = await models("install", { model: "multilingual-e5-small" });
+  if (r.result.state === "needs-approval") { await host.decideApproval(r.result.approval.id, "approve"); r = await models("install", { model: "multilingual-e5-small" }); }
+  assert.equal(r.result.state, "running");
+  await assert.rejects(models("install", { model: "multilingual-e5-base" }), /multilingual-e5-small is downloading; confirm using multilingual-e5-base instead/);
+  r = await models("install", { model: "multilingual-e5-base", replace: true });
+  assert.equal(r.result.id, "multilingual-e5-base");
+  const jobs = Object.fromEntries((await models("list")).jobs.filter(j => j.id.startsWith("multilingual-e5")).map(j => [j.id, j.state]));
+  assert.deepEqual(jobs, { "multilingual-e5-small": "cancelled", "multilingual-e5-base": "running" });
+  await models("cancel", { model: "multilingual-e5-base" });
+  assert.equal((await models("list")).jobs.find(j => j.id === "multilingual-e5-base").state, "cancelled");
+  await assert.rejects(models("install", { model: "gte-multilingual-base" }), /cannot run in PKM yet/);
 });
