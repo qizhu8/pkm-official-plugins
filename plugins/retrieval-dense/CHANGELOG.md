@@ -2,7 +2,8 @@
 
 ## 1.1.0
 
-- Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`), choose and download a
+- Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`); PKM checks that
+  torch, transformers and sentence-transformers import and offers "Install missing packages" with its size; choose and download a
   model with its size (or use an installed one; every file checked), then build the index with progress and the time
   left. Nothing downloads before the click. The router lists the semantic route once the index is ready.
 - Uninstall says what it would delete (model packages, index, with sizes); only ticked items are deleted.

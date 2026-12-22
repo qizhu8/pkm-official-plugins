@@ -73,7 +73,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "b5f27f10a5e0a0e11d85fc87c94aca7353e0ea9d8b4096e0415431c1eb9307da",
+    "dist/index.js": "d5adfe3ad41a7e7eaf682802ccdb17b88f374142892668926c1a77028b05e55b",
     "ui/index.html": "9a017937d499a4ee39e77b3116bf9982bcc0ddf992b605ab7caf3eb323ddb8ed",
     "ui/locales/en.js": "cd582155345d2da840e9b163cfd0750e75cd4b9b8d59b54448f3c8b63316d1c3",
     "ui/locales/zh-hans.js": "0424cd821c14e81d7e450efe43ffa12c4b55a37bf54084762042f1ec10307374",
@@ -111,8 +111,8 @@
           "zh-hans": "运行模型的 Python"
         },
         "description": {
-          "en": "A Python environment with sentence-transformers runs the model, sandboxed. Use one from Tools › Environments, or let PKM create one (pkm-dense).",
-          "zh-hans": "模型由装有 sentence-transformers 的 Python 环境在沙箱里运行。使用 工具 › 环境 里的一个，或让 PKM 创建一个（pkm-dense）。"
+          "en": "A Python environment with sentence-transformers runs the model, sandboxed. PKM checks that its packages import (a few seconds) and offers to install what is missing. Use one from Tools › Environments, or let PKM create one (pkm-dense).",
+          "zh-hans": "模型由装有 sentence-transformers 的 Python 环境在沙箱里运行。PKM 会检查这些包能否导入（几秒钟），并提出安装缺少的包。使用 工具 › 环境 里的一个，或让 PKM 创建一个（pkm-dense）。"
         },
         "choices": [
           {
