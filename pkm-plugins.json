@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 6,
+  "sequence": 7,
   "plugins": [
     {
       "id": "example.hello",
@@ -281,6 +281,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.72.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "081c48d0b051a978cf21736c56d07db9197575560cd7634898bf66276365f7d1",
+            "size": 149475,
+            "path": "artifacts/pkm.retrieval-dense-1.2.0.tgz"
+          },
+          "manifestSha256": "0fe38e0e64bb2540913af6c32ba70818544e76fa711be0b5787ac29bfdd329e7",
+          "changelog": "- Says what it is doing, live: the index build or update, the model start (preparing: Python and its packages; loading\n  the model) and a model download run as operations on `retrieval.backend.operation` (phases, counts, the end), which\n  PKM's Router shows on the Retrieval worker, its side panel and the method card (\"Building index 1,234/10,512 docs ·\n  3 min left\", \"Downloading model 43%\", \"Needs setup: choose Python environment\"); Status › Who is busy shows the same\n  step. `status` adds `needs` (model, environment, packages, permission), `operation`, `downloads`, `downloaded` and the\n  `preparing` state; an update records what changed (`building.cause`).\n- Settings › Retrieval models: models are \"In use\" or \"Downloaded, not in use\"; models downloaded while none is switched\n  on show \"Downloaded but not switched on\" with one button, \"Use E5 Small\". The view follows the plugin's operations\n  instead of polling every 2 s.\n- Needs PKM SDK 1.72 or newer (operations).",
+          "publishedAt": "2026-12-22T05:04:44.906Z"
+        },
+        {
           "version": "1.1.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -412,6 +429,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.2.0",
+            "pkm.retrieval-adaptive": "1.1.0"
+          },
+          "changelog": "pkm.retrieval-dense 1.2.0, pkm.retrieval-adaptive 1.1.0"
+        },
+        {
           "version": "1.1.0",
           "plugins": {
             "pkm.retrieval-dense": "1.1.0",
@@ -430,5 +455,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-22T04:29:48.042Z"
+  "generatedAt": "2026-12-22T05:04:44.906Z"
 }

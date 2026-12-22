@@ -247,7 +247,20 @@ button.pkm-chip { cursor: pointer; }
 .pkm-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--pkm-idle); }
 .pkm-dot.ok { background: var(--pkm-ok); } .pkm-dot.info { background: var(--pkm-info); }
 .pkm-dot.warn { background: var(--pkm-warn); } .pkm-dot.err { background: var(--pkm-err); }
+/* A dot that works (in progress): a spinning ring in its status colour (.pkm-dot.busy.warn) */
+.pkm-dot.busy { background: none; box-sizing: border-box; border: 2px solid var(--pkm-idle); border-inline-end-color: transparent; animation: pkm-spin 1s linear infinite; }
+.pkm-dot.busy.ok { border-color: var(--pkm-ok); } .pkm-dot.busy.info { border-color: var(--pkm-info); }
+.pkm-dot.busy.warn { border-color: var(--pkm-warn); } .pkm-dot.busy.err { border-color: var(--pkm-err); }
+.pkm-dot.busy.ok, .pkm-dot.busy.info, .pkm-dot.busy.warn, .pkm-dot.busy.err { border-inline-end-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .pkm-dot.busy { animation: none; } }
 .pkm-dot.short { background: var(--pkm-tier-short); } .pkm-dot.mid { background: var(--pkm-tier-mid); } .pkm-dot.long { background: var(--pkm-tier-long); }
+/* GitHub Sync status of content (a tab, a folder): a codicon cloud (`codicon-cloud`, `codicon-cloud-upload` pending, `codicon-sync`
+   syncing) — distinct from .pkm-dot, which means attention. ok synced · warn not synced yet / syncing · err failing · idle not
+   published; `data-count` adds the number of files not synced yet. */
+.pkm-sync { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--pkm-idle); }
+.pkm-sync.codicon { font-size: var(--pkm-fs-s); }
+.pkm-sync.ok { color: var(--pkm-ok); } .pkm-sync.warn { color: var(--pkm-warn); } .pkm-sync.err { color: var(--pkm-err); } .pkm-sync.idle { opacity: .7; }
+.pkm-sync[data-count]::after { content: attr(data-count); font-family: var(--pkm-font); font-size: var(--pkm-fs-xs); font-weight: 600; }
 .pkm-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--pkm-fs-xs); color: var(--pkm-muted); }
 .pkm-legend > span { display: inline-flex; align-items: center; gap: 5px; }
 .pkm-progress { display: flex; height: 5px; border-radius: 3px; overflow: hidden; background: var(--pkm-border); }
@@ -360,6 +373,15 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 /* Feedback */
 .pkm-empty { margin: var(--pkm-gap-l) auto; padding: var(--pkm-gap-l); text-align: center; color: var(--pkm-muted); border: 1px dashed var(--pkm-border); border-radius: var(--pkm-radius-l); max-width: 520px; }
 .pkm-error { color: var(--pkm-err); }
+/* How current the shown data is (PKM.cachedQuery `status`): "Updating…" while it loads, "Updated 3 s ago" after. */
+.pkm-freshness { display: inline-flex; align-items: center; gap: var(--pkm-gap-xs); color: var(--pkm-muted); font-size: var(--pkm-fs-xs); white-space: nowrap; }
+.pkm-freshness[hidden] { display: none; }
+.pkm-freshness .codicon { font-size: var(--pkm-fs-s); }
+.pkm-freshness.busy .codicon { animation: pkm-spin 1.2s linear infinite; }
+.pkm-freshness.err { color: var(--pkm-warn); }
+.pkm-freshness.compact > span:not(.codicon) { display: none; }
+@keyframes pkm-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pkm-freshness.busy .codicon { animation: none; } }
 .pkm-toast { position: fixed; inset-inline-end: 16px; top: 12px; z-index: 1000; display: flex; align-items: center; gap: 10px; max-width: 380px; padding: 10px 14px; border-radius: var(--pkm-radius-l); background: var(--pkm-raised); border: 1px solid var(--pkm-accent); box-shadow: var(--pkm-shadow); font-size: var(--pkm-fs-s); }
 .pkm-popover { position: fixed; z-index: 1000; background: var(--pkm-raised); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-l); box-shadow: var(--pkm-shadow); padding: var(--pkm-gap-m) var(--pkm-gap-l); }
 .pkm-popover > header { display: flex; align-items: center; gap: var(--pkm-gap-s); margin-bottom: var(--pkm-gap-s); font-weight: 600; }
@@ -390,6 +412,19 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-prose pre code { background: none; padding: 0; }
 .pkm-prose blockquote { margin: 0; padding: 2px var(--pkm-gap-m); border-inline-start: 3px solid var(--pkm-border); color: var(--pkm-muted); }
 .pkm-prose table { border-collapse: collapse; } .pkm-prose td, .pkm-prose th { border: 1px solid var(--pkm-border); padding: 3px 8px; }
+
+/* Item PKM cannot load (PKM.invalidItem): .pkm-invalid (.off disabled) > header (codicon, .pkm-title, .pkm-meta path) + ul (problem, .pkm-invalid-fix) + .pkm-invalid-actions */
+.pkm-invalid { display: flex; flex-direction: column; gap: var(--pkm-gap-s); padding: 8px 12px; border: 1px solid var(--pkm-border); border-inline-start: 3px solid var(--pkm-err);
+  border-radius: var(--pkm-radius-m); background: color-mix(in srgb, var(--pkm-err) 5%, var(--pkm-raised)); min-width: 0; }
+.pkm-invalid.off { border-inline-start-color: var(--pkm-idle); background: var(--pkm-raised); }
+.pkm-invalid > header { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
+.pkm-invalid > header > .codicon { flex: none; color: var(--pkm-err); }
+.pkm-invalid.off > header > .codicon { color: var(--pkm-idle); }
+.pkm-invalid > header .pkm-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-invalid > header .pkm-meta { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pkm-muted); font: var(--pkm-fs-xs) var(--pkm-font-mono); }
+.pkm-invalid > ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: column; gap: 3px; }
+.pkm-invalid-fix { display: block; color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
+.pkm-invalid-actions { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-xs); }
 
 /* Line diff (versions side by side): .pkm-diff > div (one side) > header + div lines (> .no number); .add / .del changed lines */
 .pkm-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pkm-gap-s); }
@@ -472,6 +507,10 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-flow-node > .pkm-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkm-flow.compact { gap: 26px; }   /* many layers (e.g. the retrieval pipeline): narrower nodes */
 .pkm-flow.compact .pkm-flow-node { width: 148px; }
+.pkm-flow-node > .pkm-meta.wrap { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }   /* a state in words */
+.pkm-flow-node > .pkm-bar { grid-column: 1 / -1; margin-top: 4px; }   /* a node that works: its progress */
+.pkm-flow-node.ok { border-inline-start: 3px solid var(--pkm-ok); } .pkm-flow-node.warn { border-inline-start: 3px solid var(--pkm-warn); }
+.pkm-flow-node.err { border-inline-start: 3px solid var(--pkm-err); } .pkm-flow-node.idle { border-inline-start: 3px solid var(--pkm-idle); }
 .pkm-flow-node > .pkm-meta { grid-column: 2; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Icons: codicons only (pkm-ui/codicon.css). Icon-only controls need a title (translated with data-i18n-title). */
@@ -530,3 +569,105 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-composer-bar > input { flex: 1; min-width: 90px; padding: 2px 4px; border: 0; background: transparent; outline: none; font-size: var(--pkm-fs-s); }
 .pkm-composer-bar > input::placeholder { color: var(--vscode-input-placeholderForeground, #989898); }
 .pkm-composer > textarea:disabled { opacity: .6; }
+
+/* ── Long actions (1.3) ── See README › Long actions. Anything that may take over 300 ms shows feedback within 100 ms. */
+/* PKM.busy(button): the clicked button says it is working (spinner + "…ing" label), disabled, aria-busy */
+.pkm-btn[aria-busy="true"] { cursor: progress; }
+.pkm-btn[aria-busy="true"]:disabled { opacity: 1; }
+.pkm-btn[aria-busy="true"] > .codicon:first-child { animation: pkm-spin 1s linear infinite; }
+@keyframes pkm-spin { to { transform: rotate(360deg); } }
+@keyframes pkm-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pkm-accent) 55%, transparent); } 50% { box-shadow: 0 0 0 5px transparent; } }
+@keyframes pkm-flow { from { background-position: 0 0; } to { background-position: 24px 0; } }
+@keyframes pkm-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+
+/* Stepper (PKM.stepper): equal circles joined by lines, evenly spread, the label under each node (2 fixed lines).
+   .pkm-stepper-wrap > ol.pkm-stepper > li.pkm-step(.done .current .failed .skipped; .branched) >
+   .pkm-step-node, .pkm-step-label, .pkm-step-time, optional .pkm-step-branch; + .pkm-stepper-compact (narrow) */
+.pkm-stepper-wrap { container-type: inline-size; min-width: 0; }
+.pkm-stepper { --pkm-step-node: 20px; display: grid; grid-template-columns: repeat(var(--pkm-steps, 8), minmax(0, 1fr)); margin: 0; padding: 4px 0 0; list-style: none; }
+.pkm-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 0 2px; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); }
+.pkm-step + .pkm-step::before { content: ""; position: absolute; top: calc(var(--pkm-step-node) / 2 - 1px); inset-inline-start: calc(-50% + var(--pkm-step-node) / 2 + 3px); inset-inline-end: calc(50% + var(--pkm-step-node) / 2 + 3px); height: 2px; border-radius: 1px; background: var(--pkm-border); }
+.pkm-step.done + .pkm-step::before, .pkm-step + .pkm-step.done::before, .pkm-step + .pkm-step.current::before, .pkm-step + .pkm-step.failed::before { background: var(--pkm-accent); }
+.pkm-stepper.running .pkm-step + .pkm-step.current::before { background: repeating-linear-gradient(90deg, var(--pkm-accent) 0 8px, color-mix(in srgb, var(--pkm-accent) 35%, transparent) 8px 12px); background-size: 24px 2px; animation: pkm-flow .8s linear infinite; }
+.pkm-step + .pkm-step.skipped::before { background: none; border-top: 2px dashed var(--pkm-border); height: 0; }
+.pkm-step-node { position: relative; flex: none; width: var(--pkm-step-node); height: var(--pkm-step-node); display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 2px solid var(--pkm-border); background: var(--pkm-bg); color: var(--pkm-muted); font-size: 12px; }
+.pkm-step-node > .codicon { font-size: 12px; }
+.pkm-step.done > .pkm-step-node { border-color: var(--pkm-accent); background: var(--pkm-accent); color: var(--pkm-on-accent); }
+.pkm-stepper.ok .pkm-step.done > .pkm-step-node { border-color: var(--pkm-ok); background: var(--pkm-ok); }
+.pkm-stepper.ok .pkm-step + .pkm-step.done::before { background: var(--pkm-ok); }
+.pkm-step.current > .pkm-step-node { border-color: var(--pkm-accent); color: var(--pkm-accent); box-shadow: 0 0 0 3px var(--pkm-accent-soft); }
+.pkm-stepper.running .pkm-step.current > .pkm-step-node { animation: pkm-pulse 1.6s ease-in-out infinite; }
+.pkm-stepper.running .pkm-step.current > .pkm-step-node > .codicon { animation: pkm-spin 1s linear infinite; }
+.pkm-step.current, .pkm-step.done { color: var(--pkm-fg); }
+.pkm-step.warn > .pkm-step-node { border-color: var(--pkm-warn); color: var(--pkm-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pkm-warn) 18%, transparent); }
+.pkm-step.failed > .pkm-step-node { border-color: var(--pkm-err); background: var(--pkm-err); color: var(--pkm-bg); }
+.pkm-step.failed { color: var(--pkm-err); }
+.pkm-step.skipped > .pkm-step-node { border-style: dashed; opacity: .6; }
+.pkm-step.skipped > .pkm-step-label { opacity: .6; }
+.pkm-step-label { width: 100%; height: calc(2 * 1.3em); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.pkm-stepper.oneline .pkm-step-label { height: 1.3em; -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; display: block; }
+.pkm-step-time { height: 1.3em; line-height: 1.3; color: var(--pkm-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A phase that ended another way (e.g. "No change" after Fetch / Pull): a short side branch off the node */
+.pkm-step-branch { position: absolute; top: calc(var(--pkm-step-node) / 2 - 1px); inset-inline-start: calc(50% + var(--pkm-step-node) / 2); display: inline-flex; align-items: center; gap: 2px; max-width: calc(50% - var(--pkm-step-node) / 2 + 30px); color: var(--pkm-ok); font-size: var(--pkm-fs-xs); white-space: nowrap; }
+.pkm-step-branch::before { content: ""; flex: none; width: 10px; height: 2px; background: var(--pkm-ok); transform: rotate(30deg) translateY(4px); }
+.pkm-step-branch > .codicon { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; margin-top: 10px; border-radius: 50%; background: var(--pkm-ok); color: var(--pkm-bg); font-size: 10px; }
+.pkm-stepper-compact { display: none; align-items: center; gap: var(--pkm-gap-s); min-width: 0; font-size: var(--pkm-fs-s); }
+.pkm-stepper-compact > .pkm-step-count { flex: none; color: var(--pkm-muted); font-variant-numeric: tabular-nums; }
+.pkm-stepper-compact > .pkm-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-stepper-compact > .pkm-bar { flex: 1; min-width: 40px; }
+@container (max-width: 440px) { .pkm-stepper-wrap > .pkm-stepper { display: none; } .pkm-stepper-wrap > .pkm-stepper-compact { display: flex; } }
+
+/* A bar: .pkm-bar > i (width = share done); .indeterminate when the amount is unknown */
+.pkm-bar { position: relative; height: 4px; border-radius: 2px; overflow: hidden; background: var(--pkm-border); }
+.pkm-bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; display: block; width: 0; background: var(--pkm-accent); transition: width .2s ease-out; }
+.pkm-bar.indeterminate > i { width: 30% !important; animation: pkm-slide 1.3s ease-in-out infinite; }
+.pkm-bar.ok > i { background: var(--pkm-ok); } .pkm-bar.err > i { background: var(--pkm-err); }
+
+/* Long-action strip (PKM.longAction): what runs, for how long, the current item, a bar, the phases, Cancel; then the
+   result (.ok) or the error with its remedy (.err) */
+.pkm-longaction { display: flex; flex-direction: column; gap: 6px; padding: var(--pkm-gap-s) 10px; border: 1px solid var(--pkm-border); border-inline-start: 3px solid var(--pkm-accent); border-radius: var(--pkm-radius-m); background: var(--pkm-raised); }
+.pkm-longaction.ok { border-inline-start-color: var(--pkm-ok); }
+.pkm-longaction.err { border-inline-start-color: var(--pkm-err); }
+.pkm-longaction-head { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
+.pkm-longaction-head > .codicon { flex: none; color: var(--pkm-accent); }
+.pkm-longaction.ok .pkm-longaction-head > .codicon { color: var(--pkm-ok); }
+.pkm-longaction.err .pkm-longaction-head > .codicon { color: var(--pkm-err); }
+.pkm-longaction-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pkm-longaction-meta { margin-inline-start: auto; flex: none; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); font-variant-numeric: tabular-nums; }
+.pkm-longaction-detail { min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); font-family: var(--pkm-font-mono); }
+.pkm-longaction-remedy { color: var(--pkm-fg); font-size: var(--pkm-fs-s); }
+.pkm-longaction.ok > .pkm-longaction-detail:empty, .pkm-longaction.err > .pkm-longaction-detail:empty { display: none; }
+
+/* Danger menu button (PKM.dangerMenu): a .pkm-btn.danger with a chevron that opens dangerous operations, each in red
+   with a one-line explanation; destructive ones confirm first */
+.pkm-btn.pkm-danger-menu > .pkm-chevron { margin-inline-start: 2px; font-size: 12px; }
+.pkm-btn.pkm-danger-menu[aria-expanded="true"] { border-color: var(--pkm-err); background: color-mix(in srgb, var(--pkm-err) 12%, transparent); }
+.pkm-menu.pkm-context.danger > button:not(:disabled) { color: var(--pkm-err); }
+.pkm-menu.pkm-context > button > .pkm-menu-text { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pkm-menu.pkm-context > button > .pkm-menu-text > .pkm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-menu.pkm-context > button .pkm-menu-hint { color: var(--pkm-muted); font-size: var(--pkm-fs-xs); white-space: normal; }
+.pkm-menu.pkm-context.danger { min-width: 280px; max-width: min(420px, calc(100vw - 8px)); }
+
+/* Confirm a long list (PKM.confirmList): summary first, collapsed groups with counts and checkboxes in a scrolling
+   area, the actions always visible */
+.pkm-dialog-box.pkm-confirm-list { width: min(640px, 94vw); max-height: 80vh; gap: var(--pkm-gap-s); padding-bottom: 0; }
+.pkm-confirm-summary { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
+.pkm-confirm-summary > b { color: var(--pkm-fg); }
+.pkm-confirm-groups { flex: 1; min-height: 60px; max-height: 46vh; overflow: auto; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); background: var(--pkm-bg); }
+.pkm-confirm-group > summary { display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: pointer; list-style: none; position: sticky; top: 0; background: var(--pkm-bg); }
+.pkm-confirm-group > summary::-webkit-details-marker { display: none; }
+.pkm-confirm-group > summary::before { content: "\eab6"; font: 14px/1 codicon; color: var(--pkm-muted); }
+.pkm-confirm-group[open] > summary::before { content: "\eab4"; }
+[dir="rtl"] .pkm-confirm-group:not([open]) > summary::before { transform: scaleX(-1); }
+.pkm-confirm-group > summary > .pkm-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-confirm-group > summary > .pkm-meta { color: var(--pkm-muted); font-size: var(--pkm-fs-xs); }
+.pkm-confirm-group > label { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 34px; font-family: var(--pkm-font-mono); font-size: var(--pkm-fs-xs); overflow-wrap: anywhere; }
+.pkm-confirm-group + .pkm-confirm-group { border-top: 1px solid var(--pkm-border); }
+.pkm-confirm-list > .pkm-banner { flex-wrap: nowrap; align-items: flex-start; padding: 5px 10px; font-size: var(--pkm-fs-s); }
+.pkm-confirm-list > .pkm-banner > span:not(.codicon) { flex: 1; min-width: 0; }
+.pkm-confirm-list > .pkm-dialog-actions { position: sticky; bottom: 0; align-items: center; padding: var(--pkm-gap-s) 0 var(--pkm-gap-m); border-top: 1px solid var(--pkm-border); background: var(--pkm-raised); }
+.pkm-confirm-list > .pkm-dialog-actions > .pkm-confirm-count { margin-inline-end: auto; color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
+@media (prefers-reduced-motion: reduce) {
+  .pkm-btn[aria-busy="true"] > .codicon:first-child, .pkm-stepper.running .pkm-step.current > .pkm-step-node, .pkm-stepper.running .pkm-step.current > .pkm-step-node > .codicon,
+  .pkm-stepper.running .pkm-step + .pkm-step.current::before, .pkm-bar.indeterminate > i { animation: none; }
+}

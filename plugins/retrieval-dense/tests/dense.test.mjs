@@ -117,6 +117,25 @@ test("model packages: import asks for the folder, checks every file, registers w
   await assert.rejects(importApproved(host, models, path.join(scratch, "nothing-here")), /does not exist|cannot read|has no files/);
 });
 
+test("live state: downloaded but not in use says so; the index build is an operation with its steps and counts", async t => {
+  const { host, scratch, models, backend } = await setup(t);
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  const off = await backend("status");
+  assert.deepEqual([off.state, off.needs, off.downloaded.map(d => [d.id, d.inUse]), off.operation], ["no-model", "model", [["tiny", false]], null]);
+  await models("use", { id: "tiny" });
+  const s = await ready(backend);
+  assert.deepEqual([s.state, s.needs, s.downloaded.map(d => [d.id, d.inUse])], ["ready", null, [["tiny", true]]]);
+  // The Router (pkm.retrieval) follows these: phases, counts, the end.
+  const ops = host.published.filter(e => e.topic === "retrieval.backend.operation" && e.publisher === ID).map(e => e.payload);
+  assert.ok(ops.length >= 3, "start, the embed phase and the end are published");
+  assert.deepEqual([ops[0].kind, ops[0].state, ops[0].phases.map(p => p.id)], ["build", "running", ["read", "prepare", "load", "embed"]]);
+  const embed = ops.find(o => o.phase === "embed" && o.total);
+  assert.ok(embed && embed.total > 0, "texts to embed are counted");
+  const end = ops.at(-1);
+  assert.deepEqual([end.state, end.phases.map(p => p.state)], ["succeeded", ["done", "skipped", "skipped", "done"]]);
+  assert.equal((await backend("status")).operation, null);
+});
+
 test("dense search: generations embed documents and L2 sections, find paraphrases, update incrementally and roll back", async t => {
   const { host, k, scratch, models, backend } = await setup(t);
   await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });

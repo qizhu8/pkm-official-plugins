@@ -32,6 +32,10 @@ export interface Job { id: string; kind: "download" | "import"; state: "running"
   /** Set to stop a download (Plugins › Set up › Stop); the staging folder is removed. */
   cancelled?: boolean }
 export const jobs = new Map<string, Job>();
+/** Told about every download as it starts, moves on and ends (the plugin publishes it as an operation). */
+let listener: ((job: Job) => void) | null = null;
+export const onJob = (fn: ((job: Job) => void) | null) => { listener = fn; };
+const tell = (job: Job) => { try { listener?.(job); } catch { /* a listener never stops a download */ } };
 
 export const modelsDir = (context: PluginContext) => path.join(context.dataDir, "models");
 export const modelDir = (context: PluginContext, id: string) => path.join(modelsDir(context), id);
@@ -150,6 +154,7 @@ export function cancelDownload(modelId: string): boolean {
   if (job?.state !== "running") return false;
   job.cancelled = true;
   job.state = "cancelled";
+  tell(job);
   return true;
 }
 
@@ -245,6 +250,7 @@ async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: st
   if (other) cancelDownload(other.id);
   const job: Job = { id: spec.id, kind: "download", state: "running", done: 0, total, startedAt: Date.now() };
   jobs.set(spec.id, job);
+  tell(job);
   detached(() => void (async () => {
     const stage = await staging(context, `model-${spec.id}-`);
     try {
@@ -265,6 +271,7 @@ async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: st
             h.update(chunk);
             fs.writeSync(out, chunk);
             job.done += chunk.byteLength;
+            tell(job);
           }
         } finally { fs.closeSync(out); }
         const digest = h.digest("hex");
@@ -273,10 +280,12 @@ async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: st
       }
       await finish(context, stage, record({ dir: stage.abs, entries }));
       job.state = "done";
+      tell(job);
       await options.onDone?.(spec.id).catch(error => context.log.warn(`after downloading ${spec.id}: ${(error as Error).message}`));
     } catch (error) {
       job.state = job.cancelled ? "cancelled" : "failed";
       if (!job.cancelled) job.error = (error as Error).message;
+      if (!job.cancelled) tell(job);
       fs.rmSync(stage.abs, { recursive: true, force: true });
       await context.call("pkm.gc", "release", { path: stage.rel }).catch(() => undefined);
     }

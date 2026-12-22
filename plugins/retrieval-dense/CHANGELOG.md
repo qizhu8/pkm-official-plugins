@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- Says what it is doing, live: the index build or update, the model start (preparing: Python and its packages; loading
+  the model) and a model download run as operations on `retrieval.backend.operation` (phases, counts, the end), which
+  PKM's Router shows on the Retrieval worker, its side panel and the method card ("Building index 1,234/10,512 docs ·
+  3 min left", "Downloading model 43%", "Needs setup: choose Python environment"); Status › Who is busy shows the same
+  step. `status` adds `needs` (model, environment, packages, permission), `operation`, `downloads`, `downloaded` and the
+  `preparing` state; an update records what changed (`building.cause`).
+- Settings › Retrieval models: models are "In use" or "Downloaded, not in use"; models downloaded while none is switched
+  on show "Downloaded but not switched on" with one button, "Use E5 Small". The view follows the plugin's operations
+  instead of polling every 2 s.
+- Needs PKM SDK 1.72 or newer (operations).
+
 ## 1.1.0
 
 - Models follow the user's retrieval research: Recommended E5 small (the delivered engine, L1 documents + L2 sections),

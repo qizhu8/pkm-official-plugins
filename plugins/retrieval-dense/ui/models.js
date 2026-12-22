@@ -22,17 +22,31 @@ function stateMessage(s) {
     case "ready": return [t("dense.state.ready", { model: name, documents: s.documents, sections: s.sections }), "ok", "pass"];
     case "building": return [s.building?.total ? t("dense.state.buildingProgress", { done: s.building.done, total: s.building.total }) : t("dense.state.building"), "", "sync"];
     case "loading": return [t("dense.state.loading"), "", "loading"];
+    case "preparing": return [t("dense.state.preparing"), "", "loading"];
     case "needs-permission": return [t("dense.state.permission"), "warn", "shield"];
     case "runtime-error": return [t("dense.state.runtime", { error: s.runtime?.problem?.message ?? "" }), "err", "error"];
     default: return [t("dense.state.error", { error: s.error ?? "" }), "err", "error"];
   }
 }
 
+/** Models on this computer while none is in use: the one to switch on (the recommended one first). */
+function switchOnCandidate() {
+  if (data.status.state !== "no-model") return null;
+  const usable = data.models.filter(m => m.verified !== false);
+  const rank = m => data.catalog.find(c => c.id === m.catalog)?.tier === "recommended" ? 0 : 1;
+  return [...usable].sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+
 function render() {
   const s = data.status;
   const [text, level, ic] = stateMessage(s);
-  $("banner").className = `pkm-banner ${level}`;
-  $("banner").innerHTML = `<span class="codicon codicon-${ic}"></span><span>${esc(text)}</span>`;
+  // Downloaded but none switched on: say so, with the one button that switches the best one on.
+  const candidate = switchOnCandidate();
+  $("banner").className = `pkm-banner ${candidate ? "warn" : level}`;
+  $("banner").innerHTML = candidate
+    ? `<span class="codicon codicon-warning"></span><span>${esc(t("dense.state.downloadedOff"))}</span>
+      <button class="pkm-btn primary" type="button" id="switchOn" data-model="${esc(candidate.id)}"><span class="codicon codicon-check"></span> ${esc(t("dense.model.useNamed", { model: candidate.name }))}</button>`
+    : `<span class="codicon codicon-${ic}"></span><span>${esc(text)}</span>`;
   const approval = pending?.approval ?? s.runtime?.problem?.approval;
   $("approval").innerHTML = approval ? `<div class="pkm-banner warn"><span class="codicon codicon-shield"></span><span>${esc(t("dense.approval.ask", { reason: pending?.reason ?? s.runtime?.problem?.message ?? "" }))}</span>
     <button class="pkm-btn primary" type="button" data-decide="approve" data-id="${esc(approval.id)}">${esc(t("dense.approval.approve"))}</button>
@@ -65,7 +79,8 @@ function render() {
   clearTimeout(timer);
   // Also while a permission is pending: it may be decided elsewhere (on the PKM computer, Activity).
   if (pending?.retry) timer = setTimeout(() => act(pending.retry, true), 3000);
-  else if (s.building || s.state === "loading" || s.state === "needs-permission" || data.jobs.some(j => j.state === "running")) timer = setTimeout(load, 2000);
+  else if (s.building || s.state === "loading" || s.state === "preparing" || s.state === "needs-permission" || data.jobs.some(j => j.state === "running"))
+    timer = setTimeout(load, live ? 10000 : 2000);
 }
 
 // ---- Models: one choice (radio cards), one primary button; once a model is active, the others are "Switch to…" ----
@@ -255,6 +270,12 @@ $("unused").addEventListener("click", e => {
   else act(() => models("keep"));
 });
 $("copyWhere").addEventListener("click", () => PKM.copy(data.storage.folder));
+$("banner").addEventListener("click", e => {
+  const b = e.target.closest("#switchOn");
+  if (!b) return;
+  PKM.busy(b);
+  act(() => models("use", { id: b.dataset.model }));
+});
 $("generations").addEventListener("click", e => { const b = e.target.closest("button[data-generation]"); if (b) act(() => backend("activate", { generation: Number(b.dataset.generation) })); });
 $("rebuild").addEventListener("click", () => { act(() => { const p = backend("rebuild"); setTimeout(load, 300); return p; }); });
 $("refresh").addEventListener("click", load);
@@ -273,5 +294,8 @@ $("check").addEventListener("click", async () => {
   showChecked();
 });
 addEventListener("pkm:locale", () => { if (data) render(); showChecked(); });
+// Live: this plugin's operations (download, model start, index build) — read again at most every 0.5 s while they move.
+let live = false, soon = 0;
+PKM.events("retrieval.backend.operation", () => { live = true; if (!soon) soon = setTimeout(() => { soon = 0; load(); }, 500); });
 PKM.onShow(load);
 load();
