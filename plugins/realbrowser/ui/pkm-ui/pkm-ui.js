@@ -1410,9 +1410,9 @@
    * words, how to fix it, and buttons that do it. `actions`: [{ id, icon, label, primary, danger, disabled }] (labels
    * translated); a click calls `onAction(id, button)`. `off`: a disabled item (grey, not red).
    */
-  function invalidItem({ title, path = "", problems = [], actions = [], icon = "error", off = false, onAction } = {}) {
+  function invalidItem({ title, path = "", problems = [], actions = [], icon = "error", off = false, tone = "err", onAction } = {}) {
     const card = document.createElement("article");
-    card.className = `pkm-invalid${off ? " off" : ""}`;
+    card.className = `pkm-invalid${off ? " off" : ""}${tone === "warn" || tone === "info" ? ` ${tone}` : ""}`;
     const head = document.createElement("header");
     const mark = document.createElement("span"); mark.className = `codicon codicon-${icon}`;
     const name = document.createElement("span"); name.className = "pkm-title"; name.textContent = title ?? "";
@@ -1434,13 +1434,14 @@
       for (const action of actions) {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = `pkm-btn${action.primary ? " primary" : ""}${action.danger ? " danger" : ""}`;
+        button.className = `pkm-btn${action.primary ? " primary" : ""}${action.danger ? " danger" : ""}${action.iconOnly ? " icon" : ""}`;
         button.dataset.invalidAction = action.id;
         button.title = action.title ?? action.label;
         button.disabled = !!action.disabled;
         const glyph = document.createElement("span"); glyph.className = `codicon codicon-${action.icon}`;
-        const label = document.createElement("span"); label.textContent = action.label;
-        button.append(glyph, label);
+        button.append(glyph);
+        if (action.iconOnly) button.setAttribute("aria-label", action.label);
+        else { const label = document.createElement("span"); label.textContent = action.label; button.append(label); }
         button.addEventListener("click", () => onAction?.(action.id, button));
         bar.append(button);
       }

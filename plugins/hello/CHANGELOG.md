@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).
+
 ## 1.3.1
 
 - UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).

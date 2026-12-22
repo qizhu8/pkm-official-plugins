@@ -6,7 +6,7 @@
     "zh-hans": "自适应检索"
   },
   "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -103,8 +103,8 @@
     "ui/locales/zh-hans.js": "31f222f45200fe9c19423e0d8ad72ed5d74a6b9dea97ba94e482852cc01fc7c4",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "e312333a163e84cc18271f858ff8ba5da0e08d41e50c2016026f9a286cfe4e85",
-    "ui/pkm-ui/pkm-ui.js": "49f202bcae3c11fb9df226dde80f2da5029cf682c8b4acbf326575d28b351ecf"
+    "ui/pkm-ui/pkm-ui.css": "de8de7c79e4f52a88a09ce4fc40e0eef762fd6e2d0a16b4d5ba7b1b0e0828b57",
+    "ui/pkm-ui/pkm-ui.js": "14c915daddde9dbef2551537ac9b1497d62b2def2835ad5797044889165b42b7"
   },
   "setup": {
     "gives": [

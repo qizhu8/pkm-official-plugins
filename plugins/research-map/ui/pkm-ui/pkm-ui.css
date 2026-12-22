@@ -76,6 +76,9 @@ body.vscode-light, body.vscode-high-contrast-light { --pkm-on-accent: #ffffff; -
 /* ── Base ───────────────────────────────────────────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; }
+/* Scrollbars and native controls (select lists, date pickers) follow the theme the shell posts, not the browser's light default. */
+html:has(body.vscode-dark), html:has(body.vscode-high-contrast) { color-scheme: dark; }
+html:has(body.vscode-light), html:has(body.vscode-high-contrast-light) { color-scheme: light; }
 body { margin: 0; background: var(--pkm-bg); color: var(--pkm-fg); font: var(--pkm-fs-m)/var(--pkm-lh) var(--pkm-font); }
 a { color: var(--pkm-link); }
 code, pre, kbd { font-family: var(--pkm-font-mono); }
@@ -96,6 +99,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-nav { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--pkm-panel); border-inline-end: 1px solid var(--pkm-border); }
 .pkm-nav-head { display: flex; align-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) var(--pkm-gap-m); border-bottom: 1px solid var(--pkm-border); font-size: var(--pkm-fs-s); font-weight: 600; }
 .pkm-nav-head .pkm-count { margin-inline-start: auto; }
+/* A crowded head keeps its buttons: the title gives way and ends in … */
+.pkm-nav-head > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-nav-head > :not(:first-child) { flex: none; }
 .pkm-nav-body { flex: 1; overflow: auto; padding: var(--pkm-gap-xs) 0; }
 .pkm-nav-foot { border-top: 1px solid var(--pkm-border); padding: var(--pkm-gap-xs) var(--pkm-gap-m); }
 .pkm-divider { display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; }
@@ -107,7 +113,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-split.narrow > .pkm-divider { grid-column: 2; grid-row: 1; cursor: default; }
 .pkm-split.narrow > .pkm-divider ~ * { grid-column: 3; grid-row: 1; }
 .pkm-split.narrow:not(.collapsed) > .pkm-nav { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 30; width: min(var(--pkm-nav-width), calc(100% - 40px)); box-shadow: var(--pkm-shadow); }
-.pkm-content { min-width: 0; overflow: auto; padding: var(--pkm-gap-m) var(--pkm-gap-l) var(--pkm-gap-l); }
+/* Narrow frames (a side bar) keep their width for content: the side padding shrinks with the frame. */
+.pkm-content { min-width: 0; overflow: auto; padding: var(--pkm-gap-m) clamp(var(--pkm-gap-s), 4vw, var(--pkm-gap-l)) var(--pkm-gap-l); container: pkm-content / inline-size; }
+/* A view's layout answers to the width of its content pane, not of the window (the navigation panel, the shell's side
+   panel and the VS Code side bar take part of it): breakpoints are `@container pkm-content (…)`, never `@media (width)`. A container does not take its width from its
+   content, so a content pane centred with auto margins (shape A) fills the view up to its max-width. */
+.pkm-view > .pkm-content { width: 100%; }
 .pkm-content.full { padding: 0; }
 /* Side panel at the inline end (like VS Code's chat; left in RTL): .pkm-split.end > content, .pkm-divider, .pkm-side.
    .collapsed closes it; .overlay (narrow windows) floats it over the content. */
@@ -202,8 +213,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ── Tabs ───────────────────────────────────────────────────────────────────────────────────────────────── */
 /* .pkm-tabs: text tabs inside a view. .pkm-icon-tabs: icon-only parts of one object (Session / Memory / …). */
-.pkm-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--pkm-border); margin-bottom: var(--pkm-gap-m); }
-.pkm-tabs > button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; cursor: pointer; color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
+/* Tabs keep their labels on one line; when they do not fit, the row scrolls sideways (like VS Code's tabs). */
+.pkm-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--pkm-border); margin-bottom: var(--pkm-gap-m); overflow-x: auto; scrollbar-width: thin; }
+.pkm-tabs > button { flex: none; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; cursor: pointer; color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
 .pkm-tabs > button:hover { color: var(--pkm-fg); }
 .pkm-tabs > button[aria-selected="true"] { color: var(--pkm-fg); border-bottom-color: var(--pkm-accent); }
 .pkm-icon-tabs { display: inline-flex; gap: var(--pkm-gap-xs); }
@@ -211,7 +223,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-icon-tabs > button[aria-selected="true"] { border-color: var(--pkm-accent); color: var(--pkm-accent); background: var(--pkm-accent-soft); }
 
 /* Segmented choice */
-.pkm-seg { display: flex; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); overflow: hidden; }
+/* Narrower than its choices (a side bar), a segmented control scrolls sideways rather than cutting the last ones off. */
+.pkm-seg { display: flex; max-width: 100%; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.pkm-seg::-webkit-scrollbar { display: none; }
 .pkm-seg > button { flex: 1; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; background: transparent; border: 0; cursor: pointer; font-size: var(--pkm-fs-s); }
 .pkm-seg > button + button { border-inline-start: 1px solid var(--pkm-border); }
 .pkm-seg > button[aria-pressed="true"] { background: var(--pkm-accent-soft); color: var(--pkm-accent); }
@@ -232,15 +246,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-btn.icon { padding: 4px; min-width: 26px; background: transparent; border-color: transparent; color: var(--pkm-muted); }
 .pkm-btn.icon:hover:not(:disabled) { color: var(--pkm-fg); background: var(--pkm-hover); border-color: transparent; }
 .pkm-btn.block { width: 100%; }
-.pkm-input, .pkm-select, .pkm-textarea { background: var(--pkm-input); border: 1px solid var(--pkm-input-border); border-radius: var(--pkm-radius-s); padding: 4px 8px; font-size: var(--pkm-fs-m); }
+.pkm-input, .pkm-select, .pkm-textarea { max-width: 100%; background: var(--pkm-input); border: 1px solid var(--pkm-input-border); border-radius: var(--pkm-radius-s); padding: 4px 8px; font-size: var(--pkm-fs-m); }
 .pkm-input::placeholder { color: var(--vscode-input-placeholderForeground, #989898); }
 .pkm-field { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--pkm-gap-m); align-items: start; padding: var(--pkm-gap-m) 0; border-top: 1px solid var(--pkm-border); }
 .pkm-field > label { color: var(--pkm-muted); padding-top: 4px; }
+@container pkm-content (max-width: 420px) { .pkm-field { grid-template-columns: minmax(0, 1fr); gap: var(--pkm-gap-xs); } .pkm-field > label { padding-top: 0; } }
+/* A form row: fields and their buttons side by side while they fit, wrapping onto new lines when they do not (never a
+   squeezed column). Fields (.pkm-form-row > label / .pkm-form-field) grow from --pkm-form-basis; buttons keep their size.
+   Put explanations above it as a paragraph, not inside it. */
+.pkm-form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--pkm-gap-s) var(--pkm-gap-m); }
+.pkm-form-row > label, .pkm-form-row > .pkm-form-field { flex: 1 1 var(--pkm-form-basis, 240px); min-width: 0; display: flex; flex-direction: column; gap: var(--pkm-gap-xs); color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
+.pkm-form-row > label > :is(.pkm-input, .pkm-select, .pkm-textarea), .pkm-form-row > .pkm-form-field > :is(.pkm-input, .pkm-select, .pkm-textarea) { width: 100%; color: var(--pkm-fg); }
+.pkm-form-row > .pkm-btn, .pkm-form-row > .pkm-btn-split { flex: none; max-width: 100%; }
+.pkm-form-note { margin: var(--pkm-gap-xs) 0 0; color: var(--pkm-muted); font-size: var(--pkm-fs-s); overflow-wrap: anywhere; }
+.pkm-form-note.warn { color: var(--pkm-warn); } .pkm-form-note.err { color: var(--pkm-err); }
 .pkm-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .pkm-check > input { accent-color: var(--pkm-accent); }
 
 /* Chips, counts, status dots, legends */
-.pkm-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; font-size: var(--pkm-fs-xs); background: color-mix(in srgb, var(--pkm-fg) 8%, transparent); border: 1px solid transparent; }
+.pkm-chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; padding: 1px 8px; border-radius: 10px; font-size: var(--pkm-fs-xs); background: color-mix(in srgb, var(--pkm-fg) 8%, transparent); border: 1px solid transparent; }
 button.pkm-chip { cursor: pointer; }
 .pkm-chip[aria-pressed="true"], .pkm-chip.on { border-color: var(--pkm-accent); color: var(--pkm-accent); }
 .pkm-count { font-size: var(--pkm-fs-xs); padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--pkm-fg) 10%, transparent); color: var(--pkm-muted); font-weight: 600; }
@@ -276,7 +300,7 @@ button.pkm-chip { cursor: pointer; }
 .pkm-card { background: var(--pkm-raised); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); padding: var(--pkm-gap-m); }
 .pkm-card.selectable { cursor: pointer; } .pkm-card.selectable:hover { border-color: var(--pkm-muted); }
 .pkm-card.active { border-color: var(--pkm-accent); }
-.pkm-grid { display: grid; gap: var(--pkm-gap-m); grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.pkm-grid { display: grid; gap: var(--pkm-gap-m); grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
 
 /* List rows with hover actions */
 .pkm-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); overflow: hidden; }
@@ -293,8 +317,9 @@ button.pkm-chip { cursor: pointer; }
 .pkm-grip { color: var(--pkm-muted); cursor: grab; }
 
 /* Facts: label / value pairs (dl.pkm-facts > div > dt + dd) in a responsive grid */
-.pkm-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--pkm-gap-s) var(--pkm-gap-m); margin: var(--pkm-gap-s) 0; }
+.pkm-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: var(--pkm-gap-s) var(--pkm-gap-m); margin: var(--pkm-gap-s) 0; }
 .pkm-facts > div { min-width: 0; }
+.pkm-facts > div.wide { grid-column: 1 / -1; }   /* a long value (a path, a URL, a command) gets the whole row */
 .pkm-facts dt { color: var(--pkm-muted); font-size: var(--pkm-fs-xs); }
 .pkm-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 
@@ -310,6 +335,8 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 
 /* Tables */
 .pkm-table { border-collapse: collapse; width: 100%; font-size: var(--pkm-fs-s); }
+/* A table wider than its pane (a side bar) scrolls sideways in its wrapper, never the whole view. */
+.pkm-table-wrap { max-width: 100%; overflow-x: auto; }
 .pkm-table th { text-align: start; color: var(--pkm-muted); font-weight: 600; border-bottom: 1px solid var(--pkm-border); padding: 5px 8px; }
 .pkm-table td { border-bottom: 1px solid color-mix(in srgb, var(--pkm-border) 60%, transparent); padding: 5px 8px; }
 .pkm-table tr:hover td { background: var(--pkm-hover); }
@@ -371,7 +398,7 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-banner.err { border-inline-start-color: var(--pkm-err); background: color-mix(in srgb, var(--pkm-err) 8%, var(--pkm-raised)); } .pkm-banner.err > .codicon { color: var(--pkm-err); }
 
 /* Feedback */
-.pkm-empty { margin: var(--pkm-gap-l) auto; padding: var(--pkm-gap-l); text-align: center; color: var(--pkm-muted); border: 1px dashed var(--pkm-border); border-radius: var(--pkm-radius-l); max-width: 520px; }
+.pkm-empty { margin: var(--pkm-gap-l) auto; padding: var(--pkm-gap-l) clamp(var(--pkm-gap-s), 4vw, var(--pkm-gap-l)); text-align: center; color: var(--pkm-muted); border: 1px dashed var(--pkm-border); border-radius: var(--pkm-radius-l); max-width: 520px; }
 .pkm-error { color: var(--pkm-err); }
 /* How current the shown data is (PKM.cachedQuery `status`): "Updating…" while it loads, "Updated 3 s ago" after. */
 .pkm-freshness { display: inline-flex; align-items: center; gap: var(--pkm-gap-xs); color: var(--pkm-muted); font-size: var(--pkm-fs-xs); white-space: nowrap; }
@@ -394,12 +421,12 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-chip.err { color: var(--pkm-err); border-color: var(--pkm-err); }
 
 /* Find control (VS Code find widget): input with count and inline icon toggles (.on / aria-pressed) */
-.pkm-find { display: inline-flex; align-items: center; min-width: 0; border: 1px solid var(--pkm-input-border); border-radius: var(--pkm-radius-s); background: var(--pkm-input); overflow: hidden; }
+.pkm-find { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--pkm-input-border); border-radius: var(--pkm-radius-s); background: var(--pkm-input); overflow: hidden; }
 .pkm-find:focus-within { border-color: var(--pkm-accent); }
-.pkm-find > input { flex: 1; min-width: 80px; border: 0; background: transparent; padding: 4px 8px; font-size: var(--pkm-fs-s); outline: none; }
+.pkm-find > input { flex: 1 1 80px; min-width: 0; border: 0; background: transparent; padding: 4px 8px; font-size: var(--pkm-fs-s); outline: none; }
 .pkm-find > input::placeholder { color: var(--vscode-input-placeholderForeground, #989898); }
 .pkm-find > .pkm-count { margin: 0 4px; white-space: nowrap; }
-.pkm-find > button { align-self: stretch; min-width: 26px; padding: 0 6px; border: 0; border-inline-start: 1px solid var(--pkm-border); background: transparent; color: var(--pkm-muted); cursor: pointer; font-size: var(--pkm-fs-xs); }
+.pkm-find > button { flex: none; align-self: stretch; min-width: 26px; padding: 0 6px; border: 0; border-inline-start: 1px solid var(--pkm-border); background: transparent; color: var(--pkm-muted); cursor: pointer; font-size: var(--pkm-fs-xs); }
 .pkm-find > button:hover { color: var(--pkm-fg); background: var(--pkm-hover); }
 .pkm-find > button.on, .pkm-find > button[aria-pressed="true"] { color: var(--pkm-accent); }
 
@@ -413,15 +440,20 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-prose blockquote { margin: 0; padding: 2px var(--pkm-gap-m); border-inline-start: 3px solid var(--pkm-border); color: var(--pkm-muted); }
 .pkm-prose table { border-collapse: collapse; } .pkm-prose td, .pkm-prose th { border: 1px solid var(--pkm-border); padding: 3px 8px; }
 
-/* Item PKM cannot load (PKM.invalidItem): .pkm-invalid (.off disabled) > header (codicon, .pkm-title, .pkm-meta path) + ul (problem, .pkm-invalid-fix) + .pkm-invalid-actions */
+/* Item PKM cannot load (PKM.invalidItem): .pkm-invalid (.off disabled, .warn / .info tone) > header (codicon, .pkm-title, .pkm-meta path) + ul (problem, .pkm-invalid-fix) + .pkm-invalid-actions */
 .pkm-invalid { display: flex; flex-direction: column; gap: var(--pkm-gap-s); padding: 8px 12px; border: 1px solid var(--pkm-border); border-inline-start: 3px solid var(--pkm-err);
   border-radius: var(--pkm-radius-m); background: color-mix(in srgb, var(--pkm-err) 5%, var(--pkm-raised)); min-width: 0; }
 .pkm-invalid.off { border-inline-start-color: var(--pkm-idle); background: var(--pkm-raised); }
-.pkm-invalid > header { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
+.pkm-invalid > header { display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--pkm-gap-s); min-width: 0; }
 .pkm-invalid > header > .codicon { flex: none; color: var(--pkm-err); }
 .pkm-invalid.off > header > .codicon { color: var(--pkm-idle); }
+/* A problem card of another tone (Settings › Status: a degraded plugin is .warn, a dismissible note .info). */
+.pkm-invalid.warn { border-inline-start-color: var(--pkm-warn); background: color-mix(in srgb, var(--pkm-warn) 5%, var(--pkm-raised)); }
+.pkm-invalid.warn > header > .codicon { color: var(--pkm-warn); }
+.pkm-invalid.info { border-inline-start-color: var(--pkm-info); background: color-mix(in srgb, var(--pkm-info) 5%, var(--pkm-raised)); }
+.pkm-invalid.info > header > .codicon { color: var(--pkm-info); }
 .pkm-invalid > header .pkm-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pkm-invalid > header .pkm-meta { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pkm-muted); font: var(--pkm-fs-xs) var(--pkm-font-mono); }
+.pkm-invalid > header .pkm-meta { margin-inline-start: auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pkm-muted); font: var(--pkm-fs-xs) var(--pkm-font-mono); }
 .pkm-invalid > ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: column; gap: 3px; }
 .pkm-invalid-fix { display: block; color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
 .pkm-invalid-actions { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-xs); }
@@ -466,7 +498,8 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 
 /* Modal dialog (sandboxed views cannot use confirm / prompt): .pkm-dialog > .pkm-dialog-box > h3, p, input, .pkm-dialog-actions */
 .pkm-dialog { position: fixed; inset: 0; z-index: 900; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; background: rgba(0, 0, 0, .45); }
-.pkm-dialog-box { width: min(520px, 92vw); display: flex; flex-direction: column; gap: var(--pkm-gap-m); padding: var(--pkm-gap-m) var(--pkm-gap-l); background: var(--pkm-raised); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-l); box-shadow: var(--pkm-shadow); }
+/* A dialog is a pkm-content container too: a view's @container pkm-content rules follow the dialog's width inside it. */
+.pkm-dialog-box { container: pkm-content / inline-size; width: min(520px, 92vw); display: flex; flex-direction: column; gap: var(--pkm-gap-m); padding: var(--pkm-gap-m) var(--pkm-gap-l); background: var(--pkm-raised); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-l); box-shadow: var(--pkm-shadow); }
 .pkm-dialog-box > p { margin: 0; white-space: pre-wrap; font-size: var(--pkm-fs-s); }
 .pkm-dialog-box.wide > header, .pkm-dialog-box.wide > .pkm-dialog-actions { position: sticky; z-index: 1; background: var(--pkm-raised); padding-block: var(--pkm-gap-s); }
 .pkm-dialog-box.wide > header { top: calc(-1 * var(--pkm-gap-m)); border-bottom: 1px solid var(--pkm-border); }
