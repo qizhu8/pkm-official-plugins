@@ -14,8 +14,8 @@
     "ru": "Настоящий браузер",
     "ar": "متصفح حقيقي"
   },
-  "description": "Optional: a real browser for you — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
-  "version": "0.4.1",
+  "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+  "version": "0.5.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -110,7 +110,7 @@
     "tools": [
       {
         "name": "identities",
-        "description": "List the user's browser identities (name, country, proxy, whether agents have access). Agents get nothing else until the user grants access to an identity or window in PKM › Tools › Browser.",
+        "description": "List the user's browser identities (name, country, proxy, whether agents have access). Agents get nothing else until the user grants access to an identity or window in PKM › Tools › Browser › My browser.",
         "readOnly": true,
         "inputSchema": {
           "type": "object",
@@ -586,18 +586,18 @@
     "views": [
       {
         "id": "browser",
-        "title": "Browser",
+        "title": "My browser",
         "titles": {
-          "zh-hans": "浏览器",
-          "es": "Navegador",
-          "ja": "ブラウザー",
-          "ko": "브라우저",
-          "fr": "Navigateur",
-          "de": "Browser",
-          "pt-br": "Navegador",
-          "it": "Browser",
-          "ru": "Браузер",
-          "ar": "المتصفح"
+          "zh-hans": "我的浏览器",
+          "es": "Mi navegador",
+          "ja": "マイ ブラウザー",
+          "ko": "내 브라우저",
+          "fr": "Mon navigateur",
+          "de": "Mein Browser",
+          "pt-br": "Meu navegador",
+          "it": "Il mio browser",
+          "ru": "Мой браузер",
+          "ar": "متصفحي"
         },
         "location": "main",
         "entry": "ui/index.html",
@@ -734,7 +734,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "71e753d7099e39264521607a7578cd9263b666ae21b660a2465f0c7949868f52",
+    "dist/index.js": "a059275ddbd077be7a1d3636311cdab8bd1d343b59cf9ab9e4b4f812be48b425",
     "dist/launcher.js": "80190d3d1e5c12f0b65d676c96db5779674b4f6d15c550beaf5d94d819dc5773",
     "ui/app.js": "6e9bed5c784f71a1191a5cc99e6584b88bb7e0e2e643f60f949f415182f62e68",
     "ui/index.html": "956b4c82ffdd267baab180e567d29d759d21fb5530a615938c97183b4810711f",
@@ -766,8 +766,8 @@
       }
     ],
     "why": {
-      "en": "PKM's own agent browser (pkm.browser) keeps working without it.",
-      "zh-hans": "PKM 自带的智能体浏览器（pkm.browser）不依赖它。"
+      "en": "PKM's own Agent activity (Tools › Browser, the browser agents use for you, pkm.browser) keeps working without it.",
+      "zh-hans": "PKM 自带的“智能体活动”（工具 › 浏览器，智能体替你使用的浏览器，pkm.browser）不依赖它。"
     },
     "next": {
       "en": "Installing adds only the code (about 0.6 MB). PKM then opens its setup: use Chrome or Edge already on this computer, or download the pinned engine (about 210 MB). Nothing is downloaded until you click.",
@@ -819,8 +819,8 @@
         },
         "required": false,
         "description": {
-          "en": "Creates “Personal” with that engine. Add identities with a country, proxy or burn-after-use in Tools › Browser at any time.",
-          "zh-hans": "用该引擎创建“Personal”。随时可以在 工具 › 浏览器 里添加带国家、代理或用后即焚的身份。"
+          "en": "Creates “Personal” with that engine. Add identities with a country, proxy or burn-after-use in Tools › Browser › My browser at any time.",
+          "zh-hans": "用该引擎创建“Personal”。随时可以在 工具 › 浏览器 › 我的浏览器 里添加带国家、代理或用后即焚的身份。"
         }
       }
     ],
@@ -836,16 +836,16 @@
       {
         "kind": "window",
         "text": {
-          "en": "A window opens as its own browser window on your desktop. Without a desktop (e.g. Remote-SSH) choose “Inside PKM” and use it in Tools › Browser.",
-          "zh-hans": "窗口作为独立的浏览器窗口在你的桌面上打开。没有桌面时（例如 Remote-SSH）选择“在 PKM 内”，在 工具 › 浏览器 里使用。"
+          "en": "A window opens as its own browser window on your desktop. Without a desktop (e.g. Remote-SSH) choose “Inside PKM” and use it in Tools › Browser › My browser.",
+          "zh-hans": "窗口作为独立的浏览器窗口在你的桌面上打开。没有桌面时（例如 Remote-SSH）选择“在 PKM 内”，在 工具 › 浏览器 › 我的浏览器 里使用。"
         }
       },
       {
         "kind": "tool",
         "id": "open_window",
         "text": {
-          "en": "Agents see your identities; they open, read and drive a window only after you grant it in Tools › Browser › Agent access.",
-          "zh-hans": "智能体能看到你的身份；只有你在 工具 › 浏览器 › 智能体访问 里授权后，它们才能打开、读取和操作窗口。"
+          "en": "Agents see your identities; they open, read and drive a window only after you grant it in Tools › Browser › My browser › Agent access.",
+          "zh-hans": "智能体能看到你的身份；只有你在 工具 › 浏览器 › 我的浏览器 › 智能体访问 里授权后，它们才能打开、读取和操作窗口。"
         }
       },
       {

@@ -7,6 +7,10 @@ never installed, enabled or downloaded by itself. It still lives in this reposit
 `CHANGELOG.md`) lets `pkm-plugin repo add-plugin --from plugins/real-browser` + `catalog build` publish it in the
 official plugin source.
 
+In PKM it is **Tools › Browser › My browser**, next to **Agent activity** (pkm.browser, part of PKM: the browser agents
+use on their own, where you watch, take over and confirm). Until it is installed, My browser says what it is and offers
+to install it.
+
 
 ## What it does
 

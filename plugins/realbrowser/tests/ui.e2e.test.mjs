@@ -1,4 +1,4 @@
-// L2 (UI): the Browser view (Tools › Browser, preview) in the real PKM shell, in Chromium: no page errors while
+// L2 (UI): the My browser view (Tools › Browser › My browser) in the real PKM shell, in Chromium: no page errors while
 // clicking through the engine download offer, identities, every part (overview with a running window and an agent
 // grant, network and location, cookies, audio, agents) and the dialogs, in English and Simplified Chinese; then the
 // marketplace's uninstall dialog, which offers the engine and the identities separately, with sizes.
