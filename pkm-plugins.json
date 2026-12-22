@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 8,
+  "sequence": 9,
   "plugins": [
     {
       "id": "example.hello",
@@ -485,6 +485,31 @@
           "publishedAt": "2026-12-20T23:39:12.652Z"
         }
       ]
+    },
+    {
+      "id": "pkm.desktop",
+      "name": "Desktop Control",
+      "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a04be555c2708465474224710de6cbd24f5293ea42f5230a03874780349527e7",
+            "size": 360395,
+            "path": "artifacts/pkm.desktop-0.1.0.tgz"
+          },
+          "manifestSha256": "6b1f82fe2865ea5463aebe06b59960da93e0d02fa710269427e0d20c3349a2ad",
+          "changelog": "- First version (Preview, Windows): Desktop Control — PKM Chat does a task on your Windows computer with its screen,\n  mouse and keyboard while you watch. You allow each session (15 / 30 / 120 minutes) on the screen or on the card in\n  PKM Chat; moving the mouse or typing pauses it at once, Esc twice or Ctrl+Alt+Space stops it. Sending, posting and\n  deleting wait for a countdown you can stop; permanent deletes, payments, installs and anything the agent did not\n  explain wait for your approval. Password fields, admin prompts and blocked apps are always handed to you. Screen\n  images go only to the model you chose, as memory-only frames, and are never stored; the task history keeps words.\n- The desktop helper (pkm-desktop-helper.exe) captures the screen (GDI, changed tiles), reads the window's UI\n  Automation tree, sends input with SendInput, watches your physical mouse and keyboard with Raw Input and draws the\n  overlay (status bar, cards, cursor halo, target highlight), all excluded from screen capture.\n- Provides `pkm.computer` v2 (environment `local-desktop`) for other agents and `pkm.desktop` v1 for PKM's UI.",
+          "publishedAt": "2026-12-22T22:51:20.014Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -658,7 +683,21 @@
           "changelog": "pkm.retrieval-dense 1.0.0, pkm.retrieval-adaptive 1.0.0"
         }
       ]
+    },
+    {
+      "id": "desktop",
+      "name": "Desktop Control (Preview)",
+      "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.desktop": "0.1.0"
+          },
+          "changelog": "pkm.desktop 0.1.0"
+        }
+      ]
     }
   ],
-  "generatedAt": "2026-12-22T09:48:55.942Z"
+  "generatedAt": "2026-12-22T22:51:20.014Z"
 }
