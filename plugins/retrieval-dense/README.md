@@ -46,7 +46,7 @@
 
 | 方法 | 说明 |
 |---|---|
-| `list` | 状态（白话 `message` 和 `state`: no-model / building / loading / ready / needs-permission / runtime-error / error）、配置、可选的 Python 环境、存放位置、目录里的模型、已装的模型、下载任务 |
+| `list` | 状态（白话 `message` 和 `state`: no-model / building / preparing / loading / ready / needs-permission / runtime-error / error；`needs`: model / environment / packages / permission；`operation`、`downloads`、`downloaded`（`inUse`））、配置、可选的 Python 环境、存放位置、目录里的模型、已装的模型、下载任务 |
 | `install {model}` | 下载目录里的模型（固定版本，每个文件的大小和 SHA-256 都要对上）。先请求访问下载站点的网络权限（`huggingface.co` 时还有 `*.huggingface.co`、`*.hf.co`，用于 CDN 跳转），未批准时返回 `{state: "needs-approval", approval}`。后台下载，`list.jobs` 报进度；不一致即失败，暂存目录删除 |
 | `import {path, id?, name?, prompts?}` | 导入本地文件夹（Hugging Face 缓存快照、复制的模型文件夹、pkm-hash 测试模型）。先请求只读访问该文件夹（HF 缓存快照授权其 `models--…` 仓库文件夹，因为快照是指向 blobs 的符号链接），再由沙箱里的子进程（`find`、`cp -L`）复制。文件与目录模型一致时只复制目录里的文件并核对公布的校验和（`pinned: true`）；否则复制全部并记录导入时的校验和 |
 | `verify {id}` | 重算每个文件的大小和 SHA-256；损坏的模型不能启用 |
@@ -127,3 +127,11 @@ node --test tests/stack.e2e.test.mjs       # 真实内核 + 默认沙箱
 PKM_DENSE_REAL=1 node --test tests/stack.e2e.test.mjs      # 另外导入并运行真实的 e5-small（需要 HF 缓存和 pkm-retrieval 环境）
 PKM_DENSE_DOWNLOAD=1 node --test tests/stack.e2e.test.mjs  # 另外经内核出口代理从 huggingface.co 下载 e5-small（约 470 MB）
 ```
+
+## 实时状态
+
+索引构建或更新（`build` / `update`：read → prepare → load → embed，embed 带已嵌入 / 总数）、模型启动（`start`：prepare 检查
+Python 和包、load 加载模型）和模型下载（`download`，字节）都作为 SDK 操作发布在 `retrieval.backend.operation`；PKM 的
+`pkm.retrieval` 把它们变成 Router 的工作状态（“正在构建索引 1,234/10,512 篇 · 剩余 3 分钟”），Status › Who is busy 通过
+`pkm.monitor heartbeat`（`phase`、`done` / `total`）显示同一步骤。设置 › 检索模型里模型显示“使用中”或“已下载，未使用”；已下载
+但没有启用任何模型时，横幅说明并给出一个按钮“使用 E5 Small”。

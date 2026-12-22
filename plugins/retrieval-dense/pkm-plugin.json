@@ -6,7 +6,7 @@
     "zh-hans": "向量检索（本地模型）"
   },
   "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -52,6 +52,9 @@
         "topic": "root.changed",
         "wake": true
       }
+    ],
+    "publish": [
+      "retrieval.backend.operation"
     ]
   },
   "resources": {
@@ -73,15 +76,15 @@
     ]
   },
   "files": {
-    "dist/index.js": "9e1164c41ff23a952da53be0a1e9c277c48067d717ce191d1e8c3a0eab08fbba",
+    "dist/index.js": "3d5a82bfeb6fc61cbc984da154db09a469c49381d2f58961c68137b4b6bcb2ef",
     "ui/index.html": "ece0d733f2f300c6f398acd9aced3188e49e3f3272f28ee62501671bea7587df",
-    "ui/locales/en.js": "31a325eb6e10bf59c719d074248fca08a6ad9dc2c1146bbaec4ed75342ad8375",
-    "ui/locales/zh-hans.js": "a21320f79add81bd139b7b33bd05ea1a7b9a49478465a73d770145a9156056f7",
-    "ui/models.js": "63b7bdbc5afa15b925d3dc3d05047425b38d1c50e924c7fe0e50ce775428fc88",
+    "ui/locales/en.js": "df34e53a18746bbb0ed7c3a92609dc7745dbc512d458b05c7abcf598205ee26b",
+    "ui/locales/zh-hans.js": "f734c5992bf1917a6523224e52527267a6d336275bf4801508e3a3e5f5a2d0d3",
+    "ui/models.js": "73b55d2eaebd621cc5656224ecc0367fcb6f648cd74336bbaac45e05691a73fd",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "612e5af8bb32403751b961b0d1860344cfe6b420c6b3f4946b3a78b9238c3657",
-    "ui/pkm-ui/pkm-ui.js": "ee4df9e3c0ad1b3ccab75469fee4aa0cbc2e67f86b1e70c4ef568539cb16e2ee"
+    "ui/pkm-ui/pkm-ui.css": "e312333a163e84cc18271f858ff8ba5da0e08d41e50c2016026f9a286cfe4e85",
+    "ui/pkm-ui/pkm-ui.js": "49f202bcae3c11fb9df226dde80f2da5029cf682c8b4acbf326575d28b351ecf"
   },
   "setup": {
     "gives": [

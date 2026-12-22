@@ -34,7 +34,7 @@ PKM.i18n.register("en", {
   "dense.model.downloaded": "downloaded",
   "dense.model.imported": "imported",
   "dense.model.inUse": "In use",
-  "dense.model.installed": "Installed",
+  "dense.model.installed": "Downloaded, not in use",
   "dense.model.pinned": "files match the published checksums",
   "dense.model.unpinned": "checked against the checksums taken at import",
   "dense.model.damaged": "Damaged",
@@ -86,7 +86,7 @@ PKM.i18n.register("en", {
   "dense.models.chooseOne": "Choose one model. You need only one; you can switch later.",
   "dense.models.switch": "Switch to another model",
   "dense.model.recommended": "Recommended",
-  "dense.model.active": "Active · used by the index",
+  "dense.model.active": "In use · builds the index and answers",
   "dense.model.cancel": "Cancel the download",
   "dense.model.downloadingNamed": "Downloading {model}…",
   "dense.model.switchTo": "Switch to {model}",
@@ -116,5 +116,7 @@ PKM.i18n.register("en", {
   "dense.custom.check": "Check",
   "dense.custom.checking": "Checking…",
   "dense.custom.line": "{repository} at {revision}",
-  "dense.custom.unmeasured": "Unmeasured — not part of the research; treat its results as a trial until evaluated."
+  "dense.custom.unmeasured": "Unmeasured — not part of the research; treat its results as a trial until evaluated.",
+  "dense.state.downloadedOff": "Downloaded but not switched on: dense search is off until you choose a model. Keyword search answers meanwhile.",
+  "dense.state.preparing": "Preparing the model: starting Python and checking its packages."
 });
