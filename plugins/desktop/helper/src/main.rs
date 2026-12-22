@@ -1,0 +1,597 @@
+//! pkm-desktop-helper: the only part of PKM Desktop Control that sees the screen and uses the mouse and keyboard.
+//!
+//! Started by the pkm.desktop plugin through `pkm.process` (privilege `desktop`), it speaks one JSON message per line on
+//! stdin/stdout: requests `{id, op, …}` → `{id, ok: true, result}` / `{id, ok: false, error}`, and events `{event, …}`.
+//! It has no network access of its own and writes nothing to disk; frames exist only in memory and leave it as base64
+//! JPEG in the `observe` reply. The user always wins: physical input pauses the agent here, without asking PKM.
+//!
+//! `--backend sim` runs the scripted fake desktop (tests, Linux); `--backend win` (default on Windows) the real one.
+
+mod core;
+#[cfg(windows)]
+mod win;
+
+use crate::core::engine::{self, Mapping};
+use crate::core::frame;
+use crate::core::guard::{EscEsc, Interrupt, MouseMotion, Stop};
+use crate::core::motion::Speed;
+use crate::core::{now_ms, Desktop, Point, Rect};
+use base64::Engine as _;
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// After Allow or Resume, the user's hand is still on the mouse: 1.5 s before movement counts as taking over.
+const GRACE_MS: u64 = 1500;
+
+/// What the overlay shows. The Windows backend draws it (click-through, excluded from screen capture); the fake desktop
+/// only records it.
+pub trait Overlay: Send + Sync {
+    /// `state`: `off`, `working`, `paused`, `confirm`, `handoff`, `grant`; `text`: the status line.
+    fn status(&self, state: &str, text: &str, labels: &Value);
+    /// A card `{card, title, lines, buttons: [{id, label, primary?}], deadline?}` (grant, countdown, approval, handoff,
+    /// "still there?"). Physical clicks on its buttons become `{event: "card", card, button}`.
+    fn card(&self, card: &Value);
+    /// `*` hides every card.
+    fn hide_card(&self, id: &str);
+    /// The agent's cursor halo (None hides it) and the element it is about to click.
+    fn halo(&self, p: Option<Point>);
+    fn target(&self, r: Option<Rect>);
+    fn annotate(&self, shape: &str, at: Point, text: &str, ttl_ms: u64);
+    /// Whether the screen point is on one of the overlay's clickable windows (cards, status bar).
+    fn hit(&self, p: Point) -> bool;
+    fn snapshot(&self) -> Value {
+        Value::Null
+    }
+}
+
+/// The fake desktop's overlay: remembers what would be shown.
+#[derive(Default)]
+struct Recorded {
+    state: Mutex<Value>,
+}
+
+impl Overlay for Recorded {
+    fn status(&self, state: &str, text: &str, _labels: &Value) {
+        self.state.lock().unwrap()["status"] = json!({ "state": state, "text": text });
+    }
+    fn card(&self, card: &Value) {
+        self.state.lock().unwrap()["card"] = card.clone();
+    }
+    fn hide_card(&self, id: &str) {
+        let mut s = self.state.lock().unwrap();
+        if id == "*" || s["card"]["card"] == id {
+            s["card"] = Value::Null;
+        }
+    }
+    fn halo(&self, _p: Option<Point>) {}
+    fn target(&self, _r: Option<Rect>) {}
+    fn annotate(&self, shape: &str, at: Point, text: &str, _ttl: u64) {
+        self.state.lock().unwrap()["annotation"] = json!({ "shape": shape, "x": at.x, "y": at.y, "text": text });
+    }
+    fn hit(&self, _p: Point) -> bool {
+        false
+    }
+    fn snapshot(&self) -> Value {
+        self.state.lock().unwrap().clone()
+    }
+}
+
+#[derive(Default)]
+struct Session {
+    active: bool,
+    paused: bool,
+    blocked: Vec<String>,
+    allowed: Vec<String>,
+    speed: Option<Speed>,
+    labels: Value,
+    title: String,
+}
+
+pub struct Shared {
+    out: Mutex<std::io::Stdout>,
+    pub interrupt: Arc<Interrupt>,
+    session: Mutex<Session>,
+    desktop: Mutex<Box<dyn Desktop>>,
+    pub(crate) overlay: Box<dyn Overlay>,
+    busy: AtomicBool,
+    hashes: Mutex<Option<Vec<u64>>>,
+    seq: AtomicU64,
+    snapshot: AtomicU64,
+    last_physical: AtomicU64,
+    /// Physical input does not count as taking over until then: the hand that just clicked Allow or Resume.
+    grace_until: AtomicU64,
+    watch: Mutex<(EscEsc, MouseMotion)>,
+    /// The last frame's mapping (frame px ↔ screen px).
+    mapping: Mutex<Mapping>,
+    backend: &'static str,
+}
+
+impl Shared {
+    pub fn emit(&self, value: Value) {
+        let mut out = self.out.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = writeln!(out, "{value}");
+        let _ = out.flush();
+    }
+
+    fn speed(&self) -> Speed {
+        self.session.lock().unwrap().speed.unwrap_or(Speed::Normal)
+    }
+
+    fn status_text(&self, state: &str) {
+        let s = self.session.lock().unwrap();
+        let key = match state { "paused" => "paused", "confirm" => "confirm", "handoff" => "handoff", _ => "working" };
+        let label = s.labels[key].as_str().map(str::to_string).unwrap_or_else(|| match key { "paused" => "PKM paused", _ => "PKM is working" }.into());
+        let text = if s.title.is_empty() { label } else { format!("{label} · {}", s.title) };
+        let labels = s.labels.clone();
+        drop(s);
+        self.overlay.status(state, &text, &labels);
+    }
+
+    fn pause(&self, event: Value) {
+        {
+            let mut s = self.session.lock().unwrap();
+            if !s.active || s.paused {
+                return;
+            }
+            s.paused = true;
+        }
+        self.interrupt.raise(Stop::Takeover);
+        self.overlay.halo(None);
+        self.overlay.target(None);
+        self.status_text("paused");
+        self.emit(event);
+    }
+
+    fn stop(&self, reason: &str) {
+        let active = self.session.lock().unwrap().active;
+        if !active {
+            return;
+        }
+        self.interrupt.raise(Stop::Stop);
+        self.emit(json!({ "event": "stop", "reason": reason }));
+    }
+
+    /// A physical mouse event (not ours). `over_overlay`: the pointer is on a card or the status bar (moving there to
+    /// click Stop or Send now is not taking over).
+    pub fn physical_mouse(&self, dx: i32, dy: i32, button_or_wheel: bool, over_overlay: bool) {
+        let now = now_ms();
+        self.last_physical.store(now, Ordering::SeqCst);
+        if over_overlay || now < self.grace_until.load(Ordering::SeqCst) {
+            return;
+        }
+        let moved = self.watch.lock().unwrap().1.delta(dx, dy, now);
+        if moved || button_or_wheel {
+            self.pause(json!({ "event": "takeover", "reason": if button_or_wheel { "click" } else { "mouse" } }));
+        }
+    }
+
+    /// A physical key press (not ours): Esc twice stops, Ctrl+Alt+Space stops, Ctrl+Alt+P pauses or resumes; any other
+    /// key takes over.
+    pub fn physical_key(&self, vk: u16, ctrl: bool, alt: bool) {
+        use crate::core::keys::*;
+        let now = now_ms();
+        self.last_physical.store(now, Ordering::SeqCst);
+        if ctrl && alt && vk == VK_SPACE {
+            let active = self.session.lock().unwrap().active;
+            if active { self.stop("shortcut") } else { self.emit(json!({ "event": "shortcut" })) }
+            return;
+        }
+        if ctrl && alt && vk == VK_P {
+            let paused = self.session.lock().unwrap().paused;
+            if paused { self.emit(json!({ "event": "resume", "by": "shortcut" })) } else { self.pause(json!({ "event": "takeover", "reason": "shortcut" })) }
+            return;
+        }
+        if vk == VK_ESCAPE && self.watch.lock().unwrap().0.press(now) {
+            self.stop("esc-esc");
+            return;
+        }
+        if matches!(vk, VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN) || now < self.grace_until.load(Ordering::SeqCst) {
+            return;
+        }
+        self.pause(json!({ "event": "takeover", "reason": "keyboard" }));
+    }
+
+    /// A physical click on a card button or the status bar.
+    pub fn overlay_click(&self, card: &str, button: &str) {
+        if card == "status" {
+            match button {
+                "stop" => self.stop("overlay"),
+                "pause" => self.pause(json!({ "event": "takeover", "reason": "overlay" })),
+                "resume" => self.emit(json!({ "event": "resume", "by": "overlay" })),
+                _ => {}
+            }
+            return;
+        }
+        self.emit(json!({ "event": "card", "card": card, "button": button }));
+    }
+
+    /// Windows session changes: `lock` pauses; `unlock` is only reported.
+    pub fn session_event(&self, what: &str) {
+        if what == "lock" {
+            self.pause(json!({ "event": "lock" }));
+        } else {
+            self.emit(json!({ "event": what }));
+        }
+    }
+}
+
+fn frame_rect(m: &Mapping, r: Rect) -> Value {
+    let a = m.to_frame(Point { x: r.x, y: r.y });
+    json!({ "x": a.x, "y": a.y, "width": (r.width as f64 * m.scale).round() as i32, "height": (r.height as f64 * m.scale).round() as i32 })
+}
+
+fn element_json(m: &Mapping, e: &crate::core::Element) -> Value {
+    let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
+    v["rect"] = frame_rect(m, e.rect);
+    if e.password {
+        if let Some(o) = v.as_object_mut() {
+            o.remove("value");
+        }
+    }
+    v
+}
+
+fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let max_edge = p["maxEdge"].as_u64().unwrap_or(1366).clamp(320, 2560) as usize;
+    let quality = p["quality"].as_u64().unwrap_or(70) as u8;
+    let mut desktop = shared.desktop.lock().unwrap();
+    let screen = desktop.screen();
+    let mut shot = desktop.capture()?;
+    let mut hashes = frame::tile_hashes(&shot);
+    // Settle: wait until the screen stops changing (two captures `settleMs` apart are equal), at most 2 s.
+    let settle = p["settleMs"].as_u64().unwrap_or(0).min(1000);
+    if settle > 0 {
+        let until = now_ms() + 2000;
+        while now_ms() < until {
+            std::thread::sleep(std::time::Duration::from_millis(settle));
+            let next = desktop.capture()?;
+            let next_hashes = frame::tile_hashes(&next);
+            let same = next_hashes == hashes;
+            shot = next;
+            hashes = next_hashes;
+            if same {
+                break;
+            }
+        }
+    }
+    let changed = frame::changed(shared.hashes.lock().unwrap().as_deref(), &hashes);
+    *shared.hashes.lock().unwrap() = Some(hashes);
+    // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
+    let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
+    let (mut rgb, mut scale) = frame::downscale(&shot, max_edge);
+    let mut jpeg = frame::encode_jpeg(&rgb, quality)?;
+    let mut edge = max_edge;
+    for q in [55u8, 45, 40, 40, 40] {
+        if jpeg.len() <= max_bytes {
+            break;
+        }
+        if q == 40 {
+            edge = edge * 3 / 4;
+            (rgb, scale) = frame::downscale(&shot, edge.max(320));
+        }
+        jpeg = frame::encode_jpeg(&rgb, q)?;
+    }
+    drop(shot);
+    let map = Mapping { scale, origin: Point { x: screen.x, y: screen.y } };
+    *shared.mapping.lock().unwrap() = map;
+    let cursor = map.to_frame(desktop.cursor());
+    let foreground = desktop.foreground();
+    let mut out = json!({
+        "seq": shared.seq.fetch_add(1, Ordering::SeqCst) + 1, "width": rgb.width, "height": rgb.height, "scale": scale,
+        "screen": { "width": screen.width, "height": screen.height }, "cursor": { "x": cursor.x, "y": cursor.y },
+        "foreground": foreground, "changed": changed, "mime": "image/jpeg",
+        "idleMs": now_ms().saturating_sub(shared.last_physical.load(Ordering::SeqCst)),
+        "image": base64::engine::general_purpose::STANDARD.encode(&jpeg),
+    });
+    if let Some(tree) = p.get("uiTree").filter(|t| !t.is_null() && **t != Value::Bool(false)) {
+        let max = tree["maxNodes"].as_u64().unwrap_or(150).clamp(1, 600) as usize;
+        let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 30) as usize;
+        let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
+        let nodes: Vec<Value> = desktop.ui_tree(max, depth).iter().enumerate().map(|(i, n)| {
+            let mut v = element_json(&map, &n.element);
+            v["id"] = json!(format!("e{i}@s{snapshot}"));
+            v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
+            v
+        }).collect();
+        let truncated = nodes.len() >= max;
+        out["uiTree"] = json!({ "snapshot": format!("s{snapshot}"), "window": foreground.title, "nodes": nodes, "truncated": truncated });
+    }
+    Ok(out)
+}
+
+fn probe(shared: &Shared, p: &Value) -> Value {
+    let desktop = shared.desktop.lock().unwrap();
+    let map = *shared.mapping.lock().unwrap();
+    let targets: Vec<Value> = p["points"].as_array().map(|a| a.iter().map(|pt| {
+        let at = map.to_screen(pt["x"].as_f64().unwrap_or(-1.0), pt["y"].as_f64().unwrap_or(-1.0));
+        let mut window = serde_json::to_value(desktop.window_at(at)).unwrap_or(Value::Null);
+        if shared.overlay.hit(at) {
+            window["self"] = json!(true);
+        }
+        json!({ "window": window, "element": desktop.element_at(at).map(|e| element_json(&map, &e)) })
+    }).collect()).unwrap_or_default();
+    json!({ "targets": targets, "focused": desktop.focused().map(|e| element_json(&map, &e)), "foreground": desktop.foreground() })
+}
+
+fn act(shared: Arc<Shared>, id: Value, p: Value) {
+    if shared.busy.swap(true, Ordering::SeqCst) {
+        shared.emit(json!({ "id": id, "ok": false, "error": "busy: another batch is running" }));
+        return;
+    }
+    std::thread::spawn(move || {
+        let reply = (|| {
+            let (blocked, allowed, active, paused) = {
+                let s = shared.session.lock().unwrap();
+                (s.blocked.clone(), s.allowed.clone(), s.active, s.paused)
+            };
+            if !active {
+                return json!({ "status": "paused", "reason": "no session", "results": [] });
+            }
+            if paused {
+                return json!({ "status": "paused", "reason": "paused", "results": [] });
+            }
+            let actions: Vec<Value> = p["actions"].as_array().cloned().unwrap_or_default();
+            let speed = p["speed"].as_str().and_then(Speed::parse).unwrap_or_else(|| shared.speed());
+            let map = *shared.mapping.lock().unwrap();
+            let overlay = &shared.overlay;
+            for a in actions.iter().filter(|a| a["type"] == "annotate") {
+                let at = map.to_screen(a["x"].as_f64().unwrap_or(0.0), a["y"].as_f64().unwrap_or(0.0));
+                overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
+            }
+            let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, interrupt: &shared.interrupt, map,
+                on_move: &|pt| overlay.halo(Some(pt)), on_target: &|r| overlay.target(r),
+                sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
+            let outcome = {
+                let mut desktop = shared.desktop.lock().unwrap();
+                engine::run(desktop.as_mut(), &actions, &ctx)
+            };
+            overlay.halo(None);
+            overlay.target(None);
+            json!({ "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
+                "handoff": outcome.handoff.map(|(kind, reason)| json!({ "kind": kind, "reason": reason })) })
+        })();
+        shared.busy.store(false, Ordering::SeqCst);
+        shared.emit(json!({ "id": id, "ok": true, "result": reply }));
+    });
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// Handle one request; `None` when the reply is sent later (act).
+fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Result<Value, String>> {
+    Some(match op {
+        "hello" => {
+            let desktop = shared.desktop.lock().unwrap();
+            let screen = desktop.screen();
+            let (interactive, reason) = interactive(shared.backend);
+            Ok(json!({ "version": VERSION, "backend": shared.backend, "platform": std::env::consts::OS, "interactive": interactive, "reason": reason,
+                "displays": [{ "id": "primary", "x": screen.x, "y": screen.y, "width": screen.width, "height": screen.height, "scale": 1, "primary": true }],
+                "features": { "stream": false, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
+        }
+        "session.begin" => {
+            {
+                let mut s = shared.session.lock().unwrap();
+                *s = Session { active: true, paused: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]),
+                    speed: p["speed"].as_str().and_then(Speed::parse), labels: p["labels"].clone(),
+                    title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
+            }
+            shared.interrupt.clear();
+            *shared.hashes.lock().unwrap() = None;
+            shared.last_physical.store(now_ms(), Ordering::SeqCst);
+            shared.grace_until.store(now_ms() + GRACE_MS, Ordering::SeqCst);
+            shared.status_text("working");
+            Ok(json!({ "active": true }))
+        }
+        "overlay" => {
+            let state = p["state"].as_str().unwrap_or("working");
+            match p["text"].as_str() {
+                Some(text) => {
+                    let labels = shared.session.lock().unwrap().labels.clone();
+                    shared.overlay.status(state, text, &labels);
+                }
+                None => shared.status_text(state),
+            }
+            Ok(json!({ "shown": true }))
+        }
+        "card" => {
+            shared.overlay.card(p);
+            Ok(json!({ "shown": true }))
+        }
+        "card.hide" => {
+            shared.overlay.hide_card(p["card"].as_str().unwrap_or(""));
+            Ok(json!({ "hidden": true }))
+        }
+        "observe" => {
+            if shared.busy.load(Ordering::SeqCst) {
+                return Some(Err("busy: a batch is running".into()));
+            }
+            observe(shared, p)
+        }
+        "probe" => Ok(probe(shared, p)),
+        "act" => {
+            act(shared.clone(), id.clone(), p.clone());
+            return None;
+        }
+        "control" => {
+            match p["action"].as_str().unwrap_or("") {
+                "pause" => {
+                    shared.pause(json!({ "event": "paused", "by": "pkm" }));
+                    shared.interrupt.raise(Stop::Pause);
+                }
+                "resume" => {
+                    shared.session.lock().unwrap().paused = false;
+                    shared.grace_until.store(now_ms() + GRACE_MS, Ordering::SeqCst);
+                    shared.interrupt.clear();
+                    shared.status_text("working");
+                }
+                "stop" => shared.interrupt.raise(Stop::Stop),
+                "speed" => shared.session.lock().unwrap().speed = p["value"].as_str().and_then(Speed::parse),
+                other => return Some(Err(format!("unknown control {other}"))),
+            }
+            Ok(json!({ "ok": true }))
+        }
+        "session.end" => {
+            shared.interrupt.raise(Stop::Stop);
+            {
+                let mut s = shared.session.lock().unwrap();
+                s.active = false;
+                s.paused = false;
+            }
+            shared.overlay.status("off", "", &Value::Null);
+            shared.overlay.hide_card("*");
+            shared.overlay.halo(None);
+            shared.overlay.target(None);
+            Ok(json!({ "ended": true }))
+        }
+        "sim.physical" if shared.backend == "sim" => {
+            use crate::core::keys::{VK_ESCAPE, VK_SPACE};
+            // Tests act at once after Allow; `respectGrace` keeps the grace period to test it.
+            if p["respectGrace"] != true {
+                shared.grace_until.store(0, Ordering::SeqCst);
+            }
+            match p["kind"].as_str().unwrap_or("mouse") {
+                "mouse" => shared.physical_mouse(40, 0, false, false),
+                "esc" => {
+                    shared.physical_key(VK_ESCAPE, false, false);
+                    shared.physical_key(VK_ESCAPE, false, false);
+                }
+                "shortcut" => shared.physical_key(VK_SPACE, true, true),
+                "card" => shared.overlay_click(p["card"].as_str().unwrap_or(""), p["button"].as_str().unwrap_or("")),
+                "lock" => shared.session_event("lock"),
+                other => return Some(Err(format!("unknown physical input {other}"))),
+            }
+            Ok(json!({ "ok": true }))
+        }
+        "sim.scene" if shared.backend == "sim" => {
+            let mut desktop = shared.desktop.lock().unwrap();
+            sim_scene(desktop.as_mut(), p["show"].as_str().unwrap_or(""))
+        }
+        "sim.state" if shared.backend == "sim" => {
+            let mut desktop = shared.desktop.lock().unwrap();
+            let log = desktop.as_sim().map(|s| s.log.clone()).unwrap_or_default();
+            Ok(json!({ "overlay": shared.overlay.snapshot(), "log": log, "busy": shared.busy.load(Ordering::SeqCst) }))
+        }
+        "exit" => {
+            shared.emit(json!({ "id": id, "ok": true, "result": { "exiting": true } }));
+            std::process::exit(0);
+        }
+        other => Err(format!("unknown op {other}")),
+    })
+}
+
+/// The fake desktop with test scenes.
+struct SimBox(crate::core::sim::SimDesktop);
+
+impl Desktop for SimBox {
+    fn screen(&self) -> Rect { self.0.screen() }
+    fn capture(&mut self) -> Result<frame::Bgra, String> { self.0.capture() }
+    fn cursor(&self) -> Point { self.0.cursor() }
+    fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
+    fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
+    fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
+    fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
+    fn ui_tree(&self, m: usize, d: usize) -> Vec<crate::core::Node> { self.0.ui_tree(m, d) }
+    fn move_to(&mut self, p: Point) { self.0.move_to(p) }
+    fn button(&mut self, b: crate::core::Button, down: bool) { self.0.button(b, down) }
+    fn wheel(&mut self, dx: i32, dy: i32) { self.0.wheel(dx, dy) }
+    fn key(&mut self, k: crate::core::keys::Key, down: bool) -> Result<(), String> { self.0.key(k, down) }
+    fn text(&mut self, t: &str) { self.0.text(t) }
+    fn focus_app(&mut self, app: &str, blocked: &dyn Fn(&crate::core::WindowInfo) -> bool) -> Result<String, String> { self.0.focus_app(app, blocked) }
+    fn as_sim(&mut self) -> Option<&mut crate::core::sim::SimDesktop> { Some(&mut self.0) }
+}
+
+fn sim_scene(desktop: &mut dyn Desktop, show: &str) -> Result<Value, String> {
+    let sim = desktop.as_sim().ok_or("not the fake desktop")?;
+    match show {
+        "password" => sim.show_password_dialog(),
+        "uac" => sim.show_uac(),
+        other => return Err(format!("unknown scene {other}")),
+    }
+    Ok(json!({ "shown": show }))
+}
+
+/// Whether this process can see and drive the user's desktop.
+fn interactive(backend: &str) -> (bool, Option<String>) {
+    #[cfg(windows)]
+    if backend == "win" {
+        return win::interactive();
+    }
+    let _ = backend;
+    (true, None)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    if args.iter().any(|a| a == "--version") {
+        println!("{VERSION}");
+        return;
+    }
+    let backend: &'static str = match arg("--backend").as_deref() {
+        Some("sim") => "sim",
+        Some("win") => "win",
+        _ if cfg!(windows) => "win",
+        _ => "sim",
+    };
+    let (tx, rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            match line {
+                Ok(l) if l.trim().is_empty() => continue,
+                Ok(l) => {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    let shared = Arc::new(build(backend));
+    #[cfg(windows)]
+    if backend == "win" {
+        win::start(shared.clone());
+    }
+    shared.emit(json!({ "event": "ready", "version": VERSION, "backend": backend }));
+    for line in rx {
+        let msg: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                shared.emit(json!({ "event": "error", "error": format!("bad request: {e}") }));
+                continue;
+            }
+        };
+        let id = msg["id"].clone();
+        let op = msg["op"].as_str().unwrap_or("").to_string();
+        if let Some(reply) = handle(&shared, &op, &msg, &id) {
+            shared.emit(match reply {
+                Ok(result) => json!({ "id": id, "ok": true, "result": result }),
+                Err(error) => json!({ "id": id, "ok": false, "error": error }),
+            });
+        }
+    }
+    // stdin closed (the plugin or PKM stopped): stop at once, leave nothing pressed and nothing on screen.
+    shared.interrupt.raise(Stop::Stop);
+    shared.overlay.status("off", "", &Value::Null);
+    shared.overlay.hide_card("*");
+    std::thread::sleep(std::time::Duration::from_millis(50));
+}
+
+fn build(backend: &'static str) -> Shared {
+    let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
+        out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
+        desktop: Mutex::new(desktop), overlay, busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
+        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), grace_until: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
+        mapping: Mutex::new(Mapping { scale: 1.0, origin: Point::default() }), backend,
+    };
+    #[cfg(windows)]
+    if backend == "win" {
+        return win::build(common);
+    }
+    common(Box::new(SimBox(crate::core::sim::SimDesktop::scene())), Box::new(Recorded::default()))
+}

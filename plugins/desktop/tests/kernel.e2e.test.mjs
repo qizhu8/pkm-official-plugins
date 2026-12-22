@@ -1,0 +1,107 @@
+// L2 on a real kernel: the kernel starts the pinned helper (here the Linux build of the same helper, whose default is
+// the fake desktop) outside the sandbox because pkm.desktop holds the `desktop` privilege; the plugin talks to it
+// through pkm.process; frames reach the model as memory-only blobs and nothing lands in the kernel's blob store.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { kernelHelpers, needsPkm, removeScratch } from "../../../test-support/pkm.mjs";
+import { simHelper } from "./support/sim.mjs";
+
+const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const bin = needsPkm ? null : simHelper();
+const skip = needsPkm || (!bin && "the helper cannot be built here (no cargo)") || (process.platform === "win32" && "Linux harness");
+const platform = `${process.platform}-${process.arch}`;
+
+const FAKE_MODEL = `
+const memory = { images: 0, notMemory: 0, calls: 0 };
+const id = (messages, name) => {
+  const last = [...messages].reverse().find(m => m.role === "user" && Array.isArray(m.content));
+  const text = last.content.find(p => p.type === "text").text;
+  return text.split("\\n").find(l => l.includes('"' + name + '"')).split(" ")[0];
+};
+const script = [
+  () => ({ name: "act", arguments: { intent: "Open Outlook", actions: [{ type: "focus_app", app: "outlook" }] } }),
+  m => ({ name: "act", arguments: { intent: "Send the reply to Anna", actions: [{ type: "click", element: id(m, "Send") }] } }),
+  () => ({ name: "done", arguments: { status: "done", summary: "Sent." } }),
+];
+export default {
+  capabilities: {
+    "pkm.model": {
+      describe: () => ({ kind: "vscode-lm", label: "Fake", configured: true, auth: "ok", embeddings: false }),
+      models: () => ({ models: [{ id: "fake-vision", label: "Fake vision", contextWindow: 128000, maxOutputTokens: 4000, status: "active",
+        capabilities: { tools: true, vision: true, reasoning: null }, pricing: { tier: "included" } }] }),
+      chat: async (params, context) => {
+        const last = params.messages[params.messages.length - 1];
+        for (const p of Array.isArray(last.content) ? last.content : []) if (p.type === "image") {
+          memory.images++;
+          if (!(await context.blobs.stat(p.image)).memory) memory.notMemory++;
+          await context.blobs.bytes(p.image);
+        }
+        const step = script[memory.calls++] ?? script[2];
+        const call = step(params.messages);
+        return { model: "fake-vision", text: "", toolCalls: [{ id: "c" + memory.calls, name: call.name, arguments: JSON.stringify(call.arguments) }], finishReason: "tool_calls" };
+      },
+    },
+    "pkm.fake-vision": { seen: () => memory },
+  },
+};`;
+
+function stage(scratch, h) {
+  const dir = path.join(scratch, "desktop");
+  for (const part of ["dist", "bin", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
+  fs.mkdirSync(path.join(dir, "bin", platform), { recursive: true });
+  fs.copyFileSync(bin, path.join(dir, "bin", platform, "pkm-desktop-helper"));
+  fs.chmodSync(path.join(dir, "bin", platform, "pkm-desktop-helper"), 0o755);
+  const file = path.join(dir, "pkm-plugin.json");
+  const m = JSON.parse(fs.readFileSync(file, "utf8"));
+  m.desktop.helpers[platform] = `bin/${platform}/pkm-desktop-helper`;
+  fs.writeFileSync(file, JSON.stringify(m, null, 2));
+  execFileSync(process.execPath, [h.pin, "pin", dir, "dist", "bin"]);
+  const model = path.join(scratch, "fake-vision");
+  fs.mkdirSync(model, { recursive: true });
+  fs.writeFileSync(path.join(model, "index.mjs"), FAKE_MODEL);
+  fs.writeFileSync(path.join(model, "pkm-plugin.json"), JSON.stringify({ schema: "pkm.plugin/v3", id: "pkm.fake-vision", name: "Fake vision model",
+    description: "Test fixture: a scripted model that sees images.", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.mjs",
+    provides: { capabilities: { "pkm.model": { major: 1, multi: true }, "pkm.fake-vision": 1 } }, files: {} }, null, 2));
+  execFileSync(process.execPath, [h.pin, "pin", model, "."]);
+  return { dir, model };
+}
+
+const files = dir => !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { recursive: true }).filter(f => fs.statSync(path.join(dir, String(f))).isFile());
+
+test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted task sends after the countdown; frames stay in memory", { skip, timeout: 120_000 }, async t => {
+  const h = await kernelHelpers();
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-e2e-")));
+  t.after(() => removeScratch(scratch));
+  const root = path.join(scratch, "root");
+  const k = h.startKernel(root, ["--test-mode"]);
+  t.after(() => k.stop());
+  const { dir, model } = stage(scratch, h);
+  await k.call("plugins.install", { path: model, bundled: true });
+  await k.call("plugins.install", { path: dir, bundled: true });
+  const listed = (await k.call("plugins.list")).plugins.find(p => p.id === "pkm.desktop");
+  assert.deepEqual(listed.grantedPrivileges.sort(), ["desktop", "process"]);
+
+  const call = (method, params) => k.call("capabilities.call", { capability: "pkm.desktop", method, params, deadlineMs: 30_000 });
+  const started = await k.call("tools.call", { name: "pkm.desktop/desktop_task", arguments: { goal: "Reply to Anna" } });
+  const taskId = (started.structuredContent ?? (started.content ? JSON.parse(started.content[0].text) : started)).taskId;
+  assert.ok(taskId, JSON.stringify(started));
+  // The user (a local client, as PKM's UI) allows it.
+  await call("user.grant", { taskId, decision: "allow", minutes: 15 });
+  let task;
+  for (const end = Date.now() + 60_000; ; await new Promise(r => setTimeout(r, 100))) {
+    task = (await call("tasks.get", { taskId })).task;
+    if (["done", "failed", "stopped", "denied"].includes(task.state) || Date.now() > end) break;
+  }
+  assert.equal(task.state, "done", JSON.stringify({ state: task.state, reason: task.reason, steps: task.steps }));
+  assert.equal(task.grant.by, "user:local");
+  const send = task.steps.find(s => s.intent === "Send the reply to Anna");
+  assert.deepEqual([send.status, send.review.level, send.review.decided], ["completed", "countdown", "proceed"]);
+  const seen = await k.call("capabilities.call", { capability: "pkm.fake-vision", method: "seen", params: {} });
+  assert.ok(seen.images >= 2 && seen.notMemory === 0, JSON.stringify(seen));
+  assert.deepEqual(files(path.join(root, ".pkm/kernel/blobs/data")), [], "no frame was written to the blob store");
+});

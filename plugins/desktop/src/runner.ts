@@ -1,0 +1,177 @@
+/**
+ * The agent loop of a Desktop Control task: look (a frame + the UI tree) → the model picks one tool → act → look again.
+ * Only the newest frame goes to the model (a memory-only blob, released right after the call); older turns stay as text.
+ * The loop waits while the task is paused, in review or handed to the user, and stops when the task ends.
+ */
+import type { PluginContext } from "@pkm/sdk";
+import { MODEL_CAPABILITY, readChatChunks, type ChatMessage, type ChatResult, type ContentPart, type ModelInfo, type ProviderDescription,
+  type ToolDefinition } from "@pkm/sdk/contracts/model";
+import type { ActionV2, Expectation } from "@pkm/sdk/contracts/computer-v2";
+import type { DesktopTask, Frame } from "./desktop.js";
+
+export interface ModelChoice { provider: string; model: string; label: string }
+
+const KIND_ORDER = ["vscode-lm", "copilot", "openai-compatible", "azure-openai", "other"];
+
+/**
+ * The model for desktop tasks: the setting (`provider/model`) when it is offered and sees images; else Copilot through
+ * VS Code (decision of 2026-12-22), then Copilot, then any other source with a model that sees images.
+ */
+export async function chooseModel(ctx: PluginContext, preferred: string): Promise<ModelChoice> {
+  const [described, listed] = await Promise.all([
+    ctx.fanout<ProviderDescription>(MODEL_CAPABILITY, "describe", {}, { deadlineMs: 15_000 }),
+    ctx.fanout<{ models: ModelInfo[] }>(MODEL_CAPABILITY, "models", {}, { deadlineMs: 30_000 }),
+  ]);
+  const sources = described.results.flatMap(d => d.ok && d.value ? [{ provider: d.provider, kind: d.value.kind, label: d.value.label,
+    models: listed.results.flatMap(m => m.provider === d.provider && m.ok ? m.value?.models ?? [] : []).filter((m: ModelInfo) => m.status !== "deprecated") }] : []);
+  const sees = (m: ModelInfo) => !!m.capabilities?.vision && m.capabilities?.tools !== false;
+  if (preferred) {
+    const [provider, ...rest] = preferred.split("/");
+    const id = rest.join("/");
+    const source = sources.find(s => s.provider === provider);
+    const model = source?.models.find(m => m.id === id);
+    if (!source || !model) throw new Error(`the model ${preferred} chosen for desktop tasks is not available; choose another in Settings › Desktop Control`);
+    if (!sees(model)) throw new Error(`the model ${preferred} cannot see images; desktop tasks need one that can`);
+    return { provider, model: id, label: model.label || id };
+  }
+  sources.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+  for (const s of sources) {
+    const model = s.models.find(sees);
+    if (model) return { provider: s.provider, model: model.id, label: `${model.label || model.id} (${s.label})` };
+  }
+  throw new Error("no model that can see images is available: open PKM in VS Code with GitHub Copilot, or add a model account that supports images");
+}
+
+const SYSTEM = `You are PKM Desktop Control. You operate the user's Windows computer with the mouse and keyboard while the user watches and can take over at any time.
+Every turn you get the current screen (an image; coordinates are pixels of that image) and the accessibility tree of the active window: one element per line, "id role "name" [x,y,width,height]".
+Call exactly one tool each turn:
+- act: 1-5 actions toward the goal, with a one-sentence intent. Prefer element targets ({"element": "e12@s3"}) from the latest tree; use x,y only for things that are not in the tree. Optionally add expect checks (windowTitle, focusName, elementAppears, screenChanges, settleMs).
+- done: the goal is reached (or cannot be reached); summarize what you did in the user's language.
+- ask_user: you need a decision or information only the user has. The task pauses until they answer in PKM Chat.
+- handoff: the user must do a step themselves (sign in, a password, a captcha, an admin prompt).
+Rules: never type passwords, codes or other secrets; never try to get around a blocked app, an admin prompt or a refusal; say honestly in the intent when a step sends, posts, pays, deletes or installs — the user reviews those; do not repeat a failed step unchanged, look at the screen again; stop as soon as the goal is reached.`;
+
+const ACTION_SCHEMA = {
+  type: "object",
+  properties: {
+    type: { enum: ["click", "double_click", "triple_click", "move", "drag", "scroll", "type", "keypress", "key_down", "key_up", "wait", "focus_app", "annotate", "annotate_clear"] },
+    element: { type: "string", description: "Element id from the latest tree, e.g. e12@s3 (instead of x, y)" },
+    x: { type: "number" }, y: { type: "number" },
+    button: { enum: ["left", "right", "middle"] },
+    dx: { type: "number" }, dy: { type: "number", description: "scroll: positive dy scrolls down (pixels)" },
+    path: { type: "array", items: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } }, required: ["x", "y"] } },
+    text: { type: "string" }, keys: { type: "array", items: { type: "string" }, description: 'Pressed together, e.g. ["CTRL","S"]' },
+    key: { type: "string" }, ms: { type: "integer" }, app: { type: "string", description: "focus_app: exe name or window title words" },
+    shape: { enum: ["circle", "arrow", "box", "text"] },
+  },
+  required: ["type"],
+};
+
+export const TOOLS: ToolDefinition[] = [
+  { name: "act", description: "Do 1-5 actions on the screen.", parameters: { type: "object", properties: {
+    intent: { type: "string", description: "One sentence: what this does (shown to the user)" },
+    actions: { type: "array", items: ACTION_SCHEMA, minItems: 1, maxItems: 5 },
+    expect: { type: "array", items: { type: "object" }, description: 'Optional checks, e.g. [{"windowTitle":"Notepad"}]' },
+  }, required: ["intent", "actions"] } },
+  { name: "done", description: "The goal is reached or cannot be reached.", parameters: { type: "object", properties: {
+    status: { enum: ["done", "failed"] }, summary: { type: "string" } }, required: ["status", "summary"] } },
+  { name: "ask_user", description: "Ask the user a question; the task pauses.", parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] } },
+  { name: "handoff", description: "The user must do a step themselves.", parameters: { type: "object", properties: { reason: { type: "string" } }, required: ["reason"] } },
+];
+
+export function treeText(frame: Frame, max = 120): string {
+  const nodes = frame.uiTree?.nodes ?? [];
+  const lines = nodes.slice(0, max).map(n => {
+    const flags = [n.focused ? "focused" : "", n.enabled === false ? "disabled" : "", n.password ? "password" : ""].filter(Boolean).join(",");
+    const value = n.value && !n.password ? ` value="${n.value.slice(0, 60)}"` : "";
+    return `${n.id} ${n.role} "${n.name.slice(0, 80)}" [${n.rect.x},${n.rect.y},${n.rect.width},${n.rect.height}]${flags ? ` (${flags})` : ""}${value}`;
+  });
+  if (nodes.length > max || frame.uiTree?.truncated) lines.push("… (more elements not listed)");
+  return lines.join("\n") || "(no accessibility tree for this window)";
+}
+
+export interface RunnerHooks {
+  /** A question for the user (ask_user); the answer arrives as steering. */
+  ask?: (question: string) => void;
+}
+
+/** Run a granted task until it ends. Never throws: failures end the task. */
+export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, maxSteps: number, hooks: RunnerHooks = {}): Promise<void> {
+  /** Earlier turns, text only: [user, assistant (tool call), tool result] each. */
+  const turns: ChatMessage[][] = [];
+  const goal = [`Goal: ${task.record.goal}`, task.record.context ? `Context: ${task.record.context}` : "",
+    task.record.apps?.length ? `Use only these apps: ${task.record.apps.join(", ")}` : ""].filter(Boolean).join("\n");
+  let noTool = 0;
+  let last = "";
+  try {
+    for (let turn = 0; !task.final; turn++) {
+      // Wait while it is not ours to act.
+      while (!task.final && task.state !== "running") await task.waitChange(1000);
+      if (task.final) return;
+      if (task.record.step >= maxSteps) { await task.end("failed", `stopped after ${maxSteps} steps`, `I stopped after ${maxSteps} steps without reaching the goal.`); return; }
+      // After an action, wait for the screen to settle instead of a fixed sleep.
+      const frame = await task.observe({ uiTree: true, settleMs: turn > 0 ? 150 : 0 });
+      if (!task.present()) { await task.idlePause(); continue; }
+      const steering = task.takeSteering();
+      const text = [turn === 0 ? goal : "", last ? `Last step: ${last}` : "",
+        steering.length ? `The user says: ${steering.map(s => `“${s}”`).join(" ")}` : "",
+        `Screen ${frame.width}×${frame.height}, active window: ${frame.foreground.app} — “${frame.foreground.title}”${frame.changed < 0.002 && turn > 0 ? " (unchanged since the last look)" : ""}.`,
+        `Accessibility tree:\n${treeText(frame)}`].filter(Boolean).join("\n\n");
+      const image: ContentPart = { type: "image", image: frame.ref, mime: "image/jpeg" };
+      const messages: ChatMessage[] = [{ role: "system", content: SYSTEM }, ...turns.slice(-4).flat(), { role: "user", content: [{ type: "text", text }, image] }];
+      let result: ChatResult;
+      try {
+        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: TOOLS, toolChoice: "required", maxOutputTokens: 1200 },
+          { provider: choice.provider, deadlineMs: 120_000 });
+        for await (const _ of readChatChunks(stream)) { /* text is not shown */ }
+        result = await stream.result;
+      } finally {
+        await task.releaseFrame();
+      }
+      if (task.final) return;
+      // Older turns stay as text only.
+      const history: ChatMessage[] = [{ role: "user", content: text.split("\n\nAccessibility tree:")[0] }];
+      turns.push(history);
+      const call = result.toolCalls?.[0];
+      if (!call) {
+        history.push({ role: "assistant", content: result.text || "" });
+        if (++noTool >= 2) { await task.end("failed", "the model did not choose an action", result.text || "The model did not choose an action."); return; }
+        history.push({ role: "user", content: "Call exactly one tool: act, done, ask_user or handoff." });
+        continue;
+      }
+      noTool = 0;
+      let args: any = {};
+      try { args = JSON.parse(call.arguments || "{}"); } catch { args = {}; }
+      history.push({ role: "assistant", content: result.text || "", toolCalls: [call] });
+      let outcome = "";
+      switch (call.name) {
+        case "done":
+          history.push({ role: "tool", toolCallId: call.id, content: "ok" });
+          await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
+          return;
+        case "handoff":
+          outcome = "handed to the user";
+          await task.act([{ type: "handoff", reason: String(args.reason ?? "your turn") }], String(args.reason ?? "Your turn"));
+          break;
+        case "ask_user":
+          outcome = "asked the user; waiting for the answer";
+          hooks.ask?.(String(args.question ?? ""));
+          await task.pause("agent:ask_user");
+          task.record.banner = { kind: "user", text: String(args.question ?? "") };
+          break;
+        case "act": {
+          const actions = (Array.isArray(args.actions) ? args.actions : []) as ActionV2[];
+          const r = await task.act(actions, String(args.intent ?? ""), Array.isArray(args.expect) ? args.expect as Expectation[] : undefined);
+          outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;
+          break;
+        }
+        default:
+          outcome = `unknown tool ${call.name}`;
+      }
+      last = `${call.name} ${args.intent ? `“${String(args.intent).slice(0, 120)}” ` : ""}→ ${outcome}`;
+      history.push({ role: "tool", toolCallId: call.id, content: outcome });
+    }
+  } catch (error) {
+    await task.end("failed", (error as Error).message.slice(0, 500), `I had to stop: ${(error as Error).message.slice(0, 300)}`);
+  }
+}

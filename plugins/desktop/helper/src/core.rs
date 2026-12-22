@@ -1,0 +1,121 @@
+//! Platform-neutral parts of the desktop helper: geometry, keys, cursor motion, frames, input guards, block rules, the
+//! backend trait and the action engine. Unit-tested on every platform; the Windows backend (`win`) and the scripted
+//! fake desktop (`sim`) implement `Desktop`.
+
+pub mod engine;
+pub mod frame;
+pub mod guard;
+pub mod keys;
+pub mod motion;
+pub mod policy;
+pub mod sim;
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Rect {
+    pub fn contains(&self, p: Point) -> bool {
+        p.x >= self.x && p.y >= self.y && p.x < self.x + self.width && p.y < self.y + self.height
+    }
+    pub fn center(&self) -> Point {
+        Point { x: self.x + self.width / 2, y: self.y + self.height / 2 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Right,
+    Middle,
+}
+
+impl Button {
+    pub fn parse(name: Option<&str>) -> Option<Button> {
+        match name.unwrap_or("left") {
+            "left" => Some(Button::Left),
+            "right" => Some(Button::Right),
+            "middle" => Some(Button::Middle),
+            _ => None,
+        }
+    }
+}
+
+/// A top-level window (the one at a point, or the foreground one).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WindowInfo {
+    /// Executable file name, e.g. `OUTLOOK.EXE`.
+    pub app: String,
+    pub title: String,
+    pub pid: u32,
+    /// Runs elevated (admin) while this helper does not: Windows refuses our input there anyway.
+    pub elevated: bool,
+    /// One of this helper's own overlay windows.
+    #[serde(rename = "self")]
+    pub own: bool,
+}
+
+/// An accessibility element (UI Automation on Windows).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Element {
+    pub role: String,
+    pub name: String,
+    pub rect: Rect,
+    pub enabled: bool,
+    pub focused: bool,
+    pub password: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", rename = "automationId")]
+    pub automation_id: Option<String>,
+}
+
+/// One node of a UI tree snapshot: an element and its parent's index.
+#[derive(Debug, Clone, Serialize)]
+pub struct Node {
+    #[serde(flatten)]
+    pub element: Element,
+    pub parent: Option<usize>,
+}
+
+/// The desktop: what the engine needs from a platform. Coordinates are screen pixels (physical, virtual-screen space).
+pub trait Desktop: Send {
+    /// The captured monitor (primary) in screen pixels.
+    fn screen(&self) -> Rect;
+    /// The whole captured monitor as top-down BGRA.
+    fn capture(&mut self) -> Result<frame::Bgra, String>;
+    fn cursor(&self) -> Point;
+    fn foreground(&self) -> WindowInfo;
+    fn window_at(&self, p: Point) -> WindowInfo;
+    fn element_at(&self, p: Point) -> Option<Element>;
+    fn focused(&self) -> Option<Element>;
+    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Vec<Node>;
+    fn move_to(&mut self, p: Point);
+    fn button(&mut self, b: Button, down: bool);
+    fn wheel(&mut self, dx: i32, dy: i32);
+    fn key(&mut self, k: keys::Key, down: bool) -> Result<(), String>;
+    fn text(&mut self, text: &str);
+    /// Bring an open window of `app` (exe name or title words) to the front; its title.
+    fn focus_app(&mut self, app: &str, blocked: &dyn Fn(&WindowInfo) -> bool) -> Result<String, String>;
+    /// The scripted fake desktop behind this one, if it is that (test scenes).
+    fn as_sim(&mut self) -> Option<&mut sim::SimDesktop> {
+        None
+    }
+}
+
+/// Milliseconds since the Unix epoch.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
