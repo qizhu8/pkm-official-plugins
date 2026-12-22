@@ -48,6 +48,53 @@ async function waitJob(context: PluginContext, id: string, signal: AbortSignal, 
   }
 }
 
+/** What the deep check found: packages that do not import, their versions, or why Python itself failed. */
+interface Probe { missing: string[]; versions: Record<string, string>; errors: Record<string, string>; error?: string }
+const PROBE = `import json, importlib, importlib.metadata as md
+out = {"missing": [], "versions": {}, "errors": {}}
+for mod, dist in [("torch", "torch"), ("transformers", "transformers"), ("sentence_transformers", "sentence-transformers")]:
+    try:
+        importlib.import_module(mod)
+        out["versions"][dist] = md.version(dist)
+    except ModuleNotFoundError:
+        out["missing"].append(dist)
+    except Exception as e:
+        out["errors"][dist] = str(e)[:300]
+print(json.dumps(out))`;
+const probes = new Map<string, { result: Probe | null; promise: Promise<Probe> }>();
+async function runProbe(context: PluginContext, python: string): Promise<Probe> {
+  let result: Probe;
+  try {
+    const r = await context.call<any>("pkm.process", "run", { argv: [python, "-c", PROBE], limits: { timeoutMs: 60_000 } }, { deadlineMs: 65_000 });
+    const line = String(r.stdout ?? "").trim().split("\n").pop() ?? "";
+    result = r.exitCode === 0 && line.startsWith("{") ? JSON.parse(line) : { missing: [], versions: {}, errors: {}, error: `${python} did not run: ${String(r.stderr ?? "").trim().split("\n").pop() ?? r.exitCode}` };
+  } catch (error) { result = { missing: [], versions: {}, errors: {}, error: `${python} did not run: ${(error as Error).message}` }; }
+  probes.set(python, { result, promise: Promise.resolve(result) });
+  return result;
+}
+function startProbe(context: PluginContext, python: string) {
+  const entry = { result: null as Probe | null, promise: Promise.resolve(null as unknown as Probe) };
+  entry.promise = runProbe(context, python);
+  probes.set(python, entry);
+  entry.promise.catch(() => probes.delete(python));
+}
+/** Download estimate: PyTorch with its libraries is the big part. */
+const missingBytes = (r: Probe) => r.missing.includes("torch") || r.errors.torch ? 2_500_000_000 : 150_000_000;
+const envChoice = (e: { id: string }) => `env-${String(e.id).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 30)}`;
+/** Whether the sandboxed model process may read `folder` (system folders always). */
+async function readable(context: PluginContext, folder: string | null): Promise<boolean> {
+  if (!folder || folder === "/usr" || folder.startsWith("/usr/")) return true;
+  try {
+    const list = await context.call<any>("pkm.permissions", "list", {});
+    return (list.filesystem ?? []).some((g: { path: string }) => folder === g.path || folder.startsWith(g.path.replace(/\/$/, "") + "/"));
+  } catch { return false; }
+}
+/** The environment a choice names: its id, Python and folder. */
+async function targetOf(context: PluginContext, choice: string | null): Promise<{ env: string; python: string; folder: string | null } | null> {
+  const e = (await environments(context))?.find(x => envChoice(x) === choice);
+  return e ? { env: e.id, python: e.python, folder: e.path || null } : null;
+}
+
 export function denseSetup(deps: SetupDeps) {
   // The download this setup started (Settings › Retrieval models shows every download; setup reports its own).
   let started: string | null = null;
@@ -55,22 +102,55 @@ export function denseSetup(deps: SetupDeps) {
     "在第 1 步选择装有 sentence-transformers 的 Python 环境，或让 PKM 创建一个。");
   return setupProvider({
     python: {
-      // Creating an environment is a job of the Environments plugin: it runs to the end.
+      // Creating an environment or installing packages is a job of the Environments plugin: it runs to the end.
       stoppable: false,
       async check(context): Promise<SetupCheck> {
         const cfg = await deps.config(context);
         const listed = await environments(context);
         const envs = listed ?? [];
         const choices: SetupFoundChoice[] = envs.filter(e => e.runtime === "python" || e.python).filter(e => !e.missing).map(e => ({
-          id: `env-${String(e.id).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 30)}`, title: L(`Use ${e.name}`, `使用 ${e.name}`), description: e.python,
+          id: envChoice(e), title: L(`Use ${e.name}`, `使用 ${e.name}`), description: e.python,
           recommended: e.managedKind === "retrieval-runtime" || e.name === ENV_NAME, env: e.id,
         } as SetupFoundChoice & { env: string }));
         if (!listed) choices.push({ id: "create", title: L("Create a Python environment", "创建 Python 环境"), unavailable: L("Needs the Environments plugin (Tools › Environments).", "需要“环境”插件（工具 › 环境）。") });
-        try {
-          const py = await deps.python(context, cfg);
-          const chosen = envs.find(e => e.id === cfg.environment) ?? envs.find(e => e.python === py.python);
-          return { done: true, choice: chosen ? choices.find(c => (c as any).env === chosen.id)?.id ?? null : null, choices, detail: L(`Python: ${py.python}`, `Python：${py.python}`) };
-        } catch { return { done: false, choices }; }
+        let py: { python: string; folder: string | null };
+        try { py = await deps.python(context, cfg); } catch { return { done: false, choices }; }
+        const env = envs.find(e => e.id === cfg.environment) ?? envs.find(e => e.python === py.python);
+        const choice = env ? envChoice(env) : null;
+        // Deep check: the packages must import (in a few seconds; cached until a step changes the environment).
+        if (!await readable(context, py.folder)) return { done: false, choices, choice,
+          detail: L(`Start lets PKM read ${py.folder} and check its packages.`, `点击“开始”后 PKM 读取 ${py.folder} 并检查其中的包。`) };
+        const probe = probes.get(py.python);
+        if (!probe?.result) {
+          if (!probe) startProbe(context, py.python);
+          return { done: false, choices, choice, running: { progress: null, detail: L(`Checking the packages of ${py.python}…`, `正在检查 ${py.python} 的包…`) } };
+        }
+        const r = probe.result;
+        if (r.error) return { done: false, choices, choice, problem: { message: r.error, remedy: remedyPython } };
+        if (r.missing.length || Object.keys(r.errors).length) {
+          const managed = !!env?.managedKind;
+          choices.unshift({ id: "install-missing", title: L(`Install missing packages: ${r.missing.join(", ") || Object.keys(r.errors).join(", ")}`,
+            `安装缺少的包：${r.missing.join(", ") || Object.keys(r.errors).join(", ")}`),
+            description: L(`Into ${env?.name ?? py.python}, from PyPI.`, `装进 ${env?.name ?? py.python}，来自 PyPI。`), downloadBytes: missingBytes(r), seconds: r.missing.includes("torch") ? 600 : 120,
+            recommended: true, ...(!env ? { unavailable: L("This Python is not an environment of Tools › Environments; choose or create one.", "这个 Python 不在 工具 › 环境 里；请选择或创建一个环境。") }
+              : managed ? { unavailable: L("PKM manages this environment and keeps it unchanged; choose another or create pkm-dense.", "这个环境由 PKM 管理，保持不变；请选择其他环境或创建 pkm-dense。") } : {}) });
+          const broken = Object.entries(r.errors).map(([k, v]) => `${k}: ${v}`);
+          return { done: false, choices, choice: !env || managed ? choice : "install-missing",
+            detail: L(`Missing in ${py.python}: ${[...r.missing, ...broken].join("; ")}`, `${py.python} 缺少：${[...r.missing, ...broken].join("；")}`) };
+        }
+        return { done: true, choices, choice, detail: L(`Python: ${py.python} · ${Object.entries(r.versions).map(([k, v]) => `${k} ${v}`).join(", ")}`,
+          `Python：${py.python} · ${Object.entries(r.versions).map(([k, v]) => `${k} ${v}`).join("、")}`) };
+      },
+      // Inside the click: reading the environment's folder (a folder grant always asks the user once).
+      async prepare({ choice, context }) {
+        if (choice === "create") return null;
+        const target = await targetOf(context, choice);
+        if (target?.folder && !await readable(context, target.folder)) {
+          const r = await context.call<{ granted: boolean }>("pkm.permissions", "request", { filesystem: [{ path: target.folder, access: "ro" }],
+            reason: `Check and run the embedding model with the Python in ${target.folder}` });
+          if (!r.granted) throw new SetupError(`PKM needs your permission to read ${target.folder}`, L("Approve it in Agentify › Activity, then click Try again.", "在 Agentify › 活动 里批准后，点击“重试”。"), "needs-approval");
+        }
+        return null;
       },
       async run({ choice, context, signal, report }) {
         if (choice === "create") {
@@ -86,11 +166,32 @@ export function denseSetup(deps: SetupDeps) {
           const job = await context.call<any>("pkm.environments", "packages.install", { id: env.id, spec: "sentence-transformers" });
           await waitJob(context, job.id, signal, report, L("Installing sentence-transformers and PyTorch (this takes a few minutes)…", "正在安装 sentence-transformers 和 PyTorch（需要几分钟）…"));
           await deps.setConfig(context, { environment: env.id, python: null });
+          probes.clear();
           return;
         }
-        const env = (await this.check(context)).choices?.find(c => c.id === choice) as (SetupFoundChoice & { env?: string }) | undefined;
-        if (!env?.env) throw new SetupError(`unknown choice ${choice}`);
-        await deps.setConfig(context, { environment: env.env, python: null });
+        if (choice === "install-missing") {
+          const cfg = await deps.config(context);
+          const py = await deps.python(context, cfg);
+          const env = (await environments(context))?.find(e => e.id === cfg.environment) ?? (await environments(context))?.find(e => e.python === py.python);
+          const r = probes.get(py.python)?.result ?? await runProbe(context, py.python);
+          if (!env) throw new SetupError("this Python is not a registered environment", remedyPython);
+          const specs = r.missing.includes("sentence-transformers") || Object.keys(r.errors).length ? ["sentence-transformers"] : r.missing;
+          for (const spec of specs) {
+            const job = await context.call<any>("pkm.environments", "packages.install", { id: env.id, spec });
+            await waitJob(context, job.id, signal, report, L(`Installing ${spec} (with what it needs)…`, `正在安装 ${spec}（及其依赖）…`));
+          }
+          probes.delete(py.python);
+          report(NaN, undefined, L("Checking the packages again…", "正在重新检查包…"));
+          const again = await runProbe(context, py.python);
+          if (again.missing.length || again.error) throw new SetupError(`still missing: ${again.missing.join(", ") || again.error}`, remedyPython);
+          return;
+        }
+        const target = await targetOf(context, choice);
+        if (!target) throw new SetupError(`unknown choice ${choice}`);
+        await deps.setConfig(context, { environment: target.env, python: null });
+        probes.delete(target.python);
+        report(NaN, undefined, L("Checking the packages…", "正在检查包…"));
+        await runProbe(context, target.python);
       },
     },
     model: {
