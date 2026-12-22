@@ -47,7 +47,8 @@
     ]
   },
   "resources": {
-    "memoryMb": 1536
+    "memoryMb": 1536,
+    "priority": "background"
   },
   "contributes": {
     "views": [
@@ -65,7 +66,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "d022ba2d3a9c9252bcf38fe5c639ecbd88b21ae583e62a3948f52e9a8d0d8a8b",
+    "dist/index.js": "86946325fc5409f85614441460f221336d798117bcd79aede7259abf38382043",
     "ui/index.html": "9a017937d499a4ee39e77b3116bf9982bcc0ddf992b605ab7caf3eb323ddb8ed",
     "ui/locales/en.js": "cd582155345d2da840e9b163cfd0750e75cd4b9b8d59b54448f3c8b63316d1c3",
     "ui/locales/zh-hans.js": "0424cd821c14e81d7e450efe43ffa12c4b55a37bf54084762042f1ec10307374",

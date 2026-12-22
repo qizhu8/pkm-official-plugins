@@ -39,11 +39,17 @@ function tinyModel(dir, synonyms = { vehicle: ["car", "automobile", "auto", "veh
 
 function knowledge(documents) {
   const corpus = new Map(documents.map(d => [d.skill_id, d]));
+  const calls = [];
   return {
-    corpus,
+    corpus, calls,
     stub: {
       documents: params => {
-        const all = [...corpus.values()], offset = params.cursor ? Number(params.cursor) : 0;
+        calls.push(params);
+        // `under`: only documents below that Root folder (what pkm.knowledge does).
+        const [area, ...rest] = String(params.under ?? "").split("/");
+        const kind = { notes: "note", skills: "skill", papers: "research", scripts: "script" }[area];
+        const below = d => !params.under || d.skill_id.startsWith(`${kind}:`) && (!rest.length || d.skill_id.slice(kind.length + 1).startsWith(`${rest.join("/")}/`));
+        const all = [...corpus.values()].filter(below), offset = params.cursor ? Number(params.cursor) : 0;
         return { corpusRevision: `rev-${corpus.size}`, documents: all.slice(offset, offset + 2), next: offset + 2 < all.length ? String(offset + 2) : null };
       },
       document: ({ kind, path: p }) => ({ document: corpus.get(`${kind}:${p.replace(/\.md$/, "")}`) ?? null }),
@@ -164,6 +170,26 @@ test("dense search: generations embed documents and L2 sections, find paraphrase
   assert.equal((await backend("search", { query: "car" })).code, "no-model");
   await models("remove", { id: "tiny" });
   assert.deepEqual((await backend("status")).generations, []);
+});
+
+test("root.changed: nothing outside the content areas; a changed or vanished folder is rescanned on its own", async t => {
+  const { host, k, scratch, models, backend } = await setup(t);
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("use", { id: "tiny" });
+  let s = await ready(backend);
+  // Build output or source trees outside the content areas never build; a changed folder is rescanned on its own.
+  const asked = k.calls.length;
+  await host.emit("root.changed", { resync: false, paths: [{ path: "packages/app/target", exists: true, directory: true, summary: true, changes: 4000 }] }, "kernel");
+  assert.equal((await ready(backend)).generation, 1);
+  k.corpus.set("note:Garage/Bikes", doc("note", "Garage/Bikes", "Bikes", "# Bikes\n\nOil the chain.\n"));
+  await host.emit("root.changed", { resync: false, paths: [{ path: "notes/Garage", exists: true, directory: true }] }, "kernel");
+  s = await until(async () => { const v = await backend("status"); return v.generation === 2 && !v.building ? v : null; });
+  assert.deepEqual(k.calls.slice(asked), [{ kinds: ["note"], under: "notes/Garage" }]);
+  assert.deepEqual([s.generations[0].embedded, s.documents], [1, DOCS.length + 1]);
+  k.corpus.delete("note:Garage/Bikes");
+  await host.emit("root.changed", { resync: false, paths: [{ path: "notes/Garage", exists: false, directory: false }] }, "kernel");
+  s = await until(async () => { const v = await backend("status"); return v.generation === 3 && !v.building ? v : null; });
+  assert.equal(s.documents, DOCS.length);
 });
 
 test("the Python helper speaks the JSON-lines protocol through pkm.process and embeds like the in-process model", { skip: !python3 && "python3 is not installed" }, async t => {

@@ -3,7 +3,10 @@ import { CATALOG, catalogBytes } from "./catalog.js";
 import { detached, type Embedder, HashEmbedder, PythonEmbedder } from "./embedder.js";
 import { type Document, type Generation, KEEP, type ModelRef, score, Store } from "./generations.js";
 import { download, find, type Installed, importFolder, installed, jobs, mb, modelDir, removeModel, verify } from "./models.js";
+import { causeOf, type FolderTarget, inFolder, rootChanges } from "./root-changes.js";
 import { hash } from "./sections.js";
+
+export { documentFor, rootChanges } from "./root-changes.js";
 
 const BACKEND = "dense";
 const KINDS = ["skill", "note", "research", "script"];
@@ -168,23 +171,15 @@ async function update(context: PluginContext, reason: string, change: (docs: Map
   await build(context, reason, [...docs.values()]);
 }
 
-/** Which corpus document a Root path belongs to (same rules as the grep and BM25 backends). */
-export function documentFor(rootPath: string): { kind: string; path: string } | "rescan" | null {
-  const [area, ...rest] = rootPath.split("/");
-  const rel = rest.join("/");
-  if (!rel) return area === "notes" || area === "skills" || area === "papers" || area === "scripts" ? "rescan" : null;
-  if (rest.some(part => part.startsWith("."))) {
-    const name = rest.at(-1)!, sidecar = /^\.(.+)\.pkm\.json$/.exec(name);
-    return area === "scripts" && sidecar && rest.slice(0, -1).every(p => !p.startsWith(".")) ? { kind: "script", path: [...rest.slice(0, -1), sidecar[1]].join("/") } : null;
+/** The documents below one folder, from Knowledge (paged). */
+async function folderDocuments(context: PluginContext, folder: FolderTarget): Promise<Document[]> {
+  const out: Document[] = [];
+  let page: any = await context.call("pkm.knowledge", "documents", { kinds: [folder.kind], under: [folder.area, folder.path].filter(Boolean).join("/") });
+  for (;;) {
+    out.push(...page.documents);
+    if (!page.next) return out;
+    page = await context.call("pkm.knowledge", "documents", { cursor: page.next });
   }
-  if (area === "scripts") return { kind: "script", path: rel };
-  const kind = area === "notes" ? "note" : area === "skills" ? "skill" : area === "papers" ? "research" : null;
-  if (!kind) return null;
-  const assets = rest.findIndex(part => part.toLowerCase().endsWith(".assets"));
-  if (assets >= 0) return kind === "note" && rest.at(-1) === "pkm-todo-board.json" && assets === rest.length - 2
-    ? { kind, path: `${rest.slice(0, assets + 1).join("/").replace(/\.assets$/i, "")}.md` } : null;
-  if (rest.includes("_assets")) return null;
-  return rel.toLowerCase().endsWith(".md") ? { kind, path: rel } : "rescan";
 }
 
 async function applyChange(event: PkmEvent<any>, context: PluginContext) {
@@ -201,21 +196,21 @@ async function applyChange(event: PkmEvent<any>, context: PluginContext) {
   });
 }
 
+/** root.changed: refetch the changed documents and rescan changed folders; outside the content areas nothing happens. */
 async function applyRootChange(event: PkmEvent<any>, context: PluginContext) {
   const { model } = await activeModel(context);
   if (!model) return;
   const payload = event.payload ?? {};
   if (event.kind === "gap" || payload.resync || !current(context, model)) { await build(context, payload.resync ? "resync" : "initial"); return; }
-  const targets = new Map<string, { kind: string; path: string }>();
-  for (const change of payload.paths ?? []) {
-    if (change.directory) { await build(context, "root.changed"); return; }
-    const target = documentFor(String(change.path ?? ""));
-    if (target === "rescan") { await build(context, "root.changed"); return; }
-    if (target) targets.set(`${target.kind}:${target.path}`, target);
-  }
-  if (!targets.size) return;
-  await update(context, "root.changed", async docs => {
-    for (const { kind, path: rel } of targets.values()) {
+  const changes = rootChanges(Array.isArray(payload.paths) ? payload.paths : []);
+  if (!changes.documents.length && !changes.folders.length) return;
+  const cause = causeOf(changes);
+  await update(context, `root.changed: ${cause.count} in ${cause.where}`, async docs => {
+    for (const folder of changes.folders) {
+      for (const [key, d] of docs) if (inFolder(d, folder)) docs.delete(key);
+      for (const d of await folderDocuments(context, folder)) docs.set(d.skill_id, d);
+    }
+    for (const { kind, path: rel } of changes.documents) {
       const { document } = await context.call<any>("pkm.knowledge", "document", { kind, path: rel });
       if (kind === "script") {
         const uri = `pkm://scripts/${rel.split("/").map(encodeURIComponent).join("/")}`;
