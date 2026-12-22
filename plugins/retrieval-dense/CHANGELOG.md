@@ -2,6 +2,13 @@
 
 ## 1.1.0
 
+- Models follow the user's retrieval research: Recommended E5 small (the delivered engine, L1 documents + L2 sections),
+  E5 base (the research control), and under "More models" the experimental BGE-M3 and GTE + reranker (best on 8
+  validation samples; PKM cannot run it yet) and a custom model (any sentence-transformers model pinned to a commit,
+  marked unmeasured). Each has "Why this model?" (the research note or file).
+- One choice, one button ("Download and use E5 small (493 MB)"); once a model is active the others are "Switch to…".
+  One download at a time (a second asks "Use this instead?"), Cancel on a download, the old model offered for removal
+  after a switch; the storage path shortened with the full path in its tooltip and Copy. Sizes in decimal units.
 - Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`); PKM checks that
   torch, transformers and sentence-transformers import and offers "Install missing packages" with its size; choose and download a
   model with its size (or use an installed one; every file checked), then build the index with progress and the time

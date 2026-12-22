@@ -10,7 +10,7 @@
     "check": "pkm-plugin check ."
   },
   "dependencies": {
-    "@pkm/sdk": "^1.74.0"
+    "@pkm/sdk": "^1.75.0"
   },
   "pkm": {
     "optional": true,
