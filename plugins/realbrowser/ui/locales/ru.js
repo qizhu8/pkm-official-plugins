@@ -29,7 +29,6 @@ PKM.i18n.register("ru", {
   "rb.size.gb": "{n} ГБ",
   "rb.part.overview": "Обзор",
   "rb.part.location": "Сеть и местоположение",
-  "rb.part.cookies": "Cookie",
   "rb.part.audio": "Звук и устройства",
   "rb.part.agents": "Доступ агентов",
   "rb.state.open": "Открыт",

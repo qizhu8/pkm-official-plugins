@@ -15,13 +15,29 @@ import { launchArgs, launchEnv, mergePrefs, preferencesFile, preferencesPatch, t
 import type { Identity } from "./model.js";
 import { micChunks, micShim } from "./mic.js";
 import type { Bridge } from "./proxy.js";
+import { NetworkLog, type IdentityLog } from "./activity.js";
 
 /** Created outside any request: output pumps must not inherit (and die with) the deadline of the launching call. */
 const detached = new AsyncResource("pkm.realbrowser.pump");
 const LEASE_MS = 60_000;
 const STDERR_LINES = 40;
 
-export interface TabInfo { targetId: string; url: string; title: string; active: boolean; attached: boolean }
+export interface TabInfo {
+  targetId: string; url: string; title: string; active: boolean; attached: boolean; index: number;
+  loading: boolean; favicon: string | null; audible: boolean; openerId: string | null;
+  /** The agent driving this tab now (or in the last minute): who, what, when. */
+  agent: { actor: string; op: string; at: number; busy: boolean } | null;
+}
+interface Tab { url: string; title: string; sessionId?: string; openerId?: string; loading?: boolean; favicon?: string | null; mediaAudible?: boolean; contexts?: Set<string>; createdAt: number }
+
+/** Runs in an isolated world (the page cannot see it): tells PKM when a media element of the page plays sound. */
+const AUDIBLE_WORLD = "pkm-audible";
+const AUDIBLE_SCRIPT = `(() => { if (globalThis.__pkmAudibleOn) return; globalThis.__pkmAudibleOn = true;
+  const playing = new Set(); let last = null;
+  const report = () => { const on = [...playing].some(m => !m.paused && !m.muted && m.volume > 0 && m.isConnected); if (on !== last) { last = on; try { __pkmAudible(on ? "1" : "0"); } catch {} } };
+  for (const ev of ["play", "playing", "pause", "ended", "volumechange", "emptied"]) document.addEventListener(ev, e => { const m = e.target; if (m && typeof m.paused === "boolean") { if (m.paused) playing.delete(m); else playing.add(m); report(); } }, true);
+})();`;
+const AGENT_SHOWN_MS = 60_000;
 
 interface Attached { sessionId: string; targetId: string; type: string; parent?: string }
 
@@ -52,7 +68,25 @@ export class BrowserWindow {
   readonly id = randomUUID();
   readonly startedAt = Date.now();
   readonly attached = new Map<string, Attached>();
-  readonly tabs = new Map<string, { url: string; title: string; sessionId?: string; openerId?: string }>();
+  readonly tabs = new Map<string, Tab>();
+  /** Tab order as the user sees it (new tabs open next to the tab that opened them). */
+  order: string[] = [];
+  /** Recently closed tabs (newest last), for "reopen closed tab". */
+  closedTabs: Array<{ url: string; title: string; index: number }> = [];
+  /** What agents do: the actor driving each tab during a call, and their last action per tab. */
+  readonly agentBusy = new Map<string, string>();
+  busyActor: { actor: string; since: number } | null = null;
+  readonly agentTabs = new Map<string, { actor: string; op: string; at: number }>();
+  /** History and downloads of the identity (set by the plugin; null for short-lived cookie windows). */
+  activity: IdentityLog | null = null;
+  readonly network = new NetworkLog();
+  /** The page size the user's live view asks for (CSS px and device pixel ratio); null = the window's own. */
+  fit: { width: number; height: number; dpr: number } | null = null;
+  /** Tabs being created by us (newTab): they are not popups of a page. */
+  private creating = 0;
+  /** Tabs closed already: late target events about them must not bring them back. */
+  private gone = new Set<string>();
+  private favicons = new Map<string, string | null>();
   stderr: string[] = [];
   engineUserAgent = "";
   muted: boolean;
@@ -105,7 +139,7 @@ export class BrowserWindow {
       await cdp.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] });
       await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true,
         filter: [{ type: "page" }, { type: "service_worker" }, { type: "shared_worker" }, { exclude: true }] });
-      await cdp.send("Browser.setDownloadBehavior", { behavior: "default", eventsEnabled: true }).catch(() => undefined);
+      await w.agentDownloads(false);
       await w.applySitePermissions();
       // The first tab exists before we attach; wait until it was attached and emulated.
       const until = Date.now() + 10_000;
@@ -159,22 +193,125 @@ export class BrowserWindow {
 
   onClosed(fn: () => void) { this.closedHandlers.push(fn); }
 
+  /** Who caused what happens in a tab now: the agent whose call is running on it, else the user. */
+  actorFor(targetId: string): string {
+    const busy = this.agentBusy.get(targetId);
+    if (busy) return busy;
+    const t = this.tabs.get(targetId);
+    if (this.busyActor && t && t.createdAt >= this.busyActor.since) return this.busyActor.actor;
+    return "user";
+  }
+
+  private pageOf(sessionId?: string): string | null {
+    const a = sessionId ? this.attached.get(sessionId) : undefined;
+    return a?.type === "page" ? a.targetId : null;
+  }
+
+  private onPageEvent(e: CdpEvent, targetId: string) {
+    const tab = this.tabs.get(targetId);
+    if (!tab) return;
+    const p = e.params;
+    if (e.method.startsWith("Network.")) { this.network.event(e.sessionId!, targetId, e.method, p, this.actorFor(targetId)); return; }
+    switch (e.method) {
+      case "Page.frameNavigated":
+        if (p.frame?.parentId) break;
+        tab.url = p.frame.url + (p.frame.urlFragment ?? "");
+        if (tab.url !== "about:blank") this.activity?.visit({ at: Date.now(), url: tab.url, title: "", tab: targetId, by: this.actorFor(targetId), kind: "navigate" });
+        break;
+      case "Page.navigatedWithinDocument":
+        if (p.frameId !== targetId) break;
+        tab.url = p.url;
+        this.activity?.visit({ at: Date.now(), url: p.url, title: tab.title, tab: targetId, by: this.actorFor(targetId), kind: "same-document" });
+        void this.loadFavicon(targetId);
+        break;
+      case "Page.frameStartedLoading": if (p.frameId === targetId) tab.loading = true; break;
+      case "Page.frameStoppedLoading": if (p.frameId === targetId) tab.loading = false; break;
+      case "Page.loadEventFired": tab.loading = false; void this.loadFavicon(targetId); break;
+      case "Runtime.bindingCalled": if (p.name === "__pkmAudible") tab.mediaAudible = p.payload === "1"; break;
+      case "WebAudio.contextCreated": case "WebAudio.contextChanged": {
+        const c = p.context;
+        tab.contexts ??= new Set();
+        if (c.contextState === "running") tab.contexts.add(c.contextId); else tab.contexts.delete(c.contextId);
+        break;
+      }
+      case "WebAudio.contextWillBeDestroyed": tab.contexts?.delete(p.contextId); break;
+    }
+  }
+
+  /** The page's icon as a data: URL (fetched by the browser itself, through the identity's proxy; at most 100 kB). */
+  private async loadFavicon(targetId: string) {
+    const tab = this.tabs.get(targetId);
+    if (!tab?.sessionId) return;
+    let origin: string;
+    try { const u = new URL(tab.url); if (!/^https?:$/.test(u.protocol)) { tab.favicon = null; return; } origin = u.origin; } catch { return; }
+    const s = tab.sessionId;
+    try {
+      const { executionContextId } = await this.cdp.send("Page.createIsolatedWorld", { frameId: targetId, worldName: "pkm-favicon" }, s, 5000);
+      const r = await this.cdp.send("Runtime.evaluate", { contextId: executionContextId, returnByValue: true,
+        expression: `(() => { const l = [...document.querySelectorAll('link[rel~="icon" i], link[rel="shortcut icon" i], link[rel="apple-touch-icon" i]')]; const best = l.find(x => /svg|png|ico/i.test(x.type + x.href)) ?? l[0]; return { href: best ? best.href : location.origin + "/favicon.ico", title: document.title }; })()` }, s, 5000);
+      // The page's title (target info does not always follow it).
+      const title = String(r.result?.value?.title ?? "").slice(0, 500);
+      if (title && title !== tab.title) { tab.title = title; this.activity?.title(targetId, tab.url, title); }
+      const href = String(r.result?.value?.href ?? `${origin}/favicon.ico`);
+      if (href.startsWith("data:image/")) { tab.favicon = href.length < 140_000 ? href : null; return; }
+      if (this.favicons.has(href)) { tab.favicon = this.favicons.get(href) ?? null; return; }
+      this.favicons.set(href, null);
+      const res = await this.cdp.send("Network.loadNetworkResource", { frameId: targetId, url: href, options: { disableCache: false, includeCredentials: false } }, s, 8000);
+      if (!res.resource?.success || !res.resource.stream) return;
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for (;;) {
+        const part = await this.cdp.send("IO.read", { handle: res.resource.stream, size: 32_768 }, s, 5000);
+        const b = Buffer.from(part.data ?? "", part.base64Encoded ? "base64" : "utf8");
+        total += b.length;
+        if (total > 100_000) break;
+        chunks.push(b);
+        if (part.eof) break;
+      }
+      await this.cdp.send("IO.close", { handle: res.resource.stream }, s, 5000).catch(() => undefined);
+      if (total > 100_000 || !total) return;
+      const bytes = Buffer.concat(chunks);
+      const type = String(res.resource.headers?.["content-type"] ?? res.resource.headers?.["Content-Type"] ?? "").split(";")[0].trim();
+      const mime = /^image\//.test(type) ? type : bytes.subarray(0, 4).toString("hex") === "89504e47" ? "image/png" : /<svg/i.test(bytes.subarray(0, 300).toString()) ? "image/svg+xml" : "image/x-icon";
+      const url = `data:${mime};base64,${bytes.toString("base64")}`;
+      this.favicons.set(href, url);
+      if (this.tabs.get(targetId) === tab) tab.favicon = url;
+    } catch { /* no icon: the view shows a globe */ }
+  }
+
   private onEvent(e: CdpEvent) {
+    const page = this.pageOf(e.sessionId);
+    if (page) { this.onPageEvent(e, page); return; }
     switch (e.method) {
       case "Target.attachedToTarget": void this.onAttached(e.params, e.sessionId); break;
       case "Target.detachedFromTarget": this.attached.delete(e.params.sessionId); for (const t of this.tabs.values()) if (t.sessionId === e.params.sessionId) delete t.sessionId; break;
       case "Target.targetCreated": case "Target.targetInfoChanged": {
         const t = e.params.targetInfo;
-        if (t.type !== "page") break;
+        if (t.type !== "page" || this.gone.has(t.targetId)) break;
         const known = this.tabs.get(t.targetId);
-        this.tabs.set(t.targetId, { ...known, url: t.url, title: t.title, ...(t.openerId ? { openerId: t.openerId } : {}) });
+        if (!known) this.addTab(t);
+        else {
+          // Without a <title> Chrome reports the address as the title: keep the page's own title read at load.
+          const title = t.title && !t.url.includes(t.title) ? t.title : known.url === t.url && known.title ? known.title : t.title;
+          if (known.title !== title && title) this.activity?.title(t.targetId, t.url, title);
+          Object.assign(known, { url: t.url, title, ...(t.openerId ? { openerId: t.openerId } : {}) });
+        }
         break;
       }
-      case "Target.targetDestroyed": this.tabs.delete(e.params.targetId); if (this.activeTarget === e.params.targetId) this.activeTarget = [...this.tabs.keys()].at(-1) ?? null; break;
-      case "Browser.downloadWillBegin": this.downloads.set(e.params.guid, { guid: e.params.guid, url: e.params.url, suggestedFilename: e.params.suggestedFilename, state: "inProgress" }); break;
+      case "Target.targetDestroyed": this.forget(e.params.targetId); break;
+      case "Browser.downloadWillBegin": {
+        this.downloads.set(e.params.guid, { guid: e.params.guid, url: e.params.url, suggestedFilename: e.params.suggestedFilename, state: "inProgress" });
+        const tab = this.tabs.has(e.params.frameId) ? e.params.frameId as string : undefined;
+        this.activity?.download({ guid: e.params.guid, url: String(e.params.url).slice(0, 4096), name: String(e.params.suggestedFilename ?? ""), state: "inProgress", received: 0, total: 0, at: Date.now(),
+          ...(tab ? { tab } : {}), by: tab ? this.actorFor(tab) : this.busyActor?.actor ?? "user" });
+        break;
+      }
       case "Browser.downloadProgress": {
         const d = this.downloads.get(e.params.guid);
         if (d) Object.assign(d, { state: e.params.state, receivedBytes: e.params.receivedBytes, totalBytes: e.params.totalBytes, ...(e.params.filePath ? { path: e.params.filePath } : {}) });
+        const known = this.activity?.downloads.find(x => x.guid === e.params.guid);
+        if (known && (e.params.state !== "inProgress" || known.state !== "inProgress")) this.activity!.download({ ...known, state: e.params.state, received: e.params.receivedBytes ?? 0, total: e.params.totalBytes ?? 0, ...(e.params.filePath ? { file: e.params.filePath } : {}) });
+        else if (known) Object.assign(known, { received: e.params.receivedBytes ?? 0, total: e.params.totalBytes ?? 0 });
         break;
       }
     }
@@ -184,30 +321,32 @@ export class BrowserWindow {
   private async onAttached(p: any, parent?: string) {
     const { sessionId, targetInfo, waitingForDebugger } = p;
     const type: string = targetInfo.type;
+    if (type === "page" && this.gone.has(targetInfo.targetId)) return;
     this.attached.set(sessionId, { sessionId, targetId: targetInfo.targetId, type, parent });
     const send = (method: string, params: Record<string, unknown> = {}) => this.cdp.send(method, params, sessionId, 10_000).catch(() => undefined);
-    try {
-      if (type === "page") {
-        const tab = this.tabs.get(targetInfo.targetId) ?? { url: targetInfo.url, title: targetInfo.title };
-        this.tabs.set(targetInfo.targetId, { ...tab, sessionId });
-        this.activeTarget ??= targetInfo.targetId;
-        await Promise.all([send("Page.enable"), send("Network.enable"), send("Runtime.enable")]);
-        await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-      } else if (type === "iframe") {
-        await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-      }
-      const kind = type === "page" ? "page" : type === "iframe" ? "iframe" : "worker";
-      await Promise.all(targetCommands(this.identity.emulation, this.engineUserAgent, kind).map(([m, params]) => send(m, params)));
-      if ((type === "page" || type === "iframe") && this.options.tabCapture) {
-        const source = `(${micShim.toString()})(${JSON.stringify(this.micKey)})`;
-        await send("Page.addScriptToEvaluateOnNewDocument", { source, runImmediately: true });
-        await send("Runtime.evaluate", { expression: source });
-      }
-      if (type === "page" || type === "iframe") await this.paintIndicator(sessionId);
-      if (type === "page" && this.muted) await this.muteSession(sessionId, true);
-    } finally {
-      if (waitingForDebugger) await send("Runtime.runIfWaitingForDebugger");
+    // Every set-up command is sent before the target is let go, in order on this session, and only then awaited: a
+    // popup (target=_blank, window.open) has no renderer until it runs, so waiting for an answer first would hold it.
+    const work: Array<Promise<unknown>> = [];
+    if (type === "page") {
+      (this.tabs.get(targetInfo.targetId) ?? this.addTab(targetInfo)).sessionId = sessionId;
+      this.activeTarget ??= targetInfo.targetId;
+      work.push(send("Page.enable"), send("Network.enable"), send("Runtime.enable"));
+      if (this.fit) work.push(this.fitSession(sessionId));
+      work.push(send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }));
+    } else if (type === "iframe") work.push(send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }));
+    const kind = type === "page" ? "page" : type === "iframe" ? "iframe" : "worker";
+    work.push(...targetCommands(this.identity.emulation, this.engineUserAgent, kind).map(([m, params]) => send(m, params)));
+    if ((type === "page" || type === "iframe") && this.options.tabCapture) {
+      const source = `(${micShim.toString()})(${JSON.stringify(this.micKey)})`;
+      work.push(send("Page.addScriptToEvaluateOnNewDocument", { source, runImmediately: true }), send("Runtime.evaluate", { expression: source }));
     }
+    if (type === "page" || type === "iframe") work.push(this.paintIndicator(sessionId));
+    if (type === "page" && this.muted) work.push(this.muteSession(sessionId, true));
+    // Whether the tab plays sound (an isolated world the page cannot see).
+    if (type === "page") work.push(send("WebAudio.enable"), send("Runtime.addBinding", { name: "__pkmAudible", executionContextName: AUDIBLE_WORLD }),
+      send("Page.addScriptToEvaluateOnNewDocument", { source: AUDIBLE_SCRIPT, worldName: AUDIBLE_WORLD, runImmediately: true }));
+    if (waitingForDebugger) work.push(send("Runtime.runIfWaitingForDebugger"));
+    await Promise.all(work);
   }
 
   /** Per-site microphone/camera choices of the identity, as browser permission overrides. */
@@ -220,6 +359,16 @@ export class BrowserWindow {
         void name;
       }
     }
+    for (const p of this.identity.permissions ?? []) {
+      if (p.setting !== "ask") await this.cdp.send("Browser.setPermission", { permission: { name: p.name }, setting: value[p.setting], origin: p.origin }).catch(() => undefined);
+    }
+  }
+
+  /** Apply the identity's permission choices again from scratch (after the user changed one). */
+  async resetSitePermissions(identity: Identity) {
+    this.identity = identity;
+    await this.cdp.send("Browser.resetPermissions", {}).catch(() => undefined);
+    await this.applySitePermissions();
   }
 
   /**
@@ -301,7 +450,81 @@ export class BrowserWindow {
   }
 
   listTabs(): TabInfo[] {
-    return [...this.tabs.entries()].map(([targetId, t]) => ({ targetId, url: t.url, title: t.title, active: targetId === this.activeTarget, attached: !!t.sessionId }));
+    for (const id of this.tabs.keys()) if (!this.order.includes(id)) this.order.push(id);
+    this.order = this.order.filter(id => this.tabs.has(id));
+    const now = Date.now();
+    return this.order.map((targetId, index) => {
+      const t = this.tabs.get(targetId)!;
+      const busy = this.agentBusy.get(targetId);
+      const last = this.agentTabs.get(targetId);
+      return { targetId, url: t.url, title: t.title, active: targetId === this.activeTarget, attached: !!t.sessionId, index, loading: !!t.loading,
+        favicon: t.favicon ?? null, audible: !!t.mediaAudible || !!t.contexts?.size, openerId: t.openerId ?? null,
+        agent: busy ? { actor: busy, op: last?.op ?? "", at: last?.at ?? now, busy: true } : last && now - last.at < AGENT_SHOWN_MS ? { ...last, busy: false } : null };
+    });
+  }
+
+  /** A new tab. Opened by a page (target=_blank, window.open): next to its opener, and in front when the opener was. */
+  private addTab(t: { targetId: string; url: string; title: string; openerId?: string }): Tab {
+    const tab: Tab = { url: t.url, title: t.title, ...(t.openerId ? { openerId: t.openerId } : {}), createdAt: Date.now() };
+    this.tabs.set(t.targetId, tab);
+    // A page opened it (target=_blank is noopener, so often without an openerId): any tab we did not create ourselves.
+    const fromPage = this.creating === 0 && !!this.activeTarget;
+    const opener = t.openerId && this.order.includes(t.openerId) ? t.openerId : fromPage ? this.activeTarget! : null;
+    const at = opener ? this.order.indexOf(opener) : -1;
+    if (at >= 0) {
+      let after = at + 1;
+      while (after < this.order.length && this.tabs.get(this.order[after])?.openerId === opener) after++;
+      this.order.splice(after, 0, t.targetId);
+      tab.openerId ??= opener!;
+      if (this.activeTarget === opener) this.activeTarget = t.targetId;
+    } else this.order.push(t.targetId);
+    return tab;
+  }
+
+  /** A tab is gone (closed by us, the page or the browser): remember it for "reopen closed tab". */
+  private forget(targetId: string) {
+    const tab = this.tabs.get(targetId);
+    if (!tab) return;
+    const index = this.order.indexOf(targetId);
+    if (tab.url && tab.url !== "about:blank") {
+      this.closedTabs.push({ url: tab.url, title: tab.title, index: Math.max(0, index) });
+      if (this.closedTabs.length > 25) this.closedTabs.shift();
+    }
+    this.tabs.delete(targetId);
+    this.gone.add(targetId);
+    this.order = this.order.filter(id => id !== targetId);
+    this.agentTabs.delete(targetId);
+    if (this.activeTarget === targetId) this.activeTarget = this.order[Math.min(Math.max(0, index), this.order.length - 1)] ?? null;
+  }
+
+  /** Move a tab to another place in the strip. */
+  moveTab(targetId: string, index: number) {
+    if (!this.tabs.has(targetId)) throw new Error(`no tab ${targetId} in this window`);
+    this.listTabs();
+    this.order = this.order.filter(id => id !== targetId);
+    this.order.splice(Math.max(0, Math.min(this.order.length, Math.trunc(Number(index) || 0))), 0, targetId);
+  }
+
+  /** Open the most recently closed tab again, at its old place. */
+  async restoreTab(): Promise<string | null> {
+    const last = this.closedTabs.pop();
+    if (!last) return null;
+    const id = await this.newTab(last.url);
+    this.moveTab(id, last.index);
+    return id;
+  }
+
+  /** Make every page the size the live view shows (CSS px at the view's pixel ratio), or the window's own again. */
+  async setFit(fit: { width: number; height: number; dpr: number } | null) {
+    this.fit = fit ? { width: clampInt(fit.width, 200, 7680), height: clampInt(fit.height, 150, 4320), dpr: Math.min(3, Math.max(1, Number(fit.dpr) || 1)) } : null;
+    await Promise.all(this.pageSessions().map(s => this.fitSession(s)));
+  }
+
+  private async fitSession(sessionId: string) {
+    const f = this.fit;
+    if (!f) { await this.cdp.send("Emulation.clearDeviceMetricsOverride", {}, sessionId, 5000).catch(() => undefined); return; }
+    await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: f.width, height: f.height, deviceScaleFactor: f.dpr, mobile: false,
+      screenWidth: Math.max(1920, f.width), screenHeight: Math.max(1080, f.height) }, sessionId, 5000).catch(() => undefined);
   }
 
   sessionOf(targetId?: string | null): { targetId: string; sessionId: string } {
@@ -312,8 +535,12 @@ export class BrowserWindow {
     return { targetId: id, sessionId: tab.sessionId };
   }
 
-  async newTab(url = "about:blank"): Promise<string> {
-    const { targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+  async newTab(url = "about:blank", opts: { index?: number } = {}): Promise<string> {
+    this.creating++;
+    let targetId: string;
+    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })); }
+    finally { setTimeout(() => { this.creating--; }, 200); }
+    if (opts.index !== undefined) { this.listTabs(); if (this.tabs.has(targetId)) this.moveTab(targetId, opts.index); }
     const until = Date.now() + 10_000;
     while (!this.tabs.get(targetId)?.sessionId && Date.now() < until && !this.cdp.closed) await new Promise(r => setTimeout(r, 20));
     this.activeTarget = targetId;
@@ -325,18 +552,22 @@ export class BrowserWindow {
     if (!this.tabs.has(targetId)) throw new Error(`no tab ${targetId} in this window`);
     await this.cdp.send("Target.activateTarget", { targetId });
     this.activeTarget = targetId;
+    // A headless window has no real focus: bring the page to the front so it renders and its screencast runs.
+    const sessionId = this.tabs.get(targetId)?.sessionId;
+    if (sessionId) await this.cdp.send("Page.bringToFront", {}, sessionId, 5000).catch(() => undefined);
   }
 
   async closeTab(targetId: string) {
     if (!this.tabs.has(targetId)) throw new Error(`no tab ${targetId} in this window`);
     await this.cdp.send("Target.closeTarget", { targetId });
-    this.tabs.delete(targetId);
-    if (this.activeTarget === targetId) this.activeTarget = [...this.tabs.keys()].at(-1) ?? null;
+    this.forget(targetId);
   }
 
   /** Agent downloads land in this window's folder (so they can be handed over as blobs); otherwise the user's own. */
   async agentDownloads(on: boolean) {
     const folder = path.join(this.dir, "downloads");
+    // A window shown only inside PKM has no download folder of its own: its files are kept here, and the view saves them.
+    on ||= !!this.options.headless;
     if (on) fs.mkdirSync(folder, { recursive: true });
     await this.cdp.send("Browser.setDownloadBehavior", on ? { behavior: "allowAndName", downloadPath: folder, eventsEnabled: true } : { behavior: "default", eventsEnabled: true }).catch(() => undefined);
   }
@@ -351,6 +582,12 @@ export class BrowserWindow {
   }
 
   async clearCookies() { await this.cdp.send("Storage.clearCookies", {}); }
+
+  async deleteCookie(c: { name: string; domain: string; path?: string }) {
+    const session = this.pageSessions()[0];
+    if (!session) throw new Error("this window has no page");
+    await this.cdp.send("Network.deleteCookies", { name: c.name, domain: c.domain, path: c.path ?? "/" }, session);
+  }
 
   async kill() {
     try { await this.ctx.call("pkm.process", "kill", { process: this.process, signal: "KILL" }, { deadlineMs: 5000 }); } catch { /* gone */ }
@@ -371,6 +608,9 @@ export class BrowserWindow {
     if (this.heartbeat) clearInterval(this.heartbeat);
     await this.bridge?.close().catch(() => undefined);
     if (this.execution) await this.ctx.executions.update(this.execution.id, this.execution.epoch, { state, result: { closed: true } }).catch(() => undefined);
+    this.activity?.flush();
     for (const fn of this.closedHandlers) { try { fn(); } catch { /* the handler's problem */ } }
   }
 }
+
+const clampInt = (n: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(n) || lo)));
