@@ -29,7 +29,6 @@ PKM.i18n.register("ja", {
   "rb.size.gb": "{n} GB",
   "rb.part.overview": "概要",
   "rb.part.location": "ネットワークと位置",
-  "rb.part.cookies": "Cookie",
   "rb.part.audio": "オーディオとデバイス",
   "rb.part.agents": "エージェントのアクセス",
   "rb.state.open": "起動中",

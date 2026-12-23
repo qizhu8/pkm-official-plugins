@@ -29,7 +29,6 @@ PKM.i18n.register("ko", {
   "rb.size.gb": "{n}GB",
   "rb.part.overview": "개요",
   "rb.part.location": "네트워크 및 위치",
-  "rb.part.cookies": "쿠키",
   "rb.part.audio": "오디오 및 장치",
   "rb.part.agents": "에이전트 액세스",
   "rb.state.open": "열림",

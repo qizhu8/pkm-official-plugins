@@ -5,7 +5,11 @@
   <title data-i18n="rb.title">Browser</title>
   <link rel="stylesheet" href="pkm-ui/codicon.css">
   <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <link rel="stylesheet" href="bc-strip.css">
+  <link rel="stylesheet" href="bc-viewport.css">
   <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="bc-strip.js"></script>
+  <script src="bc-viewport.js"></script>
   <script src="locales/en.js"></script>
   <script src="locales/zh-hans.js"></script>
   <script src="locales/es.js"></script>
@@ -32,17 +36,50 @@
     .rb-foot { display: flex; align-items: center; gap: var(--pkm-gap-s); }
     .rb-foot #engineText { flex: 1; }
     .rb-thumb { width: 96px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; flex: none; }
-    .rb-screen { display: grid; place-items: center; padding: 0; overflow: hidden; }
-    .rb-screen img { display: block; max-width: 100%; height: auto; cursor: default; outline: none; }
-    .rb-screen img:focus-visible { outline: 2px solid var(--pkm-accent); }
-    .rb-livetabs { display: flex; gap: var(--pkm-gap-xs); flex-wrap: wrap; }
+    /* Browse: the page fills what is left of the pane under the tabs, the address row and the bookmarks bar. */
+    #main.rb-fill { display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--pkm-gap-s); }
+    #main.rb-fill > #detail:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #main.rb-fill .rb-live:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .rb-browser:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); overflow: hidden; }
+    .rb-tabrow { display: flex; align-items: stretch; min-width: 0; background: var(--pkm-panel); }
+    .rb-tabrow > #liveTabs { flex: 1; min-width: 0; }
+    .rb-navbar { display: flex; align-items: center; gap: 2px; padding: 3px var(--pkm-gap-s); min-width: 0; background: var(--pkm-bg); }
+    .rb-address { flex: 1; min-width: 80px; display: flex; align-items: center; position: relative; }
+    .rb-address > input { flex: 1; min-width: 0; padding-inline-end: 28px; }
+    .rb-address > #star { position: absolute; inset-inline-end: 2px; }
+    .rb-live-split { flex: 1; min-height: 0; height: auto; }
+    .rb-page { min-height: 120px; }
+    .rb-side-body { overflow: auto; }
+    .rb-status { margin: 0; padding: 2px var(--pkm-gap-s); min-height: 1.4em; }
+    .rb-status:empty { display: none; }
+    /* Full panel: only the tabs and the page. */
+    body.rb-full .rb-head, body.rb-full #parts, body.rb-full #navbar, body.rb-full #marks, body.rb-full #outerNav, body.rb-full #outerDivider { display: none; }
+    body.rb-full #main.rb-fill { padding: 0; grid-column: 3; grid-row: 1; }
+    body.rb-full .rb-browser { border: 0; border-radius: 0; }
+    body.rb-full #outerSplit { grid-template-columns: 0 0 minmax(0, 1fr) !important; }
+    .rb-inspector { display: flex; flex-direction: column; gap: var(--pkm-gap-s); min-width: 0; padding: var(--pkm-gap-s); }
+    .rb-in-head { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
+    .rb-in-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rb-in-head > select { max-width: 45%; }
+    .rb-in-body { display: grid; gap: var(--pkm-gap-s); min-width: 0; }
+    .rb-in-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-xs); }
+    .rb-in-bar > .rb-grow { flex: 1 1 140px; min-width: 0; }
+    .rb-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rb-mono { font-family: var(--pkm-font-mono); }
+    .rb-mask { letter-spacing: .1em; }
+    .rb-flags { display: flex; gap: 2px; flex-wrap: wrap; }
+    .rb-acts { display: flex; gap: 0; }
+    .rb-tight td, .rb-tight th { white-space: nowrap; }
+    .rb-tree-pad { padding-inline-start: calc(var(--d, 0) * 16px); }
+    .rb-ok { color: var(--pkm-ok); }
+    .rb-err { color: var(--pkm-err); }
     .rb-trunc { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   </style>
 </head>
 <body>
   <div class="pkm-view">
-    <div class="pkm-split">
-      <aside class="pkm-nav">
+    <div class="pkm-split" id="outerSplit">
+      <aside class="pkm-nav" id="outerNav">
         <div class="pkm-nav-head">
           <span data-i18n="rb.identities">Identities</span><span class="pkm-count" id="count">0</span>
           <button class="pkm-btn icon" id="add" type="button" data-i18n-title="rb.add" title="New identity"><span class="codicon codicon-add"></span></button>
@@ -54,7 +91,7 @@
           <button class="pkm-btn icon" id="engineRemove" type="button" data-i18n-title="rb.engine.remove" title="Remove the browser engine" hidden><span class="codicon codicon-trash"></span></button>
         </div>
       </aside>
-      <div class="pkm-divider"><button></button></div>
+      <div class="pkm-divider" id="outerDivider"><button></button></div>
       <main class="pkm-content" id="main">
         <div class="pkm-card" id="engineBanner" hidden>
           <span class="pkm-title" data-i18n="rb.engine.missing">The browser engine is not installed yet.</span>
@@ -86,7 +123,7 @@
             <button data-value="overview" aria-selected="true" data-i18n-title="rb.part.overview" title="Overview"><span class="codicon codicon-info"></span></button>
             <button data-value="live" aria-selected="false" data-i18n-title="rb.part.live" title="Live view"><span class="codicon codicon-device-desktop"></span></button>
             <button data-value="location" aria-selected="false" data-i18n-title="rb.part.location" title="Network and location"><span class="codicon codicon-globe"></span></button>
-            <button data-value="cookies" aria-selected="false" data-i18n-title="rb.part.cookies" title="Cookies"><span class="codicon codicon-key"></span></button>
+            <button data-value="data" aria-selected="false" data-i18n-title="rb.part.data" title="Activity and data"><span class="codicon codicon-inspect"></span></button>
             <button data-value="audio" aria-selected="false" data-i18n-title="rb.part.audio" title="Audio and devices"><span class="codicon codicon-unmute"></span></button>
             <button data-value="agents" aria-selected="false" data-i18n-title="rb.part.agents" title="Agent access"><span class="codicon codicon-robot"></span></button>
           </div>
@@ -102,21 +139,39 @@
             <ul class="pkm-list" id="windowLog"></ul>
           </section>
 
-          <section class="rb-part" data-part="live" hidden>
+          <section class="rb-part rb-live" data-part="live" hidden>
             <div class="pkm-empty" id="liveEmpty" data-i18n="rb.live.closed">Launch the identity to see and use its pages here.</div>
-            <div id="liveBody" hidden>
-              <div class="rb-livetabs" id="liveTabs" role="tablist"></div>
-              <div class="rb-row">
+            <div class="rb-browser" id="liveBody" hidden>
+              <div class="rb-tabrow">
+                <div id="liveTabs"></div>
+                <button class="pkm-btn icon" id="fullExit" type="button" data-i18n-title="rb.full.exit" title="Show the toolbars again" hidden><span class="codicon codicon-screen-normal"></span></button>
+              </div>
+              <div class="rb-navbar" id="navbar">
                 <button class="pkm-btn icon" id="liveBack" type="button" data-i18n-title="rb.live.back" title="Back"><span class="codicon codicon-arrow-left"></span></button>
                 <button class="pkm-btn icon" id="liveForward" type="button" data-i18n-title="rb.live.forward" title="Forward"><span class="codicon codicon-arrow-right"></span></button>
                 <button class="pkm-btn icon" id="liveReload" type="button" data-i18n-title="rb.live.reload" title="Reload"><span class="codicon codicon-refresh"></span></button>
-                <input class="pkm-input rb-grow" id="liveUrl" spellcheck="false" autocomplete="off" data-i18n-aria-label="rb.live.address" aria-label="Address">
-                <button class="pkm-btn icon" id="liveNewTab" type="button" data-i18n-title="rb.live.newTab" title="New tab"><span class="codicon codicon-add"></span></button>
+                <div class="rb-address">
+                  <input class="pkm-input" id="liveUrl" spellcheck="false" autocomplete="off" data-i18n-aria-label="rb.live.address" aria-label="Address">
+                  <button id="star" type="button"></button>
+                </div>
+                <button class="pkm-btn icon" id="marksToggle" type="button" data-i18n-title="rb.marks.toggle" title="Show or hide the bookmarks bar (Ctrl+Shift+B)"><span class="codicon codicon-bookmark"></span></button>
+                <button class="pkm-btn icon" id="marksManage" type="button" data-i18n-title="rb.marks.manage" title="Bookmark manager"><span class="codicon codicon-library"></span></button>
+                <button class="pkm-btn icon" id="fitToggle" type="button" data-i18n-title="rb.fit" title="Lay the page out at this pane's size"><span class="codicon codicon-arrow-both"></span></button>
+                <button class="pkm-btn icon" id="inspectToggle" type="button" data-i18n-title="rb.inspect.toggle" title="Show or hide the inspector"><span class="codicon codicon-layout-sidebar-right"></span></button>
+                <button class="pkm-btn icon" id="fullEnter" type="button" data-i18n-title="rb.full.enter" title="Use the whole panel for the page"><span class="codicon codicon-screen-full"></span></button>
               </div>
+              <div id="marks"></div>
               <div class="pkm-banner warn" id="liveHandoff" hidden><span class="codicon codicon-person"></span><span id="liveHandoffText"></span>
                 <button class="pkm-btn" id="liveResume" type="button"><span class="codicon codicon-debug-continue"></span><span data-i18n="rb.resume">Hand back to the agent</span></button></div>
-              <div class="pkm-card rb-screen"><img id="liveFrame" tabindex="0" alt="" data-i18n-aria-label="rb.live.screen" aria-label="Page (click to use it; keys go to the page while it has focus)"></div>
-              <p class="pkm-muted" id="liveStatus"></p>
+              <div class="pkm-split end rb-live-split" id="liveSplit">
+                <div class="rb-page" id="liveView"></div>
+                <div class="pkm-divider"><button></button></div>
+                <aside class="pkm-side" id="inspectorSide">
+                  <div class="pkm-side-head"><span class="pkm-side-title" data-i18n="rb.inspect.title">Inspector</span></div>
+                  <div class="pkm-side-body rb-side-body" id="inspectorSlot"></div>
+                </aside>
+              </div>
+              <p class="pkm-muted rb-status" id="liveStatus"></p>
             </div>
           </section>
 
@@ -148,17 +203,32 @@
             <div class="pkm-toolbar"><button class="pkm-btn primary" id="emulationSave" type="button"><span class="codicon codicon-save"></span><span data-i18n="rb.save">Save</span></button></div>
           </section>
 
-          <section class="rb-part" data-part="cookies" hidden>
-            <p class="pkm-muted" data-i18n="rb.cookies.hint">Cookie files sign you in to sites: keep them private.</p>
-            <div class="pkm-toolbar">
-              <button class="pkm-btn" id="exportJson" type="button"><span class="codicon codicon-export"></span><span data-i18n="rb.cookies.exportJson">Export JSON</span></button>
-              <button class="pkm-btn" id="exportNetscape" type="button"><span class="codicon codicon-export"></span><span data-i18n="rb.cookies.exportNetscape">Export cookies.txt</span></button>
-              <button class="pkm-btn" id="importButton" type="button"><span class="codicon codicon-cloud-upload"></span><span data-i18n="rb.cookies.import">Import…</span></button>
-              <input id="importFile" type="file" accept=".json,.txt" hidden>
-              <button class="pkm-btn danger" id="clearCookies" type="button"><span class="codicon codicon-clear-all"></span><span data-i18n="rb.cookies.clear">Clear cookies</span></button>
+          <section class="rb-part" data-part="data" hidden>
+            <div id="dataSlot">
+            <div class="rb-inspector" id="inspector">
+              <div class="pkm-icon-tabs" id="inspectTabs" role="tablist">
+                <button data-value="activity" aria-selected="true" data-i18n-title="rb.in.activity" title="Activity"><span class="codicon codicon-pulse"></span></button>
+                <button data-value="cookies" aria-selected="false" data-i18n-title="rb.in.cookies" title="Cookies"><span class="codicon codicon-key"></span></button>
+                <button data-value="storage" aria-selected="false" data-i18n-title="rb.in.storage" title="Storage"><span class="codicon codicon-database"></span></button>
+                <button data-value="history" aria-selected="false" data-i18n-title="rb.in.history" title="History"><span class="codicon codicon-history"></span></button>
+                <button data-value="downloads" aria-selected="false" data-i18n-title="rb.in.downloads" title="Downloads"><span class="codicon codicon-cloud-download"></span></button>
+                <button data-value="network" aria-selected="false" data-i18n-title="rb.in.network" title="Network"><span class="codicon codicon-radio-tower"></span></button>
+                <button data-value="permissions" aria-selected="false" data-i18n-title="rb.in.permissions" title="Permissions"><span class="codicon codicon-shield"></span></button>
+                <button data-value="emulation" aria-selected="false" data-i18n-title="rb.in.emulation" title="What websites see"><span class="codicon codicon-eye"></span></button>
+                <button data-value="devices" aria-selected="false" data-i18n-title="rb.in.devices" title="Audio devices"><span class="codicon codicon-unmute"></span></button>
+              </div>
+              <div class="rb-in-head">
+                <h3 class="rb-in-title" id="inTitle"></h3>
+                <select class="pkm-select" id="inTab" data-i18n-aria-label="rb.in.tabFilter" aria-label="Tab"></select>
+                <button class="pkm-btn icon" id="inRefresh" type="button" data-i18n-title="rb.in.refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
+              </div>
+              <div class="rb-in-body" id="inBody"></div>
             </div>
-            <p class="pkm-muted" id="cookieResult"></p>
+            </div>
           </section>
+
+          <input id="importFile" type="file" accept=".json,.txt" hidden>
+          <input id="marksFile" type="file" accept=".html,.htm" hidden>
 
           <section class="rb-part" data-part="audio" hidden>
             <label class="pkm-check"><input type="checkbox" id="muteStart"><span data-i18n="rb.audio.mute">Start windows muted</span></label>
@@ -203,7 +273,7 @@
       </main>
     </div>
   </div>
-  <div class="pkm-dialog" id="dialog" hidden><div class="pkm-dialog-box" role="dialog" aria-modal="true">
+  <div class="pkm-dialog" id="dialog" hidden><div class="pkm-dialog-box" id="dialogBox" role="dialog" aria-modal="true">
     <h3 id="dialogTitle"></h3><p id="dialogText"></p><div id="dialogBody"></div>
     <div class="pkm-dialog-actions"><button class="pkm-btn" id="dialogCancel" type="button" data-i18n="rb.cancel">Cancel</button><button class="pkm-btn primary" id="dialogOk" type="button"></button></div>
   </div></div>

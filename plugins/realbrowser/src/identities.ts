@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { validateEmulation } from "./emulation.js";
-import { DEFAULT_AUDIO, type AudioPrefs, type Identity } from "./model.js";
+import { DEFAULT_AUDIO, PERMISSION_NAMES, type AudioPrefs, type Identity, type SitePermissionChoice } from "./model.js";
 import { validateProxy } from "./proxy.js";
 
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -35,6 +35,17 @@ function validateAudio(a: Partial<AudioPrefs>): string[] {
       try { if (new URL(s.origin).origin !== s.origin) throw new Error(); } catch { problems.push(`site ${String(s?.origin)} is not an origin (https://host[:port])`); }
       if (!perm(s.microphone) || !perm(s.camera)) problems.push("site permissions are ask, allow or block");
     }
+  }
+  return problems;
+}
+
+function validatePermissions(list: unknown): string[] {
+  if (!Array.isArray(list) || list.length > 500) return ["permissions must be a list of at most 500 entries"];
+  const problems: string[] = [];
+  for (const p of list as SitePermissionChoice[]) {
+    try { if (new URL(p.origin).origin !== p.origin) throw new Error(); } catch { problems.push(`permission origin ${String(p?.origin)} is not an origin (https://host[:port])`); }
+    if (!PERMISSION_NAMES.includes(p?.name)) problems.push(`permission name is one of ${PERMISSION_NAMES.join(", ")}`);
+    if (!["ask", "allow", "block"].includes(p?.setting)) problems.push("permission setting is ask, allow or block");
   }
   return problems;
 }
@@ -75,6 +86,8 @@ export class IdentityStore {
     if (patch.proxy !== undefined && patch.proxy !== null) problems.push(...validateProxy(patch.proxy));
     if (patch.emulation !== undefined) problems.push(...validateEmulation(patch.emulation ?? {}));
     if (patch.audio !== undefined) problems.push(...validateAudio(patch.audio ?? {}));
+    if (patch.permissions !== undefined) problems.push(...validatePermissions(patch.permissions));
+    if (patch.bookmarksBar !== undefined && typeof patch.bookmarksBar !== "boolean") problems.push("bookmarksBar is true or false");
     if (patch.engine !== undefined && patch.engine !== "bundled" && patch.engine !== "system") problems.push("engine is bundled or system");
     if (patch.systemBrowser !== undefined && (typeof patch.systemBrowser !== "string" || patch.systemBrowser.length > 1024)) problems.push("systemBrowser must be a path");
     if (problems.length) throw new Error(problems.join("; "));
@@ -105,6 +118,8 @@ export class IdentityStore {
       ...(patch.emulation !== undefined ? { emulation: { ...(patch.emulation ?? {}) } } : {}),
       ...(patch.audio !== undefined ? { audio: { ...current.audio, ...patch.audio } } : {}),
       ...(patch.engine !== undefined ? { engine: patch.engine } : {}),
+      ...(patch.permissions !== undefined ? { permissions: patch.permissions.map(({ origin, name, setting }) => ({ origin, name, setting })) } : {}),
+      ...(patch.bookmarksBar !== undefined ? { bookmarksBar: patch.bookmarksBar } : {}),
       ...(patch.systemBrowser !== undefined ? { systemBrowser: patch.systemBrowser } : {}),
       ...(patch.lastCheck !== undefined ? { lastCheck: patch.lastCheck } : {}),
       id, updatedAt: Date.now(),
@@ -121,6 +136,8 @@ export class IdentityStore {
     const copy = this.create({ ...source, name: name ?? `${source.name} (copy)`, burn: false, lastCheck: undefined });
     const from = this.profileDir(id), to = this.profileDir(copy.id);
     if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true, force: true, filter: src => !LOCKS.has(path.basename(src)) });
+    const marks = path.join(this.dir, id, "bookmarks.json");
+    if (fs.existsSync(marks)) fs.copyFileSync(marks, path.join(this.dir, copy.id, "bookmarks.json"));
     return copy;
   }
 
@@ -128,6 +145,9 @@ export class IdentityStore {
     this.get(id);
     fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
   }
+
+  /** The identity's own folder (settings, bookmarks, activity), next to its profile. */
+  folder(id: string) { return path.join(this.dir, id); }
 
   /** Remove everything a profile stores about sites (keep the identity's settings). */
   wipeProfile(id: string): void {

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0
+
+- **Browse** (the live view) is a browser that fills the pane: the page is laid out at the pane's size and pixel ratio
+  (Fit; headed windows keep their size, letterboxed), drawn on one canvas without flicker, resized with the pane,
+  narrow or wide; **Full panel** keeps only the tabs and the page. Keys, IME text, paste, drags and double-clicks reach
+  the page; Escape gives the keys back to PKM.
+- **Tabs**: a tab strip with titles, icons, loading and sound indicators; new (+, Ctrl+T), close (×, Ctrl+W), switch
+  (click, Ctrl+Tab, Ctrl+1…9), reorder by drag, reopen closed (Ctrl+Shift+T), duplicate, close others. Links that open
+  a new window (`target=_blank`, `window.open`) open as tabs in front instead of getting lost. Only the active tab streams.
+- **Bookmarks** per identity and a folder shared by all identities: the star (Ctrl+D), the bookmarks bar (Ctrl+Shift+B,
+  folders, drag, right-click menu, » for the rest), and a manager (search, edit, HTML import / export, import from Chrome
+  or Edge on this computer after you pick the file).
+- **Inspector** of each identity, beside the page and as the part **Activity and data**: an activity timeline (agents'
+  calls — who, what, which tab — next to your own browsing), cookies (masked values, reveal / copy, add / edit / delete,
+  filter, import / export with a confirmation, clear site data), storage (localStorage, sessionStorage, IndexedDB per
+  site), history, downloads, the network log (HAR export after a confirmation, cookies left out unless ticked),
+  permissions per site (location, notifications, camera, microphone…), what websites see (the emulation in effect and
+  what a page reads, compared), audio devices. Nothing leaves the machine.
+- Agents: tools take `tabId`; `tab` lists each tab's place, loading and sound state and moves tabs; the tab an agent
+  drives shows a robot in your tab strip. New read-only tool `bookmarks` ("open my X bookmark"; needs a grant).
+- The Cookies part became part of the inspector. New strings in English and Simplified Chinese (other languages show
+  English for them for now).
+
 ## 0.5.0
 
 - One Browser tab in Tools (PKM 5.1.x with the Browser section): this view is its **My browser** sub-tab, next to
