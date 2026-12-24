@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Adding a phone starts with a QR code and link to the right app in the App Store ("Bark - Custom Notifications"):
+  several apps are called Bark. Pasting the address comes first, since it works from any network.
+
 ## 0.2.1
 
 - Installs next to other plugins with a setup wizard (Real Browser, Dense retrieval). 0.2.0 was refused there:

@@ -6,6 +6,7 @@
  * answers the app with it. The invite address works on your local network while the invite is open (30 minutes).
  */
 import http from "node:http";
+import { BARK_APP } from "./bark.js";
 import type { PluginContext, NetworkListener } from "@pkm/sdk";
 
 export interface RelayHandlers {
@@ -122,7 +123,7 @@ export class Relay {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     const link = `bark://addServer?address=${encodeURIComponent(`${url.protocol}//${req.headers.host ?? ""}/i/${token}`)}`;
     res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PKM phone notifications</title>`
-      + `<p>Install the Bark app from the App Store, then <a href="${link}">open this invite in Bark</a>.</p>`
-      + `<p>先从 App Store 安装 Bark，然后<a href="${link}">在 Bark 中打开这个邀请</a>。</p>`);
+      + `<p>Install <a href="${BARK_APP.url}">${BARK_APP.name}</a> from the App Store, then <a href="${link}">open this invite in Bark</a>.</p>`
+      + `<p>先从 App Store 安装 <a href="${BARK_APP.url}">${BARK_APP.name}</a>，然后<a href="${link}">在 Bark 中打开这个邀请</a>。</p>`);
   }
 }

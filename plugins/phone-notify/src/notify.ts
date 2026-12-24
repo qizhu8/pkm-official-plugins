@@ -7,7 +7,7 @@ import os from "node:os";
 import { randomBytes } from "node:crypto";
 import qrcode from "qrcode-generator";
 import type { CallInfo, PluginContext } from "@pkm/sdk";
-import { addServerLink, egressOf, encryptionProblem, isDeviceKey, isLevel, type Level, LEVEL_RANK, LIMITS, normalizeServer, parseBarkInput, type Push } from "./bark.js";
+import { addServerLink, BARK_APP, egressOf, encryptionProblem, isDeviceKey, isLevel, type Level, LEVEL_RANK, LIMITS, normalizeServer, parseBarkInput, type Push } from "./bark.js";
 import { type Outcome, PROVIDERS } from "./providers.js";
 import { Buckets, CALLER_LIMIT, inWindow, RECIPIENT_LIMIT, redact, RULE_LIMIT, validWindow } from "./limits.js";
 import { type Config, type DeviceResult, type EncryptionMeta, type HistoryEntry, type Invite, Model, newId, type Receipt, type Source, type Target, type TargetKind, type Tombstone } from "./model.js";
@@ -18,6 +18,12 @@ import { Vault } from "./vault.js";
 
 export const PLUGIN = "pkm.phone-notify";
 const PORTAL_ACTOR = "plugin:pkm.portal-network";
+function qrSvg(text: string): string {
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
 const VSCODE_OPEN = "vscode://uone.personal-knowledge/open?url=";
 const INVITE_MS = 30 * 60_000;
 
@@ -502,11 +508,8 @@ export class Phone {
     const host = hosts.includes(preferred) ? preferred : hosts.find(h => h !== "127.0.0.1") ?? hosts[0] ?? "127.0.0.1";
     const address = `http://${host}:${port}/i/${invite.token}`;
     const link = addServerLink(address);
-    const qr = qrcode(0, "M");
-    qr.addData(link);
-    qr.make();
     return { id: invite.id, kind: invite.kind, name: invite.name, expiresAt: invite.expiresAt, state: invite.state, address, link, hosts, host,
-      qr: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }), localOnly: hosts.every(h => h === "127.0.0.1") };
+      qr: qrSvg(link), localOnly: hosts.every(h => h === "127.0.0.1") };
   }
 
   async cancelInvite(id: string): Promise<void> {
@@ -637,7 +640,7 @@ export class Phone {
       this.model.targets("person"), this.model.invites(), this.vault.state(), this.self(), this.peers()]);
     const listening = this.relay.open;
     return {
-      config, rules, devices: devices.map(view), people: people.map(view), vault, machine: config.machineLabel || me.alias, hostId: me.hostId,
+      app: { ...BARK_APP, qr: qrSvg(BARK_APP.url) }, config, rules, devices: devices.map(view), people: people.map(view), vault, machine: config.machineLabel || me.alias, hostId: me.hostId,
       invites: invites.filter(i => i.state === "open" && i.expiresAt > this.now()).map(i => ({ id: i.id, kind: i.kind, name: i.name, expiresAt: i.expiresAt })),
       relay: listening, peers: peers.map(p => ({ hostId: p.hostId, alias: p.alias, online: p.online, mine: p.mine })),
       syncedAt: (await this.ctx.store.get<number>("syncedAt")).value ?? null,

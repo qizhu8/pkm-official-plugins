@@ -7,7 +7,7 @@ other machines can notify you — or people you invite — through one provider-
 
 ## Set it up (users)
 
-1. Install **Bark** from the App Store on your iPhone and open it once (allow notifications; for critical alerts also
+1. Install **[Bark - Custom Notifications](https://apps.apple.com/app/bark-custom-notifications/id1403753865)** (several apps are called Bark; PKM shows a QR code for this one) from the App Store on your iPhone and open it once (allow notifications; for critical alerts also
    allow "Critical Alerts" in Bark's settings).
 2. In PKM: Plugin Marketplace › Available › PKM Official Plugins › **Phone notifications** › Install. PKM opens
    Plugins › Set up:
