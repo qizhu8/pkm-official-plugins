@@ -26,6 +26,7 @@ function qrSvg(text: string): string {
 const VSCODE_OPEN = "vscode://uone.personal-knowledge/open?url=";
 const INVITE_MS = 30 * 60_000;
 const PAIR_POLL_MS = 3000;
+const RETRY_MS = 5 * 60_000, RETRY_MAX_MS = 6 * 3_600_000;
 
 /** Who is asking: the user (PKM's UI), an agent, a program, a plugin, another machine, or PKM's own rules. */
 export interface Caller {
@@ -73,6 +74,11 @@ export class Phone {
   private readonly unwelcomed = new Set<string>();
   private selfCache: { at: number; hostId: string | null; alias: string } | null = null;
   private syncTimer: NodeJS.Timeout | null = null;
+  private portalTimer: NodeJS.Timeout | null = null;
+  /** Mine machines online at the last look. */
+  private online = new Set<string>();
+  /** Machines that did not take My devices: how often in a row, and when to try again. */
+  private readonly refused = new Map<string, { times: number; until: number }>();
   private syncKey: string | null = null;
 
   constructor(readonly ctx: PluginContext, readonly fetcher: typeof fetch = (...a) => fetch(...a), readonly now: () => number = Date.now) {
@@ -584,13 +590,35 @@ export class Phone {
   syncSoon(): void {
     if (this.syncTimer) clearTimeout(this.syncTimer);
     void this.ctx.store.commit({ changes: [{ key: "syncDirty", value: true }] }).catch(() => undefined);
-    this.syncTimer = setTimeout(() => { this.syncTimer = null; void this.syncPeers().catch(error => this.ctx.log.warn(`sync: ${(error as Error).message}`)); }, 300);
+    this.syncTimer = setTimeout(() => { this.syncTimer = null; void this.syncPeers({ auto: true }).catch(error => this.ctx.log.warn(`sync: ${(error as Error).message}`)); }, 300);
     this.syncTimer.unref?.();
   }
 
-  /** Sends My devices (records sealed for each machine) to every online Mine machine. */
-  async syncPeers(): Promise<Array<{ peer: string; ok: boolean; error?: string }>> {
-    const peers = (await this.peers()).filter(p => p.mine && p.online);
+  /**
+   * The Portal changed (it says so for every call it carries, ours included): only a machine that has just come online is
+   * a reason to share again. Machines that refuse (e.g. without this plugin) are retried by the timer, ever less often.
+   */
+  portalChanged(): void {
+    if (this.portalTimer) return;
+    this.portalTimer = setTimeout(() => {
+      this.portalTimer = null;
+      void this.checkOnline().catch(error => this.ctx.log.warn(`peers: ${(error as Error).message}`));
+    }, 2000);
+    this.portalTimer.unref?.();
+  }
+
+  async checkOnline(): Promise<void> {
+    const online = new Set((await this.peers()).filter(p => p.mine && p.online).map(p => p.hostId));
+    const came = [...online].filter(id => !this.online.has(id));
+    this.online = online;
+    if (!came.length || !(await this.ctx.store.get<boolean>("syncDirty")).value) return;
+    for (const id of came) this.refused.delete(id);
+    await this.syncPeers({ auto: true });
+  }
+
+  /** Sends My devices (records sealed for each machine) to every online Mine machine; `auto`: not to one that refused lately. */
+  async syncPeers({ auto = false } = {}): Promise<Array<{ peer: string; ok: boolean; error?: string }>> {
+    const peers = (await this.peers()).filter(p => p.mine && p.online && !(auto && (this.refused.get(p.hostId)?.until ?? 0) > this.now()));
     if (!peers.length) return [];
     const devices = await this.model.targets("mine");
     const tombstones = await this.model.tombstones();
@@ -605,6 +633,11 @@ export class Phone {
         const r = await this.peerCall<{ ok: boolean; error?: string }>(p.hostId, { op: "push", devices, tombstones, sealed });
         out.push({ peer: p.alias, ok: !!r?.ok, ...(r?.error ? { error: r.error } : {}) });
       } catch (error) { out.push({ peer: p.alias, ok: false, error: (error as Error).message }); }
+      if (out.at(-1)!.ok) this.refused.delete(p.hostId);
+      else {
+        const times = (this.refused.get(p.hostId)?.times ?? 0) + 1;
+        this.refused.set(p.hostId, { times, until: this.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (times - 1)) });
+      }
     }
     if (out.every(o => o.ok)) await this.ctx.store.commit({ changes: [{ key: "syncDirty", value: null }, { key: "syncedAt", value: this.now() }] }).catch(() => undefined);
     return out;

@@ -228,7 +228,7 @@ async function tick(ctx: PluginContext) {
   await phone.tidyInvites().catch(() => undefined);
   const dirty = (await ctx.store.get<boolean>("syncDirty")).value;
   const synced = (await ctx.store.get<number>("syncedAt")).value ?? 0;
-  if (dirty || Date.now() - synced > 30 * 60_000) await phone.syncPeers().catch(error => ctx.log.warn(`sync: ${(error as Error).message}`));
+  if (dirty || Date.now() - synced > 30 * 60_000) await phone.syncPeers({ auto: true }).catch(error => ctx.log.warn(`sync: ${(error as Error).message}`));
   const pruned = (await ctx.store.get<number>("prunedAt")).value ?? 0;
   if (Date.now() - pruned > 86_400_000) {
     await phone.model.pruneHistory().catch(() => undefined);
@@ -378,11 +378,7 @@ export default definePlugin({
     "agent.session.message": alertOf(p => agentJobAlert(p)),
     "desktop.task.changed": alertOf((p, topic) => desktopAlert(topic, p)),
     "desktop.task.ended": alertOf((p, topic) => desktopAlert(topic, p)),
-    "pkm.portal.changed": async (_event, ctx) => {
-      // A machine came online (or went away): share My devices if something is waiting, check who is offline.
-      const phone = phoneOf(ctx);
-      if ((await ctx.store.get<boolean>("syncDirty")).value) phone.syncSoon();
-    },
+    "pkm.portal.changed": async (_event, ctx) => { phoneOf(ctx).portalChanged(); },
   },
 
   timers: {
