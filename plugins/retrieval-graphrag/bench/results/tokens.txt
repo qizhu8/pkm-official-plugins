@@ -1,0 +1,10 @@
+runs/pilot                   community_reporting    calls=   104 prompt=   380273 completion=   181154 truncated=0
+runs/pilot                   extract_graph          calls=   192 prompt=   708140 completion=   371241 truncated=40
+runs/pilot                   summarize_descriptions calls=   225 prompt=    55723 completion=    85280 truncated=0
+runs/pilot                   text_embedding         calls=   133 prompt=   380584 completion=        0 truncated=0
+runs/pilot                   TOTAL                  calls=   654 prompt=  1524720 completion=   637675 truncated=40
+runs/eval                    community_reporting    calls=  1350 prompt=  4632268 completion=  2338408 truncated=0
+runs/eval                    extract_graph          calls=  1158 prompt=  4176600 completion=  2301004 truncated=224
+runs/eval                    summarize_descriptions calls=  1560 prompt=   396720 completion=   590605 truncated=0
+runs/eval                    text_embedding         calls=   913 prompt=  3361068 completion=        0 truncated=0
+runs/eval                    TOTAL                  calls=  4981 prompt= 12566656 completion=  5230017 truncated=224

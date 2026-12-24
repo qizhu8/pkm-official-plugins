@@ -1,0 +1,10 @@
+[
+ {"id": "G1-themes-en", "kind": "global", "synthetic": true, "query": "What themes run through my research notes and paper records?"},
+ {"id": "G2-themes-zh", "kind": "global", "synthetic": true, "query": "我的研究笔记和论文记录里有哪些反复出现的主题？它们之间有什么联系？"},
+ {"id": "G3-skill-areas", "kind": "global", "synthetic": true, "query": "What are the main areas my skills cover, and which areas are covered best or worst?"},
+ {"id": "G4-open-problems", "kind": "global", "synthetic": true, "query": "Across my paper records, what open problems or limitations come up again and again?"},
+ {"id": "G5-inference-zh", "kind": "global", "synthetic": true, "query": "总结我的技能库里关于模型推理性能优化的经验，按主题归纳。"},
+ {"id": "M1-genret-skills", "kind": "multi-hop", "synthetic": true, "query": "Which of my paper records are about generative retrieval, and which of my skills would help implement or evaluate those ideas?"},
+ {"id": "M2-verification", "kind": "multi-hop", "synthetic": true, "query": "How do the robust context verification papers I recorded relate to adaptive skill retrieval?"},
+ {"id": "M3-continual-zh", "kind": "multi-hop", "synthetic": true, "query": "持续学习相关的论文和我的哪些研究想法（MyIdeas）有关联？"}
+]
