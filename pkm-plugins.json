@@ -168,26 +168,9 @@
     {
       "id": "pkm.realbrowser",
       "name": "Real Browser",
-      "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+      "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
       "optional": true,
       "versions": [
-        {
-          "version": "0.6.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.74.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "c986860f67721480f6123bd0f0b0a578ae3a94fbfdf54dafdc62b82c6131df0d",
-            "size": 259631,
-            "path": "artifacts/pkm.realbrowser-0.6.0.tgz"
-          },
-          "manifestSha256": "93fedea3a76a5349402a7a370d17293d508132f1b5a0c6cb2db383b722081e36",
-          "changelog": "- **Browse** (the live view) is a browser that fills the pane: the page is laid out at the pane's size and pixel ratio\n  (Fit; headed windows keep their size, letterboxed), drawn on one canvas without flicker, resized with the pane,\n  narrow or wide; **Full panel** keeps only the tabs and the page. Keys, IME text, paste, drags and double-clicks reach\n  the page; Escape gives the keys back to PKM.\n- **Tabs**: a tab strip with titles, icons, loading and sound indicators; new (+, Ctrl+T), close (×, Ctrl+W), switch\n  (click, Ctrl+Tab, Ctrl+1…9), reorder by drag, reopen closed (Ctrl+Shift+T), duplicate, close others. Links that open\n  a new window (`target=_blank`, `window.open`) open as tabs in front instead of getting lost. Only the active tab streams.\n- **Bookmarks** per identity and a folder shared by all identities: the star (Ctrl+D), the bookmarks bar (Ctrl+Shift+B,\n  folders, drag, right-click menu, » for the rest), and a manager (search, edit, HTML import / export, import from Chrome\n  or Edge on this computer after you pick the file).\n- **Inspector** of each identity, beside the page and as the part **Activity and data**: an activity timeline (agents'\n  calls — who, what, which tab — next to your own browsing), cookies (masked values, reveal / copy, add / edit / delete,\n  filter, import / export with a confirmation, clear site data), storage (localStorage, sessionStorage, IndexedDB per\n  site), history, downloads, the network log (HAR export after a confirmation, cookies left out unless ticked),\n  permissions per site (location, notifications, camera, microphone…), what websites see (the emulation in effect and\n  what a page reads, compared), audio devices. Nothing leaves the machine.\n- Agents: tools take `tabId`; `tab` lists each tab's place, loading and sound state and moves tabs; the tab an agent\n  drives shows a robot in your tab strip. New read-only tool `bookmarks` (\"open my X bookmark\"; needs a grant).\n- The Cookies part became part of the inspector. New strings in English and Simplified Chinese (other languages show\n  English for them for now).",
-          "publishedAt": "2026-12-24T00:40:54.086Z"
-        },
         {
           "version": "0.5.0",
           "minKernel": "0.1.0",
@@ -278,9 +261,26 @@
     {
       "id": "pkm.research-map",
       "name": "Research Map",
-      "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
+      "description": "Research Map: Knowledge › Research › Map shows every paper and idea as a point in 3D, near the papers it shares words with, colored by topic, citations as lines; a click opens the paper in Research. Reads papers/ of the Knowledge Root; keeps one cache file.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.89.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "159cb4364d6a5f04038393714c549472c5aaaa42950e401db0501c069594ea96",
+            "size": 119713,
+            "path": "artifacts/pkm.research-map-1.2.0.tgz"
+          },
+          "manifestSha256": "33addd8112c880fc7c46be3c36019e885c2c82245e605900618d55aa7c336ec2",
+          "changelog": "- Research Map is a mode of Knowledge › Research, not a tab of its own: the Research tab has a **List | Map** switcher\n  (PKM remembers the last choice) and the map fills the tab. A click on a paper opens it in Research's own detail pane;\n  right-click offers Open in Research and Copy PKM URL; Research's **Show on Map** (paper detail and list menu) opens the\n  map with the paper selected. Old links to the Research Map view open Research › Map. Needs PKM with SDK 1.89\n  (manifest `areaView`); an older PKM shows it as before, as its own tab.",
+          "publishedAt": "2026-12-24T01:16:01.350Z"
+        },
         {
           "version": "1.1.2",
           "minKernel": "0.1.0",
@@ -588,15 +588,8 @@
     {
       "id": "browser",
       "name": "Browser",
-      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
+      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
-        {
-          "version": "1.5.0",
-          "plugins": {
-            "pkm.realbrowser": "0.6.0"
-          },
-          "changelog": "pkm.realbrowser 0.6.0"
-        },
         {
           "version": "1.4.0",
           "plugins": {
@@ -639,6 +632,13 @@
       "name": "Research",
       "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
       "versions": [
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.research-map": "1.2.0"
+          },
+          "changelog": "pkm.research-map 1.2.0"
+        },
         {
           "version": "1.3.0",
           "plugins": {
@@ -723,5 +723,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T00:40:54.086Z"
+  "generatedAt": "2026-12-24T01:16:01.350Z"
 }
