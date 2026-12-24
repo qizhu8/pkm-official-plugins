@@ -43,6 +43,13 @@
   完成的代记录 `resumed`（来自检查点）和 `embeddedNow`（这次嵌入）。完成后检查点删除（代里已有全部向量）。
 - 控制：`pkm.retrieval.models build {action}`：`pause`（停下，保留，`resume` 继续；重启后也不自己继续）、`resume`、
   `cancel`（停下，保留给下次构建；不自己继续）、`discard`（删除保存的进度）、`start`。设置步骤的“停止”= 暂停。
+- 失败（1.3.1）：助手被杀（SIGKILL，多半是内存不足）、退出或沉默超过 120 秒（它每处理完内部一批就报告进度，慢不算沉默）时，
+  错误说明原因（`speed.helperProblem`），助手重启、这一批重试两次；仍失败的构建在 30 秒、2 分钟、10 分钟后自己再试，每次都从检查点
+  继续。读取文档时 Knowledge 重启（“was stopped before replying”）会重新读取。内核对 `pkm.process` 子进程不限内存（本插件没有声明
+  `resources.childrenMemoryMb`，也不传 `limits.memoryMb`），所以 SIGKILL 来自系统的 OOM killer。
+- 内存：按文字的 token 数和可用内存分批（CPU：MemAvailable 的四分之一，激活最多 192 MB；GPU：空闲显存的一半），长文字小批量；
+  `inference_mode`；每个请求后把内存还给系统。实测峰值（e5-small，32 段 512 token）：CPU 1,217 → 1,064 MB（其中 751 MB 是模型和
+  PyTorch），GPU 1,297 MB（CUDA 上下文）。
 - 条件：`configure {onlyOnAc, onlyWhenIdle}`：只在接通电源时（内核 `pkm.kernel power`）/ 只在电脑空闲时（`/proc/stat`：
   其它程序用掉超过四分之一的核心就等）构建；不满足时构建停下（状态 `waiting`），每 30 秒检查一次，满足后自己继续。
 
