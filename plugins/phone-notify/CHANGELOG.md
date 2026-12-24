@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Installs next to other plugins with a setup wizard (Real Browser, Dense retrieval). 0.2.0 was refused there:
+  "capability pkm.setup is already provided by … and is single-provider".
+
 ## 0.2.0
 
 - Your own Bark server: the address is asked as one global approval ("Phone notifications wants to send phone

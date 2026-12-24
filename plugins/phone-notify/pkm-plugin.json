@@ -6,7 +6,7 @@
     "zh-hans": "手机通知"
   },
   "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -14,7 +14,10 @@
     "capabilities": {
       "pkm.notify.phone": 1,
       "pkm.phone-notify": 1,
-      "pkm.setup": 1
+      "pkm.setup": {
+        "major": 1,
+        "multi": true
+      }
     }
   },
   "requires": {

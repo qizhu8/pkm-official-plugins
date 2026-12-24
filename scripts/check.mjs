@@ -27,6 +27,21 @@ const plugins = fs.readdirSync(path.join(repo, "plugins")).sort()
   .filter(name => fs.existsSync(path.join(repo, "plugins", name, "pkm-plugin.json")) && (!wanted.length || wanted.includes(name)));
 const bin = path.join(repo, "node_modules/@pkm/sdk/bin/pkm-plugin.mjs");
 const failed = [];
+
+// Users install any combination next to PKM's own plugins: a capability with several providers must be `multi` in all of
+// them, else the kernel refuses the second one. The check of a single plugin cannot see that.
+const manifests = [repo, pkm].filter(Boolean).flatMap(root => fs.readdirSync(path.join(root, "plugins"))
+  .map(name => path.join(root, "plugins", name, "pkm-plugin.json")).filter(file => fs.existsSync(file)).map(file => JSON.parse(fs.readFileSync(file, "utf8"))));
+const providers = new Map();
+for (const m of new Map(manifests.reverse().map(m => [m.id, m])).values()) {
+  for (const [capability, v] of Object.entries(m.provides?.capabilities ?? {})) providers.set(capability, [...(providers.get(capability) ?? []), { id: m.id, multi: v?.multi === true }]);
+}
+for (const [capability, list] of providers) {
+  if (list.length < 2 || list.every(p => p.multi)) continue;
+  console.error(`✗ ${capability} is provided by ${list.map(p => p.id).join(", ")}, but not "multi" in ${list.filter(p => !p.multi).map(p => p.id).join(", ")}: they cannot be installed together`);
+  failed.push(`provider conflict: ${capability}`);
+}
+
 for (const name of plugins) {
   console.log(`── ${name}`);
   const r = spawnSync(process.execPath, [bin, "check", "."], { cwd: path.join(repo, "plugins", name), env, stdio: "inherit" });
