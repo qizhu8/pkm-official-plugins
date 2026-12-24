@@ -40,7 +40,7 @@
       <div id="tabs" class="pkm-tabs" role="tablist">
         <button data-value="devices" aria-selected="true" data-i18n="pn.tab.devices">My devices</button>
         <button data-value="people" aria-selected="false" data-i18n="pn.tab.people">People</button>
-        <button data-value="rules" aria-selected="false" data-i18n="pn.tab.rules">Rules</button>
+        <button data-value="sources" aria-selected="false" data-i18n="pn.tab.sources">Sources</button>
         <button data-value="activity" aria-selected="false" data-i18n="pn.tab.activity">Activity</button>
         <button data-value="settings" aria-selected="false" data-i18n="pn.tab.settings">Settings</button>
       </div>
@@ -64,14 +64,19 @@
         <ul id="people" class="pkm-list"></ul>
       </section>
 
-      <section id="part-rules" class="pn-part" hidden>
-        <p class="pkm-muted" data-i18n="pn.rules.intro">Which PKM events reach your phone. Each push says what happened, whether anything is at risk and what to do, and opens the place in PKM.</p>
+      <section id="part-sources" class="pn-part" hidden>
+        <p class="pkm-muted" data-i18n="pn.sources.intro">Everything that can push to your phone is a source. Each has its own switch, level, group, quiet hours and devices; nothing pushes unless its source is on.</p>
+        <h3 data-i18n="pn.sources.pkm">PKM</h3>
         <div class="pkm-table-wrap"><table class="pkm-table" id="rules">
           <thead><tr>
-            <th data-i18n="pn.rules.on">On</th><th data-i18n="pn.rules.event">Event</th><th data-i18n="pn.rules.level">Level</th>
-            <th data-i18n="pn.rules.min">At least</th><th data-i18n="pn.rules.quiet">Quiet hours</th><th data-i18n="pn.rules.group">Group</th>
+            <th data-i18n="pn.rules.on">On</th><th data-i18n="pn.sources.source">Source</th><th data-i18n="pn.rules.level">Level</th>
+            <th data-i18n="pn.rules.min">At least</th><th data-i18n="pn.rules.quiet">Quiet hours</th><th data-i18n="pn.sources.devices">Devices</th><th data-i18n="pn.rules.group">Group</th>
           </tr></thead><tbody></tbody>
         </table></div>
+        <div class="pkm-card" id="chatWatch"></div>
+        <h3 data-i18n="pn.sources.outside">Programs, agents and machines</h3>
+        <p class="pkm-muted" data-i18n="pn.sources.outsideIntro">A program (pkm call phone_notify --as myserver), an agent or another machine appears here the first time it sends, and waits until you allow it.</p>
+        <ul id="sources" class="pkm-list"></ul>
       </section>
 
       <section id="part-activity" class="pn-part" hidden>
@@ -96,15 +101,19 @@
         </div>
         <div class="pkm-card">
           <h3 data-i18n="pn.settings.who">Who may notify you</h3>
-          <label class="pkm-check"><input type="checkbox" id="localCallers"><span data-i18n="pn.settings.local">Agents, programs and plugins on this machine (not critical alerts)</span></label>
-          <div class="pkm-field"><label for="critical" data-i18n="pn.settings.critical">Critical alerts from agents, programs and other machines</label>
+          <div class="pkm-field"><label for="newSources" data-i18n="pn.settings.newSources">A program, agent or machine that sends for the first time</label>
+            <select id="newSources" class="pkm-select">
+              <option value="ask" data-i18n="pn.newSources.ask">Waits until I allow it (Activity › Approvals)</option>
+              <option value="allow" data-i18n="pn.newSources.allow">Is allowed at once</option>
+              <option value="block" data-i18n="pn.newSources.block">Is blocked</option>
+            </select></div>
+          <div class="pkm-field"><label for="critical" data-i18n="pn.settings.critical">Critical alerts from programs, agents and machines (unless a source says otherwise)</label>
             <select id="critical" class="pkm-select">
               <option value="ask" data-i18n="pn.critical.ask">Ask me each time (Activity › Approvals)</option>
               <option value="allow" data-i18n="pn.critical.allow">Allow</option>
               <option value="never" data-i18n="pn.critical.never">Never</option>
             </select></div>
           <label class="pkm-check"><input type="checkbox" id="criticalPkm"><span data-i18n="pn.settings.criticalPkm">PKM's own rules may send critical alerts (when a rule is set to Critical)</span></label>
-          <div class="pkm-field"><span data-i18n="pn.settings.peers">Other machines that may notify you (your Mine machines always may)</span><div id="mePeers" class="pn-row"></div></div>
         </div>
         <div class="pkm-card">
           <h3 data-i18n="pn.settings.messages">Messages</h3>

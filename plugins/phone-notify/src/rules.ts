@@ -1,5 +1,6 @@
 /**
- * Which PKM events reach the phone ("rules"), and the words they use: what happened, whether anything is at risk, and
+ * PKM's own sources (built-in producers of pushes: approvals, GitHub Sync, …), their settings, and the words their
+ * pushes use: what happened, whether anything is at risk, and
  * what to do — in the user's language (English or Chinese), with a link that opens the place in PKM.
  */
 import { type Level, isLevel, LEVEL_RANK } from "./bark.js";
@@ -10,7 +11,7 @@ export type Severity = (typeof SEVERITIES)[number];
 const RANK: Record<Severity, number> = { info: 0, warn: 1, error: 2 };
 export const severityAtLeast = (s: Severity, min: Severity) => RANK[s] >= RANK[min];
 
-export const RULE_IDS = ["approvals", "sync", "plugins", "portal", "jobs", "chat", "desktop"] as const;
+export const RULE_IDS = ["approvals", "sync", "plugins", "portal", "jobs", "agentjobs", "chat", "desktop"] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 
 export interface RuleSetting {
@@ -20,20 +21,24 @@ export interface RuleSetting {
   /** Hours this rule stays silent (it records "held" in Activity instead). */
   quiet: Window | null;
   minSeverity: Severity;
-  /** "mine": every device of mine that is on; else one device id. */
-  target: string;
+  /** Devices it pushes to (ids of My devices); empty: all that are on. */
+  devices: string[];
+  /** chat: "watched" — only Chats and tasks you asked for ("notify my phone when the result is ready"); "all". */
+  scope?: "watched" | "all";
   /** approvals: push only when it is still waiting after this many minutes (you are probably away). */
   delayMinutes?: number;
 }
 
+/** Every source is the user's choice; approvals are off until the user turns them on (then after 5 minutes). */
 export const DEFAULT_RULES: Record<RuleId, RuleSetting> = {
-  approvals: { enabled: false, level: "timeSensitive", group: "PKM approvals", quiet: null, minSeverity: "warn", target: "mine", delayMinutes: 5 },
-  sync: { enabled: true, level: "active", group: "PKM GitHub Sync", quiet: null, minSeverity: "warn", target: "mine" },
-  plugins: { enabled: true, level: "active", group: "PKM plugins", quiet: null, minSeverity: "error", target: "mine" },
-  portal: { enabled: false, level: "active", group: "PKM Portal", quiet: null, minSeverity: "warn", target: "mine" },
-  jobs: { enabled: true, level: "active", group: "PKM jobs", quiet: null, minSeverity: "warn", target: "mine" },
-  chat: { enabled: true, level: "active", group: "PKM Chat", quiet: null, minSeverity: "warn", target: "mine" },
-  desktop: { enabled: true, level: "timeSensitive", group: "PKM Desktop Control", quiet: null, minSeverity: "warn", target: "mine" },
+  approvals: { enabled: false, level: "timeSensitive", group: "PKM approvals", quiet: null, minSeverity: "warn", devices: [], delayMinutes: 5 },
+  sync: { enabled: true, level: "active", group: "PKM GitHub Sync", quiet: null, minSeverity: "warn", devices: [] },
+  plugins: { enabled: true, level: "active", group: "PKM plugins", quiet: null, minSeverity: "error", devices: [] },
+  portal: { enabled: false, level: "active", group: "PKM Portal", quiet: null, minSeverity: "warn", devices: [] },
+  jobs: { enabled: true, level: "active", group: "PKM Actions", quiet: null, minSeverity: "warn", devices: [] },
+  agentjobs: { enabled: true, level: "active", group: "PKM agent jobs", quiet: null, minSeverity: "warn", devices: [] },
+  chat: { enabled: true, level: "active", group: "PKM Chat", quiet: null, minSeverity: "info", devices: [], scope: "watched" },
+  desktop: { enabled: true, level: "timeSensitive", group: "PKM Desktop Control", quiet: null, minSeverity: "warn", devices: [] },
 };
 
 /** A setting from the view, checked; unknown fields are dropped. */
@@ -46,7 +51,11 @@ export function checkRulePatch(id: string, patch: unknown, current: RuleSetting)
   if (p.group !== undefined) next.group = String(p.group).trim().slice(0, 64) || current.group;
   if (p.quiet !== undefined) { if (p.quiet !== null && !validWindow(p.quiet)) throw new Error("quiet: {from: \"HH:MM\", to: \"HH:MM\"} or null"); next.quiet = p.quiet; }
   if (p.minSeverity !== undefined) { if (!(SEVERITIES as readonly string[]).includes(p.minSeverity)) throw new Error("minSeverity: info, warn or error"); next.minSeverity = p.minSeverity; }
-  if (p.target !== undefined) next.target = String(p.target).slice(0, 64) || "mine";
+  if (p.devices !== undefined) {
+    if (!Array.isArray(p.devices)) throw new Error("devices: device ids (empty: all)");
+    next.devices = p.devices.filter((d): d is string => typeof d === "string").slice(0, 32);
+  }
+  if (p.scope !== undefined) { if (id !== "chat" || !["watched", "all"].includes(p.scope)) throw new Error("scope: watched or all (PKM Chat only)"); next.scope = p.scope; }
   if (p.delayMinutes !== undefined) {
     const d = Number(p.delayMinutes);
     if (!Number.isInteger(d) || d < 0 || d > 240) throw new Error("delayMinutes: 0-240");
@@ -73,6 +82,8 @@ export interface Alert {
   place: Place;
   /** Bark `id`: a newer alert about the same thing replaces the older notification on the phone. */
   replaces?: string;
+  /** PKM Chat: the Chat (session) it is about, for "notify my phone when the result is ready". */
+  chat?: string;
 }
 
 const clip = (s: unknown, n = 160) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
@@ -175,6 +186,26 @@ export function actionAlert(p: Record<string, unknown>): Alert | null {
   };
 }
 
+// ---- Agent job status (Agent Bridge `agent.session.message`, kind job-status) -------------------------------------------
+
+export function agentJobAlert(p: Record<string, unknown>): Alert | null {
+  if (p.kind !== "job-status") return null;
+  const c = (p.correlation ?? {}) as { system?: string; job_id?: string };
+  const job = [clip(c.system, 40), clip(c.job_id, 60)].filter(Boolean).join(" ") || clip(p.requestId, 60);
+  const status = clip(p.status ?? "", 140);
+  const session = clip((p.session as { title?: string } | undefined)?.title ?? "", 80);
+  const sender = clip((p.sender as { actor?: string; alias?: string } | undefined)?.alias ?? (p.sender as { actor?: string } | undefined)?.actor ?? "", 60);
+  const severity: Severity = /\b(fail|failed|failure|error|crash|crashed|abort|aborted|oom|killed)\b/i.test(status) ? "error"
+    : /\b(cancel|cancelled|canceled|stopped|timeout|timed out|blocked|waiting)\b/i.test(status) ? "warn" : "info";
+  return {
+    rule: "agentjobs", severity, key: `agentjob:${job}:${clip(p.requestId, 80)}`, replaces: `job-${job}`.replace(/\s+/g, "-").slice(0, 64),
+    title: T(`Job ${job}: ${status || "status changed"}`, `作业 ${job}：${status || "状态已更新"}`),
+    body: T(`${sender ? `${sender} reported it` : "Reported"}${session ? ` to the agent session “${session}”` : ""}; the session was told too. Open PKM › Agentify › Agent Sessions for details.`,
+      `${sender ? `${sender} 报告` : "已报告"}${session ? `给智能体会话“${session}”` : ""}；会话也已收到。打开 PKM › Agentify › Agent 会话 查看详情。`),
+    place: { route: "pkm.agent-sessions/sessions" },
+  };
+}
+
 // ---- PKM Chat --------------------------------------------------------------------------------------------------------
 
 export function chatAlert(p: Record<string, unknown>): Alert | null {
@@ -182,16 +213,17 @@ export function chatAlert(p: Record<string, unknown>): Alert | null {
   const link = session ? `pkm://chats/${encodeURIComponent(session)}` : undefined;
   const place: Place = link ? { link } : { route: "pkm.chat/chat" };
   const key = `chat:${session}:${item}:${clip(p.attempt, 8)}:${outcome}`;
+  const chat = String(p.sessionId ?? "");
   if (outcome === "blocked") {
     const why = clip((p.blocker as { reason?: unknown } | undefined)?.reason ?? p.blocker ?? "", 140);
-    return { rule: "chat", severity: "warn", key, title: T("PKM Chat needs you", "PKM Chat 需要你"),
+    return { rule: "chat", severity: "warn", key, chat, title: T("PKM Chat needs you", "PKM Chat 需要你"),
       body: T(`A background task is waiting for you${why ? `: ${why}` : ""}. It does nothing more until you answer. Open the Chat to reply.`,
         `一个后台任务在等你${why ? `：${why}` : ""}。在你回复之前它不会继续。打开这个对话来回复。`), place };
   }
-  if (outcome === "failed") return { rule: "chat", severity: "error", key, title: T("PKM Chat task failed", "PKM Chat 任务失败"),
+  if (outcome === "failed") return { rule: "chat", severity: "error", key, chat, title: T("PKM Chat task failed", "PKM Chat 任务失败"),
     body: T(`${clip(p.error ?? "", 140) || "It stopped with an error"}. Open the Chat to see what it did and try again.`,
       `${clip(p.error ?? "", 140) || "它因错误停止"}。打开这个对话查看它做了什么并重试。`), place };
-  if (outcome === "succeeded") return { rule: "chat", severity: "info", key, title: T("PKM Chat task finished", "PKM Chat 任务已完成"),
+  if (outcome === "succeeded") return { rule: "chat", severity: "info", key, chat, title: T("PKM Chat task finished", "PKM Chat 任务已完成"),
     body: T("A background task finished. Open the Chat for the result.", "一个后台任务已完成。打开这个对话查看结果。"), place };
   return null;
 }

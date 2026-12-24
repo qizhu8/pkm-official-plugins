@@ -19,7 +19,7 @@
   const when = ms => new Date(ms).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "short", timeStyle: "short" });
   const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
   const LEVELS = ["passive", "active", "timeSensitive", "critical"];
-  const RULES = ["approvals", "sync", "plugins", "portal", "jobs", "chat", "desktop"];
+  const RULES = ["approvals", "sync", "plugins", "portal", "jobs", "agentjobs", "chat", "desktop"];
   const option = (value, text, selected) => el("option", { value, textContent: text, selected: value === selected });
   const levelSelect = (value, max = "critical") => el("select", { className: "pkm-select" }, ...LEVELS.slice(0, LEVELS.indexOf(max) + 1).map(l => option(l, t(`pn.level.${l}`), value)));
   const timeInput = value => el("input", { className: "pkm-input pn-time", type: "time", value: value ?? "" });
@@ -59,6 +59,8 @@
     renderTargets("person");
     renderSync();
     renderRules();
+    renderChatWatch();
+    renderSources();
     renderSettings();
     if (tab === "activity") void renderHistory();
   }
@@ -81,7 +83,8 @@
   function targetRow(d) {
     const meta = [d.addedOn ? t("pn.device.addedOn", { machine: d.addedOn }) : null,
       d.quiet ? t("pn.device.quiet", { from: d.quiet.from, to: d.quiet.to }) : null,
-      d.kind === "person" ? t("pn.person.max", { level: t(`pn.level.${d.maxLevel}`) }) : null].filter(Boolean).join(" · ");
+      d.kind === "person" ? t("pn.person.max", { level: t(`pn.level.${d.maxLevel}`) }) : null,
+      d.kind === "person" ? (() => { const by = state.sources.filter(x => x.people.includes(d.id)).map(x => x.name); return by.length ? t("pn.person.by", { sources: by.join(", ") }) : t("pn.person.byYou"); })() : null].filter(Boolean).join(" · ");
     const toggle = el("input", { type: "checkbox", checked: d.enabled, title: t("pn.device.on") });
     toggle.setAttribute("aria-label", t("pn.device.on"));
     toggle.onchange = async () => { try { await call("device.update", { id: d.id, patch: { enabled: toggle.checked } }); } catch (e) { fail(e); } await refresh(); };
@@ -129,8 +132,7 @@
   function addPanel(kind) {
     const name = el("input", { className: "pkm-input", value: kind === "mine" ? t("pn.add.defaultName") : "", placeholder: t(kind === "mine" ? "pn.add.nameMine" : "pn.add.namePerson") });
     const maxLevel = levelSelect("active");
-    const agents = el("input", { type: "checkbox" }), mine = el("input", { type: "checkbox" });
-    const extra = () => kind === "person" ? { maxLevel: maxLevel.value, callers: [agents.checked ? "agents" : null, mine.checked ? "mine" : null].filter(Boolean) } : {};
+    const extra = () => kind === "person" ? { maxLevel: maxLevel.value } : {};
     const paste = el("input", { className: "pkm-input", placeholder: "https://api.day.app/…" });
     const qrButton = el("button", { className: "pkm-btn primary" }, el("span", { className: "codicon codicon-device-camera" }), el("span", { textContent: t("pn.add.qr") }));
     qrButton.onclick = async () => {
@@ -150,8 +152,7 @@
       el("p", { className: "pkm-muted", textContent: t(kind === "mine" ? "pn.add.stepsMine" : "pn.add.stepsPerson") }),
       el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.name") }), name),
         kind === "person" ? el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.person.maxLevel") }), maxLevel) : null),
-      kind === "person" ? el("div", { className: "pn-row" }, el("label", { className: "pkm-check" }, agents, el("span", { textContent: t("pn.person.agents") })),
-        el("label", { className: "pkm-check" }, mine, el("span", { textContent: t("pn.person.mine") }))) : null,
+      kind === "person" ? el("p", { className: "pkm-form-note", textContent: t("pn.person.sourcesNote") }) : null,
       el("div", { className: "pn-row" }, qrButton),
       el("p", { className: "pkm-muted", textContent: t("pn.add.or") }),
       el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.address") }), paste), addButton));
@@ -191,19 +192,16 @@
     const mode = el("select", { className: "pkm-select" }, ...["cbc", "ecb", "gcm"].map(m => option(m, m.toUpperCase(), d.encryption?.mode ?? "cbc")));
     const key = el("input", { className: "pkm-input", type: "password", autocomplete: "off", placeholder: t(d.encryption ? "pn.enc.keepKey" : "pn.enc.key") });
     const maxLevel = levelSelect(d.maxLevel);
-    const agents = el("input", { type: "checkbox", checked: d.callers.includes("agents") }), mine = el("input", { type: "checkbox", checked: d.callers.includes("mine") });
     const body = [field(t("pn.add.name"), name),
       el("div", { className: "pkm-form-row" }, field(t("pn.device.quietFrom"), from), field(t("pn.device.quietTo"), to)),
       el("p", { className: "pkm-form-note", textContent: t("pn.device.quietNote") })];
-    if (d.kind === "person") body.push(field(t("pn.person.maxLevel"), maxLevel),
-      el("label", { className: "pkm-check" }, agents, el("span", { textContent: t("pn.person.agents") })),
-      el("label", { className: "pkm-check" }, mine, el("span", { textContent: t("pn.person.mine") })));
+    if (d.kind === "person") body.push(field(t("pn.person.maxLevel"), maxLevel), el("p", { className: "pkm-form-note", textContent: t("pn.person.sourcesNote") }));
     body.push(el("details", { className: "pkm-details", open: !!d.encryption }, el("summary", { textContent: t("pn.enc.title") }),
       el("p", { className: "pkm-muted", textContent: t("pn.enc.hint") }),
       el("div", { className: "pkm-form-row" }, field(t("pn.enc.algorithm"), alg), field(t("pn.enc.mode"), mode)), field(t("pn.enc.keyLabel"), key)));
     if (!(await ask({ title: t("pn.device.editTitle", { name: d.name }), body }))) return;
     const patch = { name: name.value, quiet: from.value && to.value ? { from: from.value, to: to.value } : null };
-    if (d.kind === "person") Object.assign(patch, { maxLevel: maxLevel.value, callers: [agents.checked ? "agents" : null, mine.checked ? "mine" : null].filter(Boolean) });
+    if (d.kind === "person") Object.assign(patch, { maxLevel: maxLevel.value });
     if (!alg.value && d.encryption) patch.encryption = null;
     else if (alg.value && key.value) patch.encryption = { algorithm: alg.value, mode: mode.value, key: key.value };
     else if (alg.value && !d.encryption) return fail(new Error(t("pn.enc.needKey")));
@@ -227,14 +225,95 @@
       const quiet = () => save(id, { quiet: from.value && to.value ? { from: from.value, to: to.value } : null });
       from.onchange = to.onchange = quiet;
       const group = el("input", { className: "pkm-input", value: r.group }); group.onchange = () => save(id, { group: group.value });
-      const what = el("td", {}, el("div", { className: "pkm-title", textContent: t(`pn.rule.${id}`) }), el("div", { className: "pkm-meta", textContent: t(`pn.rule.${id}.hint`) }));
+      const st = state.stats[`rule:${id}`];
+      const what = el("td", {}, el("div", { className: "pkm-title", textContent: t(`pn.rule.${id}`) }), el("div", { className: "pkm-meta", textContent: t(`pn.rule.${id}.hint`) }),
+        el("div", { className: "pkm-meta", textContent: st ? t("pn.sources.last", { time: when(st.lastAt), result: t(`pn.result.${st.lastState}`), n: st.count }) : t("pn.sources.never") }));
+      if (id === "chat") {
+        const scope = el("select", { className: "pkm-select" }, option("watched", t("pn.chat.watched"), r.scope ?? "watched"), option("all", t("pn.chat.all"), r.scope));
+        scope.onchange = () => save(id, { scope: scope.value });
+        what.append(scope);
+      }
       if (id === "approvals") {
         const delay = el("input", { className: "pkm-input pn-num", type: "number", min: 0, max: 240, value: r.delayMinutes ?? 5 });
         delay.onchange = () => save(id, { delayMinutes: Number(delay.value) });
         what.append(el("label", { className: "pn-row pkm-meta" }, el("span", { textContent: t("pn.rule.delay") }), delay));
       }
-      return el("tr", {}, el("td", {}, on), what, el("td", {}, level), el("td", {}, min), el("td", {}, el("div", { className: "pn-quiet" }, from, el("span", { textContent: "–" }), to)), el("td", {}, group));
+      const devices = deviceSelect(r.devices); devices.onchange = () => save(id, { devices: devices.value ? [devices.value] : [] });
+      return el("tr", {}, el("td", {}, on), what, el("td", {}, level), el("td", {}, min), el("td", {}, el("div", { className: "pn-quiet" }, from, el("span", { textContent: "–" }), to)), el("td", {}, devices), el("td", {}, group));
     }));
+  }
+
+  const deviceSelect = ids => el("select", { className: "pkm-select" }, option("", t("pn.sources.allDevices"), ids.length === 1 ? null : ""),
+    ...state.devices.map(d => option(d.id, d.name, ids.length === 1 ? ids[0] : null)));
+
+  // PKM Chat: "notify my phone when the result is ready", per Chat.
+  function renderChatWatch() {
+    const watched = new Map(state.watches.map(w => [w.chat, w]));
+    const chats = [...state.watches.map(w => ({ chat: w.chat, at: w.at })), ...state.recentChats.filter(c => !watched.has(c.chat))].slice(0, 12);
+    const row = c => {
+      const w = watched.get(c.chat);
+      const box = el("input", { type: "checkbox", checked: !!w });
+      box.setAttribute("aria-label", t("pn.chat.notify"));
+      box.onchange = async () => { try { await call("watch.set", { chat_id: c.chat, ...(box.checked ? { once: false } : { off: true }) }); } catch (e) { fail(e); } await refresh(); };
+      return el("li", {}, box, el("span", { className: "codicon codicon-comment-discussion" }),
+        el("div", { className: "pn-grow pn-name" }, el("span", { className: "pkm-title", textContent: w?.title || c.chat }),
+          el("span", { className: "pkm-meta", textContent: w ? t(w.once ? "pn.chat.once" : "pn.chat.always", { by: w.by }) : t("pn.chat.seen", { time: when(c.at) }) })),
+        el("span", { className: "pkm-row-actions" }, icon("link-external", t("pn.chat.open"), () => parent.postMessage({ type: "pkm.open", url: `pkm://chats/${encodeURIComponent(c.chat)}` }, "*"))));
+    };
+    $("chatWatch").replaceChildren(el("h3", { textContent: t("pn.chat.title") }), el("p", { className: "pkm-muted", textContent: t("pn.chat.intro") }),
+      chats.length ? el("ul", { className: "pkm-list" }, ...chats.map(row)) : el("p", { className: "pkm-empty", textContent: t("pn.chat.none") }));
+  }
+
+  // Programs, agents and machines: allow, block, mute, limit, revoke.
+  const SOURCE_ICON = { program: "terminal", agent: "hubot", plugin: "extensions", peer: "vm" };
+  function renderSources() {
+    const ul = $("sources");
+    if (!state.sources.length) { ul.replaceChildren(el("li", { className: "pkm-empty", textContent: t("pn.sources.none") })); return; }
+    ul.replaceChildren(...state.sources.map(src => {
+      const st = state.stats[src.id];
+      const decide = s => async () => { try { await call("source.decide", { id: src.id, state: s }); } catch (e) { fail(e); } await refresh(); };
+      const status = src.state === "pending" ? chip(t("pn.source.pending"), "warn") : src.state === "blocked" ? chip(t("pn.source.blocked"), "err")
+        : src.enabled ? chip(t("pn.source.allowed"), "ok") : chip(t("pn.source.muted"), "idle");
+      const meta = [t(`pn.source.kind.${src.kind}`), src.id, st ? t("pn.sources.last", { time: when(st.lastAt), result: t(`pn.result.${st.lastState}`), n: st.count }) : t("pn.sources.never"),
+        src.quiet ? t("pn.device.quiet", { from: src.quiet.from, to: src.quiet.to }) : null].filter(Boolean).join(" · ");
+      const actions = el("span", { className: "pkm-row-actions" });
+      if (src.state !== "allowed") actions.append(icon("check", t("pn.source.allow"), decide("allowed")));
+      if (src.state !== "blocked") actions.append(icon("circle-slash", t("pn.source.block"), decide("blocked")));
+      if (src.state === "allowed") {
+        actions.append(icon(src.enabled ? "bell-slash" : "bell", t(src.enabled ? "pn.source.mute" : "pn.source.unmute"), async () => {
+          try { await call("source.update", { id: src.id, patch: { enabled: !src.enabled } }); } catch (e) { fail(e); } await refresh(); }));
+        actions.append(icon("edit", t("pn.device.edit"), () => editSource(src)));
+      }
+      actions.append(icon("trash", t("pn.source.remove"), async () => {
+        if (!(await PKM.confirm({ title: t("pn.source.removeTitle", { name: src.name }), message: t("pn.source.removeText"), ok: t("pn.source.remove"), danger: true }))) return;
+        try { await call("source.remove", { id: src.id }); } catch (e) { fail(e); } await refresh();
+      }));
+      return el("li", {}, el("span", { className: `codicon codicon-${SOURCE_ICON[src.kind] ?? "plug"}` }),
+        el("div", { className: "pn-grow pn-name" }, el("span", { className: "pkm-title", textContent: src.name }), el("span", { className: "pkm-meta", textContent: meta })), status, actions);
+    }));
+  }
+
+  async function editSource(src) {
+    const name = el("input", { className: "pkm-input", value: src.name });
+    const maxLevel = levelSelect(src.maxLevel);
+    const critical = el("select", { className: "pkm-select" }, ...["inherit", "ask", "allow", "never"].map(v => option(v, t(`pn.source.critical.${v}`), src.critical)));
+    const group = el("input", { className: "pkm-input", value: src.group, placeholder: t("pn.source.groupPh") });
+    const from = timeInput(src.quiet?.from), to = timeInput(src.quiet?.to);
+    const devices = deviceSelect(src.devices);
+    const people = state.people.map(p => ({ p, box: el("input", { type: "checkbox", checked: src.people.includes(p.id) }) }));
+    const body = [field(t("pn.add.name"), name),
+      el("div", { className: "pkm-form-row" }, field(t("pn.person.maxLevel"), maxLevel), field(t("pn.source.critical"), critical)),
+      el("div", { className: "pkm-form-row" }, field(t("pn.rules.group"), group), field(t("pn.sources.devices"), devices)),
+      el("div", { className: "pkm-form-row" }, field(t("pn.device.quietFrom"), from), field(t("pn.device.quietTo"), to)),
+      el("div", { className: "pkm-field" }, el("span", { textContent: t("pn.source.people") }),
+        people.length ? el("div", { className: "pn-row" }, ...people.map(({ p, box }) => el("label", { className: "pkm-check" }, box, el("span", { textContent: p.name }))))
+          : el("span", { className: "pkm-muted", textContent: t("pn.people.empty") }))];
+    if (!(await ask({ title: src.name, text: src.id, body }))) return;
+    try {
+      await call("source.update", { id: src.id, patch: { name: name.value, maxLevel: maxLevel.value, critical: critical.value, group: group.value,
+        quiet: from.value && to.value ? { from: from.value, to: to.value } : null, devices: devices.value ? [devices.value] : [], people: people.filter(x => x.box.checked).map(x => x.p.id) } });
+    } catch (e) { fail(e); }
+    await refresh();
   }
 
   // ---- activity ----
@@ -246,7 +325,7 @@
     $("historyEmpty").hidden = entries.length > 0;
     $("history").querySelector("tbody").replaceChildren(...entries.map(h => el("tr", {},
       el("td", { textContent: when(h.at) }),
-      el("td", { textContent: h.source.startsWith("rule:") ? t(`pn.rule.${h.source.slice(5)}`) : h.source === "test" ? t("pn.source.test") : `${h.source} · ${h.caller}` }),
+      el("td", { textContent: h.source.startsWith("rule:") ? t(`pn.rule.${h.source.slice(5)}`) : h.source === "test" ? t("pn.source.test") : `${h.caller} · ${h.source}` }),
       el("td", {}, el("span", { className: "pkm-clamp", textContent: h.title })),
       el("td", { textContent: h.recipient === "me" ? t("pn.to.me") : h.recipient }),
       el("td", { textContent: t(`pn.level.${h.level}`) }),
@@ -257,18 +336,12 @@
   function renderSettings() {
     const c = state.config;
     if (document.activeElement !== $("server")) $("server").value = c.server;
-    $("localCallers").checked = c.localCallers;
+    $("newSources").value = c.newSources;
     $("critical").value = c.criticalFromCallers;
     $("criticalPkm").checked = c.criticalFromPkm;
     if (document.activeElement !== $("machineLabel")) { $("machineLabel").value = c.machineLabel; $("machineLabel").placeholder = state.machine; }
     $("linkStyle").value = c.linkStyle;
     $("language").value = c.language;
-    const others = state.peers.filter(p => !p.mine);
-    $("mePeers").replaceChildren(...(others.length ? others.map(p => {
-      const box = el("input", { type: "checkbox", checked: c.mePeers.includes(p.hostId) });
-      box.onchange = () => setConfig({ mePeers: box.checked ? [...c.mePeers, p.hostId] : c.mePeers.filter(h => h !== p.hostId) });
-      return el("label", { className: "pkm-check" }, box, el("span", { textContent: p.alias }));
-    }) : [el("span", { className: "pkm-muted", textContent: t("pn.settings.noPeers") })]));
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     $("tzNote").textContent = t("pn.settings.tz", { tz: c.timeZone || tz });
     if (tz && c.timeZone !== tz) void call("config.set", { patch: { timeZone: tz } }).catch(() => undefined);
@@ -278,7 +351,7 @@
   // ---- wiring ----
   PKM.tabs($("tabs"), value => {
     tab = value;
-    for (const id of ["devices", "people", "rules", "activity", "settings"]) $(`part-${id}`).hidden = id !== value;
+    for (const id of ["devices", "people", "sources", "activity", "settings"]) $(`part-${id}`).hidden = id !== value;
     if (value === "activity") void renderHistory();
   });
   $("addMine").onclick = () => $("addPanelMine").replaceChildren(addPanel("mine"));
@@ -296,7 +369,7 @@
     } catch (e) { fail(e); } finally { restore(); }
     await refresh();
   };
-  $("localCallers").onchange = () => setConfig({ localCallers: $("localCallers").checked });
+  $("newSources").onchange = () => setConfig({ newSources: $("newSources").value });
   $("critical").onchange = () => setConfig({ criticalFromCallers: $("critical").value });
   $("criticalPkm").onchange = () => setConfig({ criticalFromPkm: $("criticalPkm").checked });
   $("machineLabel").onchange = () => setConfig({ machineLabel: $("machineLabel").value });

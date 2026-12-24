@@ -11,9 +11,9 @@
 import { definePlugin, PkmCallError, setupProvider, SetupError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { isLevel, normalizeServer, egressOf, PUBLIC_SERVER, type Level } from "./bark.js";
 import { validWindow } from "./limits.js";
-import type { Config } from "./model.js";
+import type { Config, Source } from "./model.js";
 import { canonical, type Caller, Phone, PhoneError, PLUGIN, type SendInput } from "./notify.js";
-import { actionAlert, approvalAlert, type ApprovalLike, chatAlert, checkRulePatch, desktopAlert, peerOfflineAlert, pluginAlert, RULE_IDS, type RuleId, syncAlert } from "./rules.js";
+import { actionAlert, agentJobAlert, approvalAlert, type ApprovalLike, chatAlert, checkRulePatch, desktopAlert, peerOfflineAlert, pluginAlert, RULE_IDS, type RuleId, syncAlert } from "./rules.js";
 
 const phones = new Map<string, Phone>();
 export function phoneOf(ctx: PluginContext): Phone {
@@ -59,23 +59,51 @@ async function toolSend(args: Record<string, unknown>, ctx: PluginContext, call:
 async function recipientsFor(phone: Phone, caller: Caller) {
   const config = await phone.model.config();
   const out: Array<{ id: string; name: string; maxLevel: Level }> = [];
-  const mine = (await phone.model.targets("mine")).filter(t => t.enabled);
-  const meAllowed = caller.kind === "user" || caller.kind === "kernel" || (caller.kind === "peer" ? caller.peer!.mine || config.mePeers.includes(caller.peer!.hostId) : config.localCallers);
-  if (meAllowed && mine.length) out.push({ id: "me", name: "me", maxLevel: "critical" });
-  for (const p of await phone.model.targets("person")) {
-    if (!p.enabled) continue;
-    const ok = caller.kind === "user" || (["agent", "program", "plugin"].includes(caller.kind) && p.callers.includes("agents"))
-      || (caller.kind === "peer" && (p.callers.includes(`peer:${caller.peer!.hostId}`) || (caller.peer!.mine && p.callers.includes("mine"))));
-    if (ok) out.push({ id: p.id, name: p.name, maxLevel: p.maxLevel });
+  const outside = caller.kind !== "user" && caller.kind !== "kernel";
+  const src = outside ? await phone.model.source(caller.id) : null;
+  const usable = !outside || (src?.state === "allowed" && src.enabled);
+  const mine = (await phone.model.targets("mine")).filter(t => t.enabled && (!src?.devices.length || src.devices.includes(t.id)));
+  if (usable && mine.length) out.push({ id: "me", name: "me", maxLevel: src?.maxLevel ?? "critical" });
+  for (const p of await phone.model.targets("person")) if (p.enabled && usable && (!outside || src!.people.includes(p.id))) out.push({ id: p.id, name: p.name, maxLevel: p.maxLevel });
+  return { recipients: out, critical: src && src.critical !== "inherit" ? src.critical : config.criticalFromCallers,
+    ...(outside ? { source: src ? { state: src.state, enabled: src.enabled } : { state: "new" } } : {}) };
+}
+
+const SOURCE_KINDS = ["program", "agent", "plugin", "peer"];
+function checkSourcePatch(p: Record<string, unknown>): Partial<Source> {
+  const out: Partial<Source> = {};
+  if (p.name !== undefined) out.name = String(p.name).trim().slice(0, 80) || undefined;
+  if (p.enabled !== undefined) out.enabled = p.enabled === true;
+  if (p.critical !== undefined) { if (!["inherit", "ask", "allow", "never"].includes(String(p.critical))) throw new PhoneError("critical: inherit, ask, allow or never"); out.critical = p.critical as Source["critical"]; }
+  if (p.maxLevel !== undefined) { if (!isLevel(p.maxLevel)) throw new PhoneError("maxLevel"); out.maxLevel = p.maxLevel; }
+  if (p.group !== undefined) out.group = String(p.group).trim().slice(0, 64);
+  if (p.quiet !== undefined) { if (p.quiet !== null && !validWindow(p.quiet)) throw new PhoneError("quiet hours: from and to as HH:MM"); out.quiet = p.quiet as Source["quiet"]; }
+  for (const k of ["devices", "people"] as const) if (p[k] !== undefined) {
+    if (!Array.isArray(p[k])) throw new PhoneError(`${k}: ids`);
+    out[k] = (p[k] as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 32);
   }
-  return { recipients: out, critical: config.criticalFromCallers };
+  if (out.name === undefined) delete out.name;
+  return out;
+}
+
+/** "Notify my phone when the result is ready" for one PKM Chat (or task): agents in that Chat, the user, local programs. */
+async function setWatch(phone: Phone, call: CallInfo, p: Record<string, unknown>) {
+  const caller = await phone.callerOf(call, p, "phone_watch");
+  if (caller.kind === "peer") throw new PhoneError("another machine cannot change what this machine's Chats notify", "not-allowed");
+  const chat = String(p.chat_id ?? p.chatId ?? "").trim();
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(chat)) throw new PhoneError("chat_id: the PKM Chat (its id) whose result you want on the phone", "invalid");
+  if (p.off === true) { await phone.model.dropWatch(chat); return { chat, watching: false }; }
+  const w = { chat, title: String(p.title ?? "").trim().slice(0, 80), once: p.once !== false, at: phone.now(), by: caller.label };
+  await phone.model.putWatch(w);
+  const chatSource = (await phone.model.rules()).chat;
+  return { chat, watching: true, once: w.once, ...(chatSource.enabled ? {} : { note: "the PKM Chat source is off in Settings › Phone notifications › Sources; nothing is pushed until it is on" }) };
 }
 
 function checkConfigPatch(p: Record<string, unknown>): Partial<Config> {
   const out: Partial<Config> = {};
   if (p.criticalFromCallers !== undefined) { if (!["ask", "allow", "never"].includes(String(p.criticalFromCallers))) throw new PhoneError("criticalFromCallers: ask, allow or never"); out.criticalFromCallers = p.criticalFromCallers as Config["criticalFromCallers"]; }
   if (p.criticalFromPkm !== undefined) out.criticalFromPkm = p.criticalFromPkm === true;
-  if (p.localCallers !== undefined) out.localCallers = p.localCallers === true;
+  if (p.newSources !== undefined) { if (!["ask", "allow", "block"].includes(String(p.newSources))) throw new PhoneError("newSources: ask, allow or block"); out.newSources = p.newSources as Config["newSources"]; }
   if (p.machineLabel !== undefined) out.machineLabel = String(p.machineLabel).replace(/[\u0000-\u001f[\]]/g, "").trim().slice(0, 40);
   if (p.linkStyle !== undefined) { if (!["vscode", "pkm", "none"].includes(String(p.linkStyle))) throw new PhoneError("linkStyle: vscode, pkm or none"); out.linkStyle = p.linkStyle as Config["linkStyle"]; }
   if (p.language !== undefined) { if (!["auto", "en", "zh"].includes(String(p.language))) throw new PhoneError("language: auto, en or zh"); out.language = p.language as Config["language"]; }
@@ -83,10 +111,6 @@ function checkConfigPatch(p: Record<string, unknown>): Partial<Config> {
     const tz = String(p.timeZone).slice(0, 64);
     try { if (tz) new Intl.DateTimeFormat("en", { timeZone: tz }); } catch { throw new PhoneError("unknown time zone"); }
     out.timeZone = tz;
-  }
-  if (p.mePeers !== undefined) {
-    if (!Array.isArray(p.mePeers)) throw new PhoneError("mePeers: Host IDs");
-    out.mePeers = p.mePeers.filter((h): h is string => typeof h === "string" && /^[0-9a-f-]{36}$/.test(h)).slice(0, 32);
   }
   if (p.relayHost !== undefined) out.relayHost = String(p.relayHost).slice(0, 64);
   return out;
@@ -150,6 +174,12 @@ async function onApproval(event: PkmEvent, ctx: PluginContext) {
   const a = event.payload as ApprovalLike | undefined;
   if (event.kind !== "event" || !a?.id) return;
   const phone = phoneOf(ctx);
+  const decided = a as ApprovalLike & { action?: string; resource?: string };
+  if (a.owner === ctx.id && decided.action === "phone.source" && decided.resource && (a.state === "approved" || a.state === "denied")) {
+    const src = await phone.model.source(decided.resource);
+    if (src?.state === "pending" && src.approval === a.id) await phone.decideSource(src.id, a.state === "approved" ? "allowed" : "blocked");
+    return;
+  }
   if (a.state !== "pending") { await ctx.store.commit({ changes: [{ key: `due:${a.id}`, value: null }] }); return; }
   if (a.owner === ctx.id || !(await ruleEnabled(phone, "approvals"))) return;
   const delay = ((await phone.model.rules()).approvals.delayMinutes ?? 0) * 60_000;
@@ -231,6 +261,10 @@ export default definePlugin({
   tools: {
     phone_notify: (args, ctx, call) => toolSend(args ?? {}, ctx, call, "phone_notify"),
     bark_push: (args, ctx, call) => toolSend(args ?? {}, ctx, call, "bark_push"),
+    phone_watch: async (args, ctx, call) => {
+      try { return text(await setWatch(phoneOf(ctx), call, args ?? {})); }
+      catch (error) { return text({ ok: false, reason: (error as PhoneError).reason ?? "invalid", message: (error as Error).message }, true); }
+    },
     phone_sync: async (args, ctx, call) => {
       const peer = (args ?? {}).portalPeer as { hostId?: string; alias?: string; ownership?: string } | undefined;
       if (call.actor !== "plugin:pkm.portal-network" || peer?.ownership !== "mine" || !peer.hostId)
@@ -248,6 +282,8 @@ export default definePlugin({
         return { ready: (await phone.model.targets("mine")).some(t => t.enabled), levels: ["passive", "active", "timeSensitive", "critical"], ...(await recipientsFor(phone, caller)) };
       },
       recipients: async (_p, ctx, call) => { const phone = phoneOf(ctx); return recipientsFor(phone, await phone.callerOf(call).catch(fail)); },
+      watch: async (p, ctx, call) => { try { return await setWatch(phoneOf(ctx), call, p ?? {}); } catch (error) { return fail(error); } },
+      unwatch: async (p, ctx, call) => { try { return await setWatch(phoneOf(ctx), call, { ...(p ?? {}), off: true }); } catch (error) { return fail(error); } },
       send: async (p, ctx, call) => {
         const phone = phoneOf(ctx);
         const args = (p ?? {}) as Record<string, unknown>;
@@ -285,7 +321,7 @@ export default definePlugin({
       "device.add": async (p, ctx, call) => {
         userOnly(call, "adding a device");
         const kind = p?.kind === "person" ? "person" : "mine";
-        try { return await phoneOf(ctx).addByInput(kind, String(p?.name ?? ""), String(p?.input ?? ""), { maxLevel: isLevel(p?.maxLevel) ? p.maxLevel : undefined, callers: Array.isArray(p?.callers) ? p.callers : undefined }); }
+        try { return await phoneOf(ctx).addByInput(kind, String(p?.name ?? ""), String(p?.input ?? ""), { maxLevel: isLevel(p?.maxLevel) ? p.maxLevel : undefined }); }
         catch (error) { throw new PkmCallError("failed", (error as Error).message, (error as PhoneError).reason ?? "invalid"); }
       },
       "device.update": async (p, ctx, call) => {
@@ -298,10 +334,29 @@ export default definePlugin({
         userOnly(call, "an invite");
         const kind = p?.kind === "person" ? "person" : "mine";
         return phoneOf(ctx).createInvite(kind, String(p?.name ?? ""), p?.lan !== false,
-          { maxLevel: isLevel(p?.maxLevel) ? p.maxLevel : undefined, callers: Array.isArray(p?.callers) ? p.callers.filter((c: unknown) => typeof c === "string") : undefined });
+          { maxLevel: isLevel(p?.maxLevel) ? p.maxLevel : undefined });
       },
       "invite.cancel": async (p, ctx, call) => { userOnly(call, "an invite"); await phoneOf(ctx).cancelInvite(String(p?.id ?? "")); return { cancelled: true }; },
       test: async (p, ctx, call) => { userOnly(call, "a test notification"); return sendTest(phoneOf(ctx), typeof p?.id === "string" ? p.id : undefined); },
+      "source.update": async (p, ctx, call) => {
+        userOnly(call, "a source");
+        const phone = phoneOf(ctx);
+        const src = await phone.model.source(String(p?.id ?? ""));
+        if (!src) throw new PkmCallError("failed", `no source ${String(p?.id)}`, "invalid");
+        try { const next = { ...src, ...checkSourcePatch((p?.patch ?? {}) as Record<string, unknown>) }; await phone.model.putSource(next); return next; }
+        catch (error) { return fail(error); }
+      },
+      "source.decide": async (p, ctx, call) => {
+        userOnly(call, "a source");
+        const state = p?.state === "allowed" ? "allowed" : p?.state === "blocked" ? "blocked" : null;
+        if (!state) throw new PkmCallError("failed", "state: allowed or blocked", "invalid");
+        const phone = phoneOf(ctx);
+        const src = await phone.model.source(String(p?.id ?? ""));
+        if (src?.approval) await ctx.call("pkm.approvals", "cancel", { id: src.approval }).catch(() => undefined);
+        try { return await phone.decideSource(String(p?.id ?? ""), state); } catch (error) { return fail(error); }
+      },
+      "source.remove": async (p, ctx, call) => { userOnly(call, "a source"); await phoneOf(ctx).model.dropSource(String(p?.id ?? "")); return { removed: true }; },
+      "watch.set": async (p, ctx, call) => { userOnly(call, "a Chat's notification"); try { return await setWatch(phoneOf(ctx), call, p ?? {}); } catch (error) { return fail(error); } },
       "sync.now": async (_p, ctx, call) => { userOnly(call, "sharing My devices"); return { results: await phoneOf(ctx).syncPeers() }; },
     },
     "pkm.setup": setup,
@@ -314,7 +369,14 @@ export default definePlugin({
     "$kernel.plugin.crashed": alertOf((p, topic) => pluginAlert(topic, p, PLUGIN)),
     "$kernel.plugin.over-budget": alertOf((p, topic) => pluginAlert(topic, p, PLUGIN)),
     "workflows.actions.run": alertOf(p => actionAlert(p)),
-    "chat.turn.completed": alertOf(p => chatAlert(p)),
+    "chat.turn.completed": async (event, ctx) => {
+      const p = (event.payload ?? {}) as Record<string, unknown>;
+      if (event.kind !== "event" || typeof p.sessionId !== "string") return;
+      await phoneOf(ctx).model.noteChat(p.sessionId, String(p.outcome ?? ""), Date.now());
+      const alert = chatAlert(p);
+      if (alert) await phoneOf(ctx).alert(alert);
+    },
+    "agent.session.message": alertOf(p => agentJobAlert(p)),
     "desktop.task.changed": alertOf((p, topic) => desktopAlert(topic, p)),
     "desktop.task.ended": alertOf((p, topic) => desktopAlert(topic, p)),
     "pkm.portal.changed": async (_event, ctx) => {

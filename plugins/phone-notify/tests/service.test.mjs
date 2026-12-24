@@ -17,26 +17,31 @@ const KEY = "AbCdEf1234567890xyzQ", KEY2 = "ZyXwVu0987654321abcD";
 const agent = { kind: "agent", id: "mcp:external", label: "mcp:external/copilot" };
 const user = { kind: "user", id: "user:local", label: "you" };
 
-async function world(t, { approve = true, authorize, portal, hostId = null, alias = "linux" } = {}) {
+async function world(t, { approve = true, authorize, portal, hostId = null, alias = "linux", newSources = "allow" } = {}) {
   const bark = await fakeBark({ fail: { [KEY2]: { status: 400, message: "failed to get [{key}] device token from database" } } });
   const creds = fakeCredentials({ approve });
   const secrets = new Map();
   const authCalls = [];
+  const approvals = new Map();
   const ctx = fakeContext({
     "pkm.credentials": creds.methods,
     "pkm.secrets": { get: p => ({ value: secrets.get(p.key) ?? null }), set: p => { secrets.set(p.key, p.value); return {}; } },
     "pkm.settings": { get: () => ({ value: "auto" }) },
     "pkm.authorize": { check: p => { authCalls.push(p); return authorize ? authorize(p) : { decision: "allow", reasons: ["allowed by the user's setting"] }; } },
     "pkm.permissions": { request: () => ({ granted: true }) },
-    "pkm.approvals": { get: p => ({ id: p.id, state: "pending", title: "Install PKM 5.1.23" }) },
+    "pkm.approvals": {
+      get: p => approvals.get(p.id) ?? { id: p.id, state: "pending", title: "Install PKM 5.1.23" },
+      request: p => { const a = { id: `ap-${approvals.size + 1}`, state: "pending", owner: "pkm.phone-notify", ...p }; approvals.set(a.id, a); return a; },
+      cancel: p => { const a = approvals.get(p.id); if (a) a.state = "cancelled"; return a; },
+    },
     ...(portal ? { "pkm.portal": portal } : { "pkm.portal": { "nodes.list": () => ({ self: { hostId, alias }, nodes: [] }), "trust.list": () => ({ peerTrust: {} }) } }),
   });
   let now = Date.UTC(2026, 11, 24, 12, 0);
   const phone = new Phone(ctx, (...a) => fetch(...a), () => now);
   internals.usePhone(ctx, phone);
-  await phone.model.setConfig({ server: bark.url, timeZone: "UTC" });
+  await phone.model.setConfig({ server: bark.url, timeZone: "UTC", newSources });
   t.after(async () => { await phone.relay.stop(); await ctx.cleanup(); await bark.close(); });
-  return { bark, creds, ctx, phone, authCalls, secrets, advance: ms => { now += ms; }, now: () => now };
+  return { bark, creds, ctx, phone, authCalls, secrets, approvals, advance: ms => { now += ms; }, now: () => now };
 }
 
 test("a pasted device gets pushes; the key stays in the credential broker, never in the store or Activity", async t => {
@@ -47,7 +52,7 @@ test("a pasted device gets pushes; the key stays in the credential broker, never
   assert.equal(r.state, "delivered", JSON.stringify(r));
   assert.deepEqual(r.devices.map(x => [x.name, x.state]), [["iPhone", "delivered"]]);
   const p = w.bark.pushes.at(-1);
-  assert.deepEqual([p.device_key, p.title, p.body, p.level, p.group], [KEY, "[linux] Build finished", "All tests pass.", "active", "PKM"]);
+  assert.deepEqual([p.device_key, p.title, p.body, p.level, p.group], [KEY, "[linux] Build finished", "All tests pass.", "active", "mcp:external/copilot"], "grouped by its source");
   assert.ok(!JSON.stringify([...w.ctx.data]).includes(KEY), "no key in the plugin's store");
   assert.ok([...w.creds.creds.values()][0].secret.token.includes(KEY), "the key is in the credential");
   assert.deepEqual([...w.creds.creds.values()][0].scope, { domains: ["127.0.0.1"], requesters: ["plugin:pkm.phone-notify via pkm.phone-notify"] });
@@ -110,22 +115,54 @@ test("critical: the user may; agents ask (approval), never or allow per setting;
   assert.equal(w.bark.pushes.at(-1).level, "critical", "critical rings in quiet hours");
 });
 
-test("people: who may notify them, their highest level; strangers see no recipient", async t => {
-  const w = await world(t);
-  await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
-  const ada = await w.phone.addByInput("person", "Ada", `${w.bark.url}/Ada0123456789abcdEFGH`, { maxLevel: "timeSensitive", callers: [] });
+test("sources: a new caller waits for the user, then is allowed, muted, limited or revoked; people only through a source", async t => {
+  const w = await world(t, { newSources: "ask" });
+  const d = await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  await w.phone.addByInput("mine", "iPad", `${w.bark.url}/iPad0123456789abcdEF`);
+  const server = { kind: "program", id: "program:myserver", label: "program:myserver" };
+  const first = await w.phone.send({ title: "Disk 91% full", body: "", requestId: "disk-1", source: "phone_notify" }, server);
+  assert.deepEqual([first.state, first.reason, first.approval], ["refused", "source-pending", "ap-1"], JSON.stringify(first));
+  assert.equal(w.bark.pushes.length, 0, "nothing sent before the user allows it");
+  assert.match(w.approvals.get("ap-1").title, /The program “program:myserver” wants to send notifications to your phone/);
+  assert.equal((await w.phone.model.source("program:myserver")).state, "pending");
+  assert.equal((await w.phone.send({ title: "again", body: "", source: "phone_notify" }, server)).approval, "ap-1", "asked once");
+  // The user approves in Activity › Approvals; the next call (same request id) goes through.
+  w.approvals.get("ap-1").state = "approved";
+  const allowed = await w.phone.send({ title: "Disk 91% full", body: "", requestId: "disk-1", group: "ops", source: "phone_notify" }, server);
+  assert.equal(allowed.state, "delivered", JSON.stringify(allowed));
+  assert.equal(w.bark.pushes.at(-1).group, "ops", "the caller's group unless the source sets one");
+  assert.equal((await w.phone.model.source("program:myserver")).state, "allowed");
+  // Configure it: one device, its own group, highest level; mute; revoke.
+  await w.phone.model.putSource({ ...(await w.phone.model.source("program:myserver")), devices: [d.id], group: "My server", maxLevel: "timeSensitive" });
+  const one = await w.phone.send({ title: "x", body: "", source: "phone_notify" }, server);
+  assert.deepEqual(one.devices.map(x => x.name), ["iPhone"]);
+  assert.equal(w.bark.pushes.at(-1).group, "My server");
+  assert.equal((await w.phone.send({ title: "x", body: "", level: "critical", source: "phone_notify" }, server)).reason, "level-not-allowed");
+  await w.phone.model.putSource({ ...(await w.phone.model.source("program:myserver")), enabled: false });
+  assert.equal((await w.phone.send({ title: "x", body: "", source: "phone_notify" }, server)).reason, "source-muted");
+  await w.phone.model.putSource({ ...(await w.phone.model.source("program:myserver")), enabled: true, quiet: { from: "11:00", to: "13:00" } });
+  assert.equal((await w.phone.send({ title: "x", body: "", source: "phone_notify" }, server)).reason, "quiet-hours");
+  const stats = (await w.phone.model.stats())["program:myserver"];
+  assert.ok(stats.count >= 6 && stats.lastState === "refused", JSON.stringify(stats));
+  await w.phone.model.dropSource("program:myserver");
+  assert.equal((await w.phone.send({ title: "x", body: "", source: "phone_notify" }, server)).reason, "source-pending", "revoked: asks again");
+  await w.phone.decideSource("program:myserver", "blocked");
+  assert.equal((await w.phone.send({ title: "x", body: "", source: "phone_notify" }, server)).reason, "source-blocked");
+
+  // People: only through a source that lists them; their highest level; a stranger's machine only what is exposed to it.
+  const ada = await w.phone.addByInput("person", "Ada", `${w.bark.url}/Ada0123456789abcdEFGH`, { maxLevel: "timeSensitive" });
+  await w.phone.decideSource((await w.phone.sourceFor(agent, await w.phone.model.config())).id, "allowed");
   assert.equal((await w.phone.send({ title: "hi", body: "", recipient: "Ada", source: "phone_notify" }, agent)).reason, "unknown-recipient");
-  await w.phone.updateTarget(ada.id, { callers: ["agents"] });
+  await w.phone.model.putSource({ ...(await w.phone.model.source("mcp:external")), people: [ada.id] });
   assert.equal((await w.phone.send({ title: "hi", body: "", recipient: "ada", source: "phone_notify" }, agent)).state, "delivered");
   assert.equal(w.bark.pushes.at(-1).device_key, "Ada0123456789abcdEFGH");
   assert.equal((await w.phone.send({ title: "hi", body: "", recipient: "Ada", level: "critical", source: "phone_notify" }, agent)).reason, "level-not-allowed");
-  const peer = { kind: "peer", id: "peer:p1", label: "windows", peer: { hostId: "33333333-3333-4333-8333-333333333333", alias: "windows", mine: false } };
-  assert.equal((await w.phone.send({ title: "hi", body: "", source: "phone_notify" }, peer)).reason, "not-allowed", "someone else's machine may not notify me by default");
-  assert.equal((await w.phone.send({ title: "hi", body: "", recipient: "Ada", source: "phone_notify" }, peer)).reason, "unknown-recipient");
-  await w.phone.updateTarget(ada.id, { callers: ["agents", `peer:${peer.peer.hostId}`] });
-  assert.equal((await w.phone.send({ title: "hi", body: "", recipient: "Ada", source: "phone_notify" }, peer)).state, "delivered", "exposed to that machine");
-  await w.phone.model.setConfig({ localCallers: false });
-  assert.equal((await w.phone.send({ title: "hi", body: "", source: "phone_notify" }, agent)).reason, "not-allowed");
+  const stranger = { kind: "peer", id: "peer:33333333-3333-4333-8333-333333333333", label: "windows", peer: { hostId: "33333333-3333-4333-8333-333333333333", alias: "windows", mine: false } };
+  assert.equal((await w.phone.send({ title: "hi", body: "", source: "phone_notify" }, stranger)).reason, "source-pending", "someone else's machine waits for the user");
+  const mine = { kind: "peer", id: "peer:44444444-4444-4444-8444-444444444444", label: "desktop", peer: { hostId: "44444444-4444-4444-8444-444444444444", alias: "desktop", mine: true } };
+  assert.equal((await w.phone.send({ title: "hi", body: "", source: "phone_notify" }, mine)).state, "delivered", "your own (Mine) machine is allowed at once");
+  assert.deepEqual((await w.phone.model.sources()).map(x => [x.id, x.state]).sort(), [["mcp:external", "allowed"], ["peer:33333333-3333-4333-8333-333333333333", "pending"],
+    ["peer:44444444-4444-4444-8444-444444444444", "allowed"], ["program:myserver", "blocked"]]);
 });
 
 test("the keys need the user's consent once; until then nothing is sent", async t => {
@@ -158,12 +195,46 @@ test("rules: severity, quiet hours (held), once per event, the machine name, a l
   await w.phone.model.setRule("sync", { ...(await w.phone.model.rules()).sync, quiet: { from: "11:00", to: "13:00" } });
   assert.equal(await w.phone.alert(internals.rules.syncAlert("sync.conflict", { targetId: "notes", conflictId: "c9", choiceRequired: 2 })), null);
   assert.equal((await w.phone.model.history(1))[0].state, "held");
-  assert.equal(await w.phone.alert(internals.rules.approvalAlert({ id: "a1", state: "pending", title: "x" })), null, "approvals are opt-in");
+  assert.equal(await w.phone.alert(internals.rules.approvalAlert({ id: "a1", state: "pending", title: "x" })), null, "approvals are an optional source, off by default");
   await w.phone.model.setRule("plugins", { ...(await w.phone.model.rules()).plugins, level: "critical" });
   await w.phone.model.setConfig({ criticalFromPkm: false, language: "zh" });
   await w.phone.alert(internals.rules.pluginAlert("$kernel.plugin.crashed", { plugin: "pkm.chat", pid: 7, reason: "exit 1" }, "pkm.phone-notify"));
   assert.equal(w.bark.pushes.at(-1).level, "timeSensitive", "PKM's critical alerts off: time-sensitive instead");
   assert.match(w.bark.pushes.at(-1).title, /PKM 插件意外停止/);
+});
+
+test("PKM Chat results only for Chats you ask for (once or always); agent job status from Agent Bridge events", async t => {
+  const w = await world(t);
+  await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  const done = { sessionId: "chat-7", workItemId: "w1", attempt: 1, outcome: "succeeded" };
+  await definition.events["chat.turn.completed"]({ kind: "event", payload: done }, w.ctx);
+  assert.equal(w.bark.pushes.length, 0, "off for every Chat by default");
+  const watched = JSON.parse((await definition.tools.phone_watch({ chat_id: "chat-7", title: "Survey of RAG papers" }, w.ctx, { caller: null, actor: "mcp:external" })).content[0].text);
+  assert.deepEqual([watched.watching, watched.once], [true, true]);
+  await definition.events["chat.turn.completed"]({ kind: "event", payload: { ...done, workItemId: "w2" } }, w.ctx);
+  assert.match(w.bark.pushes.at(-1).title, /PKM Chat task finished · Survey of RAG papers/);
+  assert.equal(await w.phone.model.watch("chat-7"), null, "once: off after the result");
+  await definition.events["chat.turn.completed"]({ kind: "event", payload: { ...done, workItemId: "w3" } }, w.ctx);
+  assert.equal(w.bark.pushes.length, 1);
+  assert.deepEqual((await w.phone.model.recentChats()).map(c => c.chat), ["chat-7"], "the Sources page lists recent Chats");
+  await w.phone.model.setRule("chat", { ...(await w.phone.model.rules()).chat, scope: "all" });
+  await definition.events["chat.turn.completed"]({ kind: "event", payload: { ...done, sessionId: "chat-8", outcome: "blocked", blocker: { reason: "needs your login" } } }, w.ctx);
+  assert.match(w.bark.pushes.at(-1).body, /needs your login/);
+
+  const job = status => ({ kind: "job-status", requestId: `aml-${status}`, state: "queued", session: { uri: "s", title: "Train model" }, sender: { kind: "local", actor: "program:aml" },
+    correlation: { system: "AML", job_id: "j-42" }, status });
+  await definition.events["agent.session.message"]({ kind: "event", payload: job("job j-42 running (step 3/10)") }, w.ctx);
+  const before = w.bark.pushes.length;
+  assert.equal(before, 2, "progress is below the default (warn)");
+  await definition.events["agent.session.message"]({ kind: "event", payload: job("job j-42 failed: out of memory") }, w.ctx);
+  const p = w.bark.pushes.at(-1);
+  assert.equal(p.title, "[linux] Job AML j-42: job j-42 failed: out of memory");
+  assert.match(p.body, /program:aml reported it to the agent session “Train model”/);
+  assert.equal(p.id, "job-AML-j-42");
+  await definition.events["agent.session.message"]({ kind: "event", payload: { ...job("x failed"), kind: "message" } }, w.ctx);
+  assert.equal(w.bark.pushes.length, before + 1, "plain messages are not job status");
+  const stats = await w.phone.model.stats();
+  assert.equal(stats["rule:agentjobs"].lastState, "delivered");
 });
 
 test("events reach the rules through the plugin's subscriptions (approvals after a delay)", async t => {
@@ -179,7 +250,7 @@ test("events reach the rules through the plugin's subscriptions (approvals after
 
 test("invite: the phone opens bark://addServer with PKM's address, registers through it, and is added", async t => {
   const w = await world(t);
-  const inv = await w.phone.createInvite("person", "Bob", false, { maxLevel: "active", callers: ["agents"] });
+  const inv = await w.phone.createInvite("person", "Bob", false, { maxLevel: "active" });
   assert.match(inv.link, /^bark:\/\/addServer\?address=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fi%2F/);
   assert.match(inv.qr, /^<svg/);
   const address = decodeURIComponent(inv.link.split("address=")[1]);
@@ -190,7 +261,7 @@ test("invite: the phone opens bark://addServer with PKM's address, registers thr
   const key = reg.data.key;
   assert.deepEqual(w.bark.registers[0], { token: "abcdef0123456789", key: "" });
   const people = await w.phone.model.targets("person");
-  assert.deepEqual(people.map(p => [p.name, p.maxLevel, p.callers]), [["Bob", "active", ["agents"]]]);
+  assert.deepEqual(people.map(p => [p.name, p.maxLevel]), [["Bob", "active"]]);
   await new Promise(r => setTimeout(r, 100));
   assert.ok(w.bark.pushes.some(p => p.device_key === key && /PKM is connected/.test(p.title)), "a first push says it works");
   // The app registers again later (a new device token): only with its own key.

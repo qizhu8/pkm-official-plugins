@@ -27,8 +27,6 @@ export interface Target {
   quiet: Window | null;
   /** People: the highest level anyone may use for them. */
   maxLevel: Level;
-  /** People: who may notify them besides you — "agents" (agents, programs and plugins on this machine), "mine" (your other machines), "peer:<hostId>". */
-  callers: string[];
   addedAt: number;
   /** Where it was bound (machine label). */
   addedOn: string;
@@ -54,10 +52,8 @@ export interface Config {
   linkStyle: LinkStyle;
   /** The user's time zone (the view reports it) for quiet hours. */
   timeZone: string;
-  /** Other machines (Host IDs) that may notify your own devices; your Mine machines always may. */
-  mePeers: string[];
-  /** Agents, programs and plugins on this machine may notify your own devices (non-critical). */
-  localCallers: boolean;
+  /** A program, agent, plugin or machine that notifies for the first time: ask the user (default), allow or block it. Mine machines are allowed. */
+  newSources: "ask" | "allow" | "block";
   /** Language of pushes: "auto" follows PKM's language. */
   language: "auto" | "en" | "zh";
   /** Invite address host the user picked (one of this computer's addresses). */
@@ -67,12 +63,46 @@ export interface Config {
 
 export const DEFAULT_CONFIG: Config = {
   server: PUBLIC_SERVER, criticalFromCallers: "ask", criticalFromPkm: true, machineLabel: "", linkStyle: "vscode", timeZone: "",
-  mePeers: [], localCallers: true, language: "auto", relayHost: "", testDeliveredAt: null,
+  newSources: "ask", language: "auto", relayHost: "", testDeliveredAt: null,
 };
 
 export interface Invite { id: string; token: string; kind: TargetKind; name: string; server: string; createdAt: number; expiresAt: number; state: "open" | "used" | "cancelled"; targetId?: string }
 
 export type ResultState = "delivered" | "partial" | "refused" | "failed";
+
+/**
+ * A producer of pushes from outside PKM's own rules: a program (`pkm call --as <name>`), an agent (MCP client), a
+ * plugin, or another machine. It appears on first use (pending until the user allows it) and is configured, muted or
+ * revoked in Settings › Phone notifications › Sources.
+ */
+export interface Source {
+  id: string;
+  kind: "program" | "agent" | "plugin" | "peer";
+  name: string;
+  state: "pending" | "allowed" | "blocked";
+  /** Off: muted (its pushes are dropped, the caller is told). */
+  enabled: boolean;
+  /** Critical alerts from it: "inherit" (Settings), "ask", "allow", "never". */
+  critical: "inherit" | "ask" | "allow" | "never";
+  /** Highest level it may use. */
+  maxLevel: Level;
+  /** Phone group for its pushes ("": what the caller says, else the source's name). */
+  group: string;
+  quiet: Window | null;
+  /** My devices it pushes to (empty: all that are on). */
+  devices: string[];
+  /** People (ids) it may notify besides you. */
+  people: string[];
+  /** The approval that asks the user to allow it (pending). */
+  approval?: string;
+  firstAt: number;
+}
+
+/** Last activity of a source (built-in or external). */
+export interface SourceStats { lastAt: number; count: number; lastTitle: string; lastState: string }
+
+/** "Notify my phone when the result is ready" for one PKM Chat (or task). */
+export interface Watch { chat: string; title: string; once: boolean; at: number; by: string }
 
 export interface DeviceResult { id: string; name: string; state: "delivered" | "failed" | "skipped"; code?: number; message?: string; level?: Level }
 
@@ -102,7 +132,7 @@ export interface HistoryEntry {
   machine: string;
 }
 
-const T = "t:", TOMB = "tomb:", INV = "inv:", HIST = "h:", DEDUPE = "dd:";
+const T = "t:", TOMB = "tomb:", INV = "inv:", HIST = "h:", DEDUPE = "dd:", SRC = "src:", STAT = "stat:", WATCH = "watch:";
 const MAX_HISTORY = 500;
 /** Orders entries of the same millisecond (newest first). */
 let seq = 0;
@@ -157,6 +187,26 @@ export class Model {
   async tombstones(): Promise<Tombstone[]> { return (await this.listAll<Tombstone>(TOMB)).map(e => e.value); }
   async tombstone(id: string): Promise<Tombstone | null> { return (await this.ctx.store.get<Tombstone>(TOMB + id)).value ?? null; }
 
+  async sources(): Promise<Source[]> { return (await this.listAll<Source>(SRC)).map(e => e.value).sort((a, b) => a.firstAt - b.firstAt); }
+  async source(id: string): Promise<Source | null> { return (await this.ctx.store.get<Source>(SRC + id)).value ?? null; }
+  async putSource(s: Source): Promise<void> { await this.ctx.store.commit({ changes: [{ key: SRC + s.id, value: s }], events: [{ topic: "phone-notify.changed", payload: { source: s.id } }] }); }
+  async dropSource(id: string): Promise<void> { await this.ctx.store.commit({ changes: [{ key: SRC + id, value: null }, { key: STAT + id, value: null }], events: [{ topic: "phone-notify.changed", payload: { source: id, removed: true } }] }); }
+  async stats(): Promise<Record<string, SourceStats>> { return Object.fromEntries((await this.listAll<SourceStats>(STAT)).map(e => [e.key.slice(STAT.length), e.value])); }
+  async noteStats(id: string, title: string, state: string, at: number): Promise<void> {
+    const cur = (await this.ctx.store.get<SourceStats>(STAT + id)).value;
+    await this.ctx.store.commit({ changes: [{ key: STAT + id, value: { lastAt: at, count: (cur?.count ?? 0) + 1, lastTitle: title.slice(0, 120), lastState: state } }] });
+  }
+
+  async watches(): Promise<Watch[]> { return (await this.listAll<Watch>(WATCH)).map(e => e.value).sort((a, b) => b.at - a.at); }
+  async watch(chat: string): Promise<Watch | null> { return (await this.ctx.store.get<Watch>(WATCH + chat)).value ?? null; }
+  async putWatch(w: Watch): Promise<void> { await this.ctx.store.commit({ changes: [{ key: WATCH + w.chat, value: w }], events: [{ topic: "phone-notify.changed", payload: { watch: w.chat } }] }); }
+  async dropWatch(chat: string): Promise<void> { await this.ctx.store.commit({ changes: [{ key: WATCH + chat, value: null }], events: [{ topic: "phone-notify.changed", payload: { watch: chat, removed: true } }] }); }
+  /** Chats seen finishing background work recently (for the Sources page). */
+  async recentChats(): Promise<Array<{ chat: string; at: number; outcome: string }>> {
+    return (await this.listAll<{ at: number; outcome: string }>("chat:")).map(e => ({ chat: e.key.slice(5), ...e.value })).sort((a, b) => b.at - a.at).slice(0, 20);
+  }
+  async noteChat(chat: string, outcome: string, at: number): Promise<void> { await this.ctx.store.commit({ changes: [{ key: `chat:${chat}`, value: { at, outcome } }] }); }
+
   async invites(): Promise<Invite[]> { return (await this.listAll<Invite>(INV)).map(e => e.value).sort((a, b) => b.createdAt - a.createdAt); }
   async invite(token: string): Promise<Invite | null> { return (await this.ctx.store.get<Invite>(INV + token)).value ?? null; }
   async putInvite(i: Invite): Promise<void> { await this.ctx.store.commit({ changes: [{ key: INV + i.token, value: i }], events: [{ topic: "phone-notify.changed", payload: { invite: i.id } }] }); }
@@ -197,7 +247,6 @@ export function normalizeTarget(t: Partial<Target>): Target {
     id: String(t.id), kind: t.kind === "person" ? "person" : "mine", provider: isProvider(t.provider) ? t.provider : "bark", name: String(t.name ?? "Phone"), enabled: t.enabled !== false,
     server: String(t.server ?? PUBLIC_SERVER), encryption: t.encryption ?? null, quiet: validWindow(t.quiet) ? t.quiet : null,
     maxLevel: isLevel(t.maxLevel) ? t.maxLevel : t.kind === "person" ? "active" : "critical",
-    callers: Array.isArray(t.callers) ? t.callers.filter((c): c is string => typeof c === "string").slice(0, 32) : [],
     addedAt: Number(t.addedAt ?? 0), addedOn: String(t.addedOn ?? ""), rev: Number(t.rev ?? 0), revBy: String(t.revBy ?? "local"),
   };
 }
