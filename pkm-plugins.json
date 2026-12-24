@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 10,
+  "sequence": 11,
   "plugins": [
     {
       "id": "example.hello",
@@ -168,9 +168,26 @@
     {
       "id": "pkm.realbrowser",
       "name": "Real Browser",
-      "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+      "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.6.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.74.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "c986860f67721480f6123bd0f0b0a578ae3a94fbfdf54dafdc62b82c6131df0d",
+            "size": 259631,
+            "path": "artifacts/pkm.realbrowser-0.6.0.tgz"
+          },
+          "manifestSha256": "93fedea3a76a5349402a7a370d17293d508132f1b5a0c6cb2db383b722081e36",
+          "changelog": "- **Browse** (the live view) is a browser that fills the pane: the page is laid out at the pane's size and pixel ratio\n  (Fit; headed windows keep their size, letterboxed), drawn on one canvas without flicker, resized with the pane,\n  narrow or wide; **Full panel** keeps only the tabs and the page. Keys, IME text, paste, drags and double-clicks reach\n  the page; Escape gives the keys back to PKM.\n- **Tabs**: a tab strip with titles, icons, loading and sound indicators; new (+, Ctrl+T), close (×, Ctrl+W), switch\n  (click, Ctrl+Tab, Ctrl+1…9), reorder by drag, reopen closed (Ctrl+Shift+T), duplicate, close others. Links that open\n  a new window (`target=_blank`, `window.open`) open as tabs in front instead of getting lost. Only the active tab streams.\n- **Bookmarks** per identity and a folder shared by all identities: the star (Ctrl+D), the bookmarks bar (Ctrl+Shift+B,\n  folders, drag, right-click menu, » for the rest), and a manager (search, edit, HTML import / export, import from Chrome\n  or Edge on this computer after you pick the file).\n- **Inspector** of each identity, beside the page and as the part **Activity and data**: an activity timeline (agents'\n  calls — who, what, which tab — next to your own browsing), cookies (masked values, reveal / copy, add / edit / delete,\n  filter, import / export with a confirmation, clear site data), storage (localStorage, sessionStorage, IndexedDB per\n  site), history, downloads, the network log (HAR export after a confirmation, cookies left out unless ticked),\n  permissions per site (location, notifications, camera, microphone…), what websites see (the emulation in effect and\n  what a page reads, compared), audio devices. Nothing leaves the machine.\n- Agents: tools take `tabId`; `tab` lists each tab's place, loading and sound state and moves tabs; the tab an agent\n  drives shows a robot in your tab strip. New read-only tool `bookmarks` (\"open my X bookmark\"; needs a grant).\n- The Cookies part became part of the inspector. New strings in English and Simplified Chinese (other languages show\n  English for them for now).",
+          "publishedAt": "2026-12-24T00:40:54.086Z"
+        },
         {
           "version": "0.5.0",
           "minKernel": "0.1.0",
@@ -268,7 +285,7 @@
           "version": "1.2.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
-          "sdk": "^1.89.0",
+          "sdk": "^1.90.0",
           "platforms": [
             "any"
           ],
@@ -278,8 +295,8 @@
             "path": "artifacts/pkm.research-map-1.2.0.tgz"
           },
           "manifestSha256": "33addd8112c880fc7c46be3c36019e885c2c82245e605900618d55aa7c336ec2",
-          "changelog": "- Research Map is a mode of Knowledge › Research, not a tab of its own: the Research tab has a **List | Map** switcher\n  (PKM remembers the last choice) and the map fills the tab. A click on a paper opens it in Research's own detail pane;\n  right-click offers Open in Research and Copy PKM URL; Research's **Show on Map** (paper detail and list menu) opens the\n  map with the paper selected. Old links to the Research Map view open Research › Map. Needs PKM with SDK 1.89\n  (manifest `areaView`); an older PKM shows it as before, as its own tab.",
-          "publishedAt": "2026-12-24T01:16:01.350Z"
+          "changelog": "- Research Map is a mode of Knowledge › Research, not a tab of its own: the Research tab has a **List | Map** switcher\n  (PKM remembers the last choice) and the map fills the tab. A click on a paper opens it in Research's own detail pane;\n  right-click offers Open in Research and Copy PKM URL; Research's **Show on Map** (paper detail and list menu) opens the\n  map with the paper selected. Old links to the Research Map view open Research › Map. Needs PKM with SDK 1.90\n  (manifest `areaView`); an older PKM shows it as before, as its own tab.",
+          "publishedAt": "2026-12-24T01:46:07.967Z"
         },
         {
           "version": "1.1.2",
@@ -527,6 +544,31 @@
           "publishedAt": "2026-12-22T22:51:20.014Z"
         }
       ]
+    },
+    {
+      "id": "pkm.phone-notify",
+      "name": "Phone notifications",
+      "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "49af4e0f144c2369fdec95ead14f971a4aabdb0d4bcbbab465e1c16d4a51e3f2",
+            "size": 162438,
+            "path": "artifacts/pkm.phone-notify-0.1.0.tgz"
+          },
+          "manifestSha256": "1ceb34f49da9f0e5fc775542c45345dd65db77dc9f4bbd6349788818cfee7552",
+          "changelog": "- First version (Preview): phone notifications through the Bark app (iPhone, iPad). Settings › Phone notifications:\n  My devices (QR code or pasted Bark address; on/off, quiet hours, optional end-to-end encryption), People you invite\n  (they only install Bark and open the invite; highest level and who may notify them), Rules for PKM events (approvals\n  waiting — off by default —, GitHub Sync, plugin health, Portal peers, Actions, agent job status, PKM Chat results you\n  ask for per Chat, Desktop Control) and every program, agent, plugin or machine that notifies you (it appears on first\n  use and waits until you allow it; mute, level, critical, group, quiet hours, devices, people, revoke), each with its\n  last activity; Activity; Settings (server, new sources, critical alerts, machine name, links, language).\n- `phone_notify` / `pkm.notify.phone` v1 for agents (MCP), programs (`pkm call phone_notify`), plugins and your other\n  machines over the Portal, provider-neutral; `phone_watch` (\"notify my phone when this Chat's result is ready\");\n  `bark_push` for your own devices. Delivered / refused / failed receipts,\n  dedupe by request_id, rate limits per caller, device and rule; critical alerts from callers ask you by default.\n- Keys only in PKM's credential broker (one consent); My devices shared with your Mine machines end to end encrypted\n  over the Portal (`plugin.call`, PKM 5.1.23); one push per event across your machines.",
+          "publishedAt": "2026-12-24T01:46:07.967Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -588,8 +630,15 @@
     {
       "id": "browser",
       "name": "Browser",
-      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a live view inside PKM; agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
+      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.realbrowser": "0.6.0"
+          },
+          "changelog": "pkm.realbrowser 0.6.0"
+        },
         {
           "version": "1.4.0",
           "plugins": {
@@ -721,7 +770,21 @@
           "changelog": "pkm.desktop 0.1.0"
         }
       ]
+    },
+    {
+      "id": "phone-notifications",
+      "name": "Phone notifications (Preview)",
+      "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.phone-notify": "0.1.0"
+          },
+          "changelog": "pkm.phone-notify 0.1.0"
+        }
+      ]
     }
   ],
-  "generatedAt": "2026-12-24T01:16:01.350Z"
+  "generatedAt": "2026-12-24T01:46:07.967Z"
 }

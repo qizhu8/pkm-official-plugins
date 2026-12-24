@@ -10,7 +10,7 @@
     "check": "pkm-plugin check ."
   },
   "dependencies": {
-    "@pkm/sdk": "^1.89.0"
+    "@pkm/sdk": "^1.90.0"
   },
   "pkm": {
     "minKernel": "0.1.0",

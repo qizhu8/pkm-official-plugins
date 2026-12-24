@@ -5,7 +5,7 @@
 - Research Map is a mode of Knowledge › Research, not a tab of its own: the Research tab has a **List | Map** switcher
   (PKM remembers the last choice) and the map fills the tab. A click on a paper opens it in Research's own detail pane;
   right-click offers Open in Research and Copy PKM URL; Research's **Show on Map** (paper detail and list menu) opens the
-  map with the paper selected. Old links to the Research Map view open Research › Map. Needs PKM with SDK 1.89
+  map with the paper selected. Old links to the Research Map view open Research › Map. Needs PKM with SDK 1.90
   (manifest `areaView`); an older PKM shows it as before, as its own tab.
 
 ## 1.1.2
