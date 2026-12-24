@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-phone-notify",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "PKM phone notifications (provider: Bark, iOS): your devices, people you invite, rules for PKM events, the provider-neutral pkm.notify.phone capability and the phone_notify / bark_push tools.",
   "type": "module",
   "private": true,

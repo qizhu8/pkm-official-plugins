@@ -253,6 +253,9 @@ test("invite: the phone opens bark://addServer with PKM's address, registers thr
   const inv = await w.phone.createInvite("person", "Bob", false, { maxLevel: "active" });
   assert.match(inv.link, /^bark:\/\/addServer\?address=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fi%2F/);
   assert.match(inv.qr, /^<svg/);
+  const { app } = await w.phone.snapshot();
+  assert.equal(app.url, "https://apps.apple.com/app/bark-custom-notifications/id1403753865", "the App Store has several apps called Bark");
+  assert.match(app.qr, /^<svg/);
   const address = decodeURIComponent(inv.link.split("address=")[1]);
   assert.equal((await (await fetch(`${address}/ping`)).json()).message, "pong");
   // What the Bark app does after addServer: register with its device token (empty key the first time).

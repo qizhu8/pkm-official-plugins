@@ -18,6 +18,8 @@ export type Mode = (typeof MODES)[number];
 export interface Encryption { algorithm: Algorithm; mode: Mode; key: string; iv?: string }
 
 export const PUBLIC_SERVER = "https://api.day.app";
+/** The app in the App Store: several apps there are called Bark (most are about dogs), so PKM shows this one's link and QR code. */
+export const BARK_APP = { name: "Bark - Custom Notifications", url: "https://apps.apple.com/app/bark-custom-notifications/id1403753865" } as const;
 export const LIMITS = { title: 120, body: 1500, group: 64, sound: 64, url: 2000 } as const;
 
 /** A push as PKM sends it (already decided: level, group, link). */

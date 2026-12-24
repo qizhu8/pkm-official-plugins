@@ -128,6 +128,19 @@
       }));
   }
 
+  /** Step 1: the right app. Several apps in the App Store are called Bark. */
+  function appStep(kind) {
+    const app = state.app;
+    return el("div", { className: "pn-invite pn-app" },
+      el("div", { className: "pn-qr" }, el("img", { alt: t("pn.app.qrAlt"), src: `data:image/svg+xml;base64,${btoa(app.qr)}` })),
+      el("div", { className: "pn-stack" },
+        el("h4", { textContent: t("pn.app.title") }),
+        el("p", { textContent: t(kind === "mine" ? "pn.app.scan" : "pn.app.scanPerson") }),
+        el("p", {}, el("a", { href: app.url, target: "_blank", rel: "noopener", textContent: app.name })),
+        el("p", { className: "pkm-form-note", textContent: t("pn.app.which", { name: app.name }) }),
+        el("div", { className: "pn-row" }, el("button", { className: "pkm-btn", onclick: () => PKM.copy(app.url) }, el("span", { className: "codicon codicon-copy" }), el("span", { textContent: t("pn.app.copy") })))));
+  }
+
   // ---- adding: an invite (QR) or a pasted address ----
   function addPanel(kind) {
     const name = el("input", { className: "pkm-input", value: kind === "mine" ? t("pn.add.defaultName") : "", placeholder: t(kind === "mine" ? "pn.add.nameMine" : "pn.add.namePerson") });
@@ -149,13 +162,15 @@
     };
     return el("div", { className: "pkm-card" },
       el("h3", { textContent: t(kind === "mine" ? "pn.add.titleMine" : "pn.add.titlePerson") }),
+      appStep(kind),
+      el("h4", { textContent: t(kind === "mine" ? "pn.add.connectMine" : "pn.add.connectPerson") }),
       el("p", { className: "pkm-muted", textContent: t(kind === "mine" ? "pn.add.stepsMine" : "pn.add.stepsPerson") }),
       el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.name") }), name),
         kind === "person" ? el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.person.maxLevel") }), maxLevel) : null),
       kind === "person" ? el("p", { className: "pkm-form-note", textContent: t("pn.person.sourcesNote") }) : null,
-      el("div", { className: "pn-row" }, qrButton),
+      el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.address") }), paste), addButton),
       el("p", { className: "pkm-muted", textContent: t("pn.add.or") }),
-      el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.address") }), paste), addButton));
+      el("div", { className: "pn-row" }, qrButton));
   }
 
   function renderInvite(kind) {
@@ -175,7 +190,7 @@
       el("div", { className: "pn-invite" }, el("div", { className: "pn-qr" }, img),
         el("div", { className: "pn-stack" },
           el("h3", { textContent: t("pn.invite.title", { name: inv.name }) }),
-          el("ol", {}, el("li", { textContent: t("pn.invite.step1") }), el("li", { textContent: t("pn.invite.step2") }), el("li", { textContent: t("pn.invite.step3") })),
+          el("ol", {}, el("li", {}, el("span", { textContent: `${t("pn.invite.step1")} ` }), el("a", { href: state.app.url, target: "_blank", rel: "noopener", textContent: state.app.name })), el("li", { textContent: t("pn.invite.step2") }), el("li", { textContent: t("pn.invite.step3") })),
           inv.localOnly ? el("p", { className: "pkm-form-note warn", textContent: t("pn.invite.localOnly") }) : el("p", { className: "pkm-form-note", textContent: t("pn.invite.network", { host: inv.host }) }),
           el("code", { className: "pn-code", textContent: inv.link }),
           el("div", { className: "pn-row" },

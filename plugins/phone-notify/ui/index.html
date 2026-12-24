@@ -22,8 +22,10 @@
     .pn-quiet { display: flex; align-items: center; gap: var(--pkm-gap-xs); flex-wrap: nowrap; }
     .pn-num { width: 5em; }
     .pn-name { display: grid; flex: 1 1 160px; min-width: 0; }
+    .pn-app { grid-template-columns: 148px minmax(0, 1fr); margin-block-end: var(--pkm-gap-m); }
+    .pn-app p { margin: 0; }
     .pn-stack { display: grid; gap: var(--pkm-gap-s); align-content: start; min-width: 0; }
-    @container pkm-content (max-width: 520px) { .pn-invite { grid-template-columns: 1fr; } }
+    @container pkm-content (max-width: 520px) { .pn-invite { grid-template-columns: 1fr; } .pn-app .pn-qr { max-width: 180px; } }
   </style>
 </head>
 <body>

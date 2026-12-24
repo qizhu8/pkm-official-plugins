@@ -6,7 +6,7 @@
     "zh-hans": "手机通知"
   },
   "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -339,8 +339,8 @@
       "zh-hans": "推送通过 Bark 应用（iPhone、iPad）和 Bark 免费的公共服务器 api.day.app（或你自己的 Bark 服务器）发送。设备密钥保存在 PKM 的凭据代理中，绝不写入文件或日志。"
     },
     "next": {
-      "en": "Install Bark from the App Store on your iPhone, then add it here: scan the QR code with the iPhone camera, or paste the address Bark shows. Nothing is sent before you add a device.",
-      "zh-hans": "在 iPhone 上从 App Store 安装 Bark，然后在这里添加它：用 iPhone 相机扫描二维码，或粘贴 Bark 显示的地址。添加设备前不会发送任何内容。"
+      "en": "The next page has a QR code for the right Bark app in the App Store (several have that name). Then paste the address Bark shows, or scan a code to connect it. Nothing is sent before you add a device.",
+      "zh-hans": "下一页有二维码，直接打开 App Store 里正确的 Bark（同名应用有好几个）。然后粘贴 Bark 显示的地址，或扫码连接。添加设备前不会发送任何内容。"
     },
     "steps": [
       {
@@ -418,11 +418,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "62c97c926ac2c49eeffb52756f37d9b5ba22699962eef13e365dacbfd2a53e4e",
-    "ui/app.js": "4065bdcb2473850114c2afcea15882ce0e27d43834f8f31bf098be0b0629b370",
-    "ui/index.html": "e841a31f5440a8f308cd29a8cb8c6896fbed667d100df9ceb3b6bad6e3014195",
-    "ui/locales/en.js": "71726c5394f6985899e9b69d9700fe40e49c4b52c2ca3f0d840fdbc1ed1b0830",
-    "ui/locales/zh-hans.js": "d60c2632a1be297b9ad8ad9b245137aebc1126c526a7013d5ea672a1786c7075",
+    "dist/index.js": "999903bda305e104b19f06324c72f5a04c0ba0c762f8723c5ea4b89004bddf29",
+    "ui/app.js": "c44590a134ee4ea86b8b722e37a3e41499e8d120e10d24d7c7ed971ef2105372",
+    "ui/index.html": "6e95c49999494ca922a08cedc9790aacd70250e90f79c949ecdf3632307e2753",
+    "ui/locales/en.js": "7b5756615b2c848ba713ea85814bbba4277ad3337485457d65884a3d53dae8b4",
+    "ui/locales/zh-hans.js": "ce9867414495be97bc7eecd5f73f81d06f6e51e35b69d173dc5dcc64faf41b14",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
