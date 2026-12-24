@@ -4,7 +4,7 @@ Knowledge › Research › **Map** (preview): every paper and idea of Knowledge 
 it shares words with. Colors are topics, sizes are how often a paper is cited, lines are citations.
 
 - **Where.** It is a mode of the Research tab, not a tab of its own (manifest `areaView: { area: "research" }`, SDK
-  1.89): the switcher under the tabs is **List | Map**; PKM remembers the last choice. Without this plugin the switcher
+  1.90): the switcher under the tabs is **List | Map**; PKM remembers the last choice. Without this plugin the switcher
   offers "Map (install)", which opens the Research suite in the Plugin Marketplace. Old links to the view
   (`#view=pkm.research-map/map`) open Research › Map.
 - **Topics** (navigation panel): "All topics" and every topic with its count; click to select one or more. The other
