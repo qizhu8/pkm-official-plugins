@@ -6,7 +6,11 @@ Offline only: HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE are set and the model loads 
 downloads anything. Protocol: JSON lines. First line out: {"ready": true, "dimensions": N, "versions": {...}} or
 {"ready": false, "error": "..."}; `device` says where it runs ({kind: cpu|cuda|rocm|mps, name, index, threads, fp16}) and
 `gpuProblem` why not on the GPU when one was asked for. Then for every request line {"id", "prompt", "texts"} one reply line
-{"id", "count", "b64"} (little-endian float32, L2-normalized, count x dimensions) or {"id", "error"}.
+{"id", "count", "b64", "rssMb", "peakRssMb"} (little-endian float32, L2-normalized, count x dimensions) or
+{"id", "error"}. A long request first sends {"id", "progress", "of", "rssMb"} after each internal batch (a heartbeat: the
+plugin waits as long as progress comes). Batches are planned from the tokens of the texts and the memory available
+(CPU: a quarter of MemAvailable, at most 192 MB of activations — larger batches are not faster on a CPU; GPU: half of its free memory), so long texts go in
+smaller batches; a batch that runs out of memory is halved.
 """
 import base64
 import json
@@ -14,6 +18,70 @@ import os
 import re
 import struct
 import sys
+import time
+
+MB = 1024 * 1024
+
+
+def rss_mb():
+    """Resident memory of this process now, and its peak (MB)."""
+    now = 0
+    try:
+        with open("/proc/self/statm") as stream:
+            now = int(stream.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // MB
+    except Exception:
+        pass
+    peak = 0
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // (1024 if sys.platform != "darwin" else MB)
+    except Exception:
+        pass
+    return now, max(now, peak)
+
+
+def give_back():
+    """Return freed memory to the system after a request (glibc keeps it otherwise: the RSS would stay at its peak)."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
+
+def mem_available(path="/proc/meminfo"):
+    """MemAvailable in bytes (None when unknown)."""
+    try:
+        with open(path) as stream:
+            for line in stream:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except Exception:
+        pass
+    return None
+
+
+def plan_batches(lengths, token_budget, max_batch):
+    """Indices grouped so that each batch's padded size (count x its longest text, in tokens) stays within the budget:
+    texts sorted by length, so long texts go in small batches and short ones in large ones."""
+    order = sorted(range(len(lengths)), key=lambda i: lengths[i])
+    batches, current, longest = [], [], 0
+    for i in order:
+        size = max(1, lengths[i])
+        if current and (len(current) + 1) * max(longest, size) > token_budget or len(current) >= max_batch:
+            batches.append(current)
+            current, longest = [], 0
+        current.append(i)
+        longest = max(longest, size)
+    if current:
+        batches.append(current)
+    return batches
+
+
+def token_budget(bytes_per_token, available, cpu=True, cap=192 * MB):
+    """Tokens one batch may hold: activations within a quarter of the available memory (CPU, at most `cap`)."""
+    room = cap if available is None else min(cap, available // 4) if cpu else available // 2
+    return max(512, int(room // max(1, bytes_per_token)))
 
 
 def fnv1a32(text):
@@ -38,6 +106,12 @@ class HashModel:
                 for concept, words in json.load(stream).items():
                     for word in words:
                         self.synonyms[word.lower()] = concept
+
+    def lengths(self, texts):
+        return [len(re.findall(r"[^\W]+", t)) + 2 for t in texts]
+
+    def plan(self, texts):
+        return plan_batches(self.lengths(texts), 64, 8)
 
     def encode(self, texts):
         out = []
@@ -94,30 +168,55 @@ class SentenceTransformerModel:
                                 "name": torch.cuda.get_device_name(index)})
         self.torch = torch
         self.batch = 64 if device != "cpu" else 16
+        # Activation memory per token at full length: attention scores (heads x sequence) and the layer's hidden states.
+        config = getattr(getattr(self.model[0], "auto_model", None), "config", None)
+        heads, hidden = getattr(config, "num_attention_heads", 12), getattr(config, "hidden_size", 768)
+        self.bytes_per_token = (2 if self.fp16 else 4) * (heads * self.model.max_seq_length + 12 * hidden)
         get = getattr(self.model, "get_embedding_dimension", None) or self.model.get_sentence_embedding_dimension
         self.dimensions = int(get())
         import sentence_transformers
         self.versions = {"sentence_transformers": sentence_transformers.__version__, "torch": torch.__version__}
 
-    def encode(self, texts):
-        # Sorted by length inside encode (sentence-transformers), so a batch pads little; on a GPU that runs out of
-        # memory the batch halves.
-        while True:
+    def lengths(self, texts):
+        """Tokens of each text, as the model reads it (cut to its maximum)."""
+        ids = self.model.tokenizer(list(texts), truncation=True, max_length=self.model.max_seq_length)["input_ids"]
+        return [len(x) for x in ids]
+
+    def budget(self):
+        if self.device["kind"] in ("cuda", "rocm"):
             try:
-                vectors = self.model.encode(list(texts), normalize_embeddings=True, convert_to_numpy=True,
-                                            show_progress_bar=False, batch_size=self.batch)
-                return vectors.astype("<f4")
-            except RuntimeError as error:
-                if "out of memory" not in str(error).lower() or self.batch <= 1:
-                    raise
-                self.batch //= 2
-                if self.device["kind"] in ("cuda", "rocm"):
-                    self.torch.cuda.empty_cache()
+                free, _ = self.torch.cuda.mem_get_info()
+                return token_budget(self.bytes_per_token, free, cpu=False)
+            except Exception:
+                return token_budget(self.bytes_per_token, None)
+        return token_budget(self.bytes_per_token, mem_available())
+
+    def plan(self, texts):
+        return plan_batches(self.lengths(texts), self.budget(), self.batch)
+
+    def encode(self, texts):
+        # One planned batch (similar lengths, within the memory budget), without autograd; a batch that runs out of
+        # memory is halved and tried again.
+        texts = list(texts)
+        with self.torch.inference_mode():
+            while True:
+                try:
+                    vectors = self.model.encode(texts, normalize_embeddings=True, convert_to_numpy=True,
+                                                show_progress_bar=False, batch_size=max(1, min(self.batch, len(texts))))
+                    return vectors.astype("<f4")
+                except (RuntimeError, MemoryError) as error:
+                    if not isinstance(error, MemoryError) and "out of memory" not in str(error).lower() or self.batch <= 1:
+                        raise
+                    self.batch = max(1, min(self.batch, len(texts)) // 2)
+                    if self.device["kind"] in ("cuda", "rocm"):
+                        self.torch.cuda.empty_cache()
 
 
 def pack(vectors):
     if hasattr(vectors, "tobytes"):
         return base64.b64encode(vectors.tobytes()).decode("ascii")
+    if vectors and hasattr(vectors[0], "tobytes"):
+        return base64.b64encode(b"".join(v.astype("<f4").tobytes() for v in vectors)).decode("ascii")
     raw = b"".join(struct.pack("<%df" % len(v), *v) for v in vectors)
     return base64.b64encode(raw).decode("ascii")
 
@@ -129,6 +228,8 @@ def main():
         directory, fmt = args["--model"], args.get("--format", "sentence-transformers")
         threads = int(args.get("--threads", "0"))
         wanted = args.get("--device", "cpu")
+        # Diagnostics and tests: wait this long before each internal batch (a slow computer).
+        delay = float(args.get("--delay-ms", "0")) / 1000
         device, problem = {"kind": "cpu", "threads": threads or 1}, None
         if fmt == "pkm-hash":
             model, versions = HashModel(directory), {"python": sys.version.split()[0]}
@@ -153,8 +254,22 @@ def main():
             request = json.loads(line)
             prompt = str(request.get("prompt") or "")
             texts = [prompt + str(text) for text in request["texts"]]
-            vectors = model.encode(texts)
-            reply = {"id": request.get("id"), "count": len(texts), "b64": pack(vectors)}
+            vectors = [None] * len(texts)
+            batches = model.plan(texts)
+            done = 0
+            for batch in batches:
+                if delay:
+                    time.sleep(delay)
+                for i, vector in zip(batch, model.encode([texts[i] for i in batch])):
+                    vectors[i] = vector
+                done += len(batch)
+                if len(batches) > 1 and done < len(texts):
+                    write(json.dumps({"id": request.get("id"), "progress": done, "of": len(texts), "rssMb": rss_mb()[0]}) + "\n")
+                    give_back()
+                    sys.stdout.flush()
+            give_back()
+            now, peak = rss_mb()
+            reply = {"id": request.get("id"), "count": len(texts), "b64": pack(vectors), "batches": len(batches), "rssMb": now, "peakRssMb": peak}
         except Exception as error:
             reply = {"id": request.get("id"), "error": "%s: %s" % (type(error).__name__, error)}
         write(json.dumps(reply) + "\n")

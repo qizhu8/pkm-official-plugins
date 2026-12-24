@@ -703,3 +703,88 @@ print(json.dumps([embed.pick_device(torch(cuda=True), "gpu"), embed.pick_device(
   assert.match(hidden[1], /no GPU is visible/);
   assert.match(cpuOnly[1], /CPU-only build/);
 });
+
+// ---- 1.3.1: memory, a helper that dies or is slow, Knowledge restarting, failures resume -------------------------------
+
+const helperPython = path.join(here, "../python/embed.py");
+const py = code => JSON.parse(execFileSync("python3", ["-B", "-c", `import importlib.util, json
+spec = importlib.util.spec_from_file_location("embed", ${JSON.stringify(helperPython)})
+embed = importlib.util.module_from_spec(spec); spec.loader.exec_module(embed)
+${code}`], { encoding: "utf8" }));
+
+test("memory: batches follow the tokens and the memory available; long texts go in small batches", { skip: !python3 && "python3 is not installed" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-dense-mem-"));
+  try {
+    fs.writeFileSync(path.join(dir, "meminfo"), "MemTotal: 16000000 kB\nMemFree: 100000 kB\nMemAvailable: 400000 kB\n");
+    const r = py(`MB = 1024 * 1024
+per_token = 4 * (12 * 512 + 12 * 384)          # e5-small, fp32, full length
+avail = embed.mem_available(${JSON.stringify(path.join(dir, "meminfo"))})
+low, plenty, unknown = embed.token_budget(per_token, avail), embed.token_budget(per_token, 64 * 1024 * MB), embed.token_budget(per_token, None)
+lengths = [512] * 6 + [20] * 40
+print(json.dumps({"avail": avail, "low": low, "plenty": plenty, "unknown": unknown,
+  "lowBatches": [len(b) for b in embed.plan_batches(lengths, low, 16)], "plentyBatches": [len(b) for b in embed.plan_batches(lengths, plenty, 16)]}))`);
+    assert.equal(r.avail, 400000 * 1024);
+    // 400 MB available: a quarter for activations; plenty: capped at 512 MB; unknown: the cap.
+    assert.ok(r.low < r.plenty && r.plenty === r.unknown, JSON.stringify(r));
+    assert.ok(r.low * (4 * (12 * 512 + 12 * 384)) <= 100 * 1024 * 1024);
+    // Short texts in big batches, 512-token texts in small ones; every text once.
+    assert.equal(r.lowBatches.reduce((a, b) => a + b, 0), 46);
+    assert.ok(Math.max(...r.lowBatches.slice(-2)) < 16 && r.lowBatches[0] === 16, JSON.stringify(r.lowBatches));
+    assert.ok(r.plentyBatches.length < r.lowBatches.length);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a helper killed mid-build (SIGKILL, e.g. out of memory) is named, started again, and the build goes on", { skip: !python3 && "python3 is not installed" }, async t => {
+  const { host, scratch, models, backend } = await setup(t, { documents: many(1500) });
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("configure", { python: "python3", hashInPython: true, checkpointMs: 0, helperDelayMs: 15 });
+  await models("use", { id: "tiny" });
+  await until(async () => (await statusOf(backend)).building?.done >= 300);
+  const helper = host.processes().find(p => p.running && p.argv.includes("--format"));
+  process.kill(helper.pid, "SIGKILL");
+  const s = await until(async () => { const v = await statusOf(backend); return v.ready && !v.building ? v : null; }, 60_000);
+  assert.ok(s, "the build finished");
+  assert.match(s.speed.helperProblem ?? "", /killed \(SIGKILL\).*ran out of memory/, s.speed.helperProblem);
+  assert.equal(s.generations[0].units, 1500);
+  assert.equal(s.error, null);
+  assert.ok(s.speed.helperPeakRssMb > 0, "the helper reports its memory");
+});
+
+test("a slow batch is not 'did not answer' while it makes progress; a silent helper is stopped with the reason and the build resumes", { skip: !python3 && "python3 is not installed" }, async t => {
+  const { host, scratch, models, backend } = await setup(t, { documents: many(600) });
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  // Each request of 32 texts takes 4 internal batches × 0.4 s = 1.6 s, longer than 1 s of allowed silence: progress
+  // lines keep it alive.
+  await models("configure", { python: "python3", hashInPython: true, checkpointMs: 0, helperDelayMs: 400, requestMs: 1_000 });
+  await models("use", { id: "tiny" });
+  let s = await until(async () => { const v = await statusOf(backend); return v.building?.done >= 96 ? v : null; }, 30_000);
+  assert.ok(s, "it makes progress");
+  assert.equal(s.speed.helperProblem, null);
+  // Now the helper is silent longer than allowed: stopped, started again twice, then the build fails naming why.
+  await models("configure", { helperDelayMs: 1_500 });
+  s = await until(async () => { const v = await statusOf(backend); return !v.building && v.error ? v : null; }, 40_000);
+  assert.match(s.error, /did not answer for 1 s while working on \d+ texts, so PKM stopped it/);
+  const kept = s.paused?.done ?? JSON.parse(fs.readFileSync(path.join(host.dataDir(ID), "generations/staging/build.json"), "utf8")).done;
+  assert.ok(kept >= 96, `progress kept: ${kept}`);
+  // Fixed: it continues from the checkpoint, not from zero.
+  await models("configure", { helperDelayMs: 0 });
+  s = await until(async () => { const v = await statusOf(backend); return v.ready && !v.building ? v : null; }, 60_000);
+  const first = s.generations.at(-1);
+  assert.ok(first.resumed >= 96, `resumed ${first.resumed}`);
+  assert.equal(first.resumed + first.embeddedNow, 600);
+});
+
+test("Knowledge restarting while the documents are read: the read starts again, the build does not fail", async t => {
+  const k = knowledge(many(9));
+  let failed = 0;
+  const stub = { ...k.stub, documents: params => {
+    if (params.cursor && !failed) { failed++; throw new Error("plugin pkm.knowledge was stopped before replying"); }
+    return k.stub.documents(params);
+  } };
+  const { host, scratch, models, backend } = await setup(t, { documents: many(9), stubs: { "pkm.knowledge": stub } });
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("use", { id: "tiny" });
+  const s = await ready(backend);
+  assert.equal(failed, 1);
+  assert.deepEqual([s.documents, s.error], [9, null]);
+});

@@ -68,7 +68,28 @@ export interface PythonOptions {
   python: string; modelDir: string; format: string; threads: number;
   /** `gpu`: CUDA / ROCm / Apple MPS when the helper finds one (else the CPU, saying why); `cpu` (default). */
   device?: "cpu" | "gpu";
+  /** How long the helper may be silent (no progress, no answer) before it is stopped (default 120 s). */
   startMs?: number; requestMs?: number;
+  /** Diagnostics and tests: the helper waits this long before each internal batch. */
+  delayMs?: number;
+}
+
+/** The helper is gone or stopped answering; `message` says why in plain words (exit code, signal, silence). */
+export class HelperError extends Error {
+  constructor(message: string, readonly gone: boolean) { super(message); this.name = "HelperError"; }
+}
+
+const SIGNALS: Record<number, string> = { 9: "SIGKILL", 15: "SIGTERM", 6: "SIGABRT", 11: "SIGSEGV", 2: "SIGINT", 24: "SIGXCPU", 7: "SIGBUS" };
+/** "it was killed (SIGKILL) — usually because the computer ran out of memory …", "it exited with code 1: <stderr>". */
+export function exitWords(exit: { exitCode: number | null; signal: number | null; timedOut?: boolean } | null, stderr: string, rssMb: number | null): string {
+  const tail = stderr.trim().split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 400);
+  const memory = rssMb ? ` (it used ${rssMb} MB)` : "";
+  if (!exit) return `it stopped${tail ? `: ${tail}` : " without saying why"}`;
+  if (exit.timedOut) return "PKM stopped it at its time limit";
+  if (exit.signal === 9) return `it was killed (SIGKILL)${memory} — usually because the computer ran out of memory (the system's out-of-memory killer, or PKM's memory budget for this plugin's processes)`;
+  if (exit.signal) return `it was stopped by signal ${SIGNALS[exit.signal] ?? exit.signal}${tail ? `: ${tail}` : ""}`;
+  if (/MemoryError|out of memory|Cannot allocate memory/i.test(tail)) return `it ran out of memory${memory}: ${tail}`;
+  return `it exited with code ${exit.exitCode}${tail ? `: ${tail}` : ""}`;
 }
 
 /** One Python helper process; requests are answered in order (one at a time). */
@@ -84,6 +105,11 @@ export class PythonEmbedder implements Embedder {
   private stderr = "";
   private next = 1;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Why it is gone (plain words), once known. */
+  problem: string | null = null;
+  /** Resident memory now and at its peak (MB), as the helper reports it with each answer. */
+  rssMb: number | null = null;
+  peakRssMb: number | null = null;
 
   private constructor(private context: PluginContext, private options: PythonOptions) {}
 
@@ -98,7 +124,8 @@ export class PythonEmbedder implements Embedder {
     const device = this.options.device ?? "cpu";
     this.child = await this.context.call<ProcessInfo>("pkm.process", "spawn", {
       stdin: true,
-      argv: [python, "-I", "-B", "-c", HELPER, "--model", modelDir, "--format", format, "--threads", String(threads), "--device", device],
+      argv: [python, "-I", "-B", "-c", HELPER, "--model", modelDir, "--format", format, "--threads", String(threads), "--device", device,
+        ...(this.options.delayMs ? ["--delay-ms", String(this.options.delayMs)] : [])],
       env: { HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", PYTHONNOUSERSITE: "1", TOKENIZERS_PARALLELISM: "false",
         OMP_NUM_THREADS: String(threads || 2), MKL_NUM_THREADS: String(threads || 2), PYTHONUNBUFFERED: "1" },
     });
@@ -108,7 +135,7 @@ export class PythonEmbedder implements Embedder {
     try { hello = JSON.parse(first ?? ""); } catch { hello = null; }
     if (!hello?.ready) {
       await this.close();
-      throw new Error(hello?.error ? `The model did not load: ${hello.error}` : `The Python helper stopped: ${this.stderr.trim().split("\n").slice(-3).join(" ") || "no output"}`);
+      throw new Error(hello?.error ? `The model did not load: ${hello.error}` : `The Python helper stopped: ${await this.why()}`);
     }
     this.dimensions = Number(hello.dimensions);
     this.versions = hello.versions ?? {};
@@ -120,23 +147,49 @@ export class PythonEmbedder implements Embedder {
 
   /** Read a stream of the child for as long as it lives (each `output` call ends before its deadline; call again). */
   private async pump(stream: "stdout" | "stderr") {
-    let buffer = "";
-    try {
-      for (;;) {
-        let eof = false;
+    let buffer = "", failures = 0;
+    for (;;) {
+      let result: any = null;
+      try {
         const s = this.context.callStream<any>("pkm.process", "output", { process: this.child!.process, stream }, { deadlineMs: 60_000 });
         for await (const chunk of s) {
+          failures = 0;
           if (stream === "stderr") { this.stderr = (this.stderr + Buffer.from(chunk).toString("utf8")).slice(-8_192); continue; }
           buffer += Buffer.from(chunk).toString("utf8");
           let at: number;
           while ((at = buffer.indexOf("\n")) >= 0) { this.push(buffer.slice(0, at)); buffer = buffer.slice(at + 1); }
         }
-        const result: any = await s.result.catch(() => ({ eof: true }));
-        eof = result?.eof !== false;
-        if (eof || !this.child) break;
-      }
-    } catch { /* the child is gone */ }
+        result = await s.result;
+      } catch { result = null; }
+      if (!this.child) break;
+      if (result) { if (result.eof !== false) break; continue; }
+      // A failed `output` call (a deadline missed on a busy computer, a call the kernel dropped) is not the end of the
+      // helper: while it still runs, read on (1.3.0 took any error for its end and started a second helper).
+      if (++failures > 3 || !(await this.alive())) break;
+      await new Promise(r => setTimeout(r, 500 * failures));
+    }
     if (stream === "stdout") { this.ended = true; for (const w of this.waiters.splice(0)) w(null); }
+  }
+
+  /** Whether the child still runs (the kernel's process list); its exit once it ended. */
+  private exit: { exitCode: number | null; signal: number | null; timedOut?: boolean } | null = null;
+  private async alive(): Promise<boolean> {
+    if (!this.child) return false;
+    try {
+      const list = await this.context.call<any>("pkm.process", "list", {}, { deadlineMs: 10_000 });
+      const me = (list.processes ?? list ?? []).find?.((p: any) => p.process === this.child?.process);
+      if (me?.exit) this.exit = me.exit;
+      return !!me?.running;
+    } catch { return true; }
+  }
+  /** Why the helper is gone, in plain words. */
+  private async why(): Promise<string> {
+    if (!this.exit && this.child) {
+      await this.alive();
+      // Its exit is recorded a moment after its output ends.
+      if (!this.exit) { await new Promise(r => setTimeout(r, 300)); await this.alive(); }
+    }
+    return this.problem = exitWords(this.exit, this.stderr, this.peakRssMb);
   }
 
   private push(line: string) {
@@ -159,9 +212,23 @@ export class PythonEmbedder implements Embedder {
       if (!this.child || this.ended) throw new Error("The embedding helper is not running");
       const id = this.next++;
       await this.context.call("pkm.process", "write", { process: this.child.process, text: JSON.stringify({ id, prompt, texts }) + "\n" });
-      const line = await this.line(this.options.requestMs ?? 300_000);
-      if (line === null) throw new Error(`The embedding helper stopped or did not answer: ${this.stderr.trim().split("\n").slice(-2).join(" ")}`);
-      const reply = JSON.parse(line);
+      // Wait as long as it makes progress (one line per internal batch); silence longer than `requestMs` ends it.
+      const silence = this.options.requestMs ?? 120_000;
+      let reply: any;
+      for (;;) {
+        const line = await this.line(silence);
+        if (line === null) {
+          if (this.ended || !(await this.alive())) throw new HelperError(`The embedding helper stopped: ${await this.why()}`, true);
+          this.problem = `it did not answer for ${Math.round(silence / 1000)} s while working on ${texts.length} texts, so PKM stopped it`;
+          await this.close();
+          throw new HelperError(`The embedding helper stopped: ${this.problem}`, true);
+        }
+        reply = JSON.parse(line);
+        if (reply.progress !== undefined && reply.id === id) { if (reply.rssMb) this.rssMb = reply.rssMb; continue; }
+        break;
+      }
+      if (reply.rssMb) this.rssMb = reply.rssMb;
+      if (reply.peakRssMb) this.peakRssMb = Math.max(this.peakRssMb ?? 0, reply.peakRssMb);
       if (reply.id !== id) throw new Error("The embedding helper answered out of order");
       if (reply.error) throw new Error(`Embedding failed: ${reply.error}`);
       const bytes = Buffer.from(reply.b64, "base64");
@@ -179,6 +246,8 @@ export class PythonEmbedder implements Embedder {
   async close() {
     const child = this.child;
     this.child = null;
+    this.ended = true;
+    for (const w of this.waiters.splice(0)) w(null);
     if (child) await this.context.call("pkm.process", "kill", { process: child.process, signal: "KILL" }).catch(() => undefined);
   }
 }

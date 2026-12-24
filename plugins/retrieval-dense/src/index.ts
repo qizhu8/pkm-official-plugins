@@ -2,7 +2,7 @@ import { ApprovalRequiredError, type ApprovalRef, definePlugin, isApprovalRequir
   startOperation } from "@pkm/sdk";
 import { CATALOG, catalogBytes } from "./catalog.js";
 import { type BuildState, Checkpoints, identityKey } from "./checkpoint.js";
-import { detached, type Embedder, HashEmbedder, PythonEmbedder } from "./embedder.js";
+import { detached, type Embedder, HashEmbedder, HelperError, PythonEmbedder } from "./embedder.js";
 import { type BuildProgress, BuildStopped, type Document, type Generation, KEEP, type ModelRef, score, Store, unitsOf, unitText } from "./generations.js";
 import { autoThreads, type Device, deviceWords, modelScale, Pace, priorRate, weight } from "./pace.js";
 import { cancelDownload, download, downloadCustom, find, inspectRemote, type Installed, importFolder, installed, type Job, jobs, mb, modelDir, onJob, removeModel, verify } from "./models.js";
@@ -37,7 +37,9 @@ interface Config { model: string | null; environment: string | null; python: str
   /** Diagnostics and tests: run the pkm-hash test model in the Python helper too (it runs in process otherwise). */
   hashInPython: boolean;
   /** Diagnostics and tests: how often a build saves its checkpoint (ms; default 15 s). */
-  checkpointMs?: number }
+  checkpointMs?: number;
+  /** Diagnostics and tests: how long the helper may be silent (ms; default 120 s), and a wait before each of its batches. */
+  requestMs?: number; helperDelayMs?: number }
 const DEFAULT_CONFIG: Config = { model: null, environment: null, python: null, threads: 2, baseUrl: DEFAULT_BASE_URL, hashInPython: false };
 
 let active: Generation | null = null;
@@ -47,6 +49,10 @@ let building: { since: number; reason: string; done: number; total: number; caus
   etaMs?: number | null; rate?: number | null; device?: Device | null } | null = null;
 /** The running build's stop switch (Pause / Cancel / the plugin stopping). */
 let buildAbort: AbortController | null = null;
+/** Why the last helper ended (plain words), for the status; and the retries of a failed build. */
+let lastHelperProblem: string | null = null;
+let retryTimer: NodeJS.Timeout | null = null, retries = 0;
+const RETRY_MS = [30_000, 120_000, 600_000];
 /** Measured pace (weight per second) per model and device, as saved (`rates` in the store). */
 let rates: Record<string, number> | null = null;
 let lastError: string | null = null;
@@ -286,7 +292,8 @@ async function startEmbedder(context: PluginContext, m: Installed, cfg: Config):
     enterStep(context, "load");
     let e: PythonEmbedder;
     const device = cfg.device === "gpu" && (await gpuState(context)).granted ? "gpu" : "cpu";
-    try { e = await PythonEmbedder.start(context, { python: py.python, modelDir: modelDir(context, m.id), format: m.format, threads: threadsOf(cfg), device }); }
+    try { e = await PythonEmbedder.start(context, { python: py.python, modelDir: modelDir(context, m.id), format: m.format, threads: threadsOf(cfg), device,
+      ...(cfg.requestMs ? { requestMs: cfg.requestMs } : {}), ...(cfg.helperDelayMs ? { delayMs: cfg.helperDelayMs } : {}) }); }
     catch (error) {
       const message = (error as Error).message;
       if (/ModuleNotFoundError|No module named/.test(message)) runtimeProblem = { message, needs: "packages" };
@@ -300,8 +307,11 @@ async function startEmbedder(context: PluginContext, m: Installed, cfg: Config):
 
 /** The running embedder of the active model, starting it in the background when needed. */
 function embedderFor(context: PluginContext, m: Installed, cfg: Config): Promise<Embedder> {
-  const key = `${m.id}:${m.digest}:${cfg.environment ?? cfg.python ?? ""}:${threadsOf(cfg)}:${cfg.device ?? "cpu"}:${cfg.hashInPython}`;
-  if (embedder?.key !== key) {
+  const key = `${m.id}:${m.digest}:${cfg.environment ?? cfg.python ?? ""}:${threadsOf(cfg)}:${cfg.device ?? "cpu"}:${cfg.hashInPython}:${cfg.requestMs ?? ""}:${cfg.helperDelayMs ?? ""}`;
+  // A helper that is gone (it crashed, was killed, or was stopped for not answering) is started again.
+  const gone = embedder?.value instanceof PythonEmbedder && !embedder.value.running;
+  if (gone && embedder?.value instanceof PythonEmbedder) lastHelperProblem = embedder.value.problem;
+  if (embedder?.key !== key || gone) {
     void stopEmbedder();
     const slot = { key, value: null as Embedder | null, used: Date.now(),
       ready: detached(() => startEmbedder(context, m, cfg)) };
@@ -455,7 +465,23 @@ function watchHold(context: PluginContext) {
   holdTimer.unref();
 }
 
-async function corpus(context: PluginContext): Promise<{ documents: Document[]; corpusRevision: string | null }> {
+/**
+ * Knowledge restarting while it is read (a PKM update, its memory budget): "plugin pkm.knowledge was stopped before
+ * replying". The read starts again (a cursor of the stopped process means nothing to the new one), up to 4 times.
+ */
+const knowledgeAway = (error: unknown) => /was stopped before replying|plugin-unavailable|not running|is restarting|no enabled plugin provides|cancelled before it was sent/i
+  .test(`${(error as Error)?.message ?? ""} ${(error as any)?.reason ?? ""}`);
+async function corpus(context: PluginContext, waits = [1_000, 3_000, 10_000, 30_000]): Promise<{ documents: Document[]; corpusRevision: string | null }> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await readCorpus(context); }
+    catch (error) {
+      if (!knowledgeAway(error) || attempt >= waits.length) throw error;
+      context.log.warn(`dense: reading the documents again (${(error as Error).message})`);
+      await new Promise(r => setTimeout(r, waits[attempt]));
+    }
+  }
+}
+async function readCorpus(context: PluginContext): Promise<{ documents: Document[]; corpusRevision: string | null }> {
   const documents: Document[] = [];
   let page: any = await context.call("pkm.knowledge", "documents", { kinds: KINDS });
   const corpusRevision = page.corpusRevision ?? null;
@@ -483,7 +509,7 @@ async function build(context: PluginContext, reason: string, documents?: Documen
     const seq = changeSeq;
     const full = !documents;
     if (!documents) ({ documents, corpusRevision } = await corpus(context));
-    const e = await embedderFor(context, model, cfg);
+    let e = await embedderFor(context, model, cfg);
     const device = e.device;
     if (building) building.device = device;
     buildOp?.phase("embed", { done: 0 });
@@ -492,9 +518,20 @@ async function build(context: PluginContext, reason: string, documents?: Documen
     const pace = new Pace((await loadRates(context))[key] ?? priorRate(device, modelScale(model.bytes)));
     cp.setState({ identity: identityKey(identityOf(model)), reason, startedAt: kept?.startedAt ?? started, paused: false, stopped: false, held: null });
     let saved = 0;
-    const embed = async (texts: string[]) => {
+    // A helper that crashes, is killed (memory) or stops answering is started again and the batch retried (twice);
+    // what was embedded before stays in the checkpoint either way.
+    let restarts = 0;
+    const embed = async (texts: string[]): Promise<Float32Array[]> => {
       const t0 = Date.now();
-      try { return await e.embed(texts, model.prompts.document); } finally { embedMs += Date.now() - t0; }
+      try { return await e.embed(texts, model.prompts.document); }
+      catch (error) {
+        if (!(error instanceof HelperError) || restarts >= 2 || abort.signal.aborted) throw error;
+        restarts++;
+        lastHelperProblem = error.message;
+        context.log.warn(`dense build: ${error.message}; starting the helper again (${restarts}/2)`);
+        e = await embedderFor(context, model, cfg);
+        return embed(texts);
+      } finally { embedMs += Date.now() - t0; }
     };
     let g: Generation;
     try {
@@ -527,7 +564,23 @@ function queueFull(context: PluginContext, reason: string) {
   if (fullQueued || stopping) return;
   fullQueued = true;
   detached(() => void exclusive(() => { fullQueued = false; return build(context, reason); })
-    .catch(error => { if (!(error instanceof BuildStopped) && !stopping) context.log.warn(`dense build failed: ${(error as Error).message}`); }));
+    .then(g => { if (g) retries = 0; }, error => {
+      if (error instanceof BuildStopped || stopping) return;
+      context.log.warn(`dense build failed: ${(error as Error).message}`);
+      retryLater(context);
+    }));
+}
+
+/** A failed build is tried again by itself (30 s, 2 min, 10 min); it continues from its checkpoint, never from zero. */
+function retryLater(context: PluginContext) {
+  if (retryTimer || retries >= RETRY_MS.length || runtimeProblem?.needs) return;
+  const wait = RETRY_MS[retries++];
+  retryTimer = setTimeout(() => detached(() => {
+    retryTimer = null;
+    const st = checkpoints(context).state();
+    if (!stopping && !st?.paused && !st?.stopped && !st?.held && !building) queueFull(context, "retry");
+  }), wait);
+  retryTimer.unref();
 }
 const buildLater = queueFull;
 
@@ -681,7 +734,10 @@ async function status(context: PluginContext) {
     checkpoint: { bytes: checkpoints(context).bytes() },
     // How it runs: the device (the running model's, else the configured one), CPU threads, the build conditions.
     speed: { device: embedder?.value?.device ?? building?.device ?? null, configured: cfg.device ?? "cpu", threads: threadsOf(cfg), threadsAuto: !cfg.threadsSet,
-      gpuProblem: embedder?.value?.gpuProblem ?? null, onlyOnAc: cfg.onlyOnAc === true, onlyWhenIdle: cfg.onlyWhenIdle === true },
+      gpuProblem: embedder?.value?.gpuProblem ?? null,
+      // The helper's memory (MB, now and at its peak) and why the last one ended.
+      helperRssMb: (embedder?.value as PythonEmbedder | null)?.rssMb ?? null, helperPeakRssMb: (embedder?.value as PythonEmbedder | null)?.peakRssMb ?? null,
+      helperProblem: lastHelperProblem, retries, onlyOnAc: cfg.onlyOnAc === true, onlyWhenIdle: cfg.onlyWhenIdle === true },
   };
 }
 
@@ -833,6 +889,8 @@ const models = {
     if (p && "python" in p) change.python = p.python ? String(p.python) : null;
     if (p?.hashInPython !== undefined) change.hashInPython = p.hashInPython === true;
     if (p?.checkpointMs !== undefined) change.checkpointMs = Math.max(0, Math.min(Math.trunc(Number(p.checkpointMs)) || 0, 600_000));
+    if (p?.requestMs !== undefined) change.requestMs = Math.max(500, Math.min(Math.trunc(Number(p.requestMs)) || 120_000, 3_600_000));
+    if (p?.helperDelayMs !== undefined) change.helperDelayMs = Math.max(0, Math.min(Math.trunc(Number(p.helperDelayMs)) || 0, 60_000));
     if (p?.threads !== undefined) {
       // `threads: "auto"` (or 0): half the cores, up to 8.
       const auto = p.threads === "auto" || Number(p.threads) === 0;
@@ -858,7 +916,7 @@ const models = {
     await setConfig(c, change);
     const after = await config(c);
     // Only what the build conditions change: the model keeps running.
-    const restart = ["environment", "python", "hashInPython", "threads", "threadsSet", "device"].some(k => k in change && (before as any)[k] !== (after as any)[k]);
+    const restart = ["environment", "python", "hashInPython", "threads", "threadsSet", "device", "requestMs", "helperDelayMs"].some(k => k in change && (before as any)[k] !== (after as any)[k]);
     holdCache.at = 0;
     if (!restart && !("baseUrl" in change)) {
       const st = checkpoints(c).state();
@@ -934,7 +992,7 @@ export default definePlugin({
   async activate(context) {
     onJob(job => followJob(context, job));
     await context.timers.set("resync", { everyMs: RESYNC_MS });
-    stopping = false; fullQueued = false; changeSeq = appliedSeq = 0; rates = null; holdCache = { at: 0, value: null };
+    stopping = false; fullQueued = false; changeSeq = appliedSeq = 0; rates = null; holdCache = { at: 0, value: null }; retries = 0; lastHelperProblem = null;
     const { cfg, model } = await activeModel(context);
     if (!model) return;
     // A build stopped by a restart (a PKM update restarts plugins, a reboot) continues from its checkpoint; one the
@@ -959,6 +1017,7 @@ export default definePlugin({
     // The request the model was answering fails now: the build saves what it has before the process ends.
     await Promise.race([queue, new Promise(r => setTimeout(r, 2_000))]);
     if (holdTimer) clearInterval(holdTimer); holdTimer = null;
+    if (retryTimer) clearTimeout(retryTimer); retryTimer = null;
   },
   events: {
     ...gate.events,

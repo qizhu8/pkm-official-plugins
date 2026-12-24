@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.1
+
+- A helper that is gone is named: "it was killed (SIGKILL) — usually because the computer ran out of memory …", "it
+  exited with code 1: <its last error>", "it did not answer for 120 s while working on 32 texts, so PKM stopped it"
+  (1.3.0 said "The embedding helper stopped or did not answer:" with nothing after the colon).
+- A slow computer is not a dead helper: the helper reports progress after each of its batches and PKM waits as long as
+  progress comes (only 120 s of silence ends it). A failed read of its output (a missed deadline on a busy computer) is
+  no longer taken for its end — 1.3.0 then started a second helper next to the first, doubling the memory.
+- A helper that dies mid-build is started again and the batch retried (twice); a build that still fails is tried
+  again by itself after 30 s, 2 min and 10 min, each time from its checkpoint.
+- Knowledge restarting while the documents are read ("plugin pkm.knowledge was stopped before replying") starts the
+  read again instead of failing the build.
+- Memory: batches are planned from the texts' tokens and the memory available (CPU: a quarter of MemAvailable, at most
+  192 MB of activations; GPU: half its free memory), long texts in small batches, no autograd, freed memory returned
+  after each request. Measured with multilingual-e5-small, 32 texts of 512 tokens: helper peak 1,217 → 1,064 MB on the
+  CPU at the same speed (751 MB of it is the loaded model and PyTorch); 1,297 MB on the GPU (CUDA context). Settings ›
+  Retrieval models status gives the helper's memory now and at its peak.
+
 ## 1.3.0
 
 - Permissions through PKM's global approvals (SDK 1.91 `permissionGate` / `requestPermission`): the Python folder the
