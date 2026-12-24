@@ -22,12 +22,23 @@
     .choice .side { display: grid; justify-items: end; gap: var(--pkm-gap-xs); }
     .choice .line { display: block; }
     .where-line { display: flex; align-items: center; gap: var(--pkm-gap-xs); }
+    .build { display: grid; gap: var(--pkm-gap-s); }
+    .build .figures { display: grid; gap: var(--pkm-gap-m); grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); }
+    .conditions { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-xs) var(--pkm-gap-m); }
   </style>
 </head>
 <body>
   <div class="pkm-view"><div class="page">
     <div id="banner" class="pkm-banner" role="status"></div>
     <div id="approval"></div>
+
+    <section id="buildSection" hidden>
+      <div class="pkm-section-head">
+        <h2 data-i18n="dense.build.title">Building the dense index</h2>
+        <div class="pkm-toolbar" id="buildActions"></div>
+      </div>
+      <div class="pkm-card build" id="build"></div>
+    </section>
 
     <section>
       <div class="pkm-section-head">
@@ -50,8 +61,16 @@
       <div class="pkm-section-head"><h2 data-i18n="dense.runtime.title">How the model runs</h2></div>
       <div class="pkm-field"><label for="env" data-i18n="dense.runtime.env">Python environment</label>
         <select id="env" class="pkm-select"></select></div>
+      <div class="pkm-field"><label for="device" data-i18n="dense.runtime.device">Run on</label>
+        <select id="device" class="pkm-select"></select></div>
       <div class="pkm-field"><label for="threads" data-i18n="dense.runtime.threads">CPU threads</label>
-        <input id="threads" class="pkm-input" type="number" min="1" max="32"></div>
+        <input id="threads" class="pkm-input" type="number" min="1" max="64"></div>
+      <div class="pkm-field"><span data-i18n="dense.runtime.when">Build the index</span>
+        <span class="conditions">
+          <label class="pkm-check"><input id="onlyOnAc" type="checkbox"> <span data-i18n="dense.runtime.onlyOnAc">only on mains power</span></label>
+          <label class="pkm-check"><input id="onlyWhenIdle" type="checkbox"> <span data-i18n="dense.runtime.onlyWhenIdle">only while the computer is otherwise idle</span></label>
+        </span></div>
+      <p class="pkm-meta" id="speedNote"></p>
       <div class="pkm-field"><label for="base" data-i18n="dense.runtime.base">Download from</label>
         <input id="base" class="pkm-input" type="url"></div>
       <div class="pkm-toolbar">
