@@ -223,8 +223,8 @@
           "model"
         ],
         "description": {
-          "en": "Extracts entities from every chunk, finds communities and writes their reports. It runs in the background and keeps every model answer: Stop, a restart or a reboot continue where it stopped. Later changes rebuild only what changed after a quiet period (15 minutes).",
-          "zh-hans": "从每个分块抽取实体，找出社区并撰写报告。在后台运行并保存每个模型回答：停止、重启或电脑重启后都从停下的地方继续。之后的改动在安静 15 分钟后只重建改动的部分。"
+          "en": "Extracts entities from every chunk, finds communities and writes their reports. It runs in the background and keeps every model answer: Stop, a restart or a reboot continue where it stopped. Changes are collected and rebuilt in one batch after 6 quiet hours: unchanged chunks come from the saved answers, but most community reports are written again (about an hour on one GPU for a few hundred notes).",
+          "zh-hans": "从每个分块抽取实体，找出社区并撰写报告。在后台运行并保存每个模型回答：停止、重启或电脑重启后都从停下的地方继续。之后的改动攒起来，安静 6 小时后一次重建：未变的分块用保存的回答，但大部分社区报告要重写（几百篇笔记在一块 GPU 上约一小时）。"
         },
         "cpu": "high"
       }
@@ -275,7 +275,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "0a95916e05463b1c23900c9f0379642978f44c3225ff8f5f9276cde6314f400f",
+    "dist/index.js": "c489ae694d93a5ef071087edf0b5aabad91e84f521cfdb0da3f484267f0f0c00",
     "ui/graph.js": "0b7490cd9d2fd84ec0d7fbba6a33a1e2b1cb30705fae0f9065d92ad52fee27ab",
     "ui/index.html": "6b11d8b23b64d79dc6aba39fcce1e55fe997756ae716df3a779627263c2ea30d",
     "ui/locales/en.js": "21681cec8f10562e1bfb11b2061243e7e0a8eadb231507158e51b3b925eeb64d",
