@@ -1,12 +1,12 @@
 // The service with a fake Bark server and a fake plugin context: delivery, dedupe by request_id, rate limits,
 // redaction, critical gating, quiet hours, recipients and who may notify them, the keys' one-time consent, rules
-// (severity, quiet hours, once per event), the invite flow (a phone registers through PKM's invite address), and My
+// (severity, quiet hours, once per event), the invite flow (a phone registers with the Bark server under the key in the code), and My
 // devices between two Mine machines (bind on one, push from the other, one push per shared event, unbind everywhere).
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fakeBark, fakeContext, fakeCredentials } from "./support/fake.mjs";
+import { fakeBark, fakeContext, fakeCredentials, scanWithBark } from "./support/fake.mjs";
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const mod = await import(pathToFileURL(path.join(dir, "dist/index.js")).href);
@@ -40,7 +40,7 @@ async function world(t, { approve = true, authorize, portal, hostId = null, alia
   const phone = new Phone(ctx, (...a) => fetch(...a), () => now);
   internals.usePhone(ctx, phone);
   await phone.model.setConfig({ server: bark.url, timeZone: "UTC", newSources });
-  t.after(async () => { await phone.relay.stop(); await ctx.cleanup(); await bark.close(); });
+  t.after(async () => { phone.stopPairing(); await ctx.cleanup(); await bark.close(); });
   return { bark, creds, ctx, phone, authCalls, secrets, approvals, advance: ms => { now += ms; }, now: () => now };
 }
 
@@ -248,34 +248,42 @@ test("events reach the rules through the plugin's subscriptions (approvals after
   assert.equal(w.bark.pushes.at(-1).level, "timeSensitive");
 });
 
-test("invite: the phone opens bark://addServer with PKM's address, registers through it, and is added", async t => {
+test("pairing: one scan registers the phone with the Bark server under PKM's key; PKM sees it and sends a first push", async t => {
   const w = await world(t);
-  const inv = await w.phone.createInvite("person", "Bob", false, { maxLevel: "active" });
-  assert.match(inv.link, /^bark:\/\/addServer\?address=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fi%2F/);
+  const inv = await w.phone.createInvite("person", "Bob", { maxLevel: "active" });
   assert.match(inv.qr, /^<svg/);
+  assert.ok(decodeURIComponent(inv.link).startsWith(`bark://addServer?address=${w.bark.url}?device_key=`), "the phone only talks to the Bark server");
   const { app } = await w.phone.snapshot();
   assert.equal(app.url, "https://apps.apple.com/app/bark-custom-notifications/id1403753865", "the App Store has several apps called Bark");
-  assert.match(app.qr, /^<svg/);
-  const address = decodeURIComponent(inv.link.split("address=")[1]);
-  assert.equal((await (await fetch(`${address}/ping`)).json()).message, "pong");
-  // What the Bark app does after addServer: register with its device token (empty key the first time).
-  const reg = await (await fetch(`${address}/register?devicetoken=abcdef0123456789&key=&device_type=ios`)).json();
-  assert.equal(reg.code, 200);
-  const key = reg.data.key;
-  assert.deepEqual(w.bark.registers[0], { token: "abcdef0123456789", key: "" });
-  const people = await w.phone.model.targets("person");
-  assert.deepEqual(people.map(p => [p.name, p.maxLevel]), [["Bob", "active"]]);
-  await new Promise(r => setTimeout(r, 100));
-  assert.ok(w.bark.pushes.some(p => p.device_key === key && /PKM is connected/.test(p.title)), "a first push says it works");
-  // The app registers again later (a new device token): only with its own key.
-  assert.equal((await (await fetch(`${address}/register?devicetoken=feed0123&key=${key}`)).json()).code, 200);
-  assert.equal((await fetch(`${address}/register?devicetoken=feed0123&key=SomeoneElse123456`)).status, 403);
-  assert.equal((await w.phone.model.targets("person")).length, 1);
-  // Unknown and expired invites.
-  assert.equal((await fetch(`${address.replace(/\/i\/.*/, "/i/")}${"x".repeat(24)}/register?devicetoken=ab12`)).status, 404);
-  const late = await w.phone.createInvite("mine", "iPad", false);
+  await w.phone.checkPairing();
+  assert.equal((await w.phone.model.targets("person")).length, 0, "nobody scanned yet");
+  const reg = await scanWithBark(inv.link);
+  await w.phone.checkPairing();
+  await w.phone.checkPairing();
+  assert.deepEqual((await w.phone.model.targets("person")).map(p => [p.name, p.maxLevel]), [["Bob", "active"]]);
+  assert.deepEqual(w.bark.pushes.map(p => [p.device_key, /PKM is connected/.test(p.title)]), [[reg.data.key, true]]);
+  assert.ok(!JSON.stringify([...w.ctx.data]).includes(reg.data.key), "no key in the plugin's store");
+
+  // Expired and cancelled codes add nothing.
+  const late = await w.phone.createInvite("mine", "iPad"), off = await w.phone.createInvite("mine", "iPad 2");
+  await w.phone.cancelInvite(off.id);
+  await scanWithBark(late.link); await scanWithBark(off.link);
   w.advance(31 * 60_000);
-  assert.equal((await fetch(`${decodeURIComponent(late.link.split("address=")[1])}/register?devicetoken=ab12`)).status, 404);
+  await w.phone.checkPairing();
+  assert.equal((await w.phone.model.targets("mine")).length, 0);
+});
+
+test("pairing before the user allowed the keys: the first push goes out once they do", async t => {
+  const w = await world(t, { approve: false });
+  const inv = await w.phone.createInvite("mine", "iPhone");
+  await scanWithBark(inv.link);
+  await w.phone.checkPairing();
+  assert.equal((await w.phone.model.targets("mine")).length, 1);
+  assert.equal(w.bark.pushes.length, 0);
+  w.creds.consent();
+  await w.phone.welcome();
+  assert.equal(w.bark.pushes.length, 1);
+  assert.ok((await w.phone.model.config()).testDeliveredAt, "that push was the setup's test");
 });
 
 test("My devices between two Mine machines: bind on one, push from the other, one push per shared event, unbind everywhere", async t => {

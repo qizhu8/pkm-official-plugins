@@ -11,10 +11,10 @@ other machines can notify you — or people you invite — through one provider-
    allow "Critical Alerts" in Bark's settings).
 2. In PKM: Plugin Marketplace › Available › PKM Official Plugins › **Phone notifications** › Install. PKM opens
    Plugins › Set up:
-   - **Add your iPhone** — Settings › Phone notifications › My devices › Add device. Either **Show QR code** and scan
-     it with the iPhone camera (the phone must be on the same network as this computer; it opens Bark, which registers
-     through PKM and appears here), or paste the address Bark shows on its first page
-     (`https://api.day.app/<your key>/…`).
+   - **Add your iPhone** — Settings › Phone notifications shows the QR code of the right app in the App Store. Once it is
+     installed, click **Bark is installed: next** and scan the second code with the iPhone camera: Bark registers with
+     its server and PKM adds the phone by itself, from any network. Or paste the phone's address (Bark: Server List ›
+     api.day.app › Copy Address and Key).
    - **Let PKM use the device keys** — once, in Activity › Approvals (the keys live in PKM's credential broker).
    - **Send a test notification**.
 3. Sources (Settings › Phone notifications › Sources) decide what may push: PKM's own (approvals are off until you
@@ -24,7 +24,7 @@ Your other machines: mark them **Mine** in Portal Connections (on both machines)
 the others (end to end encrypted, see below); each can push to it, and the push names the machine (`[Windows] GitHub
 Sync failed: notes`). Removing a device removes it everywhere.
 
-People: **People › Invite** shows a QR code (or paste the address they send you). They only install Bark and open the
+People: **People › Invite** shows a QR code or link they can open anywhere (or paste the address they send you). They only install Bark and open the
 invite; they deploy nothing. Per person: on/off, the highest level and quiet hours; which sources may notify them is set
 on each source (Sources › Edit › May also notify).
 
@@ -103,9 +103,11 @@ by name); prefer `phone_notify`.
   its host). The key goes in the JSON body (`POST <server>/push`), never in a URL.
 - **End-to-end encryption** (optional, per device): AES-128/192/256 in CBC, ECB or GCM with the key you set in Bark ›
   Push encryption; a fresh IV per push (`iv`); `level` stays outside so the server can set the interruption level.
-- **Invites**: a single-use token, 30 minutes; PKM listens on the local network (your click allows it) only while an
-  invite is open; the Bark app's `register` call is passed to the Bark server and the key it returns is kept. A device
-  that registers again (new device token) may only use its own key.
+- **Pairing** (`src/pair.ts`): PKM claims a key on the Bark server and puts it in the code
+  (`bark://addServer?address=<server>?device_key=<key>`); the Bark app registers its device token under that key and PKM
+  polls `GET /register/<key>` every 3 s while the code is open (30 minutes). PKM listens on no port. The key is in
+  memory only until the phone is added; a restart ends open codes. In Bark the phone then has a second server entry
+  whose sample commands show that address; pushes are not affected.
 - **My devices across your machines**: over the Portal's `plugin.call` (PKM 5.1.23), only between machines marked Mine
   on both sides; the device list merges last-writer-wins with removals as tombstones; keys are sealed for the receiving
   machine (X25519 + HKDF-SHA256 + AES-256-GCM to its sync key, kept in its keychain via `pkm.secrets`), so the Portal
@@ -126,7 +128,7 @@ by name); prefer `phone_notify`.
 - Links: `pkm://phone/open/<plugin>/<view>` (or `shell/<page>`) opens that view; `pkm://phone/` this page.
 - Publishes `phone-notify.changed`, `phone-notify.sent` (no secrets).
 - Privileges: `approvals` (allowing new sources; critical alerts from sources). Requires `pkm.credentials`, `pkm.secrets`, `pkm.authorize`,
-  `pkm.approvals`, `pkm.permissions`, `pkm.listen`, `pkm.kernel`, `pkm.links`; optional `pkm.portal`, `pkm.settings`.
+  `pkm.approvals`, `pkm.permissions`, `pkm.kernel`, `pkm.links`; optional `pkm.portal`, `pkm.settings`.
 
 ## Future providers
 

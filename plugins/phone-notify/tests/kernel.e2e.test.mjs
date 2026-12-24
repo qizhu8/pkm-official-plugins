@@ -3,8 +3,8 @@
 // 1. One kernel: the keys' one-time consent; the user's test; an agent (MCP actor) and a program (`pkm call --as ci`)
 //    calling phone_notify as new sources (pending until allowed) with dedupe by request_id; an agent's critical alert
 //    waits for the user's approval; PKM's sources fire on events (sync.failed, agent job status, a watched Chat's
-//    result) and hold in quiet hours; the invite flow (the Bark app registers through PKM's invite
-//    address); Activity never holds a key.
+//    result) and hold in quiet hours; the invite flow (the Bark app registers with the Bark server under PKM's
+//    key); Activity never holds a key.
 // 2. Two kernels as Mine peers: bind on linux, windows gets it (end to end sealed over the Portal) and pushes to the same
 //    phone with "[windows]"; the same event on both machines is pushed once (the other records it held it); unbinding on linux removes it on windows.
 //    Then windows becomes someone else's machine: it is a new source on linux (pending until allowed), may notify only
@@ -16,7 +16,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { kernelHelpers, needsPkm, pkmRepo, removeScratch } from "../../../test-support/pkm.mjs";
-import { fakeBark } from "./support/fake.mjs";
+import { fakeBark, scanWithBark } from "./support/fake.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const KEY = "AbCdEf1234567890xyzQ";
@@ -171,10 +171,9 @@ test("one kernel: consent, test, agents and programs as sources, critical approv
   await publish("chat.turn.completed", { ...chatDone, workItemId: "w2" });
   assert.ok(await until(async () => bark.pushes.find(p => /PKM Chat task finished · RAG survey/.test(p.title))), "the watched Chat's result reached the phone");
 
-  // Invite: the Bark app opens bark://addServer?address=<PKM's invite address> and registers there.
-  const inv = await cap("invite.create", { kind: "person", name: "Ada", lan: false, maxLevel: "timeSensitive" });
-  const address = decodeURIComponent(inv.link.split("address=")[1]);
-  const reg = await (await fetch(`${address}/register?devicetoken=0123456789abcdef&key=&device_type=ios`)).json();
+  // Pairing: the Bark app opens the code's bark://addServer link and registers with the Bark server; PKM notices.
+  const inv = await cap("invite.create", { kind: "person", name: "Ada", maxLevel: "timeSensitive" });
+  const reg = await scanWithBark(inv.link, "0123456789abcdef");
   assert.equal(reg.code, 200, JSON.stringify(reg));
   const state = await until(async () => { const s = await cap("state"); return s.people.length === 1 && s; });
   assert.deepEqual(state.people.map(p => [p.name, p.maxLevel]), [["Ada", "timeSensitive"]]);

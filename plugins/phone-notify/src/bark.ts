@@ -58,6 +58,8 @@ export function egressOf(server: string): string {
 const KEY = /^[A-Za-z0-9_-]{4,128}$/;
 export const isDeviceKey = (v: unknown): v is string => typeof v === "string" && KEY.test(v);
 
+const HOW_TO_COPY = "In Bark: Server List › api.day.app › Copy Address and Key.";
+
 /**
  * What the user pastes: the test URL the Bark app shows (`https://api.day.app/<key>/…`), a bark-server URL, or the
  * bare key (with the default server). → `{server, key}`.
@@ -65,9 +67,14 @@ export const isDeviceKey = (v: unknown): v is string => typeof v === "string" &&
 export function parseBarkInput(input: string, defaultServer = PUBLIC_SERVER): { server: string; key: string } {
   const text = String(input ?? "").trim();
   if (isDeviceKey(text)) return { server: normalizeServer(defaultServer), key: text };
+  // Bark's first page shows (and copies) whole curl commands: take the address out of them.
+  const link = /https?:\/\/[^\s'"<>)\]]+/i.exec(text)?.[0] ?? text;
   let u: URL;
-  try { u = new URL(text); } catch { throw new Error("paste the address the Bark app shows (https://api.day.app/<key>/…) or the key itself"); }
+  try { u = new URL(link); } catch { throw new Error(`paste the address of your phone (https://api.day.app/<key>). ${HOW_TO_COPY}`); }
   const parts = u.pathname.split("/").filter(Boolean);
+  if (parts[0] === "i" && /^[A-Za-z0-9_-]{16,64}$/.test(parts[1] ?? ""))
+    throw new Error(`this is a PKM computer's pairing address, not your phone's. ${HOW_TO_COPY}`);
+  if (parts.includes("YOUR_KEY")) throw new Error(`Bark has no key for ${u.host} yet (it shows YOUR_KEY). Allow notifications in Bark, then: ${HOW_TO_COPY}`);
   const at = parts.findIndex(isDeviceKey);
   if (at < 0) throw new Error("no Bark key in that address");
   const base = parts.slice(0, at).join("/");

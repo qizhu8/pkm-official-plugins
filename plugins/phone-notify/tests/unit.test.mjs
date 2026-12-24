@@ -55,6 +55,9 @@ test("Bark answers and pasted addresses", () => {
   assert.deepEqual(bark.parseBarkInput("http://192.168.1.5:8080/AbCdEf1234567890xyzQ/body"), { server: "http://192.168.1.5:8080", key: "AbCdEf1234567890xyzQ" });
   assert.deepEqual(bark.parseBarkInput("AbCdEf1234567890xyzQ", "https://bark.example.com"), { server: "https://bark.example.com", key: "AbCdEf1234567890xyzQ" });
   assert.throws(() => bark.parseBarkInput("ftp://x/AbCdEf1234567890xyzQ"), /https/);
+  assert.deepEqual(bark.parseBarkInput("curl -X GET 'https://api.day.app/AbCdEf1234567890xyzQ/title/body?group=example&ttl=600'"), { server: "https://api.day.app", key: "AbCdEf1234567890xyzQ" });
+  assert.throws(() => bark.parseBarkInput("curl -X GET 'https://api.day.app/YOUR_KEY/title/body'"), /no key for api\.day\.app/);
+  assert.throws(() => bark.parseBarkInput("http://10.0.0.2:46275/i/vU3tgthBagkFSrMh0FHQnND/YOUR_KEY/title/body"), /pairing address/);
   assert.throws(() => bark.normalizeServer("https://u:p@api.day.app"), /user name/);
   assert.equal(bark.addServerLink("http://192.168.1.5:41000/i/tok"), "bark://addServer?address=http%3A%2F%2F192.168.1.5%3A41000%2Fi%2Ftok");
   assert.equal(bark.egressOf("http://10.0.0.2:8080"), "10.0.0.2:8080");

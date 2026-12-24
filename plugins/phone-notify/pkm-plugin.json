@@ -6,7 +6,7 @@
     "zh-hans": "手机通知"
   },
   "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -27,7 +27,6 @@
       "pkm.authorize": 1,
       "pkm.approvals": 1,
       "pkm.permissions": 1,
-      "pkm.listen": 1,
       "pkm.kernel": 1,
       "pkm.links": 1,
       "pkm.settings": {
@@ -47,9 +46,6 @@
     "network": {
       "allow": [
         "api.day.app"
-      ],
-      "listen": [
-        "ephemeral"
       ]
     }
   },
@@ -339,8 +335,8 @@
       "zh-hans": "推送通过 Bark 应用（iPhone、iPad）和 Bark 免费的公共服务器 api.day.app（或你自己的 Bark 服务器）发送。设备密钥保存在 PKM 的凭据代理中，绝不写入文件或日志。"
     },
     "next": {
-      "en": "The next page has a QR code for the right Bark app in the App Store (several have that name). Then paste the address Bark shows, or scan a code to connect it. Nothing is sent before you add a device.",
-      "zh-hans": "下一页有二维码，直接打开 App Store 里正确的 Bark（同名应用有好几个）。然后粘贴 Bark 显示的地址，或扫码连接。添加设备前不会发送任何内容。"
+      "en": "The next page has a QR code for the right Bark app in the App Store (several have that name), then a second one that connects your phone. Nothing is sent before you add a device.",
+      "zh-hans": "下一页先有一个二维码，直接打开 App Store 里正确的 Bark（同名应用有好几个），再扫第二个就能连接手机。添加设备前不会发送任何内容。"
     },
     "steps": [
       {
@@ -351,8 +347,8 @@
           "zh-hans": "添加你的 iPhone（Bark 应用）"
         },
         "description": {
-          "en": "Open Settings › Phone notifications. It shows the QR code for the Bark app; then paste the address Bark shows. This step completes by itself.",
-          "zh-hans": "打开 设置 › 手机通知：页面上有 Bark 应用的二维码，装好后粘贴 Bark 显示的地址。添加后这一步会自动完成。"
+          "en": "In Settings › Phone notifications, scan two codes with the iPhone: one for the app, one to connect it. This step completes by itself.",
+          "zh-hans": "在 设置 › 手机通知 里用 iPhone 扫两次码：第一次下载应用，第二次连接。完成后这一步会自动打勾。"
         },
         "seconds": 60,
         "opens": "phone"
@@ -419,11 +415,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "ffba17db64e578ffb34158be4cf514902e9aeb74ec4cecdf262df225a4ece22c",
-    "ui/app.js": "92d84ec84ad40e0cd5e6292dee4872318b92e9304e866f637de1828b5f90975c",
+    "dist/index.js": "944e88753d86ce69915045b078adf1c4e7d6305e3b59b12164232b181ad1f75e",
+    "ui/app.js": "1532815ab866a902d29b16b88e62602010815e91d4256d1b9e560cf909650e35",
     "ui/index.html": "6e95c49999494ca922a08cedc9790aacd70250e90f79c949ecdf3632307e2753",
-    "ui/locales/en.js": "7b5756615b2c848ba713ea85814bbba4277ad3337485457d65884a3d53dae8b4",
-    "ui/locales/zh-hans.js": "ce9867414495be97bc7eecd5f73f81d06f6e51e35b69d173dc5dcc64faf41b14",
+    "ui/locales/en.js": "defa59f4233808053f0e4fd64f6bbf146b36da38c156b7f6a4b89abd9e257752",
+    "ui/locales/zh-hans.js": "9b2e598a9e30b4e0587436c709c2c9f42e5ea5cf2975248ec002bd38b3516e55",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
