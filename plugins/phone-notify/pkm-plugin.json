@@ -6,7 +6,7 @@
     "zh-hans": "手机通知"
   },
   "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -351,10 +351,11 @@
           "zh-hans": "添加你的 iPhone（Bark 应用）"
         },
         "description": {
-          "en": "Scan the QR code on the Phone notifications page with the iPhone camera, or paste the address Bark shows.",
-          "zh-hans": "用 iPhone 相机扫描“手机通知”页面上的二维码，或粘贴 Bark 显示的地址。"
+          "en": "Open Settings › Phone notifications. It shows the QR code for the Bark app; then paste the address Bark shows. This step completes by itself.",
+          "zh-hans": "打开 设置 › 手机通知：页面上有 Bark 应用的二维码，装好后粘贴 Bark 显示的地址。添加后这一步会自动完成。"
         },
-        "seconds": 60
+        "seconds": 60,
+        "opens": "phone"
       },
       {
         "id": "allow",
@@ -418,8 +419,8 @@
     ]
   },
   "files": {
-    "dist/index.js": "999903bda305e104b19f06324c72f5a04c0ba0c762f8723c5ea4b89004bddf29",
-    "ui/app.js": "c44590a134ee4ea86b8b722e37a3e41499e8d120e10d24d7c7ed971ef2105372",
+    "dist/index.js": "ffba17db64e578ffb34158be4cf514902e9aeb74ec4cecdf262df225a4ece22c",
+    "ui/app.js": "92d84ec84ad40e0cd5e6292dee4872318b92e9304e866f637de1828b5f90975c",
     "ui/index.html": "6e95c49999494ca922a08cedc9790aacd70250e90f79c949ecdf3632307e2753",
     "ui/locales/en.js": "7b5756615b2c848ba713ea85814bbba4277ad3337485457d65884a3d53dae8b4",
     "ui/locales/zh-hans.js": "ce9867414495be97bc7eecd5f73f81d06f6e51e35b69d173dc5dcc64faf41b14",

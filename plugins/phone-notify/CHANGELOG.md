@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- Setup no longer says "failed" before you did anything: adding your phone is a step to do, and it completes by itself
+  once a device is there. The page opens with the QR code already shown while you have no device.
+- Waiting for your permission to use the device keys shows Allow / Deny right on the setup step.
+
 ## 0.2.2
 
 - Adding a phone starts with a QR code and link to the right app in the App Store ("Bark - Custom Notifications"):
