@@ -59,15 +59,55 @@ identities (profile and proxy secret), the agent microphone and upload files, pa
 Tools › **Browser** (`ui/index.html`, `"preview": true` until approved): identities on the left (flag, proxy status,
 running, agent badge); on the right the identity with Launch (optionally **Inside PKM**) / Close / Mute / Rename / Clone
 / Delete and six parts: Overview (facts, consistency, the **session list**: each tab with a small screenshot, its
-handoff and a Show live button, and the window's recent agent actions), **Live view**, Network and location, Cookies,
-Audio and devices, Agent access (grants with the new-sites choice, sites agents may open, agent audio, recordings,
-activity).
+handoff and a Show live button, and the window's recent agent actions), **Browse** (the live view), Network and
+location, **Activity and data** (the inspector), Audio and devices, Agent access (grants with the new-sites choice,
+sites agents may open, agent audio, recordings, activity).
 
-**Live view** (`view.frame` / `view.input` / `view.navigate` / `view.tab`): the tab as a screencast (CDP
-`Page.startScreencast`, JPEG, long-polled by the view: an answer as soon as a newer frame exists), the user's mouse,
-wheel and keys sent back (`Input.dispatch*`), tabs, an address field, back / forward / reload. **Inside PKM** launches
-the identity headless and shows it here: no separate window, so it works on a machine without a desktop (Remote-SSH)
-and through the web UI. The screencast stops 10 s after the view stops asking. The engine download is offered with its size; nothing starts without a click.
+**Browse** (`view.frame` / `view.input` / `view.navigate` / `view.tab` / `view.fit` / `view.selection`) is a browser:
+- The page fills the pane under the tab strip, the address row and the bookmarks bar, drawn on one canvas
+  (`ui/bc-viewport.js`: frames decoded off the DOM, so no flicker; letterboxed only when not fitted). **Fit** (default
+  for windows shown inside PKM) lays the pages out at the pane's CSS size and pixel ratio
+  (`Emulation.setDeviceMetricsOverride`, screen at least 1920×1080) and restarts the screencast at that size when the
+  pane is resized; a headed window keeps its own size. **Full panel** hides the header, parts and toolbars (the tabs
+  and the page stay; a button brings them back).
+- Mouse (drags carry the held button, double-clicks), wheel, keys (down/up), IME text (one text event at
+  `compositionend`) and paste go to the page while it has the focus; **Escape** gives the keys back to PKM
+  (Shift+Escape sends Escape); Ctrl+C / X also copy the page's selection.
+- **Tabs** (`ui/bc-strip.js`): title, icon (fetched by the browser itself through the identity's proxy and handed to
+  the view as `data:`; the view never loads anything from the web), loading spinner, sound indicator, the agent
+  driving it (robot; amber line while its call runs); new (+, Ctrl+T), close (×, middle click, Ctrl+W), switch (click,
+  Ctrl+Tab, Ctrl+1…9), reorder by drag (Ctrl+Shift+←/→), reopen closed (Ctrl+Shift+T, at its old place), duplicate,
+  close others. Pages opened with `target=_blank` / `window.open` become tabs next to their opener, in front. Only
+  the active tab streams frames. Some keys are the host browser's own (Ctrl+T / W in Chrome's window): use the buttons there.
+- **Bookmarks** per identity, plus a folder **Shared by all identities**: the ☆ in the address field (Ctrl+D: add,
+  edit, move, remove), the bar (Ctrl+Shift+B; folders open as menus; » when they do not fit; drag to reorder or into a
+  folder; right-click: open, open in new tab, edit, add folder, delete), and the manager (search, edit, folders,
+  import / export the HTML bookmark file every browser reads, import from Chrome / Edge / Chromium / Brave on this
+  computer: PKM lists their profiles' `Bookmarks` files and reads only the one you pick, after saying how many it holds).
+- The **inspector** beside the page (resizable; floats over it in a narrow pane), also the **Activity and data** part:
+  - **Activity**: one timeline per identity — agents' tool calls (who, what, which tab, outcome), your own
+    browsing, downloads and data actions — filtered by who (all / agents / me) and tab.
+  - **Cookies**: domain, name, value (masked; reveal shows one, copy goes through PKM's secret clipboard with a
+    confirmation, both audited), path, expiry, HttpOnly / Secure / SameSite, size; filter; add, edit (keeping the
+    value), delete; import (shows the count and sites first) / export JSON or `cookies.txt` (after a confirmation);
+    clear site data (cookies, storage, caches, service workers of one site); clear all.
+  - **Storage** of the open sites: localStorage / sessionStorage (count, size; keys listed, values masked until
+    revealed), IndexedDB databases, space used per kind; clear.
+  - **History** (per tab, who), **Downloads** (who; a window shown inside PKM keeps its files while open: save a
+    copy), **Network** (the latest 1000 requests of the window: method, status, type, size, time, who, address;
+    filter; HAR export after a confirmation, without cookies and authorization headers unless ticked).
+  - **Permissions** per site (location, notifications, camera, microphone, clipboard, MIDI, storage): your choice
+    (ask / allow / block, applied at once and at every launch) and what the open pages see.
+  - **What websites see**: the emulation in effect (proxy and exit, country, languages, time zone, location, WebRTC,
+    page size, User-Agent) and what a site reads now (in an isolated world the page cannot see: time zone, languages,
+    User-Agent and client hints, screen, window, hardware, WebGL, a canvas hash, the automation flag, permissions),
+    each compared with the identity's settings.
+  - **Audio devices**: the identity's devices and choices, this computer's speakers and microphones (PulseAudio /
+    PipeWire), the devices a page sees.
+  Nothing leaves the machine: history, downloads and the network log stay in PKM; exports happen only on a click.
+**Inside PKM** launches the identity headless and shows it here: no separate window, so it works on a machine without
+a desktop (Remote-SSH) and through the web UI. The screencast stops 10 s after the view stops asking. The engine
+download is offered with its size; nothing starts without a click.
 11 locales; UI kit; `check-ui` clean.
 
 ## Agents (MCP)
@@ -82,22 +122,23 @@ while audio is captured) and the view shows a robot icon; one click revokes. Wit
 | Tool | Arguments | Notes |
 |---|---|---|
 | `identities` | — | names, countries, proxy, current grants (no secrets) |
-| `windows` | — | open windows; tabs only for granted windows |
+| `windows` | — | open windows; tabs only for granted windows (`targetId` = tabId, url, title, index, active, loading, audible, the agent driving it) |
+| `bookmarks` | `identity \| window, query?, limit?` | read only: the identity's bookmarks and the shared ones (title, url, folder) — "open my X bookmark"; needs a grant for the identity |
 | `open_window` | `identity, url?, audio?, headless?` | needs an identity grant (`audio` grant for `audio: true`) |
 | `close_window` | `window` | |
-| `tab` | `window, action: list\|new\|activate\|close, targetId?, url?` | |
-| `navigate` | `window, tab?, url \| action: back\|forward\|reload` | takeover check after loading |
-| `snapshot` | `window, tab?, what: snapshot\|accessibility\|text, screenshot?` | elements with `ref`s; PNG as MCP image + blob |
-| `act` | `window, tab?, actions[], approval?` | `click`, `double_click`, `right_click`, `move` (x,y \| ref \| selector, `modifiers`), `drag` (path \| from/to), `scroll`/`wheel` (dx, dy), `type` (text, ref/selector, clear), `keypress` (keys, e.g. `["CTRL","L"]`), `wait` (ms), `navigate` (url) — CDP `Input.dispatchMouseEvent` / `dispatchKeyEvent` |
-| `wait` | `window, tab?, selector? \| text? \| navigation? \| networkIdle?, timeoutMs` | |
-| `read` | `window, tab?, what: text\|links, selector?` | |
-| `upload` | `window, tab?, ref\|selector, files: [{name, base64 \| blob}]` | `DOM.setFileInputFiles` |
+| `tab` | `window, action: list\|new\|activate\|close\|move, tabId?, url?, index?` | the tab an agent drives shows in the user's tab strip |
+| `navigate` | `window, tabId?, url \| action: back\|forward\|reload` | takeover check after loading |
+| `snapshot` | `window, tabId?, what: snapshot\|accessibility\|text, screenshot?` | elements with `ref`s; PNG as MCP image + blob |
+| `act` | `window, tabId?, actions[], approval?` | `click`, `double_click`, `right_click`, `move` (x,y \| ref \| selector, `modifiers`), `drag` (path \| from/to), `scroll`/`wheel` (dx, dy), `type` (text, ref/selector, clear), `keypress` (keys, e.g. `["CTRL","L"]`), `wait` (ms), `navigate` (url) — CDP `Input.dispatchMouseEvent` / `dispatchKeyEvent` |
+| `wait` | `window, tabId?, selector? \| text? \| navigation? \| networkIdle?, timeoutMs` | |
+| `read` | `window, tabId?, what: text\|links, selector?` | |
+| `upload` | `window, tabId?, ref\|selector, files: [{name, base64 \| blob}]` | `DOM.setFileInputFiles` |
 | `downloads` | `window, guid?` | while granted, downloads land in the window folder; `guid` → blob |
 | `cookies_get` | `window, url?\|domain?, includeValues?` | values only with the `cookies` grant |
 | `cookies_set` | `window, cookies[]` | `cookies` grant |
-| `audio_capture` | `window, tab?, action: start\|read\|stop, format: wav\|webm, captureId` | `audio` grant + window opened with audio; `read` = chunk since last read; `stop` = recording (blob + MCP audio) |
-| `audio_inject` | `window, tab?, base64 \| blob` (PCM WAV) | the agent microphone is live: heard at once while the page listens, otherwise when it opens the microphone; several calls play back to back; returns `listening`, `queuedSeconds` |
-| `audio_say` | `window, tab?, text, voice?, lang?` | text-to-speech through an installed `pkm.speech` provider (`synthesize {text, format: "wav", voice?, lang?}` → `{blob \| base64}`), queued like `audio_inject`; `NO_SPEECH_PROVIDER` without one |
+| `audio_capture` | `window, tabId?, action: start\|read\|stop, format: wav\|webm, captureId` | `audio` grant + window opened with audio; `read` = chunk since last read; `stop` = recording (blob + MCP audio) |
+| `audio_inject` | `window, tabId?, base64 \| blob` (PCM WAV) | the agent microphone is live: heard at once while the page listens, otherwise when it opens the microphone; several calls play back to back; returns `listening`, `queuedSeconds` |
+| `audio_say` | `window, tabId?, text, voice?, lang?` | text-to-speech through an installed `pkm.speech` provider (`synthesize {text, format: "wav", voice?, lang?}` → `{blob \| base64}`), queued like `audio_inject`; `NO_SPEECH_PROVIDER` without one |
 
 **New sites need the user.** An agent may stay on the sites the window shows and on sites approved for the identity
 (per identity, in memory like grants). `navigate`, `tab new`, `open_window url` to another site, and links, redirects
@@ -113,6 +154,10 @@ is the registrable domain (two labels, three for `xx.co.uk`-style domains), the 
 Credentials plugin (`pkm.credentials` `inject`, scoped to the page's host and the acting agent; the broker asks the
 user on first use: `approval-required` with its approval id) and types the value into the field. The value is never in
 a result, the audit or a snapshot.
+
+Tools that act on a tab take `tabId` (the `targetId` of `windows` / `tab list`; `tab` is the older name); without it
+the window's active tab. Every call is recorded with its identity and tab: the user sees it on the tab and in the
+identity's activity timeline.
 
 Errors are tool results with `isError` and `{error, code, needs? | hint?}`: `ACCESS_REQUIRED`, `NO_WINDOW`,
 `INVALID_ARGUMENT`, `AUDIO_NOT_ENABLED`, `NO_SPEECH_PROVIDER`, `NO_ELEMENT`, `NOT_AVAILABLE`, `NO_DISPLAY`, `FAILED`.
@@ -132,7 +177,10 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
   `identities.create|update|rename|clone|delete|preset`, `proxy.parse|set|check`, `consistency`, `launch`, `close`,
   `mute`, `cookies.export|import|clear|count`, `grants.list|grant|revoke` (`grant {…, sites?: "ask" | "any" | [sites]}`),
   `sites.list|add|remove`, `sessions {identity?}` (windows, tabs with JPEG thumbnails, recent agent actions),
-  `view.frame|input|navigate|tab`, `audit.list`, `recordings.list|get|delete`, `handoff.resume`, `portal.targets|open`,
+  `view.frame|input|navigate|tab|fit|selection`, `cookies.list|value|set|delete|preview`, `site.clear`,
+  `storage.summary|items|value|clear`, `history.list|clear`, `downloads.list|get|clear`, `network.list|clear|har`,
+  `permissions.list|set`, `inspect.emulation`, `audio.devices`, `activity.list`,
+  `bookmarks.get|add|update|remove|move|search|export|import|sources|importBrowser`, `audit.list`, `recordings.list|get|delete`, `handoff.resume`, `portal.targets|open`,
   `cleanup.plan|purge`.
 - `pkm.cleanup` v1 (multi) — `plan` → `{ items: [{ id: engine|identities|recordings, bytes, count? }] }`,
   `purge { items }`; the marketplace's uninstall dialog offers these separately, with sizes.
@@ -156,6 +204,9 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 <plugin data>/engine/<version>-<platform>/        the engine (+ .pkm-engine.json)
 <plugin data>/identities/<id>/identity.json       settings (no secrets)
 <plugin data>/identities/<id>/profile/            Chromium profile
+<plugin data>/identities/<id>/bookmarks.json      the identity's bookmarks
+<plugin data>/identities/<id>/activity.json       pages visited and downloads (2000 / 200 newest)
+<plugin data>/bookmarks-shared.json               bookmarks shared by all identities
 <plugin data>/windows/<id>/{mic.wav,downloads,uploads}
 <plugin data>/recordings/<id>.{wav,webm,json}     agent recordings (retention)
 <plugin data>/audit.jsonl                         agent activity
@@ -171,4 +222,7 @@ cleanup), `browser` (proxy routing, emulation, cookies, MCP agent flow, new-site
 fixed sleeps — every step waits for what the page or recording shows), `lifecycle` (one browser per identity, SIGKILL
 of the kernel leaves no browser, cleanup at the next start),
 `ui` (the view in the shell including the session list and the live view; `PKM_SCREENSHOTS=<dir>` saves screenshots;
-needs Playwright). `PKM_TEST_SCRATCH=<dir>` puts the tests' scratch folders there instead of the OS temp dir.
+needs Playwright), `inspector` (against local pages that set cookies, storage and an IndexedDB database: the fitted
+page wide / narrow / full panel, no blank frames, keys, IME text and Escape; tabs: +, Ctrl+T, target=_blank,
+Ctrl+1, drag, Ctrl+W, Ctrl+Shift+T; an MCP agent's call on a tab shown on it and in the timeline; bookmarks: Ctrl+D, bar,
+Ctrl+Shift+B, manager, HTML import / export, shared folder, the agent tool; every inspector part; en and zh-hans). `PKM_TEST_SCRATCH=<dir>` puts the tests' scratch folders there instead of the OS temp dir.

@@ -22,6 +22,9 @@ import { checkExit, parseProxyUrl, proxyLabel, startBridge } from "./proxy.js";
 import { parseSite, SiteApprovals, siteOf } from "./sites.js";
 import { inputCommands, LiveView } from "./live.js";
 import { BrowserWindow } from "./window.js";
+import { IdentityLog, timeline, toHar } from "./activity.js";
+import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
+import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
 import { browserSetup, engineChoice } from "./setup.js";
 
 interface Settings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
@@ -42,6 +45,21 @@ const handoffs = new Map<string, { kind: string; reason: string; url: string; at
 const captures = new Map<string, { capture: Capture; windowId: string }>();
 const drivers = new Map<string, Driver>();
 let sweeper: NodeJS.Timeout | null = null;
+/** History and downloads per identity, and bookmarks per identity plus the shared set. */
+const logs = new Map<string, IdentityLog>();
+const marks = new Map<string, BookmarkStore>();
+let shared!: BookmarkStore;
+
+function logOf(id: string): IdentityLog {
+  let l = logs.get(id);
+  if (!l) { l = new IdentityLog(path.join(store.folder(store.get(id).id), "activity.json")); logs.set(id, l); }
+  return l;
+}
+function marksOf(id: string): BookmarkStore {
+  let m = marks.get(id);
+  if (!m) { m = new BookmarkStore(path.join(store.folder(store.get(id).id), "bookmarks.json")); marks.set(id, m); }
+  return m;
+}
 /** Outside any request: the proxy bridge's connections must not inherit the deadline of the call that launched it. */
 const detached = new AsyncResource("pkm.realbrowser.bridge");
 
@@ -134,6 +152,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
         headless: !!p.headless, passwordStore: passwordStore(!!p.headless), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
       }, bridge);
       windows.set(w.id, w);
+      w.activity = logOf(identity.id);
       w.onClosed(() => onWindowClosed(ctx, w));
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
@@ -162,6 +181,8 @@ function onWindowClosed(ctx: PluginContext, w: BrowserWindow) {
   if (identity?.burn) {
     // Burn after use: the profile, the identity and its proxy secret are gone with the window.
     try { store.delete(identity.id); } catch { /* already gone */ }
+    logs.delete(identity.id);
+    marks.delete(identity.id);
     void ctx.call("pkm.secrets", "delete", { key: secretKey(identity.id) }).catch(() => undefined);
     grants.revoke({ identityId: identity.id });
     audit.append({ actor: "system", op: "identity.burned", identity: identity.id, outcome: "done" });
@@ -459,14 +480,33 @@ async function screenshotBlob(ctx: PluginContext, d: Driver) {
 /** Agent tools (MCP through the kernel gateway). Each one checks the grant and is audited. */
 function agentTools() {
   const tool = (name: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => Promise<any>) =>
-    async (p: any, ctx: PluginContext, call: CallInfo) => withDeadline(call.deadline ?? null, async () => {
+    async (raw: any, ctx: PluginContext, call: CallInfo) => withDeadline(call.deadline ?? null, async () => {
+      const p = { ...(raw ?? {}) };
+      // `tabId` is the tab's targetId (the name agents see in tab lists); `tab` / `targetId` are kept for older callers.
+      if (typeof p.tabId === "string") { p.tab ??= p.tabId; if (name === "tab") p.targetId ??= p.tabId; }
+      const actor = actorOf(call);
+      // What the agent does shows in the user's view: the tab it drives (while the call runs, then for a minute) and
+      // the identity's activity timeline (who, what, when).
+      const w = typeof p.window === "string" ? windows.get(p.window) : undefined;
+      const listing = name === "windows" || name === "bookmarks" || (name === "tab" && (p.action ?? "list") === "list");
+      const target: string | undefined = w && !listing ? (p.tab ?? (name === "tab" ? p.targetId : undefined) ?? w.activeTarget ?? undefined) : undefined;
+      const identity = w?.identity.id ?? (typeof p.identity === "string" ? (() => { try { return store.get(p.identity).id; } catch { return undefined; } })() : undefined);
+      if (w && !listing) { w.busyActor = { actor, since: Date.now() }; if (target) w.agentBusy.set(target, actor); }
+      const done = (windowId?: string) => {
+        if (w && !listing) { w.busyActor = null; if (target) w.agentBusy.delete(target); }
+        const x = w ?? (windowId ? windows.get(windowId) : undefined);
+        const tab = target ?? x?.activeTarget ?? undefined;
+        if (x && tab && !listing) x.agentTabs.set(tab, { actor, op: name, at: Date.now() });
+      };
       try {
-        const out = await fn(p ?? {}, ctx, call);
-        if (!["identities", "windows"].includes(name)) audit.append({ actor: actorOf(call), op: name, window: p?.window, outcome: "ok", detail: redact(p) });
+        const out = await fn(p, ctx, call);
+        done(out?.windowId);
+        if (!["identities", "windows"].includes(name)) audit.append({ actor, op: name, identity: identity ?? (out?.identityId as string | undefined), window: p.window ?? out?.windowId, tab: target, outcome: "ok", detail: redact(raw ?? {}) });
         return out && Array.isArray(out.content) ? out : text(out);
       } catch (error) {
+        done();
         const e = error as Error & { code?: string; needs?: unknown };
-        audit.append({ actor: actorOf(call), op: name, window: p?.window, outcome: e.code ?? "failed", detail: { error: e.message } });
+        audit.append({ actor, op: name, identity, window: p?.window, tab: target, outcome: e.code ?? "failed", detail: { error: e.message } });
         return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: e.message, code: e.code ?? "FAILED", ...(e.needs ? { needs: e.needs } : {}) }) }] };
       }
     });
@@ -474,6 +514,15 @@ function agentTools() {
     identities: tool("identities", async () => ({ identities: store.list().map(i => ({ id: i.id, name: i.name, country: i.emulation.country ?? null, flag: flag(i.emulation.country),
       proxy: i.proxy ? `${i.proxy.scheme}://${i.proxy.host}:${i.proxy.port}` : null, burn: i.burn,
       access: grants.active().filter(g => g.identityId === i.id).map(g => ({ kinds: g.kinds, windowId: g.windowId, expiresAt: g.expiresAt })) })) })),
+    bookmarks: tool("bookmarks", async p => {
+      const identity = store.get(p.identity ?? (typeof p.window === "string" ? windowOf(p.window).identity.id : undefined));
+      if (!grants.active().some(g => g.identityId === identity.id && g.kinds.includes("control")))
+        throw new AccessError(`the user has not let agents use identity "${identity.name}"; ask them to grant access in PKM › Tools › Browser › My browser`, { identityId: identity.id, windowId: null, kind: "control" });
+      const own = flatten(marksOf(identity.id).get()), common = flatten(shared.get(), { bar: "Shared", other: "Shared/Other" }); // i18n-ok: folder names for agents
+      const q = typeof p.query === "string" ? p.query.trim().toLowerCase() : "";
+      const all = [...own, ...common].filter(b => !q || `${b.title} ${b.url} ${b.folder}`.toLowerCase().includes(q));
+      return { identity: identity.id, bookmarks: all.slice(0, Math.min(Number(p.limit) || 200, 2000)), total: all.length };
+    }),
     windows: tool("windows", async () => ({ windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, !!grants.find(w.identity.id, w.id, "control"))) })),
     open_window: tool("open_window", async (p, ctx, call) => {
       const identity = store.get(p.identity);
@@ -499,8 +548,9 @@ function agentTools() {
           return { targetId: await w.newTab(p.url), tabs: w.listTabs() };
         }
         case "activate": await w.activate(p.targetId); return { tabs: w.listTabs() };
-        case "close": await w.closeTab(p.targetId); return { closed: true };
-        default: throw fail("action is list, new, activate or close");
+        case "close": await w.closeTab(p.targetId); return { closed: true, tabs: w.listTabs() };
+        case "move": w.moveTab(p.targetId, Number(p.index)); return { tabs: w.listTabs() };
+        default: throw fail("action is list, new, activate, close or move");
       }
     }),
     navigate: tool("navigate", async (p, ctx, call) => {
@@ -727,6 +777,374 @@ async function purge(ctx: PluginContext, items: string[]) {
   return { freed };
 }
 
+// ---- the identity inspector (the user's view): cookies, storage, history, downloads, network, permissions, -----------
+// ---- emulation and what sites see, audio devices, and the activity timeline -----------------------------------------
+
+type UserFn = (what: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => unknown) => (p: any, ctx: PluginContext, call: CallInfo) => Promise<unknown>;
+
+/** Run a function in a tab's isolated world: the page's own scripts cannot see it or change what it reads. */
+async function inPage<T>(w: BrowserWindow, targetId: string, fn: (...args: any[]) => T | Promise<T>, ...args: unknown[]): Promise<T> {
+  const { sessionId } = w.sessionOf(targetId);
+  const { executionContextId } = await w.cdp.send("Page.createIsolatedWorld", { frameId: targetId, worldName: "pkm-inspect" }, sessionId, 5000);
+  const r = await w.cdp.send("Runtime.evaluate", { contextId: executionContextId, expression: `(${fn.toString()})(...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true }, sessionId, 10_000);
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "page script failed");
+  return r.result?.value as T;
+}
+
+const originOf = (url: string) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
+const runningOf = (identityId: string) => [...windows.values()].find(w => w.identity.id === identityId && w.alive) ?? null;
+/** The first tab of a window showing an origin. */
+function tabOf(w: BrowserWindow, origin: string): string | null {
+  return w.listTabs().find(t => t.attached && originOf(t.url) === origin)?.targetId ?? null;
+}
+
+/** What a site in a tab sees (read in an isolated world; nothing is sent anywhere). */
+function fingerprint() {
+  const gl = (() => {
+    try {
+      const c = document.createElement("canvas").getContext("webgl") as WebGLRenderingContext;
+      const d = c.getExtension("WEBGL_debug_renderer_info");
+      return { vendor: String(c.getParameter(d ? d.UNMASKED_VENDOR_WEBGL : c.VENDOR)), renderer: String(c.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : c.RENDERER)) };
+    } catch { return null; }
+  })();
+  const canvasHash = (() => {
+    try {
+      const c = document.createElement("canvas"); c.width = 220; c.height = 30;
+      const x = c.getContext("2d")!; x.textBaseline = "top"; x.font = "14px sans-serif"; x.fillRect(0, 0, 60, 20); x.fillText("PKM fingerprint 1.0", 2, 2);
+      const s = c.toDataURL(); let h = 0;
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+      return (h >>> 0).toString(16);
+    } catch { return null; }
+  })();
+  const o = Intl.DateTimeFormat().resolvedOptions();
+  const nav = navigator as any;
+  return Promise.all(["geolocation", "notifications", "camera", "microphone"].map(n => navigator.permissions.query({ name: n as PermissionName }).then(r => [n, r.state], () => [n, null])))
+    .then(perms => ({
+      userAgent: navigator.userAgent, uaPlatform: nav.userAgentData?.platform ?? null, uaBrands: nav.userAgentData?.brands?.map((b: any) => `${b.brand} ${b.version}`).join(", ") ?? null,
+      platform: navigator.platform, language: navigator.language, languages: [...navigator.languages], timezone: o.timeZone, locale: o.locale, offsetMinutes: -new Date().getTimezoneOffset(),
+      screen: `${screen.width}×${screen.height}`, colorDepth: screen.colorDepth, viewport: `${innerWidth}×${innerHeight}`, dpr: devicePixelRatio,
+      cores: navigator.hardwareConcurrency, memoryGb: nav.deviceMemory ?? null, webdriver: !!navigator.webdriver, cookies: navigator.cookieEnabled, doNotTrack: navigator.doNotTrack ?? null,
+      touchPoints: navigator.maxTouchPoints, webgl: gl, canvasHash, permissions: Object.fromEntries(perms), url: location.href,
+    }));
+}
+
+function storageSummary() {
+  const size = (s: Storage) => { let n = 0; for (let i = 0; i < s.length; i++) { const k = s.key(i)!; n += k.length + (s.getItem(k) ?? "").length; } return n; };
+  const read = (f: () => Storage) => { try { const s = f(); return { count: s.length, bytes: size(s) * 2 }; } catch { return null; } };
+  return (indexedDB.databases ? indexedDB.databases() : Promise.resolve([])).then(d => d, () => []).then(dbs => ({
+    origin: location.origin, local: read(() => localStorage), session: read(() => sessionStorage), indexedDb: dbs.map(d => ({ name: d.name ?? "", version: d.version ?? 0 })),
+  }));
+}
+
+function inspectorApi(u: UserFn) {
+  const identityOf = (p: any) => store.get(String(p.id));
+  return {
+    // Cookies: values stay in the browser until the user reveals or copies one (cookies.value).
+    "cookies.list": u("cookies.list", async (p, ctx) => {
+      const identity = identityOf(p);
+      let list = await withIdentity(ctx, identity.id, w => w.cookies());
+      if (typeof p.domain === "string" && p.domain.trim()) list = list.filter(c => c.domain.replace(/^\./, "").includes(p.domain.trim().replace(/^\./, "").toLowerCase()));
+      return { running: !!runningOf(identity.id), cookies: list.slice(0, 5000).map(({ value, ...c }) => ({ ...c, valueLength: value.length, size: c.name.length + value.length })), total: list.length };
+    }),
+    "cookies.value": u("cookies.value", async (p, ctx, call) => {
+      const identity = identityOf(p);
+      const c = (await withIdentity(ctx, identity.id, w => w.cookies())).find(x => x.name === p.name && x.domain === p.domain && x.path === (p.path ?? "/"));
+      if (!c) throw fail(`no cookie ${p.name} for ${p.domain}`);
+      audit.append({ actor: actorOf(call), op: p.copy ? "cookies.copy" : "cookies.reveal", identity: identity.id, outcome: "done", detail: { name: c.name, domain: c.domain } });
+      return { value: c.value };
+    }),
+    "cookies.set": u("cookies.set", async (p, ctx, call) => {
+      const identity = identityOf(p);
+      const [cookie] = parseCookies(JSON.stringify([p.cookie ?? {}]), "json");
+      await withIdentity(ctx, identity.id, async w => {
+        // An edit without a new value keeps the old one (the view never had it).
+        if (p.keepValue && p.replace) cookie.value = (await w.cookies()).find(x => x.name === p.replace.name && x.domain === p.replace.domain && x.path === (p.replace.path ?? "/"))?.value ?? cookie.value;
+        if (p.replace && (p.replace.name !== cookie.name || p.replace.domain !== cookie.domain || (p.replace.path ?? "/") !== cookie.path)) await w.deleteCookie(p.replace);
+        await w.setCookies([cookie]);
+      });
+      audit.append({ actor: actorOf(call), op: p.replace ? "cookies.edit" : "cookies.add", identity: identity.id, outcome: "done", detail: { name: cookie.name, domain: cookie.domain } });
+      return { set: true };
+    }),
+    "cookies.delete": u("cookies.delete", async (p, ctx, call) => {
+      const identity = identityOf(p);
+      const list: Array<{ name: string; domain: string; path?: string }> = Array.isArray(p.cookies) ? p.cookies : [{ name: p.name, domain: p.domain, path: p.path }];
+      await withIdentity(ctx, identity.id, async w => { for (const c of list.slice(0, 5000)) await w.deleteCookie(c); });
+      audit.append({ actor: actorOf(call), op: "cookies.delete", identity: identity.id, outcome: "done", detail: { count: list.length } });
+      return { deleted: list.length };
+    }),
+    "cookies.preview": u("cookies.preview", async p => {
+      const list = parseCookies(String(p.text ?? ""), p.format);
+      return { count: list.length, domains: [...new Set(list.map(c => c.domain.replace(/^\./, "")))].slice(0, 50) };
+    }),
+    // Everything a site stored in this identity: cookies, storage, caches, service workers.
+    "site.clear": u("site.clear", async (p, ctx, call) => {
+      const identity = identityOf(p);
+      const origin = originOf(String(p.origin ?? "")) ?? originOf(`https://${String(p.origin ?? "").replace(/^\./, "")}`);
+      if (!origin) throw fail("give a site (https://host)", "INVALID_ARGUMENT");
+      const host = new URL(origin).hostname;
+      let cookies = 0;
+      await withIdentity(ctx, identity.id, async w => {
+        await w.cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" }).catch(() => undefined);
+        const http = origin.replace(/^https:/, "http:");
+        if (http !== origin) await w.cdp.send("Storage.clearDataForOrigin", { origin: http, storageTypes: "all" }).catch(() => undefined);
+        const list = forHost(await w.cookies(), host);
+        for (const c of list) await w.deleteCookie(c);
+        cookies = list.length;
+        for (const t of w.listTabs()) if (originOf(t.url) === origin) await inPage(w, t.targetId, () => sessionStorage.clear()).catch(() => undefined);
+      });
+      audit.append({ actor: actorOf(call), op: "site.clear", identity: identity.id, outcome: "done", detail: { site: origin, cookies } });
+      return { cleared: origin, cookies };
+    }),
+
+    // Storage of the sites open in the window: localStorage, sessionStorage, IndexedDB, and what each origin uses.
+    "storage.summary": u("storage.summary", async p => {
+      const w = runningOf(identityOf(p).id);
+      if (!w) return { running: false, origins: [] };
+      const origins = [...new Set(w.listTabs().map(t => originOf(t.url)).filter((o): o is string => !!o))];
+      return { running: true, origins: await Promise.all(origins.map(async origin => {
+        const tab = tabOf(w, origin);
+        const seen: any = tab ? await inPage(w, tab, storageSummary).catch(() => null) : null;
+        const usage = await w.cdp.send("Storage.getUsageAndQuota", { origin }, undefined, 5000).catch(() => null);
+        return { origin, tab, local: seen?.local ?? null, session: seen?.session ?? null, indexedDb: seen?.indexedDb ?? [],
+          usage: usage ? { bytes: usage.usage, quota: usage.quota, breakdown: (usage.usageBreakdown ?? []).filter((b: any) => b.usage > 0) } : null };
+      })) };
+    }),
+    "storage.items": u("storage.items", async p => {
+      const w = runningOf(identityOf(p).id);
+      const tab = w && tabOf(w, String(p.origin));
+      if (!w || !tab) throw fail("open a page of this site to see its storage");
+      const items = await inPage(w, tab, (kind: string) => {
+        const s = kind === "session" ? sessionStorage : localStorage;
+        return Array.from({ length: Math.min(s.length, 1000) }, (_, i) => { const key = s.key(i) ?? ""; return { key, size: (s.getItem(key) ?? "").length }; });
+      }, p.kind === "session" ? "session" : "local");
+      return { origin: p.origin, kind: p.kind === "session" ? "session" : "local", items };
+    }),
+    "storage.value": u("storage.value", async (p, _ctx, call) => {
+      const identity = identityOf(p);
+      const w = runningOf(identity.id);
+      const tab = w && tabOf(w, String(p.origin));
+      if (!w || !tab) throw fail("open a page of this site to see its storage");
+      const value = await inPage(w, tab, (kind: string, key: string) => (kind === "session" ? sessionStorage : localStorage).getItem(key), p.kind === "session" ? "session" : "local", String(p.key));
+      audit.append({ actor: actorOf(call), op: "storage.reveal", identity: identity.id, outcome: "done", detail: { site: p.origin, key: String(p.key).slice(0, 100) } });
+      return { value: value === null ? null : String(value).slice(0, 200_000) };
+    }),
+    "storage.clear": u("storage.clear", async (p, _ctx, call) => {
+      const identity = identityOf(p);
+      const w = runningOf(identity.id);
+      if (!w) throw fail("launch the identity first");
+      const origin = originOf(String(p.origin));
+      if (!origin) throw fail("give a site (https://host)", "INVALID_ARGUMENT");
+      const kinds: string[] = Array.isArray(p.kinds) && p.kinds.length ? p.kinds : ["local", "session", "indexeddb"];
+      const types = kinds.map(k => ({ local: "local_storage", indexeddb: "indexeddb", cache: "cache_storage", workers: "service_workers" } as Record<string, string>)[k]).filter(Boolean);
+      if (types.length) await w.cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: types.join(",") });
+      if (kinds.includes("session")) for (const t of w.listTabs()) if (originOf(t.url) === origin) await inPage(w, t.targetId, () => sessionStorage.clear()).catch(() => undefined);
+      audit.append({ actor: actorOf(call), op: "storage.clear", identity: identity.id, outcome: "done", detail: { site: origin, kinds } });
+      return { cleared: kinds };
+    }),
+
+    "history.list": u("history.list", async p => {
+      const log = logOf(identityOf(p).id);
+      const q = String(p.q ?? "").trim().toLowerCase();
+      const list = log.visits.filter(v => (!p.tab || v.tab === p.tab) && (!q || `${v.url} ${v.title}`.toLowerCase().includes(q)));
+      return { visits: list.slice(-Math.min(Number(p.limit) || 500, 2000)).reverse(), total: list.length };
+    }),
+    "history.clear": u("history.clear", async (p, _ctx, call) => {
+      const identity = identityOf(p);
+      logOf(identity.id).clearHistory();
+      audit.append({ actor: actorOf(call), op: "history.clear", identity: identity.id, outcome: "done" });
+      return { cleared: true };
+    }),
+
+    "downloads.list": u("downloads.list", async p => {
+      const identity = identityOf(p);
+      const w = runningOf(identity.id);
+      return { downloads: [...logOf(identity.id).downloads].reverse().map(d => ({ ...d, file: undefined,
+        saved: !!(w && d.state === "completed" && fs.existsSync(path.join(w.dir, "downloads", d.guid))) })) };
+    }),
+    // A copy of a download kept by a window shown inside PKM, for the view to save on the user's computer.
+    "downloads.get": u("downloads.get", async p => {
+      const w = runningOf(identityOf(p).id);
+      const file = w && path.join(w.dir, "downloads", path.basename(String(p.guid)));
+      if (!file || !fs.existsSync(file)) throw fail("this download is no longer kept (only while its window is open)");
+      const bytes = fs.readFileSync(file);
+      if (bytes.length > 50 * 1024 * 1024) throw fail("the file is larger than 50 MB; open the identity in its own window to download it");
+      const d = logOf(w.identity.id).downloads.find(x => x.guid === p.guid);
+      return { name: d?.name || "download", base64: bytes.toString("base64") };
+    }),
+    "downloads.clear": u("downloads.clear", async p => { logOf(identityOf(p).id).clearDownloads(); return { cleared: true }; }),
+
+    "network.list": u("network.list", async p => {
+      const w = runningOf(identityOf(p).id);
+      if (!w) return { running: false, requests: [] };
+      const q = String(p.q ?? "").trim().toLowerCase();
+      const list = w.network.list().filter(e => (!p.tab || e.tab === p.tab) && (!p.type || e.type === p.type) && (!q || e.url.toLowerCase().includes(q) || e.method.toLowerCase() === q || String(e.status) === q));
+      return { running: true, total: list.length, requests: list.slice(-Math.min(Number(p.limit) || 300, 1000)).reverse().map(({ requestHeaders: _q, responseHeaders: _r, ...e }) => e) };
+    }),
+    "network.clear": u("network.clear", async p => { runningOf(identityOf(p).id)?.network.clear(p.tab); return { cleared: true }; }),
+    "network.har": u("network.har", async (p, ctx, call) => {
+      const identity = identityOf(p);
+      const w = runningOf(identity.id);
+      if (!w) throw fail("launch the identity first");
+      const list = w.network.list().filter(e => !p.tab || e.tab === p.tab);
+      const pages = w.listTabs().filter(t => !p.tab || t.targetId === p.tab).map(t => ({ id: t.targetId, title: t.title || t.url, startedDateTime: new Date(w.startedAt).toISOString(), pageTimings: {} }));
+      audit.append({ actor: actorOf(call), op: "network.export", identity: identity.id, outcome: "done", detail: { count: list.length, secrets: p.secrets === true } });
+      return { count: list.length, text: JSON.stringify(toHar(list, { secrets: p.secrets === true, creator: "PKM Real Browser", version: ctx.manifest.version, pages }), null, 1) };
+    }),
+
+    // Permissions per site: what the identity decided, and what the pages open now report.
+    "permissions.list": u("permissions.list", async p => {
+      const identity = identityOf(p);
+      const configured: SitePermissionChoice[] = [...(identity.permissions ?? []),
+        ...identity.audio.sites.flatMap(s => [...(s.microphone && s.microphone !== "ask" ? [{ origin: s.origin, name: "microphone" as const, setting: s.microphone }] : []),
+          ...(s.camera && s.camera !== "ask" ? [{ origin: s.origin, name: "camera" as const, setting: s.camera }] : [])])];
+      const w = runningOf(identity.id);
+      const live: Array<{ origin: string; states: Record<string, string | null> }> = [];
+      if (w) for (const origin of [...new Set(w.listTabs().map(t => originOf(t.url)).filter((o): o is string => !!o))]) {
+        const tab = tabOf(w, origin);
+        if (!tab) continue;
+        const states = await inPage(w, tab, (names: string[]) => Promise.all(names.map(n => navigator.permissions.query({ name: n as PermissionName }).then(r => [n, r.state], () => [n, null])))
+          .then(Object.fromEntries), [...PERMISSION_NAMES]).catch(() => null);
+        if (states) live.push({ origin, states });
+      }
+      return { names: PERMISSION_NAMES, defaults: { microphone: identity.audio.microphone, camera: identity.audio.camera }, configured, live, running: !!w };
+    }),
+    "permissions.set": u("permissions.set", async (p, _ctx, call) => {
+      const identity = identityOf(p);
+      const origin = originOf(String(p.origin ?? ""));
+      if (!origin) throw fail("give a site (https://host)", "INVALID_ARGUMENT");
+      if (!PERMISSION_NAMES.includes(p.name)) throw fail(`permission is one of ${PERMISSION_NAMES.join(", ")}`, "INVALID_ARGUMENT");
+      if (!["ask", "allow", "block"].includes(p.setting)) throw fail("setting is ask, allow or block", "INVALID_ARGUMENT");
+      let next;
+      if (p.name === "microphone" || p.name === "camera") {
+        const sites = identity.audio.sites.filter(s => s.origin !== origin);
+        const old = identity.audio.sites.find(s => s.origin === origin) ?? { origin };
+        const entry = { ...old, [p.name]: p.setting };
+        next = store.update(identity.id, { audio: { ...identity.audio, sites: [...sites, ...(entry.microphone && entry.microphone !== "ask" || entry.camera && entry.camera !== "ask" ? [entry] : [])] } });
+      } else {
+        const list = (identity.permissions ?? []).filter(x => !(x.origin === origin && x.name === p.name));
+        next = store.update(identity.id, { permissions: p.setting === "ask" ? list : [...list, { origin, name: p.name, setting: p.setting }] });
+      }
+      const w = runningOf(identity.id);
+      if (w) await w.resetSitePermissions(next);
+      audit.append({ actor: actorOf(call), op: "permission", identity: identity.id, outcome: "done", detail: { site: origin, name: p.name, setting: p.setting } });
+      return { ok: true };
+    }),
+
+    // The emulation in effect and, with a window open, what a site in its active tab sees.
+    "inspect.emulation": u("inspect.emulation", async p => {
+      const identity = identityOf(p);
+      const w = runningOf(identity.id);
+      const e = identity.emulation;
+      const effective = { proxy: identity.proxy ? proxyLabel(identity.proxy) : null, exit: identity.lastCheck?.ok ? { ip: identity.lastCheck.ip, country: identity.lastCheck.country } : null,
+        country: e.country ?? null, locale: e.locale ?? null, languages: e.languages ?? (e.locale ? [e.locale] : []), timezone: e.timezone ?? null, geolocation: e.geolocation ?? null,
+        userAgent: e.userAgent || w?.engineUserAgent || null, uaPlatform: e.uaPlatform ?? null, webrtc: e.webrtc ?? (identity.proxy ? "disable_non_proxied_udp" : "default"),
+        viewport: w?.fit ? `${w.fit.width}×${w.fit.height} @${w.fit.dpr}x` : null, headless: w ? !!w.options.headless : null };
+      let seen: any = null;
+      if (w && p.seen !== false) {
+        const tab = w.activeTarget ?? w.listTabs()[0]?.targetId;
+        if (tab) seen = await inPage(w, tab, fingerprint).catch(() => null);
+      }
+      const checks = consistency(e, { exitCountry: identity.lastCheck?.ok ? identity.lastCheck.country : null, proxy: !!identity.proxy });
+      const compare = seen ? [
+        { id: "timezone", want: e.timezone ?? null, got: seen.timezone },
+        { id: "language", want: effective.languages[0] ?? null, got: seen.languages[0] ?? seen.language },
+        { id: "userAgent", want: e.userAgent || null, got: seen.userAgent },
+        ...(e.uaPlatform && e.userAgent ? [{ id: "platform", want: e.uaPlatform, got: seen.uaPlatform }] : []),
+      ].map(c => ({ ...c, ok: !c.want || c.want === c.got })) : [];
+      return { running: !!w, effective, seen, compare, checks };
+    }),
+    "audio.devices": u("audio.devices", async p => {
+      const identity = identityOf(p);
+      const list = (kind: "sinks" | "sources") => {
+        if (process.platform !== "linux") return null;
+        const r = spawnSync("pactl", ["list", "short", kind], { encoding: "utf8", timeout: 2000 });
+        return r.status === 0 ? r.stdout.split("\n").filter(Boolean).map(l => l.split("\t")[1]).filter(n => n && (kind === "sinks" || !n.endsWith(".monitor"))) : null;
+      };
+      const w = runningOf(identity.id);
+      let page: Array<{ kind: string; label: string }> | null = null;
+      const tab = w && (w.activeTarget ?? w.listTabs()[0]?.targetId);
+      if (w && tab) page = await inPage(w, tab, () => navigator.mediaDevices?.enumerateDevices().then(d => d.map(x => ({ kind: x.kind, label: x.label }))) ?? []).catch(() => null);
+      return { configured: { output: identity.audio.outputDevice ?? null, input: identity.audio.inputDevice ?? null, mute: identity.audio.mute, microphone: identity.audio.microphone, camera: identity.audio.camera },
+        system: { outputs: list("sinks"), inputs: list("sources") }, page, muted: w?.muted ?? null, agentMic: w ? !!w.options.fakeMicFile : null };
+    }),
+
+    // One timeline: what agents did with this identity (tool calls: who, what, when) next to the user's own browsing.
+    "activity.list": u("activity.list", async p => {
+      const identity = identityOf(p);
+      const windowIds = new Set(audit.list(2000).filter(a => a.identity === identity.id && a.window).map(a => a.window));
+      const entries = audit.list(2000).filter(a => a.identity === identity.id || (!a.identity && a.window && windowIds.has(a.window)));
+      const log = logOf(identity.id);
+      return { items: timeline({ audit: entries, visits: log.visits, downloads: log.downloads }, { who: p.who, tab: p.tab, limit: Number(p.limit) || 300 }) };
+    }),
+  };
+}
+
+// ---- bookmarks ------------------------------------------------------------------------------------------------------
+
+const isShared = (id: unknown) => typeof id === "string" && (id === SHARED || id.startsWith("s:"));
+
+function bookmarksApi(u: UserFn) {
+  const own = (p: any) => marksOf(store.get(String(p.id)).id);
+  const storeFor = (p: any, id: unknown) => isShared(id) ? shared : own(p);
+  const view = (p: any) => {
+    const identity = store.get(String(p.id));
+    return { identityId: identity.id, showBar: identity.bookmarksBar !== false, ...marksOf(identity.id).get(), shared: shared.get() };
+  };
+  const importTree = (p: any, tree: Tree) => {
+    const target = p.target === "shared" ? shared : own(p);
+    const folder = typeof p.folder === "string" && p.folder.trim() ? p.folder.trim() : null;
+    let n = 0;
+    if (folder) {
+      const root = target.add({ parentId: p.target === "shared" ? SHARED : "other", folder: true, title: folder });
+      n += target.put(root.id, [...(tree.bar.length ? [{ id: "", title: "Bookmarks bar", children: tree.bar, addedAt: Date.now() }] : []), ...tree.other]); // i18n-ok: imported folder name
+    } else { n += target.put(p.target === "shared" ? SHARED : "bar", tree.bar); n += target.put(p.target === "shared" ? SHARED : "other", tree.other); }
+    return n;
+  };
+  const count = (t: Tree) => flatten(t).length;
+  return {
+    "bookmarks.get": u("bookmarks.get", async p => view(p)),
+    "bookmarks.add": u("bookmarks.add", async p => {
+      const s = storeFor(p, p.parentId);
+      const node = s.add({ parentId: p.parentId, title: p.title, url: p.url, folder: p.folder === true, index: p.index });
+      return { bookmark: node, ...view(p) };
+    }),
+    "bookmarks.update": u("bookmarks.update", async p => { storeFor(p, p.bookmark).update(String(p.bookmark), { title: p.title, url: p.url }); return view(p); }),
+    "bookmarks.remove": u("bookmarks.remove", async p => { storeFor(p, p.bookmark).remove(String(p.bookmark)); return view(p); }),
+    "bookmarks.move": u("bookmarks.move", async p => {
+      const from = storeFor(p, p.bookmark), to = storeFor(p, p.parentId ?? "bar");
+      if (from === to) from.move(String(p.bookmark), p.parentId, Number(p.index));
+      else to.put(p.parentId, [from.take(String(p.bookmark))], Number.isInteger(p.index) ? p.index : undefined);
+      return view(p);
+    }),
+    "bookmarks.search": u("bookmarks.search", async p => ({ results: [...searchBookmarks(own(p).get(), String(p.q ?? "")), ...searchBookmarks(shared.get(), String(p.q ?? "")).map(b => ({ ...b, shared: true }))] })),
+    "bookmarks.export": u("bookmarks.export", async (p, _ctx, call) => {
+      const tree = p.scope === "shared" ? shared.get() : own(p).get();
+      audit.append({ actor: actorOf(call), op: "bookmarks.export", identity: String(p.id), outcome: "done", detail: { count: count(tree), scope: p.scope ?? "identity" } });
+      return { count: count(tree), text: toHtml(tree) };
+    }),
+    // Import: `dryRun` says what the file holds; the view asks the user, then imports.
+    "bookmarks.import": u("bookmarks.import", async (p, _ctx, call) => {
+      const { tree, skipped } = parseHtml(String(p.html ?? ""));
+      if (p.dryRun) return { count: count(tree), skipped };
+      const n = importTree(p, tree);
+      audit.append({ actor: actorOf(call), op: "bookmarks.import", identity: String(p.id), outcome: "done", detail: { count: n } });
+      return { imported: n, skipped, ...view(p) };
+    }),
+    // Chrome / Edge / Chromium / Brave bookmark files of this computer's user: listed first, read only when the user picks one.
+    "bookmarks.sources": u("bookmarks.sources", async () => ({ sources: browserBookmarkFiles() })),
+    "bookmarks.importBrowser": u("bookmarks.importBrowser", async (p, _ctx, call) => {
+      const source = browserBookmarkFiles().find(s => s.path === p.path);
+      if (!source) throw fail("pick one of the bookmark files PKM found (bookmarks.sources)", "INVALID_ARGUMENT");
+      if (source.bytes > 20 * 1024 * 1024) throw fail("the bookmarks file is larger than 20 MB");
+      const { tree, skipped } = parseChrome(fs.readFileSync(source.path, "utf8"));
+      if (p.dryRun) return { count: count(tree), skipped, source };
+      const n = importTree({ ...p, folder: p.folder ?? `${source.browser} (${source.profile})` }, tree);
+      audit.append({ actor: actorOf(call), op: "bookmarks.import", identity: String(p.id), outcome: "done", detail: { count: n, from: `${source.browser} ${source.profile}` } });
+      return { imported: n, skipped, ...view(p) };
+    }),
+  };
+}
+
 function userApi() {
   const u = (what: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => unknown) => async (p: any, ctx: PluginContext, call: CallInfo) => {
     userOnly(call, what);
@@ -774,6 +1192,8 @@ function userApi() {
     "identities.delete": u("identities.delete", async (p, ctx) => {
       for (const w of [...windows.values()]) if (w.identity.id === p.id) await w.close().catch(() => undefined);
       store.delete(p.id);
+      logs.delete(p.id);
+      marks.delete(p.id);
       grants.revoke({ identityId: p.id });
       await ctx.call("pkm.secrets", "delete", { key: secretKey(p.id) }).catch(() => undefined);
       return { deleted: true };
@@ -884,13 +1304,19 @@ function userApi() {
     // Live view: the latest screencast frame of a tab (long poll with `since`), the user's input, navigation.
     "view.frame": u("view.frame", async p => {
       const w = windowOf(p.window);
-      const { view, started, targetId } = liveView(w, p.tab, { quality: p.quality, maxWidth: p.maxWidth, maxHeight: p.maxHeight });
+      // Without a tab: the window's active tab. Only that one streams; the others' screencasts stop at once.
+      const opts = { quality: p.quality, maxWidth: p.maxWidth, maxHeight: p.maxHeight };
+      const { view, started, targetId } = liveView(w, p.tab, opts);
+      for (const [k, v] of views) if (k.startsWith(`${w.id}:`) && k !== `${w.id}:${targetId}`) { views.delete(k); void v.view.stop(); }
       await started;
+      if (p.maxWidth && view.differs(opts)) await view.resize(opts).catch(() => undefined);
       let frame = await view.next(typeof p.since === "number" ? p.since : undefined, Math.min(Number(p.waitMs) || 1000, 5000));
-      if (!frame) { await view.still().catch(() => undefined); frame = view.frame; }
+      // A screencast only sends frames when the page changes (and a background page of a headless window may send
+      // none): without a fresh frame for a while, take a still one so the view never stays on an old picture.
+      if (!frame || (frame.seq === p.since && Date.now() - frame.at > 1500)) { await view.still().catch(() => undefined); frame = view.frame; }
       const tab = w.tabs.get(targetId);
       return { window: w.id, tab: targetId, url: tab?.url ?? "", title: tab?.title ?? "", handoff: handoffs.get(`${w.id}:${targetId}`) ?? null,
-        agent: grants.covers(w.identity.id, w.id).agent, frame };
+        agent: grants.covers(w.identity.id, w.id).agent, frame, tabs: w.listTabs(), closed: w.closedTabs.length, fit: w.fit };
     }),
     "view.input": u("view.input", async p => {
       const w = windowOf(p.window);
@@ -911,11 +1337,46 @@ function userApi() {
     }),
     "view.tab": u("view.tab", async p => {
       const w = windowOf(p.window);
-      if (p.action === "new") return { targetId: await w.newTab(), tabs: w.listTabs() };
-      if (p.action === "activate") { await w.activate(String(p.targetId)); return { tabs: w.listTabs() }; }
-      if (p.action === "close") { await w.closeTab(String(p.targetId)); return { tabs: w.listTabs() }; }
-      throw fail("action is new, activate or close", "INVALID_ARGUMENT");
+      const userUrl = (raw: unknown) => {
+        let url = String(raw ?? "").trim();
+        if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+        if (url && !navigable(url)) throw fail("enter an http(s) address", "INVALID_ARGUMENT");
+        return url || undefined;
+      };
+      switch (p.action) {
+        case "new": {
+          const id = await w.newTab(userUrl(p.url), p.index !== undefined ? { index: Number(p.index) } : {});
+          if (p.background) { const prev = w.listTabs().find(x => x.targetId !== id && x.active); if (prev) await w.activate(prev.targetId).catch(() => undefined); }
+          return { targetId: id, tabs: w.listTabs() };
+        }
+        case "duplicate": {
+          const from = w.tabs.get(String(p.targetId));
+          if (!from) throw fail(`no tab ${p.targetId}`);
+          const index = w.order.indexOf(String(p.targetId)) + 1;
+          return { targetId: await w.newTab(navigable(from.url) ? from.url : undefined, { index }), tabs: w.listTabs() };
+        }
+        case "activate": await w.activate(String(p.targetId)); return { tabs: w.listTabs() };
+        case "close": await w.closeTab(String(p.targetId)); return { tabs: w.listTabs() };
+        case "move": w.moveTab(String(p.targetId), Number(p.index)); return { tabs: w.listTabs() };
+        case "restore": { const id = await w.restoreTab(); if (id) await w.activate(id).catch(() => undefined); return { targetId: id, tabs: w.listTabs() }; }
+        default: throw fail("action is new, duplicate, activate, close, move or restore", "INVALID_ARGUMENT");
+      }
     }),
+    // The live view's size: pages of the window are laid out at the pane's size and pixel ratio (fit), or keep the
+    // window's own size and are shown letterboxed (fit: false).
+    "view.fit": u("view.fit", async p => {
+      const w = windowOf(p.window);
+      await w.setFit(p.fit === false ? null : { width: Number(p.width), height: Number(p.height), dpr: Number(p.dpr) || 1 });
+      return { fit: w.fit };
+    }),
+    // The page's selected text, so the view can copy it (Ctrl+C in the live view).
+    "view.selection": u("view.selection", async p => {
+      const w = windowOf(p.window);
+      const { targetId } = w.sessionOf(p.tab);
+      return { text: String(await inPage(w, targetId, () => String(getSelection?.() ?? "").slice(0, 100_000)).catch(() => "")) };
+    }),
+    ...inspectorApi(u),
+    ...bookmarksApi(u),
     // The session list: every open window with its tabs (small screenshots) and its recent agent activity.
     sessions: u("sessions", async p => {
       const log = audit.list(500);
@@ -963,6 +1424,7 @@ async function sweepLeftovers(ctx: PluginContext) {
 export default definePlugin({
   async activate(ctx) {
     store = new IdentityStore(ctx.dataDir);
+    shared = new BookmarkStore(path.join(ctx.dataDir, "bookmarks-shared.json"), "s:");
     audit = new Audit(ctx.dataDir);
     await sweepLeftovers(ctx).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshIndicators(); }, 5000);
@@ -975,6 +1437,7 @@ export default definePlugin({
     views.clear();
     await Promise.all([...windows.values()].map(w => w.kill().catch(() => undefined)));
     windows.clear();
+    for (const l of logs.values()) l.flush();
   },
   commands: {
     windows: async () => ({ windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, false)) }),

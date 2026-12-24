@@ -72,7 +72,7 @@ test("Browser view: click through every part without page errors (en, zh-hans)",
   await view.locator("#checks .codicon-eye").waitFor();
   assert.match(await view.locator("#checks li").last().textContent(), /Sites see.*·/);
   await shot("en-03-overview-running");
-  const parts = ["location", "cookies", "audio", "agents"];
+  const parts = ["location", "data", "audio", "agents"];
   await view.locator("#list .pkm-tree-item", { hasText: "Tokyo shopping" }).click();
   for (const [n, part] of parts.entries()) {
     await view.locator(`#parts [data-value="${part}"]`).click();
@@ -96,13 +96,13 @@ test("Browser view: click through every part without page errors (en, zh-hans)",
   await shot("en-10-sessions");
   // Live view: the page drawn inside PKM, used with the mouse and keyboard; navigation from the address field.
   await view.locator("#tabs li button[title='Show live']").first().click();
-  await view.locator('[data-part="live"]:not([hidden]) #liveFrame[src^="data:image/jpeg"]').waitFor({ timeout: 20_000 });
+  await view.locator('[data-part="live"]:not([hidden]) #liveView canvas[data-frames]').waitFor({ timeout: 20_000 });
   await view.locator("#liveUrl").fill(site.url("/live.html"));
   await view.locator("#liveUrl").press("Enter");
   await view.locator("#liveUrl[value$='/live.html'], #liveUrl").first().waitFor();
   const read = async () => JSON.parse((await k.call("tools.call", { name: "pkm.realbrowser/read", arguments: { window: w.windowId, what: "text", selector: "#echo" } })).content[0].text).text;
   for (let i = 0; i < 200 && (await read().catch(() => "")) !== "empty"; i++) await new Promise(r => setTimeout(r, 100));
-  const box = await view.locator("#liveFrame").boundingBox();
+  const box = await view.locator("#liveView canvas").boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
   await page.keyboard.type("hi there");
   for (let i = 0; i < 200 && (await read()) !== "typed hi there"; i++) await new Promise(r => setTimeout(r, 100));
@@ -112,7 +112,7 @@ test("Browser view: click through every part without page errors (en, zh-hans)",
   await view.locator("#list .pkm-tree-item", { hasText: "Berlin work" }).click();
   await view.locator("#inView").check();
   await view.locator("#launch").click();
-  await view.locator('[data-part="live"]:not([hidden]) #liveFrame[src^="data:image/jpeg"]').waitFor({ timeout: 30_000 });
+  await view.locator('[data-part="live"]:not([hidden]) #liveView canvas[data-frames]').waitFor({ timeout: 30_000 });
   await shot("en-12-inside-pkm");
   const berlin = (await rb("state")).windows.find(x => x.identity === "Berlin work");
   assert.equal(berlin.headless, true);
