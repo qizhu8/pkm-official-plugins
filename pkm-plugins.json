@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 17,
+  "sequence": 18,
   "plugins": [
     {
       "id": "example.hello",
@@ -708,6 +708,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.2.4",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ba6322bbe0b80187bcdf240853e6086784f50b716d33d6ba9bf2f27ade163bb4",
+            "size": 168140,
+            "path": "artifacts/pkm.phone-notify-0.2.4.tgz"
+          },
+          "manifestSha256": "4056c8afffb7cdf03169fa1138244181ebc41cb06263620455b277f11c16784d",
+          "changelog": "- Connect a phone by scanning one code, from any network, with nothing to copy. The phone registers with Bark's server\n  under a key PKM put in the code; PKM sees that and adds it. It no longer connects to this computer, so PKM opens no\n  port for it (the local-network permission is gone), and people you invite can be anywhere.\n- The first notification arrives by itself, also when you allow the device keys only afterwards; it completes setup.\n- Pasting is still there under \"Other way\" and takes the whole command Bark's first page copies (`curl …`). An address\n  without a key (`YOUR_KEY`) is refused with what to copy instead.",
+          "publishedAt": "2026-12-24T21:33:04.699Z"
+        },
+        {
           "version": "0.2.3",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1053,6 +1070,13 @@
       "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
       "versions": [
         {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.4"
+          },
+          "changelog": "pkm.phone-notify 0.2.4"
+        },
+        {
           "version": "1.4.0",
           "plugins": {
             "pkm.phone-notify": "0.2.3"
@@ -1090,5 +1114,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T21:22:14.219Z"
+  "generatedAt": "2026-12-24T21:33:04.699Z"
 }
