@@ -180,13 +180,13 @@
             "any"
           ],
           "artifact": {
-            "sha256": "2a887c0bdcbcf19f55459dcca1d9503d55c2a71224d3fbd1855f46cd99836ed8",
-            "size": 259579,
+            "sha256": "c986860f67721480f6123bd0f0b0a578ae3a94fbfdf54dafdc62b82c6131df0d",
+            "size": 259631,
             "path": "artifacts/pkm.realbrowser-0.6.0.tgz"
           },
-          "manifestSha256": "d57b828e39cd680be0b1c5aed8c4683f95b680a58a3420949bbc5321430b785c",
+          "manifestSha256": "93fedea3a76a5349402a7a370d17293d508132f1b5a0c6cb2db383b722081e36",
           "changelog": "- **Browse** (the live view) is a browser that fills the pane: the page is laid out at the pane's size and pixel ratio\n  (Fit; headed windows keep their size, letterboxed), drawn on one canvas without flicker, resized with the pane,\n  narrow or wide; **Full panel** keeps only the tabs and the page. Keys, IME text, paste, drags and double-clicks reach\n  the page; Escape gives the keys back to PKM.\n- **Tabs**: a tab strip with titles, icons, loading and sound indicators; new (+, Ctrl+T), close (×, Ctrl+W), switch\n  (click, Ctrl+Tab, Ctrl+1…9), reorder by drag, reopen closed (Ctrl+Shift+T), duplicate, close others. Links that open\n  a new window (`target=_blank`, `window.open`) open as tabs in front instead of getting lost. Only the active tab streams.\n- **Bookmarks** per identity and a folder shared by all identities: the star (Ctrl+D), the bookmarks bar (Ctrl+Shift+B,\n  folders, drag, right-click menu, » for the rest), and a manager (search, edit, HTML import / export, import from Chrome\n  or Edge on this computer after you pick the file).\n- **Inspector** of each identity, beside the page and as the part **Activity and data**: an activity timeline (agents'\n  calls — who, what, which tab — next to your own browsing), cookies (masked values, reveal / copy, add / edit / delete,\n  filter, import / export with a confirmation, clear site data), storage (localStorage, sessionStorage, IndexedDB per\n  site), history, downloads, the network log (HAR export after a confirmation, cookies left out unless ticked),\n  permissions per site (location, notifications, camera, microphone…), what websites see (the emulation in effect and\n  what a page reads, compared), audio devices. Nothing leaves the machine.\n- Agents: tools take `tabId`; `tab` lists each tab's place, loading and sound state and moves tabs; the tab an agent\n  drives shows a robot in your tab strip. New read-only tool `bookmarks` (\"open my X bookmark\"; needs a grant).\n- The Cookies part became part of the inspector. New strings in English and Simplified Chinese (other languages show\n  English for them for now).",
-          "publishedAt": "2026-12-23T23:06:55.506Z"
+          "publishedAt": "2026-12-24T00:40:54.086Z"
         },
         {
           "version": "0.5.0",
@@ -723,5 +723,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-23T23:06:55.506Z"
+  "generatedAt": "2026-12-24T00:40:54.086Z"
 }

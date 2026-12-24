@@ -88,7 +88,12 @@
         if (ticket !== decoding) { next.close?.(); return; }
         const old = bitmap;
         bitmap = next;
-        if (size?.width && size?.height && (size.width !== display.width || size.height !== display.height)) { display = { width: size.width, height: size.height }; layout(); }
+        if (size?.width && size?.height && (size.width !== display.width || size.height !== display.height)) {
+          display = { width: size.width, height: size.height };
+          layout();
+        }
+        // The size of the picture on screen (also when the first frame already had the default size).
+        canvas.dataset.size = `${display.width}x${display.height}`;
         paint();
         old?.close?.();
         canvas.dataset.frames = String(++drawn);
