@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 9,
+  "sequence": 10,
   "plugins": [
     {
       "id": "example.hello",
@@ -510,6 +510,31 @@
           "publishedAt": "2026-12-22T22:51:20.014Z"
         }
       ]
+    },
+    {
+      "id": "pkm.phone-notify",
+      "name": "Phone notifications",
+      "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "25960fee7132b54c449514aca30e744974a4b9b6041324a70b1b7f47acd37e76",
+            "size": 156657,
+            "path": "artifacts/pkm.phone-notify-0.1.0.tgz"
+          },
+          "manifestSha256": "b4ea37ab5bf884cea1c050b3e549b3cf53b5348b6eba6e0c5b3a8cfb7d2e50eb",
+          "changelog": "- First version (Preview): phone notifications through the Bark app (iPhone, iPad). Settings › Phone notifications:\n  My devices (QR code or pasted Bark address; on/off, quiet hours, optional end-to-end encryption), People you invite\n  (they only install Bark and open the invite; highest level and who may notify them), Rules for PKM events (approvals\n  waiting, GitHub Sync failing or in conflict, a plugin crashed, a machine offline, Actions, PKM Chat background tasks,\n  Desktop Control) with level, group, quiet hours and minimum severity, Activity, and Settings (server, critical alerts,\n  who may notify you, machine name, links, language).\n- `phone_notify` / `pkm.notify.phone` v1 for agents (MCP), programs (`pkm call phone_notify`), plugins and your other\n  machines over the Portal, provider-neutral; `bark_push` for your own devices. Delivered / refused / failed receipts,\n  dedupe by request_id, rate limits per caller, device and rule; critical alerts from callers ask you by default.\n- Keys only in PKM's credential broker (one consent); My devices shared with your Mine machines end to end encrypted\n  over the Portal (`plugin.call`, PKM 5.1.23); one push per event across your machines.",
+          "publishedAt": "2026-12-24T01:11:30.927Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -697,7 +722,21 @@
           "changelog": "pkm.desktop 0.1.0"
         }
       ]
+    },
+    {
+      "id": "phone-notifications",
+      "name": "Phone notifications (Preview)",
+      "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.phone-notify": "0.1.0"
+          },
+          "changelog": "pkm.phone-notify 0.1.0"
+        }
+      ]
     }
   ],
-  "generatedAt": "2026-12-22T22:51:20.014Z"
+  "generatedAt": "2026-12-24T01:11:30.927Z"
 }

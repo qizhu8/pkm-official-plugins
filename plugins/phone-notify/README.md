@@ -1,0 +1,134 @@
+# pkm.phone-notify — Phone notifications (Preview)
+
+Optional plugin (suite **Phone notifications**). PKM pushes what needs you to your phone, and agents, programs and your
+other machines can notify you — or people you invite — through one provider-neutral call. The push service today is
+[Bark](https://github.com/Finb/Bark) (iPhone, iPad, Apple Watch; free public server `api.day.app` or your own
+[bark-server](https://github.com/Finb/bark-server)); callers never see Bark, servers or keys.
+
+## Set it up (users)
+
+1. Install **Bark** from the App Store on your iPhone and open it once (allow notifications; for critical alerts also
+   allow "Critical Alerts" in Bark's settings).
+2. In PKM: Plugin Marketplace › Available › PKM Official Plugins › **Phone notifications** › Install. PKM opens
+   Plugins › Set up:
+   - **Add your iPhone** — Settings › Phone notifications › My devices › Add device. Either **Show QR code** and scan
+     it with the iPhone camera (the phone must be on the same network as this computer; it opens Bark, which registers
+     through PKM and appears here), or paste the address Bark shows on its first page
+     (`https://api.day.app/<your key>/…`).
+   - **Let PKM use the device keys** — once, in Activity › Approvals (the keys live in PKM's credential broker).
+   - **Send a test notification**.
+3. Rules (Settings › Phone notifications › Rules) decide which PKM events reach the phone; Settings there decides who
+   may notify you and whether critical alerts are allowed.
+
+Your other machines: mark them **Mine** in Portal Connections (on both machines). A device bound on one is shared with
+the others (end to end encrypted, see below); each can push to it, and the push names the machine (`[Windows] GitHub
+Sync failed: notes`). Removing a device removes it everywhere.
+
+People: **People › Invite** shows a QR code (or paste the address they send you). They only install Bark and open the
+invite; they deploy nothing. Per person: on/off, the highest level, quiet hours, and who may notify them (agents and
+programs on this machine, your other machines, or a specific other machine).
+
+## What reaches the phone (rules)
+
+| Rule | Events (topic) | Default |
+| --- | --- | --- |
+| Approvals waiting for you | `pkm.approval.changed` (pending; pushed only if still pending after *n* minutes, default 5 — you are probably away) | off (opt-in) |
+| GitHub Sync failing or in conflict | `sync.failed`, `sync.conflict` (once per problem; the notification replaces the earlier one) | on |
+| A plugin crashed or ran out of memory | `$kernel.plugin.crashed`, `$kernel.plugin.over-budget` | on (failures) |
+| One of your machines is offline | Portal members marked Mine, offline ≥ 10 min (checked every 5 min; one machine sends it) | off |
+| Actions finished or failed | `workflows.actions.run` (failed; finished when "At least" is Everything) | on |
+| PKM Chat background task needs you or ended | `chat.turn.completed` (blocked, failed, finished) | on |
+| Desktop Control waits for you | `desktop.task.changed` (review, hand-over, permission), `desktop.task.ended` | on |
+
+Per rule: level, group, quiet hours (held — recorded in Activity, not pushed), minimum severity, which device. Every
+push says what happened, whether anything is at risk and what to do, in PKM's language (English or Chinese), and its
+`url` opens the place in PKM (`vscode://uone.personal-knowledge/open?url=pkm://phone/open/<view>`, or a `pkm://` link,
+or nothing — Settings). The same event is pushed once, also when several of your machines see it (claims over the
+Portal: the first claim wins, on a tie the lower Host ID).
+
+## For agents, programs and other machines: `phone_notify` / `pkm.notify.phone` v1
+
+Provider-neutral: the contract does not change when another push service is added.
+
+| Way | Call |
+| --- | --- |
+| Agents (MCP) | tool `phone_notify {title, body?, level?, group?, url?, recipient?, request_id?, approval?}` |
+| Programs on this machine | `pkm call phone_notify --json '{"title":"Build finished","body":"All tests pass."}' --request-id build-42 --as ci` |
+| Plugins | `ctx.call("pkm.notify.phone", "send", {title, body, level?, group?, url?, recipient?, requestId?})`; `recipients`, `describe` |
+| Another machine | Portal `mcp_call` of `phone_notify` (that machine's user grants it in Portal requests › grants) |
+
+- `level`: `passive` (silent) · `active` (default) · `timeSensitive` (shows in Focus) · `critical` (rings when silenced).
+  Critical from agents, programs and other machines asks the user each time by default (`approval-required` with an
+  approval id; call again with the same `request_id` and `approval`), or is always allowed / never (Settings). PKM's own
+  rules may use critical when a rule is set to it and "PKM's own rules may send critical alerts" is on.
+- `recipient`: omitted or `me` — all your devices that are on; else a person's name or id (`recipients` lists what the
+  caller may use). Your own Mine machines may notify you; other machines only if you allow them (Settings) and only
+  the people you expose to them.
+- Result (also the MCP tool text): `{state: delivered | partial | refused | failed, requestId, recipient, level,
+  devices: [{name, state, code?, message?}], reason?, message, retryAfterMs?, approval?, duplicate?}`. Reasons:
+  `not-allowed`, `unknown-recipient`, `level-not-allowed`, `critical-not-allowed`, `approval-required`,
+  `policy-denied`, `rate-limited`, `no-devices`, `keys-locked`, `invalid`. `failed` carries the push service's message
+  (keys redacted).
+- Limits: 10 a minute per caller (burst 5), 20 a minute per device (burst 10), 6 a minute per rule (burst 3). A repeated
+  `request_id` from the same caller within 24 hours returns the first receipt (`duplicate: true`) and sends nothing.
+- Every call by an agent, program, plugin or machine passes the kernel's decision point (`pkm.authorize`, action
+  `phone.notify` / `phone.notify.critical`, resource = recipient): the user's deny rules win; decisions are audited
+  (`audit.list`). Activity (Settings › Phone notifications) lists each push: time, rule or tool and caller, title,
+  recipient, level, result — never keys or bodies.
+
+`bark_push` is the owner's low-level tool for this machine's own devices (adds Bark's `sound`, `badge` and one `device`
+by name); prefer `phone_notify`.
+
+## Security and data
+
+- **Keys**: Bark device keys and per-device encryption keys are kept in ONE credential of `pkm.credentials` (kind
+  token, scoped to the Bark servers' hosts, requester `plugin:pkm.phone-notify`). The first use asks the user once.
+  Never in the plugin's store, events, logs, Activity, the view or errors (Bark answers that quote a key are redacted).
+- **Network**: only `api.day.app` by default; your own server is allowed when you save it (the egress consent names
+  its host). The key goes in the JSON body (`POST <server>/push`), never in a URL.
+- **End-to-end encryption** (optional, per device): AES-128/192/256 in CBC, ECB or GCM with the key you set in Bark ›
+  Push encryption; a fresh IV per push (`iv`); `level` stays outside so the server can set the interruption level.
+- **Invites**: a single-use token, 30 minutes; PKM listens on the local network (your click allows it) only while an
+  invite is open; the Bark app's `register` call is passed to the Bark server and the key it returns is kept. A device
+  that registers again (new device token) may only use its own key.
+- **My devices across your machines**: over the Portal's `plugin.call` (PKM 5.1.23), only between machines marked Mine
+  on both sides; the device list merges last-writer-wins with removals as tombstones; keys are sealed for the receiving
+  machine (X25519 + HKDF-SHA256 + AES-256-GCM to its sync key, kept in its keychain via `pkm.secrets`), so the Portal
+  only carries ciphertext. Never through GitHub Sync or the Root. Each machine stores what it received in its own
+  credential broker (one consent there too).
+- Store keys: `config`, `rules`, `vault` (credential id, domains), `t:<id>` devices and people, `tomb:<id>`, `inv:<token>`,
+  `h:<time>` Activity (last 500), `dd:<scope>` request ids (24 h), `due:<approval>`, `off:<host>`, `syncDirty`,
+  `syncedAt`. Removing the plugin keeps them (and the credential) unless you delete the devices first.
+
+## Capabilities, tools, events
+
+- Provides `pkm.notify.phone` v1 (`send`, `recipients`, `describe`), `pkm.phone-notify` v1 (the Settings page: `state`,
+  `history`, `device.add|update|remove`, `invite.create|cancel`, `rules.set`, `config.set`, `server.set`, `test`,
+  `sync.now`, `keys.check`; changes are the user's only), `pkm.setup` v1 (steps `phone`, `allow`, `test`).
+- Tools: `phone_notify`, `bark_push` (MCP names claimed for first-party installs), `phone_sync` (internal, deferred;
+  refused unless Portal stamped a Mine machine).
+- Links: `pkm://phone/open/<plugin>/<view>` (or `shell/<page>`) opens that view; `pkm://phone/` this page.
+- Publishes `phone-notify.changed`, `phone-notify.sent` (no secrets).
+- Privileges: `approvals` (critical alerts from callers). Requires `pkm.credentials`, `pkm.secrets`, `pkm.authorize`,
+  `pkm.approvals`, `pkm.permissions`, `pkm.listen`, `pkm.kernel`, `pkm.links`; optional `pkm.portal`, `pkm.settings`.
+
+## Future providers
+
+The plugin talks to push services through one interface (`src/providers.ts`: deliver a push to one device with its
+secret); devices carry their provider. Bark is the only one implemented. Candidates, not implemented:
+
+- **ntfy** (ntfy.sh or self-hosted; Android and iPhone): `POST <server>/<topic>` with `Title`, `Priority` 1–5 (Bark
+  passive/active/timeSensitive/critical ↔ 2/3/4/5), `Tags`, `Click`, `Actions`; optional token or basic auth; a random,
+  unguessable topic per device; the invite would subscribe the app to it.
+- **Pushover** (paid app, iOS/Android/desktop; user key + app token; priorities −2…2, emergency with retry/expire).
+- **Gotify** (self-hosted, Android; app token; priority 0–10).
+
+## Tests
+
+`npm test` here: unit (Bark request and JSON, Bark's encryption vector and every mode as the app decrypts it, answers,
+pasted addresses, rate limits, quiet hours, redaction, sealing, claims, rule texts) and the service with a fake Bark
+server (delivery, dedupe, limits, redaction, critical gating, quiet hours, people, consent, rules, invite flow, My
+devices between two machines). With `PKM_REPO` (a built PKM 5.1.23+ checkout: Portal `plugin.call`, `pkm call`):
+`tests/kernel.e2e.test.mjs` — one kernel (consent, MCP agent and `pkm call --as ci` with dedupe, critical approval,
+rules from real events and quiet hours, invite) and two kernels as Mine peers (bind once, push from both, one push per
+shared event, unbind everywhere, then a stranger's machine notifying only the person exposed to it).
