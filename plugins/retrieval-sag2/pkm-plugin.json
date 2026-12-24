@@ -1,0 +1,216 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.retrieval-sag2",
+  "name": "SAG2 multi-hop retrieval (Preview)",
+  "names": {
+    "zh-hans": "SAG2 多跳检索（预览）"
+  },
+  "description": "Experimental multi-hop retrieval: runs upstream SAG2 (Zleap-AI/SAG-Benchmark, MIT, pinned) on this computer with a local decision model (Qwen3-Reranker, Apache-2.0): BM25 seeds, decision-model evidence scoring, term activation and expansion rounds. A pkm.retrieval.backend for the Router's multi-hop route; the Router starts it in shadow mode (it only records what it would return). Never sends text off this computer.",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "privileges": [
+    "process"
+  ],
+  "provides": {
+    "capabilities": {
+      "pkm.retrieval.backend": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.setup": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.cleanup": {
+        "major": 1,
+        "multi": true
+      }
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.knowledge": 1,
+      "pkm.process": 1,
+      "pkm.permissions": 1,
+      "pkm.environments": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "events": {
+    "subscribe": [
+      {
+        "topic": "knowledge.changed",
+        "wake": true
+      },
+      {
+        "topic": "root.changed",
+        "wake": true
+      }
+    ],
+    "publish": [
+      "retrieval.backend.operation"
+    ]
+  },
+  "resources": {
+    "memoryMb": 1024,
+    "priority": "background"
+  },
+  "files": {
+    "dist/index.js": "ad31a164074272bca870b9111aabc0efb7a206f255173d6af0ec14664a5c8aba"
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "Multi-hop search: SAG2 follows evidence across several notes, skills and papers — from the first passages it picks new terms and searches again.",
+        "zh-hans": "多跳检索：SAG2 跨多篇笔记、技能和论文追踪证据——从最先找到的段落中挑出新词再检索。"
+      },
+      {
+        "en": "It starts in shadow mode: answers do not change; the Router's Performance tab shows what SAG2 would have added, so you can decide.",
+        "zh-hans": "它从影子模式开始：答案不变；路由器的“性能”页显示 SAG2 本会补充什么，由你决定是否启用。"
+      }
+    ],
+    "why": {
+      "en": "Upstream SAG2 and its decision model run on this computer: your text never leaves it (the hosted decision model of the paper is not used).",
+      "zh-hans": "上游 SAG2 及其判分模型在这台电脑上运行：你的文字不会离开这台电脑（不使用论文里的托管判分模型）。"
+    },
+    "next": {
+      "en": "Installing adds only the code. Setup then asks, step by step: a Python environment (about 2.6 GB of packages), the SAG2 source (47 MB) and a decision model (Qwen3-Reranker 0.6B, 1.2 GB), the GPU, then the first index. Nothing is downloaded until you click.",
+      "zh-hans": "安装只添加代码。随后设置逐步询问：Python 环境（约 2.6 GB 的包）、SAG2 源代码（47 MB）和判分模型（Qwen3-Reranker 0.6B，1.2 GB）、GPU，然后构建第一个索引。你点击之前不会下载任何东西。"
+    },
+    "changes": [
+      {
+        "kind": "route",
+        "text": {
+          "en": "Settings › Router shows a “SAG2 multi-hop” method card with its mode (Off, Shadow, Parallel, Multi-hop stage; Shadow by default) and the upstream project it runs.",
+          "zh-hans": "设置 › 路由器 显示“SAG2 多跳”方法卡片，带模式（关闭、影子、并行、多跳阶段；默认影子）和它运行的上游项目。"
+        }
+      },
+      {
+        "kind": "background",
+        "text": {
+          "en": "When notes change, the next index generation is built in the background (about 10-20 s for 1,000 documents); the previous one answers meanwhile.",
+          "zh-hans": "笔记变化时在后台构建下一代索引（1,000 篇文档约 10–20 秒）；期间由上一代回答。"
+        }
+      }
+    ],
+    "resources": {
+      "diskBytes": 1300000000,
+      "memoryMb": 1024,
+      "cpu": "medium",
+      "text": {
+        "en": "A GPU with about 4 GB free for the 0.6B decision model; on the CPU each multi-hop search takes minutes.",
+        "zh-hans": "0.6B 判分模型需要约 4 GB 空闲显存；只用 CPU 时每次多跳检索要几分钟。"
+      }
+    },
+    "keeps": [
+      {
+        "en": "The decision models, the SAG2 source and the index, unless you tick them above.",
+        "zh-hans": "判分模型、SAG2 源代码和索引（除非在上面勾选）。"
+      },
+      {
+        "en": "The Python environment (remove it in Tools › Environments).",
+        "zh-hans": "Python 环境（在 工具 › 环境 里删除）。"
+      }
+    ],
+    "steps": [
+      {
+        "id": "python",
+        "kind": "environment",
+        "title": {
+          "en": "Python for SAG2",
+          "zh-hans": "运行 SAG2 的 Python"
+        },
+        "description": {
+          "en": "SAG2 runs in a sandboxed Python with PyTorch, transformers, jieba and a few small packages, installed from a hash-pinned list. Use one from Tools › Environments, or let PKM create one (pkm-sag2). Upstream SAG2 also needs a C compiler once.",
+          "zh-hans": "SAG2 在沙箱里的 Python 中运行，需要 PyTorch、transformers、jieba 和几个小包，按带哈希的固定清单安装。使用 工具 › 环境 里的一个，或让 PKM 创建一个（pkm-sag2）。上游 SAG2 第一次运行时还需要 C 编译器。"
+        },
+        "choices": [
+          {
+            "id": "create",
+            "title": {
+              "en": "Create a Python environment (pkm-sag2)",
+              "zh-hans": "创建 Python 环境（pkm-sag2）"
+            },
+            "description": {
+              "en": "Downloads PyTorch and transformers from PyPI (checked by hash).",
+              "zh-hans": "从 PyPI 下载 PyTorch 和 transformers（按哈希校验）。"
+            },
+            "downloadBytes": 2600000000,
+            "diskBytes": 5500000000,
+            "seconds": 600,
+            "cpu": "medium"
+          }
+        ]
+      },
+      {
+        "id": "source",
+        "kind": "download",
+        "title": {
+          "en": "SAG2 and its decision model",
+          "zh-hans": "SAG2 及其判分模型"
+        },
+        "description": {
+          "en": "Upstream SAG2 (Zleap-AI/SAG-Benchmark, MIT, pinned commit bb7f827) and a local decision model. Every file is checked against its published checksum; a stopped download continues where it stopped.",
+          "zh-hans": "上游 SAG2（Zleap-AI/SAG-Benchmark，MIT，固定提交 bb7f827）和一个本地判分模型。每个文件都按公布的校验和检查；停止的下载会从停下的地方继续。"
+        },
+        "choices": [
+          {
+            "id": "qwen3-reranker-06b",
+            "title": "SAG2 + Qwen3-Reranker 0.6B",
+            "recommended": true,
+            "downloadBytes": 1256434750,
+            "diskBytes": 1209471008,
+            "description": {
+              "en": "Recommended (Apache-2.0). Measured on your notes: 4-19 s per multi-hop search on an RTX A6000.",
+              "zh-hans": "推荐（Apache-2.0）。在你的笔记上实测：RTX A6000 上每次多跳检索 4–19 秒。"
+            }
+          },
+          {
+            "id": "qwen3-reranker-4b",
+            "title": "SAG2 + Qwen3-Reranker 4B",
+            "downloadBytes": 8106494862,
+            "diskBytes": 8061531120,
+            "description": {
+              "en": "Larger decision model (Apache-2.0, about 8 GB); needs 16 GB of GPU memory.",
+              "zh-hans": "更大的判分模型（Apache-2.0，约 8 GB）；需要 16 GB 显存。"
+            }
+          }
+        ]
+      },
+      {
+        "id": "gpu",
+        "kind": "choose",
+        "required": false,
+        "title": {
+          "en": "Use the GPU",
+          "zh-hans": "使用 GPU"
+        },
+        "description": {
+          "en": "The decision model scores about 300 passages per search: seconds on a GPU, minutes on a CPU. Allowing the GPU goes through PKM's approvals.",
+          "zh-hans": "每次检索判分模型要给约 300 段打分：GPU 上几秒，CPU 上几分钟。允许使用 GPU 需经过 PKM 的审批。"
+        }
+      },
+      {
+        "id": "index",
+        "kind": "index",
+        "title": {
+          "en": "Build the SAG2 index",
+          "zh-hans": "构建 SAG2 索引"
+        },
+        "after": [
+          "python",
+          "source"
+        ],
+        "description": {
+          "en": "SQLite FTS5 over every document's passages (no model needed for indexing; about 10-20 s for 1,000 documents). Changes later build the next generation in the background.",
+          "zh-hans": "对每篇文档的段落建立 SQLite FTS5 索引（建索引不需要模型；1,000 篇文档约 10–20 秒）。之后的改动在后台构建下一代索引。"
+        },
+        "cpu": "medium"
+      }
+    ]
+  }
+}
