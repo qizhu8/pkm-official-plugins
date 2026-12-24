@@ -124,19 +124,16 @@ const setup = setupProvider({
       const mine = await phoneOf(ctx).model.targets("mine");
       return mine.length ? { done: true, detail: L(mine.map(d => d.name).join(", "), mine.map(d => d.name).join("、")) } : { done: false };
     },
-    async run({ context }) {
-      await context.links.open("pkm://phone/open/pkm.phone-notify%2Fphone").catch(() => undefined);
-      throw new SetupError("add your iPhone in Settings › Phone notifications",
-        L("Open Settings › Phone notifications › My devices: scan the QR code with your iPhone's camera, or paste the address the Bark app shows.",
-          "打开 设置 › 手机通知› 我的设备：用 iPhone 相机扫描二维码，或粘贴 Bark 应用里显示的地址。"), "open-view",
-        L("Add your iPhone on the Phone notifications page (it is open now).", "请在“手机通知”页面添加你的 iPhone（已为你打开）。"));
-    },
+    // The user's turn, not a failure: show the page and leave the step to do; `check` completes it once a device is there.
+    async run({ context }) { await context.links.open("pkm://phone/open/pkm.phone-notify%2Fphone").catch(() => undefined); },
   },
   allow: {
     async check(ctx) {
       const s = await phoneOf(ctx).vault.state();
       return s.state === "ready" ? { done: true, detail: L("PKM may use the Bark keys", "PKM 可以使用 Bark 密钥") }
-        : s.state === "locked" ? { done: false, problem: { message: L("Waiting for your approval in Activity › Approvals", "正在等待你在 活动 › 审批 中批准"), code: "keys-locked" } } : { done: false };
+        : s.state === "locked" ? { done: false, problem: { message: L("Phone notifications needs your permission to use the Bark device keys.", "手机通知需要你允许它使用 Bark 设备密钥。"), code: "needs-approval",
+          approval: s.approval && s.approval !== "?" ? { id: s.approval, state: "pending", title: "Phone notifications wants to use the Bark device keys", kind: "permission" } : null } }
+        : { done: false };
     },
     async run({ context }) {
       const s = await phoneOf(context).vault.state();

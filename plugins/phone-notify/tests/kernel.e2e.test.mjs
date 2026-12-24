@@ -78,7 +78,15 @@ test("one kernel: consent, test, agents and programs as sources, critical approv
   const cap = await setUp(k, scratch, h, bark);
   await k.call("plugins.install", { allowUnsigned: true, path: eventsFixture(scratch, h) });
 
+  // Setup: starting the phone step is the user's turn, never "failed"; adding a device completes it.
+  const setup = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.setup", provider: "pkm.phone-notify", method, params, userAction: true });
+  const steps = async () => { const s = await setup("status"); return [s.state, ...s.steps.map(x => x.state)]; };
+  assert.deepEqual(await steps(), ["needs-setup", "todo", "blocked", "blocked"]);
+  await setup("run", { step: "phone" });
+  assert.ok(await until(async () => (await setup("status")).steps[0].state !== "running" || undefined));
+  assert.deepEqual(await steps(), ["needs-setup", "todo", "blocked", "blocked"]);
   const added = await cap("device.add", { kind: "mine", name: "iPhone", input: `${bark.url}/${KEY}/test` });
+  assert.equal((await steps())[1], "done");
   assert.equal(added.name, "iPhone");
   const tested = await consent(k, cap);
   assert.equal(tested.devices[0].state, "delivered");

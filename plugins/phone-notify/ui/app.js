@@ -52,6 +52,14 @@
     render();
   }
 
+  let offered = false;
+  /** No phone yet: the page starts with the add panel open (once; the user may close it by adding or leaving). */
+  function offerFirst() {
+    if (offered) return;
+    offered = true;
+    if (!state.devices.length) $("addMine").click();
+  }
+
   function render() {
     if (!state) return;
     renderBanners();
@@ -63,6 +71,7 @@
     renderSources();
     renderSettings();
     if (tab === "activity") void renderHistory();
+    offerFirst();
   }
 
   function renderBanners() {
