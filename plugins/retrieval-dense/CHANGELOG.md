@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0
+
+- Permissions through PKM's global approvals (SDK 1.89 `permissionGate` / `requestPermission`): the Python folder the
+  model needs, a model download and a folder import are one normal approval with a plain title ("Dense retrieval wants
+  to use the Python in ~/pkm-envs/pkm-dense") that Activity › Approvals, the VS Code notice and the attention dot show
+  too. The warning in Settings › Retrieval models, the Router card and Plugins › Set up show Allow / Deny / Details
+  bound to it; once allowed the index build goes on by itself, refused it stays paused with Ask again (no new approval
+  on every rebuild).
+- `status` adds `approval` (state `needs-permission`); the setup steps carry it (`problem.approval`), so the strip above
+  the view names the step and offers Allow / Deny instead of "has a setup problem". A permission need is no longer
+  reported as a failed index build, and messages no longer end in "..".
+- Needs PKM SDK 1.89 or newer.
+
 ## 1.2.1
 
 - UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).

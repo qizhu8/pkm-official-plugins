@@ -15,7 +15,7 @@
     "ar": "مرحبًا"
   },
   "description": "Template plugin: one command, one MCP tool, one capability and one view.",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -100,7 +100,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "a80dcfc1c36c6edf8b7f69d10d35aa2669d521b12ef4d9e76bd854496670f9e9",
+    "dist/index.js": "57c36e97174f48af679caaf2627df27a930891ba7b80cbfd5e0cb112cc8ff20f",
     "ui/index.html": "071a27a4a927183e71c56b951006f80af8a3ae156d6ddfa0ebd0dd0effbc2c05",
     "ui/locales/ar.js": "596049e0bc2f1999b2badd3c71a009cc92e74fc9644f96f96f2062bb5db68e84",
     "ui/locales/de.js": "403514987fd3ac7964e6365b9e5ff8c02db5c46f6a5d767666d885e6c06252ce",
@@ -115,8 +115,8 @@
     "ui/locales/zh-hans.js": "faa329fcb19a02763d4e58bf714c4b376a95718df94e5487dd316c9073ee57f1",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
-    "ui/pkm-ui/pkm-ui.css": "de8de7c79e4f52a88a09ce4fc40e0eef762fd6e2d0a16b4d5ba7b1b0e0828b57",
-    "ui/pkm-ui/pkm-ui.js": "14c915daddde9dbef2551537ac9b1497d62b2def2835ad5797044889165b42b7"
+    "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
+    "ui/pkm-ui/pkm-ui.js": "27813cd44fdacec0be2f3439b0136d3278125cdff6bb04573ee8172c7e4c3e3d"
   },
   "setup": {
     "gives": [

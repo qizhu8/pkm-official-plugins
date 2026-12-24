@@ -9,7 +9,7 @@
  *
  * Nothing is downloaded or built before the user clicks.
  */
-import { type Localized, type PluginContext, type SetupCheck, SetupError, type SetupFoundChoice, setupProvider } from "@pkm/sdk";
+import { type Localized, type PermissionNeed, type PermissionRequest, type PluginContext, requestPermission, type SetupCheck, SetupError, type SetupFoundChoice, setupProvider } from "@pkm/sdk";
 import fs from "node:fs";
 import { CATALOG, catalogBytes } from "./catalog.js";
 import { download, find, installed, jobs, mb, verify } from "./models.js";
@@ -18,6 +18,10 @@ export interface SetupDeps {
   config(context: PluginContext): Promise<{ model: string | null; environment: string | null; python: string | null; threads: number; baseUrl: string }>;
   setConfig(context: PluginContext, change: Record<string, unknown>): Promise<unknown>;
   python(context: PluginContext, cfg: any): Promise<{ python: string; folder: string | null }>;
+  /** The read access the model's Python needs (asked through PKM's approvals). */
+  pythonRequest(folder: string): PermissionRequest;
+  /** The Python permission the model waits for, if it asked (pending or refused). */
+  permissionNeed(): PermissionNeed | null;
   useModel(context: PluginContext, id: string | null): Promise<void>;
   rebuild(context: PluginContext): Promise<unknown>;
   status(context: PluginContext): Promise<any>;
@@ -118,8 +122,14 @@ export function denseSetup(deps: SetupDeps) {
         const env = envs.find(e => e.id === cfg.environment) ?? envs.find(e => e.python === py.python);
         const choice = env ? envChoice(env) : null;
         // Deep check: the packages must import (in a few seconds; cached until a step changes the environment).
-        if (!await readable(context, py.folder)) return { done: false, choices, choice,
-          detail: L(`Start lets PKM read ${py.folder} and check its packages.`, `点击“开始”后 PKM 读取 ${py.folder} 并检查其中的包。`) };
+        if (!await readable(context, py.folder)) {
+          // Asked already (a pending or refused approval): Allow / Deny right on the step. Else Start asks.
+          const asked = deps.permissionNeed();
+          if (asked?.approval) return { done: false, choices, choice, problem: { message: asked.message.replace(/^(It|You did not allow it)/, m => m === "It" ? "Dense retrieval" : "You did not allow Dense retrieval"),
+            code: "needs-approval", approval: asked.approval } };
+          return { done: false, choices, choice,
+            detail: L(`Start lets PKM read ${py.folder} and check its packages.`, `点击“开始”后 PKM 读取 ${py.folder} 并检查其中的包。`) };
+        }
         const probe = probes.get(py.python);
         if (!probe?.result) {
           if (!probe) startProbe(context, py.python);
@@ -146,9 +156,9 @@ export function denseSetup(deps: SetupDeps) {
         if (choice === "create") return null;
         const target = await targetOf(context, choice);
         if (target?.folder && !await readable(context, target.folder)) {
-          const r = await context.call<{ granted: boolean }>("pkm.permissions", "request", { filesystem: [{ path: target.folder, access: "ro" }],
-            reason: `Check and run the embedding model with the Python in ${target.folder}` });
-          if (!r.granted) throw new SetupError(`PKM needs your permission to read ${target.folder}`, L("Approve it in Agentify › Activity, then click Try again.", "在 Agentify › 活动 里批准后，点击“重试”。"), "needs-approval");
+          // The user's click asks again after an earlier "no".
+          const r = await requestPermission(context, { ...deps.pythonRequest(target.folder), again: true });
+          if (!r.granted) throw SetupError.approval(r.message.replace(/^It /, "Dense retrieval "), r.approval);
         }
         return null;
       },
@@ -234,7 +244,7 @@ export function denseSetup(deps: SetupDeps) {
         // The user chose this model in Set up: another running download is replaced, not run in parallel.
         const job = await download(context, c.id, cfg.baseUrl, { replace: true });
         if ("state" in job && job.state === "needs-approval")
-          throw new SetupError(`PKM needs your permission to download from ${new URL(cfg.baseUrl).host}`, L("Approve it in Agentify › Activity, then click Try again.", "在 Agentify › 活动 里批准后，点击“重试”。"), "needs-approval");
+          throw SetupError.approval(`Dense retrieval needs your permission to download from ${new URL(cfg.baseUrl).host}`, { ...job.approval, kind: "permission", title: job.approval.title ?? "" } as any);
         started = c.id;
         return c.id;
       },
@@ -277,8 +287,11 @@ export function denseSetup(deps: SetupDeps) {
             ? L(`Embedded ${b.done} of ${b.total} texts${minutes ? ` · about ${minutes} min left` : ""}`, `已嵌入 ${b.done} / ${b.total} 段文字${minutes ? ` · 约剩 ${minutes} 分钟` : ""}`)
             : L("Reading the documents…", "正在读取文档…") } };
         }
-        if (s.model && (s.state === "runtime-error" || s.state === "error" || s.state === "needs-permission"))
-          return { done: false, problem: { message: s.message, remedy: s.state === "needs-permission" ? L("Approve it in Agentify › Activity, then click Try again.", "在 Agentify › 活动 里批准后，点击“重试”。") : remedyPython } };
+        // Waits for the Python folder: Allow / Deny right on the step (the index build goes on once allowed).
+        if (s.model && s.state === "needs-permission")
+          return { done: false, problem: { message: String(s.runtime?.problem?.message ?? s.message), code: "needs-approval", approval: s.approval ?? null } };
+        if (s.model && (s.state === "runtime-error" || s.state === "error"))
+          return { done: false, problem: { message: s.message, remedy: remedyPython } };
         return { done: false };
       },
       async run({ context, signal, report }) {
