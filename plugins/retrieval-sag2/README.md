@@ -51,6 +51,7 @@ answers; two generations are kept (`activate` rolls back). A build interrupted b
 | **E5-base control** | 0.341 | 0.00 | 0.511 / 0.734 | 0.655 | 14 / 25 ms |
 | GTE L1 + cross-encoder L2 | **0.781** | **1.00** | 0.585 / 0.789 | 0.643 | 563 / 1,078 ms |
 | SAG2 + Qwen3-Reranker 0.6B | 0.435 | 0.11 | 0.572 / **0.840** | **0.762** | 8.8 / 19.4 s |
+| SAG2 + Qwen3-Reranker 4B (gold only) | 0.560 | 0.33 | – | – | 25.8 / 59.5 s |
 | Router hybrid ∪ SAG2 (RRF) | 0.390 | 0.00 | **0.638** / 0.819 | 0.685 | 8.8 / 19.4 s |
 
 Not promoted (predeclared rule): no significant gain on the human gold set, cross-language fails (lexical seeds),
