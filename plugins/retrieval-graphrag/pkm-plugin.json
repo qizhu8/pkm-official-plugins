@@ -1,0 +1,284 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.retrieval-graphrag",
+  "name": "GraphRAG (experimental)",
+  "names": {
+    "zh-hans": "GraphRAG（实验性）"
+  },
+  "description": "Experimental, off by default: Microsoft GraphRAG (upstream graphrag 3.3.0, MIT, https://github.com/microsoft/graphrag) builds a knowledge graph of your notes with a local model (entities, relationships, Leiden communities, community reports) and answers local, global, DRIFT and basic searches. A pkm.retrieval.backend in shadow by default: the Router uses it for answers only when you turn it on. Upstream runs unchanged in a PKM Python environment; this plugin maps PKM documents in and PKM ids out.",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "privileges": [
+    "process"
+  ],
+  "provides": {
+    "capabilities": {
+      "pkm.retrieval.backend": {
+        "major": 1,
+        "multi": true
+      },
+      "pkm.retrieval-graphrag": 1,
+      "pkm.setup": {
+        "major": 1,
+        "multi": true
+      }
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.knowledge": 1,
+      "pkm.process": 1,
+      "pkm.permissions": 1,
+      "pkm.environments": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "events": {
+    "subscribe": [
+      {
+        "topic": "knowledge.changed",
+        "wake": true
+      },
+      {
+        "topic": "root.changed",
+        "wake": true
+      },
+      {
+        "topic": "pkm.approval.changed",
+        "wake": true
+      }
+    ],
+    "publish": [
+      "retrieval.backend.operation"
+    ]
+  },
+  "resources": {
+    "memoryMb": 1024,
+    "priority": "background"
+  },
+  "contributes": {
+    "tools": [
+      {
+        "name": "graphrag_search",
+        "description": "Search the user's notes with Microsoft GraphRAG (experimental; needs its graph built). mode: local (entities around the question and their notes), global (themes across all notes, from community reports; slow, many LLM calls), drift (local enriched with community context), basic (vector search over chunks). Returns an answer written by the local model plus the PKM notes it used.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global",
+                "drift",
+                "basic"
+              ],
+              "default": "local"
+            },
+            "answer": {
+              "type": "boolean",
+              "default": true,
+              "description": "false: only the notes (local/basic), no LLM answer"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "mcpDeferred": true,
+        "timeoutMs": 600000
+      }
+    ],
+    "views": [
+      {
+        "id": "graph",
+        "title": "Knowledge graph (GraphRAG)",
+        "titles": {
+          "zh-hans": "知识图谱（GraphRAG）"
+        },
+        "location": "main",
+        "entry": "ui/index.html",
+        "preview": true,
+        "group": "knowledge",
+        "icon": "type-hierarchy",
+        "areaView": {
+          "area": "research",
+          "title": "Graph",
+          "titles": {
+            "zh-hans": "图谱"
+          }
+        }
+      }
+    ],
+    "settings": [
+      {
+        "key": "serving",
+        "title": "GraphRAG in search answers",
+        "titles": {
+          "zh-hans": "GraphRAG 参与检索回答"
+        },
+        "type": "string",
+        "enum": [
+          "shadow",
+          "on"
+        ],
+        "default": "shadow",
+        "description": "shadow: the graph is built and its own tool and view work, but the Router does not use it for answers. on: it also answers the semantic route next to keyword search.",
+        "descriptions": {
+          "zh-hans": "影子：图谱照常构建，它自己的工具和视图可用，但路由器不用它回答。开启：它也回答语义路由，与关键词检索融合。"
+        }
+      }
+    ]
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "A knowledge graph of your notes: entities, their relationships and communities with written reports, built by Microsoft GraphRAG with a model on this computer.",
+        "zh-hans": "笔记的知识图谱：实体、它们之间的关系，以及带报告的社区，由 Microsoft GraphRAG 用这台电脑上的模型构建。"
+      },
+      {
+        "en": "Answers to questions about everything at once (“what themes run through my research notes?”) from the community reports, and the Graph mode in Knowledge › Research.",
+        "zh-hans": "回答关于全部笔记的问题（“我的研究笔记里有哪些主题？”），依据社区报告；以及 知识 › 研究 里的“图谱”模式。"
+      }
+    ],
+    "why": {
+      "en": "Experimental: building the graph asks a language model about every chunk of every note (hours on one GPU for a few thousand chunks). By default it runs in shadow and never changes your search results.",
+      "zh-hans": "实验性：构建图谱要让语言模型读每篇笔记的每个分块（几千个分块在一块 GPU 上要几个小时）。默认以影子模式运行，不改变你的检索结果。"
+    },
+    "next": {
+      "en": "Installing adds only the code. PKM then opens its setup: a Python environment with graphrag 3.3.0 (about 350 MB download), the model server to use, then the first graph build. Nothing is downloaded or sent anywhere until you click.",
+      "zh-hans": "安装只添加代码。随后 PKM 打开它的设置：装有 graphrag 3.3.0 的 Python 环境（约 350 MB 下载）、要使用的模型服务，然后第一次构建图谱。你点击之前不会下载或发送任何东西。"
+    },
+    "steps": [
+      {
+        "id": "python",
+        "kind": "environment",
+        "title": {
+          "en": "Python with Microsoft GraphRAG",
+          "zh-hans": "装有 Microsoft GraphRAG 的 Python"
+        },
+        "description": {
+          "en": "Upstream graphrag 3.3.0 (MIT) from PyPI, pinned; the plugin's graphrag.lock lists every package with its SHA-256. Use one from Tools › Environments or let PKM create one (pkm-graphrag).",
+          "zh-hans": "来自 PyPI 的上游 graphrag 3.3.0（MIT），固定版本；插件的 graphrag.lock 列出每个包及其 SHA-256。使用 工具 › 环境 里的一个，或让 PKM 创建一个（pkm-graphrag）。"
+        },
+        "choices": [
+          {
+            "id": "create",
+            "title": {
+              "en": "Create a Python environment (pkm-graphrag) with graphrag 3.3.0",
+              "zh-hans": "创建装有 graphrag 3.3.0 的 Python 环境（pkm-graphrag）"
+            },
+            "description": {
+              "en": "Downloads graphrag and its packages from PyPI (Python 3.11–3.13).",
+              "zh-hans": "从 PyPI 下载 graphrag 及其依赖（Python 3.11–3.13）。"
+            },
+            "downloadBytes": 350000000,
+            "diskBytes": 1300000000,
+            "seconds": 300,
+            "cpu": "medium"
+          }
+        ]
+      },
+      {
+        "id": "model",
+        "kind": "configure",
+        "title": {
+          "en": "The model that builds the graph",
+          "zh-hans": "构建图谱的模型"
+        },
+        "description": {
+          "en": "A chat model and an embedding model on a server on this computer (Ollama, vLLM, LM Studio). PKM asks once for the network access to that address. Qwen-class models read Chinese and English.",
+          "zh-hans": "这台电脑上某个服务（Ollama、vLLM、LM Studio）提供的对话模型和嵌入模型。PKM 会就访问该地址征求一次许可。Qwen 系列模型能读中文和英文。"
+        }
+      },
+      {
+        "id": "index",
+        "kind": "index",
+        "title": {
+          "en": "Build the graph",
+          "zh-hans": "构建图谱"
+        },
+        "after": [
+          "python",
+          "model"
+        ],
+        "description": {
+          "en": "Extracts entities from every chunk, finds communities and writes their reports. It runs in the background and keeps every model answer: Stop, a restart or a reboot continue where it stopped. Later changes rebuild only what changed after a quiet period (15 minutes).",
+          "zh-hans": "从每个分块抽取实体，找出社区并撰写报告。在后台运行并保存每个模型回答：停止、重启或电脑重启后都从停下的地方继续。之后的改动在安静 15 分钟后只重建改动的部分。"
+        },
+        "cpu": "high"
+      }
+    ],
+    "changes": [
+      {
+        "kind": "view",
+        "id": "graph",
+        "text": {
+          "en": "Knowledge › Research › Graph: status, communities, entities and GraphRAG search.",
+          "zh-hans": "知识 › 研究 › 图谱：状态、社区、实体和 GraphRAG 检索。"
+        }
+      },
+      {
+        "kind": "tool",
+        "id": "graphrag_search",
+        "text": {
+          "en": "Agents can ask GraphRAG (local, global, DRIFT, basic).",
+          "zh-hans": "智能体可以使用 GraphRAG 检索（local、global、DRIFT、basic）。"
+        }
+      },
+      {
+        "kind": "route",
+        "text": {
+          "en": "Settings › Router shows a GraphRAG card in shadow; turning it on lets it answer next to keyword search.",
+          "zh-hans": "设置 › 路由器 显示一张影子模式的 GraphRAG 卡片；开启后它与关键词检索一起回答。"
+        }
+      }
+    ],
+    "resources": {
+      "diskBytes": 1500000000,
+      "memoryMb": 1500,
+      "cpu": "high",
+      "text": {
+        "en": "The model server does the heavy work (a GPU is strongly recommended); the graph and upstream's cache take a few hundred MB for a few thousand notes.",
+        "zh-hans": "繁重的工作由模型服务完成（强烈建议使用 GPU）；几千篇笔记的图谱和上游缓存占用几百 MB。"
+      }
+    },
+    "keeps": [
+      {
+        "en": "The graph and upstream's cache in the plugin's data folder, unless you tick them.",
+        "zh-hans": "插件数据文件夹里的图谱和上游缓存（除非勾选）。"
+      },
+      {
+        "en": "The Python environment (remove it in Tools › Environments) and your model server.",
+        "zh-hans": "Python 环境（在 工具 › 环境 里删除）和你的模型服务。"
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "3daf7beaa479cb5d315dfe68ac92fa36ca9872bea99d6adc299c536a6509328a",
+    "ui/graph.js": "0b7490cd9d2fd84ec0d7fbba6a33a1e2b1cb30705fae0f9065d92ad52fee27ab",
+    "ui/index.html": "6b11d8b23b64d79dc6aba39fcce1e55fe997756ae716df3a779627263c2ea30d",
+    "ui/locales/en.js": "21681cec8f10562e1bfb11b2061243e7e0a8eadb231507158e51b3b925eeb64d",
+    "ui/locales/zh-hans.js": "a6710717fb74f7ea187b5a2e21ad7c0ad68029874be2d017ac7f441a9b92984a",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
+    "ui/pkm-ui/pkm-ui.js": "5f5384841446c82eb9923e2c45cc001684c3139cc841b9aa2680861a448f7ac8"
+  }
+}

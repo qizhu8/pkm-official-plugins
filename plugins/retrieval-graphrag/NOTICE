@@ -1,0 +1,44 @@
+pkm.retrieval-graphrag — third-party software it runs
+
+Microsoft GraphRAG
+  Package:   graphrag 3.3.0 (PyPI, https://pypi.org/project/graphrag/3.3.0/) and its sub-packages graphrag-cache,
+             graphrag-chunking, graphrag-common, graphrag-input, graphrag-llm, graphrag-storage, graphrag-vectors 3.3.0
+  Source:    https://github.com/microsoft/graphrag (tag v3.3.0, released 2026-10-08)
+  Licence:   MIT License, Copyright (c) Microsoft Corporation.
+  How used:  installed unmodified into a PKM Python environment (pkm-graphrag) and imported by python/pkm_graphrag.py.
+             This plugin does not copy or vendor any GraphRAG source. python/graphrag.lock pins every package of the
+             environment with its SHA-256 (generated with `uv pip compile --generate-hashes`).
+
+  MIT License text (from the upstream repository):
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+    the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+    THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+Deviations from upstream behaviour (all in python/pkm_graphrag.py, none patch upstream code):
+  1. Settings: PKM writes upstream's default `graphrag init` project and overrides only the model endpoints, the input
+     format (JSONL with PKM ids), storage folders, the SQLite cache location (shared by all generations), the vector
+     size, concurrency and the entity types (adds project/system/method/concept/paper/tool for notes about research and
+     software). Prompts are upstream's unchanged.
+  2. Document ids: `<pkm skill_id>@<first 8 hex of sha256(title, body)>` is both upstream's id and title, so upstream's
+     title-based change detection sees an edited note as a new document; results strip the suffix again.
+  3. Updates: instead of upstream's `standard-update` (which only appends documents with new titles and keeps deleted
+     ones), PKM re-runs the standard pipeline into a new generation with upstream's own LLM cache: unchanged chunks and
+     unchanged community reports are answered from the cache, deletions and edits are exact.
+  4. Offline: LITELLM_LOCAL_MODEL_COST_MAP=True (LiteLLM would fetch a price list from GitHub), TIKTOKEN_CACHE_DIR and
+     NLTK_DATA point into the plugin's folder (upstream downloads them on first use), HF_HUB_OFFLINE=1.
+  5. Network: the sandbox has none; a loopback relay forwards to PKM's egress proxy, which reaches only the model-server
+     address the user allowed.
+  6. Retrieval-only search (the Router's backend `search`): upstream's local-search context builder ranks the notes
+     without asking the LLM for an answer; `graphrag_search` and the Graph view call upstream's full local / global /
+     DRIFT / basic search.

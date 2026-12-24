@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="gr.view.title">Knowledge graph (GraphRAG)</title>
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <style>
+    .page { padding: var(--pkm-gap-m); max-width: 1200px; display: grid; gap: var(--pkm-gap-m); }
+    .cols { display: grid; gap: var(--pkm-gap-m); grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
+    .list { display: grid; gap: var(--pkm-gap-xs); max-height: 520px; overflow: auto; }
+    .item { text-align: start; display: grid; gap: 2px; }
+    .item.sel { outline: 2px solid var(--pkm-focus, currentColor); }
+    .answer { white-space: pre-wrap; }
+    .figures { display: grid; gap: var(--pkm-gap-m); grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); }
+    .upstream { font-size: var(--pkm-fs-xs); }
+    .search { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-s); align-items: center; }
+    .search input { flex: 1 1 280px; }
+    .chips { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-xs); }
+  </style>
+</head>
+<body>
+  <div class="pkm-view"><div class="page">
+    <div id="banner" class="pkm-banner" role="status"></div>
+    <div id="approval"></div>
+    <p class="pkm-meta upstream" id="upstream"></p>
+
+    <section>
+      <div class="pkm-section-head">
+        <h2 data-i18n="gr.status.title">Graph</h2>
+        <div class="pkm-toolbar" id="actions"></div>
+      </div>
+      <div class="pkm-card"><div class="figures" id="figures"></div></div>
+      <div class="pkm-field"><label for="serving" data-i18n="gr.serving.label">In search answers</label>
+        <select id="serving" class="pkm-select">
+          <option value="shadow" data-i18n="gr.serving.shadow">Shadow: built, not used for answers</option>
+          <option value="on" data-i18n="gr.serving.on">On: answers next to keyword search</option>
+        </select></div>
+      <p class="pkm-meta" id="privacy"></p>
+    </section>
+
+    <section>
+      <div class="pkm-section-head"><h2 data-i18n="gr.search.title">Ask the graph</h2></div>
+      <div class="search">
+        <input id="q" class="pkm-input" type="search" data-i18n-placeholder="gr.search.placeholder" placeholder="What themes run through my research notes?">
+        <select id="mode" class="pkm-select" data-i18n-aria-label="gr.mode.label" aria-label="Search mode">
+          <option value="global" data-i18n="gr.mode.global">Global: themes across all notes</option>
+          <option value="local" data-i18n="gr.mode.local">Local: entities around the question</option>
+          <option value="drift" data-i18n="gr.mode.drift">DRIFT: local with community context</option>
+          <option value="basic" data-i18n="gr.mode.basic">Basic: vector search over chunks</option>
+        </select>
+        <button id="ask" class="pkm-btn primary" type="button" data-i18n="gr.search.ask">Ask</button>
+      </div>
+      <p class="pkm-meta" data-i18n="gr.search.hint">Global search asks the model about every community report: it can take minutes.</p>
+      <div id="result"></div>
+    </section>
+
+    <section class="cols">
+      <div>
+        <div class="pkm-section-head"><h2 data-i18n="gr.communities.title">Communities</h2></div>
+        <div class="list" id="communities"></div>
+      </div>
+      <div>
+        <div class="pkm-section-head"><h2 data-i18n="gr.detail.title">Details</h2>
+          <div class="pkm-toolbar"><input id="entityQ" class="pkm-input" type="search" data-i18n-placeholder="gr.entities.find" placeholder="Find an entity"></div></div>
+        <div id="detail" class="pkm-card"></div>
+      </div>
+    </section>
+  </div></div>
+  <script src="graph.js"></script>
+</body>
+</html>
