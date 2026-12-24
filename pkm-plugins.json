@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 12,
+  "sequence": 13,
   "plugins": [
     {
       "id": "example.hello",
@@ -208,6 +208,23 @@
       "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d25833352425000fe248212ddd98477cac001e025fad38aebe7c5ffc2ca35cf0",
+            "size": 268142,
+            "path": "artifacts/pkm.realbrowser-0.7.1.tgz"
+          },
+          "manifestSha256": "dffc6a140901ef8a47bdfbf6c82d7c79eea693ffc6f3e8868cdd15a68ccbcab2",
+          "changelog": "- Chromium and the small helper programs (the Linux secret service check, `pactl`) start through `@pkm/sdk/process`\n  (SDK 1.94): in a Windows AppContainer Node's own pipes for a child hang `spawn` for ever (libuv before 1.53); there\n  the SDK gives the child pipes in the container's own namespace. No change elsewhere. Needs PKM SDK 1.94.",
+          "publishedAt": "2026-12-24T06:28:48.067Z"
+        },
         {
           "version": "0.7.0",
           "minKernel": "0.1.0",
@@ -780,6 +797,13 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.7.0",
+          "plugins": {
+            "pkm.realbrowser": "0.7.1"
+          },
+          "changelog": "pkm.realbrowser 0.7.1"
+        },
+        {
           "version": "1.6.0",
           "plugins": {
             "pkm.realbrowser": "0.7.0"
@@ -969,5 +993,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T05:06:58.263Z"
+  "generatedAt": "2026-12-24T06:28:48.067Z"
 }

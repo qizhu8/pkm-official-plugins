@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Chromium and the small helper programs (the Linux secret service check, `pactl`) start through `@pkm/sdk/process`
+  (SDK 1.94): in a Windows AppContainer Node's own pipes for a child hang `spawn` for ever (libuv before 1.53); there
+  the SDK gives the child pipes in the container's own namespace. No change elsewhere. Needs PKM SDK 1.94.
+
 ## 0.7.0
 
 - Access an agent needs (use an identity, its audio, its cookies) is asked as one global approval instead of "ask them
