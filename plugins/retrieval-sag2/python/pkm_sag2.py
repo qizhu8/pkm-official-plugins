@@ -205,6 +205,7 @@ def make_reranker(local_reranker, path: str, *, device: str = "cuda", batch_size
 
 
 MAX_CANDIDATE_TOKENS = 4096
+BATCH_TOKENS = 24_576
 
 
 def _prefix_cached_rank(self, query: str, documents: list[str], instruction: str) -> dict:
@@ -239,8 +240,17 @@ def _prefix_cached_rank(self, query: str, documents: list[str], instruction: str
     with torch.inference_mode():
         cache = self.engine.model(input_ids=torch.tensor([shared], device=self.device), use_cache=True).past_key_values
         order = sorted(range(len(docs)), key=lambda i: len(docs[i]))
-        for start in range(0, len(order), self.batch_size):
-            idx = order[start : start + self.batch_size]
+        # Batches bounded by tokens as well as rows: each row attends over the shared prefix plus its own tokens.
+        batches, current = [], []
+        for i in order:
+            count = len(current) + 1
+            if current and (count > self.batch_size or count * (len(shared) + len(docs[i])) > BATCH_TOKENS):
+                batches.append(current)
+                current = []
+            current.append(i)
+        if current:
+            batches.append(current)
+        for idx in batches:
             batch = [docs[i] for i in idx]
             width = max(map(len, batch))
             ids = torch.full((len(batch), width), pad, dtype=torch.long, device=self.device)

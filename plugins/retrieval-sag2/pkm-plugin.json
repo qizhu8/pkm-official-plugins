@@ -60,7 +60,7 @@
     "priority": "background"
   },
   "files": {
-    "dist/index.js": "ad31a164074272bca870b9111aabc0efb7a206f255173d6af0ec14664a5c8aba"
+    "dist/index.js": "64151653aaa423b10172567ad5d03999a22edd2ce779d8b09d387020790d0688"
   },
   "setup": {
     "gives": [
