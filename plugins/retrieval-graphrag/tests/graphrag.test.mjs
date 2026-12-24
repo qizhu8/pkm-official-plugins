@@ -183,6 +183,12 @@ test("changes are batched into one update build that only pays for what changed;
   const r = await backend("search", { query: "Nsight CUDA Kernel", route: "graph" });
   assert.ok(r.hits.every(h => h.skill_id !== "skill:Coding/Profile"));
   assert.ok(fs.existsSync(path.join(host.dataDir(ID), "graph/gen-000001")), "the previous generation is kept");
+  // Uninstall: the graph and the cache of model answers (text about the user's notes) go when the user ticks them.
+  const plan = await host.call("pkm.cleanup", "plan", {}, undefined, { provider: ID });
+  assert.ok(plan.items[0].bytes > 0);
+  await host.call("pkm.cleanup", "purge", { items: ["graph"] }, undefined, { provider: ID });
+  assert.equal(fs.existsSync(path.join(host.dataDir(ID), "graph")), false);
+  assert.equal((await backend("status")).state, "not-built");
 });
 
 test("a real model server is reached only after the user allows its address (PKM's approvals)", { skip: !python3 && "needs python3" }, async t => {

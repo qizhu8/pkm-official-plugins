@@ -10,10 +10,10 @@
  * this file maps PKM documents in and PKM ids out, keeps generations, and turns upstream's progress into the
  * Retrieval worker's lifecycle (lifecycle.ts).
  */
-import { definePlugin, type Operation, type PermissionRequest, permissionGate, type PkmEvent, type PluginContext, startOperation } from "@pkm/sdk";
+import { definePlugin, type Operation, type PermissionRequest, permissionGate, type PkmEvent, type PluginContext, requestPermission, startOperation } from "@pkm/sdk";
 import { BuildProcess, type BuildEvent, detached, provision, Server } from "./adapter.js";
 import { type BuildProgress, type Counts, Pace, type Phase, PHASES, plan, PRIOR_SECONDS_PER_CHUNK, progressWords, readyWords, unitOf } from "./lifecycle.js";
-import { graphSetup } from "./setup.js";
+import { graphSetup, TOKENIZER_HOST } from "./setup.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -101,6 +101,8 @@ export function endpointHosts(cfg: Pick<Config, "llm" | "embedding">): string[] 
 export const networkRequest = (hosts: string[]): PermissionRequest => ({ network: hosts,
   reason: `Reach the model server GraphRAG uses (${hosts.join(", ")}); your notes go to it to build the graph`,
   want: { en: `reach the model server at ${hosts.join(", ")}`, "zh-hans": `访问 ${hosts.join("、")} 上的模型服务` } });
+const tokenizerRequest: PermissionRequest = { network: [TOKENIZER_HOST], reason: "Download the tokenizer table Microsoft GraphRAG splits notes with (tiktoken o200k_base, about 3.6 MB, once)",
+  want: { en: `download the tokenizer table from ${TOKENIZER_HOST}`, "zh-hans": `从 ${TOKENIZER_HOST} 下载分词表` } };
 const ownWords = (m: string) => m.replace(/^It /, "GraphRAG ").replace(/^You did not allow it /, "You did not allow GraphRAG ");
 
 function resume(context: PluginContext) {
@@ -123,10 +125,27 @@ export async function python(context: PluginContext, cfg: Config): Promise<{ pyt
 }
 
 /** Everything the helper needs before it may run: the Python folder and the model server, through the approvals. */
-async function permitted(context: PluginContext, cfg: Config, py: { folder: string | null }): Promise<boolean> {
-  if (py.folder && py.folder !== "/usr" && !py.folder.startsWith("/usr/")) {
+const outsideUsr = (folder: string | null): folder is string => !!folder && folder !== "/usr" && !folder.startsWith("/usr/");
+/**
+ * The interpreter a venv links to (pyvenv.cfg `home`, e.g. a conda or pyenv Python): the sandboxed child must see that
+ * folder too, or `python` does not even start. Read with `readlink -f` in a child once the venv folder is granted.
+ */
+async function baseFolder(context: PluginContext, python: string): Promise<string | null> {
+  try {
+    const r = await context.call<any>("pkm.process", "run", { argv: ["readlink", "-f", python], limits: { timeoutMs: 10_000 } }, { deadlineMs: 15_000 });
+    const target = String(r.stdout ?? "").trim();
+    return r.exitCode === 0 && target.startsWith("/") ? path.dirname(path.dirname(target)) : null;
+  } catch { return null; }
+}
+async function permitted(context: PluginContext, cfg: Config, py: { python: string; folder: string | null }): Promise<boolean> {
+  if (outsideUsr(py.folder)) {
     const r = await gate.request(context, "python", pythonRequest(py.folder), () => resume(context));
     if (!r.granted) { runtimeProblem = { message: ownWords(r.message), needs: "permission", approval: r.approval }; return false; }
+    const base = await baseFolder(context, py.python);
+    if (outsideUsr(base) && base !== py.folder && !base.startsWith(`${py.folder}/`)) {
+      const b = await gate.request(context, "python-base", pythonRequest(base), () => resume(context));
+      if (!b.granted) { runtimeProblem = { message: ownWords(b.message), needs: "permission", approval: b.approval }; return false; }
+    }
   }
   const hosts = endpointHosts(cfg);
   if (hosts.length && !cfg.fake) {
@@ -511,6 +530,17 @@ export default definePlugin({
     },
     "pkm.retrieval-graphrag": {
       overview: async (_p, context) => overview(context),
+      /** Upstream's tokenizer table into the plugin's folder (once; the network access is asked through the approvals). */
+      provision: async (_p, context) => {
+        const cfg = await config(context);
+        const py = await python(context, cfg);
+        if (!await permitted(context, { ...cfg, llm: null, embedding: null }, py)) return { state: "needs-approval", approval: runtimeProblem?.approval ?? null, message: runtimeProblem?.message };
+        const r = await requestPermission(context, tokenizerRequest);
+        if (!r.granted) return { state: "needs-approval", approval: r.approval, message: r.message };
+        await provision(context, { python: py.python, work: work(context), config: {} });
+        runtimeProblem = null;
+        return { state: "done" };
+      },
       configure: async (p, context) => { await configure(context, p); return overview(context); },
       build: async (p, context) => buildAction(context, String(p?.action ?? "start")),
       search: async (p, context) => graphSearch(context, p, { answer: p?.answer !== false, ms: 600_000 }),
@@ -518,6 +548,23 @@ export default definePlugin({
       community: async (p, context) => browse(context, "community", { community: String(p?.community ?? "") }),
       entities: async (p, context) => browse(context, "entities", { query: p?.query ?? null, limit: p?.limit ?? 50 }),
       entity: async (p, context) => browse(context, "entity", { title: String(p?.title ?? "") }),
+    },
+    // At uninstall (the shell asks): the graph and upstream's cache (which holds the model's answers about your notes).
+    "pkm.cleanup": {
+      plan: async (_p, c) => ({ items: [{ id: "graph", bytes: sizeOf(work(c)), title: { en: "the knowledge graph and the saved model answers", "zh-hans": "知识图谱和保存的模型回答" } }] }),
+      purge: async (p, c) => {
+        const items: string[] = Array.isArray(p?.items) ? p.items : [];
+        const freed: Record<string, number> = {};
+        if (items.includes("graph")) {
+          await stopBuild(c, "cancel");
+          const s = server; server = null;
+          if (s) await (s.value ?? await s.ready.catch(() => null))?.close();
+          freed.graph = sizeOf(work(c));
+          fs.rmSync(work(c), { recursive: true, force: true });
+          await c.store.commit({ changes: [{ key: "current", value: null }, { key: "build", value: null }, { key: "pending", value: null }] });
+        }
+        return { freed };
+      },
     },
     "pkm.setup": graphSetup({ config, setConfig, python, pythonRequest, networkRequest, endpointHosts, status,
       provision: (c, py) => provision(c, { python: py, work: work(c), config: {} }),
