@@ -1,0 +1,22 @@
+{
+  "name": "@pkm/plugin-retrieval-graphrag",
+  "version": "0.1.0",
+  "description": "PKM experimental GraphRAG retrieval backend: runs upstream Microsoft GraphRAG (graphrag 3.3.0, MIT) with a local model (pkm.retrieval.backend v1, shadow by default).",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json && esbuild src/index.ts --bundle --platform=node --format=esm --loader:.py=text --outfile=dist/index.js && pkm-plugin pin .",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "check": "pkm-plugin check ."
+  },
+  "dependencies": {
+    "@pkm/sdk": "^1.94.0"
+  },
+  "pkm": {
+    "optional": true,
+    "minKernel": "0.1.0",
+    "platforms": [
+      "linux-x64"
+    ]
+  }
+}
