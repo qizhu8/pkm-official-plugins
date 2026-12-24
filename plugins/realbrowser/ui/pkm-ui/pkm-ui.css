@@ -396,6 +396,9 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-banner.ok { border-inline-start-color: var(--pkm-ok); } .pkm-banner.ok > .codicon { color: var(--pkm-ok); }
 .pkm-banner.warn { border-inline-start-color: var(--pkm-warn); background: color-mix(in srgb, var(--pkm-warn) 8%, var(--pkm-raised)); } .pkm-banner.warn > .codicon { color: var(--pkm-warn); }
 .pkm-banner.err { border-inline-start-color: var(--pkm-err); background: color-mix(in srgb, var(--pkm-err) 8%, var(--pkm-raised)); } .pkm-banner.err > .codicon { color: var(--pkm-err); }
+/* Approval banner (1.4, PKM.approvalBanner): a warning bound to a pending approval, with Allow / Deny / Details. */
+.pkm-approval-banner > .pkm-approval-text { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+.pkm-approval-banner > .pkm-approval-actions { display: inline-flex; align-items: center; gap: var(--pkm-gap-xs); flex-wrap: wrap; }
 
 /* Feedback */
 .pkm-empty { margin: var(--pkm-gap-l) auto; padding: var(--pkm-gap-l) clamp(var(--pkm-gap-s), 4vw, var(--pkm-gap-l)); text-align: center; color: var(--pkm-muted); border: 1px dashed var(--pkm-border); border-radius: var(--pkm-radius-l); max-width: 520px; }

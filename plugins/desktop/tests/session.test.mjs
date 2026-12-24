@@ -74,6 +74,29 @@ test("a granted task replies by mail; the send waits for the countdown; frames a
   assert.ok(env.model.state.images.length >= 3 && env.model.state.memoryOnly, "every frame the model saw was a memory-only blob");
 });
 
+test("the grant is one global approval: allowed in Activity › Approvals the task starts; decided on the screen it is withdrawn", { skip }, async t => {
+  const env = await setup(t, [() => ({ name: "done", arguments: { status: "done", summary: "Nothing to do." } })]);
+  const started = await env.start("Tidy the desktop");
+  let approval;
+  for (let i = 0; i < 100 && !(approval = env.host.approvals("pending")[0]); i++) await new Promise(r => setTimeout(r, 30));
+  assert.ok(approval, "the grant is in Activity › Approvals too");
+  assert.match(approval.title, /^Desktop Control wants to control this computer for 30 min: Tidy the desktop/);
+  assert.deepEqual([approval.action, approval.resource, approval.detail.kind, approval.detail.feature.en], ["desktop.grant", started.taskId, "command", "Desktop Control"]);
+  assert.equal((await env.task(started.taskId)).approvalId, approval.id);
+  await env.host.decideApproval(approval.id, "approve");
+  const done = await env.until(started.taskId, t => t.state === "done");
+  assert.match(done.grant.by, /^approval:/);
+  assert.equal(done.approvalId, null);
+  assert.equal((await env.helper().request("sim.state")).overlay.card, null, "the screen card went away");
+
+  const second = await env.start("Tidy the desktop again");
+  let asked;
+  for (let i = 0; i < 100 && !(asked = env.host.approvals("pending")[0]); i++) await new Promise(r => setTimeout(r, 30));
+  await env.click("grant", "deny");
+  await env.until(second.taskId, t => t.state === "denied");
+  assert.equal(env.host.approvals().find(a => a.id === asked.id).state, "cancelled", "decided on the screen: the approval is withdrawn");
+});
+
 test("moving the mouse during the countdown pauses the task; only the user resumes it", { skip }, async t => {
   const env = await setup(t, [
     () => act("Open Outlook", [{ type: "focus_app", app: "outlook" }]),

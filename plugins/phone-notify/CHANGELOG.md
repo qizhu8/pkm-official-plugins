@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Your own Bark server: the address is asked as one global approval ("Phone notifications wants to send phone
+  notifications through <host>"), with Allow / Deny right under the address (`PKM.approvalBanner`); allowed, it is
+  saved. Before, the toast sent you to Activity › Approvals.
+- UI kit 1.4 (PKM SDK 1.91).
+
 ## 0.1.0
 
 - First version (Preview): phone notifications through the Bark app (iPhone, iPad). Settings › Phone notifications:

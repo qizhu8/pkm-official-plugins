@@ -361,11 +361,16 @@
     try { const r = await call("test", {}); PKM.toast(resultText(r), { icon: r.state === "delivered" ? "pass" : "error" }); } catch (e) { fail(e); } finally { restore(); }
     if (tab === "activity") void renderHistory();
   };
+  let serverApproval = null;
   $("saveServer").onclick = async event => {
     const restore = PKM.busy(event.currentTarget, { label: t("pn.saving") });
     try {
       const r = await call("server.set", { server: $("server").value });
       PKM.toast(r.granted ? t("pn.settings.serverSaved") : t("pn.settings.serverAsk"), { icon: r.granted ? "pass" : "warning" });
+      // The address waits for the user's permission: Allow / Deny right under it; allowed, it is saved.
+      serverApproval?.destroy();
+      serverApproval = !r.granted && r.approval ? PKM.approvalBanner($("serverApproval"), { id: r.approval,
+        onDecided: state => { if (state === "approved") $("saveServer").click(); } }) : null;
     } catch (e) { fail(e); } finally { restore(); }
     await refresh();
   };

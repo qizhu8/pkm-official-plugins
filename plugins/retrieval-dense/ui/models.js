@@ -23,7 +23,7 @@ function stateMessage(s) {
     case "building": return [s.building?.total ? t("dense.state.buildingProgress", { done: s.building.done, total: s.building.total }) : t("dense.state.building"), "", "sync"];
     case "loading": return [t("dense.state.loading"), "", "loading"];
     case "preparing": return [t("dense.state.preparing"), "", "loading"];
-    case "needs-permission": return [t("dense.state.permission"), "warn", "shield"];
+    case "needs-permission": return [t(s.approval?.state === "denied" ? "dense.state.permissionDenied" : "dense.state.permission"), "warn", "shield"];
     case "runtime-error": return [t("dense.state.runtime", { error: s.runtime?.problem?.message ?? "" }), "err", "error"];
     default: return [t("dense.state.error", { error: s.error ?? "" }), "err", "error"];
   }
@@ -47,10 +47,12 @@ function render() {
     ? `<span class="codicon codicon-warning"></span><span>${esc(t("dense.state.downloadedOff"))}</span>
       <button class="pkm-btn primary" type="button" id="switchOn" data-model="${esc(candidate.id)}"><span class="codicon codicon-check"></span> ${esc(t("dense.model.useNamed", { model: candidate.name }))}</button>`
     : `<span class="codicon codicon-${ic}"></span><span>${esc(text)}</span>`;
-  const approval = pending?.approval ?? s.runtime?.problem?.approval;
-  $("approval").innerHTML = approval ? `<div class="pkm-banner warn"><span class="codicon codicon-shield"></span><span>${esc(t("dense.approval.ask", { reason: pending?.reason ?? s.runtime?.problem?.message ?? "" }))}</span>
-    <button class="pkm-btn primary" type="button" data-decide="approve" data-id="${esc(approval.id)}">${esc(t("dense.approval.approve"))}</button>
-    <button class="pkm-btn" type="button" data-decide="deny" data-id="${esc(approval.id)}">${esc(t("dense.approval.deny"))}</button></div>` : "";
+  // A permission the model (or a download / import) waits for: Allow / Deny / Details right here, bound to the global
+  // approval (Activity › Approvals lists the same one). The state line above says only what it means for search.
+  const approval = pending?.approval ?? s.approval ?? s.runtime?.problem?.approval ?? null;
+  showApproval(approval);
+  // Waiting for a permission: the approval's banner is the one warning (its title says what; keyword search answers meanwhile).
+  $("banner").hidden = !candidate && s.state === "needs-permission" && !!approval?.id;
 
   renderModels();
 
@@ -223,19 +225,19 @@ async function act(work, retrying = false) {
   } catch (error) { PKM.toast(t("dense.failed", { error: error.message }), { icon: "error" }); }
 }
 
-const replies = new Map();
-addEventListener("message", e => { if (e.source === parent && e.data?.type === "pkm.approval.result") { replies.get(e.data.id)?.(e.data); replies.delete(e.data.id); } });
-$("approval").addEventListener("click", async e => {
-  const b = e.target.closest("[data-decide]");
-  if (!b) return;
-  const result = await new Promise(r => { replies.set(b.dataset.id, r); parent.postMessage({ type: "pkm.approval.decide", id: b.dataset.id, decision: b.dataset.decide }, "*"); });
-  // Some permissions can only be given on the computer that runs PKM (a browser elsewhere may not decide them).
-  if (result.error) { PKM.toast(/remote|this machine|local/i.test(result.error) ? t("dense.approval.local") : t("dense.failed", { error: result.error }), { icon: "error" }); return; }
-  const retry = pending?.retry;
-  pending = null;
-  if (result.state === "approved") await act(retry ?? (() => models("check").then(r => { checked = r; showChecked(); return null; })));
-  else await load();
-});
+let approvalUi = null;
+function showApproval(approval) {
+  if (!approval?.id) { approvalUi?.destroy(); approvalUi = null; return; }
+  if (approvalUi) { approvalUi.update({ id: approval.id }); return; }
+  approvalUi = PKM.approvalBanner($("approval"), { id: approval.id,
+    // Allowed: a download or import the user started goes on; the model and the index build resume by themselves.
+    onDecided: async state => {
+      const retry = state === "approved" ? pending?.retry : null;
+      pending = null;
+      if (retry) await act(retry); else setTimeout(load, 400);
+    },
+    onAskedAgain: () => setTimeout(load, 400) });
+}
 $("choose").addEventListener("change", e => { if (e.target.name === "model") { chosen = e.target.value; renderModels(); } });
 $("choose").addEventListener("toggle", e => { if (e.target.id === "switch") switching = e.target.open; if (e.target.id === "moreModels") moreOpen = e.target.open; }, true);
 $("choose").addEventListener("click", e => {

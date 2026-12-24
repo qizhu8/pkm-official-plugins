@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for approvals; no change in behaviour).
+
 ## 1.2.0
 
 - Research Map is a mode of Knowledge › Research, not a tab of its own: the Research tab has a **List | Map** switcher

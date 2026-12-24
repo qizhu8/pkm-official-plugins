@@ -11,7 +11,7 @@
  *
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
  */
-import { definePlugin, type CallInfo, type PluginContext } from "@pkm/sdk";
+import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { DEFAULTS, DesktopTask, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
@@ -169,6 +169,15 @@ export function createPlugin(options: Options = {}) {
     },
     async deactivate() {
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
+    },
+    events: {
+      // The grant decided as its global approval (Activity › Approvals, the VS Code notice, a view's banner).
+      "pkm.approval.changed": (event: PkmEvent<{ id?: string; owner?: string; state?: string; decidedBy?: string | null }>) => {
+        const a = event.payload;
+        if (!a?.id || a.owner !== ctx?.id || !a.state || a.state === "pending" || a.state === "cancelled") return;
+        const task = [...tasks.values()].find(t => t.record.approvalId === a.id && t.state === "needs-grant");
+        task?.decideGrant(a.state === "approved", undefined, `approval:${a.decidedBy ?? "user"}`);
+      },
     },
     commands: {
       status: () => status(),

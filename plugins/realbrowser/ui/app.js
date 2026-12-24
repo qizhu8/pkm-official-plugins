@@ -68,8 +68,19 @@
   const windowOf = identity => state.windows.find(w => w.identityId === identity?.id) ?? null;
 
   // ---- render ----
+  // Access an agent asked for: the global approval with Allow / Deny / Details (PKM.approvalBanner), above everything;
+  // allowed, the plugin makes the grant for its time (the same as Allow agents below).
+  const accessBanners = new Map();
+  function renderAccess() {
+    const box = $("access");
+    const pending = state?.accessRequests ?? [];
+    for (const [id, b] of accessBanners) if (!pending.some(a => a.approvalId === id)) { b.destroy(); accessBanners.delete(id); }
+    for (const a of pending) if (!accessBanners.has(a.approvalId)) accessBanners.set(a.approvalId, PKM.approvalBanner(box, { id: a.approvalId, onDecided: () => setTimeout(refresh, 300) }));
+    box.hidden = !pending.length;
+  }
   function render() {
     if (!state) return;
+    renderAccess();
     renderList();
     renderEngine();
     const identity = current();
@@ -1068,6 +1079,8 @@
   wireLive();
   wireInspector();
   PKM.onShow?.(() => { if (part === "live") startLive(); renderInspector(true); });
+  // An agent asked for access (or it was decided): the banner above shows it at once.
+  PKM.events("realbrowser.access.changed", () => refresh());
   refresh();
   setInterval(() => { if (!document.hidden && $("dialog").hidden) refresh(); }, 3000);
 })();

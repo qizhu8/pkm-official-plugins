@@ -1,4 +1,5 @@
-import { definePlugin, type Operation, type PkmEvent, type PluginContext, startOperation } from "@pkm/sdk";
+import { ApprovalRequiredError, type ApprovalRef, definePlugin, isApprovalRequired, type Operation, type PermissionRequest, permissionGate, type PkmEvent, type PluginContext,
+  startOperation } from "@pkm/sdk";
 import { CATALOG, catalogBytes } from "./catalog.js";
 import { detached, type Embedder, HashEmbedder, PythonEmbedder } from "./embedder.js";
 import { type Document, type Generation, KEEP, type ModelRef, score, Store } from "./generations.js";
@@ -32,7 +33,37 @@ type Cause = { kind: "files" | "folder"; count: number; where: string };
 let building: { since: number; reason: string; done: number; total: number; cause?: Cause } | null = null;
 let lastError: string | null = null;
 /** Why the model cannot run; `needs`: what the user has to give (a Python environment, its packages, a permission). */
-let runtimeProblem: { message: string; approval?: unknown; request?: object; needs?: "environment" | "packages" | "permission" } | null = null;
+let runtimeProblem: { message: string; approval?: ApprovalRef | null; denied?: boolean; needs?: "environment" | "packages" | "permission" } | null = null;
+/**
+ * Permissions the model waits for (SDK permissionGate): the Python folder is asked once through PKM's global approvals
+ * (Activity › Approvals, the VS Code notice, Allow / Deny right on this plugin's warning); once allowed the index build
+ * goes on by itself.
+ */
+const gate = permissionGate();
+/** The SDK's plain words about a permission ("It needs your permission to use the Python in ~/x"), with this plugin's name. */
+const ownWords = (message: string) => message.replace(/^It /, "Dense retrieval ").replace(/^You did not allow it /, "You did not allow Dense retrieval ")
+  .replace(/^You blocked this plugin /, "You blocked Dense retrieval ");
+/** A sentence inside another: no final period (no "…pkm-dense.." when a message ends in one). */
+const clause = (text: unknown) => String(text ?? "").trim().replace(/[.。]+$/, "");
+/** A folder as people read it: the home folder as `~`. */
+const tilde = (folder: string) => { const home = process.env.HOME; return home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder; };
+/** The read access the model's Python needs (sandboxed, outside the system folders). */
+const pythonRequest = (folder: string): PermissionRequest => ({ filesystem: [{ path: folder, access: "ro" }],
+  reason: `Run the embedding model with the Python in ${tilde(folder)}`, want: { en: `use the Python in ${tilde(folder)}`, "zh-hans": `使用 ${tilde(folder)} 里的 Python` } });
+/** A build that stopped to wait for the user's permission (its reason), run again once allowed. */
+let waitingBuild: string | null = null;
+/** Allowed: start again — the index build (or the model) goes on where it stopped. */
+function resume(context: PluginContext) {
+  runtimeProblem = null;
+  lastError = null;
+  const reason = waitingBuild;
+  waitingBuild = null;
+  void activeModel(context).then(({ cfg, model }) => {
+    if (!model) return;
+    if (reason || !current(context, model)) buildLater(context, reason ?? "permission");
+    else void embedderFor(context, model, cfg).catch(() => undefined);
+  });
+}
 
 // ---- live state (the Router's Retrieval worker; Status › Who is busy) --------------------------------------------
 // Long work runs as SDK operations on `retrieval.backend.operation` (pkm.retrieval relays them to its views):
@@ -138,11 +169,10 @@ async function startEmbedder(context: PluginContext, m: Installed, cfg: Config):
     try { py = await python(context, cfg); }
     catch (error) { runtimeProblem = { message: (error as Error).message, needs: "environment" }; throw error; }
     if (py.folder && py.folder !== "/usr" && !py.folder.startsWith("/usr/")) {
-      const request = { filesystem: [{ path: py.folder, access: "ro" }], reason: `Run the embedding model with the Python in ${py.folder}` };
-      const r = await context.call<{ granted: boolean; approval?: any }>("pkm.permissions", "request", request);
+      const r = await gate.request(context, "python", pythonRequest(py.folder), () => resume(context));
       if (!r.granted) {
-        runtimeProblem = { message: `PKM needs your permission to use the Python in ${py.folder}.`, approval: r.approval, request, needs: "permission" };
-        throw new Error(runtimeProblem.message);
+        runtimeProblem = { message: ownWords(r.message), approval: r.approval, denied: r.denied || r.blocked, needs: "permission" };
+        throw new ApprovalRequiredError(runtimeProblem.message, r.approval, r.denied);
       }
     }
     enterStep(context, "load");
@@ -166,7 +196,7 @@ function embedderFor(context: PluginContext, m: Installed, cfg: Config): Promise
     void stopEmbedder();
     const slot = { key, value: null as Embedder | null, used: Date.now(),
       ready: detached(() => startEmbedder(context, m, cfg)) };
-    slot.ready.then(e => { slot.value = e; runtimeProblem = null; }, error => {
+    slot.ready.then(e => { slot.value = e; runtimeProblem = null; gate.forget("python"); }, error => {
       if (embedder === slot) embedder = null;
       runtimeProblem ??= { message: (error as Error).message };
     });
@@ -206,7 +236,11 @@ async function track<T>(context: PluginContext, reason: string, work: () => Prom
   buildOp.phase("read");
   reportActivity(context, true);
   try { const r = await work(); lastError = null; buildOp.succeed(); return r; }
-  catch (error) { lastError = (error as Error).message; buildOp.fail(error); throw error; }
+  catch (error) {
+    if (isApprovalRequired(error)) { lastError = null; waitingBuild = reason; } else lastError = (error as Error).message;
+    buildOp.fail(error);
+    throw error;
+  }
   finally { building = null; buildOp = null; reportActivity(context, true); }
 }
 
@@ -313,36 +347,36 @@ type State = "no-model" | "needs-permission" | "runtime-error" | "building" | "r
 
 async function status(context: PluginContext) {
   const { cfg, model } = await activeModel(context);
-  // A permission asked for earlier may have been given since (on the PKM computer): then start again.
-  if (runtimeProblem?.request) {
-    const r = await context.call<{ granted: boolean }>("pkm.permissions", "request", runtimeProblem.request).catch(() => ({ granted: false }));
-    if (r.granted) {
-      runtimeProblem = null;
-      lastError = null;
-      if (model && !current(context, model)) buildLater(context, "model");
-      else if (model) void embedderFor(context, model, cfg).catch(() => undefined);
-    }
+  // The permission the model waits for, as it is now (decided anywhere: here, Activity › Approvals, a VS Code notice);
+  // the gate's events normally resume at once, this catches a decision made while this plugin was not running.
+  const need = runtimeProblem?.needs === "permission" ? gate.need("python") : null;
+  if (need) {
+    const r = await gate.request(context, "python", need.request, () => resume(context)).catch(() => null);
+    if (r?.granted) resume(context);
+    else if (r && runtimeProblem) Object.assign(runtimeProblem, { approval: r.approval ?? runtimeProblem.approval, denied: r.denied || r.blocked, message: ownWords(r.message) });
   }
   const g = current(context, model), m = store(context).manifest();
   const loading = !!(model && embedder && !embedder.value);
-  const state: State = !model ? "no-model" : runtimeProblem?.approval ? "needs-permission" : building ? "building"
+  const state: State = !model ? "no-model" : runtimeProblem?.needs === "permission" ? "needs-permission" : building ? "building"
     : g ? (loading ? (starting === "prepare" ? "preparing" : "loading") : "ready") : runtimeProblem ? "runtime-error" : lastError ? "error" : "building";
   const downloaded = installed(context);
   const message = {
     "no-model": "Dense search is off: no model is selected. Keyword search (Exact + BM25) answers every search.",
-    "needs-permission": runtimeProblem?.message ?? "",
-    "runtime-error": `The model cannot run: ${runtimeProblem?.message}. Keyword search answers meanwhile.`,
+    "needs-permission": `${clause(runtimeProblem?.message)}. Keyword search answers meanwhile.`,
+    "runtime-error": `The model cannot run: ${clause(runtimeProblem?.message)}. Keyword search answers meanwhile.`,
     building: building?.total ? `Building the dense index: ${building.done} of ${building.total} texts embedded.` : "Building the dense index.",
     loading: "The model is loading. Searches use keyword results until it is ready.",
     preparing: "Preparing the model: starting Python and checking its packages.",
     ready: `Ready: ${model?.name}, ${g?.meta.documents ?? 0} documents and ${g?.meta.sections ?? 0} sections indexed.`,
-    error: `The last index build failed: ${lastError}. Keyword search answers meanwhile.`,
+    error: `The last index build failed: ${clause(lastError)}. Keyword search answers meanwhile.`,
   }[state];
   return {
     backend: BACKEND, level: "dense", label: "Dense (local model)", state, message,
     // The router lists the semantic route once there is an index to answer it.
     ready: !!g, routes: g ? ["semantic"] : [], documents: g?.meta.documents ?? 0, sections: g?.meta.sections ?? 0,
     builtAt: g?.meta.builtAt ?? null, corpusRevision: g?.meta.corpusRevision ?? null, generation: g?.meta.id ?? null,
+    // The approval a permission need waits for: UIs show Allow / Deny / Details for it (PKM.approvalBanner).
+    approval: runtimeProblem?.needs === "permission" ? runtimeProblem.approval ?? null : null,
     building, error: lastError, runtime: { environment: cfg.environment, python: cfg.python, threads: cfg.threads, running: !!embedder?.value,
       versions: embedder?.value?.versions ?? null, problem: runtimeProblem, starting },
     // What the user has to give before dense search answers (the Router's "Needs setup" / "Choose model").
@@ -551,6 +585,7 @@ export default definePlugin({
   },
   async deactivate() { active = null; await stopEmbedder(); if (idleTimer) clearInterval(idleTimer); idleTimer = null; },
   events: {
+    ...gate.events,
     "knowledge.changed": (event, context) => exclusive(() => applyChange(event, context)).then(() => undefined),
     "root.changed": (event, context) => exclusive(() => applyRootChange(event, context)).then(() => undefined),
   },
@@ -587,7 +622,7 @@ export default definePlugin({
       }),
     },
     "pkm.retrieval.models": models,
-    "pkm.setup": denseSetup({ config, setConfig: (c, change) => setConfig(c, change as Partial<Config>), python, useModel,
+    "pkm.setup": denseSetup({ config, setConfig: (c, change) => setConfig(c, change as Partial<Config>), python, useModel, pythonRequest, permissionNeed: () => gate.need("python"),
       rebuild: c => exclusive(() => build(c, "setup")), status, building: () => building }),
     "pkm.cleanup": cleanup,
   },
