@@ -27,7 +27,8 @@ const missing = needsPkm ? [needsPkm] : [kernelBin, pluginHost, fixture, ...plug
 const scratchDir = needsPkm ? null : (await kernelHelpers()).scratch;
 const python3 = (() => { try { return execFileSync("sh", ["-c", "command -v python3"]).toString().trim(); } catch { return ""; } })();
 const E5 = path.join(os.homedir(), ".cache/huggingface/hub/models--intfloat--multilingual-e5-small/snapshots/614241f622f53c4eeff9890bdc4f31cfecc418b3");
-const E5_PYTHON = path.join(os.homedir(), "pkm-envs/pkm-retrieval/bin/python");
+// PKM_DENSE_PYTHON: another environment (e.g. one whose torch has CUDA, for PKM_DENSE_GPU).
+const E5_PYTHON = process.env.PKM_DENSE_PYTHON ?? path.join(os.homedir(), "pkm-envs/pkm-retrieval/bin/python");
 const real = process.env.PKM_DENSE_REAL === "1" && fs.existsSync(E5) && fs.existsSync(E5_PYTHON);
 // PKM_DENSE_DOWNLOAD=1: download multilingual-e5-small from huggingface.co through the kernel's egress proxy (~470 MB).
 const download = process.env.PKM_DENSE_DOWNLOAD === "1";
@@ -144,6 +145,17 @@ test("dense retrieval in the real kernel and sandbox: folder grant, sandboxed im
     assert.ok(s, "the e5 index was built");
     const en = await until(async () => { const x = await search({ query: "how are search requests sent to engines and combined", route: "dense" }); return x.semantic_status === "ready" ? x : null; }, 60_000);
     assert.ok(en.hits.slice(0, 3).some(h => h.skill_id === "note:Projects/Retrieval Design"), JSON.stringify(en.hits.map(h => h.skill_id)));
+    // PKM_DENSE_GPU=1 on a computer with a GPU: the user's click (a userAction call) lets the sandboxed helper use it
+    // (kernel grant device:gpu binds its device nodes into the child); the model then runs on the GPU in fp16.
+    if (process.env.PKM_DENSE_GPU === "1") {
+      const asked = await call("capabilities.call", { capability: "pkm.retrieval.models", method: "configure", params: { device: "gpu" }, userAction: true, deadlineMs: 600_000 });
+      assert.equal(asked.config.device, "gpu", JSON.stringify(asked.result));
+      const check = await models("check");
+      assert.equal(check.ok, true, check.message);
+      const st = await dense("status");
+      assert.ok(["cuda", "rocm"].includes(st.speed.device?.kind) && st.speed.device.fp16, JSON.stringify(st.speed));
+      t.diagnostic(`model on ${st.speed.device.kind} ${st.speed.device.index} (${st.speed.device.name})`);
+    }
   }
 
   if (download) {

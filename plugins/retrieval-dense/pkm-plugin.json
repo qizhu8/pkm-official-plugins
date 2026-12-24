@@ -39,6 +39,10 @@
       "pkm.environments": {
         "major": 1,
         "optional": true
+      },
+      "pkm.kernel": {
+        "major": 1,
+        "optional": true
       }
     }
   },
@@ -81,11 +85,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "f689e101d67c97aad45140c4a3cd0bb1d1616c852b2f2effd8ee219b068e9b4e",
-    "ui/index.html": "ece0d733f2f300c6f398acd9aced3188e49e3f3272f28ee62501671bea7587df",
-    "ui/locales/en.js": "1e6f6c2d6bfc4124fd2c861288a80df2c984da95c7f70642a4a98d69c15f5820",
-    "ui/locales/zh-hans.js": "6bd9194c31062faa6be2e238f10168683d965c6b739e2cc326f0cb1874bf2130",
-    "ui/models.js": "cdcce1978deae1a14cca54686914173c976f3043d81a32d1398d89fe1163c665",
+    "dist/index.js": "8a0908b90bd53d922a433c6e8ebea211204aa5dd4f38b5ae916400f1a9fef07c",
+    "ui/index.html": "177466aff0ba7e5c2d5dfd02e817930fbc52f5e3fef02463c0147f93b8061104",
+    "ui/locales/en.js": "1c35f91b52da6add1c710ebe71a8f280290feff64549409e91f04990b2342713",
+    "ui/locales/zh-hans.js": "1d80bf090e3acce3c0d049452d11f65dc5fa51630b0e927f11abb909c23a52db",
+    "ui/models.js": "f7379521cac6d41931046673fe512ce4b49be0ce584f886fae2cbc7c91156c88",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
@@ -189,10 +193,9 @@
           "model"
         ],
         "description": {
-          "en": "Embeds every document and its Markdown sections once; later changes update only what changed. Searches keep using keywords until it is ready.",
-          "zh-hans": "把每篇文档和它的 Markdown 章节嵌入一次；之后只更新改动的部分。就绪之前检索仍使用关键词。"
+          "en": "Embeds every document and its Markdown sections once; later changes update only what changed. It runs in the background (you can leave this page) and saves its progress as it goes: Stop, a restart, a PKM update or a reboot continue where it stopped. The time is measured on this computer; a GPU, when you allow it, is much faster. Searches keep using keywords until it is ready.",
+          "zh-hans": "把每篇文档和它的 Markdown 章节嵌入一次；之后只更新改动的部分。它在后台运行（你可以离开这个页面），并随时保存进度：停止、重启、PKM 更新或电脑重启之后都会从停下的地方继续。所需时间按这台电脑实测；你允许使用 GPU 时会快得多。就绪之前检索仍使用关键词。"
         },
-        "seconds": 300,
         "cpu": "high"
       }
     ],
@@ -215,8 +218,8 @@
       {
         "kind": "background",
         "text": {
-          "en": "When notes change, only those are embedded again; the model stops after 15 idle minutes. A full rebuild uses the CPU for a few minutes.",
-          "zh-hans": "笔记变化时只重新嵌入变化的部分；模型空闲 15 分钟后停止。完整重建会占用几分钟 CPU。"
+          "en": "When notes change, only those are embedded again; the model stops after 15 idle minutes. The first build embeds every text once: minutes on a GPU, up to an hour or more on a CPU for a large Root; it saves its progress and can be paused, or set to run only on mains power or while the computer is idle.",
+          "zh-hans": "笔记变化时只重新嵌入变化的部分；模型空闲 15 分钟后停止。第一次构建要把每段文字嵌入一次：用 GPU 只需几分钟，大的知识库用 CPU 可能要一小时或更久；它会保存进度，可以暂停，也可以设为只在接通电源或电脑空闲时运行。"
         }
       }
     ],
@@ -225,8 +228,8 @@
       "memoryMb": 900,
       "cpu": "high",
       "text": {
-        "en": "CPU while building the index; 2 threads by default.",
-        "zh-hans": "构建索引时占用 CPU；默认 2 个线程。"
+        "en": "CPU while building the index: half the cores (up to 8) by default at background priority, or the GPU if you allow it.",
+        "zh-hans": "构建索引时占用 CPU：默认用一半的核心（最多 8 个），后台优先级；你允许时改用 GPU。"
       }
     },
     "keeps": [

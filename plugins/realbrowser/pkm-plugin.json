@@ -811,7 +811,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "a72c5e37ab9013f2450a8982087fe79a6b40f28d42668dfeff673257784e046a",
+    "dist/index.js": "d775088b381140bf02b0dcc3cb5eb0578b284a4146b93a241260f3a895c958eb",
     "dist/launcher.js": "80190d3d1e5c12f0b65d676c96db5779674b4f6d15c550beaf5d94d819dc5773",
     "ui/app.js": "9e2216b3ccbe4d6d75c5ebff412b30e3c6d3b3c92463971aae8103704c2a5eb8",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",

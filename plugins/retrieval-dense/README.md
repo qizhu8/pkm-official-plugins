@@ -26,7 +26,40 @@
 `generations/` 登记为 pkm.gc 的固定缓存。
 
 构建总在后台进行（不占调用方的期限）；构建、模型加载、出错期间搜索返回 `ok: false`（`building` / `loading` /
-`runtime-error`），路由器据此退回关键词检索。
+`runtime-error`），路由器据此退回关键词检索。事件（`knowledge.changed` / `root.changed`）只把工作排队、立即返回：
+1.2 在事件投递里等整个构建，投递超时后被重试、构建从头再来（PKM 5.1.22 实测：`failed event … 5 times`，
+“Embedded 256 of 12944” 反复归零）；同样，设置向导的构建跑在用户那次调用的期限里，几分钟后被取消
+（“the call was cancelled before it was sent”）。
+
+## 断点续存（checkpoint / resume）
+
+- 构建边做边存：已嵌入的向量每 15 秒（和停下时）追加到 `generations/staging/<身份>/NNNNNN.vec`（魔数、头部：单元键、
+  SHA-256；float32 向量），先写临时文件、fsync、再改名；`generations/staging/build.json` 记录原因、计数、暂停 / 等待 /
+  取消、有待同步的变化。
+- 身份 = 模型 id + 包摘要 + 维度 + 文档提示词：换模型时其它身份的块被删除（失效）。单元键是文字内容的 SHA-256，所以
+  同一段文字无论顺序、哪一代都能找回；同一构建里重复的文字只嵌入一次。
+- 校验和不符的块（写到一半、损坏）在加载时丢弃，那些文字重新嵌入。
+- 插件重启（PKM 无缝升级会重启插件）、`kill -9`、电脑重启、暂停、取消之后都从最后一个检查点继续（最多丢 15 秒）；
+  完成的代记录 `resumed`（来自检查点）和 `embeddedNow`（这次嵌入）。完成后检查点删除（代里已有全部向量）。
+- 控制：`pkm.retrieval.models build {action}`：`pause`（停下，保留，`resume` 继续；重启后也不自己继续）、`resume`、
+  `cancel`（停下，保留给下次构建；不自己继续）、`discard`（删除保存的进度）、`start`。设置步骤的“停止”= 暂停。
+- 条件：`configure {onlyOnAc, onlyWhenIdle}`：只在接通电源时（内核 `pkm.kernel power`）/ 只在电脑空闲时（`/proc/stat`：
+  其它程序用掉超过四分之一的核心就等）构建；不满足时构建停下（状态 `waiting`），每 30 秒检查一次，满足后自己继续。
+
+## 速度与时间
+
+- 设备：`configure {device: "gpu"}`（或设置步骤“使用 GPU（快得多）”）——这次点击让内核授予 `device:gpu`，GPU 的设备文件
+  被绑定进助手的沙箱（bwrap 默认的 `/dev` 里没有 `/dev/nvidia*`，所以 1.2 永远在 CPU 上）。助手用 CUDA / ROCm / Apple MPS，
+  fp16，按显存不足时减半批量；找不到可用 GPU 时用 CPU 并说明原因（`speed.gpuProblem`，如“这个 PyTorch 是只支持 CPU 的版本”）。
+- CPU 线程：默认一半核心、最多 8（`autoThreads`；1.2 固定 2），`configure {threads: n | "auto"}`；进程是后台优先级（nice）。
+- 批量：CPU 每次请求 32 段、GPU 256 段（助手内部 16 / 64）；按长度把相近的文字放在一批（少填充），批次按固定的乱序处理，
+  所以按条数算的进度也诚实；文字截到模型能读的长度（512 token，传输前截到 8,000 字）。
+- 时间：按工作量（约等于 token：固定部分 + 最多 2,048 字）而不是条数计；节奏是 60 秒时间常数的指数移动平均，所以“剩余时间”
+  稳定；同一个数（`building.etaMs`）同时给设置卡片、本视图、操作快照（SDK 1.92 `etaMs` / `rate`，Router 的 Retrieval worker
+  优先用它）和 Status › Who is busy（心跳 `etaMs`）。开始之前的计划（`estimate`）：要嵌入的条数 × 本机实测节奏（上次构建，
+  或用语料里 32 段文字的一次预热测量；不会为此请求权限），没有实测时用按设备的先验。
+- 实测（PKM 5.1.22 这台机器，12,944 段、去重后约 11,500 段，multilingual-e5-small）：1.2 的 CPU 2 线程约 3.9 段/秒（约 56 分钟）；
+  CPU 8 线程约 28 段/秒（约 6.5 分钟）；A6000 GPU fp16 约 700 段/秒（约 15 秒，含模型加载）。
 
 ## 模型如何运行
 
@@ -37,7 +70,7 @@
   `{id, prompt, texts}` → `{id, count, b64}`（小端 float32）。空闲 15 分钟后停止，下次使用时重新加载（加载期间搜索退回关键词）。
 - Python：设置里选的环境（`pkm.environments`，可选依赖），默认是 PKM 检索环境（`managedKind: "retrieval-runtime"`，
   即 `~/pkm-envs/pkm-retrieval`），否则默认环境；也可直接给 Python 程序路径。不在 `/usr` 下的环境要用户授权只读访问该文件夹
-  （`pkm.permissions.request {filesystem}` → 批准卡片）。CPU 线程数默认 2。
+  （`pkm.permissions.request {filesystem}` → 批准卡片）。CPU 线程数默认一半核心（最多 8），也可用 GPU（见“速度与时间”）。
 - `check`：加载模型并嵌入两句测试文字（研究 `model_validation`：维度一致、有限、非零）。
 
 ## 模型包
@@ -46,13 +79,15 @@
 
 | 方法 | 说明 |
 |---|---|
-| `list` | 状态（白话 `message` 和 `state`: no-model / building / preparing / loading / ready / needs-permission / runtime-error / error；`needs`: model / environment / packages / permission；`operation`、`downloads`、`downloaded`（`inUse`））、配置、可选的 Python 环境、存放位置、目录里的模型、已装的模型、下载任务 |
+| `list` | 状态（白话 `message` 和 `state`: no-model / building / paused / waiting / stopped / not-built / preparing / loading / ready / needs-permission / runtime-error / error；`paused`（停下的构建：done / total / held）、`checkpoint`（字节）、`speed`（设备、线程、条件）；`needs`: model / environment / packages / permission；`operation`、`downloads`、`downloaded`（`inUse`））、配置、可选的 Python 环境、存放位置、目录里的模型、已装的模型、下载任务 |
 | `install {model}` | 下载目录里的模型（固定版本，每个文件的大小和 SHA-256 都要对上）。先请求访问下载站点的网络权限（`huggingface.co` 时还有 `*.huggingface.co`、`*.hf.co`，用于 CDN 跳转），未批准时返回 `{state: "needs-approval", approval}`。后台下载，`list.jobs` 报进度；不一致即失败，暂存目录删除 |
 | `import {path, id?, name?, prompts?}` | 导入本地文件夹（Hugging Face 缓存快照、复制的模型文件夹、pkm-hash 测试模型）。先请求只读访问该文件夹（HF 缓存快照授权其 `models--…` 仓库文件夹，因为快照是指向 blobs 的符号链接），再由沙箱里的子进程（`find`、`cp -L`）复制。文件与目录模型一致时只复制目录里的文件并核对公布的校验和（`pinned: true`）；否则复制全部并记录导入时的校验和 |
 | `verify {id}` | 重算每个文件的大小和 SHA-256；损坏的模型不能启用 |
 | `remove {id}` | 删除文件和它的索引代，释放空间；正在使用则先关闭向量检索 |
 | `use {id \| null}` | 启用模型（后台建索引）或关闭向量检索 |
-| `configure {environment?, python?, threads?, baseUrl?}` | Python 环境 / 程序、线程数、下载来源（https 镜像，或本机地址用于测试） |
+| `configure {environment?, python?, threads?, device?, onlyOnAc?, onlyWhenIdle?, baseUrl?}` | Python 环境 / 程序、线程数（`"auto"`）、CPU / GPU、构建条件、下载来源（https 镜像，或本机地址用于测试）；改设备或线程时正在进行的构建停下并用新设置继续 |
+| `build {action}` | 索引构建：pause / resume / cancel / discard / start（见“断点续存”） |
+| `estimate` | 计划：条数、CPU / GPU 各要多久（实测或先验） |
 | `check` | 见上 |
 
 目录（`src/catalog.ts`）依据用户的检索研究，不临时挑选：**推荐** `intfloat/multilingual-e5-small@614241f6`（已交付引擎 v0.3.0
@@ -115,8 +150,10 @@ TMPDIR=… node bench/recall.mjs [--model <文件夹>] [--python <python>] [--hy
 ## 视图
 
 设置 › 检索模型（`ui/index.html` + `ui/models.js`，预览）：白话状态横幅；权限请求卡片（允许 / 拒绝，由外壳确认）；
-模型表（名称、维度、来源、大小、许可证、状态：使用中 / 已安装 / 已损坏 / 未安装 / 下载进度，存放位置；操作：使用 / 停止使用、
-检查每个文件、移除、下载）；导入文件夹；模型如何运行（Python 环境、线程数、下载来源、检查模型）；向量索引的代（新嵌入 / 复用、
+构建卡片（步骤图、进度、已嵌入 / 续上的条数、速度、剩余时间、运行设备；暂停 / 继续 / 取消 / 丢弃保存的进度；没建时显示 CPU 与
+GPU 各要多久；“它在后台运行……重启后从停下的地方继续”）；模型表（名称、维度、来源、大小、许可证、状态：使用中 / 已安装 / 已损坏 /
+未安装 / 下载进度，存放位置；操作：使用 / 停止使用、检查每个文件、移除、下载）；导入文件夹；模型如何运行（Python 环境、运行在
+CPU / GPU、线程数（自动）、只在接通电源 / 空闲时构建、下载来源、检查模型）；向量索引的代（新嵌入 / 复用、
 大小、原因、回滚、重建）。en + zh-hans。
 
 ## 测试
@@ -126,6 +163,7 @@ npm test -w @pkm/plugin-retrieval-dense    # 构建 + 单元测试（测试模�
 node --test tests/stack.e2e.test.mjs       # 真实内核 + 默认沙箱
 PKM_DENSE_REAL=1 node --test tests/stack.e2e.test.mjs      # 另外导入并运行真实的 e5-small（需要 HF 缓存和 pkm-retrieval 环境）
 PKM_DENSE_DOWNLOAD=1 node --test tests/stack.e2e.test.mjs  # 另外经内核出口代理从 huggingface.co 下载 e5-small（约 470 MB）
+PKM_DENSE_REAL=1 PKM_DENSE_GPU=1 PKM_DENSE_PYTHON=~/pkm-envs/pkm-dense/bin/python node --test tests/stack.e2e.test.mjs  # 真实模型在沙箱里用 GPU
 ```
 
 ## 实时状态
