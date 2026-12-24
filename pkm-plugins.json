@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 18,
+  "sequence": 19,
   "plugins": [
     {
       "id": "example.hello",
@@ -708,6 +708,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.2.5",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "17c53056e55c337381ff94ec47ee10523ae931dc128a03ab11980c9a7d81a55c",
+            "size": 168818,
+            "path": "artifacts/pkm.phone-notify-0.2.5.tgz"
+          },
+          "manifestSha256": "42683b6849e89ed9ed3eecde4ccb100d02a2b5f16d69ec2aaf03ff460b12a829",
+          "changelog": "- Sharing your phones with another of your machines that can't take them (for example, this plugin isn't installed\n  there) no longer tries again several times a second. It tries when that machine comes online, then less and less often.",
+          "publishedAt": "2026-12-24T23:35:31.214Z"
+        },
+        {
           "version": "0.2.4",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1070,6 +1087,13 @@
       "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
       "versions": [
         {
+          "version": "1.6.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.5"
+          },
+          "changelog": "pkm.phone-notify 0.2.5"
+        },
+        {
           "version": "1.5.0",
           "plugins": {
             "pkm.phone-notify": "0.2.4"
@@ -1114,5 +1138,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T21:33:04.699Z"
+  "generatedAt": "2026-12-24T23:35:31.214Z"
 }
