@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 15,
+  "sequence": 16,
   "plugins": [
     {
       "id": "example.hello",
@@ -708,6 +708,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.2.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3ce45a5ac6d46dc17bd5978f2d2c7a6f109ec0a0c221b117c2b84b286a435859",
+            "size": 169039,
+            "path": "artifacts/pkm.phone-notify-0.2.2.tgz"
+          },
+          "manifestSha256": "fb3c4f632b4e43791b21c2e6a988f297a07c0138bfc0a96abf41e12d3603d7aa",
+          "changelog": "- Adding a phone starts with a QR code and link to the right app in the App Store (\"Bark - Custom Notifications\"):\n  several apps are called Bark. Pasting the address comes first, since it works from any network.",
+          "publishedAt": "2026-12-24T20:58:59.650Z"
+        },
+        {
           "version": "0.2.1",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1019,6 +1036,13 @@
       "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
       "versions": [
         {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.2"
+          },
+          "changelog": "pkm.phone-notify 0.2.2"
+        },
+        {
           "version": "1.2.0",
           "plugins": {
             "pkm.phone-notify": "0.2.1"
@@ -1042,5 +1066,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T20:47:02.879Z"
+  "generatedAt": "2026-12-24T20:58:59.650Z"
 }
