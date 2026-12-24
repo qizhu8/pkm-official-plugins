@@ -94,6 +94,19 @@
     i18n.register(lang, { "pkm.ui.working": working, "pkm.ui.step": step, "pkm.ui.seconds": sec, "pkm.ui.minutes": min, "pkm.ui.selected": sel,
       "pkm.ui.stillWorking": still, "pkm.ui.lost": lost, "pkm.ui.cancelAction": cancel, "pkm.ui.selectAll": all });
 
+  for (const [lang, rule, hint] of [
+    ["en", "Always allow", "This exact operation runs without asking from now on (a rule in your kernel policy)"],
+    ["zh-hans", "始终允许", "以后这个操作不再询问（内核策略中的一条规则）"],
+    ["es", "Permitir siempre", "Esta operación exacta se ejecuta sin preguntar a partir de ahora (una regla de tu política del kernel)"],
+    ["ja", "常に許可", "この操作は今後確認なしで実行されます（カーネルポリシーのルール）"],
+    ["ko", "항상 허용", "이 작업은 이제 묻지 않고 실행됩니다(커널 정책 규칙)"],
+    ["fr", "Toujours autoriser", "Cette opération s’exécute désormais sans demander (une règle de votre politique du noyau)"],
+    ["de", "Immer erlauben", "Genau dieser Vorgang läuft ab jetzt ohne Nachfrage (eine Regel Ihrer Kernel-Richtlinie)"],
+    ["pt-br", "Sempre permitir", "Esta operação passa a ser executada sem perguntar (uma regra da sua política do kernel)"],
+    ["it", "Consenti sempre", "Questa operazione d’ora in poi viene eseguita senza chiedere (una regola della policy del kernel)"],
+    ["ru", "Всегда разрешать", "Эта операция теперь выполняется без вопроса (правило политики ядра)"],
+    ["ar", "السماح دائمًا", "تُنفَّذ هذه العملية من الآن دون سؤال (قاعدة في سياسة النواة)"]])
+    i18n.register(lang, { "pkm.ui.approval.alwaysRule": rule, "pkm.ui.approval.alwaysRuleHint": hint });
   // Approval banners (1.4): an operation that waits for the user's permission, bound to its approval.
   for (const [lang, waiting, denied, expired, allow, deny, more, always, hint, again, details, failed] of [
     ["en", "{title}", "You said no: {title}", "Not decided in time: {title}", "Allow", "Deny", "More ways to allow", "Always allow for this plugin", "Its later requests of this kind are granted without asking", "Ask again", "Details in Activity › Approvals", "Could not decide: {error}"],
@@ -1522,7 +1535,7 @@
   }
 
   /*
-   * PKM.approvalBanner(container, { id, message, onDecided, onAskedAgain }) (1.4): the warning of an operation that waits
+   * PKM.approvalBanner(container, { id, message, always, onDecided, onAskedAgain }) (1.4): the warning of an operation that waits
    * for the user's permission, bound to its global approval (Activity › Approvals lists the same one, with its VS Code
    * notice and attention dot). Pending: the plain title (or `message`) with Allow (▾ Always allow for this plugin), Deny
    * and Details; the decision is confirmed in the shell's own dialog. Allowed: the banner goes away and
@@ -1545,7 +1558,7 @@
     approvalReplies.set(`${kind}:${id}`, resolve);
     parent.postMessage({ type: kind === "decide" ? "pkm.approval.decide" : "pkm.approval.again", id, ...extra }, "*");
   });
-  function approvalBanner(container, { id, message = "", onDecided, onAskedAgain } = {}) {
+  function approvalBanner(container, { id, message = "", always = false, onDecided, onAskedAgain } = {}) {
     const node = el("div", "pkm-banner warn pkm-approval-banner");
     node.setAttribute("role", "status");
     let current = { id, state: "pending", title: "" }, text = message, busyNow = false, off = null;
@@ -1560,7 +1573,7 @@
       if (busyNow) return;
       busyNow = true;
       const restore = busy(b);
-      const r = await askShell("decide", current.id, { decision, ...(grant ? { grant } : {}) });
+      const r = await askShell("decide", current.id, { decision, ...(grant === "always" && !permission() ? { always: true } : grant ? { grant } : {}) });
       busyNow = false; restore();
       if (r.error) { toast(t("pkm.ui.approval.failed", { error: r.error }), { icon: "error" }); return; }
       if (r.cancelled) return;
@@ -1576,6 +1589,8 @@
       if (r.approval?.id) { watch(r.approval.id); current = r.approval; paint(); onAskedAgain?.(r.approval); }
     };
     const details = () => parent.postMessage({ type: "pkm.open", route: "shell/approvals", surface: current.id }, "*");
+    // A plugin's permission request: "Always allow" is for this plugin's requests of this kind (the kernel's grant scope).
+    const permission = () => (current.detail?.permission?.scopes ?? []).includes("always");
     function paint() {
       const state = current.state ?? "pending";
       node.hidden = state === "approved";
@@ -1584,7 +1599,9 @@
       if (node.hidden) { node.replaceChildren(); return; }
       const title = current.title || text;
       const denied = state === "denied" || state === "cancelled";
-      node.className = `pkm-banner ${denied ? "err" : "warn"} pkm-approval-banner`;
+      // Classes a view added (its own hooks) stay: only the tone changes.
+      node.classList.toggle("err", denied);
+      node.classList.toggle("warn", !denied);
       const words = state === "pending" ? (text || t("pkm.ui.approval.waiting", { title }))
         : denied ? t("pkm.ui.approval.denied", { title }) : t("pkm.ui.approval.expired", { title });
       const body = el("span", "pkm-approval-text", words);
@@ -1592,11 +1609,11 @@
       if (state === "pending") {
         const allow = button("check", t("pkm.ui.approval.allow"), "primary", b => decide(b, "approve"));
         allow.dataset.decision = "approve";
-        const scopes = current.detail?.permission?.scopes ?? [];
-        if (scopes.includes("always")) {
+        if (permission() || always) {
           const more = button("chevron-down", t("pkm.ui.approval.more"), "primary", () => {
             const r = more.getBoundingClientRect();
-            contextMenu(more, [{ id: "always", icon: "pass", label: t("pkm.ui.approval.always"), hint: t("pkm.ui.approval.alwaysHint"),
+            contextMenu(more, [{ id: "always", icon: "pass", label: t(permission() ? "pkm.ui.approval.always" : "pkm.ui.approval.alwaysRule"),
+              hint: t(permission() ? "pkm.ui.approval.alwaysHint" : "pkm.ui.approval.alwaysRuleHint"),
               run: () => decide(allow, "approve", "always") }], { x: r.left, y: r.bottom });
           }, { iconOnly: true });
           more.dataset.more = current.id;

@@ -72,7 +72,7 @@ PKM.i18n.register("zh-hans", {
   "pn.lang.zh": "中文",
   "pn.settings.tz": "免打扰时段使用时区 {tz}。",
   "pn.settings.serverSaved": "服务器已保存。",
-  "pn.settings.serverAsk": "PKM 请你允许访问这个地址：活动 › 审批。",
+  "pn.settings.serverAsk": "PKM 需要你允许访问这个地址：在下方允许后即会保存。",
   "pn.banner.locked": "请允许 PKM 使用设备密钥一次（密钥保存在 PKM 的凭据代理中）。在此之前无法发送任何内容。",
   "pn.banner.openApprovals": "打开审批",
   "pn.banner.check": "再次检查",

@@ -1,4 +1,4 @@
-import { definePlugin, type AuthorizeResult, type BlobRef, type CallInfo, type PluginContext } from "@pkm/sdk";
+import { definePlugin, type AuthorizeResult, type BlobRef, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParams, toPixels, type ComputerAction, type DescribeResult } from "@pkm/sdk/contracts/computer";
 import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
@@ -224,7 +224,7 @@ function need(w: BrowserWindow, kind: GrantKind) {
   if (!grants.find(w.identity.id, w.id, kind)) {
     void w.ctx.publish("realbrowser.access.requested", { windowId: w.id, identityId: w.identity.id, kind }, { durable: false }).catch(() => undefined);
     throw new AccessError(`the user has not let agents ${kind === "control" ? "use" : kind === "audio" ? "use the audio of" : "see the cookies of"} this window; `
-      + `ask them to grant ${kind} access in PKM › Tools › Browser › My browser (identity "${w.identity.name}")`, { identityId: w.identity.id, windowId: w.id, kind });
+      + `PKM asks them (identity "${w.identity.name}")`, { identityId: w.identity.id, windowId: w.id, kind });
   }
 }
 
@@ -477,6 +477,53 @@ async function screenshotBlob(ctx: PluginContext, d: Driver) {
   return { blob: { ...ref, mime: "image/png" } as BlobRef & { mime: string }, png };
 }
 
+// ---- access through PKM's global approvals --------------------------------------------------------------------------
+/** Access an agent asked for, by identity / window / kind: its approval while pending, or the user's recent "no". */
+const accessAsks = new Map<string, { approvalId: string; identityId: string; windowId: string | null; kind: GrantKind; minutes: number; state: string; at: number; actor: string }>();
+const DEFAULT_GRANT_MINUTES = 30;
+const NO_AGAIN_MS = 10 * 60_000;
+const ACCESS_WORDS: Record<GrantKind, [string, string]> = {
+  control: ["use your browser identity", "使用你的浏览器身份"], audio: ["use the audio of your browser identity", "使用你的浏览器身份的音频"],
+  cookies: ["see the cookies of your browser identity", "查看你的浏览器身份的 Cookie"],
+};
+async function askAccess(ctx: PluginContext, needs: { identityId: string; windowId: string | null; kind: GrantKind }, actor: string) {
+  const key = `${needs.identityId}|${needs.windowId ?? ""}|${needs.kind}`;
+  const prev = accessAsks.get(key);
+  if (prev?.state === "pending") return { approvalId: prev.approvalId, denied: false };
+  if (prev && prev.state === "denied" && Date.now() - prev.at < NO_AGAIN_MS) return { approvalId: prev.approvalId, denied: true };
+  const identity = store.get(needs.identityId);
+  const minutes = Math.min(DEFAULT_GRANT_MINUTES, (await settingsOf(ctx)).maxGrantMinutes || DEFAULT_GRANT_MINUTES);
+  const who = actor.replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
+  const [en, zh] = ACCESS_WORDS[needs.kind];
+  const title = `${who} wants to ${en} “${identity.name}” for ${minutes} min`.slice(0, 480);
+  const a = await ctx.call<{ id: string }>("pkm.approvals", "request", { title, action: "realbrowser.access", resource: identity.id,
+    arguments: { identityId: identity.id, windowId: needs.windowId, kind: needs.kind, minutes }, timeoutMs: 60 * 60_000,
+    detail: { title: { en: title, "zh-hans": `${who} 想要${zh}“${identity.name}”${minutes} 分钟`.slice(0, 480) },
+      feature: { en: "Real Browser", "zh-hans": "真实浏览器" },
+      action: { en: `Lets ${who} ${en} “${identity.name}” for ${minutes} min (sites it has not visited still ask)`, "zh-hans": `允许 ${who} ${zh}“${identity.name}”${minutes} 分钟（未访问过的网站仍会询问）` },
+      kind: needs.kind === "cookies" ? "read" : "command", grant: needs.kind === "cookies" ? "read" : "execute",
+      askedBy: { kind: "agent", name: who, names: { en: who, "zh-hans": who } }, identityId: identity.id, windowId: needs.windowId, access: needs.kind, minutes } });
+  accessAsks.set(key, { approvalId: a.id, identityId: identity.id, windowId: needs.windowId, kind: needs.kind, minutes, state: "pending", at: Date.now(), actor });
+  void ctx.publish("realbrowser.access.changed", { identityId: identity.id }, { durable: false }).catch(() => undefined);
+  return { approvalId: a.id, denied: false };
+}
+/** An access approval decided (anywhere): allowed → the grant for its time; no → remembered for a while. */
+async function accessDecided(ctx: PluginContext, approval: { id?: string; state?: string; decidedBy?: string | null }) {
+  const entry = [...accessAsks.entries()].find(([, v]) => v.approvalId === approval.id);
+  if (!entry || !approval.state || approval.state === "pending") return;
+  const [key, ask] = entry;
+  if (approval.state === "approved") {
+    accessAsks.delete(key);
+    const settings = await settingsOf(ctx);
+    const g = grants.grant({ identityId: ask.identityId, windowId: ask.windowId, kinds: [ask.kind], minutes: ask.minutes, sites: "ask" }, approval.decidedBy ?? "user:local", settings.maxGrantMinutes);
+    audit.append({ actor: approval.decidedBy ?? "user:local", op: "grant", identity: ask.identityId, window: g.windowId ?? undefined, outcome: "done",
+      detail: { kinds: g.kinds, expiresAt: g.expiresAt, approval: approval.id } });
+    await refreshIndicators();
+  } else if (approval.state === "denied") accessAsks.set(key, { ...ask, state: "denied", at: Date.now() });
+  else accessAsks.delete(key);
+  await ctx.publish("realbrowser.access.changed", { identityId: ask.identityId }, { durable: false }).catch(() => undefined);
+}
+
 /** Agent tools (MCP through the kernel gateway). Each one checks the grant and is audited. */
 function agentTools() {
   const tool = (name: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => Promise<any>) =>
@@ -506,6 +553,16 @@ function agentTools() {
       } catch (error) {
         done();
         const e = error as Error & { code?: string; needs?: unknown };
+        // Access the user has not given: one global approval (Activity › Approvals, the notice, the Browser view's banner);
+        // allowed, the grant is made for the default time and the agent's next call goes through.
+        if (error instanceof AccessError) {
+          const asked = await askAccess(ctx, error.needs, actor).catch(failure => { ctx.log.warn(`access approval: ${(failure as Error).message}`); return null; });
+          if (asked) {
+            e.message = asked.denied ? `${e.message.replace(/; PKM asks them.*$/, "")}; the user said no (approval ${asked.approvalId}); do not ask again now`
+              : `${e.message.replace(/; PKM asks them.*$/, "")}; PKM asked them (approval ${asked.approvalId}, shown in PKM and Activity › Approvals); call again once they allowed it`;
+            (error.needs as { approvalId?: string }).approvalId = asked.approvalId;
+          }
+        }
         audit.append({ actor, op: name, identity, window: p?.window, tab: target, outcome: e.code ?? "failed", detail: { error: e.message } });
         return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: e.message, code: e.code ?? "FAILED", ...(e.needs ? { needs: e.needs } : {}) }) }] };
       }
@@ -517,7 +574,7 @@ function agentTools() {
     bookmarks: tool("bookmarks", async p => {
       const identity = store.get(p.identity ?? (typeof p.window === "string" ? windowOf(p.window).identity.id : undefined));
       if (!grants.active().some(g => g.identityId === identity.id && g.kinds.includes("control")))
-        throw new AccessError(`the user has not let agents use identity "${identity.name}"; ask them to grant access in PKM › Tools › Browser › My browser`, { identityId: identity.id, windowId: null, kind: "control" });
+        throw new AccessError(`the user has not let agents use identity "${identity.name}"; PKM asks them`, { identityId: identity.id, windowId: null, kind: "control" });
       const own = flatten(marksOf(identity.id).get()), common = flatten(shared.get(), { bar: "Shared", other: "Shared/Other" }); // i18n-ok: folder names for agents
       const q = typeof p.query === "string" ? p.query.trim().toLowerCase() : "";
       const all = [...own, ...common].filter(b => !q || `${b.title} ${b.url} ${b.folder}`.toLowerCase().includes(q));
@@ -527,7 +584,7 @@ function agentTools() {
     open_window: tool("open_window", async (p, ctx, call) => {
       const identity = store.get(p.identity);
       if (!grants.find(identity.id, null, "control") || (p.audio && !grants.find(identity.id, null, "audio")))
-        throw new AccessError(`the user has not let agents open windows of identity "${identity.name}"${p.audio ? " with audio" : ""}; ask them to grant access in PKM › Tools › Browser › My browser`,
+        throw new AccessError(`the user has not let agents open windows of identity "${identity.name}"${p.audio ? " with audio" : ""}; PKM asks them`,
           { identityId: identity.id, windowId: null, kind: p.audio ? "audio" : "control" });
       if (p.url !== undefined && (typeof p.url !== "string" || !navigable(p.url))) throw fail("url must be http(s) or about:blank", "INVALID_ARGUMENT");
       const w = await launch(ctx, { identity: identity.id, headless: p.headless === true, agentAudio: p.audio === true, ...(isUser(call) ? { extraArgs: p.extraArgs } : {}) }, actorOf(call));
@@ -1154,7 +1211,8 @@ function userApi() {
     state: u("state", async (_p, ctx) => ({
       engine: engine.status(ctx.dataDir), systemBrowsers: engine.systemBrowsers(), display: hasDisplay(), platform: `${process.platform}-${process.arch}`,
       identities: store.list().map(identitySummary), windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, true)),
-      grants: grants.active(), countries: COUNTRIES.map(c => ({ code: c.code, name: c.name, flag: flag(c.code), languages: c.languages, timezones: c.timezones })),
+      grants: grants.active(), accessRequests: [...accessAsks.values()].filter(a => a.state === "pending").map(a => ({ approvalId: a.approvalId, identityId: a.identityId, kind: a.kind })),
+      countries: COUNTRIES.map(c => ({ code: c.code, name: c.name, flag: flag(c.code), languages: c.languages, timezones: c.timezones })),
       recordings: listRecordings(recordingsDir(ctx), (await settingsOf(ctx)).recordingRetentionDays),
     })),
     "engine.status": u("engine.status", async (_p, ctx) => engine.status(ctx.dataDir)),
@@ -1429,6 +1487,11 @@ export default definePlugin({
     await sweepLeftovers(ctx).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshIndicators(); }, 5000);
     sweeper.unref?.();
+  },
+  events: {
+    "pkm.approval.changed": async (event: PkmEvent<{ id?: string; owner?: string; state?: string; decidedBy?: string | null }>, ctx) => {
+      if (event.payload?.owner === ctx.id) await accessDecided(ctx, event.payload);
+    },
   },
   async deactivate() {
     if (sweeper) clearInterval(sweeper);

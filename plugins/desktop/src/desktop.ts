@@ -44,6 +44,8 @@ export interface TaskRecord {
   startedAt?: number;
   endedAt?: number;
   grant?: { minutes: number; expiresAt: number; by: string };
+  /** The global approval of the grant (Activity › Approvals, the VS Code notice, PKM.approvalBanner) while it is asked. */
+  approvalId?: string | null;
   step: number;
   steps: StepRecord[];
   confirm: ConfirmView | null;
@@ -163,11 +165,18 @@ export class DesktopTask {
       fill(w.grantModel, { model }), w.grantStop,
     ], buttons: [...options.map((m, i) => ({ id: `allow:${m}`, label: fill(w.allowFor, { minutes: m }), primary: i === 0 })), { id: "deny", label: w.deny }] });
     await this.link.request("overlay", { state: "grant", text: fill(w.grantTitle, { minutes }) }).catch(() => undefined);
+    // The same request as one global approval: decided on the screen, in PKM Chat's card, in Activity › Approvals or in
+    // the VS Code notice — whichever comes first (the others are withdrawn).
+    this.record.approvalId = await this.askApproval(minutes, model).catch(error => { this.ctx.log.warn(`grant approval: ${(error as Error).message}`); return null; });
+    this.onChange(this, true);
     const timeout = new Promise<{ allow: boolean; by: string }>(resolve => setTimeout(() => resolve({ allow: false, by: "timeout" }), this.timing.grantTimeoutMs).unref?.());
     const stopped = this.waitFinal().then(() => ({ allow: false, by: "stopped" }));
     const d: { allow: boolean; minutes?: number; by: string } = await Promise.race([decided, timeout, stopped]);
     this.grantDecision = null;
     await this.link.request("card.hide", { card: "grant" }).catch(() => undefined);
+    const approval = this.record.approvalId;
+    this.record.approvalId = null;
+    if (approval && !d.by.startsWith("approval")) await this.ctx.call("pkm.approvals", "cancel", { id: approval }).catch(() => undefined);
     if (!d.allow) {
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
       return false;
@@ -180,6 +189,26 @@ export class DesktopTask {
     this.expiryTimer.unref?.();
     this.setState("running", { grant: { minutes: chosen, expiresAt, by: d.by }, startedAt: Date.now() }, true);
     return true;
+  }
+
+  /** The grant as a pending approval: what will happen, in plain words, for this task (pkm.approvals). */
+  private async askApproval(minutes: number, model: string): Promise<string | null> {
+    const [en, zh] = [words("en"), words("zh-hans")];
+    const goal = this.record.goal.slice(0, 140);
+    const apps = this.record.apps?.length ? this.record.apps.join(", ") : null;
+    const title = `Desktop Control wants to control this computer for ${minutes} min: ${goal}`.slice(0, 480);
+    const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
+      title, action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, minutes }, operationId: `grant:${this.record.id}`,
+      timeoutMs: Math.max(1000, this.timing.grantTimeoutMs),
+      detail: {
+        title: { en: title, "zh-hans": `桌面控制想要操控这台电脑 ${minutes} 分钟：${goal}`.slice(0, 480) },
+        feature: { en: "Desktop Control", "zh-hans": "桌面控制" },
+        action: { en: [fill(en.grantTask, { goal }), apps ? fill(en.grantAppsOnly, { apps }) : en.grantApps, fill(en.grantModel, { model }), en.grantStop].join(" · "),
+          "zh-hans": [fill(zh.grantTask, { goal }), apps ? fill(zh.grantAppsOnly, { apps }) : zh.grantApps, fill(zh.grantModel, { model }), zh.grantStop].join(" · ") },
+        kind: "command", grant: "execute", target: { en: "this computer's screen, mouse and keyboard", "zh-hans": "这台电脑的屏幕、鼠标和键盘" },
+        askedBy: { kind: "agent", name: model, names: { en: model, "zh-hans": model } }, task: { kind: "adhoc" }, minutes,
+      } });
+    return a?.id ?? null;
   }
 
   /** The user's grant decision (a click in PKM's UI). */

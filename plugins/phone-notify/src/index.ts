@@ -8,7 +8,7 @@
  * - Rules: PKM events (approvals, GitHub Sync, plugins, Portal, Actions, PKM Chat, Desktop Control) → pushes.
  * - `phone_sync`: internal, between the user's Mine machines (through pkm.portal plugin.call).
  */
-import { definePlugin, PkmCallError, setupProvider, SetupError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
+import { definePlugin, PkmCallError, requestPermission, setupProvider, SetupError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { isLevel, normalizeServer, egressOf, PUBLIC_SERVER, type Level } from "./bark.js";
 import { validWindow } from "./limits.js";
 import type { Config, Source } from "./model.js";
@@ -300,7 +300,9 @@ export default definePlugin({
         let server: string;
         try { server = normalizeServer(String(p?.server ?? "")); } catch (error) { throw new PkmCallError("failed", (error as Error).message, "invalid"); }
         if (new URL(server).hostname !== new URL(PUBLIC_SERVER).hostname) {
-          const r = await ctx.call<{ granted: boolean; approval?: { id: string } }>("pkm.permissions", "request", { network: [egressOf(server)], reason: "Send phone notifications through your Bark server" });
+          // One global approval; the view shows Allow / Deny on it and saves the address once allowed.
+          const r = await requestPermission(ctx, { network: [egressOf(server)], reason: "Send phone notifications through your Bark server",
+            want: { en: `send phone notifications through ${new URL(server).host}`, "zh-hans": `通过 ${new URL(server).host} 发送手机通知` }, again: true });
           if (!r.granted) return { server, granted: false, approval: r.approval?.id ?? null };
         }
         await phoneOf(ctx).model.setConfig({ server });

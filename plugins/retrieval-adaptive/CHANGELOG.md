@@ -2,7 +2,7 @@
 
 ## 1.1.3
 
-- UI kit 1.4 (PKM SDK 1.89: `PKM.approvalBanner` for permissions; no change in behaviour).
+- UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for permissions; no change in behaviour).
 
 ## 1.1.2
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- The grant ("Let PKM control this computer for N min?") is also one global approval: Activity › Approvals, the VS Code
+  notice and the attention dot show it with the task, the apps, the model and how to stop; allowed there (or in a
+  view's `PKM.approvalBanner`), the task starts as if allowed on the screen; decided on the screen or in PKM Chat's card,
+  the approval is withdrawn. Tasks carry `approvalId` while they wait.
+- Declares the `approvals` privilege (asked at install) and subscribes to `pkm.approval.changed`.
+- Rebuilt with PKM SDK 1.91 and re-pinned (the committed pins of 0.1.0 no longer matched a fresh build).
+
 ## 0.1.0
 
 - First version (Preview, Windows): Desktop Control — PKM Chat does a task on your Windows computer with its screen,

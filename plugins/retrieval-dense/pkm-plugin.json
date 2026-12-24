@@ -81,7 +81,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "7a1384da11305bbbbd2319ca2df7cabd0734ded356414c2a24442357da8e7251",
+    "dist/index.js": "f689e101d67c97aad45140c4a3cd0bb1d1616c852b2f2effd8ee219b068e9b4e",
     "ui/index.html": "ece0d733f2f300c6f398acd9aced3188e49e3f3272f28ee62501671bea7587df",
     "ui/locales/en.js": "1e6f6c2d6bfc4124fd2c861288a80df2c984da95c7f70642a4a98d69c15f5820",
     "ui/locales/zh-hans.js": "6bd9194c31062faa6be2e238f10168683d965c6b739e2cc326f0cb1874bf2130",
@@ -89,7 +89,7 @@
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
-    "ui/pkm-ui/pkm-ui.js": "27813cd44fdacec0be2f3439b0136d3278125cdff6bb04573ee8172c7e4c3e3d"
+    "ui/pkm-ui/pkm-ui.js": "5f5384841446c82eb9923e2c45cc001684c3139cc841b9aa2680861a448f7ac8"
   },
   "setup": {
     "gives": [

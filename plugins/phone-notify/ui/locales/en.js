@@ -72,7 +72,7 @@ PKM.i18n.register("en", {
   "pn.lang.zh": "Chinese",
   "pn.settings.tz": "Quiet hours use the time zone {tz}.",
   "pn.settings.serverSaved": "Server saved.",
-  "pn.settings.serverAsk": "PKM asks you to allow that address: Activity › Approvals.",
+  "pn.settings.serverAsk": "PKM needs your permission to reach that address: allow it below, and it is saved.",
   "pn.banner.locked": "Allow PKM once to use the device keys (they stay in PKM's credential broker). Until then nothing can be sent.",
   "pn.banner.openApprovals": "Open Approvals",
   "pn.banner.check": "Check again",
