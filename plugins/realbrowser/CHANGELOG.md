@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- Access an agent needs (use an identity, its audio, its cookies) is asked as one global approval instead of "ask them
+  to grant access in PKM › Tools › Browser": "<agent> wants to use your browser identity “Work” for 30 min". Activity ›
+  Approvals, the VS Code notice and the Browser view (a banner above everything, Allow / Deny / Details) show it;
+  allowed, the grant is made for that time and the agent's next call goes through; a "no" is not asked again for
+  10 minutes. Tool errors carry the approval (`needs.approvalId`).
+- UI kit 1.4 (PKM SDK 1.91).
+
 ## 0.6.0
 
 - **Browse** (the live view) is a browser that fills the pane: the page is laid out at the pane's size and pixel ratio

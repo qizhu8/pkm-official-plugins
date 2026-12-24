@@ -116,7 +116,7 @@
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
-    "ui/pkm-ui/pkm-ui.js": "27813cd44fdacec0be2f3439b0136d3278125cdff6bb04573ee8172c7e4c3e3d"
+    "ui/pkm-ui/pkm-ui.js": "5f5384841446c82eb9923e2c45cc001684c3139cc841b9aa2680861a448f7ac8"
   },
   "setup": {
     "gives": [

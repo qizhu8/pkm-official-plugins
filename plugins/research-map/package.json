@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-research-map",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "pkm.research-map: the Map mode of Knowledge › Research (papers as a 3D point cloud by topic and citations).",
   "type": "module",
   "private": true,
