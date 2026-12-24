@@ -56,14 +56,12 @@ export interface Config {
   newSources: "ask" | "allow" | "block";
   /** Language of pushes: "auto" follows PKM's language. */
   language: "auto" | "en" | "zh";
-  /** Invite address host the user picked (one of this computer's addresses). */
-  relayHost: string;
   testDeliveredAt: number | null;
 }
 
 export const DEFAULT_CONFIG: Config = {
   server: PUBLIC_SERVER, criticalFromCallers: "ask", criticalFromPkm: true, machineLabel: "", linkStyle: "vscode", timeZone: "",
-  newSources: "ask", language: "auto", relayHost: "", testDeliveredAt: null,
+  newSources: "ask", language: "auto", testDeliveredAt: null,
 };
 
 export interface Invite { id: string; token: string; kind: TargetKind; name: string; server: string; createdAt: number; expiresAt: number; state: "open" | "used" | "cancelled"; targetId?: string }

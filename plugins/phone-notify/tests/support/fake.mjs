@@ -13,6 +13,7 @@ const scratchRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../
 export async function fakeBark({ fail = {} } = {}) {
   const pushes = [], registers = [];
   let next = 0;
+  const tokens = new Map(); // key → device token ("" once a push to it failed), as bark-server keeps them
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -24,13 +25,22 @@ export async function fakeBark({ fail = {} } = {}) {
       pushes.push(body);
       const f = fail[body.device_key];
       if (f) return reply(f.status, { code: f.status, message: f.message.replace("{key}", body.device_key) });
+      if (tokens.has(body.device_key) && !/^[0-9a-f]{8,}$/i.test(tokens.get(body.device_key))) {
+        pushes.pop(); tokens.set(body.device_key, "");
+        return reply(500, { code: 500, message: "push failed: BadDeviceToken" });
+      }
       return reply(200, { code: 200, message: "success", timestamp: 1 });
     }
+    if (url.pathname.startsWith("/register/"))
+      return tokens.get(url.pathname.slice(10)) ? reply(200, { code: 200, message: "success" }) : reply(400, { code: 400, message: "device token invalid" });
     if (url.pathname === "/register") {
       const token = url.searchParams.get("devicetoken");
-      registers.push({ token, key: url.searchParams.get("key") });
+      const wanted = url.searchParams.get("device_key") || url.searchParams.get("key");
+      registers.push({ token, key: wanted });
       if (!token) return reply(400, { code: 400, message: "device token is empty" });
-      const key = url.searchParams.get("key") || `Key${String(++next).padStart(4, "0")}abcdEFGH`;
+      // api.day.app (v2.0.0): a key it never issued is replaced by a new one.
+      const key = tokens.has(wanted) ? wanted : `Key${String(++next).padStart(4, "0")}abcdEFGH`;
+      tokens.set(key, token);
       return reply(200, { code: 200, message: "success", data: { key, device_key: key, device_token: token, device_type: "ios" } });
     }
     reply(404, { code: 404, message: "not found" });
@@ -118,4 +128,12 @@ export function fakeContext(stubs = {}) {
     },
     cleanup: async () => { for (const l of listeners) await l.close().catch(() => {}); fs.rmSync(dataDir, { recursive: true, force: true }); },
   };
+}
+
+/** What the Bark app does with a bark://addServer link: keeps the address as it is and registers its device token. */
+export async function scanWithBark(link, token = "abcdef0123456789") {
+  const u = new URL(new URL(link).searchParams.get("address"));
+  u.pathname = u.pathname.replace(/\/$/, "") + "/register";
+  for (const [k, v] of [["device_type", "ios"], ["devicetoken", token], ["key", ""]]) u.searchParams.append(k, v);
+  return (await fetch(u)).json();
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4
+
+- Connect a phone by scanning one code, from any network, with nothing to copy. The phone registers with Bark's server
+  under a key PKM put in the code; PKM sees that and adds it. It no longer connects to this computer, so PKM opens no
+  port for it (the local-network permission is gone), and people you invite can be anywhere.
+- The first notification arrives by itself, also when you allow the device keys only afterwards; it completes setup.
+- Pasting is still there under "Other way" and takes the whole command Bark's first page copies (`curl …`). An address
+  without a key (`YOUR_KEY`) is refused with what to copy instead.
+
 ## 0.2.3
 
 - Setup no longer says "failed" before you did anything: adding your phone is a step to do, and it completes by itself

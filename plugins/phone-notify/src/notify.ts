@@ -4,14 +4,13 @@
  * "My devices" in step on the user's Mine machines.
  */
 import os from "node:os";
-import { randomBytes } from "node:crypto";
 import qrcode from "qrcode-generator";
 import type { CallInfo, PluginContext } from "@pkm/sdk";
-import { addServerLink, BARK_APP, egressOf, encryptionProblem, isDeviceKey, isLevel, type Level, LEVEL_RANK, LIMITS, normalizeServer, parseBarkInput, type Push } from "./bark.js";
+import { BARK_APP, egressOf, encryptionProblem, isDeviceKey, isLevel, type Level, LEVEL_RANK, LIMITS, normalizeServer, parseBarkInput, type Push } from "./bark.js";
 import { type Outcome, PROVIDERS } from "./providers.js";
 import { Buckets, CALLER_LIMIT, inWindow, RECIPIENT_LIMIT, redact, RULE_LIMIT, validWindow } from "./limits.js";
 import { type Config, type DeviceResult, type EncryptionMeta, type HistoryEntry, type Invite, Model, newId, type Receipt, type Source, type Target, type TargetKind, type Tombstone } from "./model.js";
-import { Relay } from "./relay.js";
+import { claimKey, paired } from "./pair.js";
 import { type Alert, type Lang, type RuleId, ruleLevel, severityAtLeast } from "./rules.js";
 import { Claims, newer, newSyncKey, open, publicOf, seal, type Sealed } from "./sync.js";
 import { Vault } from "./vault.js";
@@ -22,10 +21,11 @@ function qrSvg(text: string): string {
   const qr = qrcode(0, "M");
   qr.addData(text);
   qr.make();
-  return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  return qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
 }
 const VSCODE_OPEN = "vscode://uone.personal-knowledge/open?url=";
 const INVITE_MS = 30 * 60_000;
+const PAIR_POLL_MS = 3000;
 
 /** Who is asking: the user (PKM's UI), an agent, a program, a plugin, another machine, or PKM's own rules. */
 export interface Caller {
@@ -66,7 +66,11 @@ export class Phone {
   readonly vault: Vault;
   readonly buckets: Buckets;
   readonly claims: Claims;
-  readonly relay: Relay;
+  /** Invite id → the key its phone registers with (never stored; a restart ends open invites). */
+  private readonly pairing = new Map<string, string>();
+  private pairTimer: NodeJS.Timeout | null = null;
+  /** Phones added while the keys wait for the user's permission: the first push goes out once it is given. */
+  private readonly unwelcomed = new Set<string>();
   private selfCache: { at: number; hostId: string | null; alias: string } | null = null;
   private syncTimer: NodeJS.Timeout | null = null;
   private syncKey: string | null = null;
@@ -76,11 +80,6 @@ export class Phone {
     this.vault = new Vault(ctx);
     this.buckets = new Buckets(now);
     this.claims = new Claims(now);
-    this.relay = new Relay(ctx, {
-      lookup: token => this.inviteLookup(token),
-      registered: (token, key) => this.inviteRegistered(token, key),
-      log: line => ctx.log.info(line),
-    }, fetcher);
   }
 
   // ---- identity ------------------------------------------------------------------------------------------------------
@@ -494,59 +493,75 @@ export class Phone {
 
   // ---- invites -------------------------------------------------------------------------------------------------------
 
-  async createInvite(kind: TargetKind, name: string, lan: boolean, extra: { maxLevel?: Level } = {}) {
-    const config = await this.model.config();
-    const listener = await this.relay.start(lan);
-    const token = randomBytes(18).toString("base64url");
-    const invite: Invite & { maxLevel?: Level } = { id: newId("inv"), token, kind, name: String(name || (kind === "mine" ? "iPhone" : "Someone")).trim().slice(0, 60),
-      server: config.server, createdAt: this.now(), expiresAt: this.now() + INVITE_MS, state: "open", ...extra };
+  /**
+   * A code the phone scans once: Bark opens, registers with the Bark server under a key PKM claimed there, and PKM sees
+   * that registration on the server. The phone never connects to this computer, so any network works.
+   */
+  async createInvite(kind: TargetKind, name: string, extra: { maxLevel?: Level } = {}) {
+    const { server } = await this.model.config();
+    const { key, link } = await claimKey(server, this.fetcher);
+    const invite: Invite & { maxLevel?: Level } = { id: newId("inv"), token: newId("t"), kind, name: String(name || (kind === "mine" ? "iPhone" : "Someone")).trim().slice(0, 60),
+      server, createdAt: this.now(), expiresAt: this.now() + INVITE_MS, state: "open", ...extra };
+    this.pairing.set(invite.id, key);
     await this.model.putInvite(invite);
-    return this.describeInvite(invite, listener.hosts, listener.port, config.relayHost);
-  }
-
-  describeInvite(invite: Invite, hosts: string[], port: number, preferred: string) {
-    const host = hosts.includes(preferred) ? preferred : hosts.find(h => h !== "127.0.0.1") ?? hosts[0] ?? "127.0.0.1";
-    const address = `http://${host}:${port}/i/${invite.token}`;
-    const link = addServerLink(address);
-    return { id: invite.id, kind: invite.kind, name: invite.name, expiresAt: invite.expiresAt, state: invite.state, address, link, hosts, host,
-      qr: qrSvg(link), localOnly: hosts.every(h => h === "127.0.0.1") };
+    this.watchPairing();
+    return { id: invite.id, kind, name: invite.name, expiresAt: invite.expiresAt, link, qr: qrSvg(link) };
   }
 
   async cancelInvite(id: string): Promise<void> {
+    this.pairing.delete(id);
     const inv = (await this.model.invites()).find(i => i.id === id);
     if (inv) await this.model.putInvite({ ...inv, state: "cancelled" });
-    await this.closeRelayIfIdle();
+    await this.tidyInvites();
   }
 
-  async closeRelayIfIdle(): Promise<void> {
-    const open = (await this.model.invites()).filter(i => i.state === "open" && i.expiresAt > this.now());
-    if (!open.length && this.relay.open) this.relay.stopLater(60_000);
-    for (const i of await this.model.invites()) if (i.state !== "open" ? i.createdAt < this.now() - 30 * 86_400_000 : i.expiresAt < this.now() - 86_400_000) await this.model.dropInvite(i.token);
-  }
-
-  private async inviteLookup(token: string): Promise<{ server: string; knownKey?: string } | null> {
-    const inv = await this.model.invite(token);
-    if (!inv) return null;
-    if (inv.state === "open" && inv.expiresAt > this.now()) return { server: inv.server };
-    if (inv.state === "used" && inv.targetId) {
-      await this.vault.load().catch(() => undefined);
-      const key = this.vault.get(inv.targetId)?.key;
-      if (key && await this.model.target(inv.targetId)) return { server: inv.server, knownKey: key };
+  /** Forget old invites; open ones without a key (PKM restarted) are over. */
+  async tidyInvites(): Promise<void> {
+    for (const i of await this.model.invites()) {
+      if (i.state !== "open" ? i.createdAt < this.now() - 30 * 86_400_000 : i.expiresAt < this.now() - 86_400_000) await this.model.dropInvite(i.token);
+      else if (i.state === "open" && !this.pairing.has(i.id)) await this.model.putInvite({ ...i, state: "cancelled" });
     }
-    return null;
   }
 
-  private async inviteRegistered(token: string, key: string): Promise<void> {
-    const inv = await this.model.invite(token) as (Invite & { maxLevel?: Level }) | null;
-    if (!inv) return;
-    if (inv.state === "used") return; // a fresh registration of the same key: nothing changes here
-    const t = await this.addTarget({ kind: inv.kind, name: inv.name, server: inv.server, key, maxLevel: inv.maxLevel });
-    await this.model.putInvite({ ...inv, state: "used", targetId: t.id });
-    const lang = await this.lang();
-    void this.send({ title: lang === "zh" ? "PKM 已连接" : "PKM is connected",
-      body: lang === "zh" ? `这部手机会收到 ${(await this.self()).alias} 上 PKM 的通知。` : `This phone now gets notifications from PKM on ${(await this.self()).alias}.`,
-      source: "invite", ...(t.kind === "person" ? { recipient: t.id } : { device: t.id }), level: "active" }, { kind: "user", id: "user:local", label: "you" }).catch(() => undefined);
-    await this.closeRelayIfIdle();
+  private watchPairing(): void {
+    if (this.pairTimer || !this.pairing.size) return;
+    this.pairTimer = setTimeout(() => {
+      void this.checkPairing().catch(error => this.ctx.log.warn(`pairing: ${(error as Error).message}`))
+        .finally(() => { this.pairTimer = null; this.watchPairing(); });
+    }, PAIR_POLL_MS);
+    this.pairTimer.unref?.();
+  }
+
+  stopPairing(): void { this.pairing.clear(); if (this.pairTimer) clearTimeout(this.pairTimer); this.pairTimer = null; }
+
+  /** Adds the phones that registered since the last look. */
+  async checkPairing(): Promise<void> {
+    for (const inv of await this.model.invites() as Array<Invite & { maxLevel?: Level }>) {
+      const key = this.pairing.get(inv.id);
+      if (!key) continue;
+      if (inv.state !== "open" || inv.expiresAt <= this.now()) { this.pairing.delete(inv.id); continue; }
+      if (!(await paired(inv.server, key, this.fetcher)) || !this.pairing.has(inv.id)) continue;
+      const t = await this.addTarget({ kind: inv.kind, name: inv.name, server: inv.server, key, maxLevel: inv.maxLevel });
+      this.pairing.delete(inv.id);
+      await this.model.putInvite({ ...inv, state: "used", targetId: t.id });
+      this.unwelcomed.add(t.id);
+      await this.welcome();
+    }
+  }
+
+  /** The first push to each new phone; kept until the user allows the keys. */
+  async welcome(): Promise<void> {
+    if (!this.unwelcomed.size || (await this.vault.state()).state !== "ready") return;
+    for (const id of [...this.unwelcomed]) {
+      if (!this.unwelcomed.delete(id)) continue;
+      const t = await this.model.target(id);
+      if (!t) continue;
+      const lang = await this.lang(), machine = (await this.self()).alias;
+      const r = await this.send({ title: lang === "zh" ? "PKM 已连接" : "PKM is connected",
+        body: lang === "zh" ? `这部手机会收到 ${machine} 上 PKM 的通知。` : `This phone now gets notifications from PKM on ${machine}.`,
+        source: "invite", ...(t.kind === "person" ? { recipient: t.id } : { device: t.id }), level: "active" }, { kind: "user", id: "user:local", label: "you" });
+      if (r.state === "delivered" && t.kind === "mine") await this.model.setConfig({ testDeliveredAt: this.now() });
+    }
   }
 
   // ---- My devices on your Mine machines ------------------------------------------------------------------------------
@@ -638,11 +653,10 @@ export class Phone {
   async snapshot() {
     const [config, rules, devices, people, invites, vault, me, peers] = await Promise.all([this.model.config(), this.model.rules(), this.model.targets("mine"),
       this.model.targets("person"), this.model.invites(), this.vault.state(), this.self(), this.peers()]);
-    const listening = this.relay.open;
     return {
       app: { ...BARK_APP, qr: qrSvg(BARK_APP.url) }, config, rules, devices: devices.map(view), people: people.map(view), vault, machine: config.machineLabel || me.alias, hostId: me.hostId,
       invites: invites.filter(i => i.state === "open" && i.expiresAt > this.now()).map(i => ({ id: i.id, kind: i.kind, name: i.name, expiresAt: i.expiresAt })),
-      relay: listening, peers: peers.map(p => ({ hostId: p.hostId, alias: p.alias, online: p.online, mine: p.mine })),
+      peers: peers.map(p => ({ hostId: p.hostId, alias: p.alias, online: p.online, mine: p.mine })),
       syncedAt: (await this.ctx.store.get<number>("syncedAt")).value ?? null,
       sources: await this.model.sources(), stats: await this.model.stats(), watches: await this.model.watches(), recentChats: await this.model.recentChats(),
     };

@@ -47,6 +47,12 @@
   const field = (label, control) => el("label", { className: "pkm-field" }, el("span", { textContent: label }), control);
 
   // ---- data ----
+  let waiting = null;
+  /** While a code waits for its scan, look every 2 s: the phone appears here without a click. */
+  function watchScan() {
+    clearTimeout(waiting);
+    if (invites.mine || invites.person) waiting = setTimeout(() => void refresh(), 2000);
+  }
   async function refresh() {
     try { state = await call("state"); } catch (error) { return fail(error); }
     render();
@@ -72,6 +78,7 @@
     renderSettings();
     if (tab === "activity") void renderHistory();
     offerFirst();
+    watchScan();
   }
 
   function renderBanners() {
@@ -156,9 +163,9 @@
     const maxLevel = levelSelect("active");
     const extra = () => kind === "person" ? { maxLevel: maxLevel.value } : {};
     const paste = el("input", { className: "pkm-input", placeholder: "https://api.day.app/…" });
-    const qrButton = el("button", { className: "pkm-btn primary" }, el("span", { className: "codicon codicon-device-camera" }), el("span", { textContent: t("pn.add.qr") }));
-    qrButton.onclick = async () => {
-      const restore = PKM.busy(qrButton, { label: t("pn.add.preparing") });
+    const next = el("button", { className: "pkm-btn primary" }, el("span", { className: "codicon codicon-arrow-right" }), el("span", { textContent: t(kind === "mine" ? "pn.add.next" : "pn.add.nextPerson") }));
+    next.onclick = async () => {
+      const restore = PKM.busy(next, { label: t("pn.add.preparing") });
       try { invites[kind] = await call("invite.create", { kind, name: name.value, ...extra() }); } catch (e) { fail(e); } finally { restore(); }
       await refresh();
     };
@@ -172,14 +179,12 @@
     return el("div", { className: "pkm-card" },
       el("h3", { textContent: t(kind === "mine" ? "pn.add.titleMine" : "pn.add.titlePerson") }),
       appStep(kind),
-      el("h4", { textContent: t(kind === "mine" ? "pn.add.connectMine" : "pn.add.connectPerson") }),
-      el("p", { className: "pkm-muted", textContent: t(kind === "mine" ? "pn.add.stepsMine" : "pn.add.stepsPerson") }),
       el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.name") }), name),
-        kind === "person" ? el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.person.maxLevel") }), maxLevel) : null),
+        kind === "person" ? el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.person.maxLevel") }), maxLevel) : null, next),
       kind === "person" ? el("p", { className: "pkm-form-note", textContent: t("pn.person.sourcesNote") }) : null,
-      el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.address") }), paste), addButton),
-      el("p", { className: "pkm-muted", textContent: t("pn.add.or") }),
-      el("div", { className: "pn-row" }, qrButton));
+      el("details", { className: "pkm-details" }, el("summary", { textContent: t("pn.add.other") }),
+        el("p", { className: "pkm-muted", textContent: t(kind === "mine" ? "pn.add.stepsMine" : "pn.add.stepsPerson") }),
+        el("div", { className: "pkm-form-row" }, el("label", { className: "pkm-form-field" }, el("span", { textContent: t("pn.add.address") }), paste), addButton)));
   }
 
   function renderInvite(kind) {
@@ -190,7 +195,7 @@
     if (!open) {
       invites[kind] = null;
       const added = (kind === "mine" ? state.devices : state.people).find(d => d.name === inv.name);
-      host.replaceChildren(added ? el("div", { className: "pkm-banner ok" }, el("span", { className: "codicon codicon-pass" }), el("span", { textContent: t("pn.invite.done", { name: inv.name }) })) : "");
+      host.replaceChildren(added ? el("div", { className: "pkm-banner ok" }, el("span", { className: "codicon codicon-pass" }), el("span", { textContent: t(state.vault.state === "locked" ? "pn.invite.doneLocked" : "pn.invite.done", { name: inv.name }) })) : "");
       return;
     }
     const img = el("img", { alt: t("pn.invite.qrAlt"), src: `data:image/svg+xml;base64,${btoa(inv.qr)}` });
@@ -198,10 +203,10 @@
     host.replaceChildren(el("div", { className: "pkm-card" },
       el("div", { className: "pn-invite" }, el("div", { className: "pn-qr" }, img),
         el("div", { className: "pn-stack" },
-          el("h3", { textContent: t("pn.invite.title", { name: inv.name }) }),
-          el("ol", {}, el("li", {}, el("span", { textContent: `${t("pn.invite.step1")} ` }), el("a", { href: state.app.url, target: "_blank", rel: "noopener", textContent: state.app.name })), el("li", { textContent: t("pn.invite.step2") }), el("li", { textContent: t("pn.invite.step3") })),
-          inv.localOnly ? el("p", { className: "pkm-form-note warn", textContent: t("pn.invite.localOnly") }) : el("p", { className: "pkm-form-note", textContent: t("pn.invite.network", { host: inv.host }) }),
-          el("code", { className: "pn-code", textContent: inv.link }),
+          el("h3", { textContent: t(kind === "mine" ? "pn.invite.title" : "pn.invite.titlePerson", { name: inv.name }) }),
+          el("ol", {}, ...["step1", "step2", "step3"].map(k => el("li", { textContent: t(`pn.invite.${k}`) }))),
+          el("p", { className: "pn-row" }, el("span", { className: "codicon codicon-loading codicon-modifier-spin", ariaHidden: "true" }), el("span", { textContent: t("pn.invite.waiting") })),
+          el("p", { className: "pkm-form-note", textContent: t("pn.invite.anyNetwork") }),
           el("div", { className: "pn-row" },
             el("button", { className: "pkm-btn", onclick: () => PKM.copy(inv.link) }, el("span", { className: "codicon codicon-copy" }), el("span", { textContent: t("pn.invite.copy") })),
             el("span", { className: "pkm-meta pn-grow", textContent: t("pn.invite.expires", { minutes }) }),

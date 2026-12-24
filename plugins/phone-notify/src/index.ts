@@ -112,7 +112,6 @@ function checkConfigPatch(p: Record<string, unknown>): Partial<Config> {
     try { if (tz) new Intl.DateTimeFormat("en", { timeZone: tz }); } catch { throw new PhoneError("unknown time zone"); }
     out.timeZone = tz;
   }
-  if (p.relayHost !== undefined) out.relayHost = String(p.relayHost).slice(0, 64);
   return out;
 }
 
@@ -171,6 +170,7 @@ async function onApproval(event: PkmEvent, ctx: PluginContext) {
   const a = event.payload as ApprovalLike | undefined;
   if (event.kind !== "event" || !a?.id) return;
   const phone = phoneOf(ctx);
+  if (a.state === "approved") void phone.welcome().catch(() => undefined);
   const decided = a as ApprovalLike & { action?: string; resource?: string };
   if (a.owner === ctx.id && decided.action === "phone.source" && decided.resource && (a.state === "approved" || a.state === "denied")) {
     const src = await phone.model.source(decided.resource);
@@ -225,7 +225,7 @@ async function checkPeers(ctx: PluginContext) {
 async function tick(ctx: PluginContext) {
   const phone = phoneOf(ctx);
   await checkPeers(ctx).catch(error => ctx.log.warn(`peers: ${(error as Error).message}`));
-  await phone.closeRelayIfIdle().catch(() => undefined);
+  await phone.tidyInvites().catch(() => undefined);
   const dirty = (await ctx.store.get<boolean>("syncDirty")).value;
   const synced = (await ctx.store.get<number>("syncedAt")).value ?? 0;
   if (dirty || Date.now() - synced > 30 * 60_000) await phone.syncPeers().catch(error => ctx.log.warn(`sync: ${(error as Error).message}`));
@@ -249,7 +249,7 @@ export default definePlugin({
   async activate(ctx) {
     await ctx.timers.set("tick", { everyMs: 5 * 60_000 }).catch(error => ctx.log.warn(`timer: ${(error as Error).message}`));
   },
-  async deactivate(ctx) { await phoneOf(ctx).relay.stop(); phones.delete(ctx.dataDir); },
+  async deactivate(ctx) { phoneOf(ctx).stopPairing(); phones.delete(ctx.dataDir); },
 
   commands: {
     test: async (_args, ctx, call) => { userOnly(call, "a test notification"); return sendTest(phoneOf(ctx)); },
@@ -332,8 +332,8 @@ export default definePlugin({
       "invite.create": async (p, ctx, call) => {
         userOnly(call, "an invite");
         const kind = p?.kind === "person" ? "person" : "mine";
-        return phoneOf(ctx).createInvite(kind, String(p?.name ?? ""), p?.lan !== false,
-          { maxLevel: isLevel(p?.maxLevel) ? p.maxLevel : undefined });
+        try { return await phoneOf(ctx).createInvite(kind, String(p?.name ?? ""), { maxLevel: isLevel(p?.maxLevel) ? p.maxLevel : undefined }); }
+        catch (error) { throw new PkmCallError("failed", (error as Error).message, "pairing"); }
       },
       "invite.cancel": async (p, ctx, call) => { userOnly(call, "an invite"); await phoneOf(ctx).cancelInvite(String(p?.id ?? "")); return { cancelled: true }; },
       test: async (p, ctx, call) => { userOnly(call, "a test notification"); return sendTest(phoneOf(ctx), typeof p?.id === "string" ? p.id : undefined); },
