@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="pn.title">Phone notifications</title>
+  <!-- The PKM UI kit (pkm-plugin ui-kit .): tokens, components, theme, calls and i18n. No colors or fonts of our own. -->
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <style>
+    .pn-part { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); align-content: start; }
+    .pn-part[hidden], .pn-hidden { display: none; }
+    .pn-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
+    .pn-row > .pn-grow { flex: 1 1 200px; min-width: 0; }
+    .pn-invite { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: var(--pkm-gap-m); align-items: start; }
+    .pn-qr { width: 100%; aspect-ratio: 1; border-radius: var(--pkm-radius-s); overflow: hidden; }
+    .pn-qr img { display: block; width: 100%; height: 100%; }
+    .pn-code { word-break: break-all; }
+    .pn-time { width: 8.5em; }
+    .pn-quiet { display: flex; align-items: center; gap: var(--pkm-gap-xs); flex-wrap: nowrap; }
+    .pn-num { width: 5em; }
+    .pn-name { display: grid; flex: 1 1 160px; min-width: 0; }
+    .pn-stack { display: grid; gap: var(--pkm-gap-s); align-content: start; min-width: 0; }
+    @container pkm-content (max-width: 520px) { .pn-invite { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="pkm-view">
+    <div class="pkm-content">
+      <div class="pkm-section-head pn-row">
+        <h2 class="pn-grow" data-i18n="pn.title">Phone notifications</h2>
+        <span id="freshness" class="pkm-freshness compact"></span>
+        <button id="testAll" class="pkm-btn"><span class="codicon codicon-bell"></span><span data-i18n="pn.test">Send test</span></button>
+      </div>
+      <p class="pkm-muted" data-i18n="pn.intro">PKM pushes what needs you to your phone through the Bark app (iPhone, iPad). Agents, programs and your other machines can notify you too; they never see the app, servers or keys.</p>
+      <div id="banners"></div>
+
+      <div id="tabs" class="pkm-tabs" role="tablist">
+        <button data-value="devices" aria-selected="true" data-i18n="pn.tab.devices">My devices</button>
+        <button data-value="people" aria-selected="false" data-i18n="pn.tab.people">People</button>
+        <button data-value="sources" aria-selected="false" data-i18n="pn.tab.sources">Sources</button>
+        <button data-value="activity" aria-selected="false" data-i18n="pn.tab.activity">Activity</button>
+        <button data-value="settings" aria-selected="false" data-i18n="pn.tab.settings">Settings</button>
+      </div>
+
+      <section id="part-devices" class="pn-part">
+        <div class="pn-row">
+          <p class="pkm-muted pn-grow" data-i18n="pn.devices.intro">Your own iPhones and iPads. Bind one once on any of your machines: your other machines (Mine in Portal Connections) get it too, end to end encrypted.</p>
+          <button id="addMine" class="pkm-btn primary"><span class="codicon codicon-add"></span><span data-i18n="pn.devices.add">Add device</span></button>
+        </div>
+        <div id="addPanelMine"></div>
+        <ul id="devices" class="pkm-list"></ul>
+        <div id="sync" class="pn-row"></div>
+      </section>
+
+      <section id="part-people" class="pn-part" hidden>
+        <div class="pn-row">
+          <p class="pkm-muted pn-grow" data-i18n="pn.people.intro">Others who get notifications from this PKM. They only install Bark and open your invite; they deploy nothing. You decide who may notify them and how urgently.</p>
+          <button id="addPerson" class="pkm-btn primary"><span class="codicon codicon-person-add"></span><span data-i18n="pn.people.invite">Invite</span></button>
+        </div>
+        <div id="addPanelPerson"></div>
+        <ul id="people" class="pkm-list"></ul>
+      </section>
+
+      <section id="part-sources" class="pn-part" hidden>
+        <p class="pkm-muted" data-i18n="pn.sources.intro">Everything that can push to your phone is a source. Each has its own switch, level, group, quiet hours and devices; nothing pushes unless its source is on.</p>
+        <h3 data-i18n="pn.sources.pkm">PKM</h3>
+        <div class="pkm-table-wrap"><table class="pkm-table" id="rules">
+          <thead><tr>
+            <th data-i18n="pn.rules.on">On</th><th data-i18n="pn.sources.source">Source</th><th data-i18n="pn.rules.level">Level</th>
+            <th data-i18n="pn.rules.min">At least</th><th data-i18n="pn.rules.quiet">Quiet hours</th><th data-i18n="pn.sources.devices">Devices</th><th data-i18n="pn.rules.group">Group</th>
+          </tr></thead><tbody></tbody>
+        </table></div>
+        <div class="pkm-card" id="chatWatch"></div>
+        <h3 data-i18n="pn.sources.outside">Programs, agents and machines</h3>
+        <p class="pkm-muted" data-i18n="pn.sources.outsideIntro">A program (pkm call phone_notify --as myserver), an agent or another machine appears here the first time it sends, and waits until you allow it.</p>
+        <ul id="sources" class="pkm-list"></ul>
+      </section>
+
+      <section id="part-activity" class="pn-part" hidden>
+        <p class="pkm-muted" data-i18n="pn.activity.intro">What was sent from this machine (newest first). Keys and message bodies are never kept.</p>
+        <div class="pkm-table-wrap"><table class="pkm-table" id="history">
+          <thead><tr>
+            <th data-i18n="pn.activity.time">Time</th><th data-i18n="pn.activity.source">From</th><th data-i18n="pn.activity.titleCol">Title</th>
+            <th data-i18n="pn.activity.to">To</th><th data-i18n="pn.activity.level">Level</th><th data-i18n="pn.activity.result">Result</th>
+          </tr></thead><tbody></tbody>
+        </table></div>
+        <p id="historyEmpty" class="pkm-empty" data-i18n="pn.activity.empty" hidden>Nothing sent yet.</p>
+      </section>
+
+      <section id="part-settings" class="pn-part" hidden>
+        <div class="pkm-card">
+          <h3 data-i18n="pn.settings.server">Bark server</h3>
+          <p class="pkm-muted" data-i18n="pn.settings.serverHint">Bark's free public server api.day.app needs nothing from you. Use your own bark-server for full control; PKM may then reach only that address.</p>
+          <div class="pkm-form-row">
+            <label class="pkm-form-field"><span data-i18n="pn.settings.serverUrl">Server address</span><input id="server" class="pkm-input" data-i18n-placeholder="pn.settings.serverPh" placeholder="https://api.day.app"></label>
+            <button id="saveServer" class="pkm-btn"><span class="codicon codicon-save"></span><span data-i18n="pn.save">Save</span></button>
+          </div>
+        </div>
+        <div class="pkm-card">
+          <h3 data-i18n="pn.settings.who">Who may notify you</h3>
+          <div class="pkm-field"><label for="newSources" data-i18n="pn.settings.newSources">A program, agent or machine that sends for the first time</label>
+            <select id="newSources" class="pkm-select">
+              <option value="ask" data-i18n="pn.newSources.ask">Waits until I allow it (Activity › Approvals)</option>
+              <option value="allow" data-i18n="pn.newSources.allow">Is allowed at once</option>
+              <option value="block" data-i18n="pn.newSources.block">Is blocked</option>
+            </select></div>
+          <div class="pkm-field"><label for="critical" data-i18n="pn.settings.critical">Critical alerts from programs, agents and machines (unless a source says otherwise)</label>
+            <select id="critical" class="pkm-select">
+              <option value="ask" data-i18n="pn.critical.ask">Ask me each time (Activity › Approvals)</option>
+              <option value="allow" data-i18n="pn.critical.allow">Allow</option>
+              <option value="never" data-i18n="pn.critical.never">Never</option>
+            </select></div>
+          <label class="pkm-check"><input type="checkbox" id="criticalPkm"><span data-i18n="pn.settings.criticalPkm">PKM's own rules may send critical alerts (when a rule is set to Critical)</span></label>
+        </div>
+        <div class="pkm-card">
+          <h3 data-i18n="pn.settings.messages">Messages</h3>
+          <div class="pkm-form-row">
+            <label class="pkm-form-field"><span data-i18n="pn.settings.label">Machine name in pushes</span><input id="machineLabel" class="pkm-input"></label>
+            <label class="pkm-form-field"><span data-i18n="pn.settings.link">Tapping a push opens</span>
+              <select id="linkStyle" class="pkm-select">
+                <option value="vscode" data-i18n="pn.link.vscode">PKM in VS Code (vscode://)</option>
+                <option value="pkm" data-i18n="pn.link.pkm">A pkm:// link</option>
+                <option value="none" data-i18n="pn.link.none">Nothing</option>
+              </select></label>
+            <label class="pkm-form-field"><span data-i18n="pn.settings.language">Language</span>
+              <select id="language" class="pkm-select">
+                <option value="auto" data-i18n="pn.lang.auto">Like PKM</option>
+                <option value="en" data-i18n="pn.lang.en">English</option>
+                <option value="zh" data-i18n="pn.lang.zh">Chinese</option>
+              </select></label>
+          </div>
+          <p class="pkm-form-note" id="tzNote"></p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="dialog" class="pkm-dialog" hidden>
+    <div class="pkm-dialog-box">
+      <h3 id="dialogTitle"></h3>
+      <p id="dialogText"></p>
+      <div id="dialogBody"></div>
+      <div class="pkm-dialog-actions">
+        <button id="dialogCancel" class="pkm-btn" data-i18n="pn.cancel">Cancel</button>
+        <button id="dialogOk" class="pkm-btn primary" data-i18n="pn.save">Save</button>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

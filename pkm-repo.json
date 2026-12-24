@@ -49,6 +49,14 @@
       "plugins": [
         "pkm.desktop"
       ]
+    },
+    {
+      "id": "phone-notifications",
+      "name": "Phone notifications (Preview)",
+      "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
+      "plugins": [
+        "pkm.phone-notify"
+      ]
     }
   ]
 }
