@@ -9,10 +9,12 @@
  *
  * Nothing is downloaded or built before the user clicks.
  */
-import { type Localized, type PluginContext, type SetupCheck, SetupError, type SetupFoundChoice, setupProvider } from "@pkm/sdk";
+import { type Localized, type PluginContext, type SetupCheck, SetupError, type SetupFoundChoice, setupProvider, type SetupRunInput } from "@pkm/sdk";
+import { detached } from "./embedder.js";
 import fs from "node:fs";
 import { CATALOG, catalogBytes } from "./catalog.js";
 import { download, find, installed, jobs, mb, verify } from "./models.js";
+import { type Device, deviceWords } from "./pace.js";
 
 export interface SetupDeps {
   config(context: PluginContext): Promise<{ model: string | null; environment: string | null; python: string | null; threads: number; baseUrl: string }>;
@@ -20,12 +22,20 @@ export interface SetupDeps {
   python(context: PluginContext, cfg: any): Promise<{ python: string; folder: string | null }>;
   useModel(context: PluginContext, id: string | null): Promise<void>;
   rebuild(context: PluginContext): Promise<unknown>;
+  /** Stop the build, keeping what it embedded (the setup's Stop; Resume continues). */
+  pause(context: PluginContext): void;
   status(context: PluginContext): Promise<any>;
-  building(): { done: number; total: number; since: number } | null;
+  building(): { done: number; total: number; since: number; resumed?: number; etaMs?: number | null; rate?: number | null; device?: Device | null } | null;
+  /** The plan: texts to embed, the time on the CPU and the GPU (index.ts `estimate`). */
+  estimate(context: PluginContext): Promise<any>;
+  gpu(context: PluginContext): Promise<{ available: boolean; kinds: string[]; granted: boolean }>;
+  askGpu(context: PluginContext): Promise<{ granted: boolean; code?: string; message: string }>;
 }
 
 const ENV_NAME = "pkm-dense";
 const L = (en: string, zh: string): Localized => ({ en, "zh-hans": zh });
+/** Both texts, for composing. */
+const T = (en: string, zh: string) => ({ en, "zh-hans": zh });
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
   signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("stopped")); }, { once: true });
@@ -95,11 +105,56 @@ async function targetOf(context: PluginContext, choice: string | null): Promise<
   return e ? { env: e.id, python: e.python, folder: e.path || null } : null;
 }
 
+const n = (x: number) => Math.round(x).toLocaleString("en");
+/** "about 12 min", "约 12 分钟". */
+function span(seconds: number, lang: "en" | "zh-hans"): string {
+  const m = Math.round(seconds / 60);
+  if (lang === "en") return seconds < 60 ? `${Math.max(1, Math.round(seconds))} s` : m < 90 ? `${m} min` : `${(seconds / 3600).toFixed(1)} h`;
+  return seconds < 60 ? `${Math.max(1, Math.round(seconds))} 秒` : m < 90 ? `${m} 分钟` : `${(seconds / 3600).toFixed(1)} 小时`;
+}
+/** "Embedded 4,200 of 12,944 texts (4,120 resumed) · 9.8 texts/s · about 15 min left · on CPU, 8 threads". */
+function progressText(b: NonNullable<ReturnType<SetupDeps["building"]>>): Localized {
+  const rate = b.rate ? (b.rate >= 10 ? n(b.rate) : b.rate.toFixed(1)) : null;
+  const left = Number.isFinite(b.etaMs) && b.done < b.total ? (b.etaMs as number) / 1000 : null;
+  const where = deviceWords(b.device);
+  const en = [`Embedded ${n(b.done)} of ${n(b.total)} texts${b.resumed ? ` (${n(b.resumed)} resumed)` : ""}`, rate && `${rate} texts/s`,
+    left !== null && `about ${span(left, "en")} left`, where?.en].filter(Boolean).join(" · ");
+  const zh = [`已嵌入 ${n(b.done)} / ${n(b.total)} 段文字${b.resumed ? `（续上 ${n(b.resumed)}）` : ""}`, rate && `每秒 ${rate} 段`,
+    left !== null && `约剩 ${span(left, "zh-hans")}`, where?.["zh-hans"]].filter(Boolean).join(" · ");
+  return L(en, zh);
+}
+
 export function denseSetup(deps: SetupDeps) {
   // The download this setup started (Settings › Retrieval models shows every download; setup reports its own).
   let started: string | null = null;
   const remedyPython = L("Choose a Python environment that has sentence-transformers in step 1, or let PKM create one.",
     "在第 1 步选择装有 sentence-transformers 的 Python 环境，或让 PKM 创建一个。");
+  async function runIndex({ context, signal, report }: SetupRunInput) {
+    const cfg = await deps.config(context) as any;
+    const id = cfg.model ?? cfg.chosen ?? installed(context).find(m => m.verified !== false)?.id;
+    if (!id) throw new SetupError("no model is installed", L("Set up the model first.", "先完成模型这一步。"));
+    let failure: unknown = null;
+    // Switching the model on starts its build; else build now (continuing a stopped build from its saved progress).
+    if (cfg.model !== id) await deps.useModel(context, id);
+    else deps.rebuild(context).catch(error => { failure = error; });
+    // Stop: the build pauses with what it embedded saved; Resume continues from there.
+    signal.addEventListener("abort", () => deps.pause(context), { once: true });
+    for (;;) {
+      if (signal.aborted) throw new Error("stopped");
+      const b = deps.building();
+      if (b?.total) report(b.done, b.total, progressText(b));
+      if (failure && (failure as Error).name !== "BuildStopped") throw new SetupError((failure as Error).message, remedyPython);
+      const s = await deps.status(context);
+      if (!b && (s.state === "ready" || s.state === "loading")) return;
+      if (!b && (s.state === "runtime-error" || s.state === "error")) throw new SetupError(s.message, remedyPython);
+      // Paused or cancelled elsewhere (Settings › Retrieval models): this run ends; the step says where it stopped.
+      if (!b && (s.state === "paused" || s.state === "stopped")) return;
+      if (!b && s.state === "waiting") report(s.paused?.done ?? 0, s.paused?.total || 1, s.paused?.held === "battery"
+        ? L("Waiting for mains power", "等待接通电源") : L("Waiting until the computer is idle", "等待电脑空闲"));
+      await sleep(500).catch(() => undefined);
+    }
+  }
+
   return setupProvider({
     python: {
       // Creating an environment or installing packages is a job of the Environments plugin: it runs to the end.
@@ -264,42 +319,56 @@ export function denseSetup(deps: SetupDeps) {
       },
     },
     index: {
-      stoppable: false,
+      // Stop keeps what was embedded: Resume (or Build) continues from there, also after a restart.
+      stoppable: true,
+      // Stop on a build that continued by itself (after a restart, without a setup job here): pause it too.
+      stop(context) { deps.pause(context); },
       async check(context): Promise<SetupCheck> {
         const s = await deps.status(context);
         const b = deps.building();
         if (s.state === "ready" || s.state === "loading") return { done: true, detail: L(`${s.documents} documents and ${s.sections} sections indexed`, `已索引 ${s.documents} 篇文档、${s.sections} 个章节`) };
         if (b && s.model) {
-          const rate = b.done && Date.now() > b.since ? b.done / ((Date.now() - b.since) / 1000) : 0;
-          const left = rate && b.total ? Math.round((b.total - b.done) / rate) : null;
-          const minutes = left === null ? null : Math.max(1, Math.round(left / 60));
-          return { done: false, running: { progress: b.total ? b.done / b.total : null, detail: b.total
-            ? L(`Embedded ${b.done} of ${b.total} texts${minutes ? ` · about ${minutes} min left` : ""}`, `已嵌入 ${b.done} / ${b.total} 段文字${minutes ? ` · 约剩 ${minutes} 分钟` : ""}`)
-            : L("Reading the documents…", "正在读取文档…") } };
+          if (!b.total) return { done: false, running: { progress: null, detail: L("Reading the documents…", "正在读取文档…") } };
+          return { done: false, running: { progress: b.done / b.total, detail: progressText(b) } };
         }
+        if (s.state === "waiting" && s.paused) return { done: false, running: { progress: s.paused.total ? s.paused.done / s.paused.total : null,
+          detail: s.paused.held === "battery" ? L(`Waiting for mains power · ${n(s.paused.done)} of ${n(s.paused.total)} texts done`, `等待接通电源 · 已完成 ${n(s.paused.done)} / ${n(s.paused.total)} 段文字`)
+            : L(`Waiting until the computer is idle · ${n(s.paused.done)} of ${n(s.paused.total)} texts done`, `等待电脑空闲 · 已完成 ${n(s.paused.done)} / ${n(s.paused.total)} 段文字`) } };
         if (s.model && (s.state === "runtime-error" || s.state === "error" || s.state === "needs-permission"))
           return { done: false, problem: { message: s.message, remedy: s.state === "needs-permission" ? L("Approve it in Agentify › Activity, then click Try again.", "在 Agentify › 活动 里批准后，点击“重试”。") : remedyPython } };
-        return { done: false };
-      },
-      async run({ context, signal, report }) {
+        if ((s.state === "paused" || s.state === "stopped") && s.paused)
+          return { done: false, detail: L(`${s.state === "paused" ? "Paused" : "Stopped"} at ${n(s.paused.done)} of ${n(s.paused.total)} texts: building again continues from there.`,
+            `${s.state === "paused" ? "已暂停" : "已停止"}于 ${n(s.paused.done)} / ${n(s.paused.total)} 段文字：再次构建会从那里继续。`) };
+        // Not built yet: the plan for this computer — the CPU, or the GPU when it has one (the user chooses).
+        const plan = s.model || (await deps.config(context) as any).chosen ? await deps.estimate(context).catch(() => null) : null;
+        const saved = s.paused?.done ? T(`${n(s.paused.done)} of ${n(s.paused.total)} texts are already done: it continues from there. `, `已完成 ${n(s.paused.done)} / ${n(s.paused.total)} 段文字：会从那里继续。`) : null;
+        if (!plan) return { done: false, ...(saved ? { detail: saved } : {}) };
         const cfg = await deps.config(context) as any;
-        const id = cfg.model ?? cfg.chosen ?? installed(context).find(m => m.verified !== false)?.id;
-        if (!id) throw new SetupError("no model is installed", L("Set up the model first.", "先完成模型这一步。"));
-        if (cfg.model !== id) await deps.useModel(context, id);
-        const build = deps.rebuild(context);
-        let failure: unknown = null;
-        build.catch(error => { failure = error; });
-        for (;;) {
-          if (signal.aborted) throw new Error("stopped");
-          const b = deps.building();
-          if (b?.total) report(b.done, b.total, L(`Embedded ${b.done} of ${b.total} texts`, `已嵌入 ${b.done} / ${b.total} 段文字`));
-          if (failure) throw new SetupError((failure as Error).message, remedyPython);
-          const s = await deps.status(context);
-          if (!b && (s.state === "ready" || s.state === "loading")) return;
-          if (!b && (s.state === "runtime-error" || s.state === "error")) throw new SetupError(s.message, remedyPython);
-          await sleep(500).catch(() => undefined);
-        }
+        const cpuWords = T(`On the CPU, ${plan.cpu.threads} threads at background priority`, `用 CPU，${plan.cpu.threads} 个线程，后台优先级`);
+        const how = (measured: boolean) => measured ? T("measured on this computer", "按这台电脑实测") : T("estimate; measured once it starts", "估计值；开始后按实测");
+        const texts = T(`${n(plan.left)} texts to embed`, `要嵌入 ${n(plan.left)} 段文字`);
+        const detail = L(`${saved?.en ?? ""}${texts.en} · about ${span(plan.cpu.seconds, "en")} on the CPU${plan.gpu.available ? `, about ${span(plan.gpu.seconds, "en")} on the GPU` : ""}${plan.measuring ? " · measuring the speed here…" : ""}`,
+          `${saved?.["zh-hans"] ?? ""}${texts["zh-hans"]} · CPU 约 ${span(plan.cpu.seconds, "zh-hans")}${plan.gpu.available ? `，GPU 约 ${span(plan.gpu.seconds, "zh-hans")}` : ""}${plan.measuring ? " · 正在测量这台电脑的速度…" : ""}`);
+        if (!plan.gpu.available) return { done: false, detail };
+        const choices: SetupFoundChoice[] = [
+          { id: "gpu", title: L("Use the GPU (much faster)", "使用 GPU（快得多）"), recommended: true, seconds: plan.gpu.seconds, cpu: "low",
+            description: L(`${plan.gpu.kinds.includes("nvidia") ? "NVIDIA GPU" : plan.gpu.kinds.includes("amd") ? "AMD GPU" : "GPU"} · ${plan.gpu.granted ? "allowed" : "your click lets the model's process use it"} · ${how(plan.gpu.measured).en}`,
+              `${plan.gpu.kinds.includes("nvidia") ? "NVIDIA GPU" : plan.gpu.kinds.includes("amd") ? "AMD GPU" : "GPU"} · ${plan.gpu.granted ? "已允许" : "点击即允许模型进程使用它"} · ${how(plan.gpu.measured)["zh-hans"]}`) },
+          { id: "cpu", title: L("Use the CPU", "使用 CPU"), seconds: plan.cpu.seconds, cpu: "high", description: L(`${cpuWords.en} · ${how(plan.cpu.measured).en}`, `${cpuWords["zh-hans"]} · ${how(plan.cpu.measured)["zh-hans"]}`) },
+        ];
+        return { done: false, detail, choices, choice: cfg.device === "gpu" ? "gpu" : cfg.device === "cpu" ? "cpu" : null };
       },
+      // The click itself lets the model use the GPU (the kernel grants `device:gpu` on the user's action only).
+      async prepare({ choice, context }) {
+        if (choice !== "gpu") { if (choice === "cpu") await deps.setConfig(context, { device: "cpu" }); return; }
+        if (!(await deps.gpu(context)).granted) {
+          const r = await deps.askGpu(context);
+          if (!r.granted) throw new SetupError(r.message, L("Choose “Use the CPU”, or update PKM.", "选择“使用 CPU”，或更新 PKM。"), r.code);
+        }
+        await deps.setConfig(context, { device: "gpu" });
+      },
+      // Outside the user's call (SDK < 1.91 ran it inside: its deadline cancelled the build's calls after a few seconds).
+      run: input => detached(() => runIndex(input)),
     },
   });
 }

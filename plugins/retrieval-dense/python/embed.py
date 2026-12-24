@@ -1,9 +1,11 @@
 """PKM dense retrieval embedding helper (pkm.retrieval-dense).
 
-Started by the plugin through pkm.process with `python -I -B -c <this file> --model DIR --format FORMAT`.
+Started by the plugin through pkm.process with
+`python -I -B -c <this file> --model DIR --format FORMAT --threads N --device cpu|gpu`.
 Offline only: HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE are set and the model loads with local_files_only, so it never
 downloads anything. Protocol: JSON lines. First line out: {"ready": true, "dimensions": N, "versions": {...}} or
-{"ready": false, "error": "..."}. Then for every request line {"id", "prompt", "texts"} one reply line
+{"ready": false, "error": "..."}; `device` says where it runs ({kind: cpu|cuda|rocm|mps, name, index, threads, fp16}) and
+`gpuProblem` why not on the GPU when one was asked for. Then for every request line {"id", "prompt", "texts"} one reply line
 {"id", "count", "b64"} (little-endian float32, L2-normalized, count x dimensions) or {"id", "error"}.
 """
 import base64
@@ -50,24 +52,67 @@ class HashModel:
         return out
 
 
+def pick_device(torch, wanted):
+    """The device to run on: a GPU when asked for and usable (CUDA, ROCm builds of torch also say cuda, Apple MPS)."""
+    if wanted != "gpu":
+        return "cpu", None
+    try:
+        if torch.cuda.is_available() and torch.cuda.device_count() > 0:
+            return "cuda", None
+        mps = getattr(getattr(torch, "backends", None), "mps", None)
+        if mps is not None and mps.is_available():
+            return "mps", None
+        if getattr(torch.version, "cuda", None) is None and getattr(torch.version, "hip", None) is None:
+            return "cpu", "this PyTorch has no GPU support (a CPU-only build)"
+        return "cpu", "no GPU is visible to the model (its driver or device files are missing)"
+    except Exception as error:  # a broken driver: run on the CPU and say why
+        return "cpu", "%s: %s" % (type(error).__name__, error)
+
+
 class SentenceTransformerModel:
-    def __init__(self, directory, threads):
+    def __init__(self, directory, threads, wanted="cpu"):
         import torch
         from sentence_transformers import SentenceTransformer
 
         if threads > 0:
             torch.set_num_threads(threads)
-        self.model = SentenceTransformer(directory, device="cpu", local_files_only=True)
+            try:
+                torch.set_num_interop_threads(1)
+            except RuntimeError:
+                pass
+        device, self.gpu_problem = pick_device(torch, wanted)
+        self.model = SentenceTransformer(directory, device=device, local_files_only=True)
+        # Texts are cut to what the model reads (512 tokens for E5): longer ones cost no more.
         self.model.max_seq_length = min(512, self.model.max_seq_length or 512)
+        self.fp16 = device in ("cuda", "mps")
+        if self.fp16:
+            self.model.half()
+        self.device = {"kind": device, "threads": torch.get_num_threads(), "fp16": self.fp16, "name": None, "index": None}
+        if device == "cuda":
+            index = torch.cuda.current_device()
+            self.device.update({"kind": "rocm" if getattr(torch.version, "hip", None) else "cuda", "index": index,
+                                "name": torch.cuda.get_device_name(index)})
+        self.torch = torch
+        self.batch = 64 if device != "cpu" else 16
         get = getattr(self.model, "get_embedding_dimension", None) or self.model.get_sentence_embedding_dimension
         self.dimensions = int(get())
         import sentence_transformers
         self.versions = {"sentence_transformers": sentence_transformers.__version__, "torch": torch.__version__}
 
-    def encode(self, texts, batch_size=16):
-        vectors = self.model.encode(list(texts), normalize_embeddings=True, convert_to_numpy=True,
-                                    show_progress_bar=False, batch_size=batch_size)
-        return vectors.astype("<f4")
+    def encode(self, texts):
+        # Sorted by length inside encode (sentence-transformers), so a batch pads little; on a GPU that runs out of
+        # memory the batch halves.
+        while True:
+            try:
+                vectors = self.model.encode(list(texts), normalize_embeddings=True, convert_to_numpy=True,
+                                            show_progress_bar=False, batch_size=self.batch)
+                return vectors.astype("<f4")
+            except RuntimeError as error:
+                if "out of memory" not in str(error).lower() or self.batch <= 1:
+                    raise
+                self.batch //= 2
+                if self.device["kind"] in ("cuda", "rocm"):
+                    self.torch.cuda.empty_cache()
 
 
 def pack(vectors):
@@ -83,18 +128,22 @@ def main():
     try:
         directory, fmt = args["--model"], args.get("--format", "sentence-transformers")
         threads = int(args.get("--threads", "0"))
+        wanted = args.get("--device", "cpu")
+        device, problem = {"kind": "cpu", "threads": threads or 1}, None
         if fmt == "pkm-hash":
             model, versions = HashModel(directory), {"python": sys.version.split()[0]}
         elif fmt == "sentence-transformers":
-            model = SentenceTransformerModel(directory, threads)
+            model = SentenceTransformerModel(directory, threads, wanted)
             versions = {"python": sys.version.split()[0], **model.versions}
+            device, problem = model.device, model.gpu_problem
         else:
             raise ValueError("unknown model format %r" % fmt)
     except Exception as error:  # reported to the plugin, which shows it in plain language
         write(json.dumps({"ready": False, "error": "%s: %s" % (type(error).__name__, error)}) + "\n")
         sys.stdout.flush()
         return 2
-    write(json.dumps({"ready": True, "dimensions": model.dimensions, "versions": versions}) + "\n")
+    write(json.dumps({"ready": True, "dimensions": model.dimensions, "versions": versions, "device": device,
+                      "gpuProblem": problem}) + "\n")
     sys.stdout.flush()
     for line in sys.stdin:
         if not line.strip():

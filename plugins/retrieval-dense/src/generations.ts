@@ -6,6 +6,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { type Checkpoints, type Identity } from "./checkpoint.js";
+import { Pace, plan, SEND_CHARS, weight } from "./pace.js";
 import { hash, MAX_SLICE, slice } from "./sections.js";
 
 export const SCHEMA = "pkm.retrieval-dense.generation/v1";
@@ -21,7 +23,34 @@ export interface Unit { doc: number; start: number; end: number; scope: string; 
 export interface ModelRef { id: string; digest: string; dimensions: number }
 export interface Meta {
   id: number; model: ModelRef; corpusRevision: string | null; builtAt: number; buildMs: number; documents: number; sections: number;
-  units: number; embedded: number; reused: number; bytes: number; reason: string;
+  units: number; embedded: number; reused: number;
+  /** Of `embedded`: taken from the checkpoint of a stopped run, and embedded by the run that finished it. */
+  resumed?: number; embeddedNow?: number; bytes: number; reason: string;
+}
+
+export interface BuildProgress {
+  /** Texts of this build embedded (saved) of `total`; `resumed` of them came from the checkpoint of a stopped run. */
+  done: number; total: number; resumed: number;
+  /** Texts taken over unchanged from the serving generation, and all texts of the new one. */
+  reused: number; units: number;
+  /** Pace (weight per second; texts per second) and the time left, from the moving average. */
+  rate: number | null; textsPerSec: number | null; etaMs: number | null; measured: boolean;
+}
+export interface BuildOptions {
+  checkpoint?: { store: Checkpoints; identity: Identity } | null;
+  signal?: AbortSignal;
+  /** Texts per request to the model. */
+  batch?: number;
+  flushMs?: number;
+  pace?: Pace;
+  /** Before each request: a reason to stop and wait (`battery`, `busy`), or null. */
+  hold?: () => Promise<string | null> | string | null;
+  onStart?(info: { total: number; resumed: number; reused: number; units: number; weight: number }): void;
+}
+
+/** A build stopped on purpose (paused, cancelled, the plugin stopping, or waiting for its condition): its progress is saved. */
+export class BuildStopped extends Error {
+  constructor(readonly why: string, readonly held: string | null = null) { super(held ? `waiting (${held})` : `stopped (${why})`); this.name = "BuildStopped"; }
 }
 export interface Generation { meta: Meta; documents: Document[]; units: Unit[]; vectors: Float32Array; byDoc: Map<string, number> }
 interface Manifest { schema: string; active: number | null; next: number; generations: Meta[] }
@@ -73,32 +102,81 @@ export class Store {
     } catch { return null; }
   }
 
-  /** Embed what the base generation does not have, write the new generation, make it active, prune old ones. */
+  /**
+   * Embed what the base generation does not have (nor the build's checkpoint, when one is given), write the new
+   * generation, make it active, prune old ones. Embedded vectors are saved to the checkpoint as they come (every
+   * `flushMs`, and when it stops), so a stopped build continues where it stopped. Stops with `BuildStopped` when
+   * `signal` aborts (its reason) or `hold` names a reason to wait.
+   */
   async publish(documents: Document[], base: Generation | null, model: ModelRef, embed: (texts: string[]) => Promise<Float32Array[]>,
-    info: { corpusRevision: string | null; reason: string; started: number }, progress: (done: number, total: number) => void): Promise<Generation> {
+    info: { corpusRevision: string | null; reason: string; started: number }, progress: (p: BuildProgress) => void,
+    options: BuildOptions = {}): Promise<Generation> {
     const units = documents.flatMap((d, i) => unitsOf(d, i));
     const dims = model.dimensions;
     const vectors = new Float32Array(units.length * dims);
     const known = new Map<string, number>();
     if (base && base.meta.model.id === model.id && base.meta.model.digest === model.digest)
       base.units.forEach((u, i) => known.set(u.key, i));
+    const saved = options.checkpoint ? options.checkpoint.store.load(options.checkpoint.identity).vectors : new Map<string, Float32Array>();
     const missing: number[] = [];
+    // The same text twice (a copied note, a repeated section) is embedded once; its copies take its vector at the end.
+    const first = new Map<string, number>(), copies: Array<[number, number]> = [];
+    let reused = 0, resumed = 0;
     units.forEach((u, i) => {
       const at = known.get(u.key);
-      if (at === undefined) missing.push(i);
-      else vectors.set(base!.vectors.subarray(at * dims, (at + 1) * dims), i * dims);
+      if (at !== undefined) { vectors.set(base!.vectors.subarray(at * dims, (at + 1) * dims), i * dims); reused++; return; }
+      const kept = saved.get(u.key);
+      if (kept && kept.length === dims) { vectors.set(kept, i * dims); resumed++; return; }
+      const same = first.get(u.key);
+      if (same !== undefined) { copies.push([i, same]); return; }
+      first.set(u.key, i);
+      missing.push(i);
     });
-    const BATCH = 32;
-    progress(0, missing.length);
-    for (let from = 0; from < missing.length; from += BATCH) {
-      const batch = missing.slice(from, from + BATCH);
-      const out = await embed(batch.map(i => unitText(documents[units[i].doc], units[i])));
-      batch.forEach((i, j) => {
-        if (out[j].length !== dims) throw new Error(`the model returned ${out[j].length} values, expected ${dims}`);
-        vectors.set(out[j], i * dims);
-      });
-      progress(Math.min(from + BATCH, missing.length), missing.length);
+    const total = missing.length + resumed;
+    const texts = new Map<number, string>(missing.map(i => [i, unitText(documents[units[i].doc], units[i]).slice(0, SEND_CHARS)]));
+    let left = missing.reduce((n, i) => n + weight(texts.get(i)!), 0);
+    const allWeight = left, pace = options.pace ?? new Pace(null);
+    let done = resumed;
+    const report = () => {
+      const perText = missing.length ? allWeight / missing.length : 0;
+      progress({ done, total, resumed, reused, units: units.length, rate: pace.rate, textsPerSec: pace.rate && perText ? pace.rate / perText : null,
+        etaMs: done < total ? pace.etaMs(left) : 0, measured: pace.isMeasured });
+    };
+    options.onStart?.({ total, resumed, reused, units: units.length, weight: allWeight });
+    report();
+    const writer = options.checkpoint ? options.checkpoint.store.writer(options.checkpoint.identity) : null;
+    const flushMs = options.flushMs ?? 15_000;
+    let lastFlush = Date.now(), size = Math.max(1, options.batch ?? 32);
+    try {
+      for (const batch of plan(missing, i => weight(texts.get(i)!), size)) {
+        for (let from = 0; from < batch.length; from += size) {
+          if (options.signal?.aborted) throw new BuildStopped(String(options.signal.reason?.message ?? options.signal.reason ?? "stopped"));
+          const held = await options.hold?.();
+          if (held) throw new BuildStopped("held", held);
+          const part = batch.slice(from, from + size);
+          const started = Date.now();
+          const out = await embed(part.map(i => texts.get(i)!));
+          const ms = Math.max(1, Date.now() - started);
+          let work = 0;
+          part.forEach((i, j) => {
+            if (out[j].length !== dims) throw new Error(`the model returned ${out[j].length} values, expected ${dims}`);
+            vectors.set(out[j], i * dims);
+            writer?.add(units[i].key, out[j]);
+            work += weight(texts.get(i)!);
+          });
+          pace.add(work, ms);
+          left -= work;
+          done += part.length;
+          // A slow computer: smaller requests, so a stop or a checkpoint never waits long.
+          if (ms > 45_000 && size > 4) size = Math.ceil(size / 2);
+          if (writer && Date.now() - lastFlush >= flushMs) { writer.flush(); lastFlush = Date.now(); }
+          report();
+        }
+      }
+    } finally {
+      try { writer?.flush(); } catch { /* a full disk: the next run embeds those again */ }
     }
+    for (const [i, from] of copies) vectors.copyWithin(i * dims, from * dims, (from + 1) * dims);
     const m = this.manifest();
     const id = m.next;
     const text = JSON.stringify({ schema: SCHEMA, id, model, corpusRevision: info.corpusRevision, documents, units: units.map(u => [u.doc, u.start, u.end, u.scope, u.key]) });
@@ -108,8 +186,8 @@ export class Store {
       fs.renameSync(`${this.file(id, ext)}.tmp`, this.file(id, ext));
     }
     const meta: Meta = { id, model, corpusRevision: info.corpusRevision, builtAt: Date.now(), buildMs: Date.now() - info.started,
-      documents: documents.length, sections: units.filter(u => u.start >= 0).length, units: units.length, embedded: missing.length,
-      reused: units.length - missing.length, bytes: Buffer.byteLength(text) + vectors.byteLength, reason: info.reason };
+      documents: documents.length, sections: units.filter(u => u.start >= 0).length, units: units.length, embedded: missing.length + resumed,
+      reused, resumed, embeddedNow: missing.length, bytes: Buffer.byteLength(text) + vectors.byteLength, reason: info.reason };
     const kept = [meta, ...m.generations.filter(g => g.id !== id)].sort((a, b) => b.id - a.id).slice(0, KEEP);
     for (const g of m.generations) if (!kept.includes(g)) this.remove(g.id);
     this.writeManifest({ schema: SCHEMA, active: id, next: id + 1, generations: kept });

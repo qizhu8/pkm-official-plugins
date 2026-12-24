@@ -13,6 +13,20 @@ function showChecked() {
   $("checked").textContent = checked.running ? t("dense.runtime.checking") : checked.ok
     ? t("dense.runtime.works", { versions: Object.entries(checked.versions ?? {}).map(([k, v]) => `${k} ${v}`).join(", ") }) : t("dense.runtime.broken", { error: checked.message });
 }
+const num = n => Number(n ?? 0).toLocaleString(PKM.i18n.locale);
+/** "45 s", "12 min", "1.5 h". */
+function span(ms) {
+  const sec = Math.max(1, Math.round(ms / 1000));
+  if (sec < 60) return t("dense.time.seconds", { n: num(sec) });
+  const min = Math.round(sec / 60);
+  return min < 90 ? t("dense.time.minutes", { n: num(min) }) : t("dense.time.hours", { n: (sec / 3600).toLocaleString(PKM.i18n.locale, { maximumFractionDigits: 1 }) });
+}
+/** "CPU, 8 threads", "GPU 0 (NVIDIA RTX A6000)". */
+function deviceText(d) {
+  if (!d) return "";
+  if (d.kind === "cpu") return d.inProcess ? t("dense.device.inProcess") : t("dense.device.cpu", { n: num(d.threads ?? 1) });
+  return t("dense.device.gpu", { label: d.kind === "mps" ? "Apple GPU" : `GPU ${d.index ?? 0}`, name: d.name ? ` (${d.name})` : "" });
+}
 const icon = (name, key, attrs = "") => `<button class="pkm-btn icon" type="button" ${attrs} title="${esc(t(key))}" aria-label="${esc(t(key))}"><span class="codicon codicon-${name}"></span></button>`;
 
 function stateMessage(s) {
@@ -20,7 +34,11 @@ function stateMessage(s) {
   switch (s.state) {
     case "no-model": return [t("dense.state.noModel"), "info", "info"];
     case "ready": return [t("dense.state.ready", { model: name, documents: s.documents, sections: s.sections }), "ok", "pass"];
-    case "building": return [s.building?.total ? t("dense.state.buildingProgress", { done: s.building.done, total: s.building.total }) : t("dense.state.building"), "", "sync"];
+    case "building": return [s.building?.total ? t("dense.state.buildingProgress", { done: num(s.building.done), total: num(s.building.total) }) : t("dense.state.building"), "", "sync"];
+    case "paused": return [t("dense.state.paused", { done: num(s.paused?.done ?? 0), total: num(s.paused?.total ?? 0) }), "warn", "debug-pause"];
+    case "waiting": return [t(s.paused?.held === "battery" ? "dense.state.waitingPower" : "dense.state.waitingIdle"), "warn", "watch"];
+    case "stopped": return [t("dense.state.stopped", { done: num(s.paused?.done ?? 0), total: num(s.paused?.total ?? 0) }), "warn", "debug-stop"];
+    case "not-built": return [t("dense.state.notBuilt"), "warn", "info"];
     case "loading": return [t("dense.state.loading"), "", "loading"];
     case "preparing": return [t("dense.state.preparing"), "", "loading"];
     case "needs-permission": return [t("dense.state.permission"), "warn", "shield"];
@@ -53,6 +71,7 @@ function render() {
     <button class="pkm-btn" type="button" data-decide="deny" data-id="${esc(approval.id)}">${esc(t("dense.approval.deny"))}</button></div>` : "";
 
   renderModels();
+  renderBuild();
 
   const env = $("env");
   if (document.activeElement !== env) {
@@ -62,7 +81,15 @@ function render() {
     }).join("");
     env.value = data.config.environment ?? "";
   }
-  if (document.activeElement !== $("threads")) $("threads").value = data.config.threads;
+  const speed = s.speed ?? {}, gpu = data.gpu ?? {};
+  if (document.activeElement !== $("threads")) { $("threads").value = speed.threadsAuto ? "" : speed.threads; $("threads").placeholder = t("dense.runtime.threadsAuto", { n: num(speed.threads ?? 1) }); }
+  const device = $("device");
+  if (document.activeElement !== device) {
+    device.innerHTML = `<option value="cpu">${esc(t("dense.runtime.cpu"))}</option><option value="gpu"${gpu.available ? "" : " disabled"}>${esc(t(gpu.available ? "dense.runtime.gpu" : "dense.runtime.noGpu"))}</option>`;
+    device.value = speed.configured === "gpu" ? "gpu" : "cpu";
+  }
+  for (const id of ["onlyOnAc", "onlyWhenIdle"]) if (document.activeElement !== $(id)) $(id).checked = !!speed[id];
+  $("speedNote").textContent = [speed.device ? t("dense.runtime.runsOn", { device: deviceText(speed.device) }) : "", speed.gpuProblem ? t("dense.runtime.gpuProblem", { reason: speed.gpuProblem }) : ""].filter(Boolean).join(" ");
   if (document.activeElement !== $("base")) $("base").value = data.config.baseUrl;
 
   $("generations").tBodies[0].innerHTML = s.generations.map(g => {
@@ -79,9 +106,76 @@ function render() {
   clearTimeout(timer);
   // Also while a permission is pending: it may be decided elsewhere (on the PKM computer, Activity).
   if (pending?.retry) timer = setTimeout(() => act(pending.retry, true), 3000);
-  else if (s.building || s.state === "loading" || s.state === "preparing" || s.state === "needs-permission" || data.jobs.some(j => j.state === "running"))
+  else if (s.building || s.state === "waiting" || s.state === "loading" || s.state === "preparing" || s.state === "needs-permission" || data.jobs.some(j => j.state === "running"))
     timer = setTimeout(load, live ? 10000 : 2000);
 }
+
+// ---- The index build: progress, pace, time left, device; Pause / Resume / Cancel; the plan before it starts ----
+let steps = null, plan = null, planAsked = 0;
+const STEPS = ["read", "prepare", "load", "embed"];
+function figure(label, value, note, glyph) {
+  const noteHtml = note ? `<span class="pkm-stat-note">${esc(note)}</span>` : "";
+  return `<div class="pkm-stat"><span class="pkm-stat-label"><span class="codicon codicon-${glyph}"></span>${esc(label)}</span><span class="pkm-stat-value">${value}</span>${noteHtml}</div>`;
+}
+function bar(done, total) {
+  const pct = total ? Math.floor(done / total * 100) : null;
+  return `<div class="pkm-progress" role="progressbar"${pct === null ? "" : ` aria-valuenow="${pct}"`} aria-label="${esc(t("dense.build.title"))}"><i class="accent" style="width:${pct ?? 0}%"></i></div>`;
+}
+function buildButton(action, glyph, key, primary = false) {
+  const label = primary ? ` ${esc(t(key))}` : "", kind = primary ? " primary" : " icon";
+  return `<button class="pkm-btn${kind}" type="button" data-build="${action}" title="${esc(t(key))}" aria-label="${esc(t(key))}"><span class="codicon codicon-${glyph}"></span>${label}</button>`;
+}
+function renderBuild() {
+  const s = data.status, b = s.building, kept = s.paused;
+  const show = !!s.model && (!!b || ["paused", "waiting", "stopped", "not-built"].includes(s.state));
+  $("buildSection").hidden = !show;
+  if (!show) { steps = null; return; }
+  const box = $("build"), actions = $("buildActions");
+  const survives = `<p class="pkm-meta"><span class="codicon codicon-info"></span> ${esc(t("dense.build.background"))}</p>`;
+  if (b) {
+    const total = b.total || 0, done = b.done || 0;
+    const figures = total ? [
+      figure(t("dense.build.embedded"), `${esc(num(done))}<small>/ ${esc(num(total))}</small>`, b.resumed ? t("dense.build.resumed", { n: num(b.resumed) }) : "", "symbol-number"),
+      figure(t("dense.build.speed"), b.rate ? esc(t("dense.build.rate", { n: b.rate >= 10 ? num(Math.round(b.rate)) : b.rate.toLocaleString(PKM.i18n.locale, { maximumFractionDigits: 1 }) })) : "—", "", "dashboard"),
+      figure(t("dense.build.left"), Number.isFinite(b.etaMs) && done < total ? esc(span(b.etaMs)) : "—", "", "clock"),
+      figure(t("dense.build.device"), esc(deviceText(b.device)) || "—", "", b.device?.kind && b.device.kind !== "cpu" ? "circuit-board" : "chip"),
+    ].join("") : "";
+    box.innerHTML = `<div class="steps"></div>${total ? bar(done, total) : ""}<div class="figures">${figures}</div>${survives}`;
+    steps = PKM.stepper(box.querySelector(".steps"), { steps: STEPS.map(id => ({ id, label: t(`dense.build.step.${id}`) })) });
+    if (s.operation) steps.update(s.operation);
+    actions.innerHTML = buildButton("pause", "debug-pause", "dense.build.pause") + buildButton("cancel", "debug-stop", "dense.build.cancel");
+    return;
+  }
+  steps = null;
+  if (kept) {
+    const words = s.state === "paused" ? t("dense.build.pausedAt", { done: num(kept.done), total: num(kept.total) })
+      : s.state === "waiting" ? t(kept.held === "battery" ? "dense.build.waitingPower" : "dense.build.waitingIdle", { done: num(kept.done), total: num(kept.total) })
+      : t("dense.build.stoppedAt", { done: num(kept.done), total: num(kept.total) });
+    box.innerHTML = `<p>${esc(words)}</p>${bar(kept.done, kept.total)}<p class="pkm-meta">${esc(t("dense.build.saved", { size: size(s.checkpoint?.bytes ?? 0) }))}</p>`;
+    actions.innerHTML = s.state === "waiting" ? buildButton("pause", "debug-pause", "dense.build.pause") + buildButton("cancel", "debug-stop", "dense.build.cancel")
+      : buildButton(s.state === "paused" ? "resume" : "start", "debug-continue", s.state === "paused" ? "dense.build.resume" : "dense.build.continue", true)
+        + (s.state === "paused" ? buildButton("cancel", "debug-stop", "dense.build.cancel") : "") + buildButton("discard", "trash", "dense.build.discard");
+    return;
+  }
+  // Not built and nothing saved: the plan for this computer.
+  if (!plan && Date.now() - planAsked > 30_000) { planAsked = Date.now(); models("estimate").then(r => { plan = r.estimate; if (data) renderBuild(); }).catch(() => undefined); }
+  const p = plan;
+  if (p) {
+    const cpu = figure(t("dense.build.onCpu", { n: num(p.cpu.threads) }), esc(span(p.cpu.seconds * 1000)), t(p.cpu.measured ? "dense.build.measured" : "dense.build.estimated"), "chip");
+    const gpuFigure = p.gpu.available ? figure(t("dense.build.onGpu"), esc(span(p.gpu.seconds * 1000)), t(p.gpu.measured ? "dense.build.measured" : "dense.build.estimated"), "circuit-board") : "";
+    box.innerHTML = `<p>${esc(t("dense.build.plan", { n: num(p.left) }))}</p><div class="figures">${cpu}${gpuFigure}</div>${survives}`;
+  } else box.innerHTML = `<p class="pkm-meta">${esc(t("dense.build.planning"))}</p>`;
+  actions.innerHTML = buildButton("start", "play", "dense.build.start", true);
+}
+$("buildActions").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-build]");
+  if (!b) return;
+  const action = b.dataset.build;
+  if (action === "discard" && !await PKM.confirm({ title: t("dense.build.discardTitle"), message: t("dense.build.discardMessage", { done: num(data.status.paused?.done ?? 0) }), ok: t("dense.build.discard"), danger: true })) return;
+  PKM.busy(b);
+  plan = null;
+  act(() => models("build", { action }));
+});
 
 // ---- Models: one choice (radio cards), one primary button; once a model is active, the others are "Switch to…" ----
 // The catalog follows the user's research: Recommended (the delivered engine), the research control, and experimental
@@ -283,7 +377,12 @@ $("import").addEventListener("click", async () => {
   const folder = await PKM.prompt({ title: t("dense.import.title"), message: t("dense.import.message"), value: "", ok: t("dense.import.ok") });
   if (folder) act(() => models("import", { path: folder.trim() }));
 });
-$("save").addEventListener("click", () => act(() => models("configure", { environment: $("env").value || null, threads: Number($("threads").value), baseUrl: $("base").value })));
+$("save").addEventListener("click", e => {
+  const restore = PKM.busy(e.currentTarget);
+  // The click also lets the model use the GPU, when chosen (granted on the user's action only).
+  act(() => models("configure", { environment: $("env").value || null, threads: $("threads").value ? Number($("threads").value) : "auto", baseUrl: $("base").value,
+    device: $("device").value, onlyOnAc: $("onlyOnAc").checked, onlyWhenIdle: $("onlyWhenIdle").checked })).finally(restore);
+});
 $("check").addEventListener("click", async () => {
   checked = { running: true }; showChecked();
   try {
@@ -296,6 +395,6 @@ $("check").addEventListener("click", async () => {
 addEventListener("pkm:locale", () => { if (data) render(); showChecked(); });
 // Live: this plugin's operations (download, model start, index build) — read again at most every 0.5 s while they move.
 let live = false, soon = 0;
-PKM.events("retrieval.backend.operation", () => { live = true; if (!soon) soon = setTimeout(() => { soon = 0; load(); }, 500); });
+PKM.events("retrieval.backend.operation", (_topic, op) => { live = true; if (steps && op?.kind !== "download") steps.update(op); if (!soon) soon = setTimeout(() => { soon = 0; load(); }, 500); });
 PKM.onShow(load);
 load();
