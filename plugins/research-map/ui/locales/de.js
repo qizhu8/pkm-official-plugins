@@ -12,11 +12,6 @@ PKM.i18n.register("de", {
   "rmap.loading": "Wird geladen…",
   "rmap.paper.etAl": "{authors} et al.",
   "rmap.paper.idea": "Idee",
-  "rmap.paper.conclusions": "Schlussfolgerungen",
-  "rmap.paper.cites": "Zitiert",
-  "rmap.paper.citedBy": "Zitiert von",
-  "rmap.paper.content": "Inhalt",
-  "rmap.paper.noContent": "Kein Inhalt.",
   "rmap.action.copy": "PKM-URL kopieren",
   "rmap.topics": "Themen",
   "rmap.clearTopics": "Alle Themen anzeigen",
@@ -26,11 +21,12 @@ PKM.i18n.register("de", {
   "rmap.focus": "Auf die gewählten Themen zoomen",
   "rmap.fit": "Ansicht zurücksetzen",
   "rmap.hint": "Ziehen zum Drehen, Umschalt+Ziehen zum Verschieben, Mausrad zum Zoomen. Paper mit ähnlichem Text liegen nah beieinander.",
-  "rmap.select": "Klicken Sie auf einen Punkt der Karte, um das Paper zu öffnen.",
+  "rmap.select": "Auf einen Punkt klicken öffnet das Paper in Forschung; Rechtsklick für mehr.",
   "rmap.noTopic": "Kein Thema",
   "rmap.allTopics": "Alle Themen",
   "rmap.otherTopics": "Weitere Themen",
   "rmap.selectedCount": "{n} von {total}",
   "rmap.status": "{shown} von {total} Papern",
-  "rmap.error": "Die Karte konnte nicht geladen werden: {error}"
+  "rmap.error": "Die Karte konnte nicht geladen werden: {error}",
+  "rmap.selected": "Ausgewähltes Paper"
 });

@@ -12,11 +12,6 @@ PKM.i18n.register("es", {
   "rmap.loading": "Cargando…",
   "rmap.paper.etAl": "{authors} et al.",
   "rmap.paper.idea": "Idea",
-  "rmap.paper.conclusions": "Conclusiones",
-  "rmap.paper.cites": "Cita",
-  "rmap.paper.citedBy": "Citado por",
-  "rmap.paper.content": "Contenido",
-  "rmap.paper.noContent": "Sin contenido.",
   "rmap.action.copy": "Copiar URL de PKM",
   "rmap.topics": "Temas",
   "rmap.clearTopics": "Mostrar todos los temas",
@@ -26,11 +21,12 @@ PKM.i18n.register("es", {
   "rmap.focus": "Acercar a los temas seleccionados",
   "rmap.fit": "Restablecer la vista",
   "rmap.hint": "Arrastra para girar, Mayús+arrastrar para desplazar, rueda para ampliar. Los artículos con texto similar quedan cerca.",
-  "rmap.select": "Haz clic en un punto del mapa para abrir el artículo.",
+  "rmap.select": "Haz clic en un punto para abrir el artículo en Investigación; clic derecho para más opciones.",
   "rmap.noTopic": "Sin tema",
   "rmap.allTopics": "Todos los temas",
   "rmap.otherTopics": "Otros temas",
   "rmap.selectedCount": "{n} de {total}",
   "rmap.status": "{shown} de {total} artículos",
-  "rmap.error": "No se pudo cargar el mapa: {error}"
+  "rmap.error": "No se pudo cargar el mapa: {error}",
+  "rmap.selected": "Artículo seleccionado"
 });

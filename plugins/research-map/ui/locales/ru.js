@@ -12,11 +12,6 @@ PKM.i18n.register("ru", {
   "rmap.loading": "Загрузка…",
   "rmap.paper.etAl": "{authors} и др.",
   "rmap.paper.idea": "Идея",
-  "rmap.paper.conclusions": "Выводы",
-  "rmap.paper.cites": "Цитирует",
-  "rmap.paper.citedBy": "Цитируется в",
-  "rmap.paper.content": "Содержимое",
-  "rmap.paper.noContent": "Содержимого нет.",
   "rmap.action.copy": "Копировать URL PKM",
   "rmap.topics": "Темы",
   "rmap.clearTopics": "Показать все темы",
@@ -26,11 +21,12 @@ PKM.i18n.register("ru", {
   "rmap.focus": "Приблизить выбранные темы",
   "rmap.fit": "Сбросить вид",
   "rmap.hint": "Перетаскивайте для вращения, Shift+перетаскивание — сдвиг, колесо — масштаб. Статьи с похожим текстом расположены рядом.",
-  "rmap.select": "Нажмите на точку на карте, чтобы открыть статью.",
+  "rmap.select": "Нажмите на точку, чтобы открыть статью в разделе «Исследования»; правая кнопка — другие действия.",
   "rmap.noTopic": "Без темы",
   "rmap.allTopics": "Все темы",
   "rmap.otherTopics": "Другие темы",
   "rmap.selectedCount": "{n} из {total}",
   "rmap.status": "{shown} из {total} статей",
-  "rmap.error": "Не удалось загрузить карту: {error}"
+  "rmap.error": "Не удалось загрузить карту: {error}",
+  "rmap.selected": "Выбранная статья"
 });

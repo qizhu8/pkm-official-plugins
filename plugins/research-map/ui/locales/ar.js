@@ -12,11 +12,6 @@ PKM.i18n.register("ar", {
   "rmap.loading": "جارٍ التحميل…",
   "rmap.paper.etAl": "{authors} وآخرون",
   "rmap.paper.idea": "فكرة",
-  "rmap.paper.conclusions": "الاستنتاجات",
-  "rmap.paper.cites": "يستشهد بـ",
-  "rmap.paper.citedBy": "مُستشهد به في",
-  "rmap.paper.content": "المحتوى",
-  "rmap.paper.noContent": "لا يوجد محتوى.",
   "rmap.action.copy": "نسخ عنوان PKM",
   "rmap.topics": "الموضوعات",
   "rmap.clearTopics": "إظهار كل الموضوعات",
@@ -26,11 +21,12 @@ PKM.i18n.register("ar", {
   "rmap.focus": "التكبير إلى الموضوعات المحددة",
   "rmap.fit": "إعادة تعيين العرض",
   "rmap.hint": "اسحب للتدوير، وShift+سحب للتحريك، والعجلة للتكبير. الأوراق ذات النص المتشابه متقاربة.",
-  "rmap.select": "انقر على نقطة في الخريطة لفتح الورقة البحثية.",
+  "rmap.select": "انقر نقطة لفتح الورقة في الأبحاث؛ انقر بزر الماوس الأيمن للمزيد.",
   "rmap.noTopic": "بلا موضوع",
   "rmap.allTopics": "كل الموضوعات",
   "rmap.otherTopics": "موضوعات أخرى",
   "rmap.selectedCount": "{n} من {total}",
   "rmap.status": "{shown} من {total} ورقة بحثية",
-  "rmap.error": "تعذر تحميل الخريطة: {error}"
+  "rmap.error": "تعذر تحميل الخريطة: {error}",
+  "rmap.selected": "الورقة المحددة"
 });

@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="rmap.view.title">Research Map</title>
-  <!-- Knowledge › Research Map (pkm.research-map): the papers of Knowledge › Research as a 3D point cloud. -->
+  <!-- Knowledge › Research › Map (pkm.research-map, manifest `areaView`): the papers of Knowledge › Research as a 3D
+       point cloud, the Map mode beside Research's List. A click opens the paper in Research (the List's detail pane). -->
   <link rel="stylesheet" href="pkm-ui/codicon.css">
   <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
   <script src="pkm-ui/pkm-ui.js"></script>
@@ -24,14 +25,11 @@
     #find > input { width: 240px; }
     #search-count { min-width: 42px; text-align: center; }
     #main { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-    #map-pane { flex: none; height: clamp(260px, 56vh, 720px); margin: var(--pkm-gap-m) var(--pkm-gap-l) 0; }
-    #detail { flex: 1; min-height: 0; overflow: auto; padding: 20px 28px; }
+    /* The map fills the Research tab; the selected paper is one line under it. */
+    #map-pane { flex: 1; min-height: 220px; margin: var(--pkm-gap-m) var(--pkm-gap-l) 0; }
+    #selection { flex: none; display: flex; align-items: center; gap: var(--pkm-gap-s); min-height: 32px; padding: var(--pkm-gap-s) var(--pkm-gap-l); }
+    #selection .rm-sel-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rm-topic-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .d-title { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-    .d-path { margin: 2px 0 9px; padding: 5px 8px; border-inline-start: 2px solid var(--pkm-accent); background: var(--pkm-input); font-family: var(--pkm-font-mono); overflow-wrap: anywhere; }
-    .d-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--pkm-gap-m); }
-    .d-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .d-links { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-xs); }
   </style>
 </head>
 <body>
@@ -70,7 +68,7 @@
           </div>
           <div class="pkm-cloud-hint"><span class="codicon codicon-move" data-i18n-title="rmap.hint" title="Drag to rotate, Shift+drag to pan, wheel to zoom"></span><span id="map-status" role="status"></span></div>
         </section>
-        <div id="detail"><p class="pkm-empty" data-i18n="rmap.select">Click a point on the map to open the paper.</p></div>
+        <div id="selection" role="status" data-i18n-aria-label="rmap.selected" aria-label="Selected paper"><span class="rm-sel-text pkm-muted" data-i18n="rmap.select">Click a point to open the paper in Research; right-click for more.</span></div>
       </main>
     </div>
   </div>
@@ -85,7 +83,7 @@
 
     // ---- state (in memory: sandboxed views have no storage) ----
     const state = { data: null, error: null, loading: false, topics: new Set(), colored: [], hits: null, cites: true, focus: true, seq: 0,
-      search: "", matches: [], matchIndex: -1, active: null, paper: null, paperSeq: 0 };
+      search: "", matches: [], matchIndex: -1, active: null, pending: null };
     const topicName = name => name ? name : PKM.t("rmap.noTopic");
     const pointOn = p => !state.topics.size || state.topics.has(p.topic);
     // Colors: the selected topics in the order of the topic list; without a selection the 7 largest topics and "other".
@@ -109,7 +107,8 @@
           const ideaLabel = t("rmap.paper.idea"), idea = p.kind === "idea" ? `<span class="codicon codicon-lightbulb" title="${ideaLabel}"></span> ` : "";
           return `<div><b>${idea}${esc(p.title)}</b></div><div class="pkm-muted">${esc(meta)}</div><div><span class="pkm-dot s${seriesOf(p.topic)}"></span> ${esc(topicName(p.topic))}</div>`;
         },
-        onSelect(id) { if (id) openPaper(id); },
+        // A click opens the paper in Research (the List's detail pane); the map keeps it selected for the way back.
+        onSelect(id) { if (id) { select(id); openInResearch(id); } },
       });
       return cloud;
     }
@@ -129,9 +128,9 @@
         if (changed) mapCloud().setPoints(points.map(p => ({ id: p.id, x: p.x, y: p.y, z: p.z, group: p.topic, p })));
         state.loading = false;
         render();
-        if (changed) fit(true);
-        if (!state.paper) renderPaper();
-        if (state.active && !state.data.byId.has(state.active)) { state.active = null; state.paper = null; renderPaper(); }
+        if (changed && !state.pending) fit(true);
+        if (state.active && !state.data.byId.has(state.active)) state.active = null;
+        if (state.pending) { const id = state.pending; state.pending = null; showOnMap(id); } else renderSelection();
       } catch (error) {
         if (seq !== state.seq) return;
         state.loading = false; state.error = error.message; render();
@@ -182,48 +181,58 @@
       view.select(d.byId.has(state.active) ? state.active : null);
     }
 
-    // ---- the open paper (below the map) ----
-    async function openPaper(id) {
+    // ---- the selected paper (one line under the map), Open in Research, Show on map ----
+    const openInResearch = id => parent.postMessage({ type: "pkm.open", url: pkmUrl(id) }, "*");
+    function select(id) {
       state.active = id;
-      const seq = ++state.paperSeq;
       if (state.data) mapCloud().select(state.data.byId.has(id) ? id : null);
-      try {
-        const { paper } = await cap("paper", { id });
-        if (seq !== state.paperSeq) return;
-        state.paper = paper ?? { gone: id };
-      } catch (error) {
-        if (seq !== state.paperSeq) return;
-        state.paper = { error: error.message };
-      }
-      renderPaper();
+      renderSelection();
     }
-    function renderPaper() {
-      const p = state.paper;
-      if (!p) { $("detail").innerHTML = empty(state.data && !state.data.points.length ? "rmap.empty" : "rmap.select"); return; }
-      if (p.gone) { $("detail").innerHTML = empty("rmap.paper.gone"); return; }
-      if (p.error) { $("detail").innerHTML = `<p class="pkm-empty">${t("rmap.error", { error: p.error })}</p>`; return; }
-      const ideaLabel = t("rmap.paper.idea"), openLabel = t("rmap.action.open"), copyLabel = t("rmap.action.copy");
-      const idea = p.kind === "idea" ? `<span class="codicon codicon-lightbulb" title="${ideaLabel}"></span>` : "";
-      const meta = [byLine(p.authors), p.year, p.publisher].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(" · ");
-      const topic = `<span class="pkm-chip"><span class="pkm-dot s${seriesOf(p.topic)}"></span>${esc(topicName(p.topic))}</span>`;
-      const tags = (p.tags || []).map(x => `<span class="pkm-chip">#${esc(x)}</span>`).join("");
-      const chips = list => list.map(c => `<button class="pkm-chip" data-paper="${esc(c.id)}">${esc(c.title)}</button>`).join("");
-      const links = (list, key) => list.length ? `<h3>${t(key)}</h3><div class="d-links">${chips(list)}</div>` : "";
-      $("detail").innerHTML = `
-        <h1 class="d-title">${idea}${esc(p.title)}
-          <button class="pkm-btn icon" id="open-research" title="${openLabel}" aria-label="${openLabel}"><span class="codicon codicon-go-to-file"></span></button>
-          <button class="pkm-btn icon" id="copy-url" title="${copyLabel}" aria-label="${copyLabel}"><span class="codicon codicon-link"></span></button>
-        </h1>
-        <div class="d-path">${esc(p.path)}</div>
-        <div class="d-meta">${meta}${topic}${tags}</div>
-        ${p.conclusions.length ? `<h3>${t("rmap.paper.conclusions")}</h3><ul>${p.conclusions.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
-        ${links(p.cites || [], "rmap.paper.cites")}${links(p.citedBy || [], "rmap.paper.citedBy")}
-        <h3>${t("rmap.paper.content")}</h3>
-        ${p.content.trim() ? `<div class="d-body">${esc(p.content.trim())}${p.truncated ? "…" : ""}</div>` : empty("rmap.paper.noContent")}`;
-      $("open-research").onclick = () => parent.postMessage({ type: "pkm.open", url: pkmUrl(p.id) }, "*");
+    function renderSelection() {
+      const p = state.active && state.data?.byId.get(state.active);
+      if (!p) {
+        $("selection").innerHTML = `<span class="rm-sel-text pkm-muted">${t(state.data && !state.data.points.length ? "rmap.empty" : "rmap.select")}</span>`;
+        return;
+      }
+      const openLabel = t("rmap.action.open"), copyLabel = t("rmap.action.copy"), ideaLabel = t("rmap.paper.idea");
+      const idea = p.kind === "idea" ? `<span class="codicon codicon-lightbulb" title="${ideaLabel}"></span> ` : "";
+      const meta = [byLine(p.authors), p.year].filter(Boolean).join(" · "), metaHtml = meta ? `<span class="pkm-muted">· ${esc(meta)}</span>` : "";
+      $("selection").innerHTML = `<span class="pkm-dot s${seriesOf(p.topic)}"></span>
+        <span class="rm-sel-text" title="${esc(p.title)}">${idea}<b>${esc(p.title)}</b> ${metaHtml}</span>
+        <button class="pkm-btn" id="open-research" title="${openLabel}"><span class="codicon codicon-go-to-file"></span><span>${openLabel}</span></button>
+        <button class="pkm-btn icon" id="copy-url" title="${copyLabel}" aria-label="${copyLabel}"><span class="codicon codicon-link"></span></button>`;
+      $("open-research").onclick = () => openInResearch(p.id);
       $("copy-url").onclick = () => PKM.copy(pkmUrl(p.id));
     }
-    $("detail").addEventListener("click", e => { const b = e.target.closest("[data-paper]"); if (b) openPaper(b.dataset.paper); });
+    /** Show on map (Research's "Show on Map", pkm.navigate from the shell): select the paper, with its topic in view,
+     *  and zoom to it and the papers it cites or that cite it. */
+    function showOnMap(id) {
+      const d = state.data;
+      if (!d) { state.pending = id; return; }
+      const p = d.byId.get(id);
+      if (!p) { state.active = null; renderSelection(); PKM.toast(PKM.t("rmap.paper.gone"), { icon: "warning" }); return; }
+      if (state.topics.size && !state.topics.has(p.topic)) { state.topics.clear(); render(); }
+      select(id);
+      const near = [id, ...(p.cites || []), ...d.points.filter(o => (o.cites || []).includes(id)).map(o => o.id)].filter(x => d.byId.has(x));
+      mapCloud().fit(near.length > 1 ? near : d.points.filter(o => o.topic === p.topic).map(o => o.id));
+    }
+    addEventListener("message", e => {
+      if (e.source !== parent || e.data?.type !== "pkm.navigate" || typeof e.data.url !== "string") return;
+      const m = /^pkm:\/\/papers\/(.+?)(?:\.md)?$/i.exec(e.data.url.split(/[?#]/)[0]);
+      if (m) showOnMap(m[1].split("/").map(decodeURIComponent).join("/"));
+    });
+    // Right-click a point: Open in Research, Copy PKM URL. Enter opens the selected paper.
+    $("map-canvas").addEventListener("contextmenu", e => {
+      const r = $("map-canvas").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      const hit = mapCloud().projected().filter(q => Math.hypot(q.x - x, q.y - y) < Math.max(8, q.r + 4)).at(-1);
+      if (!hit) return;
+      select(hit.id);
+      const tip = $("map-pane").querySelector(".pkm-cloud-tip");
+      if (tip) tip.hidden = true;
+      PKM.menu.context($("map-canvas"), [{ label: PKM.t("rmap.action.open"), icon: "go-to-file", run: () => openInResearch(hit.id) },
+        { label: PKM.t("rmap.action.copy"), icon: "link", run: () => PKM.copy(pkmUrl(hit.id)) }], e);
+    });
+    $("map-canvas").addEventListener("keydown", e => { if (e.key === "Enter" && state.active) { e.preventDefault(); openInResearch(state.active); } });
 
     // ---- topics, legend and map tools ----
     function toggleTopic(value) {
@@ -249,7 +258,7 @@
       if (!state.matches.length) return;
       state.matchIndex = (state.matchIndex + by + state.matches.length) % state.matches.length;
       render();
-      openPaper(state.matches[state.matchIndex]);
+      select(state.matches[state.matchIndex]);
     }
     $("searchbox").addEventListener("input", () => { state.search = $("searchbox").value; state.matchIndex = -1; render(); });
     $("searchbox").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); } else if (e.key === "Escape") $("search-close").click(); });
@@ -258,7 +267,7 @@
     $("search-close").onclick = () => { $("searchbox").value = ""; state.search = ""; state.matchIndex = -1; render(); };
 
     // Script-built text follows the language: re-render on pkm:locale (data-i18n markup updates by itself).
-    addEventListener("pkm:locale", () => { render(); renderPaper(); });
+    addEventListener("pkm:locale", () => { render(); renderSelection(); });
     // Shown again after another tab (the shell kept this view): the papers may have changed meanwhile.
     PKM.onShow(() => loadMap());
     loadMap();

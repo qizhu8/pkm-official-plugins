@@ -12,11 +12,6 @@ PKM.i18n.register("ja", {
   "rmap.loading": "読み込み中…",
   "rmap.paper.etAl": "{authors} ほか",
   "rmap.paper.idea": "アイデア",
-  "rmap.paper.conclusions": "結論",
-  "rmap.paper.cites": "引用文献",
-  "rmap.paper.citedBy": "被引用",
-  "rmap.paper.content": "内容",
-  "rmap.paper.noContent": "内容はありません。",
   "rmap.action.copy": "PKM URL をコピー",
   "rmap.topics": "トピック",
   "rmap.clearTopics": "すべてのトピックを表示",
@@ -26,11 +21,12 @@ PKM.i18n.register("ja", {
   "rmap.focus": "選択したトピックにズーム",
   "rmap.fit": "表示をリセット",
   "rmap.hint": "ドラッグで回転、Shift+ドラッグで移動、ホイールでズーム。内容が似た論文ほど近くに表示されます。",
-  "rmap.select": "マップ上の点をクリックすると論文が開きます。",
+  "rmap.select": "点をクリックするとリサーチで論文を開きます。右クリックでその他の操作。",
   "rmap.noTopic": "トピックなし",
   "rmap.allTopics": "すべてのトピック",
   "rmap.otherTopics": "その他のトピック",
   "rmap.selectedCount": "{n} / {total}",
   "rmap.status": "{shown} / {total} 件の論文",
-  "rmap.error": "マップを読み込めませんでした: {error}"
+  "rmap.error": "マップを読み込めませんでした: {error}",
+  "rmap.selected": "選択した論文"
 });
