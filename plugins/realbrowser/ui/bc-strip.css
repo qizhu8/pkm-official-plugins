@@ -2,7 +2,7 @@
 .bc-tabs { display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 4px var(--pkm-gap-s) 0; background: var(--pkm-panel); border-bottom: 1px solid var(--pkm-border); }
 .bc-tab-list { display: flex; align-items: flex-end; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .bc-tab-list::-webkit-scrollbar { display: none; }
-.bc-tab { position: relative; display: flex; align-items: center; gap: var(--pkm-gap-xs); flex: 0 1 200px; width: 200px; min-width: 64px; max-width: 220px; height: 30px; padding: 0 4px 0 var(--pkm-gap-s);
+.bc-tab { position: relative; display: flex; align-items: center; gap: var(--pkm-gap-xs); flex: 0 1 200px; min-width: 64px; max-width: 220px; height: 30px; padding: 0 4px 0 var(--pkm-gap-s);
   border: 1px solid transparent; border-bottom: 0; border-radius: var(--pkm-radius-m) var(--pkm-radius-m) 0 0; color: var(--pkm-muted); cursor: default; user-select: none; outline: none; font-size: var(--pkm-fs-s); }
 .bc-tab:hover { background: var(--pkm-hover); color: var(--pkm-fg); }
 .bc-tab[aria-selected="true"] { background: var(--pkm-bg); color: var(--pkm-fg); border-color: var(--pkm-border); margin-bottom: -1px; height: 31px; }
