@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 13,
+  "sequence": 14,
   "plugins": [
     {
       "id": "example.hello",
@@ -556,6 +556,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.3.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "56e66258277b2ca7dd8fc4c89e2d6c4bbfeded05b1dd8be1e32fce8c8d0fa4c1",
+            "size": 178064,
+            "path": "artifacts/pkm.retrieval-dense-1.3.1.tgz"
+          },
+          "manifestSha256": "1f5fe9e0c2cb69beae9643b3157cc110088ae2d7bde56fb6c5711327512e5fd1",
+          "changelog": "- A helper that is gone is named: \"it was killed (SIGKILL) — usually because the computer ran out of memory …\", \"it\n  exited with code 1: <its last error>\", \"it did not answer for 120 s while working on 32 texts, so PKM stopped it\"\n  (1.3.0 said \"The embedding helper stopped or did not answer:\" with nothing after the colon).\n- A slow computer is not a dead helper: the helper reports progress after each of its batches and PKM waits as long as\n  progress comes (only 120 s of silence ends it). A failed read of its output (a missed deadline on a busy computer) is\n  no longer taken for its end — 1.3.0 then started a second helper next to the first, doubling the memory.\n- A helper that dies mid-build is started again and the batch retried (twice); a build that still fails is tried\n  again by itself after 30 s, 2 min and 10 min, each time from its checkpoint.\n- Knowledge restarting while the documents are read (\"plugin pkm.knowledge was stopped before replying\") starts the\n  read again instead of failing the build.\n- Memory: batches are planned from the texts' tokens and the memory available (CPU: a quarter of MemAvailable, at most\n  192 MB of activations; GPU: half its free memory), long texts in small batches, no autograd, freed memory returned\n  after each request. Measured with multilingual-e5-small, 32 texts of 512 tokens: helper peak 1,217 → 1,064 MB on the\n  CPU at the same speed (751 MB of it is the loaded model and PyTorch); 1,297 MB on the GPU (CUDA context). Settings ›\n  Retrieval models status gives the helper's memory now and at its peak.",
+          "publishedAt": "2026-12-24T12:44:03.003Z"
+        },
+        {
           "version": "1.3.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -909,6 +926,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.3.1",
+            "pkm.retrieval-adaptive": "1.1.3"
+          },
+          "changelog": "pkm.retrieval-dense 1.3.1, pkm.retrieval-adaptive 1.1.3"
+        },
+        {
           "version": "1.4.0",
           "plugins": {
             "pkm.retrieval-dense": "1.3.0",
@@ -993,5 +1018,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T06:28:48.067Z"
+  "generatedAt": "2026-12-24T12:44:03.003Z"
 }
