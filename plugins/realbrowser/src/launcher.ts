@@ -4,14 +4,15 @@
  * process's stdin and stdout, which the plugin reads and writes through `pkm.process`. No debugging port is opened,
  * so no other local program can drive the user's browser. Chromium's logs go to stderr. Never write to stdout here.
  */
-import { spawn } from "node:child_process";
+// Through the SDK: in a Windows AppContainer Node's own pipes for a child hang `spawn` for ever (@pkm/sdk/process).
+import { spawnProcess } from "@pkm/sdk/process";
 
 interface Config { executable: string; args: string[] }
 
 const config = JSON.parse(process.argv[2] ?? "{}") as Config;
 const say = (message: string) => process.stderr.write(`[pkm.realbrowser launcher] ${message}\n`);
 
-const child = spawn(config.executable, config.args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], windowsHide: false });
+const child = spawnProcess(config.executable, config.args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], windowsHide: false });
 const toBrowser = child.stdio[3] as NodeJS.WritableStream;
 const fromBrowser = child.stdio[4] as NodeJS.ReadableStream;
 process.stdin.pipe(toBrowser);

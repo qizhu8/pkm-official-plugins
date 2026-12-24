@@ -12,7 +12,7 @@ import { withDeadline } from "./deadline.js";
 import { Driver, refSelector } from "./driver.js";
 import { consistency, presetFor } from "./emulation.js";
 import * as engine from "./engine.js";
-import { spawnSync } from "node:child_process";
+import { runProcessSync } from "@pkm/sdk/process";
 import { checkExtraArgs, hasDisplay, linuxSecretService } from "./flags.js";
 import { IdentityStore, dirSize } from "./identities.js";
 import { isEnter, navigable } from "./keys.js";
@@ -195,8 +195,8 @@ function passwordStore(headless: boolean): "basic" | undefined {
   if (process.platform !== "linux") return undefined;
   if (headless) return "basic";
   secretService ??= linuxSecretService((cmd, args) => {
-    const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 2000 });
-    return r.status === 0 ? r.stdout : null;
+    const r = runProcessSync(cmd, args, { timeoutMs: 2000 });
+    return r.status === 0 ? r.stdout.toString("utf8") : null;
   });
   return secretService ? undefined : "basic";
 }
@@ -1114,8 +1114,8 @@ function inspectorApi(u: UserFn) {
       const identity = identityOf(p);
       const list = (kind: "sinks" | "sources") => {
         if (process.platform !== "linux") return null;
-        const r = spawnSync("pactl", ["list", "short", kind], { encoding: "utf8", timeout: 2000 });
-        return r.status === 0 ? r.stdout.split("\n").filter(Boolean).map(l => l.split("\t")[1]).filter(n => n && (kind === "sinks" || !n.endsWith(".monitor"))) : null;
+        const r = runProcessSync("pactl", ["list", "short", kind], { timeoutMs: 2000 });
+        return r.status === 0 ? r.stdout.toString("utf8").split("\n").filter(Boolean).map(l => l.split("\t")[1]).filter(n => n && (kind === "sinks" || !n.endsWith(".monitor"))) : null;
       };
       const w = runningOf(identity.id);
       let page: Array<{ kind: string; label: string }> | null = null;

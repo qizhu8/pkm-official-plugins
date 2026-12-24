@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -811,8 +811,8 @@
     ]
   },
   "files": {
-    "dist/index.js": "d775088b381140bf02b0dcc3cb5eb0578b284a4146b93a241260f3a895c958eb",
-    "dist/launcher.js": "80190d3d1e5c12f0b65d676c96db5779674b4f6d15c550beaf5d94d819dc5773",
+    "dist/index.js": "14af0f375f4c13ac5078bfe428429e912b9a732c5543f98bf8a8b56612ef3ace",
+    "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "ui/app.js": "9e2216b3ccbe4d6d75c5ebff412b30e3c6d3b3c92463971aae8103704c2a5eb8",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
     "ui/bc-strip.js": "09f35d1d7b5cca8ec384554b811c1cbde74441d079a95361f9af5cb3c25a3b6f",

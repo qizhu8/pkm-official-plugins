@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-real-browser",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Optional PKM plugin: a real browser for the user (isolated identities, proxies and country emulation, cookies, audio) that agents may drive only with the user's grant. Not installed by default.",
   "type": "module",
   "private": true,
@@ -11,7 +11,7 @@
     "check": "pkm-plugin check ."
   },
   "dependencies": {
-    "@pkm/sdk": "^1.91.0"
+    "@pkm/sdk": "^1.94.0"
   },
   "pkm": {
     "optional": true,
