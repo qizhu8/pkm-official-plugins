@@ -29,7 +29,6 @@ PKM.i18n.register("fr", {
   "rb.size.gb": "{n} Go",
   "rb.part.overview": "Vue d'ensemble",
   "rb.part.location": "Réseau et localisation",
-  "rb.part.cookies": "Cookies",
   "rb.part.audio": "Audio et périphériques",
   "rb.part.agents": "Accès des agents",
   "rb.state.open": "Ouverte",

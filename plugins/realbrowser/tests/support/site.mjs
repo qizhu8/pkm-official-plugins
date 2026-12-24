@@ -22,6 +22,17 @@ const PAGES = {
   "/tone.html": page("Tone", `<div id="state">starting</div>`,
     `const ctx = new AudioContext(); const o = ctx.createOscillator(); o.frequency.value = 440; const g = ctx.createGain(); g.gain.value = 0.5;
      o.connect(g).connect(ctx.destination); o.start(); ctx.resume().then(() => { document.getElementById("state").textContent = ctx.state; });`),
+  // Sets what the identity inspector shows: a cookie (also from the server), local and session storage, an IndexedDB
+  // database, an icon; opens pages in new tabs (target=_blank and window.open).
+  "/store.html": `<!doctype html><html><head><meta charset="utf-8"><title>Store</title><link rel="icon" type="image/png" href="/icon.png"></head><body>
+    <a id="pop" href="/live.html" target="_blank" style="position:fixed;left:0;top:0;width:300px;height:80px;display:block">New tab link</a><h1 style="margin-top:100px">Store</h1> <button id="open" type="button" onclick="window.open('/env.html')">window.open</button>
+    <div id="state">…</div><script>
+      document.cookie = "visitor=ada-lovelace-1815; path=/; max-age=3600; samesite=lax";
+      localStorage.setItem("theme", "dark"); localStorage.setItem("token", "s3cr3t-local-token");
+      sessionStorage.setItem("cart", "3 items");
+      const req = indexedDB.open("shop", 2); req.onupgradeneeded = () => req.result.createObjectStore("orders");
+      req.onsuccess = () => { document.getElementById("state").textContent = "stored"; fetch("/cookie?set=server%3Done"); };
+    </script></body></html>`,
   // Listens until stopped. Reads the microphone track frame by frame (insertable streams: no timers, no starving
   // ScriptProcessor) and shows the dominant tone of the latest 0.2 s that was not silence, and how much it heard.
   "/mic.html": page("Microphone", `<button id="rec" type="button">Record</button><div id="freq">none</div><div id="heard">0</div>`,
@@ -48,6 +59,9 @@ const PAGES = {
      };`),
 };
 
+// A 1×1 red PNG.
+const ICON = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+
 export async function startSite() {
   const posts = [];
   const server = http.createServer((req, res) => {
@@ -59,6 +73,7 @@ export async function startSite() {
       res.setHeader("content-type", "text/plain");
       return res.end(`cookies: ${req.headers.cookie ?? ""}`);
     }
+    if (url.pathname === "/icon.png") { res.setHeader("content-type", "image/png"); return res.end(ICON); }
     if (url.pathname === "/ip") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ ip: "198.51.100.9", country: "JP" })); }
     if (url.pathname === "/sent") {
       let body = "";

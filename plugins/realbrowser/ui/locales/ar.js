@@ -29,7 +29,6 @@ PKM.i18n.register("ar", {
   "rb.size.gb": "{n} غيغابايت",
   "rb.part.overview": "نظرة عامة",
   "rb.part.location": "الشبكة والموقع",
-  "rb.part.cookies": "ملفات تعريف الارتباط",
   "rb.part.audio": "الصوت والأجهزة",
   "rb.part.agents": "وصول الوكلاء",
   "rb.state.open": "مفتوحة",

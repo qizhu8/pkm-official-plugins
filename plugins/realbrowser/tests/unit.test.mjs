@@ -341,3 +341,91 @@ test("agent microphone: any PCM WAV becomes 16-bit mono chunks of bounded size",
   assert.ok(long.chunks.every(c => Buffer.from(c, "base64").length <= 10_000));
   assert.throws(() => micChunks(Buffer.from("nope")), /not a WAV/);
 });
+
+test("live view input: key down/up with text, drags carry the held button", async () => {
+  const { inputCommands } = await load("live");
+  const keys = inputCommands([{ type: "key", action: "down", key: "a", code: "KeyA", keyCode: 65, text: "a" }, { type: "key", action: "up", key: "a", code: "KeyA", keyCode: 65 }]);
+  assert.deepEqual(keys.map(([, p]) => p.type), ["keyDown", "keyUp"]);
+  assert.equal(keys[0][1].text, "a");
+  assert.equal(inputCommands([{ type: "key", key: "Enter" }]).length, 2, "without action: a press");
+  assert.equal(inputCommands([{ type: "key", action: "down", key: "c", modifiers: 2 }])[0][1].type, "rawKeyDown", "Ctrl+C has no text");
+  assert.throws(() => inputCommands([{ type: "key", action: "hold", key: "a" }]), /down or up/);
+  const [[, move]] = inputCommands([{ type: "mouse", action: "move", x: 5, y: 6, buttons: 1 }]);
+  assert.deepEqual([move.button, move.buttons], ["left", 1]);
+  const [[, plain]] = inputCommands([{ type: "mouse", action: "move", x: 5, y: 6, button: "none", buttons: 0 }]);
+  assert.equal(plain.button, "none");
+});
+
+test("bookmarks: folders, moves, Netscape HTML round trip, Chrome files, no javascript: addresses", async t => {
+  const b = await load("bookmarks");
+  const dir = scratch(t);
+  const s = new b.BookmarkStore(path.join(dir, "bookmarks.json"));
+  const news = s.add({ title: "News", url: "news.example.com" });
+  assert.equal(news.url, "https://news.example.com/");
+  const folder = s.add({ folder: true, title: "Work" });
+  s.add({ parentId: folder.id, title: "Docs <&>", url: "https://docs.example.com/a?b=1&c=<x>" });
+  s.move(news.id, folder.id, 0);
+  assert.deepEqual(s.get().bar.map(x => x.title), ["Work"]);
+  assert.deepEqual(s.get().bar[0].children.map(x => x.title), ["News", "Docs <&>"]);
+  assert.throws(() => s.move(folder.id, folder.id, 0), /into itself/);
+  assert.throws(() => s.add({ url: "javascript:alert(1)" }), /http/);
+  assert.equal(s.byUrl("https://news.example.com/").length, 1);
+  assert.equal(new b.BookmarkStore(path.join(dir, "bookmarks.json")).size(), 3, "kept on disk");
+
+  const html = b.toHtml(s.get());
+  assert.match(html, /PERSONAL_TOOLBAR_FOLDER/);
+  assert.match(html, /b=1&amp;c=%3Cx%3E" ADD_DATE="\d+">Docs &lt;&amp;&gt;</);
+  const back = b.parseHtml(html);
+  assert.equal(back.tree.bar[0].title, "Work");
+  assert.equal(back.tree.bar[0].children[1].url, "https://docs.example.com/a?b=1&c=%3Cx%3E");
+  assert.equal(back.tree.bar[0].children[1].title, "Docs <&>");
+  const firefox = b.parseHtml(`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><H3>Bookmarks Toolbar</H3><DL><p><DT><A HREF="https://a.example/">A &amp; B</A><DT><A HREF="javascript:void(0)">Let</A></DL><p><DT><A HREF="https://c.example/">C</A></DL>`);
+  assert.deepEqual(firefox.tree.bar.map(x => x.title), ["A & B"]);
+  assert.deepEqual(firefox.tree.other.map(x => x.title), ["C"]);
+  assert.equal(firefox.skipped, 1);
+  assert.throws(() => b.parseHtml("hello"), /not a bookmarks file/);
+
+  const chrome = b.parseChrome(JSON.stringify({ roots: { bookmark_bar: { children: [{ type: "url", name: "G", url: "https://g.example/", date_added: "13300000000000000" }, { type: "folder", name: "F", children: [{ type: "url", name: "H", url: "chrome://settings" }] }] },
+    other: { children: [{ type: "url", name: "O", url: "https://o.example/" }] }, synced: { name: "Mobile", children: [] } } }));
+  assert.deepEqual(chrome.tree.bar.map(x => x.title), ["G", "F"]);
+  assert.equal(chrome.skipped, 1);
+  assert.ok(chrome.tree.bar[0].addedAt > Date.UTC(2020, 0, 1), "Chrome's 1601-based microseconds");
+  assert.equal(s.put("other", chrome.tree.bar), 2);
+  assert.deepEqual(b.search(s.get(), "g.example").map(x => x.folder), ["Other bookmarks"]);
+  // Bookmark files of Chrome / Edge profiles are found per platform.
+  const home = path.join(dir, "home");
+  fs.mkdirSync(path.join(home, ".config/google-chrome/Profile 1"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".config/google-chrome/Profile 1/Bookmarks"), "{}");
+  assert.deepEqual(b.browserBookmarkFiles(home, "linux", {}).map(x => [x.browser, x.profile]), [["Chrome", "Profile 1"]]);
+});
+
+test("activity: visits, network log, HAR without secrets, one timeline of agents and the user", async t => {
+  const a = await load("activity");
+  const dir = scratch(t);
+  const log = new a.IdentityLog(path.join(dir, "activity.json"));
+  log.visit({ at: 1000, url: "https://a.example/", title: "", tab: "T1", by: "user", kind: "navigate" });
+  log.visit({ at: 1500, url: "https://a.example/", title: "", tab: "T1", by: "user", kind: "navigate" });
+  log.visit({ at: 3000, url: "https://b.example/", title: "", tab: "T2", by: "mcp:copilot", kind: "navigate" });
+  log.title("T2", "https://b.example/", "Bee");
+  assert.equal(log.visits.length, 2, "a load reported twice counts once");
+  log.flush();
+  assert.equal(new a.IdentityLog(path.join(dir, "activity.json")).visits[1].title, "Bee");
+
+  const net = new a.NetworkLog();
+  net.event("S", "T1", "Network.requestWillBeSent", { requestId: "1", timestamp: 10, wallTime: 1700000000, type: "Document", request: { method: "GET", url: "https://a.example/?q=1", headers: { Cookie: "sid=secret", Accept: "*/*" } } }, "user");
+  net.event("S", "T1", "Network.responseReceived", { requestId: "1", type: "Document", response: { status: 200, statusText: "OK", mimeType: "text/html", headers: { "Set-Cookie": "sid=new", "Content-Type": "text/html" } } }, "user");
+  net.event("S", "T1", "Network.loadingFinished", { requestId: "1", timestamp: 10.25, encodedDataLength: 1234 }, "user");
+  const [e] = net.list();
+  assert.deepEqual([e.status, e.size, e.ms], [200, 1234, 250]);
+  const har = a.toHar(net.list(), { secrets: false, creator: "x", version: "1" });
+  const entry = har.log.entries[0];
+  assert.deepEqual(entry.request.headers.map(h => h.name), ["Accept"]);
+  assert.deepEqual(entry.response.headers.map(h => h.name), ["Content-Type"]);
+  assert.deepEqual(entry.request.queryString, [{ name: "q", value: "1" }]);
+  assert.equal(a.toHar(net.list(), { secrets: true, creator: "x", version: "1" }).log.entries[0].request.headers.length, 2);
+
+  const items = a.timeline({ audit: [{ at: 2000, actor: "mcp:copilot", op: "navigate", tab: "T2", outcome: "ok" }, { at: 2500, actor: "user:local", op: "cookies.reveal", outcome: "done" }], visits: log.visits, downloads: [] });
+  assert.deepEqual(items.map(i => [i.kind, i.agent]), [["visit", true], ["cookies.reveal", false], ["navigate", true], ["visit", false]]);
+  assert.deepEqual(a.timeline({ audit: [], visits: log.visits, downloads: [] }, { who: "agents" }).map(i => i.tab), ["T2"]);
+  assert.deepEqual(a.timeline({ audit: [], visits: log.visits, downloads: [] }, { tab: "T1" }).length, 1);
+});

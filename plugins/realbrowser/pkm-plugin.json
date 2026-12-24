@@ -14,8 +14,8 @@
     "ru": "Настоящий браузер",
     "ar": "متصفح حقيقي"
   },
-  "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
-  "version": "0.5.0",
+  "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+  "version": "0.6.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -120,12 +120,38 @@
       },
       {
         "name": "windows",
-        "description": "List open windows; tabs (url, title, targetId) only for windows the user let agents use.",
+        "description": "List open windows; tabs (tabId/targetId, url, title, index, active, loading, audible, the agent driving each) only for windows the user let agents use.",
         "readOnly": true,
         "inputSchema": {
           "type": "object",
           "required": [],
           "properties": {}
+        }
+      },
+      {
+        "name": "bookmarks",
+        "description": "Read the bookmarks of an identity (its own and the ones shared by all identities): title, url, folder. Read only; needs the user's grant for that identity. Use it when the user says \"open my X bookmark\", then navigate to the url.",
+        "readOnly": true,
+        "inputSchema": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "identity": {
+              "type": "string",
+              "description": "identity id (from identities); or give window"
+            },
+            "window": {
+              "type": "string",
+              "description": "windowId: the identity of that window"
+            },
+            "query": {
+              "type": "string",
+              "description": "words in the title, url or folder"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          }
         }
       },
       {
@@ -176,7 +202,7 @@
       },
       {
         "name": "tab",
-        "description": "Tabs of a window: action list | new (url) | activate (targetId) | close (targetId).",
+        "description": "Tabs of a window: action list (each tab: tabId/targetId, url, title, index, active, loading, audible, agent driving it) | new (url) | activate | close | move (index). Name the tab with tabId.",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -193,7 +219,8 @@
                 "list",
                 "new",
                 "activate",
-                "close"
+                "close",
+                "move"
               ]
             },
             "targetId": {
@@ -205,6 +232,14 @@
             "approval": {
               "type": "string",
               "description": "approval id from an approval-required reply, once the user approved"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
+            },
+            "index": {
+              "type": "integer",
+              "description": "move: the new place in the tab strip (0 = first)"
             }
           }
         }
@@ -225,7 +260,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "url": {
               "type": "string"
@@ -240,6 +275,10 @@
             "approval": {
               "type": "string",
               "description": "approval id from an approval-required reply, once the user approved"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -260,7 +299,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "what": {
               "enum": [
@@ -271,6 +310,10 @@
             },
             "screenshot": {
               "type": "boolean"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -292,7 +335,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "actions": {
               "type": "array",
@@ -302,6 +345,10 @@
             },
             "approval": {
               "type": "string"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -322,7 +369,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "selector": {
               "type": "string"
@@ -341,6 +388,10 @@
             },
             "timeoutMs": {
               "type": "integer"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -361,7 +412,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "what": {
               "enum": [
@@ -374,6 +425,10 @@
             },
             "maxChars": {
               "type": "integer"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -395,7 +450,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "ref": {
               "type": [
@@ -411,6 +466,10 @@
               "items": {
                 "type": "object"
               }
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -502,7 +561,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "action": {
               "enum": [
@@ -519,6 +578,10 @@
                 "wav",
                 "webm"
               ]
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -539,13 +602,17 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "base64": {
               "type": "string"
             },
             "blob": {
               "type": "object"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -567,7 +634,7 @@
             },
             "tab": {
               "type": "string",
-              "description": "tab targetId (default: the active tab)"
+              "description": "same as tabId (older name)"
             },
             "text": {
               "type": "string"
@@ -578,6 +645,10 @@
             "lang": {
               "type": "string",
               "description": "BCP 47 language, e.g. en-US"
+            },
+            "tabId": {
+              "type": "string",
+              "description": "tab id (targetId from windows / tab list; default: the active tab)"
             }
           }
         }
@@ -734,21 +805,25 @@
     ]
   },
   "files": {
-    "dist/index.js": "a059275ddbd077be7a1d3636311cdab8bd1d343b59cf9ab9e4b4f812be48b425",
+    "dist/index.js": "5fb4b3e46c07fa7918b9e986e9b6d35a76046697c1588031a306d582298c595b",
     "dist/launcher.js": "80190d3d1e5c12f0b65d676c96db5779674b4f6d15c550beaf5d94d819dc5773",
-    "ui/app.js": "6e9bed5c784f71a1191a5cc99e6584b88bb7e0e2e643f60f949f415182f62e68",
-    "ui/index.html": "956b4c82ffdd267baab180e567d29d759d21fb5530a615938c97183b4810711f",
-    "ui/locales/ar.js": "a0a3ea97c71c829fcf1c62406dd6b90f5ba199b3b150f404ce0440036aba7e9b",
-    "ui/locales/de.js": "a538b13a7c59b910c85888d0b03a044f1338a9582b0001ebe8e485efb481de63",
-    "ui/locales/en.js": "530760824f0011d10f9f518aa54549a1e5b16b3ce78e2fb8487d40d9e7666c5e",
-    "ui/locales/es.js": "7bea6a641f784afcc3cb1f1e35c00b3c425f2e9516ed8bd71505c1a6db559dc3",
-    "ui/locales/fr.js": "695f4547326e09843cfe5c5adff8acbb75f9490df02bd65098e5e54660d93bab",
-    "ui/locales/it.js": "c0c757a0cd23017784136eb9786557144edf82a3bf2ced50178c460d3dd8068e",
-    "ui/locales/ja.js": "2768414568d8ad8b30e9388f37800b1ad49ab204c0d09daf00a9af558b181599",
-    "ui/locales/ko.js": "45bf5846ae98c897198926c8b8ac686c803be2166b47befad27b52d430ed919f",
-    "ui/locales/pt-br.js": "097e8105046ec381c22379c643e79601944b348ba5fd34515eb4e25f510fcfde",
-    "ui/locales/ru.js": "c13f23d26b35cff09d7120c723d07fa6c55d372591841af3ecff6229fb9f3f68",
-    "ui/locales/zh-hans.js": "7b823f6f9ccccb4e92b291ba137e0d4ce2500b564ed99a5dfda9b0d223a498b7",
+    "ui/app.js": "51645fe4fcfec80edd1b010a2d245258ec8179d661a8cf50b19981634b4fa9cd",
+    "ui/bc-strip.css": "8982f44b443ef5499cb5b4e47831bbe19e2f6d05e19dc38a9b73997fc599a3b3",
+    "ui/bc-strip.js": "09f35d1d7b5cca8ec384554b811c1cbde74441d079a95361f9af5cb3c25a3b6f",
+    "ui/bc-viewport.css": "bd7f2186d66566e038e982751bf25594269235a97fe4483f8167f3ca63484876",
+    "ui/bc-viewport.js": "94aaf0ca7ccbe295b735aea067fc50e2f57b68383b54578e4130f41bf129ce5c",
+    "ui/index.html": "2a6ba951adc87b0506acf50848aa81c48ed50089ff24d59d68abb887e677faca",
+    "ui/locales/ar.js": "f37a0e1ee178e85b16c5460f8a492213fcd31a08da459451b44935d4744f7924",
+    "ui/locales/de.js": "51bb842ac42c6f5e1cd7f1b1c1c5c4dc432f16eb01f20b42fae4036a904369f8",
+    "ui/locales/en.js": "20d65fc5d44a55f15570deb2503ac7ad6d423b5677553019916530ffef99f3fb",
+    "ui/locales/es.js": "e94a507d6cf11a8b9ebdd85db55869383414c317ddbcc07b6a12cd71c45254f5",
+    "ui/locales/fr.js": "48e24e51e1066cfcdeda1ecc813646142a304a1967e9886d2413085e78830c20",
+    "ui/locales/it.js": "296a348d052cb484cbf2a44e2b08dc0dc44776a8b131ce14e4b1493ea511a6f4",
+    "ui/locales/ja.js": "13c846ade56d94e1a5ee6f07c1c06edbf524bb9102d42af513f6a8dee53b7288",
+    "ui/locales/ko.js": "800cbd83caab624806b2e47da678b420f9b360ef1e94e0a38a2cfecc83464fd1",
+    "ui/locales/pt-br.js": "74b46ac86fa26d0297baaa7930e34ac5b4f114e418b60200d56f32baee7ccc41",
+    "ui/locales/ru.js": "a27519a66b54d0dca0f72989e7f48d6ebbf0907cb2a0d92d151743d245423b4b",
+    "ui/locales/zh-hans.js": "6e316c60c9816e9258601436f8401cc8744c491be500ceea05ced7114efd5048",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "de8de7c79e4f52a88a09ce4fc40e0eef762fd6e2d0a16b4d5ba7b1b0e0828b57",

@@ -1,0 +1,43 @@
+/* BrowserChrome tab strip, bookmarks bar and star (bc-strip.js); kit tokens only. */
+.bc-tabs { display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 4px var(--pkm-gap-s) 0; background: var(--pkm-panel); border-bottom: 1px solid var(--pkm-border); }
+.bc-tab-list { display: flex; align-items: flex-end; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.bc-tab-list::-webkit-scrollbar { display: none; }
+.bc-tab { position: relative; display: flex; align-items: center; gap: var(--pkm-gap-xs); flex: 0 1 200px; width: 200px; min-width: 64px; max-width: 220px; height: 30px; padding: 0 4px 0 var(--pkm-gap-s);
+  border: 1px solid transparent; border-bottom: 0; border-radius: var(--pkm-radius-m) var(--pkm-radius-m) 0 0; color: var(--pkm-muted); cursor: default; user-select: none; outline: none; font-size: var(--pkm-fs-s); }
+.bc-tab:hover { background: var(--pkm-hover); color: var(--pkm-fg); }
+.bc-tab[aria-selected="true"] { background: var(--pkm-bg); color: var(--pkm-fg); border-color: var(--pkm-border); margin-bottom: -1px; height: 31px; }
+.bc-tab:focus-visible { box-shadow: inset 0 0 0 1px var(--pkm-accent); }
+.bc-tab.bc-agent { box-shadow: inset 0 2px 0 var(--pkm-warn); }
+.bc-tab.bc-dragging { opacity: .5; }
+.bc-tab.bc-drop-before { box-shadow: inset 2px 0 0 var(--pkm-accent); }
+.bc-tab.bc-drop-after { box-shadow: inset -2px 0 0 var(--pkm-accent); }
+.bc-tab-icon { flex: none; width: 16px; height: 16px; object-fit: contain; }
+.bc-tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-tab-badges { display: flex; gap: 2px; flex: none; }
+.bc-badge { color: var(--pkm-muted); }
+.bc-badge.bc-busy { color: var(--pkm-warn); }
+.bc-tab-close, .bc-tab-new, .bc-star { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--pkm-radius-s);
+  background: transparent; color: inherit; cursor: pointer; }
+.bc-tab-close { visibility: hidden; }
+.bc-tab:hover .bc-tab-close, .bc-tab[aria-selected="true"] .bc-tab-close { visibility: visible; }
+.bc-tab-close:hover, .bc-tab-new:hover, .bc-star:hover { background: var(--pkm-hover); color: var(--pkm-fg); }
+.bc-tab-new { margin: 0 0 4px; color: var(--pkm-muted); }
+.bc-tab-close:focus-visible, .bc-tab-new:focus-visible, .bc-star:focus-visible { outline: 1px solid var(--pkm-accent); }
+.bc-star[aria-pressed="true"] { color: var(--pkm-accent); }
+/* A narrow pane keeps every tab reachable: they shrink to their icon and the strip scrolls. */
+@container pkm-content (max-width: 420px) { .bc-tab { min-width: 40px; } .bc-tab-title { display: none; } }
+
+.bc-marks { display: flex; align-items: center; min-width: 0; height: 28px; padding: 0 var(--pkm-gap-s); gap: 2px; border-bottom: 1px solid var(--pkm-border); background: var(--pkm-bg); }
+.bc-mark-list { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
+.bc-mark { display: inline-flex; align-items: center; gap: var(--pkm-gap-xs); flex: none; max-width: 180px; height: 24px; padding: 0 var(--pkm-gap-s); border: 0; border-radius: var(--pkm-radius-s);
+  background: transparent; color: var(--pkm-fg); font: inherit; font-size: var(--pkm-fs-s); cursor: pointer; }
+.bc-mark[hidden] { display: none; }
+.bc-mark:hover, .bc-mark[aria-expanded="true"] { background: var(--pkm-hover); }
+.bc-mark:focus-visible { outline: 1px solid var(--pkm-accent); }
+.bc-mark-icon { width: 16px; height: 16px; object-fit: contain; }
+.bc-mark-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-mark-more { color: var(--pkm-muted); }
+.bc-mark-hint { padding: 0 var(--pkm-gap-s); color: var(--pkm-muted); font-size: var(--pkm-fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-mark.bc-drop-before { box-shadow: inset 2px 0 0 var(--pkm-accent); }
+.bc-mark.bc-drop-after { box-shadow: inset -2px 0 0 var(--pkm-accent); }
+.bc-mark.bc-drop-into { box-shadow: inset 0 0 0 1px var(--pkm-accent); }

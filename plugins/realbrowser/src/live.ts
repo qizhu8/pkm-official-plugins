@@ -15,18 +15,43 @@ export class LiveView {
   private seq = 0;
   private waiters = new Set<() => void>();
   private off: (() => void) | null = null;
+  opts: { quality?: number; maxWidth?: number; maxHeight?: number } = {};
 
   constructor(readonly cdp: Cdp, readonly sessionId: string) {}
 
+  /** Whether the view now asks for a frame size that differs enough from the screencast's to restart it. */
+  differs(opts: { maxWidth?: number; maxHeight?: number }) {
+    const d = (a?: number, b?: number) => Math.abs((a ?? 1600) - (b ?? 1600)) > 8;
+    return d(opts.maxWidth, this.opts.maxWidth) || d(opts.maxHeight, this.opts.maxHeight);
+  }
+
+  /** Restart the screencast with another size (the view was resized); the last frame stays until a new one comes. */
+  async resize(opts: { quality?: number; maxWidth?: number; maxHeight?: number }) {
+    this.opts = opts;
+    await this.cdp.send("Page.stopScreencast", {}, this.sessionId, 5000).catch(() => undefined);
+    await this.cdp.send("Page.startScreencast", screencastParams(opts), this.sessionId, 10_000);
+  }
+
   async start(opts: { quality?: number; maxWidth?: number; maxHeight?: number } = {}) {
+    this.opts = opts;
     this.off = this.cdp.on(e => {
-      if (e.sessionId !== this.sessionId || e.method !== "Page.screencastFrame") return;
+      if (e.sessionId !== this.sessionId) return;
+      // After a page changed, a screencast may wait for the next paint (or, in the background of a headless window,
+      // never send one): a still frame shortly after makes sure the view shows the new page.
+      if (/^Page\.(loadEventFired|navigatedWithinDocument|frameStoppedLoading|domContentEventFired)$/.test(e.method)) { this.stillSoon(); return; }
+      if (e.method !== "Page.screencastFrame") return;
       const { data, metadata, sessionId } = e.params;
       void this.cdp.send("Page.screencastFrameAck", { sessionId }, this.sessionId, 5000).catch(() => undefined);
       this.push(data, { width: Math.round(metadata.deviceWidth), height: Math.round(metadata.deviceHeight) });
     });
-    await this.cdp.send("Page.startScreencast", { format: "jpeg", quality: clamp(opts.quality ?? 60, 10, 95),
-      maxWidth: clamp(opts.maxWidth ?? 1600, 160, 3840), maxHeight: clamp(opts.maxHeight ?? 1200, 120, 2160), everyNthFrame: 1 }, this.sessionId, 10_000);
+    await this.cdp.send("Page.startScreencast", screencastParams(opts), this.sessionId, 10_000);
+  }
+
+  private stillTimer: NodeJS.Timeout | null = null;
+  private stillSoon() {
+    if (this.stillTimer) return;
+    this.stillTimer = setTimeout(() => { this.stillTimer = null; const before = this.frame?.seq; if (Date.now() - (this.frame?.at ?? 0) > 150 || before === undefined) void this.still().catch(() => undefined); }, 250);
+    this.stillTimer.unref?.();
   }
 
   /** A still frame when the page draws nothing new (a screencast only sends frames on changes). */
@@ -57,6 +82,7 @@ export class LiveView {
   }
 
   async stop() {
+    if (this.stillTimer) clearTimeout(this.stillTimer);
     this.off?.();
     this.off = null;
     for (const wake of this.waiters) wake();
@@ -65,6 +91,8 @@ export class LiveView {
   }
 }
 
+const screencastParams = (opts: { quality?: number; maxWidth?: number; maxHeight?: number }) => ({ format: "jpeg", quality: clamp(opts.quality ?? 70, 10, 95),
+  maxWidth: clamp(opts.maxWidth ?? 1600, 160, 7680), maxHeight: clamp(opts.maxHeight ?? 1200, 120, 4320), everyNthFrame: 1 });
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(n) || lo)));
 
 /** Width and height of a JPEG from its SOF marker (0, 0 when not found). */
@@ -78,9 +106,13 @@ export function jpegSize(b: Buffer): { width: number; height: number } {
   return { width: 0, height: 0 };
 }
 
+/**
+ * The view's input, in page CSS pixels. Mouse: `buttons` is the pressed-buttons bitmask (1 left, 2 right, 4 middle;
+ * drags move with buttons set). Key: `action` down or up (without it, a press: down then up); `text` for printable keys.
+ */
 export type InputEvent =
-  | { type: "mouse"; action: "move" | "down" | "up" | "wheel"; x: number; y: number; button?: "left" | "middle" | "right"; clickCount?: number; dx?: number; dy?: number; modifiers?: number }
-  | { type: "key"; key: string; code?: string; keyCode?: number; modifiers?: number }
+  | { type: "mouse"; action: "move" | "down" | "up" | "wheel"; x: number; y: number; button?: "left" | "middle" | "right" | "none"; buttons?: number; clickCount?: number; dx?: number; dy?: number; modifiers?: number }
+  | { type: "key"; action?: "down" | "up"; key: string; code?: string; keyCode?: number; modifiers?: number; text?: string }
   | { type: "text"; text: string };
 
 /** The user's input as CDP commands (`Input.dispatchMouseEvent` / `dispatchKeyEvent` / `insertText`). */
@@ -92,16 +124,22 @@ export function inputCommands(events: unknown): Array<[string, Record<string, un
     if (e?.type === "mouse") {
       const type = ({ move: "mouseMoved", down: "mousePressed", up: "mouseReleased", wheel: "mouseWheel" } as Record<string, string>)[e.action];
       if (!type || !Number.isFinite(e.x) || !Number.isFinite(e.y)) throw new Error("mouse events need action move|down|up|wheel and x, y");
-      const button = type === "mouseMoved" || type === "mouseWheel" ? "none" : (e.button ?? "left");
+      const named = e.button && ["left", "middle", "right", "none"].includes(e.button) ? e.button : undefined;
+      const buttons = Number.isInteger(e.buttons) ? e.buttons! & 31 : undefined;
+      // A move while a button is held is a drag: CDP needs the held button on the move too.
+      const held = buttons ? (buttons & 1 ? "left" : buttons & 2 ? "right" : buttons & 4 ? "middle" : "none") : "none";
+      const button = type === "mouseWheel" ? "none" : type === "mouseMoved" ? (named && named !== "none" ? named : held) : (named && named !== "none" ? named : "left");
       out.push(["Input.dispatchMouseEvent", { type, x: e.x, y: e.y, button, modifiers, clickCount: type === "mousePressed" || type === "mouseReleased" ? (e.clickCount ?? 1) : 0,
-        ...(type === "mouseWheel" ? { deltaX: Number(e.dx) || 0, deltaY: Number(e.dy) || 0 } : {}) }]);
+        ...(buttons !== undefined ? { buttons } : {}), ...(type === "mouseWheel" ? { deltaX: Number(e.dx) || 0, deltaY: Number(e.dy) || 0 } : {}) }]);
     } else if (e?.type === "key") {
       if (typeof e.key !== "string" || !e.key || e.key.length > 32) throw new Error("key events need key");
+      if (e.action !== undefined && e.action !== "down" && e.action !== "up") throw new Error("key action is down or up");
       const printable = [...e.key].length === 1 && !(modifiers & 6);
       const base = { key: e.key, code: e.code ?? "", windowsVirtualKeyCode: e.keyCode ?? 0, nativeVirtualKeyCode: e.keyCode ?? 0, modifiers };
-      const text = printable ? e.key : e.key === "Enter" && !(modifiers & 6) ? "\r" : undefined;
-      out.push(["Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, ...(text ? { text, unmodifiedText: text } : {}) }]);
-      out.push(["Input.dispatchKeyEvent", { type: "keyUp", ...base }]);
+      const given = typeof e.text === "string" && e.text.length <= 4 && !(modifiers & 6) ? e.text : undefined;
+      const text = given ?? (printable ? e.key : e.key === "Enter" && !(modifiers & 6) ? "\r" : undefined);
+      if (e.action !== "up") out.push(["Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, ...(text ? { text, unmodifiedText: text } : {}) }]);
+      if (e.action !== "down") out.push(["Input.dispatchKeyEvent", { type: "keyUp", ...base }]);
     } else if (e?.type === "text") {
       if (typeof e.text !== "string" || e.text.length > 10_000) throw new Error("text events need text (at most 10000 characters)");
       out.push(["Input.insertText", { text: e.text }]);

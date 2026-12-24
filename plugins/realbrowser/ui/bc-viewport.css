@@ -1,0 +1,10 @@
+/* BrowserChrome.viewport (bc-viewport.js): the remote page fills its host; kit tokens only. */
+.bc-viewport { position: relative; min-height: 0; min-width: 0; overflow: hidden; background: var(--pkm-panel); outline: none; }
+.bc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+.bc-viewport.bc-interactive .bc-canvas { cursor: default; }
+.bc-viewport.bc-focused { box-shadow: inset 0 0 0 1px var(--pkm-accent); }
+.bc-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--pkm-accent); }
+/* Holds the keyboard focus for the page (IME, paste); shown as a small box at the pointer only while composing. */
+.bc-ime { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden;
+  background: var(--pkm-input); color: var(--pkm-fg); font: inherit; z-index: 2; pointer-events: none; }
+.bc-viewport.bc-composing .bc-ime { opacity: 1; width: 16em; height: 1.8em; padding: 2px 4px; border: 1px solid var(--pkm-accent); border-radius: var(--pkm-radius-s); box-shadow: var(--pkm-shadow); }

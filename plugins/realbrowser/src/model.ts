@@ -59,8 +59,17 @@ export interface Identity {
   /** `bundled` (Chromium for Testing in the plugin's data) or `system` (an installed Chrome/Edge/Chromium). */
   engine: "bundled" | "system";
   systemBrowser?: string;
+  /** Per-site permission choices besides microphone and camera (geolocation, notifications, …), applied at launch. */
+  permissions?: SitePermissionChoice[];
+  /** Show the bookmarks bar under the address field (default true). */
+  bookmarksBar?: boolean;
   /** Last proxy check: exit IP and its country. */
   lastCheck?: { ok: boolean; ip?: string; country?: string; at: number; error?: string };
 }
+
+/** Permissions a site may ask for (Permissions API names) that the user can set per site. */
+export const PERMISSION_NAMES = ["geolocation", "notifications", "camera", "microphone", "clipboard-read", "midi", "persistent-storage", "storage-access"] as const;
+export type PermissionName = typeof PERMISSION_NAMES[number];
+export interface SitePermissionChoice { origin: string; name: PermissionName; setting: SitePermission }
 
 export const DEFAULT_AUDIO: AudioPrefs = { mute: false, microphone: "ask", camera: "ask", sites: [] };
