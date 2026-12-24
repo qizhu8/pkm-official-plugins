@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 9,
+  "sequence": 10,
   "plugins": [
     {
       "id": "example.hello",
@@ -261,9 +261,26 @@
     {
       "id": "pkm.research-map",
       "name": "Research Map",
-      "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
+      "description": "Research Map: Knowledge › Research › Map shows every paper and idea as a point in 3D, near the papers it shares words with, colored by topic, citations as lines; a click opens the paper in Research. Reads papers/ of the Knowledge Root; keeps one cache file.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.89.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "159cb4364d6a5f04038393714c549472c5aaaa42950e401db0501c069594ea96",
+            "size": 119713,
+            "path": "artifacts/pkm.research-map-1.2.0.tgz"
+          },
+          "manifestSha256": "33addd8112c880fc7c46be3c36019e885c2c82245e605900618d55aa7c336ec2",
+          "changelog": "- Research Map is a mode of Knowledge › Research, not a tab of its own: the Research tab has a **List | Map** switcher\n  (PKM remembers the last choice) and the map fills the tab. A click on a paper opens it in Research's own detail pane;\n  right-click offers Open in Research and Copy PKM URL; Research's **Show on Map** (paper detail and list menu) opens the\n  map with the paper selected. Old links to the Research Map view open Research › Map. Needs PKM with SDK 1.89\n  (manifest `areaView`); an older PKM shows it as before, as its own tab.",
+          "publishedAt": "2026-12-24T01:16:01.350Z"
+        },
         {
           "version": "1.1.2",
           "minKernel": "0.1.0",
@@ -616,6 +633,13 @@
       "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
       "versions": [
         {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.research-map": "1.2.0"
+          },
+          "changelog": "pkm.research-map 1.2.0"
+        },
+        {
           "version": "1.3.0",
           "plugins": {
             "pkm.research-map": "1.1.2"
@@ -699,5 +723,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-22T22:51:20.014Z"
+  "generatedAt": "2026-12-24T01:16:01.350Z"
 }

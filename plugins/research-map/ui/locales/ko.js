@@ -12,11 +12,6 @@ PKM.i18n.register("ko", {
   "rmap.loading": "로드 중…",
   "rmap.paper.etAl": "{authors} 외",
   "rmap.paper.idea": "아이디어",
-  "rmap.paper.conclusions": "결론",
-  "rmap.paper.cites": "인용",
-  "rmap.paper.citedBy": "피인용",
-  "rmap.paper.content": "내용",
-  "rmap.paper.noContent": "내용이 없습니다.",
   "rmap.action.copy": "PKM URL 복사",
   "rmap.topics": "주제",
   "rmap.clearTopics": "모든 주제 표시",
@@ -26,11 +21,12 @@ PKM.i18n.register("ko", {
   "rmap.focus": "선택한 주제로 확대",
   "rmap.fit": "보기 초기화",
   "rmap.hint": "드래그하여 회전, Shift+드래그로 이동, 휠로 확대/축소. 내용이 비슷한 논문끼리 가까이 있습니다.",
-  "rmap.select": "지도의 점을 클릭하면 논문이 열립니다.",
+  "rmap.select": "점을 클릭하면 리서치에서 논문이 열립니다. 더 보려면 마우스 오른쪽 버튼을 클릭하세요.",
   "rmap.noTopic": "주제 없음",
   "rmap.allTopics": "모든 주제",
   "rmap.otherTopics": "기타 주제",
   "rmap.selectedCount": "{n} / {total}",
   "rmap.status": "논문 {shown} / {total}",
-  "rmap.error": "지도를 불러올 수 없습니다: {error}"
+  "rmap.error": "지도를 불러올 수 없습니다: {error}",
+  "rmap.selected": "선택한 논문"
 });
