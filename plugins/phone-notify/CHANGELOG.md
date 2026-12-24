@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5
+
+- Sharing your phones with another of your machines that can't take them (for example, this plugin isn't installed
+  there) no longer tries again several times a second. It tries when that machine comes online, then less and less often.
+
 ## 0.2.4
 
 - Connect a phone by scanning one code, from any network, with nothing to copy. The phone registers with Bark's server

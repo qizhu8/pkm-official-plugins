@@ -346,3 +346,30 @@ test("My devices between two Mine machines: bind on one, push from the other, on
   const forged = await definition.tools.phone_sync({ op: "hello", portalPeer: { hostId: A, ownership: "mine" } }, b.ctx, { caller: null, actor: "mcp:external" });
   assert.equal(forged.isError, true);
 });
+
+test("a machine that refuses My devices is not asked again on every Portal change, only when it comes back or later", async t => {
+  const B = "22222222-2222-4222-8222-222222222222";
+  let calls = 0, presence = "online";
+  const w = await world(t, { portal: {
+    "nodes.list": () => ({ self: { hostId: "11111111-1111-4111-8111-111111111111", alias: "linux" }, nodes: [{ identity: { hostId: B, alias: "windows" }, presence }] }),
+    "trust.list": () => ({ peerTrust: { [B]: { ownership: "mine" } } }),
+    "plugin.call": () => { calls++; throw new Error("no plugin pkm.phone-notify there"); },
+  } });
+  await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  await new Promise(r => setTimeout(r, 400));
+  assert.equal(calls, 1);
+  await w.phone.checkOnline();
+  const first = calls;
+  for (let i = 0; i < 5; i++) await w.phone.checkOnline();
+  assert.equal(calls, first, "the same machine still online: nothing new to try");
+  await w.phone.syncPeers({ auto: true });
+  assert.equal(calls, first, "backing off");
+  w.advance(11 * 60_000);
+  await w.phone.syncPeers({ auto: true });
+  assert.equal(calls, first + 1);
+  presence = "offline"; await w.phone.checkOnline();
+  presence = "online"; await w.phone.checkOnline();
+  assert.equal(calls, first + 2, "it came back online");
+  assert.equal((await w.phone.syncPeers())[0].ok, false, "Share now always tries");
+  assert.equal(calls, first + 3);
+});
