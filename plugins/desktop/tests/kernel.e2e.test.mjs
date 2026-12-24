@@ -84,7 +84,7 @@ test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted ta
   await k.call("plugins.install", { path: model, bundled: true });
   await k.call("plugins.install", { path: dir, bundled: true });
   const listed = (await k.call("plugins.list")).plugins.find(p => p.id === "pkm.desktop");
-  assert.deepEqual(listed.grantedPrivileges.sort(), ["desktop", "process"]);
+  assert.deepEqual(listed.grantedPrivileges.sort(), ["approvals", "desktop", "process"]);
 
   const call = (method, params) => k.call("capabilities.call", { capability: "pkm.desktop", method, params, deadlineMs: 30_000 });
   const started = await k.call("tools.call", { name: "pkm.desktop/desktop_task", arguments: { goal: "Reply to Anna" } });

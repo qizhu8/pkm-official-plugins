@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+- UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for permissions; no change in behaviour).
+
 ## 1.3.2
 
 - UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).

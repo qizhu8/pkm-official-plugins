@@ -48,8 +48,21 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   t.after(() => mcp.stop());
   const tool = (name, args) => mcp.call("tools/call", { name: `pkm_realbrowser__${name}`, arguments: { window: windowId, ...args } });
   const denied = await tool("navigate", { url: "http://site.test/env.html" });
-  assert.equal(JSON.parse(denied.content[0].text).code, "ACCESS_REQUIRED");
+  const refusal = JSON.parse(denied.content[0].text);
+  assert.equal(refusal.code, "ACCESS_REQUIRED");
   assert.equal(json(await tool("windows", {})).windows[0].tabs, 1, "without a grant, no tab URLs");
+  // 0.7.0: PKM asks the user with one global approval (Activity › Approvals, the notice, the Browser view's banner).
+  const access = await k.call("approvals.get", { id: refusal.needs.approvalId });
+  assert.match(access.title, /wants to use your browser identity “Tokyo” for 30 min$/);
+  assert.deepEqual([access.action, access.resource, access.state], ["realbrowser.access", tokyo.id, "pending"]);
+  assert.match(refusal.error, /PKM asked them \(approval [0-9a-f]+/);
+  assert.equal(JSON.parse((await tool("navigate", { url: "http://site.test/env.html" })).content[0].text).needs.approvalId, access.id, "asked once while pending");
+  assert.deepEqual((await rb("state")).accessRequests.map(a => a.approvalId), [access.id], "the view shows it");
+  await k.call("approvals.decide", { id: access.id, decision: "approve" });
+  let allowed = null;
+  for (let i = 0; i < 100 && !allowed; i++) { allowed = (await rb("grants.list")).grants.find(g => g.identityId === tokyo.id && g.windowId === windowId); if (!allowed) await new Promise(r => setTimeout(r, 50)); }
+  assert.deepEqual(allowed?.kinds, ["control"], "allowed: the grant is made for its time");
+  assert.deepEqual((await rb("state")).accessRequests, []);
   const grant = await rb("grants.grant", { identityId: tokyo.id, windowId, kinds: ["control"], minutes: 10 });
   assert.deepEqual(grant.kinds, ["control"]);
 

@@ -3,7 +3,7 @@
   "id": "example.hello-greeter",
   "name": "Hello Greeter",
   "description": "Pilot suite member: greets twice through Hello's example.greeting capability.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -21,6 +21,6 @@
     ]
   },
   "files": {
-    "dist/index.js": "f6865cd42f086bfb3498535669840b644d3baa84776641023840f793352ee055"
+    "dist/index.js": "08fa4526378b215169abf911968d8c29719df971a43e47f6c0796a7bb91eadf5"
   }
 }

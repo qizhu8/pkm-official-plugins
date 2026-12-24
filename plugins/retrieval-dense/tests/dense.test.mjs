@@ -238,6 +238,53 @@ test("the Python helper speaks the JSON-lines protocol through pkm.process and e
   assert.equal((await backend("search", { query: "car" })).ok, false);
 });
 
+test("the Python folder is one global approval: the build waits (not failed), Allow resumes it by itself, a no pauses it without asking again", { skip: !python3 && "python3 is not installed" }, async t => {
+  const { host, scratch, models, backend } = await setup(t);
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("use", { id: "tiny" });
+  const first = await ready(backend);
+  // A Python outside the system folders (like ~/pkm-envs/pkm-dense/bin/python): the sandboxed model needs its folder.
+  const env = path.join(scratch, "pkm-envs", "pkm-dense");
+  fs.mkdirSync(path.join(env, "bin"), { recursive: true });
+  fs.symlinkSync(execFileSync("python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim(), path.join(env, "bin/python"));
+  await models("configure", { python: path.join(env, "bin/python"), hashInPython: true });
+  await assert.rejects(backend("rebuild"), /needs your permission to use the Python in .*pkm-dense \(approval [0-9a-f]+\)/);
+  let s = await backend("status");
+  assert.equal(s.state, "needs-permission");
+  assert.equal(s.error, null, "waiting for a permission is not a failed build");
+  assert.equal(s.needs, "permission");
+  assert.match(s.message, /^Dense retrieval needs your permission to use the Python in .*pkm-dense\. Keyword search answers meanwhile\.$/);
+  assert.doesNotMatch(s.message, /\.\./);
+  const [pending] = host.approvals("pending");
+  assert.equal(s.approval.id, pending.id);
+  assert.equal(pending.title, `Dense retrieval (local model) wants to use the Python in ${env}`);
+  assert.equal(pending.detail.reason, `Run the embedding model with the Python in ${env}`);
+  // Status polls and rebuilds do not pile up approvals.
+  await backend("status");
+  await backend("rebuild").catch(() => undefined);
+  assert.equal(host.approvals("pending").length, 1);
+  // The setup page's index step shows the same approval (Allow / Deny on the step), not "approve it in Activity".
+  const setupStatus = await host.call("pkm.setup", "status", {}, undefined, { provider: ID });
+  const index = setupStatus.steps.find(x => x.id === "index");
+  assert.deepEqual([index.state, index.error.code, index.error.approval.id, index.error.remedy], ["failed", "needs-approval", pending.id, undefined]);
+
+  // No: paused, no new approval on the next build; the status says so.
+  await host.decideApproval(pending.id, "deny");
+  await host.settle();
+  await backend("rebuild").catch(() => undefined);
+  s = await backend("status");
+  assert.deepEqual([s.state, s.approval.state], ["needs-permission", "denied"]);
+  assert.match(s.message, /^You did not allow Dense retrieval to use the Python in /);
+  assert.equal(host.approvals("pending").length, 0);
+
+  // Ask again → Allow: the index build goes on by itself (nobody clicks Rebuild).
+  const again = await host.renewApproval(pending.id);
+  await host.decideApproval(again.id, "approve");
+  s = await until(async () => { const x = await backend("status"); return x.state === "ready" && x.generation > first.generation ? x : null; });
+  assert.ok(s, "resumed after the approval");
+  assert.deepEqual([s.approval, s.error, s.runtime.running], [null, null, true]);
+});
+
 test("download: asks for network access, refuses files that differ from the published checksums and cleans up", async t => {
   const server = http.createServer((req, res) => { res.writeHead(200); res.end("not the real model"); });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
@@ -338,10 +385,16 @@ test("setup: needs setup after install; a download needs its size confirmed and 
   assert.deepEqual(s.steps.map(x => [x.id, x.state]), [["python", "todo"], ["model", "todo"], ["index", "blocked"]]);
   assert.match(s.steps[0].detail.en, /Start lets PKM read .* and check its packages/);
   // Start: reading the folder asks the user once; then the deep check finds what is missing and offers to install it.
-  const asked = await setupCall("run", { step: "python", choice: "env-env-dense" }).catch(e => e);
-  assert.match(asked.message, /needs your permission to read/);
+  // 5.1.23: the step waits for that approval (Allow / Deny right on it), named in plain words; no "approve it in Activity".
+  const asked = await setupCall("run", { step: "python", choice: "env-env-dense" });
+  const waiting = asked.steps[0];
+  assert.deepEqual([asked.state, waiting.state, waiting.error.code, waiting.error.rerun], ["problem", "failed", "needs-approval", true]);
+  assert.match(waiting.error.message, /^Dense retrieval needs your permission to use the Python in /);
+  assert.equal(waiting.error.remedy, undefined);
   const pending = host.approvals("pending");
   assert.equal(pending.length, 1);
+  assert.equal(waiting.error.approval.id, pending[0].id);
+  assert.match(pending[0].title, /wants to use the Python in /);
   await host.decideApproval(pending[0].id, "approve");
   await setupCall("run", { step: "python", choice: "env-env-dense" });
   s = await until(async () => { const x = await setupCall("status"); return x.steps[0].state === "todo" && x.steps[0].choice === "install-missing" ? x : null; });
@@ -361,12 +414,11 @@ test("setup: needs setup after install; a download needs its size confirmed and 
   // Nothing downloads without the size the user was shown.
   await assert.rejects(setupCall("run", { step: "model", choice: "multilingual-e5-small" }), /confirm that size/);
   await models("configure", { baseUrl: `http://127.0.0.1:${server.address().port}` });
-  let started = await setupCall("run", { step: "model", choice: "multilingual-e5-small", confirmBytes: 492795290 }).catch(e => e);
-  if (started instanceof Error) {
-    // Without the kernel's user-action grant the test host files an approval: the step says what to do.
-    assert.match(started.message, /needs your permission to download from 127\.0\.0\.1/);
-    const pending = host.approvals?.().find?.(a => a.state === "pending") ?? (await models("install", { model: "multilingual-e5-small" })).result.approval;
-    await host.decideApproval(pending.id, "approve");
+  let started = await setupCall("run", { step: "model", choice: "multilingual-e5-small", confirmBytes: 492795290 });
+  if (started.steps[1].error?.approval) {
+    // Without the kernel's user-action grant the test host files an approval: the step waits for it, Allow / Deny on it.
+    assert.match(started.steps[1].error.message, /needs your permission to download from 127\.0\.0\.1/);
+    await host.decideApproval(started.steps[1].error.approval.id, "approve");
     started = await setupCall("run", { step: "model", choice: "multilingual-e5-small", confirmBytes: 492795290 });
   }
   s = await until(async () => { const x = await setupCall("status"); return x.steps[1].state === "failed" ? x : null; });
