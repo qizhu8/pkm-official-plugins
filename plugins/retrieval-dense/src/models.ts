@@ -5,7 +5,7 @@
  * pinned cache, released when the package is removed. Nothing is ever downloaded without an explicit `install`, and
  * the network and folder access each need the user's grant (pkm.permissions).
  */
-import type { PluginContext, ProcessRun } from "@pkm/sdk";
+import { type PermissionRequest, type PluginContext, type ProcessRun, requestPermission } from "@pkm/sdk";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -141,11 +141,13 @@ function fromCatalog(c: CatalogModel, source: Installed["source"]): Installed {
 }
 
 export interface Approval { id: string; state: string; title?: string }
-export type NeedsApproval = { state: "needs-approval"; approval: Approval; reason: string };
+export type NeedsApproval = { state: "needs-approval"; approval: Approval; reason: string; message?: string; denied?: boolean };
 
-async function permission(context: PluginContext, request: object, reason: string): Promise<NeedsApproval | null> {
-  const r = await context.call<{ granted: boolean; approval?: Approval }>("pkm.permissions", "request", { ...request, reason });
-  return r.granted ? null : { state: "needs-approval", approval: r.approval!, reason };
+/** The user's click asks (again, after an earlier "no") through PKM's approvals; the view shows Allow / Deny for the approval. */
+async function permission(context: PluginContext, request: PermissionRequest, reason: string, want: string): Promise<NeedsApproval | null> {
+  const r = await requestPermission(context, { ...request, reason, want, again: true });
+  return r.granted ? null : { state: "needs-approval", approval: r.approval ?? { id: "", state: r.blocked ? "denied" : "pending" }, reason, message: r.message,
+    ...(r.denied || r.blocked ? { denied: true } : {}) };
 }
 
 /** Stop a running download; its staging folder is removed. */
@@ -207,7 +209,7 @@ export async function inspectRemote(context: PluginContext, baseUrl: string, rep
   if (!/^[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}$/.test(repository)) throw new Error("the repository is owner/name, e.g. BAAI/bge-m3");
   if (!/^[0-9a-f]{40}$/.test(revision)) throw new Error("pin the model: the revision is a 40-character commit id (Hugging Face › Files › history)");
   const base = new URL(baseUrl);
-  const pending = await permission(context, { network: hostsOf(base) }, `Read the file list of ${repository} from ${base.host}`);
+  const pending = await permission(context, { network: hostsOf(base) }, `Read the file list of ${repository} from ${base.host}`, `read the file list of ${repository} from ${base.host}`);
   if (pending) return pending;
   const response = await fetch(new URL(`${base.pathname.replace(/\/$/, "")}/api/models/${repository}/revision/${revision}?blobs=true`, base));
   if (!response.ok) throw new Error(`the hub answered ${response.status} for ${repository}@${revision.slice(0, 12)}`);
@@ -245,7 +247,8 @@ async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: st
   const total = Object.values(spec.files).reduce((n, f) => n + f.bytes, 0);
   ensureSpace(context, total);
   const base = new URL(baseUrl);
-  const pending = await permission(context, { network: hostsOf(base) }, `Download ${spec.name} (${mb(total)}, licence ${spec.licence}) from ${base.host}`);
+  const pending = await permission(context, { network: hostsOf(base) }, `Download ${spec.name} (${mb(total)}, licence ${spec.licence}) from ${base.host}`,
+    `download ${spec.name} (${mb(total)}) from ${base.host}`);
   if (pending) return pending;
   if (other) cancelDownload(other.id);
   const job: Job = { id: spec.id, kind: "download", state: "running", done: 0, total, startedAt: Date.now() };
@@ -310,7 +313,7 @@ export async function importFolder(context: PluginContext, params: { path: strin
   const source = String(params.path ?? "");
   if (!path.isAbsolute(source)) throw new Error("choose the model folder by its full path");
   const pending = await permission(context, { filesystem: [{ path: grantFolder(source), access: "ro" }] },
-    `Read the model folder ${source} to copy it into PKM`);
+    `Read the model folder ${source} to copy it into PKM`, `read the model folder ${source}`);
   if (pending) return pending;
   const run = (argv: string[], cwd?: string) => context.call<ProcessRun>("pkm.process", "run", { argv, ...(cwd ? { cwd } : {}), limits: { timeoutMs: 600_000 } }, { deadlineMs: 620_000 });
   const listing = await run(["find", "-L", source, "-type", "f", "-printf", "%P\\t%s\\n"]);

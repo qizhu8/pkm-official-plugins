@@ -1,7 +1,7 @@
-/* PKM UI kit 1.3 runtime — theme bridge, calls to the view's own plugin, i18n and the few behaviours the kit's
+/* PKM UI kit 1.4 runtime — theme bridge, calls to the view's own plugin, i18n and the few behaviours the kit's
    components need (collapsible navigation panel, tabs, toasts, chart colors). See framework/ui-kit/README.md. */
 (() => {
-  const VERSION = "1.3.0";
+  const VERSION = "1.4.0";
   const root = document.documentElement;
   // The shell loads the kit only for its components (context menus, confirm): it owns the language, so the kit leaves
   // <html lang/dir> and the page alone there.
@@ -93,6 +93,23 @@
     ["ar", "جارٍ العمل…", "الخطوة {i}/{n}", "{n} ث", "{m} د {s} ث", "تم تحديد {n} من {total}", "لا يزال العمل جاريًا — قد يستغرق ذلك بعض الوقت.", "لم تعد النتيجة متاحة. أعد التحميل لعرض الحالة الحالية.", "إلغاء", "تحديد الكل"]])
     i18n.register(lang, { "pkm.ui.working": working, "pkm.ui.step": step, "pkm.ui.seconds": sec, "pkm.ui.minutes": min, "pkm.ui.selected": sel,
       "pkm.ui.stillWorking": still, "pkm.ui.lost": lost, "pkm.ui.cancelAction": cancel, "pkm.ui.selectAll": all });
+
+  // Approval banners (1.4): an operation that waits for the user's permission, bound to its approval.
+  for (const [lang, waiting, denied, expired, allow, deny, more, always, hint, again, details, failed] of [
+    ["en", "{title}", "You said no: {title}", "Not decided in time: {title}", "Allow", "Deny", "More ways to allow", "Always allow for this plugin", "Its later requests of this kind are granted without asking", "Ask again", "Details in Activity › Approvals", "Could not decide: {error}"],
+    ["zh-hans", "{title}", "你拒绝了：{title}", "未及时决定：{title}", "允许", "拒绝", "更多允许方式", "始终允许此插件", "它以后的同类请求不再询问", "重新询问", "在 活动 › 审批 中查看详情", "无法决定：{error}"],
+    ["es", "{title}", "Dijiste que no: {title}", "No se decidió a tiempo: {title}", "Permitir", "Denegar", "Más formas de permitir", "Permitir siempre para este complemento", "Sus solicitudes posteriores de este tipo se conceden sin preguntar", "Preguntar de nuevo", "Detalles en Actividad › Aprobaciones", "No se pudo decidir: {error}"],
+    ["ja", "{title}", "拒否しました：{title}", "期限内に決定されませんでした：{title}", "許可", "拒否", "その他の許可方法", "このプラグインを常に許可", "同じ種類の今後の要求は確認なしで許可されます", "もう一度確認", "アクティビティ › 承認 で詳細を表示", "決定できませんでした：{error}"],
+    ["ko", "{title}", "거부함: {title}", "시간 안에 결정되지 않음: {title}", "허용", "거부", "다른 허용 방법", "이 플러그인 항상 허용", "같은 종류의 이후 요청은 묻지 않고 허용됩니다", "다시 묻기", "활동 › 승인에서 자세히 보기", "결정하지 못했습니다: {error}"],
+    ["fr", "{title}", "Vous avez refusé : {title}", "Non décidé à temps : {title}", "Autoriser", "Refuser", "Autres façons d’autoriser", "Toujours autoriser ce plugin", "Ses demandes suivantes de ce type sont accordées sans demander", "Redemander", "Détails dans Activité › Approbations", "Décision impossible : {error}"],
+    ["de", "{title}", "Abgelehnt: {title}", "Nicht rechtzeitig entschieden: {title}", "Erlauben", "Ablehnen", "Weitere Möglichkeiten zu erlauben", "Diesem Plugin immer erlauben", "Spätere Anfragen dieser Art werden ohne Nachfrage gewährt", "Erneut fragen", "Details unter Aktivität › Freigaben", "Entscheidung nicht möglich: {error}"],
+    ["pt-br", "{title}", "Você recusou: {title}", "Não decidido a tempo: {title}", "Permitir", "Negar", "Mais formas de permitir", "Sempre permitir para este plugin", "Os próximos pedidos deste tipo são concedidos sem perguntar", "Perguntar de novo", "Detalhes em Atividade › Aprovações", "Não foi possível decidir: {error}"],
+    ["it", "{title}", "Hai rifiutato: {title}", "Non deciso in tempo: {title}", "Consenti", "Nega", "Altri modi per consentire", "Consenti sempre a questo plugin", "Le sue richieste successive di questo tipo sono concesse senza chiedere", "Chiedi di nuovo", "Dettagli in Attività › Approvazioni", "Impossibile decidere: {error}"],
+    ["ru", "{title}", "Вы отказали: {title}", "Не решено вовремя: {title}", "Разрешить", "Отклонить", "Другие способы разрешить", "Всегда разрешать этому плагину", "Его следующие запросы такого рода разрешаются без вопроса", "Спросить снова", "Подробности в Активность › Одобрения", "Не удалось решить: {error}"],
+    ["ar", "{title}", "رفضت: {title}", "لم يُتخذ القرار في الوقت المناسب: {title}", "سماح", "رفض", "طرق أخرى للسماح", "السماح دائمًا لهذه الإضافة", "تُمنح طلباتها اللاحقة من هذا النوع دون سؤال", "اسأل مرة أخرى", "التفاصيل في النشاط › الموافقات", "تعذر القرار: {error}"]])
+    i18n.register(lang, { "pkm.ui.approval.waiting": waiting, "pkm.ui.approval.denied": denied, "pkm.ui.approval.expired": expired, "pkm.ui.approval.allow": allow,
+      "pkm.ui.approval.deny": deny, "pkm.ui.approval.more": more, "pkm.ui.approval.always": always, "pkm.ui.approval.alwaysHint": hint, "pkm.ui.approval.again": again,
+      "pkm.ui.approval.details": details, "pkm.ui.approval.failed": failed });
 
   for (const [lang, unchanged] of [["en", "{n} unchanged lines"], ["zh-hans", "{n} 行未更改"], ["es", "{n} líneas sin cambios"], ["ja", "変更のない {n} 行"],
     ["ko", "변경되지 않은 {n}줄"], ["fr", "{n} lignes inchangées"], ["de", "{n} unveränderte Zeilen"], ["pt-br", "{n} linhas sem alterações"],
@@ -1504,9 +1521,133 @@
     return root;
   }
 
+  /*
+   * PKM.approvalBanner(container, { id, message, onDecided, onAskedAgain }) (1.4): the warning of an operation that waits
+   * for the user's permission, bound to its global approval (Activity › Approvals lists the same one, with its VS Code
+   * notice and attention dot). Pending: the plain title (or `message`) with Allow (▾ Always allow for this plugin), Deny
+   * and Details; the decision is confirmed in the shell's own dialog. Allowed: the banner goes away and
+   * `onDecided("approved")` runs (the plugin resumes by itself). Denied / expired: what happened and Ask again (a new
+   * approval; `onAskedAgain(approval)`). Live: the shell relays the approval's changes. Returns { node, update, destroy }.
+   */
+  const approvalWatchers = new Map();
+  const approvalReplies = new Map();
+  addEventListener("message", event => {
+    const m = event.data;
+    if (event.source !== parent || !m || typeof m !== "object") return;
+    if (m.type === "pkm.approval.state" && m.approval?.id) for (const fn of approvalWatchers.get(m.approval.id) ?? []) fn(m.approval);
+    if (m.type === "pkm.approval.result" || m.type === "pkm.approval.again.result") {
+      const key = `${m.type === "pkm.approval.result" ? "decide" : "again"}:${m.id}`;
+      approvalReplies.get(key)?.(m);
+      approvalReplies.delete(key);
+    }
+  });
+  const askShell = (kind, id, extra) => new Promise(resolve => {
+    approvalReplies.set(`${kind}:${id}`, resolve);
+    parent.postMessage({ type: kind === "decide" ? "pkm.approval.decide" : "pkm.approval.again", id, ...extra }, "*");
+  });
+  function approvalBanner(container, { id, message = "", onDecided, onAskedAgain } = {}) {
+    const node = el("div", "pkm-banner warn pkm-approval-banner");
+    node.setAttribute("role", "status");
+    let current = { id, state: "pending", title: "" }, text = message, busyNow = false, off = null;
+    const button = (icon, label, cls, run, { iconOnly = false } = {}) => {
+      const b = el("button", `pkm-btn${cls ? ` ${cls}` : ""}${iconOnly ? " icon" : ""}`);
+      b.type = "button"; b.title = label; b.append(el("span", `codicon codicon-${icon}`));
+      if (iconOnly) b.setAttribute("aria-label", label); else b.append(el("span", "", label));
+      b.addEventListener("click", () => run(b));
+      return b;
+    };
+    const decide = async (b, decision, grant) => {
+      if (busyNow) return;
+      busyNow = true;
+      const restore = busy(b);
+      const r = await askShell("decide", current.id, { decision, ...(grant ? { grant } : {}) });
+      busyNow = false; restore();
+      if (r.error) { toast(t("pkm.ui.approval.failed", { error: r.error }), { icon: "error" }); return; }
+      if (r.cancelled) return;
+      if (r.state) onState({ state: r.state });
+    };
+    const again = async b => {
+      if (busyNow) return;
+      busyNow = true;
+      const restore = busy(b);
+      const r = await askShell("again", current.id, {});
+      busyNow = false; restore();
+      if (r.error) { toast(t("pkm.ui.approval.failed", { error: r.error }), { icon: "error" }); return; }
+      if (r.approval?.id) { watch(r.approval.id); current = r.approval; paint(); onAskedAgain?.(r.approval); }
+    };
+    const details = () => parent.postMessage({ type: "pkm.open", route: "shell/approvals", surface: current.id }, "*");
+    function paint() {
+      const state = current.state ?? "pending";
+      node.hidden = state === "approved";
+      node.dataset.approval = current.id ?? "";
+      node.dataset.state = state;
+      if (node.hidden) { node.replaceChildren(); return; }
+      const title = current.title || text;
+      const denied = state === "denied" || state === "cancelled";
+      node.className = `pkm-banner ${denied ? "err" : "warn"} pkm-approval-banner`;
+      const words = state === "pending" ? (text || t("pkm.ui.approval.waiting", { title }))
+        : denied ? t("pkm.ui.approval.denied", { title }) : t("pkm.ui.approval.expired", { title });
+      const body = el("span", "pkm-approval-text", words);
+      const actions = el("span", "pkm-approval-actions");
+      if (state === "pending") {
+        const allow = button("check", t("pkm.ui.approval.allow"), "primary", b => decide(b, "approve"));
+        allow.dataset.decision = "approve";
+        const scopes = current.detail?.permission?.scopes ?? [];
+        if (scopes.includes("always")) {
+          const more = button("chevron-down", t("pkm.ui.approval.more"), "primary", () => {
+            const r = more.getBoundingClientRect();
+            contextMenu(more, [{ id: "always", icon: "pass", label: t("pkm.ui.approval.always"), hint: t("pkm.ui.approval.alwaysHint"),
+              run: () => decide(allow, "approve", "always") }], { x: r.left, y: r.bottom });
+          }, { iconOnly: true });
+          more.dataset.more = current.id;
+          actions.append(el("span", "pkm-btn-split"));
+          actions.lastChild.append(allow, more);
+        } else actions.append(allow);
+        const deny = button("close", t("pkm.ui.approval.deny"), "", b => decide(b, "deny"));
+        deny.dataset.decision = "deny";
+        actions.append(deny);
+      } else {
+        const ask = button("refresh", t("pkm.ui.approval.again"), denied ? "" : "primary", again);
+        ask.dataset.again = current.id;
+        actions.append(ask);
+      }
+      const more = button("link-external", t("pkm.ui.approval.details"), "", details, { iconOnly: true });
+      more.dataset.details = current.id;
+      actions.append(more);
+      node.replaceChildren(el("span", `codicon codicon-${denied ? "circle-slash" : "shield"}`), body, actions);
+    }
+    const onState = a => {
+      const was = current.state;
+      current = { ...current, ...a };
+      paint();
+      if (a.state && a.state !== was && a.state !== "pending") onDecided?.(a.state);
+    };
+    function watch(next) {
+      off?.();
+      const set = approvalWatchers.get(next) ?? new Set();
+      set.add(onState);
+      approvalWatchers.set(next, set);
+      off = () => { set.delete(onState); if (!set.size) approvalWatchers.delete(next); };
+      parent.postMessage({ type: "pkm.approval.watch", ids: [next] }, "*");
+    }
+    current.id = id;
+    if (id) watch(id);
+    paint();
+    if (container) container.append(node);
+    return {
+      node,
+      update({ id: next, message: words } = {}) {
+        if (words !== undefined) text = words;
+        if (next && next !== current.id) { current = { id: next, state: "pending", title: "" }; watch(next); }
+        paint();
+      },
+      destroy() { off?.(); node.remove(); },
+    };
+  }
+
   window.PKM = Object.freeze({
     uiKit: VERSION, t, i18n, toast, cachedQuery, keep, chart, pointCloud, nav, tabs, tree, dock, multiSelect, flow, onShow, menu, overflow, share, onShared, confirm: confirmDialog, prompt: promptDialog,
-    invalidItem, lineDiff, diffLines,
+    invalidItem, lineDiff, diffLines, approvalBanner,
     copy,
     // The web UI's address of a pkm:// link (`<origin>/#open=<link>`), when browser access is running; else null.
     webLink: url => call("weblink", "", null, { url: String(url) }).then(r => r?.url ?? null, () => null),
