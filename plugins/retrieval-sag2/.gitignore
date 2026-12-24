@@ -1,0 +1,3 @@
+tests/.scratch-*
+bench/.out/
+__pycache__/

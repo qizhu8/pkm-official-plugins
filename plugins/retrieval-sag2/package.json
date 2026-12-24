@@ -1,0 +1,22 @@
+{
+  "name": "@pkm/plugin-retrieval-sag2",
+  "version": "0.1.0",
+  "description": "PKM multi-hop retrieval backend: upstream SAG2 (Zleap-AI/SAG-Benchmark, MIT) with a local decision model (pkm.retrieval.backend v1, multi-hop route).",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json && esbuild src/index.ts --bundle --platform=node --format=esm --loader:.py=text --loader:.lock=text --outfile=dist/index.js && pkm-plugin pin .",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "check": "pkm-plugin check ."
+  },
+  "dependencies": {
+    "@pkm/sdk": "^1.94.0"
+  },
+  "pkm": {
+    "optional": true,
+    "minKernel": "0.1.0",
+    "platforms": [
+      "linux"
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+pkm.retrieval-sag2 runs third-party software that it downloads on the user's click (Plugins › Set up); none of it is
+bundled in this plugin.
+
+SAG2 — Zleap-AI/SAG-Benchmark (sag2/scripts)
+  https://github.com/Zleap-AI/SAG-Benchmark  ·  paper: https://arxiv.org/abs/2610.22588
+  Version: commit bb7f82751ba1576219f9d9ebd021128603d130c3 (2026-11, paper v2); archive SHA-256
+  50cf818bbbc7c1c58113dbe01929e9b8eb0a11d0a236a26459f0dc0f5563344c. PKM keeps LICENSE and sag2/scripts/ only.
+  Licence: MIT License, Copyright (c) 2026 Zleap Team.
+  Used unchanged: sag2.CorpusIndex (SQLite FTS5 + BM25 index, native ranking extension), sag2.search_sag2 (BM25 seeds,
+  evidence scoring rounds, term activation, expansion, local DPP), local_reranker.LocalReranker (Qwen3-Reranker).
+  PKM adapter (python/pkm_sag2.py, MIT like this repository) — patches, all in the adapter, none in upstream files:
+    1. PKM ids: upstream document_id → PKM L1 skill_id; an upstream chunk → the PKM L2 section (pkm.retrieval-bm25's
+       slicer) it overlaps most. Markdown documents are passed with a .md path so upstream parses headings.
+    2. Scorer: upstream's local "sag2" protocol (the same state and criterion as local_reranker.LocalScorer) without its
+       on-disk replay journal (it would keep private passages on disk). No Jev / hosted client is constructed.
+    3. Prefix cache: LocalReranker.rank scores all candidates with the shared SAG2 state encoded once (key/value cache);
+       same prompt and P(yes) computation (checked: 0.99720 vs 0.99720 on a sample).
+    4. Long inputs: evidence passages in the state are cut (2,000 then 600 characters) and a candidate is cut to 4,096
+       tokens when the prompt would not fit, where upstream fails the whole search.
+    5. Stage mode seeds: the first BM25 round puts the Router's seed documents' best chunks first.
+    6. Index generations: upstream rebuilds its index when the corpus changes (no per-document update); the plugin builds
+       the next generation in the background and switches when it is ready.
+
+Decision models (downloaded from Hugging Face, pinned revision, every file checked by SHA-256):
+  Qwen/Qwen3-Reranker-0.6B @ e61197ed45024b0ed8a2d74b80b4d909f1255473 — Apache License 2.0
+  Qwen/Qwen3-Reranker-4B   @ 22e683669bc0f0bd69640a1354a6d0aebcfeede5 — Apache License 2.0
+
+Python packages (python/requirements.lock, installed with pip --require-hashes): torch 2.6.0 (BSD-3-Clause),
+transformers 5.7.0 (Apache-2.0), jieba 0.42.1 (MIT), regex (Apache-2.0), pyuca 1.2 (MIT), tiktoken 0.12.0 (MIT),
+aiohttp 3.13.5 (Apache-2.0), python-dotenv (BSD-3-Clause), safetensors (Apache-2.0) and their dependencies.
