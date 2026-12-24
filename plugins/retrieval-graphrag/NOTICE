@@ -42,3 +42,7 @@ Deviations from upstream behaviour (all in python/pkm_graphrag.py, none patch up
   6. Retrieval-only search (the Router's backend `search`): upstream's local-search context builder ranks the notes
      without asking the LLM for an answer; `graphrag_search` and the Graph view call upstream's full local / global /
      DRIFT / basic search.
+  7. Basic search as a ranking: upstream's basic-search context keeps the matching chunks in corpus order (harmless for
+     the LLM's answer); the retrieval-only `basic` mode ranks by the vector store's own similarity order instead.
+  8. Python: when the chosen environment is a venv of an interpreter outside /usr (conda, pyenv), the folder of that
+     interpreter is asked for too (read-only), or the sandboxed child cannot start it.

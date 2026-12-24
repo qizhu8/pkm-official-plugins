@@ -231,6 +231,15 @@ def graph_counts(gen_dir):
     return out
 
 
+def basic_ranked(eng, query, k, tu_doc):
+    """Upstream basic search ranks text units by similarity but its context keeps corpus order (fine for the LLM's
+    answer, not for a ranking): rank by the vector store's own order instead."""
+    cb = eng.context_builder
+    hits = cb.text_unit_embeddings.similarity_search_by_text(
+        text=query, text_embedder=lambda t: cb.text_embedder.embedding(input=[t]).first_embedding, k=k)
+    return [tu_doc.get(h.document.id) for h in hits]
+
+
 class UpstreamIndex:
     """One generation's output with upstream's query engines; ``docs`` maps PKM ids."""
 
@@ -288,8 +297,12 @@ class UpstreamIndex:
         import graphrag.api as api
         started = time.time()
         text, reports = None, []
-        if not answer and mode in ("local", "basic"):
-            eng = self.local if mode == "local" else self.basic
+        if not answer and mode == "basic":
+            ranked = dedupe(pkm_id(x) for x in basic_ranked(self.basic, query, max(10, limit * 3), self.tu_doc) if x)
+            return {"mode": mode, "ms": round((time.time() - started) * 1000, 1), "answer": None, "reports": [],
+                    "documents": [{"id": d, "rank": i + 1, "passage": ""} for i, d in enumerate(ranked[:limit])]}
+        if not answer and mode == "local":
+            eng = self.local
             ctx = eng.context_builder.build_context(query=query, **eng.context_builder_params).context_records
         else:
             kw = dict(config=self.config, entities=self.d["entities"], communities=self.d["communities"],

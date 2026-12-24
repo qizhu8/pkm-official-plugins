@@ -82,8 +82,8 @@ test("GraphRAG in the real kernel and sandbox: sandboxed adapter, Router card in
   const backend = (method, params = {}) => call("capabilities.call", { capability: "pkm.retrieval.backend", provider: "pkm.retrieval-graphrag", method, params, deadlineMs: 600_000 });
   const search = params => call("capabilities.call", { capability: "pkm.retrieval", method: "search", params });
   const card = async () => (await call("capabilities.call", { capability: "pkm.retrieval", method: "router", params: {} })).methods.find(m => m.id === "graphrag");
-  const approvePending = async () => {
-    const s = await until(async () => { const x = await backend("status"); return x.approval?.id ? x : x.state === "ready" || x.building ? x : null; }, 120_000);
+  const approvePending = async generation => {
+    const s = await until(async () => { const x = await backend("status"); return x.approval?.id ? x : x.building || x.state === "ready" && x.generation === generation ? x : null; }, 120_000);
     if (s?.approval?.id) await call("approvals.decide", { id: s.approval.id, decision: "approve" });
     return s;
   };
@@ -113,7 +113,7 @@ test("GraphRAG in the real kernel and sandbox: sandboxed adapter, Router card in
       await call("approvals.decide", { id: r.approval.id, decision: "approve" });
     }
     await gr("build", { action: "start" });
-    for (let i = 0; i < 4; i++) { const s = await approvePending(); if (!s?.approval?.id) break; }
+    for (let i = 0; i < 4; i++) { const s = await approvePending(2); if (!s?.approval?.id) break; }
     const phases = new Set();
     const s = await until(async () => {
       const x = await backend("status");

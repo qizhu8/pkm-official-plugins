@@ -128,11 +128,11 @@ export async function python(context: PluginContext, cfg: Config): Promise<{ pyt
 const outsideUsr = (folder: string | null): folder is string => !!folder && folder !== "/usr" && !folder.startsWith("/usr/");
 /**
  * The interpreter a venv links to (pyvenv.cfg `home`, e.g. a conda or pyenv Python): the sandboxed child must see that
- * folder too, or `python` does not even start. Read with `readlink -f` in a child once the venv folder is granted.
+ * folder too, or `python` does not even start. Read with `readlink -m` in a child once the venv folder is granted.
  */
 async function baseFolder(context: PluginContext, python: string): Promise<string | null> {
   try {
-    const r = await context.call<any>("pkm.process", "run", { argv: ["readlink", "-f", python], limits: { timeoutMs: 10_000 } }, { deadlineMs: 15_000 });
+    const r = await context.call<any>("pkm.process", "run", { argv: ["readlink", "-m", python], limits: { timeoutMs: 10_000 } }, { deadlineMs: 15_000 });
     const target = String(r.stdout ?? "").trim();
     return r.exitCode === 0 && target.startsWith("/") ? path.dirname(path.dirname(target)) : null;
   } catch { return null; }
