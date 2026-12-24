@@ -12,11 +12,6 @@ PKM.i18n.register("pt-br", {
   "rmap.loading": "Carregando…",
   "rmap.paper.etAl": "{authors} et al.",
   "rmap.paper.idea": "Ideia",
-  "rmap.paper.conclusions": "Conclusões",
-  "rmap.paper.cites": "Cita",
-  "rmap.paper.citedBy": "Citado por",
-  "rmap.paper.content": "Conteúdo",
-  "rmap.paper.noContent": "Sem conteúdo.",
   "rmap.action.copy": "Copiar URL do PKM",
   "rmap.topics": "Tópicos",
   "rmap.clearTopics": "Mostrar todos os tópicos",
@@ -26,11 +21,12 @@ PKM.i18n.register("pt-br", {
   "rmap.focus": "Aproximar dos tópicos selecionados",
   "rmap.fit": "Redefinir a visualização",
   "rmap.hint": "Arraste para girar, Shift+arrastar para mover, roda para ampliar. Artigos com texto parecido ficam próximos.",
-  "rmap.select": "Clique em um ponto do mapa para abrir o artigo.",
+  "rmap.select": "Clique em um ponto para abrir o artigo em Pesquisa; clique com o botão direito para mais.",
   "rmap.noTopic": "Sem tópico",
   "rmap.allTopics": "Todos os tópicos",
   "rmap.otherTopics": "Outros tópicos",
   "rmap.selectedCount": "{n} de {total}",
   "rmap.status": "{shown} de {total} artigos",
-  "rmap.error": "Não foi possível carregar o mapa: {error}"
+  "rmap.error": "Não foi possível carregar o mapa: {error}",
+  "rmap.selected": "Artigo selecionado"
 });

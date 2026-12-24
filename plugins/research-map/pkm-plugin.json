@@ -14,8 +14,8 @@
     "ru": "Карта исследований",
     "ar": "خريطة الأبحاث"
   },
-  "description": "Research Map: every paper and idea of Knowledge › Research as a point in 3D, near the papers it shares words with, colored by topic, citations as lines. Reads papers/ of the Knowledge Root; keeps one cache file.",
-  "version": "1.1.2",
+  "description": "Research Map: Knowledge › Research › Map shows every paper and idea as a point in 3D, near the papers it shares words with, colored by topic, citations as lines; a click opens the paper in Research. Reads papers/ of the Knowledge Root; keeps one cache file.",
+  "version": "1.2.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -54,24 +54,40 @@
         "entry": "ui/index.html",
         "preview": true,
         "group": "knowledge",
-        "icon": "graph-scatter"
+        "icon": "graph-scatter",
+        "areaView": {
+          "area": "research",
+          "title": "Map",
+          "titles": {
+            "zh-hans": "地图",
+            "es": "Mapa",
+            "ja": "マップ",
+            "ko": "지도",
+            "fr": "Carte",
+            "de": "Karte",
+            "pt-br": "Mapa",
+            "it": "Mappa",
+            "ru": "Карта",
+            "ar": "خريطة"
+          }
+        }
       }
     ]
   },
   "files": {
-    "dist/index.js": "1cf05836ba72f99a856ca219bcfb67a2c448fb06bd6eda8a1578682a66bf9be6",
-    "ui/index.html": "bf532424a067b07b4e8d556511c04dc4c3e745a4979a764cb42bdfcc27e491b1",
-    "ui/locales/ar.js": "820c4c67b921002be00d18344075924ae219ed0bdd1194ef7b8c9fab4f0e695e",
-    "ui/locales/de.js": "d8c98d35d494560b8795e280185c21b4cb1fa20738bb465af3c66aea3baee352",
-    "ui/locales/en.js": "8fda7cd6ca182dd2bf85ea215a3e916e2fbc28ed7661e4f2251711d2be57ef28",
-    "ui/locales/es.js": "4eb24ab42f9ec4adc12d891ee541a0a98b2ba6fe4cbd33d0553aa683856358b4",
-    "ui/locales/fr.js": "0092cb24b40d791873db1715a5a754e2ef50110aeb56e7ffec7c4482d2a5cb14",
-    "ui/locales/it.js": "af84387ace499368f68b286ff0ee7740ce7613201a44514aaece3412f76c6229",
-    "ui/locales/ja.js": "f5143208de03e679a099153be1d0168613f781e1878ea2a723e7555185606474",
-    "ui/locales/ko.js": "8b0ff8d653e546dea5b4b7b9054dbca6c5492e845c8a17190704e4f03ecd4ce5",
-    "ui/locales/pt-br.js": "1edf8acfe20519ea3bc51395a1b197645c8d6917b2a3077ba9834dfe89393446",
-    "ui/locales/ru.js": "d5212f97067b3568b68c6f94628ad447f82e8694bd40564a8a64eed4bfdc1a30",
-    "ui/locales/zh-hans.js": "adb1be5293d1bcf467f79a619e5554f89733ffc1286dba0405d4cd7173658d86",
+    "dist/index.js": "94e8d4562011971b074ef6291d38c9aee11c21408a86e4df0fe215f85a9ae44e",
+    "ui/index.html": "03f214ff76534707b7648b5ceb542c6521e418ec6683702e209ad38839a7fe5c",
+    "ui/locales/ar.js": "7223b2dc539855b9916362e4eeecaf9f16852116569194c3fe0bc9b37d6436ca",
+    "ui/locales/de.js": "405d4985e7ce87a0ec7a9f9c456525e4d14d086113caedb6c2f9c59a21d777f7",
+    "ui/locales/en.js": "e9fae22be5667afa57288c86ee102b889e314de62642300f191d15a8e3917888",
+    "ui/locales/es.js": "6d2cfdbadc4ea02818f64c7d997f7c1b33ba96a629974883c2c36511b050f97c",
+    "ui/locales/fr.js": "3a884027eb1dacbbb64c9a31337c50da4898faf1f05dbf3a2a9e394fc843e47a",
+    "ui/locales/it.js": "352c74fbabe269379f8a3c23664624b8fffe75c1e33eab469b4fe5914a98b239",
+    "ui/locales/ja.js": "285d5d683976e7be225ca523fddb47e7856437af85fe09d8df26c7f69de04bbc",
+    "ui/locales/ko.js": "9a4ce0daabd0592e59cde600c9845ae16882dc72eadf07295661bf2b25b98c63",
+    "ui/locales/pt-br.js": "43672bab38efbfea70326f35c39cbf24c189d3f0cab2ce41c920d20ea188e8c8",
+    "ui/locales/ru.js": "5628c6329667d3fd87945276da1484f1ba05690b84cbde5c3e8a16f634949e77",
+    "ui/locales/zh-hans.js": "5cd9849d52c817e616d208ea5722f40f8ff5204b6b2f6485df51379de8887bf5",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "de8de7c79e4f52a88a09ce4fc40e0eef762fd6e2d0a16b4d5ba7b1b0e0828b57",
@@ -85,16 +101,16 @@
       }
     ],
     "next": {
-      "en": "Nothing to set up: it reads papers/ of your Knowledge Root when you open it.",
-      "zh-hans": "无需设置：打开时读取知识库根目录里的 papers/。"
+      "en": "Nothing to set up: open Knowledge › Research and choose Map; it reads papers/ of your Knowledge Root.",
+      "zh-hans": "无需设置：打开知识库 › 研究并选择地图；它读取知识库根目录里的 papers/。"
     },
     "changes": [
       {
         "kind": "view",
         "id": "map",
         "text": {
-          "en": "Drag to turn, click a point to open the paper.",
-          "zh-hans": "拖动旋转，点击一个点打开论文。"
+          "en": "Knowledge › Research gets a Map beside its List: drag to turn, click a point to open the paper in Research.",
+          "zh-hans": "知识库 › 研究在列表旁多了地图：拖动旋转，点击一个点在研究中打开论文。"
         }
       },
       {

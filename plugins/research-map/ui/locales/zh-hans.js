@@ -12,11 +12,6 @@ PKM.i18n.register("zh-hans", {
   "rmap.loading": "加载中…",
   "rmap.paper.etAl": "{authors} 等",
   "rmap.paper.idea": "想法",
-  "rmap.paper.conclusions": "结论",
-  "rmap.paper.cites": "引用",
-  "rmap.paper.citedBy": "被引用",
-  "rmap.paper.content": "内容",
-  "rmap.paper.noContent": "没有内容。",
   "rmap.action.copy": "复制 PKM URL",
   "rmap.topics": "主题",
   "rmap.clearTopics": "显示全部主题",
@@ -26,11 +21,12 @@ PKM.i18n.register("zh-hans", {
   "rmap.focus": "缩放到所选主题",
   "rmap.fit": "重置视图",
   "rmap.hint": "拖动旋转，Shift+拖动平移，滚轮缩放。文本相近的论文彼此靠近。",
-  "rmap.select": "点击地图上的点以打开论文。",
+  "rmap.select": "点击一个点在“研究”中打开论文；右键查看更多操作。",
   "rmap.noTopic": "无主题",
   "rmap.allTopics": "全部主题",
   "rmap.otherTopics": "其他主题",
   "rmap.selectedCount": "{n} / {total}",
   "rmap.status": "{shown} / {total} 篇论文",
-  "rmap.error": "无法加载地图：{error}"
+  "rmap.error": "无法加载地图：{error}",
+  "rmap.selected": "选中的论文"
 });

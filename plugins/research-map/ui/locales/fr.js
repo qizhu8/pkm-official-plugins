@@ -12,11 +12,6 @@ PKM.i18n.register("fr", {
   "rmap.loading": "Chargement…",
   "rmap.paper.etAl": "{authors} et al.",
   "rmap.paper.idea": "Idée",
-  "rmap.paper.conclusions": "Conclusions",
-  "rmap.paper.cites": "Cite",
-  "rmap.paper.citedBy": "Cité par",
-  "rmap.paper.content": "Contenu",
-  "rmap.paper.noContent": "Aucun contenu.",
   "rmap.action.copy": "Copier l'URL PKM",
   "rmap.topics": "Sujets",
   "rmap.clearTopics": "Afficher tous les sujets",
@@ -26,11 +21,12 @@ PKM.i18n.register("fr", {
   "rmap.focus": "Zoomer sur les sujets sélectionnés",
   "rmap.fit": "Réinitialiser la vue",
   "rmap.hint": "Faites glisser pour pivoter, Maj+glisser pour déplacer, molette pour zoomer. Les articles au texte proche sont voisins.",
-  "rmap.select": "Cliquez sur un point de la carte pour ouvrir l’article.",
+  "rmap.select": "Cliquez sur un point pour ouvrir l'article dans Recherche ; clic droit pour plus d'options.",
   "rmap.noTopic": "Sans sujet",
   "rmap.allTopics": "Tous les sujets",
   "rmap.otherTopics": "Autres sujets",
   "rmap.selectedCount": "{n} sur {total}",
   "rmap.status": "{shown} articles sur {total}",
-  "rmap.error": "Impossible de charger la carte : {error}"
+  "rmap.error": "Impossible de charger la carte : {error}",
+  "rmap.selected": "Article sélectionné"
 });

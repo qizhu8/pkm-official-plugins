@@ -1,7 +1,7 @@
 {
   "name": "@pkm/plugin-research-map",
-  "version": "1.1.2",
-  "description": "pkm.research-map: the Research Map view (papers as a 3D point cloud by topic and citations).",
+  "version": "1.2.0",
+  "description": "pkm.research-map: the Map mode of Knowledge › Research (papers as a 3D point cloud by topic and citations).",
   "type": "module",
   "private": true,
   "scripts": {
@@ -10,7 +10,7 @@
     "check": "pkm-plugin check ."
   },
   "dependencies": {
-    "@pkm/sdk": "^1.55.0"
+    "@pkm/sdk": "^1.89.0"
   },
   "pkm": {
     "minKernel": "0.1.0",
