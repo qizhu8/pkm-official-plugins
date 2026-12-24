@@ -1,0 +1,428 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.phone-notify",
+  "name": "Phone notifications",
+  "names": {
+    "zh-hans": "手机通知"
+  },
+  "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "pkm.notify.phone": 1,
+      "pkm.phone-notify": 1,
+      "pkm.setup": 1
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.credentials": 1,
+      "pkm.secrets": 1,
+      "pkm.authorize": 1,
+      "pkm.approvals": 1,
+      "pkm.permissions": 1,
+      "pkm.listen": 1,
+      "pkm.kernel": 1,
+      "pkm.links": 1,
+      "pkm.settings": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.portal": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "privileges": [
+    "approvals"
+  ],
+  "permissions": {
+    "network": {
+      "allow": [
+        "api.day.app"
+      ],
+      "listen": [
+        "ephemeral"
+      ]
+    }
+  },
+  "resources": {
+    "memoryMb": 256
+  },
+  "events": {
+    "publish": [
+      "phone-notify.*"
+    ],
+    "subscribe": [
+      {
+        "topic": "pkm.approval.changed",
+        "wake": true
+      },
+      {
+        "topic": "sync.failed",
+        "wake": true
+      },
+      {
+        "topic": "sync.conflict",
+        "wake": true
+      },
+      {
+        "topic": "$kernel.plugin.crashed",
+        "wake": true
+      },
+      {
+        "topic": "$kernel.plugin.over-budget",
+        "wake": true
+      },
+      {
+        "topic": "workflows.actions.run",
+        "wake": true
+      },
+      {
+        "topic": "chat.turn.completed",
+        "wake": true
+      },
+      {
+        "topic": "agent.session.message",
+        "wake": true
+      },
+      {
+        "topic": "desktop.task.changed"
+      },
+      {
+        "topic": "desktop.task.ended",
+        "wake": true
+      },
+      {
+        "topic": "pkm.portal.changed"
+      }
+    ]
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "test",
+        "title": "Phone notifications: send a test",
+        "titles": {
+          "zh-hans": "手机通知：发送测试"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "phone_notify",
+        "mcpName": "phone_notify",
+        "description": "Notify the user's phone (or a person they invited) with a short push. Use it only for what needs the user and cannot wait for them to look: a long job finished or failed, something blocked waiting for them, a real problem. One push per event, never a stream of progress. Write the title as what happened and the body as what is at risk and what to do. recipient: omit for the user (all their devices), else a name from pkm.notify.phone recipients. Each caller is a source the user allows once (the first call answers refused, reason source-pending, while the user decides; call again later with the same request_id). Results: delivered / refused (reason: source-pending, source-blocked, source-muted, quiet-hours, rate-limited, approval-required, level-not-allowed, unknown-recipient, no-devices, keys-locked) / failed (the push service's message). Limits: 10 a minute per caller. Pass request_id so a retry never sends twice.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "Short: what happened (≤ 120 characters)."
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 1500,
+              "description": "What happened, whether anything is at risk, and what to do."
+            },
+            "level": {
+              "type": "string",
+              "enum": [
+                "passive",
+                "active",
+                "timeSensitive",
+                "critical"
+              ],
+              "description": "passive (silent), active (default), timeSensitive (shows during Focus), critical (rings when silenced: only real emergencies; needs the user's approval unless they allowed it)."
+            },
+            "group": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Groups notifications on the phone (e.g. the project)."
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Opened when tapped: https://…, or a pkm:// link (opens PKM)."
+            },
+            "request_id": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "A stable id you choose: the same id is never sent twice; repeating it returns the first receipt."
+            },
+            "approval": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "The approval id from an approval-required answer, once the user approved."
+            },
+            "recipient": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "Omit (or \"me\") for the user; else a recipient name or id."
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "additionalProperties": false
+        },
+        "authorizes": true,
+        "timeoutMs": 60000
+      },
+      {
+        "name": "bark_push",
+        "mcpName": "bark_push",
+        "description": "The user's own low-level Bark push to their own devices (this machine only): like phone_notify plus Bark's sound, badge and one device by name. Prefer phone_notify.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "Short: what happened (≤ 120 characters)."
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 1500,
+              "description": "What happened, whether anything is at risk, and what to do."
+            },
+            "level": {
+              "type": "string",
+              "enum": [
+                "passive",
+                "active",
+                "timeSensitive",
+                "critical"
+              ],
+              "description": "passive (silent), active (default), timeSensitive (shows during Focus), critical (rings when silenced: only real emergencies; needs the user's approval unless they allowed it)."
+            },
+            "group": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Groups notifications on the phone (e.g. the project)."
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Opened when tapped: https://…, or a pkm:// link (opens PKM)."
+            },
+            "request_id": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "A stable id you choose: the same id is never sent twice; repeating it returns the first receipt."
+            },
+            "approval": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "The approval id from an approval-required answer, once the user approved."
+            },
+            "sound": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "A Bark sound name, e.g. minuet."
+            },
+            "badge": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            },
+            "device": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "One of your devices by name or id (default: all that are on)."
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "additionalProperties": false
+        },
+        "authorizes": true,
+        "timeoutMs": 60000
+      },
+      {
+        "name": "phone_watch",
+        "mcpName": "phone_watch",
+        "description": "When the user asks to be told on their phone when a PKM Chat's (or task's) result is ready: turn that on for the Chat (chat_id). once (default true): only the next result. off: true turns it off. Nothing is pushed now; when the Chat's background task finishes, fails or needs the user, PKM pushes it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "chat_id": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "The PKM Chat (session) id."
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "A short name for it on the phone, e.g. the task."
+            },
+            "once": {
+              "type": "boolean"
+            },
+            "off": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chat_id"
+          ],
+          "additionalProperties": false
+        },
+        "authorizes": true
+      },
+      {
+        "name": "phone_sync",
+        "description": "Internal: keeps My devices in step between the user's own machines (called by PKM's Portal only; refused otherwise).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "hello",
+                "push",
+                "claim"
+              ]
+            }
+          },
+          "required": [
+            "op"
+          ]
+        },
+        "authorizes": true,
+        "mcpDeferred": true
+      }
+    ],
+    "views": [
+      {
+        "id": "phone",
+        "title": "Phone notifications",
+        "titles": {
+          "zh-hans": "手机通知"
+        },
+        "location": "main",
+        "group": "settings",
+        "entry": "ui/index.html",
+        "icon": "device-mobile",
+        "preview": true
+      }
+    ],
+    "links": [
+      {
+        "authority": "phone",
+        "title": "Phone notifications: places in PKM a push opens"
+      }
+    ]
+  },
+  "setup": {
+    "gives": [
+      {
+        "en": "What needs you reaches your phone: approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you — each push says what happened, whether anything is at risk and what to do, and opens the place in PKM.",
+        "zh-hans": "需要你处理的事会推送到手机：等待的审批、GitHub 同步失败、插件崩溃、机器离线、完成或需要你的任务和 PKM Chat 任务——每条推送说明发生了什么、是否有风险、该做什么，并能打开 PKM 中对应的位置。"
+      },
+      {
+        "en": "Agents, programs and your other machines can notify you (or people you invite) with phone_notify; they never see the app, servers or keys. Critical alerts (ringing when silenced) need your approval.",
+        "zh-hans": "智能体、程序和你的其他机器可以用 phone_notify 通知你（或你邀请的人）；它们看不到应用、服务器或密钥。紧急警报（静音时也会响）需要你批准。"
+      }
+    ],
+    "why": {
+      "en": "Pushes go through the Bark app (iPhone, iPad) and Bark's free public server api.day.app (or your own Bark server). Device keys stay in PKM's credential broker, never in files or logs.",
+      "zh-hans": "推送通过 Bark 应用（iPhone、iPad）和 Bark 免费的公共服务器 api.day.app（或你自己的 Bark 服务器）发送。设备密钥保存在 PKM 的凭据代理中，绝不写入文件或日志。"
+    },
+    "next": {
+      "en": "Install Bark from the App Store on your iPhone, then add it here: scan the QR code with the iPhone camera, or paste the address Bark shows. Nothing is sent before you add a device.",
+      "zh-hans": "在 iPhone 上从 App Store 安装 Bark，然后在这里添加它：用 iPhone 相机扫描二维码，或粘贴 Bark 显示的地址。添加设备前不会发送任何内容。"
+    },
+    "steps": [
+      {
+        "id": "phone",
+        "kind": "account",
+        "title": {
+          "en": "Add your iPhone (the Bark app)",
+          "zh-hans": "添加你的 iPhone（Bark 应用）"
+        },
+        "description": {
+          "en": "Scan the QR code on the Phone notifications page with the iPhone camera, or paste the address Bark shows.",
+          "zh-hans": "用 iPhone 相机扫描“手机通知”页面上的二维码，或粘贴 Bark 显示的地址。"
+        },
+        "seconds": 60
+      },
+      {
+        "id": "allow",
+        "kind": "verify",
+        "title": {
+          "en": "Let PKM use the device keys",
+          "zh-hans": "允许 PKM 使用设备密钥"
+        },
+        "description": {
+          "en": "Once: approve it in Activity › Approvals (the keys stay in PKM's credential broker).",
+          "zh-hans": "只需一次：在 活动 › 审批 中批准（密钥保存在 PKM 的凭据代理中）。"
+        },
+        "after": [
+          "phone"
+        ]
+      },
+      {
+        "id": "test",
+        "kind": "verify",
+        "title": {
+          "en": "Send a test notification",
+          "zh-hans": "发送测试通知"
+        },
+        "after": [
+          "allow"
+        ],
+        "seconds": 5
+      }
+    ],
+    "changes": [
+      {
+        "kind": "view",
+        "id": "phone",
+        "text": {
+          "en": "Settings › Phone notifications: your devices, people, rules and Activity",
+          "zh-hans": "设置 › 手机通知：你的设备、联系人、规则和活动"
+        }
+      },
+      {
+        "kind": "tool",
+        "id": "phone_notify",
+        "text": {
+          "en": "phone_notify for agents and programs",
+          "zh-hans": "供智能体和程序使用的 phone_notify"
+        }
+      },
+      {
+        "kind": "tool",
+        "id": "phone_watch",
+        "text": {
+          "en": "phone_watch: \"notify my phone when this Chat's result is ready\"",
+          "zh-hans": "phone_watch：“这个对话的结果好了就通知我的手机”"
+        }
+      }
+    ],
+    "keeps": [
+      {
+        "en": "Your devices and their keys stay in PKM (and on your other machines) when you remove the plugin; delete them first on the Phone notifications page if you want them gone.",
+        "zh-hans": "移除插件后，你的设备及其密钥仍保留在 PKM 中（以及你的其他机器上）；如需删除，请先在“手机通知”页面删除。"
+      }
+    ]
+  },
+  "files": {
+    "dist/index.js": "24da7555de205339583b5190c343187f738e18bea3f2770a0b2dc96262dccc20",
+    "ui/app.js": "ea9f5efef57cfe79909daee85ad9db1b76e5c99328e9546a3aaa182d8ff25c5d",
+    "ui/index.html": "1f60284ea1f14775ce6d36b27b522248250e2e59249fd07ac5f223a1a49a298d",
+    "ui/locales/en.js": "b2fd09ed88dddaf4bdd09fbc05f32cea4b91ca4c37bd1ba6c602c911f71d8baa",
+    "ui/locales/zh-hans.js": "f52cd954899b83f5230126b3d3a410ca8059dd2bd3c08bc1c55436043ab44f73",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "de8de7c79e4f52a88a09ce4fc40e0eef762fd6e2d0a16b4d5ba7b1b0e0828b57",
+    "ui/pkm-ui/pkm-ui.js": "14c915daddde9dbef2551537ac9b1497d62b2def2835ad5797044889165b42b7"
+  }
+}

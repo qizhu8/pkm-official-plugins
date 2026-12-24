@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.1.0
+
+- First version (Preview): phone notifications through the Bark app (iPhone, iPad). Settings › Phone notifications:
+  My devices (QR code or pasted Bark address; on/off, quiet hours, optional end-to-end encryption), People you invite
+  (they only install Bark and open the invite; highest level and who may notify them), Rules for PKM events (approvals
+  waiting — off by default —, GitHub Sync, plugin health, Portal peers, Actions, agent job status, PKM Chat results you
+  ask for per Chat, Desktop Control) and every program, agent, plugin or machine that notifies you (it appears on first
+  use and waits until you allow it; mute, level, critical, group, quiet hours, devices, people, revoke), each with its
+  last activity; Activity; Settings (server, new sources, critical alerts, machine name, links, language).
+- `phone_notify` / `pkm.notify.phone` v1 for agents (MCP), programs (`pkm call phone_notify`), plugins and your other
+  machines over the Portal, provider-neutral; `phone_watch` ("notify my phone when this Chat's result is ready");
+  `bark_push` for your own devices. Delivered / refused / failed receipts,
+  dedupe by request_id, rate limits per caller, device and rule; critical alerts from callers ask you by default.
+- Keys only in PKM's credential broker (one consent); My devices shared with your Mine machines end to end encrypted
+  over the Portal (`plugin.call`, PKM 5.1.23); one push per event across your machines.
