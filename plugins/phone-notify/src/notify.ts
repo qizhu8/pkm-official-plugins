@@ -10,7 +10,7 @@ import type { CallInfo, PluginContext } from "@pkm/sdk";
 import { addServerLink, egressOf, encryptionProblem, isDeviceKey, isLevel, type Level, LEVEL_RANK, LIMITS, normalizeServer, parseBarkInput, type Push } from "./bark.js";
 import { type Outcome, PROVIDERS } from "./providers.js";
 import { Buckets, CALLER_LIMIT, inWindow, RECIPIENT_LIMIT, redact, RULE_LIMIT, validWindow } from "./limits.js";
-import { type Config, type DeviceResult, type EncryptionMeta, type HistoryEntry, type Invite, Model, newId, type Receipt, type Target, type TargetKind, type Tombstone } from "./model.js";
+import { type Config, type DeviceResult, type EncryptionMeta, type HistoryEntry, type Invite, Model, newId, type Receipt, type Source, type Target, type TargetKind, type Tombstone } from "./model.js";
 import { Relay } from "./relay.js";
 import { type Alert, type Lang, type RuleId, ruleLevel, severityAtLeast } from "./rules.js";
 import { Claims, newer, newSyncKey, open, publicOf, seal, type Sealed } from "./sync.js";
@@ -47,6 +47,8 @@ export interface SendInput {
   replaces?: string;
   /** bark_push: only your own devices. */
   ownOnly?: boolean;
+  /** PKM's own sources: only these of My devices. */
+  devicesIn?: string[];
 }
 
 export class PhoneError extends Error { constructor(message: string, readonly reason = "invalid") { super(message); } }
@@ -158,51 +160,95 @@ export class Phone {
 
   // ---- sending -------------------------------------------------------------------------------------------------------
 
+  // ---- sources -------------------------------------------------------------------------------------------------------
+
+  /**
+   * The source behind an outside caller: created on first use — pending (an approval asks the user), allowed (Settings
+   * "New sources: allow", or one of your Mine machines) or blocked — and kept up to date with the user's decision.
+   */
+  async sourceFor(caller: Caller, config: Config): Promise<Source> {
+    let src = await this.model.source(caller.id);
+    if (!src) {
+      const kind: Source["kind"] = caller.kind === "peer" ? "peer" : caller.kind === "program" ? "program" : caller.kind === "agent" ? "agent" : "plugin";
+      const state: Source["state"] = caller.kind === "peer" && caller.peer?.mine ? "allowed" : config.newSources === "allow" ? "allowed" : config.newSources === "block" ? "blocked" : "pending";
+      src = { id: caller.id, kind, name: (caller.peer?.alias ?? caller.label).slice(0, 80), state, enabled: true, critical: "inherit", maxLevel: "critical", group: "",
+        quiet: null, devices: [], people: [], firstAt: this.now() };
+      await this.model.putSource(src);
+    }
+    if (src.state === "pending") src = await this.askSource(src);
+    return src;
+  }
+
+  /** A pending source: its approval (asked once; re-asked when it expired) decides it. */
+  private async askSource(src: Source): Promise<Source> {
+    if (src.approval) {
+      try {
+        const a = await this.ctx.call<{ id: string; state: string }>("pkm.approvals", "get", { id: src.approval });
+        if (a.state === "approved" || a.state === "denied") return this.decideSource(src.id, a.state === "approved" ? "allowed" : "blocked");
+        if (a.state === "pending") return src;
+      } catch { /* gone: ask again */ }
+    }
+    try {
+      const what = { program: "The program", agent: "The agent", plugin: "The plugin", peer: "The machine" }[src.kind];
+      const a = await this.ctx.call<{ id: string; state: string }>("pkm.approvals", "request", {
+        title: `${what} “${src.name}” wants to send notifications to your phone`.slice(0, 500), action: "phone.source", resource: src.id,
+        operationId: `source:${src.id}:${this.now()}`, timeoutMs: 7 * 86_400_000,
+        detail: { summary: `Allow ${src.name} (${src.id}) to push to your phone? You can mute it, limit its level, quiet hours and devices, or revoke it later in Settings › Phone notifications › Sources. Nothing was sent.`,
+          askedBy: { kind: src.kind === "peer" ? "remote" : "agent", name: src.name }, source: src.id, feature: "Phone notifications" } });
+      const next = { ...src, approval: a.id };
+      await this.model.putSource(next);
+      return next;
+    } catch (error) {
+      this.ctx.log.warn(`source approval: ${(error as Error).message}`);
+      return src;
+    }
+  }
+
+  async decideSource(id: string, state: Source["state"]): Promise<Source> {
+    const src = await this.model.source(id);
+    if (!src) throw new PhoneError(`no source ${id}`);
+    const next: Source = { ...src, state };
+    delete next.approval;
+    await this.model.putSource(next);
+    return next;
+  }
+
   /** Who `caller` may notify and how: the targets, or why not. */
-  private async resolve(input: SendInput, caller: Caller, config: Config): Promise<{ targets: Target[]; recipient: string; maxLevel: Level }> {
+  private async resolve(input: SendInput, caller: Caller, src: Source | null): Promise<{ targets: Target[]; recipient: string; maxLevel: Level }> {
     const wanted = (input.recipient ?? "").trim();
     if (!wanted || wanted === "me" || input.ownOnly) {
-      if (caller.kind === "peer" && !caller.peer?.mine && !config.mePeers.includes(caller.peer!.hostId))
-        throw new PhoneError(`${caller.label} may not notify this machine's owner; they can allow it in Settings › Phone notifications`, "not-allowed");
-      if ((caller.kind === "agent" || caller.kind === "program" || caller.kind === "plugin") && !config.localCallers)
-        throw new PhoneError("agents and programs may not send phone notifications (Settings › Phone notifications)", "not-allowed");
       let mine = (await this.model.targets("mine")).filter(t => t.enabled);
+      if (src?.devices.length) mine = mine.filter(t => src.devices.includes(t.id));
+      if (input.devicesIn?.length) mine = mine.filter(t => input.devicesIn!.includes(t.id));
       if (input.device) {
         const d = input.device.trim().toLowerCase();
         mine = mine.filter(t => t.id === input.device || t.name.toLowerCase() === d);
         if (!mine.length) throw new PhoneError(`no device of yours is named ${input.device} (or it is off)`, "no-devices");
       }
-      if (!mine.length) throw new PhoneError("no phone is set up yet: add one in Settings › Phone notifications", "no-devices");
-      return { targets: mine, recipient: "me", maxLevel: "critical" };
+      if (!mine.length) throw new PhoneError("no phone is set up yet (or every device this source uses is off): Settings › Phone notifications", "no-devices");
+      return { targets: mine, recipient: "me", maxLevel: src?.maxLevel ?? "critical" };
     }
-    const people = (await this.model.targets("person")).filter(t => t.id === wanted || t.name.toLowerCase() === wanted.toLowerCase());
-    const person = people[0];
-    if (!person) throw new PhoneError(`no recipient ${wanted}${caller.kind === "user" ? "" : " you may notify"}`, "unknown-recipient");
-    const allowed = caller.kind === "user" || caller.kind === "kernel"
-      || (["agent", "program", "plugin"].includes(caller.kind) && person.callers.includes("agents"))
-      || (caller.kind === "peer" && (person.callers.includes(`peer:${caller.peer!.hostId}`) || (caller.peer!.mine && person.callers.includes("mine"))));
-    if (!allowed) throw new PhoneError(`no recipient ${wanted} you may notify`, "unknown-recipient");
+    const person = (await this.model.targets("person")).find(t => t.id === wanted || t.name.toLowerCase() === wanted.toLowerCase());
+    if (!person || (src && !src.people.includes(person.id))) throw new PhoneError(`no recipient ${wanted}${src ? " you may notify" : ""}`, "unknown-recipient");
     if (!person.enabled) throw new PhoneError(`${person.name} is turned off`, "no-devices");
-    return { targets: [person], recipient: person.name, maxLevel: person.maxLevel };
+    const cap = src && LEVEL_RANK[src.maxLevel] < LEVEL_RANK[person.maxLevel] ? src.maxLevel : person.maxLevel;
+    return { targets: [person], recipient: person.name, maxLevel: cap };
   }
 
-  /** Agents, programs, plugins and other machines pass the kernel's decision point (the user's rules and approvals). */
-  private async authorize(caller: Caller, level: Level, recipient: string, args: Record<string, unknown>, config: Config, approval?: string): Promise<{ ok: true } | { ok: false; reason: string; message: string; approval?: string }> {
-    if (caller.kind === "user" || caller.kind === "kernel") return { ok: true };
+  /** Outside sources pass the kernel's decision point (the user's rules, critical approvals) and are audited there. */
+  private async authorize(caller: Caller, src: Source, level: Level, recipient: string, args: Record<string, unknown>, config: Config, approval?: string): Promise<{ ok: true } | { ok: false; reason: string; message: string; approval?: string }> {
     const critical = level === "critical";
-    if (critical && config.criticalFromCallers === "never")
-      return { ok: false, reason: "critical-not-allowed", message: "critical alerts from agents, programs and other machines are turned off (Settings › Phone notifications); send it at timeSensitive" };
-    const summary = critical
-      ? "Settings › Phone notifications: agents, programs and your machines may send critical alerts"
-      : "Settings › Phone notifications: agents, programs and plugins on this machine (and your machines) may notify you";
-    const grant = critical ? config.criticalFromCallers === "allow" : true;
+    const policy = src.critical === "inherit" ? config.criticalFromCallers : src.critical;
+    if (critical && policy === "never")
+      return { ok: false, reason: "critical-not-allowed", message: `critical alerts from ${src.name} are turned off (Settings › Phone notifications › Sources); send it at timeSensitive` };
+    const summary = critical ? `Settings › Phone notifications › Sources: ${src.name} may send critical alerts` : `Settings › Phone notifications › Sources: ${src.name} is allowed`;
+    const grant = critical ? policy === "allow" : true;
     const who = caller.label;
-    const title = critical ? `${who} wants to send a critical alert to ${recipient === "me" ? "your phone" : recipient}: “${String(args.title ?? "").slice(0, 100)}”`
-      : `${who} wants to notify ${recipient === "me" ? "your phone" : recipient}`;
+    const title = `${who} wants to send a critical alert to ${recipient === "me" ? "your phone" : recipient}: “${String(args.title ?? "").slice(0, 100)}”`;
     try {
       const check = await this.ctx.call<{ decision: string; reasons: string[]; approval?: { id: string; state: string } }>("pkm.authorize", "check", {
         action: critical ? "phone.notify.critical" : "phone.notify", resource: recipient, readOnly: false, arguments: args,
-        details: { caller: caller.id, level }, ...(grant ? { userGrant: { summary } } : {}), ...(approval ? { approval } : {}),
+        details: { caller: caller.id, source: src.id, level }, ...(grant ? { userGrant: { summary } } : {}), ...(approval ? { approval } : {}),
         ...(!grant && !approval ? { request: { title: title.slice(0, 500), operationId: `critical:${caller.id}:${String(args.request_id ?? args.title ?? "").slice(0, 80)}`, timeoutMs: 3_600_000,
           detail: { summary: `A critical alert rings even when the phone is silent or in Do Not Disturb. Approve only for a real emergency. Asked by ${who}.`,
             askedBy: { kind: caller.kind === "peer" ? "remote" : "agent", name: who }, title: args.title, body: String(args.body ?? "").slice(0, 300), recipient } } } : {}),
@@ -244,16 +290,35 @@ export class Phone {
       return record({ ...base, state: "refused", recipient: input.recipient ?? "me", reason: "invalid", message: "level: passive, active, timeSensitive or critical" }, input.title);
     const title = String(input.title ?? "").trim(), body = String(input.body ?? "").trim();
     if (!title && !body) return record({ ...base, state: "refused", recipient: input.recipient ?? "me", reason: "invalid", message: "a title or a body is needed" }, title);
+    // An outside caller is a source: pending until the user allows it, mutable, revocable.
+    const outside = caller.kind !== "user" && caller.kind !== "kernel";
+    let src: Source | null = null;
+    if (outside) {
+      src = await this.sourceFor(caller, config);
+      const refuse = (reason: string, message: string, extra: Partial<Receipt> = {}) =>
+        this.model.noteStats(src!.id, title, "refused", at).then(() => record({ ...base, state: "refused", recipient: input.recipient ?? "me", reason, message, ...extra }, title));
+      if (src.state === "pending") return refuse("source-pending", `${src.name} is a new source: the user is asked to allow it (approval ${src.approval ?? "?"}, PKM › Activity › Approvals, or Settings › Phone notifications › Sources). Nothing was sent; call again later with the same request_id`, src.approval ? { approval: src.approval } : {});
+      if (src.state === "blocked") return refuse("source-blocked", `the user blocked ${src.name} (Settings › Phone notifications › Sources)`);
+      if (!src.enabled) return refuse("source-muted", `the user muted ${src.name} (Settings › Phone notifications › Sources); nothing was sent`);
+      if (inWindow(src.quiet, at, config.timeZone || undefined)) return refuse("quiet-hours", `quiet hours of ${src.name}; nothing was sent`);
+    }
     let resolved: Awaited<ReturnType<Phone["resolve"]>>;
-    try { resolved = await this.resolve(input, caller, config); }
-    catch (error) { return record({ ...base, state: "refused", recipient: input.recipient ?? "me", reason: (error as PhoneError).reason ?? "invalid", message: (error as Error).message }, title); }
+    try { resolved = await this.resolve(input, caller, src); }
+    catch (error) {
+      if (src) await this.model.noteStats(src.id, title, "refused", at);
+      return record({ ...base, state: "refused", recipient: input.recipient ?? "me", reason: (error as PhoneError).reason ?? "invalid", message: (error as Error).message }, title);
+    }
     const { targets, recipient, maxLevel } = resolved;
-    if (LEVEL_RANK[level0] > LEVEL_RANK[maxLevel])
-      return record({ ...base, state: "refused", recipient, reason: "level-not-allowed", message: `${recipient} accepts at most ${maxLevel}` }, title);
-    if (level0 === "critical" && caller.kind === "kernel" && !config.criticalFromPkm)
-      return record({ ...base, state: "refused", recipient, reason: "critical-not-allowed", message: "PKM's own critical alerts are turned off" }, title);
-    const auth = await this.authorize(caller, level0, recipient, { title, body, level: level0, recipient, ...(requestId ? { request_id: requestId } : {}) }, config, input.approval);
-    if (!auth.ok) return record({ ...base, state: "refused", recipient, reason: auth.reason, message: auth.message, ...(auth.approval ? { approval: auth.approval } : {}) }, title);
+    const refused = async (reason: string, message: string, extra: Partial<Receipt> = {}) => {
+      if (src) await this.model.noteStats(src.id, title, "refused", at);
+      return record({ ...base, state: "refused", recipient, reason, message, ...extra }, title);
+    };
+    if (LEVEL_RANK[level0] > LEVEL_RANK[maxLevel]) return refused("level-not-allowed", `${recipient === "me" ? "this source" : recipient} accepts at most ${maxLevel}`);
+    if (level0 === "critical" && caller.kind === "kernel" && !config.criticalFromPkm) return refused("critical-not-allowed", "PKM's own critical alerts are turned off");
+    if (src) {
+      const auth = await this.authorize(caller, src, level0, recipient, { title, body, level: level0, recipient, ...(requestId ? { request_id: requestId } : {}) }, config, input.approval);
+      if (!auth.ok) return refused(auth.reason, auth.message, auth.approval ? { approval: auth.approval } : {});
+    }
     const limits: Array<[string, typeof CALLER_LIMIT]> = targets.map(t => [`to:${t.id}`, RECIPIENT_LIMIT]);
     if (caller.kind !== "user" && caller.kind !== "kernel") limits.unshift([`from:${caller.id}`, CALLER_LIMIT]);
     if (input.source.startsWith("rule:")) limits.unshift([input.source, RULE_LIMIT]);
@@ -267,7 +332,7 @@ export class Phone {
     }
     const push: Push = {
       title: label ? `[${label}] ${title}` : title, body, level: level0,
-      group: input.group ? String(input.group).slice(0, LIMITS.group) : "PKM",
+      group: (src?.group || input.group || src?.name || "PKM").slice(0, LIMITS.group),
       url: this.linkFor(input.url, config.linkStyle), sound: input.sound ? String(input.sound).slice(0, LIMITS.sound) : undefined,
       badge: Number.isInteger(input.badge) ? input.badge : undefined, id: input.replaces,
     };
@@ -279,6 +344,7 @@ export class Phone {
       message: state === "delivered" ? `delivered to ${ok} device(s)` : `${ok} of ${devices.length} delivered${failed ? `; ${failed.name}: ${failed.message}` : ""}` };
     if (scope) await this.model.remember(scope, receipt).catch(() => undefined);
     if (input.source === "test" && ok) await this.model.setConfig({ testDeliveredAt: at }).catch(() => undefined);
+    await this.model.noteStats(src?.id ?? input.source, title, state, at).catch(() => undefined);
     return record(receipt, title);
   }
 
@@ -311,24 +377,32 @@ export class Phone {
     const r = rules[alert.rule];
     if (!r.enabled || !severityAtLeast(alert.severity, r.minSeverity)) return null;
     const config = await this.model.config();
-    const mine = (await this.model.targets("mine")).filter(t => t.enabled && (r.target === "mine" || t.id === r.target));
+    // PKM Chat: only Chats and tasks the user asked for ("notify my phone when the result is ready"), unless "all".
+    const watch = alert.rule === "chat" && alert.chat ? await this.model.watch(alert.chat) : null;
+    if (alert.rule === "chat" && r.scope !== "all" && !watch) return null;
+    const mine = (await this.model.targets("mine")).filter(t => t.enabled && (!r.devices.length || r.devices.includes(t.id)));
     if (!mine.length) return null;
     const lang = await this.lang(config);
     const title = alert.title[lang], body = alert.body[lang];
     const label = await this.machineLabel(config);
     if (await this.model.dedupe(`rule:${alert.key}`)) return null;
     if (inWindow(r.quiet, this.now(), config.timeZone || undefined)) {
-      await this.model.addHistory({ at: this.now(), source: `rule:${alert.rule}`, caller: "PKM", recipient: "me", title, level: r.level, state: "held", message: "quiet hours of this rule", machine: label });
+      await this.model.addHistory({ at: this.now(), source: `rule:${alert.rule}`, caller: "PKM", recipient: "me", title, level: r.level, state: "held", message: "quiet hours of this source", machine: label });
+      await this.model.noteStats(`rule:${alert.rule}`, title, "held", this.now());
       return null;
     }
     if (!(await this.claim(alert.key))) {
       await this.model.addHistory({ at: this.now(), source: `rule:${alert.rule}`, caller: "PKM", recipient: "me", title, level: r.level, state: "held", message: "another of your machines sent it", machine: label });
+      await this.model.noteStats(`rule:${alert.rule}`, title, "held", this.now());
       return null;
     }
     const url = alert.place.link ?? (alert.place.route ? `pkm://phone/open/${encodeURIComponent(alert.place.route)}` : undefined);
-    const receipt = await this.send({ title, body, level: ruleLevel(r, config.criticalFromPkm), group: r.group, url, source: `rule:${alert.rule}`, replaces: alert.replaces,
-      ...(r.target !== "mine" ? { device: r.target } : {}) }, { kind: "kernel", id: "kernel", label: "PKM" });
-    if (receipt.state === "delivered" || receipt.state === "partial") await this.model.remember(`rule:${alert.key}`, receipt);
+    const receipt = await this.send({ title: watch?.title ? `${title} · ${watch.title}` : title, body, level: ruleLevel(r, config.criticalFromPkm), group: r.group, url, source: `rule:${alert.rule}`,
+      replaces: alert.replaces, ...(r.devices.length === 1 ? { device: r.devices[0] } : {}), ...(r.devices.length > 1 ? { devicesIn: r.devices } : {}) }, { kind: "kernel", id: "kernel", label: "PKM" });
+    if (receipt.state === "delivered" || receipt.state === "partial") {
+      await this.model.remember(`rule:${alert.key}`, receipt);
+      if (watch?.once && alert.severity !== "warn") await this.model.dropWatch(watch.chat);
+    }
     return receipt;
   }
 
@@ -355,7 +429,7 @@ export class Phone {
     return [...new Set([c.server, ...(await this.model.targets()).map(t => t.server), ...extra].map(s => new URL(s).hostname.toLowerCase()))];
   }
 
-  async addTarget(input: { kind: TargetKind; name: string; server: string; key: string; encryption?: (EncryptionMeta & { key: string; iv?: string }) | null; maxLevel?: Level; callers?: string[]; quiet?: unknown }): Promise<Target> {
+  async addTarget(input: { kind: TargetKind; name: string; server: string; key: string; encryption?: (EncryptionMeta & { key: string; iv?: string }) | null; maxLevel?: Level; quiet?: unknown }): Promise<Target> {
     if (!isDeviceKey(input.key)) throw new PhoneError("that is not a Bark key");
     const server = normalizeServer(input.server);
     if (input.encryption) { const p = encryptionProblem(input.encryption); if (p) throw new PhoneError(`encryption: ${p}`); }
@@ -363,7 +437,7 @@ export class Phone {
     const t: Target = { id: newId(input.kind === "mine" ? "d" : "p"), kind: input.kind, provider: "bark", name: String(input.name || (input.kind === "mine" ? "iPhone" : "Someone")).trim().slice(0, 60),
       enabled: true, server, encryption: input.encryption ? { algorithm: input.encryption.algorithm, mode: input.encryption.mode } : null,
       quiet: validWindow(input.quiet) ? input.quiet : null, maxLevel: input.kind === "mine" ? "critical" : (isLevel(input.maxLevel) ? input.maxLevel : "active"),
-      callers: input.kind === "person" ? (input.callers ?? []) : [], addedAt: this.now(), addedOn: me.alias, rev: this.now(), revBy: me.hostId ?? "local" };
+      addedAt: this.now(), addedOn: me.alias, rev: this.now(), revBy: me.hostId ?? "local" };
     await this.vault.update(keys => { keys[t.id] = { key: input.key, ...(input.encryption ? { enc: { key: input.encryption.key, ...(input.encryption.iv ? { iv: input.encryption.iv } : {}) } } : {}) }; },
       await this.domains([server]));
     await this.model.putTarget(t);
@@ -371,7 +445,7 @@ export class Phone {
     return t;
   }
 
-  async addByInput(kind: TargetKind, name: string, input: string, extra: { maxLevel?: Level; callers?: string[] } = {}): Promise<Target> {
+  async addByInput(kind: TargetKind, name: string, input: string, extra: { maxLevel?: Level } = {}): Promise<Target> {
     const config = await this.model.config();
     const parsed = parseBarkInput(input, config.server);
     return this.addTarget({ kind, name, server: parsed.server, key: parsed.key, ...extra });
@@ -386,7 +460,6 @@ export class Phone {
     if (patch.quiet !== undefined) { if (patch.quiet !== null && !validWindow(patch.quiet)) throw new PhoneError("quiet hours: from and to as HH:MM"); next.quiet = patch.quiet as Target["quiet"]; }
     if (t.kind === "person") {
       if (patch.maxLevel !== undefined) { if (!isLevel(patch.maxLevel)) throw new PhoneError("maxLevel"); next.maxLevel = patch.maxLevel; }
-      if (Array.isArray(patch.callers)) next.callers = patch.callers.filter((c): c is string => typeof c === "string" && /^(agents|mine|peer:[0-9a-f-]{36})$/.test(c)).slice(0, 32);
     }
     let secretChange: ((keys: Record<string, { key: string; enc?: { key: string; iv?: string } }>) => void) | null = null;
     if (patch.encryption !== undefined) {
@@ -415,11 +488,11 @@ export class Phone {
 
   // ---- invites -------------------------------------------------------------------------------------------------------
 
-  async createInvite(kind: TargetKind, name: string, lan: boolean, extra: { maxLevel?: Level; callers?: string[] } = {}) {
+  async createInvite(kind: TargetKind, name: string, lan: boolean, extra: { maxLevel?: Level } = {}) {
     const config = await this.model.config();
     const listener = await this.relay.start(lan);
     const token = randomBytes(18).toString("base64url");
-    const invite: Invite & { maxLevel?: Level; callers?: string[] } = { id: newId("inv"), token, kind, name: String(name || (kind === "mine" ? "iPhone" : "Someone")).trim().slice(0, 60),
+    const invite: Invite & { maxLevel?: Level } = { id: newId("inv"), token, kind, name: String(name || (kind === "mine" ? "iPhone" : "Someone")).trim().slice(0, 60),
       server: config.server, createdAt: this.now(), expiresAt: this.now() + INVITE_MS, state: "open", ...extra };
     await this.model.putInvite(invite);
     return this.describeInvite(invite, listener.hosts, listener.port, config.relayHost);
@@ -461,10 +534,10 @@ export class Phone {
   }
 
   private async inviteRegistered(token: string, key: string): Promise<void> {
-    const inv = await this.model.invite(token) as (Invite & { maxLevel?: Level; callers?: string[] }) | null;
+    const inv = await this.model.invite(token) as (Invite & { maxLevel?: Level }) | null;
     if (!inv) return;
     if (inv.state === "used") return; // a fresh registration of the same key: nothing changes here
-    const t = await this.addTarget({ kind: inv.kind, name: inv.name, server: inv.server, key, maxLevel: inv.maxLevel, callers: inv.callers });
+    const t = await this.addTarget({ kind: inv.kind, name: inv.name, server: inv.server, key, maxLevel: inv.maxLevel });
     await this.model.putInvite({ ...inv, state: "used", targetId: t.id });
     const lang = await this.lang();
     void this.send({ title: lang === "zh" ? "PKM 已连接" : "PKM is connected",
@@ -568,12 +641,13 @@ export class Phone {
       invites: invites.filter(i => i.state === "open" && i.expiresAt > this.now()).map(i => ({ id: i.id, kind: i.kind, name: i.name, expiresAt: i.expiresAt })),
       relay: listening, peers: peers.map(p => ({ hostId: p.hostId, alias: p.alias, online: p.online, mine: p.mine })),
       syncedAt: (await this.ctx.store.get<number>("syncedAt")).value ?? null,
+      sources: await this.model.sources(), stats: await this.model.stats(), watches: await this.model.watches(), recentChats: await this.model.recentChats(),
     };
   }
 }
 
 const view = (t: Target) => ({ id: t.id, kind: t.kind, provider: t.provider, name: t.name, enabled: t.enabled, server: t.server, encryption: t.encryption, quiet: t.quiet,
-  maxLevel: t.maxLevel, callers: t.callers, addedAt: t.addedAt, addedOn: t.addedOn });
+  maxLevel: t.maxLevel, addedAt: t.addedAt, addedOn: t.addedOn });
 
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;

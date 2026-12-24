@@ -1,13 +1,14 @@
 // L2 on real kernels (PKM_REPO: a built PKM checkout whose Portal has plugin.call) with a fake Bark server:
 //
 // 1. One kernel: the keys' one-time consent; the user's test; an agent (MCP actor) and a program (`pkm call --as ci`)
-//    calling phone_notify with dedupe by request_id; an agent's critical alert waits for the user's approval; rules fire
-//    on PKM events (sync.failed) and hold in quiet hours; the invite flow (the Bark app registers through PKM's invite
+//    calling phone_notify as new sources (pending until allowed) with dedupe by request_id; an agent's critical alert
+//    waits for the user's approval; PKM's sources fire on events (sync.failed, agent job status, a watched Chat's
+//    result) and hold in quiet hours; the invite flow (the Bark app registers through PKM's invite
 //    address); Activity never holds a key.
 // 2. Two kernels as Mine peers: bind on linux, windows gets it (end to end sealed over the Portal) and pushes to the same
 //    phone with "[windows]"; the same event on both machines is pushed once (the other records it held it); unbinding on linux removes it on windows.
-//    Then windows becomes someone else's machine: its agent may notify only the person linux exposes to it (Portal
-//    mcp_call with linux's grant), never linux's own devices.
+//    Then windows becomes someone else's machine: it is a new source on linux (pending until allowed), may notify only
+//    the people its source lists, and can be muted (Portal mcp_call with linux's grant).
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -36,8 +37,8 @@ function eventsFixture(scratch, h) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "index.mjs"), "export default { commands: { publish: (a, ctx) => ctx.publish(a.topic, a.payload).then(() => ({ ok: true })) } };\n");
   fs.writeFileSync(path.join(dir, "pkm-plugin.json"), JSON.stringify({ schema: "pkm.plugin/v3", id: "example.fake-sync", name: "Fake GitHub Sync events",
-    description: "Test fixture: publishes sync.* events.", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.mjs",
-    events: { publish: ["sync.*"] }, contributes: { commands: [{ id: "publish", title: "Publish" }] }, files: {} }, null, 2));
+    description: "Test fixture: publishes the events GitHub Sync, Agent Bridge and PKM Chat would.", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.mjs",
+    events: { publish: ["sync.*", "agent.*", "chat.*"] }, contributes: { commands: [{ id: "publish", title: "Publish" }] }, files: {} }, null, 2));
   execFileSync(process.execPath, [h.pin, "pin", dir, "."]);
   return dir;
 }
@@ -66,7 +67,7 @@ async function consent(k, cap) {
 
 const parse = r => JSON.parse(r.content[0].text);
 
-test("one kernel: consent, test, agents and programs, critical approval, rules and quiet hours, invite", { skip, timeout: 180_000 }, async t => {
+test("one kernel: consent, test, agents and programs as sources, critical approval, PKM sources and quiet hours, invite", { skip, timeout: 180_000 }, async t => {
   const h = await kernelHelpers();
   const scratch = scratchDir(t, "one-");
   const bark = await fakeBark();
@@ -84,25 +85,40 @@ test("one kernel: consent, test, agents and programs, critical approval, rules a
   assert.equal(bark.pushes.at(-1).device_key, KEY);
   assert.match(bark.pushes.at(-1).title, /PKM test notification$/);
 
-  // An agent through the MCP decision point; a repeat of its request id is not sent again.
+  // An agent through the MCP decision point: a new source waits for the user (an approval), then its pushes go through;
+  // a repeat of its request id is not sent again.
   const mcp = args => k.call("tools.call", { name: "pkm.phone-notify/phone_notify", arguments: args, actor: "mcp:external", policy: true, deadlineMs: 30_000 });
-  const first = parse(await mcp({ title: "Build finished", body: "All 412 tests pass. Nothing to do.", request_id: "build-7" }));
-  assert.equal(first.state, "delivered", JSON.stringify(first));
+  const waiting = parse(await mcp({ title: "Build finished", body: "All 412 tests pass. Nothing to do.", request_id: "build-7" }));
+  assert.deepEqual([waiting.state, waiting.reason], ["refused", "source-pending"], JSON.stringify(waiting));
+  const ask = (await k.call("approvals.list", { state: "pending" })).approvals.find(a => a.id === waiting.approval);
+  assert.match(ask.title, /The agent “mcp:external” wants to send notifications to your phone/);
+  await k.call("approvals.decide", { id: waiting.approval, decision: "approve" });
+  const first = await until(async () => { const r = parse(await mcp({ title: "Build finished", body: "All 412 tests pass. Nothing to do.", request_id: "build-7" })); return r.state === "delivered" && r; });
+  assert.ok(first, "delivered once the user allowed the source");
   const again = parse(await mcp({ title: "Build finished", body: "All 412 tests pass. Nothing to do.", request_id: "build-7" }));
   assert.equal(again.duplicate, true);
   assert.equal(bark.pushes.filter(p => /Build finished/.test(p.title)).length, 1);
-  assert.equal(bark.pushes.at(-1).group, "PKM");
+  assert.equal(bark.pushes.at(-1).group, "mcp:external");
 
-  // A program on this machine: `pkm call phone_notify --as ci` (the documented CLI).
-  // `pkm call` is pkm-kernel call (PKM_CALL_BIN: another build of it, e.g. when the checkout's kernel is older).
-  const cli = await new Promise(resolve => execFile(process.env.PKM_CALL_BIN ?? h.kernelBin, ["call", "phone_notify", "--json", JSON.stringify({ title: "Nightly import done", body: "3 new papers." }),
+  // A program on this machine: `pkm call phone_notify --as ci` (the documented CLI). It is a new source; the user allows
+  // it on the Sources page (here: source.decide), then its call goes through.
+  const pkmCall = () => new Promise(resolve => execFile(process.env.PKM_CALL_BIN ?? h.kernelBin, ["call", "phone_notify", "--json", JSON.stringify({ title: "Nightly import done", body: "3 new papers." }),
     "--request-id", "night-1", "--as", "ci", "--root", root], { timeout: 60_000 }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr })));
+  const pending = await pkmCall();
+  assert.equal(pending.code, 1, pending.stdout + pending.stderr);
+  assert.match(pending.stdout, /source-pending/);
+  const listed = (await cap("state")).sources.find(x => x.id === "program:ci");
+  assert.deepEqual([listed.kind, listed.state], ["program", "pending"]);
+  await cap("source.decide", { id: "program:ci", state: "allowed" });
+  const cli = await pkmCall();
   assert.equal(cli.code, 0, cli.stdout + cli.stderr);
   const viaCli = JSON.parse(cli.stdout);
   assert.equal(viaCli.ok, true);
   const receipt = viaCli.result.content ? parse(viaCli.result) : viaCli.result;
   assert.equal(receipt.state, "delivered", cli.stdout);
   assert.equal(receipt.requestId, "night-1", "--request-id fills the tool's request_id");
+  const sourceStats = (await cap("state")).stats["program:ci"];
+  assert.deepEqual([sourceStats.lastState, sourceStats.count], ["delivered", 2], "the Sources page shows its last activity");
   const history = (await cap("history", { limit: 20 })).entries;
   assert.ok(history.some(e => e.caller.startsWith("program:ci") && e.title === "Nightly import done"), JSON.stringify(history));
 
@@ -133,13 +149,28 @@ test("one kernel: consent, test, agents and programs, critical approval, rules a
   assert.match(held.title, /conflict in notes/);
   assert.ok(!bark.pushes.some(p => /conflict/.test(p.title)), "held, not pushed");
 
+  // Agent job status (Agent Bridge's agent.session.message): a failure reaches the phone; PKM Chat results only for a
+  // Chat the user asked for (phone_watch from the Chat's agent).
+  await publish("agent.session.message", { kind: "job-status", requestId: "aml-2", state: "queued", session: { uri: "s", title: "Train model" },
+    sender: { kind: "local", actor: "program:aml" }, correlation: { system: "AML", job_id: "j-42" }, status: "job j-42 failed: out of memory" });
+  assert.ok(await until(async () => bark.pushes.find(p => /Job AML j-42: job j-42 failed/.test(p.title))), "the agent job status source pushed it");
+  const chatDone = { sessionId: "chat-7", workItemId: "w1", attempt: 1, outcome: "succeeded" };
+  await publish("chat.turn.completed", chatDone);
+  await new Promise(r => setTimeout(r, 1000));
+  assert.ok(!bark.pushes.some(p => /PKM Chat task finished/.test(p.title)), "not for a Chat nobody asked about");
+  const watch = await k.call("tools.call", { name: "pkm.phone-notify/phone_watch", arguments: { chat_id: "chat-7", title: "RAG survey" }, actor: "mcp:external", policy: true });
+  assert.equal(parse(watch).watching, true);
+  await publish("chat.turn.completed", { ...chatDone, workItemId: "w2" });
+  assert.ok(await until(async () => bark.pushes.find(p => /PKM Chat task finished · RAG survey/.test(p.title))), "the watched Chat's result reached the phone");
+
   // Invite: the Bark app opens bark://addServer?address=<PKM's invite address> and registers there.
-  const inv = await cap("invite.create", { kind: "person", name: "Ada", lan: false, maxLevel: "timeSensitive", callers: ["agents"] });
+  const inv = await cap("invite.create", { kind: "person", name: "Ada", lan: false, maxLevel: "timeSensitive" });
   const address = decodeURIComponent(inv.link.split("address=")[1]);
   const reg = await (await fetch(`${address}/register?devicetoken=0123456789abcdef&key=&device_type=ios`)).json();
   assert.equal(reg.code, 200, JSON.stringify(reg));
   const state = await until(async () => { const s = await cap("state"); return s.people.length === 1 && s; });
   assert.deepEqual(state.people.map(p => [p.name, p.maxLevel]), [["Ada", "timeSensitive"]]);
+  await cap("source.update", { id: "mcp:external", patch: { people: [state.people[0].id] } });
   const ada = parse(await mcp({ title: "Your report is ready", body: "", recipient: "Ada" }));
   assert.equal(ada.state, "delivered", JSON.stringify(ada));
   assert.equal(bark.pushes.at(-1).device_key, reg.data.key);
@@ -219,7 +250,6 @@ test("two kernels as Mine peers: bind once, push from both, one push per shared 
   // mcp_call (linux's user granted phone_notify to windows); linux's own devices stay private.
   await caps.linux("device.add", { kind: "mine", name: "iPhone", input: `${bark.url}/${KEY}` });
   const ada = await caps.linux("device.add", { kind: "person", name: "Ada", input: `${bark.url}/Ada0123456789abcdEFGH`, maxLevel: "active" });
-  await caps.linux("device.update", { id: ada.id, patch: { callers: [`peer:${ids.windows}`] } });
   await portal(linux, "trust.set", { hostId: ids.windows, ownership: "others" });
   await portal(windows, "permissions.set", { hostIds: [ids.linux], column: "controlIt", value: true });
   await portal(linux, "permissions.set", { hostIds: [ids.windows], column: "controlledBy", value: true });
@@ -229,13 +259,21 @@ test("two kernels as Mine peers: bind once, push from both, one push per shared 
     .then(r => JSON.parse(r.content[0].text));
   const settled = id => until(async () => { const r = await control({ operation: "get", request_id: id }); return ["completed", "failed", "declined"].includes(r.state) && r; }, 30_000);
   await control({ operation: "mcp_call", request_id: "n-1", tool: "pkm.phone-notify/phone_notify", arguments: { title: "Your build is ready", body: "From windows.", recipient: "Ada", request_id: "n-1" }, wait_seconds: 0 });
-  const toAda = await settled("n-1");
+  let toAda = await settled("n-1");
+  assert.equal(JSON.parse(toAda.result.content[0].text).reason, "source-pending", "windows is a new source on linux");
+  await caps.linux("source.decide", { id: `peer:${ids.windows}`, state: "allowed" });
+  await caps.linux("source.update", { id: `peer:${ids.windows}`, patch: { people: [ada.id] } });
+  await control({ operation: "mcp_call", request_id: "n-1b", tool: "pkm.phone-notify/phone_notify", arguments: { title: "Your build is ready", body: "From windows.", recipient: "Ada", request_id: "n-1" }, wait_seconds: 0 });
+  toAda = await settled("n-1b");
   assert.equal(toAda.state, "completed", JSON.stringify(toAda));
   assert.equal(JSON.parse(toAda.result.content[0].text).state, "delivered", JSON.stringify(toAda.result));
   assert.equal(bark.pushes.at(-1).device_key, "Ada0123456789abcdEFGH");
   await control({ operation: "mcp_call", request_id: "n-2", tool: "pkm.phone-notify/phone_notify", arguments: { title: "Hi owner", body: "", request_id: "n-2" }, wait_seconds: 0 });
   const toMe = await settled("n-2");
-  assert.equal(JSON.parse(toMe.result.content[0].text).reason, "not-allowed", JSON.stringify(toMe));
+  assert.equal(JSON.parse(toMe.result.content[0].text).state, "delivered", "an allowed machine may notify you (Sources: limit it with devices, level, quiet hours)");
+  await caps.linux("source.update", { id: `peer:${ids.windows}`, patch: { enabled: false } });
+  await control({ operation: "mcp_call", request_id: "n-3", tool: "pkm.phone-notify/phone_notify", arguments: { title: "muted?", body: "", request_id: "n-3" }, wait_seconds: 0 });
+  assert.equal(JSON.parse((await settled("n-3")).result.content[0].text).reason, "source-muted");
   const audit = (await caps.linux("history", { limit: 10 })).entries.find(e => e.title === "Your build is ready");
   assert.equal(audit.caller, "windows", "Activity names the calling machine");
 });

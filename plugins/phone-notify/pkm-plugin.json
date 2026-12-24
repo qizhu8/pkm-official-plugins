@@ -5,7 +5,7 @@
   "names": {
     "zh-hans": "手机通知"
   },
-  "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
+  "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
   "version": "0.1.0",
   "apiVersion": 3,
   "runtime": "node",
@@ -87,6 +87,10 @@
         "wake": true
       },
       {
+        "topic": "agent.session.message",
+        "wake": true
+      },
+      {
         "topic": "desktop.task.changed"
       },
       {
@@ -112,7 +116,7 @@
       {
         "name": "phone_notify",
         "mcpName": "phone_notify",
-        "description": "Notify the user's phone (or a person they invited) with a short push. Use it only for what needs the user and cannot wait for them to look: a long job finished or failed, something blocked waiting for them, a real problem. One push per event, never a stream of progress. Write the title as what happened and the body as what is at risk and what to do. recipient: omit for the user (all their devices), else a name from pkm.notify.phone recipients. Results: delivered / refused (reason: not-allowed, rate-limited, approval-required, level-not-allowed, no-devices, keys-locked) / failed (the push service's message). Limits: 10 a minute per caller. Pass request_id so a retry never sends twice.",
+        "description": "Notify the user's phone (or a person they invited) with a short push. Use it only for what needs the user and cannot wait for them to look: a long job finished or failed, something blocked waiting for them, a real problem. One push per event, never a stream of progress. Write the title as what happened and the body as what is at risk and what to do. recipient: omit for the user (all their devices), else a name from pkm.notify.phone recipients. Each caller is a source the user allows once (the first call answers refused, reason source-pending, while the user decides; call again later with the same request_id). Results: delivered / refused (reason: source-pending, source-blocked, source-muted, quiet-hours, rate-limited, approval-required, level-not-allowed, unknown-recipient, no-devices, keys-locked) / failed (the push service's message). Limits: 10 a minute per caller. Pass request_id so a retry never sends twice.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -242,6 +246,37 @@
         "timeoutMs": 60000
       },
       {
+        "name": "phone_watch",
+        "mcpName": "phone_watch",
+        "description": "When the user asks to be told on their phone when a PKM Chat's (or task's) result is ready: turn that on for the Chat (chat_id). once (default true): only the next result. off: true turns it off. Nothing is pushed now; when the Chat's background task finishes, fails or needs the user, PKM pushes it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "chat_id": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "The PKM Chat (session) id."
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "A short name for it on the phone, e.g. the task."
+            },
+            "once": {
+              "type": "boolean"
+            },
+            "off": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chat_id"
+          ],
+          "additionalProperties": false
+        },
+        "authorizes": true
+      },
+      {
         "name": "phone_sync",
         "description": "Internal: keeps My devices in step between the user's own machines (called by PKM's Portal only; refused otherwise).",
         "inputSchema": {
@@ -362,6 +397,14 @@
           "en": "phone_notify for agents and programs",
           "zh-hans": "供智能体和程序使用的 phone_notify"
         }
+      },
+      {
+        "kind": "tool",
+        "id": "phone_watch",
+        "text": {
+          "en": "phone_watch: \"notify my phone when this Chat's result is ready\"",
+          "zh-hans": "phone_watch：“这个对话的结果好了就通知我的手机”"
+        }
       }
     ],
     "keeps": [
@@ -372,11 +415,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "93635a716800feff6ab27f5472ca4fa4f31867f7f561c63fca4d91b26c57b183",
-    "ui/app.js": "54dafcd2ef9c376450f4ee440cc72c9df4e69da46199f3e055494a0d256d7f9e",
-    "ui/index.html": "3622b6e540c2d9c4954d78a9ae0b5c20bd393e3ebc0dfc8327df4cf7cbe83341",
-    "ui/locales/en.js": "a943b4291a14f71466085f2b491b3fafcc275ad8fc6175bc635f32fefd662b9a",
-    "ui/locales/zh-hans.js": "ce26367cb772104ff80a59a49ccb058597f7b3706dcd53a23352a87c201ed2a7",
+    "dist/index.js": "24da7555de205339583b5190c343187f738e18bea3f2770a0b2dc96262dccc20",
+    "ui/app.js": "ea9f5efef57cfe79909daee85ad9db1b76e5c99328e9546a3aaa182d8ff25c5d",
+    "ui/index.html": "1f60284ea1f14775ce6d36b27b522248250e2e59249fd07ac5f223a1a49a298d",
+    "ui/locales/en.js": "b2fd09ed88dddaf4bdd09fbc05f32cea4b91ca4c37bd1ba6c602c911f71d8baa",
+    "ui/locales/zh-hans.js": "f52cd954899b83f5230126b3d3a410ca8059dd2bd3c08bc1c55436043ab44f73",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "de8de7c79e4f52a88a09ce4fc40e0eef762fd6e2d0a16b4d5ba7b1b0e0828b57",
