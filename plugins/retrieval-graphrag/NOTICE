@@ -33,8 +33,9 @@ Deviations from upstream behaviour (all in python/pkm_graphrag.py, none patch up
   2. Document ids: `<pkm skill_id>@<first 8 hex of sha256(title, body)>` is both upstream's id and title, so upstream's
      title-based change detection sees an edited note as a new document; results strip the suffix again.
   3. Updates: instead of upstream's `standard-update` (which only appends documents with new titles and keeps deleted
-     ones), PKM re-runs the standard pipeline into a new generation with upstream's own LLM cache: unchanged chunks and
-     unchanged community reports are answered from the cache, deletions and edits are exact.
+     ones), PKM re-runs the standard pipeline into a new generation with upstream's own LLM cache: unchanged chunks are
+     answered from the cache, deletions and edits are exact. Community reports mostly change anyway (Leiden
+     re-partitions the graph), so an update costs about the report half of a full build.
   4. Offline: LITELLM_LOCAL_MODEL_COST_MAP=True (LiteLLM would fetch a price list from GitHub), TIKTOKEN_CACHE_DIR and
      NLTK_DATA point into the plugin's folder (upstream downloads them on first use), HF_HUB_OFFLINE=1.
   5. Network: the sandbox has none; a loopback relay forwards to PKM's egress proxy, which reaches only the model-server

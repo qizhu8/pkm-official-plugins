@@ -50,8 +50,10 @@ graphrag_search / Graph 视图 ──▶ 上游 local / global / DRIFT / basic�
 - **断点续存靠上游自己的 LLM 缓存**（SQLite，`graph/cache/cache.db`，所有代共用）：暂停 = 结束构建进程；继续、插件重启、
   PKM 升级、`kill -9`、电脑重启之后在同一代重新运行上游流水线，已经得到的每个模型回答都直接从缓存取（测试：暂停后继续，
   缓存命中 ≥ 已完成的分块）。`build.json` 状态在存储里（`build` 键：代、阶段、done / total、暂停 / 取消 / 错误）。
-- **增量**：`knowledge.changed` / `root.changed` 只记下“有 n 处变化”，安静 `updateDelayMs`（默认 15 分钟）后**一次**更新构建：
-  在新的一代重新运行标准流水线，缓存回答未变的分块和社区报告，只为变化的分块（和受影响的描述、社区）调用模型。
+- **增量**：`knowledge.changed` / `root.changed` 只记下“有 n 处变化”，安静 `updateDelayMs`（默认 6 小时）后**一次**更新构建：
+  在新的一代重新运行标准流水线，缓存回答未变的分块；实体抽取和描述汇总只为变化的部分调用模型。但 Leiden 会重新划分整个图
+  （社区编号、成员和层级都会变），社区报告的提示词随之改变，**大部分社区报告要重写**：实测 350 篇里改 3 篇，1,350 份报告中
+  绝大部分重新生成（约等于完整构建的报告那一半，一块 A6000 上约 1 小时）。所以更新按小时批量，而不是每次保存。
   不用上游的 `standard-update`：它按标题只追加新文档，**不删除也不更新**已改动或删除的文档（3.3.0 `get_delta_docs` 只
   比较标题，`deleted_inputs` 没有被任何工作流使用）。
 - 保留当前代和上一代；缓存不随代删除。
@@ -81,7 +83,7 @@ PKM_KERNEL=… PKM_PLUGIN_HOST=… npx pkm-plugin check plugins/retrieval-graphr
 ```
 
 单元测试用 `PKM_GRAPHRAG_FAKE=1` 的确定性替身（同一个 `pkm_graphrag.py`，纯 Python 3.8+，同样的事件、缓存和输出）测试
-生命周期、PKM id 映射、隐藏文档、影子 / 开启、暂停 / 继续 / 重启续做、增量（只为改动的分块调用“模型”、删除生效）、
+生命周期、PKM id 映射、隐藏文档、影子 / 开启、暂停 / 继续 / 重启续做、增量（抽取只为改动的分块调用“模型”、删除生效）、
 网络审批，以及与真实 Router（`pkm.retrieval` + `pkm.settings`）的卡片状态（Off → shadow → ready → disabled）和 hybrid 融合。
 真实上游（graphrag 3.3.0 + vLLM Qwen3-4B-Instruct-2507 / Qwen3-Embedding-0.6B，A6000）的测量在研究笔记和
 `bench/README.md`。

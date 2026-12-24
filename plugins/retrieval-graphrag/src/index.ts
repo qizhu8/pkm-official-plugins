@@ -40,13 +40,17 @@ export interface Config {
   /** shadow: ready but the Router does not use it for answers; on: it also answers the semantic route. */
   serving: "shadow" | "on";
   concurrency: number; maxTokens: number;
-  /** Changes wait this long, then one update build covers them all (each costs LLM calls for the changed chunks). */
+  /**
+   * Changes wait this long, then one update build covers them all. Extraction is paid only for changed chunks, but
+   * Leiden re-partitions the graph, so most community reports are written again: an update costs close to the report
+   * half of a full build (measured: 3 changed notes of 350 → most of 1,350 reports again). Hence hours, not minutes.
+   */
   updateDelayMs: number;
   /** Tests: the deterministic stand-in of python/pkm_graphrag.py instead of upstream. */
   fake?: boolean;
 }
 export const DEFAULT_CONFIG: Config = { environment: null, python: null, llm: null, embedding: null, method: "standard",
-  kinds: ["note", "research", "skill"], serving: "shadow", concurrency: 16, maxTokens: 3000, updateDelayMs: 15 * 60_000 };
+  kinds: ["note", "research", "skill"], serving: "shadow", concurrency: 16, maxTokens: 3000, updateDelayMs: 6 * 60 * 60_000 };
 
 interface BuildState { generation: number; reason: string; since: number; paused?: boolean; stopped?: boolean; done: number; total: number;
   phase: Phase; chunks: number | null; error?: string | null; cause?: { count: number; where: string } | null }

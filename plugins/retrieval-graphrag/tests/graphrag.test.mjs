@@ -162,7 +162,7 @@ test("Pause keeps every model answer; Resume continues from upstream's cache; a 
   await ready(backend, "after restart");
 });
 
-test("changes are batched into one update build that only pays for what changed; deleted notes leave the graph", { skip: !python3 && "needs python3" }, async t => {
+test("changes are batched into one update build; extraction is paid only for changed chunks; deleted notes leave the graph", { skip: !python3 && "needs python3" }, async t => {
   const { backend, gr, host, k } = await setup(t);
   await gr("configure", { python: "python3", fake: true, updateDelayMs: 60_000, ...LOCAL });
   await gr("build", { action: "start" });
