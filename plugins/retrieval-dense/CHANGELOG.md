@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.0
+
+- Checkpoint / resume (断点续存): a build saves what it embedded as it goes (every 15 s and when it stops; atomic,
+  checksummed chunks per model identity), so a pause, a cancel, a plugin restart (a PKM update restarts plugins), a
+  crash or a reboot continue where it stopped ("Embedded 4,200 of 12,944 texts (4,120 resumed)"). Unchanged texts are
+  found by content hash in any generation; a model change invalidates the saved vectors; damaged chunks are dropped;
+  the same text is embedded once per build.
+- Fixed: a build no longer runs inside an event delivery or the setup click (their deadlines cancelled it and the
+  retried delivery started it again from zero — "Embedded 256 of 12944" for ever on PKM 5.1.22); events only queue work.
+- Speed: the GPU when you allow it (setup "Use the GPU (much faster)" or Settings › Retrieval models › Run on; PKM
+  5.1.23's `device:gpu` grant binds the GPU into the model's sandbox; CUDA, ROCm, Apple MPS; fp16); on the CPU half the
+  cores (up to 8) instead of 2, configurable; texts of similar length batched together, cut to what the model reads.
+  Measured here: CPU 2 threads ≈ 3.9 texts/s (56 min), 8 threads ≈ 28 texts/s (6.5 min), A6000 ≈ 700 texts/s (15 s).
+- One time left everywhere: a moving average over work (not texts), the same number on the setup card, this view, the
+  Router's Retrieval worker (operation `etaMs`) and Status › Who is busy; texts/s and the device ("on CPU, 8 threads",
+  "on GPU 0 (NVIDIA RTX A6000)"). The setup plan says how many texts and how long on the CPU and the GPU here
+  (measured, or a device-aware estimate) instead of a fixed "about 5 min".
+- Pause / Resume / Cancel (and Discard the saved progress) on Settings › Retrieval models; Stop on the setup card
+  pauses; "Build the index only on mains power / only while the computer is otherwise idle".
+- Needs PKM SDK 1.91 (operation estimates, setup steps outside the user's call, `stop`); the GPU needs PKM 5.1.23+.
+
 ## 1.2.1
 
 - UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).

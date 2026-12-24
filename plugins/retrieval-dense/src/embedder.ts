@@ -4,6 +4,7 @@
  * through the kernel's `pkm.process`, offline (never downloads), speaking JSON lines.
  */
 import type { PluginContext, ProcessInfo } from "@pkm/sdk";
+import type { Device } from "./pace.js";
 import { AsyncResource } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,6 +14,9 @@ import HELPER from "../python/embed.py";
 export interface Embedder {
   readonly dimensions: number;
   readonly versions: Record<string, string>;
+  /** Where it runs: the CPU with n threads, or a GPU (and why not, when a GPU was asked for and is not usable). */
+  readonly device: Device;
+  readonly gpuProblem?: string | null;
   embed(texts: string[], prompt: string): Promise<Float32Array[]>;
   close(): Promise<void>;
 }
@@ -30,6 +34,7 @@ export function fnv1a32(text: string): number {
 /** Format `pkm-hash`: feature hashing of words (after an optional synonym table), the same as the Python helper's. */
 export class HashEmbedder implements Embedder {
   readonly versions = { engine: "pkm-hash/1" };
+  readonly device: Device = { kind: "cpu", threads: 1, inProcess: true };
   private synonyms = new Map<string, string>();
   constructor(readonly dimensions: number, synonyms: Record<string, string[]> = {}) {
     for (const [concept, words] of Object.entries(synonyms)) for (const w of words) this.synonyms.set(w.toLowerCase(), concept);
@@ -59,12 +64,19 @@ export function normalize(v: Float32Array): Float32Array {
   return v;
 }
 
-export interface PythonOptions { python: string; modelDir: string; format: string; threads: number; startMs?: number; requestMs?: number }
+export interface PythonOptions {
+  python: string; modelDir: string; format: string; threads: number;
+  /** `gpu`: CUDA / ROCm / Apple MPS when the helper finds one (else the CPU, saying why); `cpu` (default). */
+  device?: "cpu" | "gpu";
+  startMs?: number; requestMs?: number;
+}
 
 /** One Python helper process; requests are answered in order (one at a time). */
 export class PythonEmbedder implements Embedder {
   dimensions = 0;
   versions: Record<string, string> = {};
+  device: Device = { kind: "cpu", threads: 1 };
+  gpuProblem: string | null = null;
   private child: ProcessInfo | null = null;
   private lines: string[] = [];
   private waiters: Array<(line: string | null) => void> = [];
@@ -83,11 +95,12 @@ export class PythonEmbedder implements Embedder {
 
   private async boot() {
     const { python, modelDir, format, threads } = this.options;
+    const device = this.options.device ?? "cpu";
     this.child = await this.context.call<ProcessInfo>("pkm.process", "spawn", {
       stdin: true,
-      argv: [python, "-I", "-B", "-c", HELPER, "--model", modelDir, "--format", format, "--threads", String(threads)],
+      argv: [python, "-I", "-B", "-c", HELPER, "--model", modelDir, "--format", format, "--threads", String(threads), "--device", device],
       env: { HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", PYTHONNOUSERSITE: "1", TOKENIZERS_PARALLELISM: "false",
-        OMP_NUM_THREADS: String(threads || 2), PYTHONUNBUFFERED: "1" },
+        OMP_NUM_THREADS: String(threads || 2), MKL_NUM_THREADS: String(threads || 2), PYTHONUNBUFFERED: "1" },
     });
     detached(() => { void this.pump("stdout"); void this.pump("stderr"); });
     const first = await this.line(this.options.startMs ?? 180_000);
@@ -99,6 +112,10 @@ export class PythonEmbedder implements Embedder {
     }
     this.dimensions = Number(hello.dimensions);
     this.versions = hello.versions ?? {};
+    const d = hello.device ?? {};
+    this.device = { kind: ["cuda", "rocm", "mps"].includes(d.kind) ? d.kind : "cpu", name: d.name ?? null, index: Number.isInteger(d.index) ? d.index : null,
+      threads: Number.isInteger(d.threads) ? d.threads : threads, fp16: d.fp16 === true };
+    this.gpuProblem = typeof hello.gpuProblem === "string" ? hello.gpuProblem : null;
   }
 
   /** Read a stream of the child for as long as it lives (each `output` call ends before its deadline; call again). */

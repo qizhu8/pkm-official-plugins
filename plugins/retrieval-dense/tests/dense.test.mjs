@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
-import definition from "../dist/index.js";
+import definition, { Checkpoints, Pace, autoThreads, plan, priorRate } from "../dist/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(here, "../pkm-plugin.json"), "utf8"));
@@ -174,8 +174,9 @@ test("dense search: generations embed documents and L2 sections, find paraphrase
 
   // One note changes: generation 2 embeds only that note, every other unit is reused.
   k.corpus.set("note:Cooking", { ...k.corpus.get("note:Cooking"), body: "# Recipes\n\nService the vehicle after dinner.\n", source_revision: "r2" });
+  // The delivery returns at once (the update runs in the background, never inside the delivery's deadline).
   await host.emit("knowledge.changed", { kind: "note", path: "Cooking.md", skillId: "note:Cooking" });
-  s = await ready(backend);
+  s = await until(async () => { const v = await backend("status"); return v.generation === 2 && !v.building ? v : null; });
   const g2 = s.generations.find(g => g.id === 2);
   assert.deepEqual([s.generation, g2.reason, g2.embedded, g2.reused], [2, "knowledge.changed", 1, s.generations.find(g => g.id === 1).units - 1]);
   assert.ok((await backend("search", { query: "car repair" })).hits.slice(0, 2).some(h => h.skill_id === "note:Cooking"));
@@ -382,8 +383,10 @@ test("setup: needs setup after install; a download needs its size confirmed and 
   assert.match(s.steps[1].detail.en, /Tiny test model · .* · every file checked/);
   assert.equal(s.steps[2].state, "todo");
   assert.deepEqual((await backend("status")).routes, [], "no route before the index is built");
+  s = await setupCall("status");
+  assert.match(s.steps[2].detail.en, /^\d+ texts to embed · about .* on the CPU/, "the plan says how many texts and how long here");
+  assert.equal(s.steps[2].choices, undefined, "no GPU here: no device choice");
   await setupCall("run", { step: "index" });
-  await assert.rejects(setupCall("cancel", { step: "index" }), /runs to the end/);
   s = await until(async () => { const x = await setupCall("status"); return x.state === "ready" ? x : null; });
   assert.match(s.steps[2].detail.en, /4 documents and 3 sections indexed/);
   assert.deepEqual((await backend("status")).routes, ["semantic"], "the router gets the semantic route once the index is ready");
@@ -440,4 +443,211 @@ test("downloads: one at a time — a second is refused unless it replaces the fi
   await models("cancel", { model: "multilingual-e5-base" });
   assert.equal((await models("list")).jobs.find(j => j.id === "multilingual-e5-base").state, "cancelled");
   await assert.rejects(models("install", { model: "gte-multilingual-base" }), /cannot run in PKM yet/);
+});
+
+// ---- checkpoint / resume (断点续存), pace, devices --------------------------------------------------------------
+
+/** Many one-section notes (one embedded text each), so a build through the Python helper takes a while. */
+const many = (n, prefix = "Note") => Array.from({ length: n }, (_, i) => doc("note", `${prefix}${i}`, `${prefix} ${i}`, `Text number ${i} about ${["cars", "bread", "deploys", "oil"][i % 4]} ${"and more words ".repeat(i % 7)}`));
+const statusOf = backend => backend("status");
+
+test("checkpoint: a build stopped by a plugin restart continues where it stopped; finished texts are not embedded again", { skip: !python3 && "python3 is not installed" }, async t => {
+  const { host, scratch, models, backend } = await setup(t, { documents: many(1200) });
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  // Through the Python helper (real I/O per request) and a checkpoint after every request.
+  await models("configure", { python: "python3", hashInPython: true, checkpointMs: 0 });
+  await models("use", { id: "tiny" });
+  let s = await until(async () => { const v = await statusOf(backend); return v.building?.done >= 300 ? v : null; });
+  assert.ok(s.building.total === 1200 && s.building.done < 1200, JSON.stringify(s.building));
+  // The same estimate everywhere: the status, its operation (the Router's worker) and the message.
+  assert.equal(s.operation.etaMs, s.building.etaMs);
+  assert.match(s.message, /^Building the dense index: [\d,]+ of 1,200 texts embedded · [\d.]+ texts\/s · about .* left · on CPU, \d+ threads?\.$/);
+  // A PKM update restarts the plugin: deactivate saves, activate continues from the checkpoint by itself.
+  await host.restartPlugin(ID);
+  s = await ready(backend);
+  const g = s.generations[0];
+  assert.ok(g.resumed >= 300, `resumed ${g.resumed}`);
+  assert.equal(g.resumed + g.embeddedNow, 1200, "every text embedded exactly once over the two runs");
+  assert.equal(g.reason, "resume");
+  assert.deepEqual([s.paused, fs.existsSync(path.join(host.dataDir(ID), "generations/staging/build.json"))], [null, false], "done: nothing kept");
+  // The vectors are the same as a build that never stopped.
+  const expected = await backend("search", { query: "cars", limit: 5 });
+  assert.equal(expected.ok, true);
+  const again = await backend("rebuild");
+  assert.deepEqual([again.generations[0].embedded, again.generations[0].reused], [0, 1200], "a rebuild reuses every unchanged text (content hash)");
+});
+
+test("pause, resume and cancel keep the progress; keyword search is not blocked; a model change invalidates the checkpoint", { skip: !python3 && "python3 is not installed" }, async t => {
+  const { host, scratch, models, backend } = await setup(t, { documents: many(1200) });
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("configure", { python: "python3", hashInPython: true, checkpointMs: 0 });
+  await models("use", { id: "tiny" });
+  await until(async () => (await statusOf(backend)).building?.done >= 200);
+  let o = await models("build", { action: "pause" });
+  let s = await until(async () => { const v = await statusOf(backend); return v.state === "paused" ? v : null; });
+  const kept = s.paused.done;
+  assert.ok(kept >= 200 && kept < 1200 && s.paused.total === 1200, JSON.stringify(s.paused));
+  assert.match(s.message, /^Paused at [\d,]+ of 1,200 texts: Resume continues from there\./);
+  assert.ok(s.checkpoint.bytes > kept * 256 * 4, "the vectors are on disk");
+  // Paused stays paused: a restart, a change or a search does not start it again.
+  await host.restartPlugin(ID);
+  await host.emit("knowledge.changed", { kind: "note", path: "Note1.md", skillId: "note:Note1" });
+  const answer = await backend("search", { query: "cars" });
+  assert.deepEqual([answer.ok, answer.code], [false, "building"], "dense says it has no index; the router answers with keywords at once");
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal((await statusOf(backend)).state, "paused");
+  // Resume: continues from the checkpoint.
+  await models("build", { action: "resume" });
+  await until(async () => (await statusOf(backend)).building?.resumed > 0);
+  s = await statusOf(backend);
+  assert.ok(s.building.resumed >= kept, `${s.building.resumed} ≥ ${kept}`);
+  assert.match(s.message, /\([\d,]+ resumed\)/);
+  // Cancel: stops, keeps the progress, does not continue by itself; Build continues from it.
+  o = await models("build", { action: "cancel" });
+  s = await until(async () => { const v = await statusOf(backend); return v.state === "stopped" ? v : null; });
+  assert.match(s.message, /cancelled at [\d,]+ of 1,200 texts; Build continues from there/);
+  const saved = s.paused.done;
+  // Another model: its build does not use (and deletes) the other model's checkpoint.
+  const other = tinyModel(path.join(scratch, "tiny2"), { vehicle: ["car", "auto"] });
+  await importApproved(host, models, other, { id: "tiny2" });
+  await models("use", { id: "tiny2" });
+  s = await ready(backend);
+  assert.deepEqual([s.model.id, s.generations[0].resumed, s.generations[0].embeddedNow], ["tiny2", 0, 1200], "a model change starts from zero");
+  // Back to the first model: its checkpoint is gone (invalidated), so it builds from zero too.
+  await models("use", { id: "tiny" });
+  s = await ready(backend);
+  assert.deepEqual([s.model.id, s.generations[0].resumed], ["tiny", 0]);
+  assert.ok(saved > 0);
+});
+
+test("checkpoint files: torn or damaged chunks are dropped, the rest is kept; another identity is deleted", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-dense-ckpt-"));
+  try {
+    const cp = new Checkpoints(dir);
+    const identity = { model: { id: "m", digest: "d1", dimensions: 4 }, prompt: "passage: " };
+    const w = cp.writer(identity);
+    const v = i => new Float32Array([i, i + 1, i + 2, i + 3]);
+    w.add("a", v(1)); w.add("b", v(2)); w.flush();
+    w.add("c", v(3)); w.flush();
+    w.add("d", v(4)); w.flush();
+    const files = fs.readdirSync(path.join(cp.root, fs.readdirSync(cp.root)[0])).sort();
+    assert.equal(files.length, 3);
+    const chunk = f => path.join(cp.root, fs.readdirSync(cp.root)[0], f);
+    // A torn write (cut short) and a flipped byte: both fail their checksum.
+    fs.truncateSync(chunk(files[1]), fs.statSync(chunk(files[1])).size - 3);
+    const third = fs.readFileSync(chunk(files[2])); third[third.length - 1] ^= 0xff; fs.writeFileSync(chunk(files[2]), third);
+    fs.writeFileSync(chunk("000009.vec.1234.tmp"), "half written");
+    const loaded = cp.load(identity);
+    assert.deepEqual([[...loaded.vectors.keys()].sort(), loaded.chunks, loaded.dropped], [["a", "b"], 1, 2]);
+    assert.deepEqual([...loaded.vectors.get("b")], [2, 3, 4, 5]);
+    // The model changed (another digest): the old chunks are of no use and are deleted.
+    const next = cp.load({ ...identity, model: { ...identity.model, digest: "d2" } });
+    assert.equal(next.vectors.size, 0);
+    assert.equal(cp.load(identity).vectors.size, 0, "deleted");
+    cp.setState({ reason: "initial", total: 10, done: 4, paused: true });
+    assert.deepEqual([cp.state().paused, cp.state().done], [true, 4]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("pace: the time left settles (moving average over work, not texts) and the order keeps counts honest", () => {
+  // Constant 1,000 weight/s, batches of very different sizes: the estimate stays on the truth.
+  const p = new Pace(priorRate({ kind: "cpu", threads: 2 }));
+  assert.equal(p.isMeasured, false);
+  let left = 100_000;
+  const etas = [];
+  for (const work of [500, 4_000, 800, 3_000, 1_200, 2_500, 600, 4_000]) {
+    p.add(work * (1 + (work % 3) / 100), work);   // ±2 % noise
+    left -= work;
+    etas.push(p.etaMs(left));
+  }
+  for (const [i, eta] of etas.entries()) if (i > 0) assert.ok(eta < etas[i - 1], "never jumps up");
+  assert.ok(Math.abs(etas.at(-1) - left) / left < 0.05, `${etas.at(-1)} vs ${left}`);
+  // The plan: similar lengths together, batches in a fixed shuffled order (each prefix holds short and long ones).
+  const items = Array.from({ length: 100 }, (_, i) => i), w = i => i * 10;
+  const batches = plan(items, w, 10);
+  assert.deepEqual(batches.flat().sort((a, b) => a - b), items);
+  for (const b of batches) assert.ok(Math.max(...b.map(w)) - Math.min(...b.map(w)) <= 90, "a batch holds similar lengths");
+  assert.notDeepEqual(batches.map(b => b[0]), [...batches.map(b => b[0])].sort((a, b) => a - b), "not shortest first");
+  assert.deepEqual(plan(items, w, 10), batches, "deterministic");
+  // Device-aware priors: more threads are faster, a GPU much faster.
+  assert.ok(priorRate({ kind: "cpu", threads: 8 }) > 2.5 * priorRate({ kind: "cpu", threads: 2 }));
+  assert.ok(priorRate({ kind: "cuda" }) > 50 * priorRate({ kind: "cpu", threads: 8 }));
+});
+
+test("CPU threads: half the cores up to 8 by default, the user's number when set; reported with the device", { skip: !python3 && "python3 is not installed" }, async t => {
+  assert.deepEqual([autoThreads(48), autoThreads(8), autoThreads(4), autoThreads(1)], [8, 4, 2, 1]);
+  const { scratch, models, backend, host } = await setup(t);
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  let o = await models("configure", { python: "python3", hashInPython: true });
+  assert.deepEqual([o.status.speed.threads, o.status.speed.threadsAuto, o.status.speed.configured], [autoThreads(), true, "cpu"]);
+  o = await models("configure", { threads: 3 });
+  assert.deepEqual([o.status.speed.threads, o.status.speed.threadsAuto], [3, false]);
+  await models("use", { id: "tiny" });
+  const s = await ready(backend);
+  assert.equal((await models("check")).ok, true);
+  assert.deepEqual((await statusOf(backend)).speed.device, { kind: "cpu", name: null, index: null, threads: 3, fp16: false });
+  o = await models("configure", { threads: "auto" });
+  assert.equal(o.status.speed.threads, autoThreads());
+  assert.ok(s.ready);
+});
+
+test("GPU: setup offers it when the computer has one; the click grants it (device:gpu) and the model runs with --device gpu", async t => {
+  const k = knowledge(DOCS);
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-dense-gpu-"));
+  // A Python environment with its packages (a fake python answering the import probe).
+  fs.mkdirSync(path.join(scratch, "env/bin"), { recursive: true });
+  fs.writeFileSync(path.join(scratch, "env/bin/python"), `#!/bin/sh\necho '{"missing":[],"versions":{"torch":"2.4.1","transformers":"4.46.0","sentence-transformers":"3.2.1"},"errors":{}}'\n`, { mode: 0o755 });
+  const environments = { list: () => ({ environments: [{ id: "env-dense", name: "pkm-dense", runtime: "python", python: path.join(scratch, "env/bin/python"), path: path.join(scratch, "env"), isDefault: true }] }) };
+  const host = await createTestHost([{ manifest, definition }], { "pkm.knowledge": k.stub, "pkm.environments": environments }, { gpu: "nvidia" });
+  t.after(async () => { await host.dispose(); fs.rmSync(scratch, { recursive: true, force: true }); });
+  await host.grantFilesystem(ID, [{ path: path.join(scratch, "env") }]);
+  const models = (method, params = {}, options = {}) => host.call("pkm.retrieval.models", method, params, undefined, options);
+  const setupCall = (method, params = {}) => host.call("pkm.setup", method, params, undefined, { provider: ID, userAction: true });
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await setupCall("run", { step: "python", choice: "env-env-dense" });
+  await setupCall("run", { step: "model", choice: "tiny" });
+  let s = await until(async () => { const x = await setupCall("status"); return x.steps[2].choices && x.steps[0].state === "done" ? x : null; });
+  assert.deepEqual(s.steps[2].choices.map(c => [c.id, c.recommended ?? false]), [["gpu", true], ["cpu", false]]);
+  assert.match(s.steps[2].choices[0].title.en, /Use the GPU \(much faster\)/);
+  assert.ok(s.steps[2].choices[0].seconds <= s.steps[2].choices[1].seconds, "the GPU estimate is not longer");
+  assert.match(s.steps[2].choices[0].description.en, /^NVIDIA GPU · your click lets the model's process use it/);
+  // Not a click (an agent, another plugin): the GPU is refused and nobody is asked.
+  assert.equal((await models("configure", { device: "gpu" })).result.code, "user-action");
+  assert.equal(host.permissions(ID)[0].devices.gpu.granted, false);
+  await setupCall("run", { step: "index", choice: "gpu" });
+  assert.equal(host.permissions(ID)[0].devices.gpu.granted, true, "the setup click granted it");
+  s = await until(async () => { const x = await setupCall("status"); return x.state === "ready" ? x : null; });
+  const o = await models("list");
+  assert.equal(o.config.device, "gpu");
+  if (python3) {
+    // The model process is asked for the GPU (it falls back to the CPU, saying why, where torch finds none).
+    await models("configure", { environment: null, python: "python3", hashInPython: true });
+    const check = await models("check");
+    assert.equal(check.ok, true, check.message);
+    const argv = host.processes().find(p => p.running).argv;
+    assert.deepEqual(argv.slice(argv.indexOf("--device"), argv.indexOf("--device") + 2), ["--device", "gpu"]);
+  }
+});
+
+test("the helper picks CUDA, ROCm or MPS when asked for the GPU and says why not otherwise (mocked torch)", { skip: !python3 && "python3 is not installed" }, () => {
+  const helper = path.join(here, "../python/embed.py");
+  const out = execFileSync("python3", ["-B", "-c", `
+import importlib.util, json, types
+spec = importlib.util.spec_from_file_location("embed", ${JSON.stringify(helper)})
+embed = importlib.util.module_from_spec(spec); spec.loader.exec_module(embed)
+def torch(cuda=False, mps=False, version_cuda="12.1", hip=None):
+    t = types.SimpleNamespace()
+    t.cuda = types.SimpleNamespace(is_available=lambda: cuda, device_count=lambda: 1 if cuda else 0)
+    t.backends = types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: mps))
+    t.version = types.SimpleNamespace(cuda=version_cuda, hip=hip)
+    return t
+print(json.dumps([embed.pick_device(torch(cuda=True), "gpu"), embed.pick_device(torch(cuda=True), "cpu"), embed.pick_device(torch(mps=True), "gpu"),
+    embed.pick_device(torch(), "gpu"), embed.pick_device(torch(version_cuda=None), "gpu")]))
+`], { encoding: "utf8" });
+  const [cuda, cpuAsked, mps, hidden, cpuOnly] = JSON.parse(out);
+  assert.deepEqual(cuda, ["cuda", null]);
+  assert.deepEqual(cpuAsked, ["cpu", null]);
+  assert.deepEqual(mps, ["mps", null]);
+  assert.match(hidden[1], /no GPU is visible/);
+  assert.match(cpuOnly[1], /CPU-only build/);
 });
