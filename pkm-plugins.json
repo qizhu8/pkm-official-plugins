@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 19,
+  "sequence": 20,
   "plugins": [
     {
       "id": "example.hello",
@@ -208,6 +208,23 @@
       "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "007c3bcc15869d8673dd812f6909c53a0a6450810fe07a2a1029e6d09f9ecbd0",
+            "size": 268223,
+            "path": "artifacts/pkm.realbrowser-0.7.2.tgz"
+          },
+          "manifestSha256": "7fdc1f5ef5eb9ea3dc0ffb7c43aafebf079d5b0eb00f81e6b8186dbfdbd56bb5",
+          "changelog": "- Cookie values, stored site data and network exports with secrets can be shown, copied and exported only on the computer PKM runs on, not from a paired browser or phone.\n- Texts name the page where you decide by its new name, Needs You (待办), as in PKM 5.1.29.",
+          "publishedAt": "2026-12-25T02:44:44.588Z"
+        },
         {
           "version": "0.7.1",
           "minKernel": "0.1.0",
@@ -708,6 +725,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.2.6",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f718f68fcd018f5b52927ad693fe6feec376ef04c67a2f555c4a3e8daec04f34",
+            "size": 168788,
+            "path": "artifacts/pkm.phone-notify-0.2.6.tgz"
+          },
+          "manifestSha256": "8e5538312acb79805125301183e502a5aa3b31e77e6bf58090f4559459860149",
+          "changelog": "- Texts name the page where you decide by its new name, Needs You (待办), as in PKM 5.1.29.",
+          "publishedAt": "2026-12-25T02:44:44.588Z"
+        },
+        {
           "version": "0.2.5",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -899,6 +933,13 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.8.0",
+          "plugins": {
+            "pkm.realbrowser": "0.7.2"
+          },
+          "changelog": "pkm.realbrowser 0.7.2"
+        },
+        {
           "version": "1.7.0",
           "plugins": {
             "pkm.realbrowser": "0.7.1"
@@ -1087,6 +1128,13 @@
       "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
       "versions": [
         {
+          "version": "1.7.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.6"
+          },
+          "changelog": "pkm.phone-notify 0.2.6"
+        },
+        {
           "version": "1.6.0",
           "plugins": {
             "pkm.phone-notify": "0.2.5"
@@ -1138,5 +1186,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T23:35:31.214Z"
+  "generatedAt": "2026-12-25T02:44:44.588Z"
 }
