@@ -100,7 +100,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   /** Earlier turns, text only: [user, assistant (tool call), tool result] each. */
   const turns: ChatMessage[][] = [];
   const goal = [`Goal: ${task.record.goal}`, task.record.context ? `Context: ${task.record.context}` : "",
-    task.record.apps?.length ? `Use only these apps: ${task.record.apps.join(", ")}` : ""].filter(Boolean).join("\n");
+    task.record.apps?.length ? `Use only these apps: ${task.record.apps.join(", ")}. Actions in any other window are refused; bring one of them to the front with focus_app and its exe name.` : ""].filter(Boolean).join("\n");
   let noTool = 0;
   let last = "";
   try {

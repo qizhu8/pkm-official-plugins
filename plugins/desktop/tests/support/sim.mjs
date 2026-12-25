@@ -23,6 +23,8 @@ export function simHelper() {
 /** A HelperLink over a child process's stdio. */
 export function stdioLink(bin) {
   const child = spawn(bin, ["--backend", "sim"], { stdio: ["pipe", "pipe", "inherit"] });
+  // Each write reports its own failure; the task may still say goodbye after the test ended the helper.
+  child.stdin.on("error", () => {});
   const wire = new Wire(line => new Promise((resolve, reject) => child.stdin.write(line, e => (e ? reject(e) : resolve()))));
   const lines = new Lines();
   child.stdout.on("data", chunk => { for (const l of lines.feed(chunk)) wire.receive(l); });

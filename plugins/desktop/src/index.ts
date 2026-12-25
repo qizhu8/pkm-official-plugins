@@ -13,6 +13,7 @@
  */
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
+import { appLimit } from "./apps.js";
 import { DEFAULTS, DesktopTask, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, runTask, type ModelChoice } from "./runner.js";
@@ -72,7 +73,8 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. */
-  async function open(goal: { goal: string; context?: string; apps?: string[] }, s: Settings): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown }, s: Settings): Promise<DesktopTask> {
+    const goal = { ...asked, apps: appLimit(asked.apps) };
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
@@ -104,7 +106,7 @@ export function createPlugin(options: Options = {}) {
     return task;
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: string[] }) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown }) {
     const s = await settings();
     const choice = options.model ? await options.model(ctx, s.model) : await chooseModel(ctx, s.model);
     const task = await open(goal, s);
@@ -191,8 +193,7 @@ export function createPlugin(options: Options = {}) {
       desktop_task: async (args: any) => {
         const goal = String(args?.goal ?? "").trim();
         if (!goal) throw new Error("goal is required");
-        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined,
-          apps: Array.isArray(args?.apps) ? args.apps.map(String).slice(0, 10) : undefined });
+        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps });
         return { ...summary(task), message: words("en").grantStop };
       },
       desktop_task_status: async (args: any, _c, info) => {
@@ -274,7 +275,7 @@ export function createPlugin(options: Options = {}) {
           tasks.delete(task.id);
           sessions.set(task.id, task);
           const granted = task.requestGrant(info.caller ?? "the calling agent's model");
-          await Promise.race([granted, new Promise(r => setTimeout(r, remaining(info, 120_000)))]);
+          await Promise.race([granted, new Promise(r => setTimeout(r, remaining(info, 120_000)).unref?.())]);
           return { sessionId: task.id, state: task.state === "running" ? "active" : task.final ? "ended" : "needs-grant", displays: [],
             expiresAt: task.record.grant?.expiresAt ?? null };
         },

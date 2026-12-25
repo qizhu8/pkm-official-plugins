@@ -103,6 +103,19 @@ pub fn forbidden(chord: &[Key]) -> Option<&'static str> {
     None
 }
 
+/// Why a task limited to some apps never sends this chord (None: it may): Windows itself takes these, whatever window is
+/// in front, to switch to or start other apps.
+pub fn leaves_the_app(chord: &[Key]) -> Option<&'static str> {
+    let has = |vk: u16| chord.contains(&Key::Vk(vk));
+    if has(VK_LWIN) {
+        return Some("Windows-key shortcuts reach other apps; this task is limited to some");
+    }
+    if has(VK_MENU) && (has(VK_TAB) || has(VK_ESCAPE)) || has(VK_CONTROL) && has(VK_ESCAPE) {
+        return Some("this shortcut switches to other apps; this task is limited to some (focus_app brings an allowed one to the front)");
+    }
+    has(VK_SNAPSHOT).then_some("Print Screen starts another app; this task is limited to some")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

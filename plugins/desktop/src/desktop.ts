@@ -12,6 +12,7 @@
 import type { BlobRef, PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2, type ActV2Result, type ConfirmKind, type Expectation, type SensitiveKind, type UiTree } from "@pkm/sdk/contracts/computer-v2";
 import { randomUUID } from "node:crypto";
+import { appLines } from "./apps.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { review, type Probe, type Review } from "./safety.js";
 import { fill, overlayLabels, words, type Lang } from "./text.js";
@@ -37,6 +38,7 @@ export interface TaskRecord {
   id: string;
   goal: string;
   context?: string;
+  /** The app limit: programs (executable names), as shown on the card and enforced by the helper. */
   apps?: string[];
   state: TaskState;
   reason?: string;
@@ -83,6 +85,9 @@ export interface Frame {
 /** Timing knobs (tests shorten them). */
 export interface Timing { grantTimeoutMs: number; approveTimeoutMs: number; countdownMs?: number }
 
+/** So many actions refused by the app limit since the user last let the task go on: it is their turn. */
+const MAX_OUTSIDE = 3;
+
 const summarize = (a: ActionV2): string => {
   const at = "element" in a && (a as { element?: string }).element ? (a as { element: string }).element : "x" in a ? `${Math.round((a as { x: number }).x)},${Math.round((a as { y: number }).y)}` : "";
   switch (a.type) {
@@ -110,6 +115,7 @@ export class DesktopTask {
   private confirmDecision: ((d: { decision: "proceed" | "stop"; by: string }) => void) | null = null;
   private expiryTimer: NodeJS.Timeout | null = null;
   private stopRequested: string | null = null;
+  private outside = 0;
 
   constructor(
     private readonly ctx: PluginContext,
@@ -157,11 +163,13 @@ export class DesktopTask {
     const w = words(this.lang);
     const minutes = this.settings.grantMinutes;
     const options = [...new Set([minutes, 15, 120])].filter(m => m >= 5 && m <= 480);
+    const limit = this.record.apps ?? [];
+    const [first, ...more] = appLines(limit);
     this.record.model = model;
     const decided = new Promise<{ allow: boolean; minutes?: number; by: string }>(resolve => { this.grantDecision = resolve; });
     await this.link.request("card", { card: "grant", kind: "grant", title: fill(w.grantTitle, { minutes }), lines: [
       fill(w.grantTask, { goal: this.record.goal.slice(0, 140) }),
-      this.record.apps?.length ? fill(w.grantAppsOnly, { apps: this.record.apps.join(", ") }) : w.grantApps,
+      ...(first ? [fill(w.grantAppsOnly, { apps: first }), ...more, w.grantAppsRest] : [w.grantApps]),
       fill(w.grantModel, { model }), w.grantStop,
     ], buttons: [...options.map((m, i) => ({ id: `allow:${m}`, label: fill(w.allowFor, { minutes: m }), primary: i === 0 })), { id: "deny", label: w.deny }] });
     await this.link.request("overlay", { state: "grant", text: fill(w.grantTitle, { minutes }) }).catch(() => undefined);
@@ -183,8 +191,12 @@ export class DesktopTask {
     }
     const chosen = d.minutes ?? minutes;
     const expiresAt = Date.now() + chosen * 60_000;
-    await this.link.request("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, speed: this.settings.speed,
-      title: this.record.goal.slice(0, 80), labels: overlayLabels(this.lang) });
+    const begun = await this.link.request<{ only?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit,
+      speed: this.settings.speed, title: this.record.goal.slice(0, 80), labels: overlayLabels(this.lang) });
+    if ((begun?.only ?? 0) !== limit.length) {
+      await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
+      return false;
+    }
     this.expiryTimer = setTimeout(() => void this.end("stopped", "the time you allowed ended"), chosen * 60_000);
     this.expiryTimer.unref?.();
     this.setState("running", { grant: { minutes: chosen, expiresAt, by: d.by }, startedAt: Date.now() }, true);
@@ -196,6 +208,7 @@ export class DesktopTask {
     const [en, zh] = [words("en"), words("zh-hans")];
     const goal = this.record.goal.slice(0, 140);
     const apps = this.record.apps?.length ? this.record.apps.join(", ") : null;
+    const appsLine = (w: ReturnType<typeof words>) => apps ? `${fill(w.grantAppsOnly, { apps })} · ${w.grantAppsRest}` : w.grantApps;
     const title = `Desktop Control wants to control this computer for ${minutes} min: ${goal}`.slice(0, 480);
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
       title, action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, minutes }, operationId: `grant:${this.record.id}`,
@@ -203,8 +216,8 @@ export class DesktopTask {
       detail: {
         title: { en: title, "zh-hans": `桌面控制想要操控这台电脑 ${minutes} 分钟：${goal}`.slice(0, 480) },
         feature: { en: "Desktop Control", "zh-hans": "桌面控制" },
-        action: { en: [fill(en.grantTask, { goal }), apps ? fill(en.grantAppsOnly, { apps }) : en.grantApps, fill(en.grantModel, { model }), en.grantStop].join(" · "),
-          "zh-hans": [fill(zh.grantTask, { goal }), apps ? fill(zh.grantAppsOnly, { apps }) : zh.grantApps, fill(zh.grantModel, { model }), zh.grantStop].join(" · ") },
+        action: { en: [fill(en.grantTask, { goal }), appsLine(en), fill(en.grantModel, { model }), en.grantStop].join(" · "),
+          "zh-hans": [fill(zh.grantTask, { goal }), appsLine(zh), fill(zh.grantModel, { model }), zh.grantStop].join(" · ") },
         kind: "command", grant: "execute", target: { en: "this computer's screen, mouse and keyboard", "zh-hans": "这台电脑的屏幕、鼠标和键盘" },
         askedBy: { kind: "agent", name: model, names: { en: model, "zh-hans": model } }, task: { kind: "adhoc" }, minutes,
       } });
@@ -282,6 +295,7 @@ export class DesktopTask {
   async resume(by: string) {
     if (this.record.state !== "paused" && this.record.state !== "handoff") return false;
     if (this.record.grant && Date.now() >= this.record.grant.expiresAt) return false;
+    if (!by.startsWith("agent:")) this.outside = 0;
     await this.link.request("control", { action: "resume" }).catch(() => undefined);
     await this.link.request("card.hide", { card: "*" }).catch(() => undefined);
     this.setState("running", { banner: null, reason: `resumed by ${by}` });
@@ -419,6 +433,11 @@ export class DesktopTask {
 
     const r = await this.link.request<any>("act", { actions: resolved.actions, speed: this.record.speed }, 120_000)
       .catch((e: Error) => ({ status: "failed", results: [], reason: e.message }));
+    // The helper answers `denied` only for the app limit.
+    if (r.status === "denied" && ++this.outside >= MAX_OUTSIDE) {
+      const reason = `${r.reason}; refused ${this.outside} times`;
+      Object.assign(r, { status: "handoff", reason, handoff: { kind: "blocked-app", reason } });
+    }
     const result: ActV2Result = { status: r.status, results: r.results ?? [], reason: r.reason ?? undefined, ...(r.handoff ? { handoff: r.handoff } : {}) };
     if (result.status === "handoff") {
       const w = words(this.lang);

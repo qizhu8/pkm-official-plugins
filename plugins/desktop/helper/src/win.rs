@@ -7,7 +7,7 @@
 
 use crate::core::frame::Bgra;
 use crate::core::keys::{self, Key};
-use crate::core::{now_ms, Button, Desktop, Element, Node, Point, Rect, WindowInfo};
+use crate::core::{now_ms, Button, Desktop, Element, Node, Owner, Point, Rect, WindowInfo};
 use crate::{Overlay, Shared};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -104,6 +104,24 @@ fn self_elevated() -> bool {
     process_info(unsafe { GetCurrentProcessId() }).1
 }
 
+fn process_of(hwnd: HWND) -> u32 {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+fn class_of(hwnd: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// The app inside a store app's frame (the frame itself belongs to ApplicationFrameHost.exe), or 0.
+fn framed_app(frame: HWND) -> u32 {
+    unsafe { FindWindowExW(Some(frame), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) }.map(process_of).unwrap_or(0)
+}
+
+/// The top-level window of `hwnd`, the window that gets the input (the deepest one under the pointer, or the focus).
 fn window_info(hwnd: HWND) -> WindowInfo {
     unsafe {
         if hwnd.0.is_null() {
@@ -114,11 +132,29 @@ fn window_info(hwnd: HWND) -> WindowInfo {
         let mut buf = [0u16; 512];
         let n = GetWindowTextW(root, &mut buf);
         let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(root, Some(&mut pid));
+        let mut pid = process_of(root);
         let own = pid == GetCurrentProcessId();
-        let (app, elevated) = process_info(pid);
-        WindowInfo { app, title, pid, elevated: elevated && !self_elevated(), own }
+        let (mut app, mut elevated) = process_info(pid);
+        if app.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+            let inside = framed_app(root);
+            if inside != 0 && inside != pid {
+                pid = inside;
+                (app, elevated) = process_info(pid);
+            }
+        }
+        let receiver = process_of(hwnd);
+        let inner = (receiver != pid && receiver != process_of(root)).then(|| process_info(receiver).0);
+        let top = GetAncestor(root, GA_ROOTOWNER);
+        let owner = (!top.0.is_null() && top != root).then(|| {
+            let mut pid = process_of(top);
+            let mut app = process_info(pid).0;
+            if app.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+                pid = framed_app(top);
+                app = if pid == 0 { String::new() } else { process_info(pid).0 };
+            }
+            Owner { app, class: class_of(top) }
+        });
+        WindowInfo { app, title, pid, elevated: elevated && !self_elevated(), own, class: class_of(root), owner, inner }
     }
 }
 
@@ -292,11 +328,25 @@ impl Desktop for WinDesktop {
     }
 
     fn foreground(&self) -> WindowInfo {
-        window_info(unsafe { GetForegroundWindow() })
+        unsafe {
+            let front = GetForegroundWindow();
+            let mut gui = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            let focus = GetGUIThreadInfo(0, &mut gui).map(|_| gui.hwndFocus).unwrap_or_default();
+            // The focused child gets the keys, if it is in that window.
+            window_info(if !focus.0.is_null() && GetAncestor(focus, GA_ROOT) == front { focus } else { front })
+        }
     }
 
     fn window_at(&self, p: Point) -> WindowInfo {
-        window_info(unsafe { WindowFromPoint(POINT { x: p.x, y: p.y }) })
+        let at = POINT { x: p.x, y: p.y };
+        unsafe {
+            let hwnd = WindowFromPoint(at);
+            // Our halo and frames let clicks through: what counts is the window below them.
+            if process_of(hwnd) == GetCurrentProcessId() && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0 {
+                return window_info(ChildWindowFromPointEx(GetDesktopWindow(), at, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT));
+            }
+            window_info(hwnd)
+        }
     }
 
     fn element_at(&self, p: Point) -> Option<Element> {
@@ -385,10 +435,10 @@ impl Desktop for WinDesktop {
         send(&inputs);
     }
 
-    fn focus_app(&mut self, app: &str, blocked: &dyn Fn(&WindowInfo) -> bool) -> Result<String, String> {
+    fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)> {
         struct Search {
             needle: String,
-            found: Vec<HWND>,
+            found: Vec<(isize, WindowInfo)>,
         }
         unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
             unsafe {
@@ -397,7 +447,7 @@ impl Desktop for WinDesktop {
                     let w = window_info(hwnd);
                     let app = w.app.to_lowercase();
                     if app.trim_end_matches(".exe") == search.needle.trim_end_matches(".exe") || w.title.to_lowercase().contains(&search.needle) {
-                        search.found.push(hwnd);
+                        search.found.push((hwnd.0 as isize, w));
                     }
                 }
                 BOOL(1)
@@ -407,11 +457,11 @@ impl Desktop for WinDesktop {
         unsafe {
             let _ = EnumWindows(Some(each), LPARAM(&mut search as *mut Search as isize));
         }
-        let hwnd = *search.found.first().ok_or_else(|| format!("no open window of {app}"))?;
-        let info = window_info(hwnd);
-        if blocked(&info) {
-            return Err(format!("{} is blocked", info.title));
-        }
+        search.found
+    }
+
+    fn raise(&mut self, window: isize) -> Result<(), String> {
+        let hwnd = HWND(window as _);
         unsafe {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -419,10 +469,10 @@ impl Desktop for WinDesktop {
             // Windows lets the process that sent the last input bring a window to the front: send a harmless ALT tap.
             send(&[keyboard(keys::VK_MENU, 0, KEYBD_EVENT_FLAGS(0)), keyboard(keys::VK_MENU, 0, KEYEVENTF_KEYUP)]);
             if !SetForegroundWindow(hwnd).as_bool() {
-                return Err(format!("Windows did not let PKM bring {} to the front", info.title));
+                return Err(format!("Windows did not let PKM bring {} to the front", window_info(hwnd).title));
             }
         }
-        Ok(info.title)
+        Ok(())
     }
 }
 

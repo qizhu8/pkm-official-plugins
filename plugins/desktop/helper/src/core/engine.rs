@@ -1,11 +1,12 @@
 //! Runs one batch of actions on a `Desktop`: frame pixels → screen pixels, checks before every action (blocked and
-//! admin windows, password fields, PKM's own controls), visible cursor paths at the chosen speed, and an immediate stop
-//! when the user takes over. Keys and buttons it pressed are released whenever it stops early.
+//! admin windows, the task's app limit, password fields, PKM's own controls) and again right before each button press,
+//! wheel turn, drop, key and character (another window may have come up meanwhile), visible cursor paths at the chosen
+//! speed, and an immediate stop when the user takes over. Keys and buttons it pressed are released whenever it stops early.
 
 use super::guard::{Interrupt, Stop};
 use super::keys::{self, Key};
 use super::motion::{self, Speed};
-use super::{policy, Button, Desktop, Point, Rect};
+use super::{policy, Button, Desktop, Point, Rect, WindowInfo};
 use serde_json::{json, Value};
 
 /// Frame pixels → screen pixels: `screen = origin + frame / scale`.
@@ -29,6 +30,8 @@ pub struct Context<'a> {
     pub speed: Speed,
     pub blocked: &'a [String],
     pub allowed: &'a [String],
+    /// The task's app limit: executables it may use (empty: any that is not blocked).
+    pub only: &'a [String],
     pub interrupt: &'a Interrupt,
     pub map: Mapping,
     /// The overlay: where the agent's cursor is, and the target it is about to click (None hides it).
@@ -39,7 +42,8 @@ pub struct Context<'a> {
 
 #[derive(Debug)]
 pub struct Outcome {
-    /// `completed`, `failed`, `interrupted` (the user took over), `paused` (pause or stop), `handoff`.
+    /// `completed`, `failed`, `interrupted` (the user took over), `paused` (pause or stop), `handoff`, `denied` (outside
+    /// the task's app limit).
     pub status: &'static str,
     pub results: Vec<Value>,
     pub reason: Option<String>,
@@ -50,6 +54,8 @@ pub struct Outcome {
 enum Halt {
     Interrupted(Stop),
     Handoff(String, String),
+    /// Outside the task's app limit: refused, the model may try something else.
+    Outside(String),
     Failed(String),
 }
 
@@ -80,10 +86,50 @@ impl Run<'_, '_> {
         self.check()
     }
 
-    fn window_ok(&self, w: &super::WindowInfo) -> Result<(), Halt> {
-        match policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
-            None => Ok(()),
-            Some(reason) => Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason)),
+    fn limited(&self) -> bool {
+        !self.ctx.only.is_empty()
+    }
+
+    /// The window that gets the input may be used: not blocked (asked first, it wins), and inside the app limit.
+    fn window_ok(&self, w: &WindowInfo) -> Result<(), Halt> {
+        if let Some(reason) = policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
+            return Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason));
+        }
+        policy::outside(w, self.ctx.only).map_or(Ok(()), |reason| Err(Halt::Outside(reason)))
+    }
+
+    /// Right before a button or the wheel at `p`: the window there now. A limited task looks where the pointer really is
+    /// (sent movement takes a moment to arrive, and another program can move it).
+    fn pointer_ok(&self, p: Point) -> Result<(), Halt> {
+        if !self.limited() {
+            return self.window_ok(&self.desktop.window_at(p));
+        }
+        for _ in 0..20 {
+            let at = self.desktop.cursor();
+            if (at.x - p.x).abs() <= 2 && (at.y - p.y).abs() <= 2 {
+                return self.window_ok(&self.desktop.window_at(at));
+            }
+            self.wait(5)?;
+        }
+        Err(Halt::Failed("the pointer did not reach the target".into()))
+    }
+
+    /// Right before a key or character: the window that gets it is the one checked (`seen`); another one is checked first.
+    fn focus_ok(&self, seen: &mut WindowInfo, typing: bool) -> Result<(), Halt> {
+        while self.desktop.foreground() != *seen {
+            self.check()?;
+            *seen = self.keyboard_ok(typing)?;
+        }
+        Ok(())
+    }
+
+    fn chord_ok(&self, chord: &[Key]) -> Result<(), Halt> {
+        if let Some(why) = keys::forbidden(chord) {
+            return Err(Halt::Failed(why.into()));
+        }
+        match keys::leaves_the_app(chord) {
+            Some(why) if self.limited() => Err(Halt::Outside(why.into())),
+            _ => Ok(()),
         }
     }
 
@@ -130,6 +176,7 @@ impl Run<'_, '_> {
                 (self.ctx.sleep)(40);
             }
             self.check()?;
+            self.pointer_ok(p)?;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
             self.desktop.button(b, false);
@@ -138,12 +185,42 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    fn keyboard_ok(&self, typing: bool) -> Result<(), Halt> {
-        self.window_ok(&self.desktop.foreground())?;
+    /// Drag with the button down. A limited task never passes over another app: hovering there already acts (it can open
+    /// or accept things).
+    fn drag_along(&mut self, path: &[Point]) -> Result<(), Halt> {
+        for to in path {
+            if !self.limited() {
+                self.move_to(*to)?;
+                continue;
+            }
+            for (p, delay) in motion::path(self.desktop.cursor(), *to, self.ctx.speed) {
+                self.wait(delay)?;
+                self.window_ok(&self.desktop.window_at(p))?;
+                self.desktop.move_to(p);
+                (self.ctx.on_move)(p);
+            }
+        }
+        path.last().map_or(Ok(()), |end| self.pointer_ok(*end))
+    }
+
+    /// A drag that may not end where it is: back to its start, so letting go drops nothing elsewhere. If that is covered
+    /// too, Esc cancels it, when a window that may be used gets the key.
+    fn cancel_drag(&mut self, start: Point) {
+        self.desktop.move_to(start);
+        if self.window_ok(&self.desktop.window_at(start)).is_err() && self.window_ok(&self.desktop.foreground()).is_ok() {
+            let _ = self.desktop.key(Key::Vk(keys::VK_ESCAPE), true);
+            let _ = self.desktop.key(Key::Vk(keys::VK_ESCAPE), false);
+        }
+    }
+
+    /// The window that gets typing and keys now, checked.
+    fn keyboard_ok(&self, typing: bool) -> Result<WindowInfo, Halt> {
+        let window = self.desktop.foreground();
+        self.window_ok(&window)?;
         if typing && self.desktop.focused().is_some_and(|e| e.password) {
             return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into()));
         }
-        Ok(())
+        Ok(window)
     }
 
     fn one(&mut self, a: &Value) -> Result<(), Halt> {
@@ -162,6 +239,11 @@ impl Run<'_, '_> {
             "scroll" => {
                 let p = self.target(a)?;
                 self.move_to(p)?;
+                self.pointer_ok(p)?;
+                if self.limited() {
+                    // Depending on a Windows setting the wheel goes to the active window instead.
+                    self.window_ok(&self.desktop.foreground())?;
+                }
                 let (dx, dy) = (a["dx"].as_f64().unwrap_or(0.0), a["dy"].as_f64().unwrap_or(0.0));
                 // Models give pixels; the wheel moves in notches of ~100 px (120 units).
                 self.desktop.wheel((dx * 1.2).round() as i32, (-dy * 1.2).round() as i32);
@@ -174,26 +256,31 @@ impl Run<'_, '_> {
                 }
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
+                self.pointer_ok(screen[0])?;
                 self.desktop.button(Button::Left, true);
                 self.held_buttons.push(Button::Left);
-                for p in &screen[1..] {
-                    self.move_to(*p)?;
+                if let Err(halt) = self.drag_along(&screen[1..]) {
+                    if !matches!(halt, Halt::Interrupted(_)) {
+                        self.cancel_drag(screen[0]);
+                    }
+                    return Err(halt);
                 }
                 self.desktop.button(Button::Left, false);
                 self.held_buttons.clear();
                 Ok(())
             }
             "type" => {
-                self.keyboard_ok(true)?;
+                let mut seen = self.keyboard_ok(true)?;
                 let text = a["text"].as_str().unwrap_or("");
                 let delay = self.ctx.speed.char_delay();
-                if delay == 0 {
+                if delay == 0 && !self.limited() {
                     self.desktop.text(text);
                     return self.check();
                 }
                 let mut buf = [0u8; 4];
                 for c in text.chars() {
                     self.check()?;
+                    self.focus_ok(&mut seen, true)?;
                     self.desktop.text(c.encode_utf8(&mut buf));
                     self.wait(delay)?;
                 }
@@ -205,12 +292,12 @@ impl Run<'_, '_> {
                 if chord.is_empty() {
                     return Err(Halt::Failed("keys must not be empty".into()));
                 }
-                if let Some(why) = keys::forbidden(&chord) {
-                    return Err(Halt::Failed(why.into()));
-                }
+                // Together with what key_down still holds.
+                self.chord_ok(&self.held_keys.iter().chain(&chord).copied().collect::<Vec<_>>())?;
                 let typing = chord.iter().all(|k| !keys::is_modifier(*k)) && chord.len() == 1 && !matches!(chord[0], Key::Vk(keys::VK_RETURN | keys::VK_TAB | keys::VK_ESCAPE));
-                self.keyboard_ok(typing)?;
+                let mut seen = self.keyboard_ok(typing)?;
                 for k in &chord {
+                    self.focus_ok(&mut seen, typing)?;
                     self.desktop.key(*k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(*k);
                 }
@@ -224,13 +311,14 @@ impl Run<'_, '_> {
                 let name = a["key"].as_str().unwrap_or("");
                 let k = keys::parse(name).ok_or_else(|| Halt::Failed(format!("unknown key {name}")))?;
                 if kind == "key_down" {
-                    if let Some(why) = keys::forbidden(&self.held_keys.iter().copied().chain([k]).collect::<Vec<_>>()) {
-                        return Err(Halt::Failed(why.into()));
-                    }
+                    self.chord_ok(&self.held_keys.iter().copied().chain([k]).collect::<Vec<_>>())?;
                     self.keyboard_ok(false)?;
                     self.desktop.key(k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(k);
                 } else {
+                    if self.limited() && !self.held_keys.contains(&k) {
+                        self.keyboard_ok(false)?;
+                    }
                     self.desktop.key(k, false).map_err(Halt::Failed)?;
                     self.held_keys.retain(|x| *x != k);
                 }
@@ -239,8 +327,16 @@ impl Run<'_, '_> {
             "wait" => self.wait(a["ms"].as_u64().unwrap_or(0).min(10_000)),
             "focus_app" => {
                 let app = a["app"].as_str().unwrap_or("");
-                let (blocked, allowed) = (self.ctx.blocked, self.ctx.allowed);
-                self.desktop.focus_app(app, &|w| policy::refusal(w, blocked, allowed).is_some()).map(|_| ()).map_err(Halt::Failed)?;
+                let found = self.desktop.find_windows(app);
+                // Title words find windows here but do not decide: a limited task takes the first one inside its limit.
+                let inside = found.iter().find(|(_, w)| policy::outside(w, self.ctx.only).is_none());
+                let Some((window, info)) = inside.or(found.first()) else {
+                    return Err(Halt::Failed(format!("no open window of {app}")));
+                };
+                if let Err(halt) = self.window_ok(info) {
+                    return Err(if matches!(halt, Halt::Outside(_)) { halt } else { Halt::Failed(format!("{} is blocked", info.title)) });
+                }
+                self.desktop.raise(*window).map_err(Halt::Failed)?;
                 self.wait(150)
             }
             "annotate" | "annotate_clear" => Ok(()),
@@ -276,6 +372,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     Halt::Interrupted(Stop::Stop) => ("paused", Some("stopped".to_string()), None, "stopped".to_string()),
                     Halt::Interrupted(_) => ("paused", Some("paused".to_string()), None, "paused".to_string()),
                     Halt::Handoff(kind, reason) => ("handoff", Some(reason.clone()), Some((kind, reason.clone())), reason),
+                    Halt::Outside(reason) => ("denied", Some(reason.clone()), None, reason),
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
                 results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error }));
@@ -285,6 +382,10 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                 return Outcome { status, results, reason, handoff };
             }
         }
+    }
+    if run.limited() {
+        // The next batch would not know about a key still down (Alt held here, Tab there switches apps).
+        run.release();
     }
     Outcome { status: "completed", results, reason: None, handoff: None }
 }
@@ -296,7 +397,7 @@ mod tests {
     use std::sync::Arc;
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
-        Context { speed: Speed::Fast, blocked, allowed: &[], interrupt, map: Mapping { scale: 1.0, origin: Point::default() },
+        Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: Mapping { scale: 1.0, origin: Point::default() },
             on_move: &|_| {}, on_target: &|_| {}, sleep: &|_| {} }
     }
 
@@ -343,7 +444,7 @@ mod tests {
         let flag = i.clone();
         let sleeps = std::cell::Cell::new(0);
         let sleep = |_| { sleeps.set(sleeps.get() + 1); if sleeps.get() == 3 { flag.raise(Stop::Takeover); } };
-        let c = Context { speed: Speed::Slow, blocked: &[], allowed: &[], interrupt: &i, map: Mapping { scale: 1.0, origin: Point::default() },
+        let c = Context { speed: Speed::Slow, blocked: &[], allowed: &[], only: &[], interrupt: &i, map: Mapping { scale: 1.0, origin: Point::default() },
             on_move: &|_| {}, on_target: &|_| {}, sleep: &sleep };
         let out = run(&mut d, &[json!({ "type": "key_down", "key": "SHIFT" }), json!({ "type": "click", "x": 900, "y": 600 }),
             json!({ "type": "type", "text": "never" })], &c);

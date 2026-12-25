@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0
+
+- **"Apps: only …" is enforced.** Until now a task's app limit was only an instruction to the model. The desktop helper
+  now checks the window that gets each click, scroll, drop, key and character right before it is sent, by its executable
+  (never its title); outside the limit nothing is done, the agent is told which app it was, and after three refusals the
+  task is handed to you. Unknown windows, the taskbar, Alt+Tab and Windows-key shortcuts are outside; dialogs of the app
+  are inside; the block list still wins. The same for `apps.allow` of `pkm.computer` v2 sessions.
+- The card shows the programs that are enforced (`Word` → `winword.exe`) and what is not limited: the agent still sees the
+  whole screen, and these apps may open others. A limit that names no program is refused instead of ignored; window title
+  words no longer limit a task.
+- For every task, the block list and the password check are asked again right before each click, key and character, so a
+  blocked window that comes up in between gets nothing; the block list also finds store apps (Windows Settings) by their
+  program and blocked programs embedded in another app's window. Ctrl+Alt+Delete, Win+L and your stop and pause shortcuts
+  cannot be put together with `key_down` within a step any more.
+- Desktop helper 0.2.0 (rebuilt and re-pinned). The plugin refuses to run a limited task with a helper that does not
+  confirm the limit.
+
 ## 0.2.0
 
 - The grant ("Let PKM control this computer for N min?") is also one global approval: Activity › Approvals, the VS Code
