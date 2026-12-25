@@ -12,7 +12,7 @@ import { available, firstParty, pluginDir, scratchDir, startKernel, uiShell } fr
 import { startSite } from "./support/site.mjs";
 
 let chromium = null;
-try { ({ chromium } = await import("playwright")); } catch { /* no Playwright here */ }
+try { ({ chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright")); } catch { /* no Playwright here */ }
 const engine = available() && chromium && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build, Playwright or Linux" };
 const shots = process.env.PKM_SCREENSHOTS;
 
