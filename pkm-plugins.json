@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 21,
+  "sequence": 22,
   "plugins": [
     {
       "id": "example.hello",
@@ -480,6 +480,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.1.4",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d4c798aab595e373623a8a844e7c9f6b10f4c9ce9bd4652b68b9111e8cb9bc4d",
+            "size": 122181,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.4.tgz"
+          },
+          "manifestSha256": "124dcfe0fe6d19f899d3a0eade1b20c4dcf7a9be7d853e9606bf9f8ee0663891",
+          "changelog": "- Settings › Retrieval learning fits a side bar (340 px): the table of model versions scrolls in its own box instead of\n  the whole page.",
+          "publishedAt": "2026-12-25T22:30:03.328Z"
+        },
+        {
           "version": "1.1.3",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -572,6 +589,23 @@
       "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.3.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f2d9fff5bcb398b714673e0413f41941082b4c5dceb325f6b8f2c919383a2065",
+            "size": 178225,
+            "path": "artifacts/pkm.retrieval-dense-1.3.2.tgz"
+          },
+          "manifestSha256": "5c6365d1e0b63d3c44fb9ea3f30f67c637ca4db797ff554db766f30b5573e990",
+          "changelog": "- Settings › Retrieval models fits a side bar (340 px): a model's size and buttons go under its text, and the table of\n  indexes scrolls in its own box instead of the whole page.",
+          "publishedAt": "2026-12-25T22:30:03.328Z"
+        },
         {
           "version": "1.3.1",
           "minKernel": "0.1.0",
@@ -682,6 +716,23 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "77b52cea30cc032f43e2b395d6299a70a8eaaba43945316c065d00bf334620a4",
+            "size": 368566,
+            "path": "artifacts/pkm.desktop-0.3.0.tgz"
+          },
+          "manifestSha256": "563497216d019f2388ce98c504c7b6a46b47c237868d2d494f16a9838bc6032a",
+          "changelog": "- **\"Apps: only …\" is enforced.** Until now a task's app limit was only an instruction to the model. The desktop helper\n  now checks the window that gets each click, scroll, drop, key and character right before it is sent, by its executable\n  (never its title); outside the limit nothing is done, the agent is told which app it was, and after three refusals the\n  task is handed to you. Unknown windows, the taskbar, Alt+Tab and Windows-key shortcuts are outside; dialogs of the app\n  are inside; the block list still wins. The same for `apps.allow` of `pkm.computer` v2 sessions.\n- The card shows the programs that are enforced (`Word` → `winword.exe`) and what is not limited: the agent still sees the\n  whole screen, and these apps may open others. A limit that names no program is refused instead of ignored; window title\n  words no longer limit a task.\n- For every task, the block list and the password check are asked again right before each click, key and character, so a\n  blocked window that comes up in between gets nothing; the block list also finds store apps (Windows Settings) by their\n  program and blocked programs embedded in another app's window. Ctrl+Alt+Delete, Win+L and your stop and pause shortcuts\n  cannot be put together with `key_down` within a step any more.\n- Desktop helper 0.2.0 (rebuilt and re-pinned). The plugin refuses to run a limited task with a helper that does not\n  confirm the limit.",
+          "publishedAt": "2026-12-25T22:30:03.328Z"
+        },
         {
           "version": "0.2.0",
           "minKernel": "0.1.0",
@@ -1069,6 +1120,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.6.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.3.2",
+            "pkm.retrieval-adaptive": "1.1.4"
+          },
+          "changelog": "pkm.retrieval-dense 1.3.2, pkm.retrieval-adaptive 1.1.4"
+        },
+        {
           "version": "1.5.0",
           "plugins": {
             "pkm.retrieval-dense": "1.3.1",
@@ -1123,6 +1182,13 @@
       "name": "Desktop Control (Preview)",
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.desktop": "0.3.0"
+          },
+          "changelog": "pkm.desktop 0.3.0"
+        },
         {
           "version": "1.1.0",
           "plugins": {
@@ -1210,5 +1276,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T03:42:26.156Z"
+  "generatedAt": "2026-12-25T22:30:03.328Z"
 }
