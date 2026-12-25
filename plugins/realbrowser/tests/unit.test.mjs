@@ -429,3 +429,12 @@ test("activity: visits, network log, HAR without secrets, one timeline of agents
   assert.deepEqual(a.timeline({ audit: [], visits: log.visits, downloads: [] }, { who: "agents" }).map(i => i.tab), ["T2"]);
   assert.deepEqual(a.timeline({ audit: [], visits: log.visits, downloads: [] }, { tab: "T1" }).length, 1);
 });
+
+test("cookie values never leave for a paired browser or phone, only for the user at this computer", async () => {
+  const { default: plugin } = await import(new URL("../dist/index.js", import.meta.url).href);
+  const api = plugin.capabilities["pkm.realbrowser"];
+  const handlers = typeof api === "function" ? api() : api;
+  const browser = { caller: null, actor: "user:browser", device: { id: "d1", name: "Laptop", full: true } };
+  for (const [method, params] of [["cookies.value", { name: "a", domain: "x" }], ["cookies.export", { id: "x" }], ["network.har", { id: "x", secrets: true }], ["storage.value", { id: "x", origin: "https://x", key: "k" }]])
+    await assert.rejects(async () => handlers[method](params, {}, browser), { code: "COMPUTER_ONLY" }, method);
+});

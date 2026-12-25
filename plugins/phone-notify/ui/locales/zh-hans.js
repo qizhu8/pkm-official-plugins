@@ -56,7 +56,7 @@ PKM.i18n.register("zh-hans", {
   "pn.saving": "正在保存…",
   "pn.settings.who": "谁可以通知你",
   "pn.settings.critical": "来自程序、智能体和机器的紧急警报（除非来源另有设置）",
-  "pn.critical.ask": "每次问我（活动 › 审批）",
+  "pn.critical.ask": "每次问我（待办）",
   "pn.critical.allow": "允许",
   "pn.critical.never": "从不",
   "pn.settings.criticalPkm": "PKM 自己的规则可以发送紧急警报（当规则设为“紧急”时）",
@@ -203,7 +203,7 @@ PKM.i18n.register("zh-hans", {
   "pn.person.byYou": "仅由你通知",
   "pn.person.sourcesNote": "哪些程序、智能体或机器可以通知对方：来源 › 某个来源 › 编辑。",
   "pn.settings.newSources": "第一次发送的程序、智能体或机器",
-  "pn.newSources.ask": "等我允许（活动 › 审批）",
+  "pn.newSources.ask": "等我允许（待办）",
   "pn.newSources.allow": "立即允许",
   "pn.newSources.block": "阻止"
 });

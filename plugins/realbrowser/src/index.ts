@@ -34,6 +34,9 @@ const actorOf = (call: CallInfo) => call.actor ?? (call.caller ? `plugin:${call.
 const isUser = (call: CallInfo) => call.caller === null && actorOf(call).startsWith("user:");
 const userOnly = (call: CallInfo, what: string) => { if (!isUser(call)) throw fail(`${what} is for the user only (from the Browser view)`, "USER_ONLY"); };
 
+/** Cookie values are secrets: only at this computer, never for a paired browser or phone (PKM 5.1.29 names it in `call.device`). */
+const secretsHere = (call: CallInfo) => { if ((call as { device?: unknown }).device) throw fail("cookie values can only be shown or exported on the computer PKM runs on", "COMPUTER_ONLY"); };
+
 let store: IdentityStore;
 let audit: Audit;
 const grants = new Grants();
@@ -553,13 +556,13 @@ function agentTools() {
       } catch (error) {
         done();
         const e = error as Error & { code?: string; needs?: unknown };
-        // Access the user has not given: one global approval (Activity › Approvals, the notice, the Browser view's banner);
+        // Access the user has not given: one global approval (Needs You, the notice, the Browser view's banner);
         // allowed, the grant is made for the default time and the agent's next call goes through.
         if (error instanceof AccessError) {
           const asked = await askAccess(ctx, error.needs, actor).catch(failure => { ctx.log.warn(`access approval: ${(failure as Error).message}`); return null; });
           if (asked) {
             e.message = asked.denied ? `${e.message.replace(/; PKM asks them.*$/, "")}; the user said no (approval ${asked.approvalId}); do not ask again now`
-              : `${e.message.replace(/; PKM asks them.*$/, "")}; PKM asked them (approval ${asked.approvalId}, shown in PKM and Activity › Approvals); call again once they allowed it`;
+              : `${e.message.replace(/; PKM asks them.*$/, "")}; PKM asked them (approval ${asked.approvalId}, shown in PKM and Needs You); call again once they allowed it`;
             (error.needs as { approvalId?: string }).approvalId = asked.approvalId;
           }
         }
@@ -904,6 +907,7 @@ function inspectorApi(u: UserFn) {
       return { running: !!runningOf(identity.id), cookies: list.slice(0, 5000).map(({ value, ...c }) => ({ ...c, valueLength: value.length, size: c.name.length + value.length })), total: list.length };
     }),
     "cookies.value": u("cookies.value", async (p, ctx, call) => {
+      secretsHere(call);
       const identity = identityOf(p);
       const c = (await withIdentity(ctx, identity.id, w => w.cookies())).find(x => x.name === p.name && x.domain === p.domain && x.path === (p.path ?? "/"));
       if (!c) throw fail(`no cookie ${p.name} for ${p.domain}`);
@@ -977,6 +981,7 @@ function inspectorApi(u: UserFn) {
       return { origin: p.origin, kind: p.kind === "session" ? "session" : "local", items };
     }),
     "storage.value": u("storage.value", async (p, _ctx, call) => {
+      secretsHere(call);
       const identity = identityOf(p);
       const w = runningOf(identity.id);
       const tab = w && tabOf(w, String(p.origin));
@@ -1039,6 +1044,7 @@ function inspectorApi(u: UserFn) {
     }),
     "network.clear": u("network.clear", async p => { runningOf(identityOf(p).id)?.network.clear(p.tab); return { cleared: true }; }),
     "network.har": u("network.har", async (p, ctx, call) => {
+      if (p.secrets === true) secretsHere(call);
       const identity = identityOf(p);
       const w = runningOf(identity.id);
       if (!w) throw fail("launch the identity first");
@@ -1305,6 +1311,7 @@ function userApi() {
     close: u("close", async p => { await windowOf(p.window).close(); return { closed: true }; }),
     mute: u("mute", async p => { const w = windowOf(p.window); await w.setMute(p.on !== false); return windowSummary(w, true); }),
     "cookies.export": u("cookies.export", async (p, ctx, call) => {
+      secretsHere(call);
       const list = await withIdentity(ctx, p.id, w => w.cookies());
       audit.append({ actor: actorOf(call), op: "cookies.export", identity: p.id, outcome: "done", detail: { count: list.length, format: p.format } });
       return { format: p.format === "netscape" ? "netscape" : "json", count: list.length, text: p.format === "netscape" ? toNetscape(list) : toJson(list) };

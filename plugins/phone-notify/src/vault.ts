@@ -1,7 +1,7 @@
 /**
  * The device secrets (Bark device keys and per-device encryption keys) live in ONE credential of PKM's credential broker
  * (`pkm.credentials`, kind token, scoped to the Bark servers' hosts), never in this plugin's files, store, logs or
- * events. One credential means one consent: the first use asks the user once (Activity › Approvals); after that this
+ * events. One credential means one consent: the first use asks the user once (Needs You); after that this
  * plugin reads it back with `inject` (first-party plugins only) and keeps it in memory while it runs.
  */
 import type { PluginContext } from "@pkm/sdk";
@@ -49,7 +49,7 @@ export class Vault {
       { credential: meta.credential, requester: REQUESTER, domain: meta.domains[0], field: "token" });
     if (r.state === "approval-required") {
       this.pending = r.approval?.id ?? "?";
-      throw Object.assign(new Error(`keys-locked: PKM asks you once to let phone notifications use the Bark keys (approval ${this.pending}, Activity › Approvals)`), { reason: "keys-locked" });
+      throw Object.assign(new Error(`keys-locked: PKM asks you once to let phone notifications use the Bark keys (approval ${this.pending}, Needs You)`), { reason: "keys-locked" });
     }
     this.pending = null;
     const parsed = JSON.parse(r.value ?? "{}") as VaultData;

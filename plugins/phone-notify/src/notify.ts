@@ -266,7 +266,7 @@ export class Phone {
       });
       if (check.decision === "allow") return { ok: true };
       if (check.decision === "approval-required") return { ok: false, reason: "approval-required", approval: check.approval?.id,
-        message: `the user must approve this critical alert first (approval ${check.approval?.id ?? "?"}, PKM › Activity › Approvals); call again with the same request_id and approval` };
+        message: `the user must approve this critical alert first (approval ${check.approval?.id ?? "?"}, PKM › Needs You); call again with the same request_id and approval` };
       return { ok: false, reason: "policy-denied", message: `refused by your PKM rules: ${check.reasons.join("; ")}` };
     } catch (error) {
       return { ok: false, reason: "policy-unavailable", message: `PKM could not check this call: ${(error as Error).message}` };
@@ -308,7 +308,7 @@ export class Phone {
       src = await this.sourceFor(caller, config);
       const refuse = (reason: string, message: string, extra: Partial<Receipt> = {}) =>
         this.model.noteStats(src!.id, title, "refused", at).then(() => record({ ...base, state: "refused", recipient: input.recipient ?? "me", reason, message, ...extra }, title));
-      if (src.state === "pending") return refuse("source-pending", `${src.name} is a new source: the user is asked to allow it (approval ${src.approval ?? "?"}, PKM › Activity › Approvals, or Settings › Phone notifications › Sources). Nothing was sent; call again later with the same request_id`, src.approval ? { approval: src.approval } : {});
+      if (src.state === "pending") return refuse("source-pending", `${src.name} is a new source: the user is asked to allow it (approval ${src.approval ?? "?"}, PKM › Needs You, or Settings › Phone notifications › Sources). Nothing was sent; call again later with the same request_id`, src.approval ? { approval: src.approval } : {});
       if (src.state === "blocked") return refuse("source-blocked", `the user blocked ${src.name} (Settings › Phone notifications › Sources)`);
       if (!src.enabled) return refuse("source-muted", `the user muted ${src.name} (Settings › Phone notifications › Sources); nothing was sent`);
       if (inWindow(src.quiet, at, config.timeZone || undefined)) return refuse("quiet-hours", `quiet hours of ${src.name}; nothing was sent`);

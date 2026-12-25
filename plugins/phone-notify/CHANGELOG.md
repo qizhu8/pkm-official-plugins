@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Texts name the page where you decide by its new name, Needs You (待办), as in PKM 5.1.29.
+
 ## 0.2.5
 
 - Sharing your phones with another of your machines that can't take them (for example, this plugin isn't installed

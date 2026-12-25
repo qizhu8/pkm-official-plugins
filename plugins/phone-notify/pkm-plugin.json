@@ -6,7 +6,7 @@
     "zh-hans": "手机通知"
   },
   "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -361,8 +361,8 @@
           "zh-hans": "允许 PKM 使用设备密钥"
         },
         "description": {
-          "en": "Once: approve it in Activity › Approvals (the keys stay in PKM's credential broker).",
-          "zh-hans": "只需一次：在 活动 › 审批 中批准（密钥保存在 PKM 的凭据代理中）。"
+          "en": "Once: approve it in Needs You (the keys stay in PKM's credential broker).",
+          "zh-hans": "只需一次：在 待办 中批准（密钥保存在 PKM 的凭据代理中）。"
         },
         "after": [
           "phone"
@@ -415,11 +415,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "1da146eae94ae478f4c70945cdb2fce4fcafa35e440b6079b89c3b3c9e166b89",
+    "dist/index.js": "dc0469ff7c5056929d53698a67eaa3ec0b5995b609de0a8dee2644b51e22a5b5",
     "ui/app.js": "1532815ab866a902d29b16b88e62602010815e91d4256d1b9e560cf909650e35",
-    "ui/index.html": "6e95c49999494ca922a08cedc9790aacd70250e90f79c949ecdf3632307e2753",
-    "ui/locales/en.js": "defa59f4233808053f0e4fd64f6bbf146b36da38c156b7f6a4b89abd9e257752",
-    "ui/locales/zh-hans.js": "9b2e598a9e30b4e0587436c709c2c9f42e5ea5cf2975248ec002bd38b3516e55",
+    "ui/index.html": "491a339fabdc75d6d34d9dbeeb1a8693004acc05e61d07b4693190678a003a56",
+    "ui/locales/en.js": "a0a586b83340fecabe1bdc46b40a79e7327e397d1581757afb34aa4010dd0c8d",
+    "ui/locales/zh-hans.js": "84b2d838da503ba6775f2e5206635c83b5dcc27bb9a111dfad0dbee5fc48826a",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ec4797282246911746402c96b9b286389795ba9ca428556d3398219bf5bbefaa",
