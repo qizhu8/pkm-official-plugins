@@ -13,6 +13,8 @@ pub struct SimWindow {
     pub elevated: bool,
     pub elements: Vec<Element>,
     pub color: [u8; 3],
+    pub class: String,
+    pub owner: Option<super::Owner>,
 }
 
 pub struct SimDesktop {
@@ -25,6 +27,8 @@ pub struct SimDesktop {
     held_keys: Vec<Key>,
     held_buttons: Vec<Button>,
     chord_logged: bool,
+    /// A window that appears in front after so many more input events (another app steals the focus).
+    popup: Option<(usize, SimWindow)>,
 }
 
 fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
@@ -32,7 +36,7 @@ fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
 }
 
 fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
-    SimWindow { app: app.into(), title: title.into(), rect, elevated: false, elements, color }
+    SimWindow { app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None }
 }
 
 impl SimDesktop {
@@ -49,12 +53,60 @@ impl SimDesktop {
             el("edit", "Text editor", 705, 440, 510, 280),
             el("menu item", "File", 705, 410, 40, 24),
         ]);
-        let explorer = win("explorer.exe", "Invoices - File Explorer", Rect { x: 200, y: 450, width: 460, height: 300 }, [245, 245, 235], vec![
+        let mut explorer = win("explorer.exe", "Invoices - File Explorer", Rect { x: 200, y: 450, width: 460, height: 300 }, [245, 245, 235], vec![
             el("list item", "2026-Q4.xlsx", 210, 500, 440, 30),
             el("list item", "old-invoices.zip", 210, 530, 440, 30),
         ]);
+        explorer.class = "CabinetWClass".into();
         SimDesktop { windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None }
+    }
+
+    /// Another program whose window title names an app of the scene.
+    fn browser() -> SimWindow {
+        win("chrome.exe", "notepad.exe - Untitled - Notepad", Rect { x: 700, y: 400, width: 520, height: 330 }, [255, 250, 240],
+            vec![el("edit", "Search the web", 705, 440, 510, 280)])
+    }
+
+    pub fn show_browser(&mut self) {
+        self.windows.insert(0, Self::browser());
+    }
+
+    /// The browser covers Notepad after `events` more input events (cursor steps, buttons, characters, keys).
+    pub fn steal_focus_after(&mut self, events: usize) {
+        self.popup = Some((events, Self::browser()));
+    }
+
+    /// As `steal_focus_after`, a small window over Notepad's top left corner only.
+    pub fn cover_corner_after(&mut self, events: usize) {
+        self.popup = Some((events, win("chrome.exe", "Chat", Rect { x: 700, y: 400, width: 200, height: 150 }, [255, 250, 240], vec![])));
+    }
+
+    /// Notepad's own Save As dialog, a file dialog that a Windows program shows for Notepad, and one it shows for Mail.
+    pub fn show_file_dialogs(&mut self) {
+        let mut dialog = |app: &str, title: &str, field: &str, owner: &str, y: i32| {
+            let mut w = win(app, title, Rect { x: 20, y, width: 400, height: 60 }, [240, 240, 240], vec![el("edit", field, 25, y + 10, 300, 30)]);
+            w.class = "#32770".into();
+            w.owner = Some(super::Owner { app: owner.into(), class: String::new() });
+            self.windows.insert(0, w);
+        };
+        dialog("notepad.exe", "Save As", "File name", "notepad.exe", 600);
+        dialog("PickerHost.exe", "Save a copy", "Copy name", "notepad.exe", 670);
+        dialog("PickerHost.exe", "Insert", "Attachment", "OUTLOOK.EXE", 735);
+    }
+
+    pub fn show_taskbar(&mut self) {
+        let mut bar = win("explorer.exe", "", Rect { x: 0, y: 760, width: 1280, height: 40 }, [20, 20, 20], vec![el("button", "Start", 600, 765, 40, 30)]);
+        bar.class = "Shell_TrayWnd".into();
+        self.windows.insert(0, bar);
+    }
+
+    fn event(&mut self) {
+        match self.popup.take() {
+            Some((0, w)) => self.windows.insert(0, w),
+            Some((n, w)) => self.popup = Some((n - 1, w)),
+            None => {}
+        }
     }
 
     pub fn show_password_dialog(&mut self) {
@@ -90,7 +142,8 @@ impl SimDesktop {
     }
 
     fn info(w: &SimWindow) -> WindowInfo {
-        WindowInfo { app: w.app.clone(), title: w.title.clone(), pid: 1000 + w.title.len() as u32, elevated: w.elevated, own: false }
+        WindowInfo { app: w.app.clone(), title: w.title.clone(), pid: 1000 + w.title.len() as u32, elevated: w.elevated, own: false,
+            class: w.class.clone(), owner: w.owner.clone(), inner: None }
     }
 
     fn focused_mut(&mut self) -> Option<&mut Element> {
@@ -188,15 +241,19 @@ impl Desktop for SimDesktop {
     }
 
     fn move_to(&mut self, p: Point) {
+        self.event();
         self.cursor = p;
     }
 
     fn button(&mut self, b: Button, down: bool) {
         if down {
+            self.log.push(format!("press in {}", self.window_at(self.cursor).app));
             self.held_buttons.push(b);
             return;
         }
         self.held_buttons.retain(|x| *x != b);
+        self.log.push(format!("release in {}", self.window_at(self.cursor).app));
+        self.event();
         let p = self.cursor;
         let Some(i) = self.top_at(p) else { return };
         // A click brings the window to the front and focuses the element.
@@ -213,11 +270,13 @@ impl Desktop for SimDesktop {
     }
 
     fn wheel(&mut self, dx: i32, dy: i32) {
-        self.log.push(format!("wheel {dx} {dy}"));
+        self.log.push(format!("wheel {dx} {dy} in {}", self.window_at(self.cursor).app));
     }
 
     fn key(&mut self, k: Key, down: bool) -> Result<(), String> {
         if down {
+            self.log.push(format!("key in {}", self.foreground().app));
+            self.event();
             self.held_keys.push(k);
             self.chord_logged = false;
             return Ok(());
@@ -239,19 +298,20 @@ impl Desktop for SimDesktop {
             e.value.get_or_insert_with(String::new).push_str(text);
         }
         self.log.push(format!("typed {n} characters"));
+        self.log.push(format!("text in {}", self.foreground().app));
+        self.event();
     }
 
-    fn focus_app(&mut self, app: &str, blocked: &dyn Fn(&WindowInfo) -> bool) -> Result<String, String> {
+    fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)> {
         let needle = app.to_lowercase();
-        let i = self.windows.iter().position(|w| w.app.to_lowercase().trim_end_matches(".exe") == needle.trim_end_matches(".exe")
-            || w.title.to_lowercase().contains(&needle)).ok_or_else(|| format!("no open window of {app}"))?;
-        if blocked(&Self::info(&self.windows[i])) {
-            return Err(format!("{app} is blocked"));
-        }
-        let w = self.windows.remove(i);
-        let title = w.title.clone();
+        self.windows.iter().enumerate().filter(|(_, w)| w.app.to_lowercase().trim_end_matches(".exe") == needle.trim_end_matches(".exe")
+            || w.title.to_lowercase().contains(&needle)).map(|(i, w)| (i as isize, Self::info(w))).collect()
+    }
+
+    fn raise(&mut self, window: isize) -> Result<(), String> {
+        let w = self.windows.remove(window as usize);
+        self.log.push(format!("focus {}", w.title));
         self.windows.insert(0, w);
-        self.log.push(format!("focus {title}"));
-        Ok(title)
+        Ok(())
     }
 }

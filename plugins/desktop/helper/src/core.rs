@@ -54,7 +54,7 @@ impl Button {
 }
 
 /// A top-level window (the one at a point, or the foreground one).
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct WindowInfo {
     /// Executable file name, e.g. `OUTLOOK.EXE`.
     pub app: String,
@@ -65,6 +65,22 @@ pub struct WindowInfo {
     /// One of this helper's own overlay windows.
     #[serde(rename = "self")]
     pub own: bool,
+    /// Window class: tells File Explorer's windows from the taskbar and the desktop, which are explorer.exe too.
+    #[serde(skip)]
+    pub class: String,
+    /// The window this one belongs to (a dialog's app), if any.
+    #[serde(skip)]
+    pub owner: Option<Owner>,
+    /// Executable of the child window that gets the input, when that is another program (embedded content).
+    #[serde(skip)]
+    pub inner: Option<String>,
+}
+
+/// The outermost owner of a window.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Owner {
+    pub app: String,
+    pub class: String,
 }
 
 /// An accessibility element (UI Automation on Windows).
@@ -107,8 +123,10 @@ pub trait Desktop: Send {
     fn wheel(&mut self, dx: i32, dy: i32);
     fn key(&mut self, k: keys::Key, down: bool) -> Result<(), String>;
     fn text(&mut self, text: &str);
-    /// Bring an open window of `app` (exe name or title words) to the front; its title.
-    fn focus_app(&mut self, app: &str, blocked: &dyn Fn(&WindowInfo) -> bool) -> Result<String, String>;
+    /// The open windows of `app` (exe name or title words), front to back, each with a handle for `raise`.
+    fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)>;
+    /// Bring a window of `find_windows` to the front.
+    fn raise(&mut self, window: isize) -> Result<(), String>;
     /// The scripted fake desktop behind this one, if it is that (test scenes).
     fn as_sim(&mut self) -> Option<&mut sim::SimDesktop> {
         None

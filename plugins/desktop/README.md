@@ -8,7 +8,7 @@ allow, for a limited time. Optional; Windows 10/11 (64-bit). Design: Phase 1 of 
 1. In PKM Chat you ask for something on your computer ("reply to Anna's invoice mail with the total"). The agent calls
    `desktop_task`; a card appears under its reply and **the same question on your screen**: *Let PKM control this
    computer for 30 min?* — Allow 30 min · 15 min · 120 min · Deny. Your click (on the screen or on the card) is the
-   consent; nothing happens before it.
+   consent; nothing happens before it. A task limited to some apps says *Apps: only notepad.exe* (see *App limit*).
 2. While it works, a purple frame marks the screen edge and a status bar at the top says *PKM is working · <task>* with
    Pause and Stop. The agent's cursor has a halo; the element it is about to click is outlined first.
 3. **You always win**: move the mouse, click or type and it pauses at once (*You moved the mouse — PKM paused*); only
@@ -21,6 +21,30 @@ allow, for a limited time. Optional; Windows 10/11 (64-bit). Design: Phase 1 of 
    your block list are handed to you (*Please do this yourself, then click Resume*).
 6. The card shows the action timeline in words ("click Send", "type 29 characters" — never what was typed) and the
    result. Screen images are never stored.
+
+## App limit
+
+`desktop_task {apps}` (and `apps.allow` of a `pkm.computer` v2 session) limits a task to programs. The card names exactly
+the programs that are enforced (`Word` becomes `winword.exe`), and **the helper** checks every action against the window
+that gets it, right before each button press, wheel turn, drop, key and character:
+
+- pointer actions: the window under the pointer; keys and typing: the active window; `focus_app`: the window it brings up.
+  What the window is called never counts, only its executable. A window whose program is not known is outside.
+- The block list, admin windows and Windows' sign-in windows are asked first: naming a blocked app does not unblock it.
+- An action outside is not done; the agent is told which app it was. After three, the task is handed to you; Resume lets
+  it go on under the same limit.
+- Dialogs of the app belong to it, also the file and print dialogs Windows shows for it (`PickerHost.exe`,
+  `PrintDialog.exe`, owned by its window). A store app counts by its own program, not by its frame
+  (`ApplicationFrameHost.exe`). `explorer.exe` means folder windows, not the taskbar, desktop, Start or Alt+Tab. Another
+  program's content inside the app's window (a web view) counts as the app, unless it is blocked.
+- Windows-key shortcuts, Alt+Tab, Alt+Esc, Ctrl+Esc and Print Screen are refused, and no key stays down between steps.
+
+Not limited (the card says so): the agent still **sees** the whole screen, and an allowed app may itself open another one
+(a link, a file) – the agent then cannot use that one. Also not covered: a program that has the name of an allowed one; a
+global shortcut another program registered; the pointer passes over other windows on its way (without a button down);
+`focus_app` taps Alt once in the active window, which Windows needs to let another come to the front; the microseconds
+between the check and Windows delivering the input; letting go of a drag whose start and end are both covered by another
+window that came up meanwhile.
 
 ## Privacy
 
@@ -55,6 +79,9 @@ Helper protocol: one JSON message per line on stdin/stdout — `hello`, `session
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it resumes only a pause the agent made itself (`ask_user`). |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here. |
 
+A machine that may start tasks here through PKM Portal needs `desktop_task_stop` in its granted tools too: Portal does not
+yet add it to `desktop_task`.
+
 `pkm.desktop` v1 (PKM's UI): `status`, `tasks.get|list`, `user.grant|control|confirm` (only a click: a view call with
 `userAction`, a local user client, or pkm.chat relaying its view's click), `history.clear`. `pkm.computer` v2
 (`@pkm/sdk/contracts/computer-v2`, environment `local-desktop`): `describe`, `session.open` (waits for the grant),
@@ -78,5 +105,6 @@ PKM_REPO=/path/to/pkm npm test      # + the real kernel: the pinned helper start
 ```
 
 The fake desktop harness is the real helper with `--backend sim` (Outlook-like mail, Notepad, File Explorer, a
-password dialog, a UAC prompt) and a scripted vision model. What needs real Windows (capture, UI Automation, SendInput,
+password dialog, a UAC prompt, a browser that covers Notepad or takes the focus, file dialogs, the taskbar) and a
+scripted vision model. What needs real Windows (capture, UI Automation, SendInput,
 Raw Input, the overlay) is in `files/desktop-520/acceptance.md` of the PKM design notes.

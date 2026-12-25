@@ -85,6 +85,8 @@ struct Session {
     paused: bool,
     blocked: Vec<String>,
     allowed: Vec<String>,
+    /// The task's app limit: the only programs it may use (empty: no limit).
+    only: Vec<String>,
     speed: Option<Speed>,
     labels: Value,
     title: String,
@@ -323,9 +325,9 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
     }
     std::thread::spawn(move || {
         let reply = (|| {
-            let (blocked, allowed, active, paused) = {
+            let (blocked, allowed, only, active, paused) = {
                 let s = shared.session.lock().unwrap();
-                (s.blocked.clone(), s.allowed.clone(), s.active, s.paused)
+                (s.blocked.clone(), s.allowed.clone(), s.only.clone(), s.active, s.paused)
             };
             if !active {
                 return json!({ "status": "paused", "reason": "no session", "results": [] });
@@ -341,7 +343,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 let at = map.to_screen(a["x"].as_f64().unwrap_or(0.0), a["y"].as_f64().unwrap_or(0.0));
                 overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
             }
-            let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, interrupt: &shared.interrupt, map,
+            let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map,
                 on_move: &|pt| overlay.halo(Some(pt)), on_target: &|r| overlay.target(r),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             let outcome = {
@@ -374,9 +376,11 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 "features": { "stream": false, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
         "session.begin" => {
+            let only = strings(&p["only"]);
+            let limit = only.len();
             {
                 let mut s = shared.session.lock().unwrap();
-                *s = Session { active: true, paused: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]),
+                *s = Session { active: true, paused: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only,
                     speed: p["speed"].as_str().and_then(Speed::parse), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
             }
@@ -385,7 +389,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             shared.last_physical.store(now_ms(), Ordering::SeqCst);
             shared.grace_until.store(now_ms() + GRACE_MS, Ordering::SeqCst);
             shared.status_text("working");
-            Ok(json!({ "active": true }))
+            // The plugin checks that the whole limit arrived: a helper that would not enforce it must not run the task.
+            Ok(json!({ "active": true, "only": limit }))
         }
         "overlay" => {
             let state = p["state"].as_str().unwrap_or("working");
@@ -469,7 +474,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         "sim.scene" if shared.backend == "sim" => {
             let mut desktop = shared.desktop.lock().unwrap();
-            sim_scene(desktop.as_mut(), p["show"].as_str().unwrap_or(""))
+            sim_scene(desktop.as_mut(), p)
         }
         "sim.state" if shared.backend == "sim" => {
             let mut desktop = shared.desktop.lock().unwrap();
@@ -501,13 +506,20 @@ impl Desktop for SimBox {
     fn wheel(&mut self, dx: i32, dy: i32) { self.0.wheel(dx, dy) }
     fn key(&mut self, k: crate::core::keys::Key, down: bool) -> Result<(), String> { self.0.key(k, down) }
     fn text(&mut self, t: &str) { self.0.text(t) }
-    fn focus_app(&mut self, app: &str, blocked: &dyn Fn(&crate::core::WindowInfo) -> bool) -> Result<String, String> { self.0.focus_app(app, blocked) }
+    fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
+    fn raise(&mut self, window: isize) -> Result<(), String> { self.0.raise(window) }
     fn as_sim(&mut self) -> Option<&mut crate::core::sim::SimDesktop> { Some(&mut self.0) }
 }
 
-fn sim_scene(desktop: &mut dyn Desktop, show: &str) -> Result<Value, String> {
+fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
     let sim = desktop.as_sim().ok_or("not the fake desktop")?;
+    let show = p["show"].as_str().unwrap_or("");
     match show {
+        "browser" => sim.show_browser(),
+        "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
+        "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
+        "file-dialogs" => sim.show_file_dialogs(),
+        "taskbar" => sim.show_taskbar(),
         "password" => sim.show_password_dialog(),
         "uac" => sim.show_uac(),
         other => return Err(format!("unknown scene {other}")),

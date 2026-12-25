@@ -12,16 +12,16 @@ const manifest = JSON.parse(fs.readFileSync(new URL("../pkm-plugin.json", import
 const bin = simHelper();
 const skip = bin ? false : "the helper cannot be built here (no cargo)";
 
-async function setup(t, script, { countdownMs = 400, approveTimeoutMs = 1500 } = {}) {
+async function setup(t, script, { countdownMs = 400, approveTimeoutMs = 1500, wrap = l => l, ...settings } = {}) {
   const links = [];
   const definition = createPlugin({
     lang: "en",
     timing: { countdownMs, approveTimeoutMs, grantTimeoutMs: 5000 },
-    link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; },
+    link: async () => { const l = wrap(stdioLink(bin)); links.push(l); await l.ready; return l; },
   });
   const model = fakeModel(script);
   const host = await createTestHost([{ manifest, definition }, model.plugin], {
-    "pkm.settings": { values: () => ({ values: { countdownSeconds: 3 } }) },
+    "pkm.settings": { values: () => ({ values: { countdownSeconds: 3, ...settings } }) },
   });
   t.after(async () => { for (const l of links) await l.kill(); await host.dispose(); });
   const helper = () => links[links.length - 1];
@@ -35,8 +35,8 @@ async function setup(t, script, { countdownMs = 400, approveTimeoutMs = 1500 } =
       await new Promise(r => setTimeout(r, 30));
     }
   };
-  const start = async goal => {
-    const out = await host.callTool("pkm.desktop", "desktop_task", { goal });
+  const start = async (goal, more = {}) => {
+    const out = await host.callTool("pkm.desktop", "desktop_task", { goal, ...more });
     return out.content ? JSON.parse(out.content[0].text) : out;
   };
   const click = async (card, button) => helper().request("sim.physical", { kind: "card", card, button });
@@ -198,4 +198,138 @@ test("the helper: the hand that just clicked Allow does not take over; later mov
   // The first Esc is a key like any other (it pauses); the second within 600 ms stops.
   await link.request("sim.physical", { kind: "esc" });
   assert.deepEqual(events, ["takeover", "takeover", "stop"]);
+});
+
+// ---- the app limit ("Apps: only …"): checked by the helper right before each input ---------------------------------
+
+const focusNotepad = () => act("Open Notepad", [{ type: "focus_app", app: "notepad" }]);
+const inEditor = { x: 960, y: 580 };
+const inMail = { x: 500, y: 200 };
+/** Run one scripted task limited to `apps`; `scene` is shown before it is allowed. */
+async function limited(t, apps, script, scene = null, until = s => s.state === "done") {
+  const env = await setup(t, script);
+  const { taskId } = await env.start("Write a note", { apps });
+  if (scene) await env.helper().request("sim.scene", scene);
+  await env.click("grant", "allow:30");
+  const task = await env.until(taskId, until);
+  const log = (await env.helper().request("sim.state")).log;
+  return { env, task, log, steps: task.steps.map(s => s.status), received: log.filter(l => /^(press|release|key|text|wheel .*) in /.test(l)).map(l => l.split(" in ")[1]) };
+}
+
+test("app limit: a click, typing or scrolling in another app does not happen; the model learns which app it was", { skip }, async t => {
+  const { env, task, steps, received } = await limited(t, ["notepad.exe"], [
+    focusNotepad,
+    () => act("Write in Notepad", [{ type: "click", ...inEditor }, { type: "type", text: "hi" }, { type: "scroll", ...inEditor, dx: 0, dy: 100 }]),
+    () => act("Look at the mail", [{ type: "click", ...inMail }, { type: "type", text: "never" }]),
+    () => act("Scroll the mail", [{ type: "scroll", ...inMail, dx: 0, dy: 100 }]),
+  ]);
+  assert.deepEqual(steps, ["completed", "completed", "denied", "denied"]);
+  assert.deepEqual([...new Set(received)], ["notepad.exe"]);
+  assert.match(task.steps[2].error, /OUTLOOK\.EXE.*notepad\.exe/);
+  assert.ok(env.model.state.seen.some(text => /denied: .*OUTLOOK\.EXE/.test(text)), "the refusal is in the model's next turn");
+});
+
+test("app limit: keys and focus changes outside the limit are refused, also through the taskbar and Alt+Tab", { skip }, async t => {
+  for (const [actions, scene] of [
+    [[{ type: "keypress", keys: ["CTRL", "A"] }]],
+    [[{ type: "focus_app", app: "outlook" }]],
+    [[{ type: "focus_app", app: "notepad.exe" }, { type: "keypress", keys: ["ALT", "TAB"] }]],
+    [[{ type: "focus_app", app: "notepad.exe" }, { type: "key_down", key: "ALT" }, { type: "keypress", keys: ["TAB"] }]],
+    [[{ type: "focus_app", app: "notepad.exe" }, { type: "keypress", keys: ["WIN", "R"] }]],
+    [[{ type: "focus_app", app: "notepad.exe" }, { type: "keypress", keys: ["CTRL", "SHIFT", "ESC"] }]],
+    [[{ type: "click", x: 620, y: 780 }], { show: "taskbar" }],
+  ]) {
+    const { steps, log } = await limited(t, ["notepad.exe", "explorer.exe"], [() => act("Go on", actions)], scene);
+    assert.deepEqual(steps, ["denied"], JSON.stringify(actions));
+    assert.ok(!log.some(l => /^press|^keys .*\+|focus Inbox/.test(l)), JSON.stringify(log));
+  }
+});
+
+test("app limit: another app that comes to the front between the check and the action gets nothing", { skip }, async t => {
+  // While the cursor travels to the editor; between two typed characters; over the end of a drag.
+  for (const [show, after, actions, most] of [
+    ["steal-focus", 3, [{ type: "click", ...inEditor }], 0],
+    ["steal-focus", 2, [{ type: "type", text: "secret plans" }], 3],
+    ["cover-corner", 35, [{ type: "drag", path: [inEditor, { x: 800, y: 500 }] }], 0],
+  ]) {
+    const env = await setup(t, [focusNotepad, () => act("Write", actions)]);
+    const { taskId } = await env.start("Write a note", { apps: ["notepad.exe"] });
+    await env.click("grant", "allow:30");
+    await env.until(taskId, s => s.steps[0]?.status === "completed");
+    await env.helper().request("sim.scene", { show, after });
+    const task = await env.until(taskId, s => s.state === "done");
+    const { log } = await env.helper().request("sim.state");
+    assert.equal(task.steps[1].status, "denied", JSON.stringify([actions, log]));
+    assert.match(task.steps[1].error, /chrome\.exe/);
+    assert.ok(!log.some(l => l.endsWith("in chrome.exe")), JSON.stringify(log));
+    assert.ok(log.filter(l => l.startsWith("text in")).length <= most, JSON.stringify(log));
+  }
+});
+
+test("app limit: a window title that names the allowed app lets no other program through", { skip }, async t => {
+  const { steps, received } = await limited(t, ["Notepad"], [() => act("Write", [{ type: "click", ...inEditor }]), () => act("Write", [{ type: "type", text: "x" }])],
+    { show: "browser" });
+  assert.deepEqual([steps, received], [["denied", "denied"], []]);
+});
+
+test("app limit: dialogs of the allowed app work, also the file dialog Windows shows for it; another app's does not", { skip }, async t => {
+  const { steps, received } = await limited(t, ["notepad.exe"], [
+    () => act("Name the file", [{ type: "click", x: 100, y: 625 }, { type: "type", text: "a" }]),
+    () => act("Name the copy", [{ type: "click", x: 100, y: 695 }, { type: "type", text: "b" }]),
+    () => act("Attach a file", [{ type: "click", x: 100, y: 760 }]),
+  ], { show: "file-dialogs" });
+  assert.deepEqual(steps, ["completed", "completed", "denied"]);
+  assert.deepEqual([...new Set(received)], ["notepad.exe", "PickerHost.exe"]);
+});
+
+test("app limit: the block list wins over it, and without a limit every app that is not blocked works", { skip }, async t => {
+  const script = () => [() => act("Focus", [{ type: "focus_app", app: "notepad" }]), () => act("Write", [{ type: "click", ...inEditor }]), () => act("Read", [{ type: "click", ...inMail }])];
+  const free = await limited(t, undefined, script());
+  assert.deepEqual(free.steps, ["completed", "completed", "completed"]);
+  const env = await setup(t, [() => act("Write", [{ type: "click", ...inEditor }])], { blockedApps: ["notepad.exe"] });
+  const { taskId } = await env.start("Write", { apps: ["notepad.exe"] });
+  await env.click("grant", "allow:30");
+  const task = await env.until(taskId, s => s.state === "handoff");
+  assert.match(task.banner.text, /blocked/);
+});
+
+test("app limit: the third refusal hands the task to the user, who resumes it; the card names programs and says what is not limited", { skip }, async t => {
+  const outside = () => act("Look at the mail", [{ type: "click", ...inMail }]);
+  const env = await setup(t, [outside, outside, outside, outside]);
+  const { taskId } = await env.start("Write a note", { apps: ["Word", "notepad.exe"] });
+  const lines = (await env.helper().request("sim.state")).overlay.card.lines.join("\n");
+  assert.match(lines, /only winword\.exe, notepad\.exe/);
+  assert.match(lines, /still sees the whole screen; these may open other apps/);
+  await env.click("grant", "allow:30");
+  const handed = await env.until(taskId, s => s.state === "handoff");
+  assert.deepEqual(handed.steps.map(s => s.status), ["denied", "denied", "handoff"]);
+  assert.match(handed.banner.text, /OUTLOOK\.EXE/);
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
+  const done = await env.until(taskId, s => s.state === "done");
+  assert.equal(done.steps[3].status, "denied", "resuming does not lift the limit");
+});
+
+test("app limit: pkm.computer v2 sessions are limited by apps.allow; a limit that names no program is refused", { skip }, async t => {
+  const env = await setup(t, []);
+  const opening = env.host.call("pkm.computer", "session.open", { environment: "local-desktop", executionId: "x", title: "Note", apps: { allow: ["notepad.exe"] } });
+  while (!(await env.helper()?.request("sim.state"))?.overlay?.card) await new Promise(r => setTimeout(r, 20));
+  await env.click("grant", "allow:30");
+  const { sessionId } = await opening;
+  await env.host.call("pkm.computer", "observe", { sessionId });
+  const r = await env.host.call("pkm.computer", "act", { sessionId, intent: "Read", actions: [{ type: "click", ...inMail }] });
+  assert.equal(r.status, "denied");
+  await env.host.call("pkm.computer", "session.close", { sessionId });
+  await assert.rejects(env.start("Note", { apps: ["  "] }), /program/);
+  await assert.rejects(env.host.call("pkm.computer", "session.open", { environment: "local-desktop", executionId: "x", title: "Note", apps: { allow: ["  "] } }), /program/);
+});
+
+test("app limit: a helper that does not confirm the limit never runs the task", { skip }, async t => {
+  // As helper 0.1.0: it does not know `only`.
+  const wrap = l => { const { request } = l; l.request = (op, { only: _, ...params } = {}, ms) => request(op, params, ms); return l; };
+  const env = await setup(t, [focusNotepad], { wrap });
+  const { taskId } = await env.start("Write a note", { apps: ["notepad.exe"] });
+  await env.click("grant", "allow:30");
+  const task = await env.until(taskId, s => s.state === "failed");
+  assert.match(task.reason, /does not enforce the app limit/);
+  assert.equal(task.steps.length, 0);
 });
