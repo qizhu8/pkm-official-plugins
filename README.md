@@ -69,6 +69,7 @@ See the PKM design note "plugin repositories" for the split between the PKM core
 npm ci && npm run build          # every plugin: typecheck, bundle, pin
 npm test                         # unit tests on the SDK test host (@pkm/sdk/testing); needs nothing else
 PKM_REPO=/path/to/pkm npm test   # + the tests that need a real kernel or PKM's core plugins (skipped without PKM_REPO)
+node /path/to/pkm/framework/tests/official.mjs realbrowser   # before publishing: check + every test incl. UI, a skipped test fails (PKM 5.1.30)
 PKM_REPO=/path/to/pkm npm run check   # pkm-plugin check for every plugin in a throwaway kernel (scripts/check.mjs)
 ```
 
