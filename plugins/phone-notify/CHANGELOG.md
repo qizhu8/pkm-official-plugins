@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- **PKM needs you** (on by default): whatever waits on PKM's Needs You page for more than two minutes reaches your phone:
+  a goal to confirm, a question, an approval, a sync conflict. It is one notification for all of it and says only how many
+  things wait. What they are is not sent through Bark's and Apple's servers.
+- Sync conflicts and Chat tasks that wait for you are part of it, so they no longer arrive twice.
+
 ## 0.2.6
 
 - Texts name the page where you decide by its new name, Needs You (待办), as in PKM 5.1.29.

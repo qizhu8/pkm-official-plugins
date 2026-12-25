@@ -218,6 +218,7 @@ test("PKM Chat results only for Chats you ask for (once or always); agent job st
   assert.equal(w.bark.pushes.length, 1);
   assert.deepEqual((await w.phone.model.recentChats()).map(c => c.chat), ["chat-7"], "the Sources page lists recent Chats");
   await w.phone.model.setRule("chat", { ...(await w.phone.model.rules()).chat, scope: "all" });
+  await w.phone.model.setRule("needs", { ...(await w.phone.model.rules()).needs, enabled: false });
   await definition.events["chat.turn.completed"]({ kind: "event", payload: { ...done, sessionId: "chat-8", outcome: "blocked", blocker: { reason: "needs your login" } } }, w.ctx);
   assert.match(w.bark.pushes.at(-1).body, /needs your login/);
 
@@ -240,6 +241,10 @@ test("PKM Chat results only for Chats you ask for (once or always); agent job st
 test("events reach the rules through the plugin's subscriptions (approvals after a delay)", async t => {
   const w = await world(t);
   await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  const conflict = { kind: "event", topic: "sync.conflict", payload: { targetId: "papers", conflictId: "k0", choiceRequired: 1 } };
+  await definition.events["sync.conflict"](conflict, w.ctx);
+  assert.equal(w.bark.pushes.length, 0, "part of PKM needs you");
+  await w.phone.model.setRule("needs", { ...(await w.phone.model.rules()).needs, enabled: false });
   await definition.events["sync.conflict"]({ kind: "event", topic: "sync.conflict", payload: { targetId: "papers", conflictId: "k1", choiceRequired: 1 } }, w.ctx);
   assert.match(w.bark.pushes.at(-1).title, /conflict in papers/);
   await w.phone.model.setRule("approvals", { ...(await w.phone.model.rules()).approvals, enabled: true, delayMinutes: 0 });
@@ -372,4 +377,35 @@ test("a machine that refuses My devices is not asked again on every Portal chang
   assert.equal(calls, first + 2, "it came back online");
   assert.equal((await w.phone.syncPeers())[0].ok, false, "Share now always tries");
   assert.equal(calls, first + 3);
+});
+
+test("PKM needs you: one push for everything that still waits after the delay, without any content; again only for something new", async t => {
+  let items = [];
+  const w = await world(t);
+  const call = w.ctx.call;
+  w.ctx.call = (cap, method, ...rest) => cap === "pkm.attention" ? Promise.resolve({ items }) : call.call(w.ctx, cap, method, ...rest);
+  await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  const look = () => internals.lookAtNeeds(w.ctx, w.phone), sent = () => w.bark.pushes.filter(p => /PKM needs you/.test(p.title));
+  items = [{ key: "pkm.chat/goal:c1", ref: "r1", requiresAction: true, reason: { en: "Secret project: confirm the goal" } }, { key: "x/dot", ref: "r9" }];
+  await look();
+  w.advance(60_000); await look();
+  assert.equal(sent().length, 0, "you may still be at the computer");
+  const approval = state => definition.events["pkm.approval.changed"]({ kind: "event", payload: { id: "ap1", state, owner: "pkm.chat", title: "Run rm -rf" } }, w.ctx);
+  await approval("pending");
+  w.advance(61_000); await look();
+  assert.equal(sent().length, 1);
+  const p = sent()[0];
+  assert.deepEqual([p.title, p.body, p.badge, p.url, p.level], ["PKM needs you", "2 things are waiting for your answer. Open PKM › Needs You.", 2, undefined, "timeSensitive"]);
+  assert.ok(!/Secret|rm -rf|linux|c1/.test(JSON.stringify(p)), JSON.stringify(p));
+  for (let i = 0; i < 5; i++) { w.advance(10 * 60_000); await look(); }
+  assert.equal(sent().length, 1, "the same things are not repeated");
+  items = [...items, { key: "pkm.chat/question:c2", ref: "r2", requiresAction: true }]; await look();
+  items = items.filter(i => i.ref !== "r2"); w.advance(3 * 60_000); await look();
+  assert.equal(sent().length, 1, "answered within the delay");
+  items = [{ key: "pkm.chat/goal:c1", ref: "r3", requiresAction: true }]; await approval("approved"); await look();
+  w.advance(3 * 60_000); await look();
+  assert.equal(sent().length, 2, "a new question of the same Chat");
+  await w.phone.model.setRule("needs", { ...(await w.phone.model.rules()).needs, enabled: false });
+  items = [{ key: "pkm.chat/goal:c3", ref: "r4", requiresAction: true }]; w.advance(3 * 60_000); await look(); w.advance(3 * 60_000); await look();
+  assert.equal(sent().length, 2);
 });

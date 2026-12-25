@@ -11,7 +11,7 @@ export type Severity = (typeof SEVERITIES)[number];
 const RANK: Record<Severity, number> = { info: 0, warn: 1, error: 2 };
 export const severityAtLeast = (s: Severity, min: Severity) => RANK[s] >= RANK[min];
 
-export const RULE_IDS = ["approvals", "sync", "plugins", "portal", "jobs", "agentjobs", "chat", "desktop"] as const;
+export const RULE_IDS = ["needs", "approvals", "sync", "plugins", "portal", "jobs", "agentjobs", "chat", "desktop"] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 
 export interface RuleSetting {
@@ -25,12 +25,13 @@ export interface RuleSetting {
   devices: string[];
   /** chat: "watched" — only Chats and tasks you asked for ("notify my phone when the result is ready"); "all". */
   scope?: "watched" | "all";
-  /** approvals: push only when it is still waiting after this many minutes (you are probably away). */
+  /** needs, approvals: push only when it is still waiting after this many minutes (you are probably away). */
   delayMinutes?: number;
 }
 
 /** Every source is the user's choice; approvals are off until the user turns them on (then after 5 minutes). */
 export const DEFAULT_RULES: Record<RuleId, RuleSetting> = {
+  needs: { enabled: true, level: "timeSensitive", group: "PKM", quiet: null, minSeverity: "info", devices: [], delayMinutes: 2 },
   approvals: { enabled: false, level: "timeSensitive", group: "PKM approvals", quiet: null, minSeverity: "warn", devices: [], delayMinutes: 5 },
   sync: { enabled: true, level: "active", group: "PKM GitHub Sync", quiet: null, minSeverity: "warn", devices: [] },
   plugins: { enabled: true, level: "active", group: "PKM plugins", quiet: null, minSeverity: "error", devices: [] },
@@ -82,11 +83,28 @@ export interface Alert {
   place: Place;
   /** Bark `id`: a newer alert about the same thing replaces the older notification on the phone. */
   replaces?: string;
+  /** A pager: no machine name in the title, no link; it says only that something waits. */
+  plain?: boolean;
+  /** The number on the app's icon. */
+  badge?: number;
   /** PKM Chat: the Chat (session) it is about, for "notify my phone when the result is ready". */
   chat?: string;
 }
 
 const clip = (s: unknown, n = 160) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+
+// ---- everything that waits for the user (Needs You) --------------------------------------------------------------------
+
+/** The pager: what waits is read in PKM, never sent through Bark's and Apple's servers. */
+export function needsAlert(count: number, key: string): Alert {
+  return {
+    rule: "needs", severity: "warn", key: `needs:${key}`, replaces: "pkm-needs-you", plain: true, badge: count,
+    title: T("PKM needs you", "PKM 需要你"),
+    body: count === 1 ? T("Something is waiting for your answer. Open PKM › Needs You.", "有一件事在等你处理。请打开 PKM › 待办。")
+      : T(`${count} things are waiting for your answer. Open PKM › Needs You.`, `有 ${count} 件事在等你处理。请打开 PKM › 待办。`),
+    place: {},
+  };
+}
 
 // ---- approvals -------------------------------------------------------------------------------------------------------
 
