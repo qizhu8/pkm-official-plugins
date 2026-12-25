@@ -132,7 +132,7 @@ PKM.i18n.register("en", {
   "rb.perm.ask": "Ask",
   "rb.perm.allow": "Allow",
   "rb.perm.block": "Block",
-  "rb.agents.hint": "Agents cannot use this identity unless you allow it, for a limited time: here, or when an agent asks (the request shows above, in Activity › Approvals and as a notice). Its windows show a red badge while they may; sign-in, verification and payment pages come back to you, and sending or buying needs your confirmation.",
+  "rb.agents.hint": "Agents cannot use this identity unless you allow it, for a limited time: here, or when an agent asks (the request shows above, in Needs You and as a notice). Its windows show a red badge while they may; sign-in, verification and payment pages come back to you, and sending or buying needs your confirmation.",
   "rb.kind.control": "Read and drive pages",
   "rb.kind.audio": "Audio (record tabs, feed the microphone)",
   "rb.kind.cookies": "Cookie values",

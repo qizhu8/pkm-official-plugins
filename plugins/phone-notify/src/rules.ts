@@ -97,8 +97,8 @@ export function approvalAlert(a: ApprovalLike): Alert {
   return {
     rule: "approvals", severity: "warn", key: `approval:${a.id}`, replaces: `approval-${a.id}`.slice(0, 64),
     title: T(`Waiting for your approval: ${what}`, `等待你批准：${what}`),
-    body: T(`${who ? `${who} asks. ` : ""}Nothing happens until you decide. Open PKM › Activity › Approvals to approve or deny.`,
-      `${who ? `${who} 请求。` : ""}在你决定之前什么都不会发生。打开 PKM › 活动 › 审批 来批准或拒绝。`),
+    body: T(`${who ? `${who} asks. ` : ""}Nothing happens until you decide. Open PKM › Needs You to approve or deny.`,
+      `${who ? `${who} 请求。` : ""}在你决定之前什么都不会发生。打开 PKM › 待办 来批准或拒绝。`),
     place: { route: "shell/approvals" },
   };
 }

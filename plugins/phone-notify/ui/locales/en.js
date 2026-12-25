@@ -56,7 +56,7 @@ PKM.i18n.register("en", {
   "pn.saving": "Saving…",
   "pn.settings.who": "Who may notify you",
   "pn.settings.critical": "Critical alerts from programs, agents and machines (unless a source says otherwise)",
-  "pn.critical.ask": "Ask me each time (Activity › Approvals)",
+  "pn.critical.ask": "Ask me each time (Needs You)",
   "pn.critical.allow": "Allow",
   "pn.critical.never": "Never",
   "pn.settings.criticalPkm": "PKM's own rules may send critical alerts (when a rule is set to Critical)",
@@ -203,7 +203,7 @@ PKM.i18n.register("en", {
   "pn.person.byYou": "notified by you only",
   "pn.person.sourcesNote": "Which programs, agents or machines may notify them: Sources › a source › Edit.",
   "pn.settings.newSources": "A program, agent or machine that sends for the first time",
-  "pn.newSources.ask": "Waits until I allow it (Activity › Approvals)",
+  "pn.newSources.ask": "Waits until I allow it (Needs You)",
   "pn.newSources.allow": "Is allowed at once",
   "pn.newSources.block": "Is blocked"
 });

@@ -15,7 +15,7 @@ other machines can notify you — or people you invite — through one provider-
      installed, click **Bark is installed: next** and scan the second code with the iPhone camera: Bark registers with
      its server and PKM adds the phone by itself, from any network. Or paste the phone's address (Bark: Server List ›
      api.day.app › Copy Address and Key).
-   - **Let PKM use the device keys** — once, in Activity › Approvals (the keys live in PKM's credential broker).
+   - **Let PKM use the device keys** — once, in Needs You (the keys live in PKM's credential broker).
    - **Send a test notification**.
 3. Sources (Settings › Phone notifications › Sources) decide what may push: PKM's own (approvals are off until you
    turn them on) and each program, agent or machine, which waits for your OK the first time it sends.
@@ -49,7 +49,7 @@ PKM's own sources (each also has a minimum severity):
 
 **Programs, agents, plugins and machines** are sources too: `pkm call phone_notify --as myserver` is the source
 `program:myserver`, an MCP client `mcp:<name>`, a plugin `plugin:<id>`, another machine `peer:<Host ID>`. A source
-appears on its first push and **waits until you allow it** (an approval in Activity › Approvals, or Allow on the
+appears on its first push and **waits until you allow it** (an approval in Needs You, or Allow on the
 Sources page; Settings can allow or block new sources instead). Your own Mine machines are allowed at once. Per
 source: mute, highest level, critical alerts (as in Settings, ask, allow, never), group, quiet hours, devices, and which
 people it may also notify. Revoke forgets it (its next push asks again); Block refuses it.

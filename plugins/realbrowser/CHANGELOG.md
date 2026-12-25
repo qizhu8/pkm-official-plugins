@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- Cookie values, stored site data and network exports with secrets can be shown, copied and exported only on the computer PKM runs on, not from a paired browser or phone.
+- Texts name the page where you decide by its new name, Needs You (待办), as in PKM 5.1.29.
+
 ## 0.7.1
 
 - Chromium and the small helper programs (the Linux secret service check, `pactl`) start through `@pkm/sdk/process`
