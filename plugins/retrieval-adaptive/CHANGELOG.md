@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4
+
+- Settings › Retrieval learning fits a side bar (340 px): the table of model versions scrolls in its own box instead of
+  the whole page.
+
 ## 1.1.3
 
 - UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for permissions; no change in behaviour).

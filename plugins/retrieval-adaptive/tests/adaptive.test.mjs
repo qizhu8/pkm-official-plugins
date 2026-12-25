@@ -3,8 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { createTestHost } from "@pkm/sdk/testing";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { needsPkm, needsScheduler, pkmRepo } from "../../../test-support/pkm.mjs";
+import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs";
 import definition, { testing } from "../dist/index.js";
 
 const manifest = JSON.parse(fs.readFileSync(new URL("../pkm-plugin.json", import.meta.url), "utf8"));
@@ -276,4 +277,18 @@ test("through pkm.retrieval: a shadow model leaves search results untouched, a p
   assert.deepEqual(promoted.online_learning, { applied: true, provider: ID, model_version: run.version });
   await host.call(ID, "rollback");
   assert.deepEqual((await search()).hits.map(h => h.skill_id), L1);
+});
+
+test("Retrieval learning in a side bar (340 px): the versions table scrolls in its own box, not the page", { skip: needsBrowser }, async t => {
+  const h = await setup(t);
+  await play(h, syntheticSearches());
+  await h.call("train");
+  for (const locale of ["en-US", "zh-CN"]) {
+    const page = await openView(t, fileURLToPath(new URL("../ui", import.meta.url)), { width: 340, locale, capability: (_name, method, args) => h.call(method, args) });
+    await page.locator("#versions tr").first().waitFor();
+    if (process.env.PKM_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.PKM_SCREENSHOTS, `adaptive-340-${locale}.png`), fullPage: true });
+    assert.equal(await overflow(page), 0, locale);
+    const box = await page.locator("#versions").evaluate(e => { const b = e.closest("table").parentElement; return { wide: b.scrollWidth > b.clientWidth, tall: b.clientHeight >= e.closest("table").offsetHeight }; });
+    assert.deepEqual(box, { wide: true, tall: true }, "all of the table can be reached");
+  }
 });
