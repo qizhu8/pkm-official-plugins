@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 20,
+  "sequence": 21,
   "plugins": [
     {
       "id": "example.hello",
@@ -725,6 +725,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "b0b069b635b80550ad83c612b0cde042317fc6b611d0e23a10a684671d8bbcc9",
+            "size": 170340,
+            "path": "artifacts/pkm.phone-notify-0.3.0.tgz"
+          },
+          "manifestSha256": "9a6efb538eaa5dc8c1e6bdd6b92d7fcbce9c96f4a80176303246d5b81c8a70dc",
+          "changelog": "- **PKM needs you** (on by default): whatever waits on PKM's Needs You page for more than two minutes reaches your phone:\n  a goal to confirm, a question, an approval, a sync conflict. It is one notification for all of it and says only how many\n  things wait. What they are is not sent through Bark's and Apple's servers.\n- Sync conflicts and Chat tasks that wait for you are part of it, so they no longer arrive twice.",
+          "publishedAt": "2026-12-25T03:42:26.156Z"
+        },
+        {
           "version": "0.2.6",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1128,6 +1145,13 @@
       "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
       "versions": [
         {
+          "version": "1.8.0",
+          "plugins": {
+            "pkm.phone-notify": "0.3.0"
+          },
+          "changelog": "pkm.phone-notify 0.3.0"
+        },
+        {
           "version": "1.7.0",
           "plugins": {
             "pkm.phone-notify": "0.2.6"
@@ -1186,5 +1210,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T02:44:44.588Z"
+  "generatedAt": "2026-12-25T03:42:26.156Z"
 }
