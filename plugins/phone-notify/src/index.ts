@@ -9,6 +9,7 @@
  * - `phone_sync`: internal, between the user's Mine machines (through pkm.portal plugin.call).
  */
 import { definePlugin, PkmCallError, requestPermission, setupProvider, SetupError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
+import { lookAtNeeds, lookSoon, noteApproval } from "./needs.js";
 import { isLevel, normalizeServer, egressOf, PUBLIC_SERVER, type Level } from "./bark.js";
 import { validWindow } from "./limits.js";
 import type { Config, Source } from "./model.js";
@@ -171,6 +172,8 @@ async function onApproval(event: PkmEvent, ctx: PluginContext) {
   if (event.kind !== "event" || !a?.id) return;
   const phone = phoneOf(ctx);
   if (a.state === "approved") void phone.welcome().catch(() => undefined);
+  await noteApproval(ctx, a, phone.now());
+  await lookSoon(ctx);
   const decided = a as ApprovalLike & { action?: string; resource?: string };
   if (a.owner === ctx.id && decided.action === "phone.source" && decided.resource && (a.state === "approved" || a.state === "denied")) {
     const src = await phone.model.source(decided.resource);
@@ -197,9 +200,8 @@ async function fireDue(ctx: PluginContext) {
   for (const e of (await ctx.store.list<{ at: number; approval: ApprovalLike }>({ prefix: "due:", limit: 200 })).entries) {
     if (e.value.at > Date.now()) continue;
     await ctx.store.commit({ changes: [{ key: e.key, value: null }] });
-    let current: ApprovalLike | null = null;
-    try { current = await ctx.call<ApprovalLike>("pkm.approvals", "get", { id: e.value.approval.id }); } catch { current = null; }
-    if (current?.state === "pending") await phone.alert(approvalAlert(current));
+    // Still pending: a decision, an expiry or a withdrawal would have removed this entry (onApproval).
+    await phone.alert(approvalAlert(e.value.approval));
   }
   await armDue(ctx);
 }
@@ -248,6 +250,7 @@ const alertOf = (f: (p: Record<string, unknown>, topic: string) => ReturnType<ty
 export default definePlugin({
   async activate(ctx) {
     await ctx.timers.set("tick", { everyMs: 5 * 60_000 }).catch(error => ctx.log.warn(`timer: ${(error as Error).message}`));
+    await lookSoon(ctx).catch(error => ctx.log.warn(`timer: ${(error as Error).message}`));
   },
   async deactivate(ctx) { phoneOf(ctx).stopPairing(); phones.delete(ctx.dataDir); },
 
@@ -364,7 +367,9 @@ export default definePlugin({
   events: {
     "pkm.approval.changed": onApproval,
     "sync.failed": alertOf((p, topic) => syncAlert(topic, p)),
-    "sync.conflict": alertOf((p, topic) => syncAlert(topic, p)),
+    "attention.changed": async (_event, ctx) => { await lookSoon(ctx); },
+    // Paged with everything else that waits (Needs You), unless that is off.
+    "sync.conflict": async (event, ctx) => { if (!(await ruleEnabled(phoneOf(ctx), "needs"))) await alertOf((p, topic) => syncAlert(topic, p))(event, ctx); },
     "$kernel.plugin.crashed": alertOf((p, topic) => pluginAlert(topic, p, PLUGIN)),
     "$kernel.plugin.over-budget": alertOf((p, topic) => pluginAlert(topic, p, PLUGIN)),
     "workflows.actions.run": alertOf(p => actionAlert(p)),
@@ -373,7 +378,7 @@ export default definePlugin({
       if (event.kind !== "event" || typeof p.sessionId !== "string") return;
       await phoneOf(ctx).model.noteChat(p.sessionId, String(p.outcome ?? ""), Date.now());
       const alert = chatAlert(p);
-      if (alert) await phoneOf(ctx).alert(alert);
+      if (alert && !(p.outcome === "blocked" && await ruleEnabled(phoneOf(ctx), "needs"))) await phoneOf(ctx).alert(alert);
     },
     "agent.session.message": alertOf(p => agentJobAlert(p)),
     "desktop.task.changed": alertOf((p, topic) => desktopAlert(topic, p)),
@@ -384,6 +389,7 @@ export default definePlugin({
   timers: {
     tick: async (_t, ctx) => tick(ctx),
     due: async (_t, ctx) => fireDue(ctx),
+    needs: async (_t, ctx) => lookAtNeeds(ctx, phoneOf(ctx)),
   },
 
   links: {
@@ -406,4 +412,4 @@ import * as limitsLib from "./limits.js";
 import * as syncLib from "./sync.js";
 import * as rulesLib from "./rules.js";
 /** For tests only: the pure parts and the service. */
-export const internals = { bark: barkLib, limits: limitsLib, sync: syncLib, rules: rulesLib, Phone, canonical, validWindow, usePhone, phoneOf };
+export const internals = { lookAtNeeds, bark: barkLib, limits: limitsLib, sync: syncLib, rules: rulesLib, Phone, canonical, validWindow, usePhone, phoneOf };

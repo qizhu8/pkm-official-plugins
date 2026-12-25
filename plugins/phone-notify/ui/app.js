@@ -19,7 +19,7 @@
   const when = ms => new Date(ms).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "short", timeStyle: "short" });
   const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
   const LEVELS = ["passive", "active", "timeSensitive", "critical"];
-  const RULES = ["approvals", "sync", "plugins", "portal", "jobs", "agentjobs", "chat", "desktop"];
+  const RULES = ["needs", "approvals", "sync", "plugins", "portal", "jobs", "agentjobs", "chat", "desktop"];
   const option = (value, text, selected) => el("option", { value, textContent: text, selected: value === selected });
   const levelSelect = (value, max = "critical") => el("select", { className: "pkm-select" }, ...LEVELS.slice(0, LEVELS.indexOf(max) + 1).map(l => option(l, t(`pn.level.${l}`), value)));
   const timeInput = value => el("input", { className: "pkm-input pn-time", type: "time", value: value ?? "" });
@@ -250,6 +250,7 @@
       const level = levelSelect(r.level); level.onchange = () => save(id, { level: level.value });
       const min = el("select", { className: "pkm-select" }, ...["info", "warn", "error"].map(s => option(s, t(`pn.severity.${s}`), r.minSeverity)));
       min.onchange = () => save(id, { minSeverity: min.value });
+      if (id === "needs") min.hidden = true;
       const from = timeInput(r.quiet?.from), to = timeInput(r.quiet?.to);
       const quiet = () => save(id, { quiet: from.value && to.value ? { from: from.value, to: to.value } : null });
       from.onchange = to.onchange = quiet;
@@ -262,7 +263,7 @@
         scope.onchange = () => save(id, { scope: scope.value });
         what.append(scope);
       }
-      if (id === "approvals") {
+      if (id === "needs" || id === "approvals") {
         const delay = el("input", { className: "pkm-input pn-num", type: "number", min: 0, max: 240, value: r.delayMinutes ?? 5 });
         delay.onchange = () => save(id, { delayMinutes: Number(delay.value) });
         what.append(el("label", { className: "pn-row pkm-meta" }, el("span", { textContent: t("pn.rule.delay") }), delay));

@@ -37,6 +37,8 @@ export interface Caller {
 }
 
 export interface SendInput {
+  /** PKM's own pager: the title goes out without the machine name. */
+  plain?: boolean;
   title: string;
   body: string;
   level?: string;
@@ -342,7 +344,7 @@ export class Phone {
       return record({ ...base, state: "refused", recipient, reason: locked ? "keys-locked" : "keys-unavailable", message: (error as Error).message }, title);
     }
     const push: Push = {
-      title: label ? `[${label}] ${title}` : title, body, level: level0,
+      title: label && !input.plain ? `[${label}] ${title}` : title, body, level: level0,
       group: (src?.group || input.group || src?.name || "PKM").slice(0, LIMITS.group),
       url: this.linkFor(input.url, config.linkStyle), sound: input.sound ? String(input.sound).slice(0, LIMITS.sound) : undefined,
       badge: Number.isInteger(input.badge) ? input.badge : undefined, id: input.replaces,
@@ -408,7 +410,7 @@ export class Phone {
       return null;
     }
     const url = alert.place.link ?? (alert.place.route ? `pkm://phone/open/${encodeURIComponent(alert.place.route)}` : undefined);
-    const receipt = await this.send({ title: watch?.title ? `${title} · ${watch.title}` : title, body, level: ruleLevel(r, config.criticalFromPkm), group: r.group, url, source: `rule:${alert.rule}`,
+    const receipt = await this.send({ ...(alert.plain ? { plain: true } : {}), ...(alert.badge !== undefined ? { badge: alert.badge } : {}), title: watch?.title ? `${title} · ${watch.title}` : title, body, level: ruleLevel(r, config.criticalFromPkm), group: r.group, url, source: `rule:${alert.rule}`,
       replaces: alert.replaces, ...(r.devices.length === 1 ? { device: r.devices[0] } : {}), ...(r.devices.length > 1 ? { devicesIn: r.devices } : {}) }, { kind: "kernel", id: "kernel", label: "PKM" });
     if (receipt.state === "delivered" || receipt.state === "partial") {
       await this.model.remember(`rule:${alert.key}`, receipt);

@@ -152,10 +152,10 @@ test("one kernel: consent, test, agents and programs as sources, critical approv
   const hh = new Date().getUTCHours();
   const hhmm = n => `${String((n + 24) % 24).padStart(2, "0")}:00`;
   await cap("rules.set", { id: "sync", patch: { quiet: { from: hhmm(hh - 1), to: hhmm(hh + 1) } } });
-  await publish("sync.conflict", { targetId: "notes", conflictId: "k1", choiceRequired: 2 });
+  await publish("sync.failed", { targetId: "papers", status: "error", detail: "no network", errorCode: "NETWORK", attempts: 1 });
   const held = await until(async () => (await cap("history", { limit: 5 })).entries.find(e => e.state === "held"));
-  assert.match(held.title, /conflict in notes/);
-  assert.ok(!bark.pushes.some(p => /conflict/.test(p.title)), "held, not pushed");
+  assert.match(held.title, /GitHub Sync failed: papers/);
+  assert.ok(!bark.pushes.some(p => /papers/.test(p.title)), "held, not pushed");
 
   // Agent job status (Agent Bridge's agent.session.message): a failure reaches the phone; PKM Chat results only for a
   // Chat the user asked for (phone_watch from the Chat's agent).
@@ -170,6 +170,14 @@ test("one kernel: consent, test, agents and programs as sources, critical approv
   assert.equal(parse(watch).watching, true);
   await publish("chat.turn.completed", { ...chatDone, workItemId: "w2" });
   assert.ok(await until(async () => bark.pushes.find(p => /PKM Chat task finished · RAG survey/.test(p.title))), "the watched Chat's result reached the phone");
+
+  // PKM needs you: what waits on the Needs You page (the real pkm.attention) is paged, without what it is.
+  await (await h.firstParty(k, scratch))(path.join(pkmRepo, "plugins/settings"));
+  await cap("rules.set", { id: "needs", patch: { delayMinutes: 0 } });
+  await k.call("capabilities.call", { capability: "pkm.attention", method: "raise", params: { item: { key: "pkm.phone-notify/test", view: "pkm.phone-notify/phone",
+    reason: { en: "Publish the secret paper" }, severity: "warn", requiresAction: true } } });
+  const paged = await until(async () => bark.pushes.find(p => p.title === "PKM needs you"));
+  assert.ok(paged && /waiting for your answer/.test(paged.body) && !/secret|paper/i.test(JSON.stringify(paged)), JSON.stringify(paged));
 
   // Pairing: the Bark app opens the code's bark://addServer link and registers with the Bark server; PKM notices.
   const inv = await cap("invite.create", { kind: "person", name: "Ada", maxLevel: "timeSensitive" });

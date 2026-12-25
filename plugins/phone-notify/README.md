@@ -17,8 +17,8 @@ other machines can notify you — or people you invite — through one provider-
      api.day.app › Copy Address and Key).
    - **Let PKM use the device keys** — once, in Needs You (the keys live in PKM's credential broker).
    - **Send a test notification**.
-3. Sources (Settings › Phone notifications › Sources) decide what may push: PKM's own (approvals are off until you
-   turn them on) and each program, agent or machine, which waits for your OK the first time it sends.
+3. Sources (Settings › Phone notifications › Sources) decide what may push: PKM's own (**PKM needs you** is on: one
+   notification without details for everything on the Needs You page; approvals with details are off) and each program, agent or machine, which waits for your OK the first time it sends.
 
 Your other machines: mark them **Mine** in Portal Connections (on both machines). A device bound on one is shared with
 the others (end to end encrypted, see below); each can push to it, and the push names the machine (`[Windows] GitHub
