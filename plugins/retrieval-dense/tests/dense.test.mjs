@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
+import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs";
 import definition, { Checkpoints, Pace, autoThreads, plan, priorRate } from "../dist/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -787,4 +788,21 @@ test("Knowledge restarting while the documents are read: the read starts again, 
   const s = await ready(backend);
   assert.equal(failed, 1);
   assert.deepEqual([s.documents, s.error], [9, null]);
+});
+
+test("Retrieval models in a side bar (340 px): the page never scrolls sideways; size and buttons are under the text", { skip: needsBrowser }, async t => {
+  const { host, scratch, models, backend } = await setup(t);
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
+  await models("use", { id: "tiny" });
+  await ready(backend);
+  const view = locale => openView(t, path.join(here, "../ui"), { width: 340, locale, capability: (name, method, args) => host.call(name, method, args, undefined, name === "pkm.retrieval.backend" ? { provider: ID } : undefined) });
+  for (const locale of ["en-US", "zh-CN"]) {
+    const page = await view(locale);
+    await page.locator("#generations tbody tr").first().waitFor();
+    for (const d of await page.locator("details").all()) await d.evaluate(e => { e.open = true; });
+    assert.equal(await overflow(page), 0, locale);
+    if (process.env.PKM_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.PKM_SCREENSHOTS, `dense-340-${locale}.png`), fullPage: true });
+    const [text, side] = await page.locator(".choice").first().evaluate(c => [c.children[1], c.children[2]].map(e => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom }; }));
+    assert.ok(side.top >= text.bottom && side.left === text.left, JSON.stringify([text, side]));
+  }
 });

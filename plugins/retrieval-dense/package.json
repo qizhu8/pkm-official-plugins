@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-retrieval-dense",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "PKM dense retrieval backend: a local embedding model (multilingual-e5), index generations, L2 sections, model packages (pkm.retrieval.backend v1, pkm.retrieval.models v1).",
   "type": "module",
   "private": true,

@@ -10,17 +10,23 @@
   <script src="locales/en.js"></script>
   <script src="locales/zh-hans.js"></script>
   <style>
-    .page { padding: var(--pkm-gap-m); max-width: 1100px; display: grid; gap: var(--pkm-gap-m); }
+    .page { padding: var(--pkm-gap-m); max-width: 1100px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pkm-gap-m); container: pkm-content / inline-size; }
     .where { font-family: var(--pkm-font-mono); font-size: var(--pkm-fs-xs); overflow-wrap: anywhere; }
     .actions { white-space: nowrap; }
     .problems { margin: var(--pkm-gap-xs) 0 0; font-size: var(--pkm-fs-xs); }
     .explain { margin: 0 0 var(--pkm-gap-xs); }
-    .choices { display: grid; gap: var(--pkm-gap-s); margin: var(--pkm-gap-s) 0; }
-    .choice { display: grid; grid-template-columns: auto 1fr auto; gap: var(--pkm-gap-xs) var(--pkm-gap-m); align-items: start; }
+    .choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pkm-gap-s); margin: var(--pkm-gap-s) 0; }
+    .choice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--pkm-gap-xs) var(--pkm-gap-m); align-items: start; }
     .choice input { margin-top: 3px; }
     .choice .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-s); }
     .choice .side { display: grid; justify-items: end; gap: var(--pkm-gap-xs); }
     .choice .line { display: block; }
+    /* A side bar: size and buttons under the text. */
+    @container pkm-content (max-width: 480px) {
+      .choice { grid-template-columns: auto minmax(0, 1fr); }
+      .choice .side { grid-column: 2; justify-items: start; }
+      .choice .actions { white-space: normal; }
+    }
     .where-line { display: flex; align-items: center; gap: var(--pkm-gap-xs); }
     .build { display: grid; gap: var(--pkm-gap-s); }
     .build .figures { display: grid; gap: var(--pkm-gap-m); grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); }
@@ -85,10 +91,10 @@
         <h2 data-i18n="dense.index.title">Dense index</h2>
         <div class="pkm-toolbar"><button id="rebuild" class="pkm-btn icon" type="button" data-i18n-title="dense.index.rebuild" title="Rebuild the index" data-i18n-aria-label="dense.index.rebuild" aria-label="Rebuild the index"><span class="codicon codicon-debug-restart"></span></button></div>
       </div>
-      <table class="pkm-table" id="generations">
+      <div class="pkm-table-wrap"><table class="pkm-table" id="generations">
         <thead><tr><th class="num">#</th><th data-i18n="dense.col.built">Built</th><th class="num" data-i18n="dense.col.documents">Documents</th><th class="num" data-i18n="dense.col.sections">Sections</th><th class="num" data-i18n="dense.col.embedded">Embedded / reused</th><th class="num" data-i18n="dense.col.size">Size</th><th data-i18n="dense.col.reason">Reason</th><th></th></tr></thead>
         <tbody></tbody>
-      </table>
+      </table></div>
     </section>
   </div></div>
   <script src="models.js"></script>
