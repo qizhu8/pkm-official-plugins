@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+- Settings › Retrieval models fits a side bar (340 px): a model's size and buttons go under its text, and the table of
+  indexes scrolls in its own box instead of the whole page.
+
 ## 1.3.1
 
 - A helper that is gone is named: "it was killed (SIGKILL) — usually because the computer ran out of memory …", "it
