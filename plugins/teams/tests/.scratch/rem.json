@@ -1,0 +1,250 @@
+{
+  "name": "58faadd5-7ca0-4dd1-bef0-c096c46b516e",
+  "id": "/providers/Microsoft.Flow/flows/58faadd5-7ca0-4dd1-bef0-c096c46b516e",
+  "type": "Microsoft.Flow/flows",
+  "properties": {
+    "apiId": "/providers/Microsoft.PowerApps/apis/shared_logicflows",
+    "displayName": "Adaptive Cards Demo",
+    "definition": {
+      "metadata": {
+        "workflowEntityId": null,
+        "processAdvisorMetadata": null,
+        "flowChargedByPaygo": null,
+        "flowclientsuspensionreason": "None",
+        "flowclientsuspensiontime": null,
+        "flowclientsuspensionreasondetails": null,
+        "creator": {
+          "id": "5b2bce1a-cc08-4e1b-bea4-b00625348744",
+          "type": "User",
+          "tenantId": "d45e3b06-d6e9-4606-8e92-5b5375b02bad"
+        },
+        "provisioningMethod": "FromDefinition",
+        "failureAlertSubscription": true,
+        "clientLastModifiedTime": "2026-09-25T14:24:58.6522875Z",
+        "lastModifiedBy": "5b2bce1a-cc08-4e1b-bea4-b00625348744",
+        "connectionKeySavedTimeKey": "2026-09-25T14:24:58.6522875Z",
+        "creationSource": "Portal",
+        "modifiedSources": "Portal"
+      },
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "undefined",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "recurrence": {
+            "interval": 1,
+            "frequency": "Day",
+            "timeZone": "Eastern Standard Time",
+            "schedule": {
+              "hours": [
+                "10"
+              ]
+            }
+          },
+          "evaluatedRecurrence": {
+            "interval": 1,
+            "frequency": "Day",
+            "timeZone": "Eastern Standard Time",
+            "schedule": {
+              "hours": [
+                "10"
+              ]
+            }
+          },
+          "type": "Recurrence"
+        }
+      },
+      "actions": {
+        "Get_items": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "89e21755-c262-43cd-99f9-e7470e46ad87"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "dataset": "https://normyoung.sharepoint.com/sites/demo-site",
+              "table": "2a247503-62d8-478e-8bd3-cf4801fca4e1",
+              "$filter": "Status ne 'Completed' and DueDate eq '@{formatDateTime(addDays(utcNow(), 7), 'yyyy-MM-dd')}'"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetItems"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "For_each": {
+          "foreach": "@outputs('Get_items')?['body/value']",
+          "actions": {
+            "Post_card_in_a_chat_or_channel": {
+              "metadata": {
+                "operationMetadataId": "12a82339-2dc9-44a5-ad82-4bc719751e75"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Chat with Flow bot",
+                  "body/recipient": "@items('For_each')?['Owner/Email']",
+                  "body/messageBody": "{\n    \"$schema\": \"http://adaptivecards.io/schemas/adaptive-card.json\",\n    \"type\": \"AdaptiveCard\",\n    \"version\": \"1.5\",\n    \"speak\": \"Microsoft Lists Reminder\",\n    \"body\": [\n        {\n            \"type\": \"TextBlock\",\n            \"text\": \"Microsoft Lists Reminder\",\n            \"size\": \"Default\",\n            \"weight\": \"Bolder\",\n            \"wrap\": true,\n            \"color\": \"Accent\"\n        },\n        {\n            \"type\": \"ColumnSet\",\n            \"columns\": [\n                {\n                    \"type\": \"Column\",\n                    \"width\": \"auto\",\n                    \"items\": [\n                        {\n                            \"type\": \"Image\",\n                            \"url\": \"https://adoption.microsoft.com/wp-content/uploads/2021/02/lists-icon.png\",\n                            \"altText\": \"logo\",\n                            \"size\": \"Medium\"\n                        }\n                    ]\n                },\n                {\n                    \"type\": \"Column\",\n                    \"width\": \"stretch\",\n                    \"items\": [\n                        {\n                            \"type\": \"TextBlock\",\n                            \"text\": \"@{items('For_each')?['Title']}\",\n                            \"wrap\": true,\n                            \"size\": \"Large\",\n                            \"weight\": \"Bolder\",\n                            \"color\": \"Accent\"\n                        },\n                        {\n                            \"type\": \"TextBlock\",\n                            \"text\": \"Current Status: @{items('For_each')?['Status/Value']}\",\n                            \"wrap\": true,\n                            \"spacing\": \"None\",\n                            \"weight\": \"Bolder\",\n                            \"color\": \"Accent\"\n                        }\n                    ]\n                }\n            ]\n        },\n        {\n            \"type\": \"Container\",\n            \"items\": [\n                {\n                    \"type\": \"TextBlock\",\n                    \"text\": \"**Reminder:** @{items('For_each')?['Title']}, is due on @{items('For_each')?['DueDate']}. Click **More info** to view the list item.\",\n                    \"isSubtle\": true,\n                    \"spacing\": \"None\",\n                    \"wrap\": true\n                }\n            ],\n            \"style\": \"accent\"\n        }\n    ],\n    \"actions\": [\n        {\n            \"type\": \"Action.OpenUrl\",\n            \"title\": \"More info\",\n            \"url\": \"@{items('For_each')?['{Link}']}\"\n        }\n    ]\n}"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+                  "connectionName": "shared_teams",
+                  "operationId": "PostCardToConversation"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "Post_adaptive_card_and_wait_for_a_response": {
+              "runAfter": {
+                "Post_card_in_a_chat_or_channel": [
+                  "Succeeded"
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "36a1e100-9d23-41ff-a7b8-d645ee90697b"
+              },
+              "type": "OpenApiConnectionWebhook",
+              "inputs": {
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Chat with Flow bot",
+                  "body/body/messageBody": "{\n    \"$schema\": \"https://adaptivecards.io/schemas/adaptive-card.json\",\n    \"type\": \"AdaptiveCard\",\n    \"version\": \"1.5\",\n    \"speak\": \"Microsoft Lists Reminder\",\n    \"body\": [\n        {\n            \"type\": \"TextBlock\",\n            \"text\": \"Microsoft Lists Reminder\",\n            \"size\": \"Default\",\n            \"weight\": \"Bolder\",\n            \"wrap\": true,\n            \"color\": \"Accent\"\n        },\n        {\n            \"type\": \"ColumnSet\",\n            \"columns\": [\n                {\n                    \"type\": \"Column\",\n                    \"width\": \"auto\",\n                    \"items\": [\n                        {\n                            \"type\": \"Image\",\n                            \"url\": \"https://adoption.microsoft.com/wp-content/uploads/2021/02/lists-icon.png\",\n                            \"altText\": \"logo\",\n                            \"size\": \"Medium\"\n                        }\n                    ]\n                },\n                {\n                    \"type\": \"Column\",\n                    \"width\": \"stretch\",\n                    \"items\": [\n                        {\n                            \"type\": \"TextBlock\",\n                            \"text\": \"@{items('For_each')?['Title']}\",\n                            \"wrap\": true,\n                            \"size\": \"Large\",\n                            \"weight\": \"Bolder\",\n                            \"color\": \"Accent\"\n                        },\n                        {\n                            \"type\": \"TextBlock\",\n                            \"text\": \"Current Status: @{items('For_each')?['Status/Value']}\",\n                            \"wrap\": true,\n                            \"spacing\": \"None\",\n                            \"weight\": \"Bolder\",\n                            \"color\": \"Accent\"\n                        }\n                    ]\n                }\n            ]\n        },\n        {\n            \"type\": \"Container\",\n            \"items\": [\n                {\n                    \"type\": \"TextBlock\",\n                    \"text\": \"**Reminder:** @{items('For_each')?['Title']}, is due on @{items('For_each')?['DueDate']}. Click **More info** to view the list item.\",\n                    \"isSubtle\": true,\n                    \"spacing\": \"None\",\n                    \"wrap\": true\n                }\n            ],\n            \"style\": \"accent\"\n        },\n        {\n            \"type\": \"Input.ChoiceSet\",\n            \"id\": \"UserChoice\",\n            \"choices\": [\n                {\n                    \"title\": \"New\",\n                    \"value\": \"New\"\n                },\n                {\n                    \"title\": \"In-progress\",\n                    \"value\": \"In-progress\"\n                },\n                {\n                    \"title\": \"Completed\",\n                    \"value\": \"Completed\"\n                }\n            ],\n            \"placeholder\": \"Select status\"\n        }\n    ],\n    \"actions\": [\n        {\n            \"type\": \"Action.OpenUrl\",\n            \"title\": \"More info\",\n            \"url\": \"@{items('For_each')?['{Link}']}\"\n        },\n        {\n            \"type\": \"Action.Submit\",\n            \"title\": \"Update\"\n        }\n    ]\n}",
+                  "body/body/updateMessage": "Update received for: @{items('For_each')?['Title']}.",
+                  "body/body/recipient/to": "@items('For_each')?['Owner/Email']"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+                  "connectionName": "shared_teams",
+                  "operationId": "PostCardAndWaitForResponse"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "Switch": {
+              "runAfter": {
+                "Post_adaptive_card_and_wait_for_a_response": [
+                  "Succeeded"
+                ]
+              },
+              "cases": {
+                "Case_-_New": {
+                  "case": "New",
+                  "actions": {
+                    "Update_item_-_New": {
+                      "type": "OpenApiConnection",
+                      "inputs": {
+                        "parameters": {
+                          "dataset": "https://normyoung.sharepoint.com/sites/demo-site",
+                          "table": "2a247503-62d8-478e-8bd3-cf4801fca4e1",
+                          "id": "@items('For_each')?['ID']",
+                          "item/Status/Value": "New"
+                        },
+                        "host": {
+                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+                          "connectionName": "shared_sharepointonline",
+                          "operationId": "PatchItem"
+                        },
+                        "authentication": "@parameters('$authentication')"
+                      }
+                    }
+                  }
+                },
+                "Case_-_In-progress": {
+                  "case": "In-progress",
+                  "actions": {
+                    "Update_item_-_In-progress": {
+                      "type": "OpenApiConnection",
+                      "inputs": {
+                        "parameters": {
+                          "dataset": "https://normyoung.sharepoint.com/sites/demo-site",
+                          "table": "2a247503-62d8-478e-8bd3-cf4801fca4e1",
+                          "id": "@items('For_each')?['ID']",
+                          "item/Status/Value": "In-progress"
+                        },
+                        "host": {
+                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+                          "connectionName": "shared_sharepointonline",
+                          "operationId": "PatchItem"
+                        },
+                        "authentication": "@parameters('$authentication')"
+                      }
+                    }
+                  }
+                },
+                "Case_-_Completed": {
+                  "case": "Completed",
+                  "actions": {
+                    "Update_item_-_Completed": {
+                      "type": "OpenApiConnection",
+                      "inputs": {
+                        "parameters": {
+                          "dataset": "https://normyoung.sharepoint.com/sites/demo-site",
+                          "table": "2a247503-62d8-478e-8bd3-cf4801fca4e1",
+                          "id": "@items('For_each')?['ID']",
+                          "item/Status/Value": "Completed"
+                        },
+                        "host": {
+                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+                          "connectionName": "shared_sharepointonline",
+                          "operationId": "PatchItem"
+                        },
+                        "authentication": "@parameters('$authentication')"
+                      }
+                    }
+                  }
+                }
+              },
+              "default": {
+                "actions": {}
+              },
+              "expression": "@outputs('Post_adaptive_card_and_wait_for_a_response')?['body/data/UserChoice']",
+              "type": "Switch"
+            }
+          },
+          "runAfter": {
+            "Get_items": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "4ea216fc-2a31-449f-b6e3-929dbbc11f09"
+          },
+          "type": "Foreach"
+        }
+      }
+    },
+    "connectionReferences": {
+      "shared_sharepointonline": {
+        "connectionName": "shared-sharepointonl-385b0290-d005-4eea-a8a9-3cfdfaa37846",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+        "tier": "NotSpecified",
+        "apiName": "sharepointonline",
+        "isProcessSimpleApiReferenceConversionAlreadyDone": false
+      },
+      "shared_teams": {
+        "connectionName": "shared-teams-36e44ee3-177d-451d-a62e-abfcf0d1d195",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_teams",
+        "tier": "NotSpecified",
+        "apiName": "teams",
+        "isProcessSimpleApiReferenceConversionAlreadyDone": false
+      }
+    },
+    "flowFailureAlertSubscribed": false,
+    "isManaged": false
+  }
+}
