@@ -343,7 +343,7 @@ export function createPlugin(options: Options = {}) {
           if (!teamsPossible()) throw refuse("windows-only", "this works on Windows only");
           return teams.ask(asker, args?.address);
         },
-        "teams.read": async (args: any, _c, info) => teams.read(await askerOf(ctx, info, TEAMS), args?.after),
+        "teams.read": async (args: any, _c, info) => teams.read(await askerOf(ctx, info, TEAMS), args ?? {}),
         "teams.send": async (args: any, _c, info) => teams.send(await askerOf(ctx, info, TEAMS), args?.text),
         "teams.end": async (_args: any, _c, info) => { await teams.end(await askerOf(ctx, info, TEAMS)); return { access: "off" }; },
         "user.grant": (args: any, _c, info) => {

@@ -17,14 +17,18 @@ export const OWN_CHAT = "48:notes";
 const IDLE_MS = 60_000;
 const ASK_MS = 15 * 60_000;
 const READ_MS = 20_000;
+const MAX_WAIT_MS = 30_000;
 /** Longer than the helper's own limits together. */
 const SEND_MS = 90_000;
 /** Without requests the helper ends. */
 const REST_MS = 2 * 60_000;
 
-interface Access { address: string; approval?: string; allowedAt?: number }
+/** `proven`: this address led to the own chat, so an answer may go there without opening the chat first. */
+interface Access { address: string; approval?: string; allowedAt?: number; proven?: boolean }
 export type AccessState = "off" | "asked" | "allowed" | "denied";
-export interface SendResult { state: string; left: boolean }
+/** `left`: a text of PKM is in the editor, not sent. `times`: ms since it began. */
+export interface SendResult { state: string; left: boolean; locked?: boolean; times?: Record<string, number> }
+export interface ReadResult { state: string; messages: Array<{ id: number; text?: string }>; delivered?: boolean; readMs?: number }
 
 export class TeamsAccess {
   private link: Promise<HelperLink> | null = null;
@@ -113,11 +117,15 @@ export class TeamsAccess {
     return now.address!;
   }
 
-  /** Messages newer than `after` (ms since 1970, which is also their id); long ones without their text. */
-  async read(asker: Asker, after: unknown): Promise<{ state: string; messages?: Array<{ id: number; text?: string }> }> {
+  /**
+   * Messages newer than `after` (ms since 1970, which is also their id); long ones without their text. Waits up to `waitMs`
+   * for one, or until the state is no longer `known`.
+   */
+  async read(asker: Asker, p: { after?: unknown; known?: unknown; waitMs?: unknown }): Promise<ReadResult> {
     await this.allowed(asker);
-    if (!Number.isSafeInteger(after) || (after as number) < 0) throw refuse("invalid", "after must be a time in ms");
-    const out = await this.request<{ state: string; messages?: Array<{ id: number; text?: string }> }>("read", { after }, READ_MS);
+    if (!Number.isSafeInteger(p.after) || (p.after as number) < 0) throw refuse("invalid", "after must be a time in ms");
+    const waitMs = Math.min(Math.max(Number(p.waitMs) || 0, 0), MAX_WAIT_MS);
+    const out = await this.request<ReadResult>("wait", { after: p.after, known: String(p.known ?? ""), waitMs }, waitMs + READ_MS);
     await this.allowed(asker);
     return out;
   }
@@ -127,8 +135,12 @@ export class TeamsAccess {
     if (typeof text !== "string" || !text) throw refuse("invalid", "text is required");
     // A task may wait for the user with its windows open.
     if (this.busy()) return { state: "in-use", left: false };
-    const out = await this.request<SendResult>("send", { to, text, idleMs: IDLE_MS }, SEND_MS);
+    const out = await this.request<SendResult>("send", { to, text, idleMs: IDLE_MS, known: (await this.get(asker.id))?.proven === true }, SEND_MS);
     if (out.state === "wrong-address") await this.end(asker);
+    else if (["sent", "pending"].includes(out.state)) {
+      const a = await this.get(asker.id);
+      if (a?.address === to && !a.proven) await this.put(asker.id, { ...a, proven: true });
+    }
     return out;
   }
 

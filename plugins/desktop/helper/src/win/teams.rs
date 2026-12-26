@@ -9,6 +9,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Security::Authentication::Identity::{GetUserNameExW, NameUserPrincipal};
 use windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
@@ -124,6 +125,11 @@ impl Teams for RealTeams {
         Ok(walk(root, true).map_err(|e| e.message())?.into_iter().map(|(node, _)| node).collect())
     }
 
+    fn id(&mut self, index: usize) -> Result<String, String> {
+        let e = self.shown.get(index).ok_or("no such element")?;
+        unsafe { e.CurrentAutomationId() }.map(|id| id.to_string()).map_err(|e| e.message())
+    }
+
     fn invoke(&mut self, index: usize) -> Result<(), String> {
         let button = self.shown.get(index).ok_or("no such element")?;
         unsafe {
@@ -161,6 +167,19 @@ impl Teams for RealTeams {
     fn now_ms(&mut self) -> u64 {
         // The clock wraps after 49 days without a restart; both values must be from the same one.
         unsafe { GetTickCount64() }
+    }
+
+    fn locked(&mut self) -> bool {
+        unsafe {
+            let (mut data, mut size) = (PWSTR::null(), 0u32);
+            if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut data, &mut size).is_err() || data.is_null() {
+                return false;
+            }
+            let info = &*(data.0 as *const WTSINFOEXW);
+            let locked = size as usize >= std::mem::size_of::<WTSINFOEXW>() && info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32;
+            WTSFreeMemory(data.0 as _);
+            locked
+        }
     }
 
     fn sleep(&mut self, ms: u64) {

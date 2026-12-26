@@ -704,6 +704,7 @@ fn teams(chat: &str, backend: &str, requests: mpsc::Receiver<String>) {
     let mut sim = (backend == "sim").then(core::teams_sim::Sim::new);
     #[cfg(windows)]
     let mut real = win::teams::RealTeams::default();
+    let mut session = core::teams::Session::new(chat);
     println!("{}", json!({ "event": "ready", "version": VERSION, "backend": backend }));
     for line in requests {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
@@ -713,9 +714,9 @@ fn teams(chat: &str, backend: &str, requests: mpsc::Receiver<String>) {
         }
         let answer = report::guard(|| match (&mut sim, op.strip_prefix("sim.")) {
             (Some(sim), Some(op)) => sim.sim(op, &msg),
-            (Some(sim), None) => core::teams::handle(sim, chat, op, &msg),
+            (Some(sim), None) => session.handle(sim, op, &msg),
             #[cfg(windows)]
-            (None, _) => core::teams::handle(&mut real, chat, op, &msg),
+            (None, _) => session.handle(&mut real, op, &msg),
             #[cfg(not(windows))]
             (None, _) => Err("Teams can only be used on Windows".to_string()),
         }).unwrap_or_else(|e| Err(format!("internal error in the desktop helper: {e}")));

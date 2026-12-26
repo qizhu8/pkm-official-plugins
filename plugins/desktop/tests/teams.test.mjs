@@ -54,11 +54,12 @@ test("reads and answers once allowed, for this plugin and address only", { skip 
   const { call, allow, sim, host } = await setup(t);
   await allow();
   assert.deepEqual(await call("teams.state", { suggest: true }), { supported: true, access: "allowed", address: ME, suggested: ME });
-  await sim("say", { id: 2000, text: "status" });
-  assert.deepEqual(await call("teams.read", { after: 1000 }), { state: "ok", messages: [{ id: 2000, text: "status" }] });
+  await sim("say", { at: 2000, text: "status" });
+  assert.deepEqual(await call("teams.read", { after: 1000, known: "ok", waitMs: 5000 }).then(r => [r.state, r.messages]), ["ok", [{ id: 2000, text: "status" }]]);
   await assert.rejects(call("teams.read", { after: 0 }, "pkm.other"), reason("not-allowed"));
   // The caller names no recipient and no link: what it adds is not looked at.
-  assert.deepEqual(await call("teams.send", { text: "PKM: all is well", to: "eve@evil.com", idleMs: 0 }), { state: "sent", left: false });
+  const done = await call("teams.send", { text: "PKM: all is well", to: "eve@evil.com", idleMs: 0 });
+  assert.deepEqual([done.state, done.left], ["sent", false]);
   const { log } = await sim("log");
   assert.ok(log.filter(l => l.open).every(l => l.open.startsWith("msteams:/l/chat/0/0?users=sam%40contoso.com")));
   await sim("touch");
