@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2
+
+- **Tasks work with GitHub Copilot's models in VS Code.** The first step of every task failed with
+  "LanguageModelChatToolMode.Required is not supported with more than one tool".
+- Models write an action in several ways ("key" for "keys", "CTRL+L" for two keys, a target on "type"). They are understood
+  now instead of refused; text for a certain field is typed there, not wherever the focus is.
+- Tried with four Copilot models on the fake desktop, without images: 21 steps, none refused.
+
 ## 0.3.1
 
 On a real Windows 11 computer 0.3.0 failed with only "the desktop helper exited". Its cause there is **not proven**: that
