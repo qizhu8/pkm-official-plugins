@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 22,
+  "sequence": 23,
   "plugins": [
     {
       "id": "example.hello",
@@ -717,6 +717,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "d4cc51c05096940311103b541874f19e1ce87df7f7473466c324fde7b735d800",
+            "size": 451235,
+            "path": "artifacts/pkm.desktop-0.3.1.tgz"
+          },
+          "manifestSha256": "be901431bf21aec5f39f5066f4f0ddf5d31475cd8e23e94fed660d6d1d2b8149",
+          "changelog": "On a real Windows 11 computer 0.3.0 failed with only \"the desktop helper exited\". Its cause there is **not proven**: that\ntext means the helper ended after it started and before its first answer, which could not be repeated under Wine. This\nversion removes the crashes that were found, and says what happened if it ends again.\n\n- **A crash of the desktop helper under Wine is fixed**: a card with an empty text or button label made it read an\n  invalid address while drawing; the overlay's state stayed locked, and the next timer ended the helper. Empty texts are\n  no longer drawn, and the overlay's state is never in use while the helper calls Windows.\n- **It no longer ends silently.** An internal error is the answer to the request (or an event that ends the task) with\n  its place in the code; a native crash leaves a line with its code and module. What it held down is let go when a\n  session or the helper ends; if it was ended from outside while acting, a fresh one lets go of modifier keys and mouse\n  buttons.\n- **The reason is told**, in the task and in PKM's log: at which step it ended, its exit code in words (crashed, a DLL is\n  missing, ended or blocked by antivirus, …) and its last error lines. A helper that runs but whose output cannot be read\n  is no longer called \"exited\".\n- **Checked before you are asked**: a model that can see images (else each model source with why it cannot be used), and\n  that the helper starts and can draw the permission card. `desktop_status` shows the same check. A model source you are\n  not signed in to is skipped. Where your mouse and keyboard cannot be watched, no session starts.\n- **Precision touchpads**: a click on a card or the status bar counts when Windows says it comes from hardware (mouse,\n  touchpad, touch, pen), so a touchpad can press Allow; clicks sent by other software or by PKM are refused as before.\n  Touchpad movement and taps, which Windows may report without a device, now pause the agent. So does other software\n  that moves the mouse or types while a task runs, such as remote control or the on-screen keyboard; it can never resume.\n- `focus_app` no longer opens the menu bar of the app: what was typed next could go to its menus.\n- Chinese button labels have enough room; names split between two reads of the helper's output stay readable.\n- Desktop helper 0.3.1 (rebuilt and re-pinned).",
+          "publishedAt": "2026-12-26T08:48:47.088Z"
+        },
+        {
           "version": "0.3.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1183,6 +1200,13 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.desktop": "0.3.1"
+          },
+          "changelog": "pkm.desktop 0.3.1"
+        },
+        {
           "version": "1.2.0",
           "plugins": {
             "pkm.desktop": "0.3.0"
@@ -1276,5 +1300,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T22:30:03.328Z"
+  "generatedAt": "2026-12-26T08:48:47.088Z"
 }
