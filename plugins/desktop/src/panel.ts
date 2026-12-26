@@ -1,5 +1,5 @@
 import type { TaskRecord } from "./desktop.js";
-import { shortOf } from "./request.js";
+import { clean, shortOf } from "./request.js";
 import { words, type Lang } from "./text.js";
 
 export type PanelPhase = "looking" | "choosing";
@@ -10,10 +10,8 @@ export interface PanelContent {
   steps: Array<{ state: "done" | "failed" | "now" | "next"; text: string }>;
 }
 
-const line = (s: string) => {
-  const chars = [...s.replace(/\s+/g, " ").trim()];
-  return chars.length > 80 ? chars.slice(0, 79).join("") + "…" : chars.join("");
-};
+/** One line without what looks like a password or code. */
+const line = (s: string) => clean(s, 80);
 
 /** Only intentions, never actions, typed text, errors or screen contents. */
 export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelContent {

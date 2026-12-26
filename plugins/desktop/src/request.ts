@@ -64,6 +64,18 @@ export function clean(value: unknown, max: number): string {
   const line = String(value).replace(/[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, " ").trim();
   return cut(SECRETS.reduce((out, [form, instead]) => out.replace(form, instead), line), max);
 }
+/**
+ * `text` (an intent, a next step) without what the batch types: a model may repeat it in its own words. Everyday words
+ * stay ("Search for invoices"), and an address, which the user should see; long texts and what may be a password do not.
+ */
+export function withoutTyped(text: string, actions: Array<{ type: string; text?: string }>): string {
+  return actions.reduce((out, a) => {
+    const typed = a.type === "type" ? (a.text ?? "").trim() : "";
+    const address = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$|^https?:\/\/[^\s?#]+$/.test(typed);
+    const secret = typed.length >= 4 && !/\s/.test(typed) && !address && /[^\p{L}]/u.test(typed);
+    return typed.length > 24 && !address || secret ? out.split(typed).join("…") : out;
+  }, text);
+}
 const list = (v: unknown): unknown[] => Array.isArray(v) ? v : v === undefined || v === null ? [] : [v];
 
 /** The model's `handoff` call. */
@@ -136,7 +148,7 @@ export function requestCard(r: UserRequest, lang: Lang, inNeedsYou = true): Reco
   const d = doWords(r, lang, "screen");
   return { card: r.id, kind: "do", caption: [...(r.reminded ? [w.still] : []), t.handoff, ...(d.app ? [d.app] : [])].join(" · "), title: d.title, rows: [
     ...(r.missing ? [{ style: "warn", text: w.left[r.missing] }] : []),
-    ...(r.steps ? [note(w.agentWrote)] : []), ...d.steps.map(text => ({ style: "step", text })), note(`${d.why} ${w.notLooking}`), until,
+    ...(r.steps ? [note(w.agentWrote)] : []), ...d.steps.map(text => ({ style: "step", text })), note(`${d.why}${lang === "en" ? " " : ""}${w.notLooking}`), until,
   ], buttons: [{ id: "done", label: w.done, primary: true }, { id: "stop", label: t.stop }, { id: "move", label: w.move }] };
 }
 
@@ -166,9 +178,9 @@ export function needsItem(taskId: string, goal: string, r: UserRequest) {
   const d = { en: doWords(r, "en", "pkm"), "zh-hans": doWords(r, "zh-hans", "pkm") };
   const app = d.en.app;
   return { ...base, ask: { kind: "continue", state: stateOf(r), title: each(l => cut(`${d[l].title}${app ? ` (${app})` : ""}`, 200)), from, expiresAt,
-    essence: each(l => `${w(l).atComputer} ${d[l].steps.join(" ")}`),
+    essence: each(l => [w(l).atComputer, ...d[l].steps].join(l === "en" ? " " : "")),
     context: [...(r.missing ? [{ type: "text", text: each(l => w(l).left[r.missing!]) }] : []), { type: "list", title: each(l => r.steps ? w(l).agentWrote : w(l).whatToDo), items: d.en.steps.map((_, i) => each(l => d[l].steps[i])) },
-      { type: "text", text: each(l => `${d[l].why} ${w(l).notLooking}`) }, { type: "facts", items: [task] }],
+      { type: "text", text: each(l => `${d[l].why}${l === "en" ? " " : ""}${w(l).notLooking}`) }, { type: "facts", items: [task] }],
     actions: [{ id: "done", label: each(l => w(l).done), style: "plain", detailsFirst: false, remote: "computer", remoteReason: each(l => w(l).atComputer) }, stop] } };
 }
 
