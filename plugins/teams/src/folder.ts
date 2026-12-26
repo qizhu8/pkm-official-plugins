@@ -54,8 +54,24 @@ export function folderCards(ctx: PluginContext, place: () => Promise<Place>, com
 }
 export const cardText = (id: string, request: Request, computer: string, lang: Lang) => JSON.stringify(cardOf(id, computer ? { ...request, from: `${request.from} · ${computer}` } : request, lang));
 
+/**
+ * The user's chat with the Flow bot, from the link to the card's message that the flow gives with every answer
+ * (`messageLink`). Only the form Microsoft documents for a chat of two, and only when this user is one of them: whoever
+ * could write an answer file must not choose what a tap on a notification opens.
+ */
+const CHAT = /^19:([0-9a-f-]{36})_([0-9a-f-]{36})@unq\.gbl\.spaces$/i;
+export function chatOf(link: unknown, user: string): string | undefined {
+  const m = typeof link === "string" && link.length < 2000 ? /^https:\/\/teams\.(?:microsoft\.com|cloud\.microsoft)\/l\/message\/([^/?#]+)\/\d+(?:[?#]|$)/i.exec(link) : null;
+  let id = "";
+  try { id = decodeURIComponent(m?.[1] ?? ""); } catch { /* not a link of ours */ }
+  const people = CHAT.exec(id);
+  return people && [people[1], people[2]].some(p => p.toLowerCase() === user.toLowerCase()) ? id : undefined;
+}
+/** Opens that chat; without one only the Teams app. See README › The link in a notification. */
+export const chatUrl = (chat: string | undefined) => chat && CHAT.test(chat) ? `https://teams.microsoft.com/l/chat/${chat}/conversations` : "msteams://";
+
 const GUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-export interface Answered extends Answer { by: Person & { name: string; addresses: string[] } }
+export interface Answered extends Answer { by: Person & { name: string; addresses: string[]; chat?: string } }
 /** What the flow wrote (the output of "Post adaptive card and wait for a response"), or null when it is anything else. */
 export function answerOf(text: string | null): Answered | null {
   let o: any;
@@ -63,6 +79,7 @@ export function answerOf(text: string | null): Answered | null {
   const who = o?.responder, tap = tapOf(o?.data);
   if (!tap || !/^[0-9a-f]{32}$/.test(tap.card) || !tap.choice || tap.choice.length > 100 || !who || typeof who !== "object" || !GUID.test(who.objectId) || !GUID.test(who.tenantId)) return null;
   const line = (v: unknown) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "").trim().slice(0, 200) : "";
-  return { ...tap, by: { tenantId: who.tenantId.toLowerCase(), objectId: who.objectId.toLowerCase(), name: line(who.displayName),
+  const chat = chatOf(o.messageLink, who.objectId);
+  return { ...tap, by: { ...(chat ? { chat } : {}), tenantId: who.tenantId.toLowerCase(), objectId: who.objectId.toLowerCase(), name: line(who.displayName),
     addresses: [...new Set([line(who.email), line(who.userPrincipalName)].filter(Boolean).map(a => a.toLowerCase()))] } };
 }

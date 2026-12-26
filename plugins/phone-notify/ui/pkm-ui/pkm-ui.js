@@ -1,7 +1,7 @@
-/* PKM UI kit 1.4 runtime — theme bridge, calls to the view's own plugin, i18n and the few behaviours the kit's
+/* PKM UI kit 1.6 runtime — theme bridge, calls to the view's own plugin, i18n and the few behaviours the kit's
    components need (collapsible navigation panel, tabs, toasts, chart colors). See framework/ui-kit/README.md. */
 (() => {
-  const VERSION = "1.4.0";
+  const VERSION = "1.6.1";
   const root = document.documentElement;
   // The shell loads the kit only for its components (context menus, confirm): it owns the language, so the kit leaves
   // <html lang/dir> and the page alone there.
@@ -17,7 +17,10 @@
     return t;
   };
   let locale = normalize(navigator.language);   // until the shell posts the Settings › Language choice
-  const chain = () => [...new Set([locale, locale.split("-")[0], "en"])];
+  const chain = () => {
+    if (embedded && root.lang) locale = normalize(root.lang); // the shell's language
+    return [...new Set([locale, locale.split("-")[0], "en"])];
+  };
   function t(key, vars) {
     let text;
     for (const lang of chain()) if (catalogs[lang] && Object.hasOwn(catalogs[lang], key)) { text = catalogs[lang][key]; break; }
@@ -56,6 +59,12 @@
   i18n.register("it", { "pkm.ui.collapse": "Comprimi la navigazione", "pkm.ui.expand": "Espandi la navigazione", "pkm.ui.close": "Chiudi" });
   i18n.register("ru", { "pkm.ui.collapse": "Свернуть навигацию", "pkm.ui.expand": "Развернуть навигацию", "pkm.ui.close": "Закрыть" });
   i18n.register("ar", { "pkm.ui.collapse": "طي التنقل", "pkm.ui.expand": "توسيع التنقل", "pkm.ui.close": "إغلاق" });
+  for (const [lang, collapse] of [["en", "Collapse {panel}"], ["zh-hans", "折叠：{panel}"], ["es", "Contraer: {panel}"], ["ja", "{panel}を折りたたむ"], ["ko", "{panel} 접기"],
+    ["fr", "Réduire : {panel}"], ["de", "{panel} einklappen"], ["pt-br", "Recolher: {panel}"], ["it", "Comprimi: {panel}"], ["ru", "Свернуть: {panel}"], ["ar", "طي: {panel}"]])
+    i18n.register(lang, { "pkm.ui.collapsePanel": collapse });
+  for (const [lang, show] of [["en", "Show list"], ["zh-hans", "显示列表"], ["es", "Mostrar lista"], ["ja", "一覧を表示"], ["ko", "목록 표시"],
+    ["fr", "Afficher la liste"], ["de", "Liste anzeigen"], ["pt-br", "Mostrar lista"], ["it", "Mostra elenco"], ["ru", "Показать список"], ["ar", "إظهار القائمة"]])
+    i18n.register(lang, { "pkm.ui.showList": show });
   for (const [lang, more] of [["en", "More actions"], ["zh-hans", "更多操作"], ["es", "Más acciones"], ["ja", "その他の操作"], ["ko", "추가 작업"],
     ["fr", "Plus d’actions"], ["de", "Weitere Aktionen"], ["pt-br", "Mais ações"], ["it", "Altre azioni"], ["ru", "Другие действия"], ["ar", "مزيد من الإجراءات"]])
     i18n.register(lang, { "pkm.ui.more": more });
@@ -109,17 +118,17 @@
     i18n.register(lang, { "pkm.ui.approval.alwaysRule": rule, "pkm.ui.approval.alwaysRuleHint": hint });
   // Approval banners (1.4): an operation that waits for the user's permission, bound to its approval.
   for (const [lang, waiting, denied, expired, allow, deny, more, always, hint, again, details, failed] of [
-    ["en", "{title}", "You said no: {title}", "Not decided in time: {title}", "Allow", "Deny", "More ways to allow", "Always allow for this plugin", "Its later requests of this kind are granted without asking", "Ask again", "Details in Activity › Approvals", "Could not decide: {error}"],
-    ["zh-hans", "{title}", "你拒绝了：{title}", "未及时决定：{title}", "允许", "拒绝", "更多允许方式", "始终允许此插件", "它以后的同类请求不再询问", "重新询问", "在 活动 › 审批 中查看详情", "无法决定：{error}"],
-    ["es", "{title}", "Dijiste que no: {title}", "No se decidió a tiempo: {title}", "Permitir", "Denegar", "Más formas de permitir", "Permitir siempre para este complemento", "Sus solicitudes posteriores de este tipo se conceden sin preguntar", "Preguntar de nuevo", "Detalles en Actividad › Aprobaciones", "No se pudo decidir: {error}"],
-    ["ja", "{title}", "拒否しました：{title}", "期限内に決定されませんでした：{title}", "許可", "拒否", "その他の許可方法", "このプラグインを常に許可", "同じ種類の今後の要求は確認なしで許可されます", "もう一度確認", "アクティビティ › 承認 で詳細を表示", "決定できませんでした：{error}"],
-    ["ko", "{title}", "거부함: {title}", "시간 안에 결정되지 않음: {title}", "허용", "거부", "다른 허용 방법", "이 플러그인 항상 허용", "같은 종류의 이후 요청은 묻지 않고 허용됩니다", "다시 묻기", "활동 › 승인에서 자세히 보기", "결정하지 못했습니다: {error}"],
-    ["fr", "{title}", "Vous avez refusé : {title}", "Non décidé à temps : {title}", "Autoriser", "Refuser", "Autres façons d’autoriser", "Toujours autoriser ce plugin", "Ses demandes suivantes de ce type sont accordées sans demander", "Redemander", "Détails dans Activité › Approbations", "Décision impossible : {error}"],
-    ["de", "{title}", "Abgelehnt: {title}", "Nicht rechtzeitig entschieden: {title}", "Erlauben", "Ablehnen", "Weitere Möglichkeiten zu erlauben", "Diesem Plugin immer erlauben", "Spätere Anfragen dieser Art werden ohne Nachfrage gewährt", "Erneut fragen", "Details unter Aktivität › Freigaben", "Entscheidung nicht möglich: {error}"],
-    ["pt-br", "{title}", "Você recusou: {title}", "Não decidido a tempo: {title}", "Permitir", "Negar", "Mais formas de permitir", "Sempre permitir para este plugin", "Os próximos pedidos deste tipo são concedidos sem perguntar", "Perguntar de novo", "Detalhes em Atividade › Aprovações", "Não foi possível decidir: {error}"],
-    ["it", "{title}", "Hai rifiutato: {title}", "Non deciso in tempo: {title}", "Consenti", "Nega", "Altri modi per consentire", "Consenti sempre a questo plugin", "Le sue richieste successive di questo tipo sono concesse senza chiedere", "Chiedi di nuovo", "Dettagli in Attività › Approvazioni", "Impossibile decidere: {error}"],
-    ["ru", "{title}", "Вы отказали: {title}", "Не решено вовремя: {title}", "Разрешить", "Отклонить", "Другие способы разрешить", "Всегда разрешать этому плагину", "Его следующие запросы такого рода разрешаются без вопроса", "Спросить снова", "Подробности в Активность › Одобрения", "Не удалось решить: {error}"],
-    ["ar", "{title}", "رفضت: {title}", "لم يُتخذ القرار في الوقت المناسب: {title}", "سماح", "رفض", "طرق أخرى للسماح", "السماح دائمًا لهذه الإضافة", "تُمنح طلباتها اللاحقة من هذا النوع دون سؤال", "اسأل مرة أخرى", "التفاصيل في النشاط › الموافقات", "تعذر القرار: {error}"]])
+    ["en", "{title}", "You said no: {title}", "Not decided in time: {title}", "Allow", "Deny", "More ways to allow", "Always allow for this plugin", "Its later requests of this kind are granted without asking", "Ask again", "Details in Needs You", "Could not decide: {error}"],
+    ["zh-hans", "{title}", "你拒绝了：{title}", "未及时决定：{title}", "允许", "拒绝", "更多允许方式", "始终允许此插件", "它以后的同类请求不再询问", "重新询问", "在“待办”中查看详情", "无法决定：{error}"],
+    ["es", "{title}", "Dijiste que no: {title}", "No se decidió a tiempo: {title}", "Permitir", "Denegar", "Más formas de permitir", "Permitir siempre para este complemento", "Sus solicitudes posteriores de este tipo se conceden sin preguntar", "Preguntar de nuevo", "Detalles en «Pendiente de ti»", "No se pudo decidir: {error}"],
+    ["ja", "{title}", "拒否しました：{title}", "期限内に決定されませんでした：{title}", "許可", "拒否", "その他の許可方法", "このプラグインを常に許可", "同じ種類の今後の要求は確認なしで許可されます", "もう一度確認", "「対応待ち」で詳細を表示", "決定できませんでした：{error}"],
+    ["ko", "{title}", "거부함: {title}", "시간 안에 결정되지 않음: {title}", "허용", "거부", "다른 허용 방법", "이 플러그인 항상 허용", "같은 종류의 이후 요청은 묻지 않고 허용됩니다", "다시 묻기", "‘확인 필요’에서 자세히 보기", "결정하지 못했습니다: {error}"],
+    ["fr", "{title}", "Vous avez refusé : {title}", "Non décidé à temps : {title}", "Autoriser", "Refuser", "Autres façons d’autoriser", "Toujours autoriser ce plugin", "Ses demandes suivantes de ce type sont accordées sans demander", "Redemander", "Détails dans « En attente de vous »", "Décision impossible : {error}"],
+    ["de", "{title}", "Abgelehnt: {title}", "Nicht rechtzeitig entschieden: {title}", "Erlauben", "Ablehnen", "Weitere Möglichkeiten zu erlauben", "Diesem Plugin immer erlauben", "Spätere Anfragen dieser Art werden ohne Nachfrage gewährt", "Erneut fragen", "Details unter „Wartet auf dich“", "Entscheidung nicht möglich: {error}"],
+    ["pt-br", "{title}", "Você recusou: {title}", "Não decidido a tempo: {title}", "Permitir", "Negar", "Mais formas de permitir", "Sempre permitir para este plugin", "Os próximos pedidos deste tipo são concedidos sem perguntar", "Perguntar de novo", "Detalhes em “Esperando você”", "Não foi possível decidir: {error}"],
+    ["it", "{title}", "Hai rifiutato: {title}", "Non deciso in tempo: {title}", "Consenti", "Nega", "Altri modi per consentire", "Consenti sempre a questo plugin", "Le sue richieste successive di questo tipo sono concesse senza chiedere", "Chiedi di nuovo", "Dettagli in «In attesa di te»", "Impossibile decidere: {error}"],
+    ["ru", "{title}", "Вы отказали: {title}", "Не решено вовремя: {title}", "Разрешить", "Отклонить", "Другие способы разрешить", "Всегда разрешать этому плагину", "Его следующие запросы такого рода разрешаются без вопроса", "Спросить снова", "Подробности в «Ждёт вас»", "Не удалось решить: {error}"],
+    ["ar", "{title}", "رفضت: {title}", "لم يُتخذ القرار في الوقت المناسب: {title}", "سماح", "رفض", "طرق أخرى للسماح", "السماح دائمًا لهذه الإضافة", "تُمنح طلباتها اللاحقة من هذا النوع دون سؤال", "اسأل مرة أخرى", "التفاصيل في «بانتظارك»", "تعذر القرار: {error}"]])
     i18n.register(lang, { "pkm.ui.approval.waiting": waiting, "pkm.ui.approval.denied": denied, "pkm.ui.approval.expired": expired, "pkm.ui.approval.allow": allow,
       "pkm.ui.approval.deny": deny, "pkm.ui.approval.more": more, "pkm.ui.approval.always": always, "pkm.ui.approval.alwaysHint": hint, "pkm.ui.approval.again": again,
       "pkm.ui.approval.details": details, "pkm.ui.approval.failed": failed });
@@ -189,15 +198,39 @@
 
   /* ── Components ── */
   // .pkm-split: the .pkm-divider button collapses / restores the .pkm-nav panel; dragging the divider resizes it.
+  // Narrow (below `data-narrow` px, default 600; e.g. in the side panel) the panel is a drawer over the content (.narrow):
+  // closed, the divider is a bar with a "Show list" button above the content; open, its handle stands at the drawer's
+  // outer edge. The drawer closes with the handle, Escape, a click beside it, and when an item is picked (`picks`).
+  // `data-opener="<id>"` names the view's own button for the panel: the divider then shows only beside an open panel.
+  const drawers = new WeakMap(); // split → closes its drawer
+  const drawer = split => split.classList.contains("narrow") && !split.classList.contains("collapsed");
+  const layers = () => [...document.querySelectorAll(".pkm-menu, .pkm-dialog, .pkm-popover, dialog[open]")].some(e => e.checkVisibility?.({ checkVisibilityCSS: true }));
+  // Picked: a click or Enter / Space on an item row (.pkm-tree-item) of the panel's body — not a group or a row that
+  // unfolds (aria-expanded), a control inside the row, a selection click (Ctrl, Shift), a row that opened a menu, or
+  // anything in a [data-keep-list].
+  function picks(event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false;
+    const path = event.composedPath().filter(e => e instanceof Element), at = path.findIndex(e => e.matches(".pkm-tree-item"));
+    if (at < 0 || path[at].hasAttribute("aria-expanded") || !path.slice(at).some(e => e.matches(".pkm-nav-body"))) return false;
+    if (path.slice(0, at).some(e => e.matches("button, a, input, select, textarea, label, [role='button'], [role='checkbox']"))) return false;
+    if (event.type === "keydown" && (at > 0 || (event.key !== "Enter" && event.key !== " "))) return false;
+    return !path.some(e => e.matches("[data-keep-list]")) && !layers();
+  }
+  // On the window, as a view may have redrawn the list and lost the focus. A menu or dialog takes the Escape first.
+  let layered = false;
+  addEventListener("keydown", event => { if (event.key === "Escape") layered = layers(); }, true);
+  addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || layered) return;
+    for (const split of document.querySelectorAll(".pkm-split.narrow:not(.collapsed)")) drawers.get(split)?.(true);
+  });
   function nav(split) {
     const button = split.querySelector(":scope > .pkm-divider > button");
     if (!button) return;
     // .end: the panel (.pkm-side) sits at the inline end, so it grows when the divider moves toward the start.
-    const end = split.classList.contains("end");
+    const end = split.classList.contains("end"), panel = split.querySelector(end ? ":scope > .pkm-side" : ":scope > .pkm-nav");
+    const opener = split.dataset.opener ? document.getElementById(split.dataset.opener) : null;
     let width = 0, auto = false, wasNarrow = null;
-    // A narrow view (e.g. in the side panel; below `data-narrow` px, default 600) collapses its navigation panel, which
-    // then opens as a drawer over the content (.narrow), and opens it again beside the content when it is wide enough —
-    // unless the user chose otherwise with the divider button.
+    // Becoming narrow closes the panel, becoming wide opens it again beside the content — unless the user chose otherwise.
     const fit = () => {
       if (end || !split.clientWidth) return;
       const narrow = split.clientWidth < (Number(split.dataset.narrow) || 600), collapsed = split.classList.contains("collapsed");
@@ -209,26 +242,39 @@
       paint();
     };
     const paint = () => {
-      const collapsed = split.classList.contains("collapsed"), narrow = split.classList.contains("narrow");
+      const collapsed = split.classList.contains("collapsed"), narrow = split.classList.contains("narrow"), bar = collapsed && narrow && !opener;
       split.style.gridTemplateColumns = !collapsed && !narrow && width ? (end ? `minmax(0, 1fr) 14px ${width}px` : `${width}px 14px minmax(0, 1fr)`) : "";
       // Points the way the panel moves: toward its edge to collapse, away from it to expand (mirrored in RTL).
-      button.innerHTML = `<span class="codicon codicon-chevron-${collapsed !== (root.dir === "rtl") !== end ? "right" : "left"}"></span>`;
-      button.title = t(collapsed ? "pkm.ui.expand" : "pkm.ui.collapse");
+      button.innerHTML = `<span class="codicon codicon-${bar ? "list-flat" : `chevron-${collapsed !== (root.dir === "rtl") !== end ? "right" : "left"}`}"></span>`;
+      button.title = bar ? t("pkm.ui.showList") : opener ? t("pkm.ui.collapsePanel", { panel: panel?.getAttribute("aria-label") ?? "" })
+        : t(collapsed ? "pkm.ui.expand" : "pkm.ui.collapse");
+      if (bar) button.append(Object.assign(document.createElement("span"), { textContent: button.title }));
       button.setAttribute("aria-label", button.title);
       button.setAttribute("aria-expanded", String(!collapsed));
+      if (opener && collapsed && document.activeElement === button) opener.focus();
     };
     button.addEventListener("click", () => { split.classList.toggle("collapsed"); auto = false; paint(); });
-    // The drawer closes on Escape and on a click beside it.
-    const drawer = () => split.classList.contains("narrow") && !split.classList.contains("collapsed");
-    const shut = () => { split.classList.add("collapsed"); auto = false; paint(); };
+    // `focus`: the keyboard goes to the control that opens the panel again (always when it was in the panel).
+    const shut = focus => {
+      const inside = panel?.contains(document.activeElement);
+      split.classList.add("collapsed"); auto = false; paint();
+      if (focus || inside) (opener ?? button).focus({ preventScroll: true });
+    };
+    drawers.set(split, shut);
     split.addEventListener("pointerdown", event => {
       const own = [...split.children].filter(c => c.matches(".pkm-nav, .pkm-divider"));
-      if (drawer() && !own.some(c => c.contains(event.target)) && !event.target.closest?.(".pkm-menu, .pkm-dialog")) shut();
+      if (opener) own.push(opener); // its click closes the drawer
+      if (drawer(split) && !own.some(c => c.contains(event.target)) && !event.target.closest?.(".pkm-menu, .pkm-dialog")) shut();
     });
-    split.addEventListener("keydown", event => { if (event.key === "Escape" && drawer() && !event.defaultPrevented) { shut(); button.focus(); } });
+    if (!end) panel?.addEventListener("click", event => { if (drawer(split) && picks(event)) shut(); });
+    if (!end) panel?.addEventListener("keydown", event => {
+      if (!split.classList.contains("narrow") || !picks(event)) return;
+      event.preventDefault(); // else the key would press the button that gets the focus
+      if (drawer(split)) shut();
+    });
     button.parentElement.addEventListener("pointerdown", event => {
       if (event.target.closest("button") || split.classList.contains("collapsed") || split.classList.contains("narrow")) return;
-      const panel = split.querySelector(end ? ":scope > .pkm-side" : ":scope > .pkm-nav"), start = event.clientX, from = panel.offsetWidth;
+      const start = event.clientX, from = panel.offsetWidth;
       const max = Math.max(180, split.clientWidth - 240);
       const move = m => { width = Math.round(Math.max(180, Math.min(max, from + ((root.dir === "rtl") !== end ? start - m.clientX : m.clientX - start)))); paint(); };
       addEventListener("pointermove", move);
@@ -264,6 +310,187 @@
       }
     });
   }
+  /* A tree to find and pick one entry (a template, a folder…): a search field and a .pkm-tree (role=tree). `nodes`:
+     [{ id, label, hint?, meta?, icon?, title?, search?, pickable = true, open?, children? }] — a node that cannot be
+     picked shows as a .pkm-tree-group header (click toggles), the others as .pkm-tree-item rows (click picks; a chevron
+     toggles their children). Keys: Up / Down / Home / End move, Right opens or goes to the first child, Left closes or
+     goes to the parent (mirrored in RTL), Enter / Space picks (a header toggles), a printable key types into the search
+     field. Typing filters by label, hint, id and `search`: matches stay with their ancestors (opened) and their subtree.
+     `current` is highlighted (aria-selected, .active) and its ancestors open; `shortcuts` (sections { label, ids, hint?(id) },
+     one or a list) list some entries again above the tree (e.g. frequently used, recommended), hidden while filtering or
+     when empty; `restLabel` names the tree below them. Callbacks: onPick(id,
+     node), onToggle(id, open), onFocus(node) (hover or keyboard focus: show details), decorate(row, node) (add row
+     buttons; clicks on buttons and links inside a row are left to the view). Texts come translated from the view.
+     Returns { el, update({ nodes, current, shortcuts }), filter(text), focus(), get query }. */
+  function treePicker(host, options = {}) {
+    let { nodes = [], current = null, shortcuts = null } = options;
+    const { placeholder = "", label = "", empty = "", restLabel = "", search = true, onPick, onToggle, onFocus, decorate } = options;
+    const opened = new Map();
+    let query = "", focusKey = null, index = new Map();
+    const el = document.createElement("div");
+    el.className = "pkm-treepick";
+    const input = document.createElement("input");
+    input.className = "pkm-input pkm-treepick-search"; input.type = "search"; input.placeholder = placeholder; input.setAttribute("aria-label", placeholder || label);
+    input.autocomplete = "off"; input.spellcheck = false;
+    const list = document.createElement("ul");
+    list.className = "pkm-tree pkm-treepick-list"; list.setAttribute("role", "tree"); if (label) list.setAttribute("aria-label", label);
+    const none = document.createElement("div");
+    none.className = "pkm-treepick-empty pkm-muted"; none.hidden = true; none.textContent = empty;
+    if (search) el.append(input);
+    el.append(list, none);
+    host.replaceChildren(el);
+
+    function reindex() {
+      index = new Map();
+      const walk = (list, parent, depth) => { for (const node of list) { index.set(node.id, { node, parent, depth }); walk(node.children ?? [], node.id, depth + 1); } };
+      walk(nodes, null, 0);
+      for (let id = index.get(current)?.parent; id; id = index.get(id)?.parent) if (!opened.has(id)) opened.set(id, true);
+    }
+    const isOpen = node => opened.has(node.id) ? opened.get(node.id) : !!node.open;
+    const words = () => query.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (node, w) => { const text = [node.label, node.hint, node.id, node.search].filter(Boolean).join(" ").toLowerCase(); return w.every(x => text.includes(x)); };
+    function row(node, depth, key, { shortcut = false, open = false, hint = node.hint } = {}) {
+      const kids = !shortcut && !!node.children?.length, pickable = node.pickable !== false;
+      const li = document.createElement("li");
+      li.className = pickable ? "pkm-tree-item" : "pkm-tree-group";
+      li.style.setProperty("--d", String(depth));
+      li.setAttribute("role", "treeitem"); li.setAttribute("aria-level", String(depth + 1)); li.tabIndex = -1;
+      li.dataset.key = key; li.dataset.nodeId = node.id;
+      if (kids || !pickable) li.setAttribute("aria-expanded", String(open));
+      if (pickable) {
+        const on = node.id === current;
+        li.setAttribute("aria-selected", String(on)); li.classList.toggle("active", on);
+        const twisty = document.createElement("span");
+        twisty.className = `pkm-treepick-twisty codicon codicon-${kids ? (open ? "chevron-down" : document.documentElement.dir === "rtl" ? "chevron-left" : "chevron-right") : "blank"}`;
+        if (kids) twisty.dataset.toggle = "";
+        li.append(twisty);
+      }
+      const title = document.createElement("span");
+      title.className = "pkm-title";
+      if (node.icon) { const icon = document.createElement("span"); icon.className = `codicon codicon-${node.icon}`; title.append(icon); }
+      title.append(document.createTextNode(node.label ?? node.id));
+      li.append(title);
+      if (node.meta) { const meta = document.createElement("span"); meta.className = pickable ? "pkm-treepick-badge" : "pkm-count"; meta.textContent = node.meta; li.append(meta); }
+      if (pickable && hint) { const line = document.createElement("span"); line.className = "pkm-meta"; line.textContent = hint; li.append(line); }
+      if (node.title) li.title = node.title;
+      decorate?.(li, node);
+      return li;
+    }
+    function render() {
+      const w = words(), out = [], hadFocus = list.contains(document.activeElement);
+      const divider = text => { const li = document.createElement("li"); li.className = "pkm-tree-divider"; li.setAttribute("role", "separator"); li.textContent = text; return li; };
+      if (!w.length) {
+        let any = false;
+        [shortcuts ?? []].flat().forEach((section, n) => {
+          const ids = (section.ids ?? []).filter(id => index.has(id));
+          if (!ids.length) return;
+          any = true;
+          out.push(divider(section.label ?? ""), ...ids.map(id => row(index.get(id).node, 0, `s${n}:${id}`, { shortcut: true, hint: section.hint?.(id) || index.get(id).node.hint })));
+        });
+        if (any && nodes.length) out.push(divider(restLabel));
+      }
+      // Filtering: a node shows when it, an ancestor or a descendant matches; ancestors of a match open.
+      const shown = new Set(), forced = new Set();
+      if (w.length) {
+        const visit = (node, ancestorMatched) => {
+          const self = matches(node, w);
+          let any = self || ancestorMatched;
+          for (const child of node.children ?? []) if (visit(child, self || ancestorMatched)) { any = true; forced.add(node.id); }
+          if (any) shown.add(node.id);
+          return any;
+        };
+        nodes.forEach(node => visit(node, false));
+      }
+      const walk = (list, depth) => {
+        for (const node of list) {
+          if (w.length && !shown.has(node.id)) continue;
+          const open = w.length ? forced.has(node.id) || isOpen(node) : isOpen(node);
+          out.push(row(node, depth, node.id, { open }));
+          if (node.children?.length && open) walk(node.children, depth + 1);
+        }
+      };
+      walk(nodes, 0);
+      list.replaceChildren(...out);
+      none.hidden = !w.length || !!list.querySelector("[role=treeitem]");
+      const rows = items();
+      const target = rows.find(r => r.dataset.key === focusKey) ?? rows.find(r => r.dataset.nodeId === current) ?? rows[0];
+      if (target) target.tabIndex = 0;
+      if (hadFocus) target?.focus({ preventScroll: true });
+    }
+    const items = () => [...list.querySelectorAll("[role=treeitem]")];
+    function focusRow(r, scroll = true) {
+      if (!r) return;
+      for (const other of items()) other.tabIndex = -1;
+      r.tabIndex = 0; focusKey = r.dataset.key; r.focus({ preventScroll: !scroll });
+      if (scroll) r.scrollIntoView?.({ block: "nearest" });
+    }
+    function toggle(id, open) {
+      const entry = index.get(id);
+      if (!entry?.node.children?.length && entry?.node.pickable !== false) return;
+      const next = open ?? !isOpen(entry.node);
+      opened.set(id, next); onToggle?.(id, next);
+      render();
+    }
+    function pick(r) {
+      const entry = index.get(r.dataset.nodeId);
+      if (!entry) return;
+      if (entry.node.pickable === false) { focusKey = r.dataset.key; toggle(entry.node.id); list.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus(); return; }
+      onPick?.(entry.node.id, entry.node);
+    }
+    list.addEventListener("click", event => {
+      const r = event.target.closest("[role=treeitem]");
+      if (!r || !list.contains(r)) return;
+      if (event.target.closest("[data-toggle]")) { event.stopPropagation(); focusKey = r.dataset.key; toggle(r.dataset.nodeId); list.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus(); return; }
+      if (event.target.closest("button, a, input, select, textarea, .pkm-tree-act")) return;
+      pick(r);
+    });
+    list.addEventListener("focusin", event => { const r = event.target.closest?.("[role=treeitem]"); if (r) { focusKey = r.dataset.key; onFocus?.(index.get(r.dataset.nodeId)?.node); } });
+    list.addEventListener("mouseover", event => { const r = event.target.closest?.("[role=treeitem]"); if (r) onFocus?.(index.get(r.dataset.nodeId)?.node); });
+    list.addEventListener("keydown", event => {
+      const r = event.target.closest?.("[role=treeitem]");
+      if (!r || event.target !== r) return;
+      const rows = items(), at = rows.indexOf(r), entry = index.get(r.dataset.nodeId), rtl = document.documentElement.dir === "rtl";
+      const key = rtl && event.key === "ArrowRight" ? "ArrowLeft" : rtl && event.key === "ArrowLeft" ? "ArrowRight" : event.key;
+      const shortcut = /^s\d+:/.test(r.dataset.key), open = r.getAttribute("aria-expanded") === "true", kids = !shortcut && (entry?.node.children?.length || entry?.node.pickable === false);
+      let handled = true;
+      if (key === "ArrowDown") focusRow(rows[at + 1]);
+      else if (key === "ArrowUp") { if (at > 0) focusRow(rows[at - 1]); else if (search) input.focus(); }
+      else if (key === "Home") focusRow(rows[0]);
+      else if (key === "End") focusRow(rows.at(-1));
+      else if (key === "ArrowRight") { if (kids && !open) toggle(entry.node.id, true), focusRow(list.querySelector(`[data-key="${CSS.escape(r.dataset.key)}"]`)); else if (kids) focusRow(rows[at + 1]); }
+      else if (key === "ArrowLeft") {
+        if (kids && open) { toggle(entry.node.id, false); focusRow(list.querySelector(`[data-key="${CSS.escape(r.dataset.key)}"]`)); }
+        else if (!shortcut && entry?.parent) focusRow(list.querySelector(`[data-key="${CSS.escape(entry.parent)}"]`));
+      } else if (key === "Enter" || key === " ") pick(r);
+      else if (search && key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) { input.focus(); input.value += key; filter(input.value); }
+      else handled = false;
+      if (handled) { event.preventDefault(); event.stopPropagation(); }
+    });
+    input.addEventListener("input", () => filter(input.value));
+    input.addEventListener("keydown", event => {
+      if (event.key === "ArrowDown") { event.preventDefault(); focusRow(items()[0]); }
+      else if (event.key === "Enter") {
+        event.preventDefault();
+        const first = items().find(r => index.get(r.dataset.nodeId)?.node.pickable !== false && (!query || matches(index.get(r.dataset.nodeId).node, words())));
+        if (first) pick(first);
+      } else if (event.key === "Escape" && input.value) { event.preventDefault(); event.stopPropagation(); input.value = ""; filter(""); }
+    });
+    function filter(text) { query = String(text ?? ""); if (input.value !== query) input.value = query; render(); }
+    reindex(); render();
+    return {
+      el,
+      update(next = {}) {
+        if (next.nodes) nodes = next.nodes;
+        if (next.current !== undefined) current = next.current;
+        if (next.shortcuts !== undefined) shortcuts = next.shortcuts;
+        reindex(); render();
+      },
+      filter,
+      /** Focus the current entry (else the search field). */
+      focus() { const r = items().find(x => x.dataset.nodeId === current && !/^s\d+:/.test(x.dataset.key)); if (r) focusRow(r); else (search ? input : items()[0])?.focus(); },
+      get query() { return query; },
+    };
+  }
   /* A .pkm-nav-dock (e.g. Trash at the bottom of a tree pane): its .pkm-dock-row opens and closes the .pkm-dock-panel
      above it (click, Enter, Space; Escape closes and returns focus to the row). Buttons inside the row act on their own.
      onToggle(open) follows every change, so the view renders the panel's content when it opens.
@@ -289,40 +516,48 @@
      row, Shift+Space and Shift+Arrow extend, Arrows move, Ctrl+A selects all visible rows, Escape leaves select mode.
      Handled clicks and keys stop in the capture phase, so the view's own row handlers (open, collapse) do not run.
      A non-empty selection is always in select mode; leaving it clears the selection. Call sync() after re-rendering
-     the rows; onChange(keys, mode) follows every change. */
-  function multiSelect(list, { rows = "[data-key]", key = row => row.dataset.key, onChange } = {}) {
+     the rows; onChange(keys, mode) follows every change.
+     A list that has only some of its rows in the DOM (PKM.virtualList: pass its `selection`) says what the DOM cannot:
+     keys() the shown rows in order, groupKeys(header) the rows of a group, focus(key) shows and focuses a row, and
+     optionally keep(key) whether a selected row still exists (default: it is in keys()). ignore: a selector for parts of
+     a row (the details of an opened one) whose clicks are not for the selection. */
+  function multiSelect(list, { rows = "[data-key]", key = row => row.dataset.key, onChange, keys: listed, groupKeys: listedGroup, focus: focusKey, keep, ignore } = {}) {
     const selected = new Set();
     let mode = false, anchor = null;
     const all = () => [...list.querySelectorAll(rows)];
     const visible = () => all().filter(row => !row.hidden);
+    const shownKeys = () => (listed ? listed() : visible().map(key));
     const groupRows = group => {
       const out = [];
       for (let el = group.nextElementSibling; el && !el.classList.contains("pkm-tree-group"); el = el.nextElementSibling) if (el.matches(rows)) out.push(el);
       return out;
     };
+    const keysOf = group => (listedGroup ? listedGroup(group) : groupRows(group).map(key));
     function sync() {
-      const present = new Set(all().map(key));
-      for (const k of selected) if (!present.has(k)) selected.delete(k);
+      if (selected.size) {
+        const present = keep ? null : new Set(listed ? listed() : all().map(key));
+        for (const k of selected) if (!(keep ? keep(k) : present.has(k))) selected.delete(k);
+      }
       if (!selected.size && !mode) anchor = null;
       list.classList.toggle("selecting", mode);
       for (const row of all()) {
         const on = selected.has(key(row)), box = row.querySelector(":scope > .pkm-select-check");
-        row.setAttribute("aria-selected", String(on));
+        if (row.getAttribute("aria-selected") !== String(on)) row.setAttribute("aria-selected", String(on));
         if (box) box.checked = on;
       }
       for (const group of list.querySelectorAll(".pkm-tree-group")) {
         const box = group.querySelector(":scope > .pkm-select-check");
         if (!box) continue;
-        const keys = groupRows(group).map(key), n = keys.filter(k => selected.has(k)).length;
+        const keys = keysOf(group), n = keys.filter(k => selected.has(k)).length;
         box.checked = !!keys.length && n === keys.length; box.indeterminate = n > 0 && n < keys.length; box.disabled = !keys.length;
       }
     }
     const changed = () => { if (selected.size) mode = true; sync(); onChange?.([...selected], mode); };
     const toggle = row => { const k = key(row); selected.has(k) ? selected.delete(k) : selected.add(k); anchor = k; };
     function extend(row, add) {
-      const keys = visible().map(key), to = keys.indexOf(key(row));
+      const keys = shownKeys(), to = keys.indexOf(typeof row === "string" ? row : key(row));
       let from = keys.indexOf(anchor);
-      if (from < 0) { from = to; anchor = key(row); }
+      if (from < 0) { from = to; anchor = keys[to] ?? null; }
       if (!add) selected.clear();
       for (const k of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) selected.add(k);
     }
@@ -335,7 +570,7 @@
       /** Select (or unselect) these keys. */
       set(keys, on = true) { for (const k of keys) on ? selected.add(k) : selected.delete(k); mode = mode || on; changed(); },
       /** Keys of the rows under a .pkm-tree-group header. */
-      groupKeys: group => groupRows(group).map(key),
+      groupKeys: keysOf,
       sync,
     };
     list.addEventListener("click", event => {
@@ -345,7 +580,7 @@
         const keys = api.groupKeys(group);
         return api.set(keys, !keys.every(k => selected.has(k)));
       }
-      if (!row || !list.contains(row) || (!box && event.target.closest("button, a, input, select, textarea"))) return;
+      if (!row || !list.contains(row) || (!box && (event.target.closest("button, a, input, select, textarea") || ignore && event.target.closest(ignore)))) return;
       const add = event.ctrlKey || event.metaKey;
       if (!box && !add && !event.shiftKey && !mode) return;
       event.stopPropagation();
@@ -358,9 +593,18 @@
       const row = event.target.closest(rows);
       if (!row || event.target !== row) return;
       const add = event.ctrlKey || event.metaKey;
-      if ((event.key === "a" || event.key === "A") && add && mode) {
+      if ((event.key === "a" || event.key === "A") && add && (mode || listed)) {
         event.preventDefault(); event.stopPropagation();
-        return api.set(visible().map(key));
+        return api.set(shownKeys());
+      }
+      if (listed && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        if (!event.shiftKey) return;   // the list itself moves the focus, also over its headings
+        const shown = listed(), next = shown[shown.indexOf(key(row)) + (event.key === "ArrowDown" ? 1 : -1)];
+        event.preventDefault();
+        if (next === undefined) return;
+        if (anchor === null) anchor = key(row);
+        focusKey?.(next); extend(next, add); mode = true; changed();
+        return;
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         const shown = visible(), next = shown[shown.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)];
@@ -375,6 +619,283 @@
       mode = true; changed();
     }, true);
     return api;
+  }
+  /* A long list of which only the visible rows (plus `overscan`) are in the DOM. items: a flat array; key(item) its
+     identity; heading(item) marks group headings (the heading of the rows on screen stays pinned at the top).
+     render(item) returns an element or its HTML; update(el, item) patches it in place (without it, changed HTML replaces
+     the row). rowHeight (number or item => number) is only the first guess: rows are measured and may differ and change.
+     The rows are in normal flow with gaps between them, so a pinned heading is the real row, not a copy.
+     Position and focus follow the keys when items change. One row is the tab stop; the controls of the others are
+     reached with the arrows first, so Tab leaves the list. scroller: the element that scrolls (default: host);
+     insetBottom(): the height of what covers its end (a sticky footer). */
+  function virtualList(host, { items = [], key = item => item.key, heading = () => false, rowHeight = 28, render, update, overscan = 8, label, role = "tree", scroller = host, insetBottom = () => 0, onActivate, onToggle, onRender } = {}) {
+    const CONTROLS = "button, a[href], input, select, textarea, summary, [tabindex]";
+    const itemRole = role === "tree" ? "treeitem" : "listitem";
+    const guess = item => (typeof rowHeight === "function" ? rowHeight(item) : rowHeight);
+    const body = document.createElement("div");
+    body.className = "pkm-vlist-body";
+    host.classList.add("pkm-vlist");
+    if (scroller === host) host.classList.add("scrolls");
+    host.append(body);
+    // A sticky row stops at the scroller's padding; the heading belongs on its edge.
+    if (scroller !== host) body.style.setProperty("--pkm-vlist-top", `-${getComputedStyle(scroller).paddingTop}`);
+    const attr = (el, name, value) => { if (el.getAttribute(name) !== String(value)) el.setAttribute(name, value); };
+    attr(body, "role", role);
+    if (label) attr(body, "aria-label", label);
+    const heights = new Map(), rows = new Map(), gaps = [];
+    let list = [], keys = [], index = new Map(), offsets = [0], heads = [], place = [], current = null, painting = false, frame = 0, dead = false;
+
+    function measureAll() {
+      offsets = new Array(list.length + 1);
+      offsets[0] = 0;
+      for (let i = 0; i < list.length; i++) offsets[i + 1] = offsets[i] + (heights.get(keys[i]) ?? guess(list[i]));
+    }
+    function setModel(next) {
+      list = [...next]; keys = list.map(item => String(key(item))); index = new Map(keys.map((k, i) => [k, i]));
+      if (index.size !== keys.length) throw new Error("PKM.virtualList: two items have the same key");
+      for (const k of heights.keys()) if (!index.has(k)) heights.delete(k);
+      heads = new Array(list.length); place = new Array(list.length);
+      const sizes = new Map();
+      let head = -1;
+      for (let i = 0; i < list.length; i++) {
+        const isHead = !!heading(list[i]);
+        if (isHead) head = i;
+        heads[i] = head;
+        const set = isHead ? "headings" : head, at = (sizes.get(set) ?? 0) + 1;
+        sizes.set(set, at); place[i] = { set, at, isHead };
+      }
+      for (const p of place) p.size = sizes.get(p.set);
+      measureAll();
+    }
+    // The part of the list on screen, in the list's own coordinates.
+    const view = () => {
+      const outer = scroller.getBoundingClientRect(), top = outer.top + scroller.clientTop - body.getBoundingClientRect().top;
+      return { top, height: scroller.clientHeight };
+    };
+    function at(y) {
+      let lo = 0, hi = list.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (offsets[mid] <= y) lo = mid; else hi = mid - 1; }
+      return Math.max(0, lo);
+    }
+    const holder = () => { const el = document.activeElement; return el && body.contains(el) ? el.closest(".pkm-vlist-row") : null; };
+    // Controls of rows other than the current one leave the tab order (tabindex kept in data-vtab).
+    function tabStops(row, on) {
+      attr(row.el, "tabindex", on ? 0 : -1);
+      for (const el of row.el.querySelectorAll(CONTROLS)) {
+        if (on) { if (el.dataset.vtab !== undefined) { el.dataset.vtab ? el.setAttribute("tabindex", el.dataset.vtab) : el.removeAttribute("tabindex"); delete el.dataset.vtab; } }
+        else if (el.dataset.vtab === undefined) { el.dataset.vtab = el.getAttribute("tabindex") ?? ""; el.setAttribute("tabindex", "-1"); }
+      }
+    }
+    function dress(row, i) {
+      const p = place[i], el = row.el;
+      if (!el.classList.contains("pkm-vlist-row")) el.classList.add("pkm-vlist-row");
+      if (el.classList.contains("pkm-vlist-head") !== p.isHead) el.classList.toggle("pkm-vlist-head", p.isHead);
+      attr(el, "data-key", keys[i]); attr(el, "role", itemRole);
+      attr(el, "aria-setsize", p.size); attr(el, "aria-posinset", p.at);
+      if (role === "tree") attr(el, "aria-level", p.isHead || heads[i] < 0 ? 1 : 2);
+      tabStops(row, keys[i] === current);
+    }
+    const make = out => {
+      if (typeof out !== "string") return out;
+      const tpl = document.createElement("template");
+      tpl.innerHTML = out.trim();
+      return tpl.content.firstElementChild;
+    };
+    function patch(row, item) {
+      row.item = item;
+      if (update) return void update(row.el, item);
+      const out = render(item);
+      if (typeof out === "string" && out === row.html) return;
+      const active = document.activeElement, inside = row.el.contains(active);
+      const spot = inside ? [...row.el.querySelectorAll(CONTROLS)].indexOf(active) : -1;
+      const el = make(out);
+      if (el !== row.el) { sizes.unobserve(row.el); row.el.replaceWith(el); row.el = el; sizes.observe(el); }
+      row.html = typeof out === "string" ? out : null;
+      if (inside && !el.contains(document.activeElement)) row.refocus = [...el.querySelectorAll(CONTROLS)][spot] ?? el;
+    }
+    // Where the user is: the first row below the pinned heading, and how far it is scrolled.
+    function anchor() {
+      const { top } = view();
+      if (top <= 0 || !list.length) return null;
+      const head = heads[at(top)], pinned = head >= 0 ? offsets[head + 1] - offsets[head] : 0;
+      const i = at(top + pinned);
+      return { i, key: keys[i], delta: top - offsets[i] };
+    }
+    function restore(mark) {
+      const i = mark && index.get(mark.key);
+      if (i === undefined || i === null) return;
+      const move = offsets[i] + mark.delta - view().top;
+      if (Math.abs(move) >= 1) scroller.scrollTop += move;
+    }
+    function lay(wanted) {
+      const active = document.activeElement, held = holder();
+      const nodes = [];
+      let end = 0, used = 0;
+      const gap = height => {
+        const el = gaps[used] ?? (gaps[used] = Object.assign(document.createElement("div"), { className: "pkm-vlist-gap" }));
+        used++;
+        attr(el, "role", "presentation");
+        const px = `${height}px`;
+        if (el.style.height !== px) el.style.height = px;
+        nodes.push(el);
+      };
+      for (const i of wanted) {
+        if (i > end) gap(offsets[i] - offsets[end]);
+        nodes.push(rows.get(keys[i]).el);
+        end = i + 1;
+      }
+      if (end < list.length) gap(offsets[list.length] - offsets[end]);
+      const keepNodes = new Set(nodes);
+      for (const el of [...body.children]) if (!keepNodes.has(el)) el.remove();
+      let cursor = body.firstChild;
+      for (const el of nodes) { if (el === cursor) cursor = cursor.nextSibling; else body.insertBefore(el, cursor); }
+      if (held?.isConnected && document.activeElement !== active) active.focus({ preventScroll: true });
+    }
+    function paint(mark = anchor()) {
+      if (dead || painting) return;
+      painting = true;
+      let fresh = false;
+      try {
+        for (let round = 0; round < 4; round++) {
+          const { top, height } = view(), wanted = new Set();
+          if (list.length) {
+            const first = at(Math.max(0, top)), last = at(Math.max(0, top + height));
+            if (heads[first] >= 0) wanted.add(heads[first]);
+            for (let i = Math.max(0, first - overscan); i <= Math.min(list.length - 1, last + overscan); i++) wanted.add(i);
+            if (index.has(current)) wanted.add(index.get(current));
+          }
+          const order = [...wanted].sort((a, b) => a - b), used = new Set(order.map(i => keys[i])), added = [];
+          for (const [k, row] of rows) if (!used.has(k)) { sizes.unobserve(row.el); rows.delete(k); }
+          for (const i of order) {
+            if (rows.has(keys[i])) continue;
+            const out = render(list[i]), row = { el: make(out), item: list[i], html: typeof out === "string" ? out : null };
+            rows.set(keys[i], row); dress(row, i); added.push(row); sizes.observe(row.el);
+          }
+          fresh ||= added.length > 0;
+          lay(order);
+          if (!measure()) break;
+          measureAll(); lay(order); restore(mark);
+        }
+      } finally { painting = false; }
+      if (fresh) onRender?.();
+    }
+    function measure() {
+      let changed = false;
+      for (const [k, row] of rows) {
+        const height = row.el.getBoundingClientRect().height, i = index.get(k);
+        if (height && i !== undefined && Math.abs(height - (offsets[i + 1] - offsets[i])) > 0.1) { heights.set(k, height); changed = true; }
+      }
+      return changed;
+    }
+    const later = () => { if (!frame && !dead) frame = requestAnimationFrame(() => { frame = 0; const mark = anchor(); if (measure()) { measureAll(); lay([...rows.keys()].map(k => index.get(k)).sort((a, b) => a - b)); restore(mark); } paint(mark); }); };
+    const sizes = new ResizeObserver(later);
+    sizes.observe(scroller);
+
+    function setCurrent(k) {
+      if (k === current) return;
+      const before = rows.get(current);
+      current = k;
+      if (before) tabStops(before, false);
+      if (rows.has(k)) tabStops(rows.get(k), true);
+    }
+    // The row that takes the place of one that went away: next or previous in its group, then the heading, then any.
+    function successor(i, oldKeys, oldHeads) {
+      const head = oldHeads[i], same = j => j !== head && oldHeads[j] === head && index.has(oldKeys[j]);
+      for (let j = i; j < oldKeys.length && oldHeads[j] === head; j++) if (same(j)) return oldKeys[j];
+      for (let j = i - 1; j >= 0 && oldHeads[j] === head; j--) if (same(j)) return oldKeys[j];
+      if (head >= 0 && index.has(oldKeys[head])) return oldKeys[head];
+      for (let j = i; j < oldKeys.length; j++) if (index.has(oldKeys[j])) return oldKeys[j];
+      for (let j = i - 1; j >= 0; j--) if (index.has(oldKeys[j])) return oldKeys[j];
+      return keys[0] ?? null;
+    }
+    function setItems(next) {
+      const mark = list.length ? anchor() : null, focused = !!holder();
+      const oldKeys = keys, oldHeads = heads, oldIndex = index;
+      setModel(next);
+      if (mark && !index.has(mark.key)) {
+        const k = successor(mark.i, oldKeys, oldHeads);
+        mark.key = k; mark.delta = heads[index.get(k)] === index.get(k) ? 0 : mark.delta;
+      }
+      let moved = false;
+      if (!index.has(current)) { current = oldIndex.has(current) ? successor(oldIndex.get(current), oldKeys, oldHeads) : keys[0] ?? null; moved = focused; }
+      for (const [k, row] of rows) {
+        const i = index.get(k);
+        if (i === undefined) continue;
+        if (row.item !== list[i]) patch(row, list[i]);
+        dress(row, i);
+      }
+      settle(mark);
+      if (moved && current !== null) rows.get(current)?.el.focus({ preventScroll: true });
+    }
+    function settle(mark) {
+      // Rows that stay are measured before the gaps are laid, so that the marked row does not move even for one frame.
+      if (measure()) measureAll();
+      const order = [...rows.keys()].filter(k => index.has(k)).map(k => index.get(k)).sort((a, b) => a - b);
+      for (const [k, row] of rows) if (!index.has(k)) { sizes.unobserve(row.el); rows.delete(k); }
+      lay(order); restore(mark); paint(mark ?? null);
+      for (const row of rows.values()) if (row.refocus) { row.refocus.focus({ preventScroll: true }); delete row.refocus; }
+    }
+    function refresh(which) {
+      const mark = anchor();
+      for (const k of which ?? [...rows.keys()]) {
+        const row = rows.get(String(k)), i = index.get(String(k));
+        if (row && i !== undefined) { patch(row, list[i]); dress(row, i); }
+      }
+      settle(mark);
+    }
+    function scrollTo(k, { align = "nearest" } = {}) {
+      const i = index.get(String(k));
+      if (i === undefined) return false;
+      for (let round = 0; round < 4; round++) {
+        const { top, height: whole } = view(), height = whole - insetBottom(), head = heads[i], pinned = head >= 0 && head !== i ? offsets[head + 1] - offsets[head] : 0;
+        const start = offsets[i] - pinned, end = offsets[i + 1];
+        const to = align === "start" || start < top || end - start > height ? start : end > top + height ? end - height : top;
+        if (Math.abs(to - top) < 1) break;
+        const before = scroller.scrollTop;
+        scroller.scrollTop += to - top;
+        paint(null);
+        if (scroller.scrollTop === before) break;
+      }
+      paint();
+      return true;
+    }
+    function focus(k) {
+      if (!index.has(String(k))) return false;
+      setCurrent(String(k)); scrollTo(k);
+      rows.get(String(k))?.el.focus({ preventScroll: true });
+      return true;
+    }
+    const onScroll = () => paint();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    body.addEventListener("focusin", event => { const row = event.target.closest(".pkm-vlist-row"); if (row) setCurrent(row.dataset.key); });
+    body.addEventListener("keydown", event => {
+      const row = event.target.closest?.(".pkm-vlist-row");
+      if (!row || event.target !== row || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const i = index.get(row.dataset.key), item = list[i], page = Math.max(1, Math.floor(scroller.clientHeight / guess(item)) - 1);
+      const forward = root.dir === "rtl" ? "ArrowLeft" : "ArrowRight", back = root.dir === "rtl" ? "ArrowRight" : "ArrowLeft";
+      const go = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1, PageDown: Math.min(list.length - 1, i + page), PageUp: Math.max(0, i - page) }[event.key];
+      if (go !== undefined) { event.preventDefault(); if (go >= 0 && go < list.length) focus(keys[go]); return; }
+      const open = row.getAttribute("aria-expanded");
+      if (event.key === forward) { event.preventDefault(); if (open === "false") onToggle?.(item, true); else if (open === "true" && place[i].isHead && heads[i + 1] === i) focus(keys[i + 1]); return; }
+      if (event.key === back) { event.preventDefault(); if (open === "true") onToggle?.(item, false); else if (heads[i] >= 0 && heads[i] !== i) focus(keys[heads[i]]); return; }
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onActivate?.(item, event); }
+    });
+    setModel(items); current = keys[0] ?? null; paint(null);
+    return {
+      setItems, refresh, scrollTo, focus,
+      /** The row's element while it is in the DOM. */
+      element: k => rows.get(String(k))?.el ?? null,
+      get current() { return current; },
+      get items() { return list; },
+      /** Options for PKM.multiSelect(host, { ...list.selection, onChange }). */
+      selection: {
+        rows: ".pkm-vlist-row:not(.pkm-vlist-head)",
+        keys: () => keys.filter((_, i) => !place[i].isHead),
+        groupKeys: el => { const head = index.get(el.dataset.key); return keys.filter((_, i) => heads[i] === head && i !== head); },
+        focus,
+      },
+      destroy() { dead = true; cancelAnimationFrame(frame); sizes.disconnect(); scroller.removeEventListener("scroll", onScroll); body.remove(); host.classList.remove("pkm-vlist", "scrolls"); rows.clear(); },
+    };
   }
   // .pkm-flow: draw the links of a layered graph. edges = [{ from, to, loop? }] by the nodes' data-node; call after layout.
   function flow(container, edges) {
@@ -1012,10 +1533,11 @@
         el.classList.toggle("err", !!failed);
         el.setAttribute("role", "status");
         const text = busy ? t("pkm.ui.fresh.updating") : failed ? t("pkm.ui.fresh.failed", { reason: String(error.message ?? error).slice(0, 200) }) : e.at ? age(Date.now() - e.at) : "";
-        const icon = failed ? "warning" : "sync";
+        // The arrow only while updating: at rest it looks like a second refresh button.
+        const icon = failed ? "warning" : busy ? "sync" : "";
         if (el.dataset.text !== text) {
           el.dataset.text = text;
-          el.replaceChildren(Object.assign(document.createElement("span"), { className: `codicon codicon-${icon}` }), Object.assign(document.createElement("span"), { textContent: text }));
+          el.replaceChildren(...(icon ? [Object.assign(document.createElement("span"), { className: `codicon codicon-${icon}` })] : []), Object.assign(document.createElement("span"), { textContent: text }));
         }
         const when = e.at ? new Date(e.at).toLocaleString(locale) : "";
         // .compact (a crowded head): the icon only; the text is its tooltip.
@@ -1232,19 +1754,18 @@
         item.li.setAttribute("aria-current", p.state === "running" ? "step" : "false");
         const ms = p.startedAt ? (p.endedAt ?? (p.state === "running" && running ? base : p.startedAt)) - p.startedAt : null;
         item.time.textContent = ms !== null && (p.state === "running" || p.state === "done" || p.state === "failed") && ms >= 0 ? elapsed(ms) : "";
-        item.li.querySelector(".pkm-step-branch")?.remove();
         if (p.outcome) {
-          const branch = el("span", "pkm-step-branch"), text = typeof outcome === "function" ? outcome(p.outcome) : p.outcome;
-          branch.innerHTML = '<span class="codicon codicon-check"></span>';
-          branch.title = text; branch.setAttribute("aria-label", text);
-          item.li.append(branch);
-          item.time.textContent = text;
+          const text = typeof outcome === "function" ? outcome(p.outcome) : p.outcome, chip = el("span", "pkm-step-outcome"), check = el("span", "codicon codicon-check");
+          check.setAttribute("aria-hidden", "true");
+          chip.append(check, el("span", "", text));
+          item.time.replaceChildren(chip);
         }
       });
       const index = Math.max(0, at), current = items[index];
       const fraction = s.total ? Math.min(1, (s.done ?? 0) / s.total) : 0;
       count.textContent = t("pkm.ui.step", { i: index + 1, n: items.length });
-      name.textContent = current ? current.step.label : "";
+      const ended = phases.find(p => p.outcome), result = ended && (typeof outcome === "function" ? outcome(ended.outcome) : ended.outcome);
+      name.textContent = [current?.step.label, result].filter(Boolean).join(" · ");
       name.title = name.textContent;
       const all = phases.every(p => p.state === "done" || p.state === "skipped");
       fill.style.width = `${Math.round((all ? 1 : (index + fraction) / Math.max(1, items.length)) * 100)}%`;
@@ -1536,7 +2057,7 @@
 
   /*
    * PKM.approvalBanner(container, { id, message, always, onDecided, onAskedAgain }) (1.4): the warning of an operation that waits
-   * for the user's permission, bound to its global approval (Activity › Approvals lists the same one, with its VS Code
+   * for the user's permission, bound to its global approval (Needs You lists the same one, with its VS Code
    * notice and attention dot). Pending: the plain title (or `message`) with Allow (▾ Always allow for this plugin), Deny
    * and Details; the decision is confirmed in the shell's own dialog. Allowed: the banner goes away and
    * `onDecided("approved")` runs (the plugin resumes by itself). Denied / expired: what happened and Ask again (a new
@@ -1607,10 +2128,10 @@
       const body = el("span", "pkm-approval-text", words);
       const actions = el("span", "pkm-approval-actions");
       if (state === "pending") {
-        const allow = button("check", t("pkm.ui.approval.allow"), "primary", b => decide(b, "approve"));
+        const allow = button("check", t("pkm.ui.approval.allow"), "", b => decide(b, "approve"));
         allow.dataset.decision = "approve";
         if (permission() || always) {
-          const more = button("chevron-down", t("pkm.ui.approval.more"), "primary", () => {
+          const more = button("chevron-down", t("pkm.ui.approval.more"), "", () => {
             const r = more.getBoundingClientRect();
             contextMenu(more, [{ id: "always", icon: "pass", label: t(permission() ? "pkm.ui.approval.always" : "pkm.ui.approval.alwaysRule"),
               hint: t(permission() ? "pkm.ui.approval.alwaysHint" : "pkm.ui.approval.alwaysRuleHint"),
@@ -1662,8 +2183,12 @@
     };
   }
 
+  /* The raised hand (.pkm-hand), as HTML: something waits for the user. Codicons have no hand. Decorative: say it in words too. */
+  const HAND = `<svg class="pkm-hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12.5V6.5a1.5 1.5 0 0 1 3 0V11M10 10.5v-6a1.5 1.5 0 0 1 3 0v6M13 10.5v-5a1.5 1.5 0 0 1 3 0V12M16 11V8a1.5 1.5 0 0 1 3 0v6.5a6.5 6.5 0 0 1-6.5 6.5c-2.6 0-4.2-1.2-5.4-3.2l-2.8-4.2a1.5 1.5 0 0 1 2.5-1.6l.2.5"/></svg>`;
+
   window.PKM = Object.freeze({
-    uiKit: VERSION, t, i18n, toast, cachedQuery, keep, chart, pointCloud, nav, tabs, tree, dock, multiSelect, flow, onShow, menu, overflow, share, onShared, confirm: confirmDialog, prompt: promptDialog,
+    hand: () => HAND,
+    uiKit: VERSION, t, i18n, toast, cachedQuery, keep, chart, pointCloud, nav, tabs, tree, treePicker, dock, multiSelect, virtualList, flow, onShow, menu, overflow, share, onShared, confirm: confirmDialog, prompt: promptDialog,
     invalidItem, lineDiff, diffLines, approvalBanner,
     copy,
     // The web UI's address of a pkm:// link (`<origin>/#open=<link>`), when browser access is running; else null.

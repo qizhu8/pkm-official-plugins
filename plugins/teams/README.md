@@ -58,6 +58,22 @@ If your organization does not offer Import Package, build it: an automated cloud
 | Teams: *Post adaptive card and wait for a response*, renamed to `Ask` | Post as Flow bot; Post in Chat with Flow bot; Recipient: you; Message, expression: `base64ToString(triggerBody()?['$content'])`; Update message: `Sent to PKM. If this was already answered or has changed, nothing happens.`; Settings › Action timeout: `P7D` |
 | OneDrive for Business: *Create file* | Folder Path `…/Answers`; File Name, expression: `concat(workflow()?['run']?['name'], '.json')`; File Content, expression: `string(body('Ask'))` |
 
+## The link in a notification
+
+With Phone notifications (Bark), a tap on "PKM needs you" opens your chat with the cards. The flow already sends the link to
+the card's message with every answer (`messageLink`); PKM takes the chat's id from it, for the first time from the test card.
+It accepts only a chat of two that you are part of, so a forged answer file cannot point the link elsewhere. The id consists of
+your account's and the bot's object ids; it goes through Bark's and Apple's servers with the push.
+
+| Link | Used when | How sure |
+|---|---|---|
+| `https://teams.microsoft.com/l/chat/<chat id>/conversations` | the chat is known | The form is [documented](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/deep-link-teams). iOS gives `https://teams.microsoft.com/l/*` to the Teams app (Microsoft's `apple-app-site-association`), and Bark asks for exactly that first. Not proven: that the link opens a chat with a bot on the iPhone, and that the flow gives the id in this form |
+| `msteams://` | paired, but no usable chat id yet | Opens the Teams app only. Microsoft documents it for the desktop app; for iOS it is a guess, though other iPhone apps use it |
+| none | Teams is off, or its folder or computer is not there; or only the computer can answer | |
+
+PKM cannot see whether the flow itself is on. Teams shows its own notification when the card arrives; mute the chat in Teams if
+one is enough.
+
 ## If something does not work
 
 | | |

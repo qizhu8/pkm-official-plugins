@@ -10,11 +10,11 @@ import { Answers, type Cards, type Needs, type Person } from "./answers.js";
 import { cardOf } from "./card.js";
 import { CARD_DAYS, flowPackage } from "./flow.js";
 import { FLOW } from "./folder-helper.js";
-import { answerOf, cardText, cloudPath, FolderError, folderCards, run, type Answered, type Place } from "./folder.js";
-import type { Lang, Request } from "./requests.js";
+import { answerOf, cardText, chatUrl, cloudPath, FolderError, folderCards, run, type Answered, type Place } from "./folder.js";
+import { requestsOf, type Lang, type Listed, type Request } from "./requests.js";
 import { emailOf, setUpTask } from "./setup-task.js";
 
-export interface Owner extends Person { name: string; address: string }
+export interface Owner extends Person { name: string; address: string; /** Their chat with the Flow bot, where the cards are. */ chat?: string }
 export interface Config {
   on: boolean;
   /** This computer sends: the folder and the user's own address, as they typed it. */
@@ -308,6 +308,7 @@ export class Teams {
   /** One answer; true: its file can go. */
   private async accept(a: Answered): Promise<boolean> {
     const c = await this.config();
+    if (a.by.chat && c.owner && c.owner.chat !== a.by.chat && a.by.objectId === c.owner.objectId && a.by.tenantId === c.owner.tenantId) await this.set({ owner: { ...c.owner, chat: a.by.chat } });
     if (c.test?.id === a.card) { if (!c.test.answeredAt) await this.tested(c, a); return true; }
     const relayed = (await this.ctx.store.get<Relayed>(RELAYED + a.card)).value;
     if (!relayed) { await this.answers.answer(a); return true; }
@@ -316,13 +317,35 @@ export class Teams {
     return true;
   }
   private async tested(c: Config, a: Answered) {
-    const by: Owner = { tenantId: a.by.tenantId, objectId: a.by.objectId, name: a.by.name, address: a.by.addresses[0] ?? "" }, test = { ...c.test!, answeredAt: this.now() };
+    const by: Owner = { tenantId: a.by.tenantId, objectId: a.by.objectId, name: a.by.name, address: a.by.addresses[0] ?? "", ...(a.by.chat ? { chat: a.by.chat } : {}) }, test = { ...c.test!, answeredAt: this.now() };
     const known = c.owner && c.owner.objectId === by.objectId && c.owner.tenantId === by.tenantId;
     if (known) await this.set({ test });
     else if (a.by.addresses.includes(c.email!.toLowerCase())) await this.set({ test, owner: by, on: true });
     // The user typed one address and an account with another one answered: they say whether that is them.
     else await this.set({ test: { ...test, by } });
     await run(this.ctx, await this.place(), { remove: [test.id] });
+  }
+
+  /**
+   * For a notification about `keys` (`approval:<id>` or the key of a question): which of them get a card that can answer
+   * them, and what opens the chat they come to. `on: false` when Teams is off or its folder or computer is not there now.
+   */
+  async shows(keys: string[]): Promise<{ on: false } | { on: true; url: string; answerable: string[] }> {
+    const c = await this.config();
+    if (!c.on || !c.owner) return { on: false };
+    let owner = c.owner;
+    try {
+      if (c.other) {
+        const there = (await this.ask<{ owner: Owner | null }>("hello", {})).owner;
+        if (there?.objectId !== owner.objectId || there.tenantId !== owner.tenantId) return { on: false };
+        owner = there;
+      } else await run(this.ctx, await this.place(), {});
+      const listed = await this.ctx.call<Listed>("pkm.needs", "list", { approvals: [], refs: [] }), can = new Set(requestsOf(listed).filter(r => r.choices.length).map(r => r.key));
+      return { on: true, url: chatUrl(owner.chat), answerable: keys.filter(k => can.has(k)) };
+    } catch (error) {
+      this.ctx.log.info(`not told as reachable: ${this.problemOf(error).reason}`);
+      return { on: false };
+    }
   }
 
   // ---- other computers -----------------------------------------------------------------------------------------------
@@ -341,6 +364,7 @@ export class Teams {
     const { owner, answers } = await this.ask<{ owner: Owner; answers: Array<{ card: string; choice: string; text?: string }> }>("answers", {});
     const c = await this.config();
     if (!c.on || !c.owner || owner?.objectId !== c.owner.objectId || owner.tenantId !== c.owner.tenantId) throw new TeamsError("other", `Teams on ${c.other?.alias} was set up again. Choose it again here.`);
+    if (owner.chat !== c.owner.chat) await this.set({ owner: { ...c.owner, chat: owner.chat } });
     for (const a of answers) await this.answers.answer({ card: String(a.card), choice: String(a.choice), ...(typeof a.text === "string" ? { text: a.text } : {}), by: owner });
     if (answers.length) { this.lastChange = this.now(); await this.ask("done", { ids: answers.map(a => a.card) }); }
   }

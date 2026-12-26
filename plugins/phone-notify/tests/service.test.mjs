@@ -409,3 +409,50 @@ test("PKM needs you: one push for everything that still waits after the delay, w
   items = [{ key: "pkm.chat/goal:c3", ref: "r4", requiresAction: true }]; w.advance(3 * 60_000); await look(); w.advance(3 * 60_000); await look();
   assert.equal(sent().length, 2);
 });
+
+test("PKM needs you with Teams on: one push, a tap opens the chat; the text promises no card, and says what only the computer can do", async t => {
+  const url = "https://teams.microsoft.com/l/chat/19:a_b@unq.gbl.spaces/conversations";
+  let items = [], teams = { on: true, url, answerable: [] };
+  const w = await world(t), asked = [], call = w.ctx.call;
+  w.ctx.call = (cap, method, p, ...rest) => cap === "pkm.attention" ? Promise.resolve({ items })
+    : cap === "pkm.teams" ? (asked.push(p.keys), teams ? Promise.resolve(teams) : Promise.reject(new Error("no enabled plugin provides capability pkm.teams"))) : call.call(w.ctx, cap, method, p, ...rest);
+  await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  const sent = () => w.bark.pushes.filter(p => /PKM needs you/.test(p.title));
+  let n = 0, pushes = 0;
+  /** `keys` begin to wait; the push that says so. */
+  const push = async (keys, answer) => {
+    teams = answer; items = keys.map(key => ({ key, ref: `r${++n}`, requiresAction: true, reason: "Secret" }));
+    await internals.lookAtNeeds(w.ctx, w.phone); w.advance(10 * 60_000); await internals.lookAtNeeds(w.ctx, w.phone); await internals.lookAtNeeds(w.ctx, w.phone);
+    assert.equal(sent().length, ++pushes, "one push");
+    const { body, url } = sent().at(-1); return [body, url];
+  };
+  assert.deepEqual(await push(["pkm.chat/q#1"], { on: true, url, answerable: ["pkm.chat/q#1"] }), ["Something is waiting for your answer. Tap to answer in Teams. The card can take a few minutes.", url]);
+  assert.deepEqual(asked, [["pkm.chat/q#1"]], "asked at the push, with the key alone");
+  assert.deepEqual(await push(["a/1", "a/2", "a/3"], { on: true, url, answerable: ["a/1", "a/3"] }), ["3 things are waiting for your answer. Tap to answer 2 in Teams (cards can take a few minutes), the rest at your computer.", url]);
+  assert.deepEqual(await push(["a/1"], { on: true, url: "msteams://", answerable: ["a/1"] }), ["Something is waiting for your answer. Tap to answer in Teams. The card can take a few minutes.", "msteams://"]);
+  assert.deepEqual(await push(["a/1"], { on: true, url, answerable: [] }), ["Something is waiting for your answer. You can answer only at your computer.", undefined]);
+  const plain = ["Something is waiting for your answer. Open PKM › Needs You.", undefined];
+  for (const off of [{ on: false }, null, { on: true, url: "https://evil.example/", answerable: ["a/1"] }, { on: true, url: "javascript:x", answerable: ["a/1"] }, {}]) assert.deepEqual(await push(["a/1"], off), plain, JSON.stringify(off));
+  assert.ok(!/Secret/.test(JSON.stringify(sent())));
+});
+
+test("an approval pushed by itself: the same link, or none; Desktop Control's waiting is not told twice", async t => {
+  const w = await world(t), call = w.ctx.call, url = "https://teams.microsoft.com/l/chat/x/conversations";
+  let teams = { on: true, url, answerable: ["approval:a1"] };
+  w.ctx.call = (cap, ...rest) => cap === "pkm.teams" ? Promise.resolve(teams) : cap === "pkm.attention" ? Promise.resolve({ items: [] }) : call.call(w.ctx, cap, ...rest);
+  await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  await w.phone.model.setRule("approvals", { ...(await w.phone.model.rules()).approvals, enabled: true, delayMinutes: 0 });
+  const push = async id => { await definition.events["pkm.approval.changed"]({ kind: "event", payload: { id, state: "pending", title: "Run git push", owner: "pkm.chat" } }, w.ctx); const p = w.bark.pushes.at(-1); return [p.body, p.url]; };
+  assert.deepEqual(await push("a1"), ["pkm.chat asks. Nothing happens until you decide. Tap to answer in Teams. The card can take a few minutes.", url]);
+  assert.deepEqual(await push("a2"), ["pkm.chat asks. Nothing happens until you decide. You can answer only at your computer.", undefined]);
+  teams = { on: false };
+  assert.deepEqual(await push("a3"), ["pkm.chat asks. Nothing happens until you decide. Open PKM › Needs You to approve or deny.", undefined]);
+  const before = w.bark.pushes.length, desktop = state => definition.events["desktop.task.changed"]({ kind: "event", topic: "desktop.task.changed", payload: { taskId: "t", state, step: 1 } }, w.ctx);
+  await desktop("needs-grant"); await desktop("handoff");
+  assert.equal(w.bark.pushes.length, before);
+  await desktop("confirm");
+  assert.equal(w.bark.pushes.length, before + 1, "a review is not in Needs You");
+  await w.phone.model.setRule("needs", { ...(await w.phone.model.rules()).needs, enabled: false });
+  await desktop("handoff");
+  assert.equal(w.bark.pushes.length, before + 2);
+});

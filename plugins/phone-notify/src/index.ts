@@ -12,6 +12,7 @@ import { definePlugin, PkmCallError, requestPermission, setupProvider, SetupErro
 import { lookAtNeeds, lookSoon, noteApproval } from "./needs.js";
 import { isLevel, normalizeServer, egressOf, PUBLIC_SERVER, type Level } from "./bark.js";
 import { validWindow } from "./limits.js";
+import { wayTo } from "./teams.js";
 import type { Config, Source } from "./model.js";
 import { canonical, type Caller, Phone, PhoneError, PLUGIN, type SendInput } from "./notify.js";
 import { actionAlert, agentJobAlert, approvalAlert, type ApprovalLike, chatAlert, checkRulePatch, desktopAlert, peerOfflineAlert, pluginAlert, RULE_IDS, type RuleId, syncAlert } from "./rules.js";
@@ -183,7 +184,7 @@ async function onApproval(event: PkmEvent, ctx: PluginContext) {
   if (a.state !== "pending") { await ctx.store.commit({ changes: [{ key: `due:${a.id}`, value: null }] }); return; }
   if (a.owner === ctx.id || !(await ruleEnabled(phone, "approvals"))) return;
   const delay = ((await phone.model.rules()).approvals.delayMinutes ?? 0) * 60_000;
-  if (!delay) { await phone.alert(approvalAlert(a)); return; }
+  if (!delay) { await phone.alert(approvalAlert(a, await wayTo(ctx, [`approval:${a.id}`]))); return; }
   await ctx.store.commit({ changes: [{ key: `due:${a.id}`, value: { at: Date.now() + delay, approval: a } }] });
   await armDue(ctx);
 }
@@ -201,7 +202,7 @@ async function fireDue(ctx: PluginContext) {
     if (e.value.at > Date.now()) continue;
     await ctx.store.commit({ changes: [{ key: e.key, value: null }] });
     // Still pending: a decision, an expiry or a withdrawal would have removed this entry (onApproval).
-    await phone.alert(approvalAlert(e.value.approval));
+    await phone.alert(approvalAlert(e.value.approval, await wayTo(ctx, [`approval:${e.value.approval.id}`])));
   }
   await armDue(ctx);
 }
@@ -381,7 +382,12 @@ export default definePlugin({
       if (alert && !(p.outcome === "blocked" && await ruleEnabled(phoneOf(ctx), "needs"))) await phoneOf(ctx).alert(alert);
     },
     "agent.session.message": alertOf(p => agentJobAlert(p)),
-    "desktop.task.changed": alertOf((p, topic) => desktopAlert(topic, p)),
+    "desktop.task.changed": async (event, ctx) => {
+      const state = (event.payload as { state?: unknown } | undefined)?.state, rules = await phoneOf(ctx).model.rules();
+      // Its permission is an approval and its "Your turn" a Needs You item: said once, there.
+      if (state === "needs-grant" && (rules.needs.enabled || rules.approvals.enabled) || state === "handoff" && rules.needs.enabled) return;
+      await alertOf((p, topic) => desktopAlert(topic, p))(event, ctx);
+    },
     "desktop.task.ended": alertOf((p, topic) => desktopAlert(topic, p)),
     "pkm.portal.changed": async (_event, ctx) => { phoneOf(ctx).portalChanged(); },
   },

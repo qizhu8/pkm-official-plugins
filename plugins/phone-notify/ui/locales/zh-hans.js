@@ -19,7 +19,7 @@ PKM.i18n.register("zh-hans", {
   "pn.rules.group": "分组",
   "pn.rule.delay": "仍在等待多少分钟后才推送",
   "pn.rule.needs": "PKM 需要你",
-  "pn.rule.needs.hint": "“待办”页上的一切：要确认的目标、问题、审批、同步冲突等。合并成一条通知，不含任何内容，具体内容不会经过 Bark 和 Apple",
+  "pn.rule.needs.hint": "“待办”页上的一切：要确认的目标、问题、审批、同步冲突等。合并成一条通知，不含任何内容，具体内容不会经过 Bark 和 Apple。Teams 开启时，点开即进入 Teams",
   "pn.rule.approvals": "审批（带具体内容）",
   "pn.rule.approvals.hint": "单独推送，写明是谁在请求什么。关闭时，审批包含在“PKM 需要你”里",
   "pn.rule.sync": "GitHub 同步失败或冲突",

@@ -1,6 +1,6 @@
 # pkm.phone-notify — Phone notifications (Preview)
 
-Optional plugin (suite **Phone notifications**). PKM pushes what needs you to your phone, and agents, programs and your
+Optional plugin (suite **On your phone**). PKM pushes what needs you to your phone, and agents, programs and your
 other machines can notify you — or people you invite — through one provider-neutral call. The push service today is
 [Bark](https://github.com/Finb/Bark) (iPhone, iPad, Apple Watch; free public server `api.day.app` or your own
 [bark-server](https://github.com/Finb/bark-server)); callers never see Bark, servers or keys.
@@ -18,7 +18,7 @@ other machines can notify you — or people you invite — through one provider-
    - **Let PKM use the device keys** — once, in Needs You (the keys live in PKM's credential broker).
    - **Send a test notification**.
 3. Sources (Settings › Phone notifications › Sources) decide what may push: PKM's own (**PKM needs you** is on: one
-   notification without details for everything on the Needs You page; approvals with details are off) and each program, agent or machine, which waits for your OK the first time it sends.
+   notification without details for everything on the Needs You page; with the Teams plugin on, a tap opens the chat where you can answer; approvals with details are off) and each program, agent or machine, which waits for your OK the first time it sends.
 
 Your other machines: mark them **Mine** in Portal Connections (on both machines). A device bound on one is shared with
 the others (end to end encrypted, see below); each can push to it, and the push names the machine (`[Windows] GitHub
@@ -53,6 +53,11 @@ appears on its first push and **waits until you allow it** (an approval in Needs
 Sources page; Settings can allow or block new sources instead). Your own Mine machines are allowed at once. Per
 source: mute, highest level, critical alerts (as in Settings, ask, allow, never), group, quiet hours, devices, and which
 people it may also notify. Revoke forgets it (its next push asks again); Block refuses it.
+
+**Where a tap leads.** Pushes about something that waits for you (*PKM needs you*, approvals) ask the Teams plugin
+(`pkm.teams` `shows`) each time. If it is on and can be reached, and at least one of the requests has a button there, the link
+is your chat in Teams, and the text says that the card can take a few minutes. If only the computer can answer, or Teams is
+off, there is no link and the text says so. Which form of link this is and what is proven: README of `../teams`.
 
 Every push says what happened, whether anything is at risk and what to do, in PKM's language (English or Chinese); its
 `url` opens the place in PKM (`vscode://uone.personal-knowledge/open?url=pkm://phone/open/<view>`, a `pkm://` link, or
@@ -128,7 +133,7 @@ by name); prefer `phone_notify`.
 - Links: `pkm://phone/open/<plugin>/<view>` (or `shell/<page>`) opens that view; `pkm://phone/` this page.
 - Publishes `phone-notify.changed`, `phone-notify.sent` (no secrets).
 - Privileges: `approvals` (allowing new sources; critical alerts from sources). Requires `pkm.credentials`, `pkm.secrets`, `pkm.authorize`,
-  `pkm.approvals`, `pkm.permissions`, `pkm.kernel`, `pkm.links`; optional `pkm.portal`, `pkm.settings`.
+  `pkm.approvals`, `pkm.permissions`, `pkm.kernel`, `pkm.links`; optional `pkm.portal`, `pkm.settings`, `pkm.teams`.
 
 ## Future providers
 
