@@ -100,9 +100,9 @@
   },
   "files": {
     "dist/folder-helper.js": "b4a7c28ea19ecb10dd8f0b1576a3fb6428e879bf1a270f968ab42bc89075e0a2",
-    "dist/index.js": "327134061b740f0cdb853efe0e415e5f7bb1f82593677a4f9e48a47a5bca1d36",
-    "ui/app.js": "2814471b3bfa71fe49d0a9ae55cf0ff47de81a0000b8fed49358e852836cece1",
-    "ui/index.html": "4ef33b89cc17439393d71ff9fa3317f612ecbe30eed9dad7d4be67a92ec836f0",
+    "dist/index.js": "89f90be1395e17b5244f24b927ac8000b1d84fdd909c1a2436c2e8de3723a28c",
+    "ui/app.js": "553c8c093f690329b62f5b74f17ae8d45c2f7c6d8f6ddbbe884db0bdac790b56",
+    "ui/index.html": "add5399db3ad1280794f86f368efba638b8ed380b7c9a8397a572d45d2ad557d",
     "ui/locales/en.js": "a2e7574bcf0d3d55fc8c6df8bff9983fd5aa72ad198395a8eb65820cc730be40",
     "ui/locales/zh-hans.js": "98e89de083a6eb53b027f07f4ca49ea625ad93572d43f6ac3c97183b60fb2abe",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",

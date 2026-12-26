@@ -19,6 +19,8 @@ export interface Config {
   on: boolean;
   /** This computer sends: the folder and the user's own address, as they typed it. */
   folder?: string; email?: string;
+  /** The user allowed the folder and the flow's package is in it. */
+  ready?: boolean;
   /** Another computer sends for this one. */
   other?: { hostId: string; alias: string };
   /** The person whose answers count, from the answer to the test card. */
@@ -97,7 +99,7 @@ export class Teams {
   async state() {
     const c = await this.config();
     const status = c.on ? "on" : c.test?.by ? "confirm" : c.test && !c.test.answeredAt ? "test" : c.owner ? "paused" : "off";
-    return { status, computer: this.computer, windows: process.platform === "win32", folder: c.folder ?? "", email: c.email ?? "", cloud: c.folder ? cloudPath(c.folder) : null, zip: c.folder ? c.folder + (c.folder.includes("\\") ? "\\" : "/") + FLOW : "", other: c.other ?? null,
+    return { status, computer: this.computer, windows: process.platform === "win32", folder: c.folder ?? "", email: c.email ?? "", ready: c.ready === true, cloud: c.folder ? cloudPath(c.folder) : null, zip: c.folder ? c.folder + (c.folder.includes("\\") ? "\\" : "/") + FLOW : "", other: c.other ?? null,
       owner: c.owner ? { name: c.owner.name, address: c.owner.address } : null, by: c.test?.by ? { name: c.test.by.name, address: c.test.by.address } : null,
       testedAt: c.test?.answeredAt ?? null, task: c.task ?? null, problem: c.problem ?? null, open: c.on ? await this.answers.open() : 0 };
   }
@@ -110,7 +112,7 @@ export class Teams {
     if (!cloudPath(folder)) throw new TeamsError("folder", "Choose a folder inside your work OneDrive, for example C:\\Users\\you\\OneDrive - Company\\PKM cards");
     if (!email) throw new TeamsError("email", "Enter your work e-mail address");
     const before = await this.config(), same = before.folder === folder && before.email?.toLowerCase() === email.toLowerCase();
-    if (!same || before.other) { await this.stop(); await this.set({ on: false, folder, email, other: undefined, owner: undefined, test: undefined, task: undefined, problem: undefined }); }
+    if (!same || before.other) { await this.stop(); await this.set({ on: false, folder, email, ready: undefined, other: undefined, owner: undefined, test: undefined, task: undefined, problem: undefined }); }
     for (let i = 0; ; i++) {
       const r = await requestPermission(this.ctx, { filesystem: [{ path: folder, access: "rw" }], reason: "PKM puts the cards for Microsoft Teams there and reads your answers from there.",
         want: { en: `read and change files in ${folder}`, "zh-hans": `读取并修改 ${folder} 中的文件` }, again: true }).catch((error: Error) => {
@@ -121,14 +123,14 @@ export class Teams {
       await new Promise(done => setTimeout(done, 250));
     }
     await run(this.ctx, await this.place(), { prepare: { flow: flowPackage(cloudPath(folder)!, email, new Date(this.now())).toString("base64") } }).catch(e => this.failed(e));
-    await this.set({ problem: undefined });
+    await this.set({ ready: true, problem: undefined });
     return { ready: true };
   }
 
   /** Lets Desktop Control make the flow. It asks the user on the screen before it does anything. */
   async startDesktop(): Promise<{ taskId: string }> {
     const { folder, email } = await this.config();
-    if (!folder || !email) throw new TeamsError("not-set-up", "Enter the folder and your address first");
+    if (!folder || !email || !(await this.config()).ready) throw new TeamsError("not-set-up", "Enter the folder and your address first");
     let started: { taskId?: string };
     try { started = await this.ctx.call("pkm.desktop", "tasks.start", setUpTask({ folder, email }), { deadlineMs: 60_000 }); }
     catch (error) {
@@ -150,6 +152,7 @@ export class Teams {
   async test(): Promise<void> {
     const c = await this.config();
     if (c.other) throw new TeamsError("other", `Send the test card on ${c.other.alias}`);
+    if (!c.ready) throw new TeamsError("not-set-up", "Set it up first");
     const place = await this.place(), id = randomBytes(16).toString("hex");
     await this.readLang();
     const zh = this.lang === "zh-hans";
@@ -192,7 +195,7 @@ export class Teams {
     const hello = await this.ask<{ owner: Owner | null }>("hello", {}, node.hostId);
     if (!hello.owner) throw new TeamsError("other", `Turn on Teams on ${node.alias} first`);
     await this.stop();
-    await this.set({ on: true, other: { hostId: node.hostId, alias: node.alias.slice(0, 80) }, owner: hello.owner, folder: undefined, email: undefined, test: undefined, task: undefined, problem: undefined });
+    await this.set({ on: true, other: { hostId: node.hostId, alias: node.alias.slice(0, 80) }, owner: hello.owner, folder: undefined, email: undefined, ready: undefined, test: undefined, task: undefined, problem: undefined });
     await this.soon();
   }
   /** The user's own computers that are online. */
