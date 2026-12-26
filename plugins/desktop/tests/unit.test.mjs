@@ -113,7 +113,7 @@ test("panel: phases, recent outcomes, clipping and no action data", async () => 
       ["running", "choosing", lang === "en" ? "Choosing the next step" : "正在选择下一步"],
       ["confirm", "looking", lang === "en" ? "Waiting for your decision" : "等待你决定"],
       ["paused", "looking", lang === "en" ? "Paused — click Resume to go on" : "已暂停，点击“继续”接着做"],
-      ["handoff", "looking", lang === "en" ? "Your turn" : "该你了"],
+      ["handoff", "looking", lang === "en" ? "Looking at the screen" : "正在查看屏幕"],
     ]) {
       const content = panel({ ...record, state }, phase, lang);
       assert.equal(content.steps[0].text, expected);
@@ -122,6 +122,10 @@ test("panel: phases, recent outcomes, clipping and no action data", async () => 
       assert.equal(content.stop, lang === "en" ? "Press Esc twice to stop at once" : "连按两次 Esc，立即停止");
     }
   }
+  // While the user does or answers something, that is the current step; a step handed to them is not over.
+  const waits = request => panel({ ...record, state: "handoff", request, steps: [{ n: 1, intent: "Fill it in", status: "handoff" }] }, "looking", "en").steps;
+  assert.deepEqual(waits({ type: "do", kind: "password" }), [{ state: "now", text: "Your turn: type your password" }]);
+  assert.deepEqual(waits({ type: "answer", question: "Which account?" }), [{ state: "now", text: "Your turn: Which account?" }]);
   record.steps = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, intent: `Step ${i + 1}`, status: i === 4 ? "failed" : "completed", actions: ["password-secret"], error: "typed-secret" }));
   record.steps.push({ n: 7, intent: "Current\n" + "x".repeat(100), status: "running" });
   const content = panel({ ...record, next: "Save\nthe result" }, "choosing", "en");
