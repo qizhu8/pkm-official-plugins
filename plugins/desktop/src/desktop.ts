@@ -14,6 +14,7 @@ import type { BlobRef, PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2, type ActV2Result, type ConfirmKind, type Expectation, type SensitiveKind, type UiTree } from "@pkm/sdk/contracts/computer-v2";
 import { randomUUID } from "node:crypto";
 import { appLines } from "./apps.js";
+import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { panel, PanelSender, type PanelPhase } from "./panel.js";
 import { chatAsks, clean, clearNeed, lineOf, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
@@ -39,6 +40,8 @@ export interface ConfirmView { confirmId: string; kind: ConfirmKind; sensitive: 
 
 export interface TaskRecord {
   id: string;
+  /** The plugin that asked for it (`tasks.start`); the goal and context are its words. */
+  asker?: Asker;
   goal: string;
   context?: string;
   /** The app limit: programs (executable names), as shown on the card and enforced by the helper. */
@@ -128,11 +131,12 @@ const summarize = (a: ActionV2): string => {
 };
 
 /** The grant card: what the user allows, on their screen. Also drawn, unseen, before a task asks (`check`). */
-export function grantCard(lang: Lang, ask: { goal: string; apps?: string[]; model: string; minutes: number }) {
+export function grantCard(lang: Lang, ask: { goal: string; apps?: string[]; asker?: Asker; model: string; minutes: number }) {
   const w = words(lang);
   const options = [...new Set([ask.minutes, 15, 120])].filter(m => m >= 5 && m <= 480);
   const [first, ...more] = appLines(ask.apps ?? []);
   return { card: "grant", kind: "grant", title: fill(w.grantTitle, { minutes: ask.minutes }), lines: [
+    ...(ask.asker ? [fill(w.grantAsker, { plugin: shownName(ask.asker) })] : []),
     fill(w.grantTask, { goal: ask.goal.slice(0, 140) }),
     ...(first ? [fill(w.grantAppsOnly, { apps: first }), ...more, w.grantAppsRest] : [w.grantApps]),
     fill(w.grantModel, { model: ask.model }), w.grantStop,
@@ -167,7 +171,7 @@ export class DesktopTask {
   constructor(
     private readonly ctx: PluginContext,
     readonly link: HelperLink,
-    goal: { goal: string; context?: string; apps?: string[] },
+    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker },
     private readonly settings: Settings,
     private readonly lang: Lang,
     private readonly timing: Timing,
@@ -175,7 +179,7 @@ export class DesktopTask {
     /** PKM Chat started it: it may ask for the user's steps in Needs You itself. */
     private readonly fromChat = false,
   ) {
-    this.record = { id: randomUUID(), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -226,7 +230,7 @@ export class DesktopTask {
     const limit = this.record.apps ?? [];
     this.record.model = model;
     const decided = new Promise<{ allow: boolean; minutes?: number; by: string }>(resolve => { this.grantDecision = resolve; });
-    await this.link.request("card", grantCard(this.lang, { goal: this.record.goal, apps: limit, model, minutes }));
+    await this.link.request("card", grantCard(this.lang, { goal: this.record.goal, apps: limit, asker: this.record.asker, model, minutes }));
     await this.link.request("overlay", { state: "grant", text: fill(w.grantTitle, { minutes }) }).catch(() => undefined);
     // The same request as one global approval: decided on the screen, in PKM Chat's card, in Activity › Approvals or in
     // the VS Code notice — whichever comes first (the others are withdrawn).
@@ -264,17 +268,18 @@ export class DesktopTask {
     const goal = this.record.goal.slice(0, 140);
     const apps = this.record.apps?.length ? this.record.apps.join(", ") : null;
     const appsLine = (w: ReturnType<typeof words>) => apps ? `${fill(w.grantAppsOnly, { apps })} · ${w.grantAppsRest}` : w.grantApps;
-    const title = `Desktop Control wants to control this computer for ${minutes} min: ${goal}`.slice(0, 480);
+    const by = this.record.asker && shownName(this.record.asker);
+    const title = `${by ? `${by} asks: ` : ""}Desktop Control wants to control this computer for ${minutes} min: ${goal}`.slice(0, 480);
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
       title, action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, minutes }, operationId: `grant:${this.record.id}`,
       timeoutMs: Math.max(1000, this.timing.grantTimeoutMs),
       detail: {
-        title: { en: title, "zh-hans": `桌面控制想要操控这台电脑 ${minutes} 分钟：${goal}`.slice(0, 480) },
+        title: { en: title, "zh-hans": `${by ? `${by} 请求：` : ""}桌面控制想要操控这台电脑 ${minutes} 分钟：${goal}`.slice(0, 480) },
         feature: { en: "Desktop Control", "zh-hans": "桌面控制" },
-        action: { en: [fill(en.grantTask, { goal }), appsLine(en), fill(en.grantModel, { model }), en.grantStop].join(" · "),
-          "zh-hans": [fill(zh.grantTask, { goal }), appsLine(zh), fill(zh.grantModel, { model }), zh.grantStop].join(" · ") },
+        action: { en: [...(by ? [fill(en.grantAsker, { plugin: by })] : []), fill(en.grantTask, { goal }), appsLine(en), fill(en.grantModel, { model }), en.grantStop].join(" · "),
+          "zh-hans": [...(by ? [fill(zh.grantAsker, { plugin: by })] : []), fill(zh.grantTask, { goal }), appsLine(zh), fill(zh.grantModel, { model }), zh.grantStop].join(" · ") },
         kind: "command", grant: "execute", target: { en: "this computer's screen, mouse and keyboard", "zh-hans": "这台电脑的屏幕、鼠标和键盘" },
-        askedBy: { kind: "agent", name: model, names: { en: model, "zh-hans": model } }, task: { kind: "adhoc" }, minutes,
+        askedBy: by ? { kind: "plugin", name: by, names: { en: by, "zh-hans": by } } : { kind: "agent", name: model, names: { en: model, "zh-hans": model } }, task: { kind: "adhoc" }, minutes,
       } });
     return a?.id ?? null;
   }

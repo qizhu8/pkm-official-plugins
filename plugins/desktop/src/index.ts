@@ -7,6 +7,7 @@
  * - `pkm.desktop` v1 for PKM's UI (the PKM Chat card): `status`, `tasks.get|list`, and the user's own decisions
  *   `user.grant`, `user.control`, `user.confirm`, `user.answer` (accepted only from a click: a view call with `userAction`, a local
  *   user client, or pkm.chat relaying its view's click).
+ * - `pkm.desktop` `tasks.start|stop|get|list` for other plugins with the privilege `desktop.tasks`, for their own tasks (asker.ts).
  * - `pkm.computer` v2 (environment `local-desktop`) for other agents that run their own loop.
  *
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
@@ -14,6 +15,7 @@
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
+import { askerOf, notYours, readTask, stateFor, type Asker } from "./asker.js";
 import { DEFAULTS, DesktopTask, grantCard, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
@@ -95,7 +97,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown }, s: Settings, model: string, fromChat = false): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker }, s: Settings, model: string, fromChat = false): Promise<DesktopTask> {
     const goal = { ...asked, apps: appLimit(asked.apps) };
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
@@ -126,7 +128,7 @@ export function createPlugin(options: Options = {}) {
     return task;
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown }, fromChat: boolean) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker }, fromChat: boolean) {
     const s = await settings();
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
     const task = await open(goal, s, choice.label, fromChat);
@@ -144,6 +146,14 @@ export function createPlugin(options: Options = {}) {
     const t = typeof taskId === "string" ? tasks.get(taskId) ?? sessions.get(taskId) : undefined;
     if (!t) throw new Error(`no desktop task ${String(taskId)} (it may have ended before PKM restarted)`);
     return t;
+  };
+
+  /** Whether another plugin calls: it sees and stops only its own tasks. PKM Chat shows every task's card and relays clicks. */
+  const other = (info: CallInfo) => !!info.caller && info.caller !== "pkm.chat";
+  const findFor = (taskId: unknown, info: CallInfo): DesktopTask => {
+    const t = typeof taskId === "string" ? tasks.get(taskId) : undefined;
+    if (other(info) && t?.record.asker?.id !== info.caller) throw notYours(taskId);
+    return find(taskId);
   };
 
   /** A click by the user: a view call, a local user's client, or pkm.chat relaying its view's click. */
@@ -289,8 +299,19 @@ export function createPlugin(options: Options = {}) {
     capabilities: {
       "pkm.desktop": {
         status: () => status(),
-        "tasks.get": (args: any) => ({ task: find(args?.taskId).view() }),
-        "tasks.list": async () => {
+        /** Another plugin's task (asker.ts). Returns at once; the user allows it on the screen or in PKM. */
+        "tasks.start": async (args: any, _c, info) => {
+          const asker = await askerOf(ctx, info);
+          return { taskId: (await startTask({ ...readTask(args), asker }, false)).id };
+        },
+        "tasks.stop": async (args: any, _c, info) => {
+          const task = findFor(args?.taskId, info);
+          await task.end("stopped", `stopped by ${info.caller ?? "the user"}`);
+          return { task: other(info) ? stateFor(task.record) : task.view() };
+        },
+        "tasks.get": (args: any, _c, info) => { const task = findFor(args?.taskId, info); return { task: other(info) ? stateFor(task.record) : task.view() }; },
+        "tasks.list": async (_args: any, _c, info) => {
+          if (other(info)) return { tasks: [...tasks.values()].filter(t => t.record.asker?.id === info.caller).map(t => stateFor(t.record)) };
           const live = [...tasks.values()].map(t => t.view());
           const { entries } = await ctx.store.list<TaskRecord>({ prefix: "task:", limit: 50 }).catch(() => ({ entries: [] as Array<{ key: string; value: TaskRecord }> }));
           const seen = new Set(live.map(t => t.id));
@@ -303,6 +324,7 @@ export function createPlugin(options: Options = {}) {
           return { decided: true };
         },
         "user.control": async (args: any, _c, info) => {
+          if (other(info)) throw new Error("only you can do this, with a click in PKM or on your screen; a plugin stops its own task with tasks.stop");
           const task = find(args?.taskId);
           const op = String(args?.op ?? "");
           if (op === "pause") await task.pause(byUser(info, args) ?? `plugin:${info.caller ?? "client"}`);

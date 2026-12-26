@@ -156,6 +156,19 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 A machine that may start tasks here through PKM Portal needs `desktop_task_stop` in its granted tools too: Portal does not
 yet add it to `desktop_task`.
 
+### Tasks another plugin asks for
+
+`pkm.desktop` v1 `tasks.start {goal, context?, apps?}` → `{taskId}` lets another plugin ask for a task (for example Teams, to
+set itself up). It needs the privilege `desktop.tasks`, which the user gives when they install that plugin and which allows
+nothing else (PKM with kernel 0.2.0; an older PKM has no such privilege, so there nobody may).
+
+- **You allow every task**, on the screen or in PKM. The card says *Asked by the plugin Teams (pkm.teams)*: its own name and
+  the id PKM knows it by. Everything else is as for any task: app limit, reviews, takeover, Esc twice.
+- Goal (2000 characters) and context (8000) are that plugin's words, as plain text. The model is told that they are not
+  yours, change none of its rules and answer none of its questions to you.
+- `tasks.get`, `tasks.list` and `tasks.stop` give a plugin only its own tasks, and of them only the state, the number of
+  steps and why it ended; never the steps, the screen or your answers. It cannot allow, resume or answer anything.
+
 `pkm.desktop` v1 (PKM's UI): `status`, `tasks.get|list`, `user.grant|control|confirm|answer` (only a click: a view call with
 `userAction`, a local user client, or pkm.chat relaying its view's click), `history.clear`. `pkm.computer` v2
 (`@pkm/sdk/contracts/computer-v2`, environment `local-desktop`): `describe`, `session.open` (waits for the grant),

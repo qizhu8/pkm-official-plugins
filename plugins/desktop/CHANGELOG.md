@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- **Another plugin can ask for a task** (`pkm.desktop` `tasks.start`), if you gave it the permission for exactly this. The
+  card names the plugin, and you allow every task as before. Its text is shown and given to the model as the plugin's words,
+  never as yours. It can see the state of its own tasks and stop them, nothing else.
+- Other plugins can no longer read tasks that are not theirs, or pause and stop them.
+
 ## 0.4.0
 
 - **A task bar** replaces the status bar while an agent uses your mouse and keyboard: half-transparent, always in front,
