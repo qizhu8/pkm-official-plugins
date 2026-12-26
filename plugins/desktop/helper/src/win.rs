@@ -5,6 +5,8 @@
 //!
 //! No `uiAccess`, never elevated: Windows itself keeps our input out of admin windows, UAC and the secure desktop.
 
+pub mod teams;
+
 use crate::core::frame::Bgra;
 use crate::core::guard::{physical_click, InputFrom, Source};
 use crate::core::held::{self, Held};

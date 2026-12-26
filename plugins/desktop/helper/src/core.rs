@@ -18,6 +18,8 @@ pub mod panel;
 pub mod policy;
 pub mod report;
 pub mod sim;
+pub mod teams;
+pub mod teams_sim;
 
 use serde::Serialize;
 

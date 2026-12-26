@@ -699,6 +699,33 @@ fn interactive(backend: &str) -> (bool, Option<String>) {
     (true, None)
 }
 
+/// Another program in the same file: reads and answers one Teams chat (core/teams.rs), and has no way to do anything else.
+fn teams(chat: &str, backend: &str, requests: mpsc::Receiver<String>) {
+    let mut sim = (backend == "sim").then(core::teams_sim::Sim::new);
+    #[cfg(windows)]
+    let mut real = win::teams::RealTeams::default();
+    println!("{}", json!({ "event": "ready", "version": VERSION, "backend": backend }));
+    for line in requests {
+        let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+        let op = msg["op"].as_str().unwrap_or("");
+        if op == "exit" {
+            return;
+        }
+        let answer = report::guard(|| match (&mut sim, op.strip_prefix("sim.")) {
+            (Some(sim), Some(op)) => sim.sim(op, &msg),
+            (Some(sim), None) => core::teams::handle(sim, chat, op, &msg),
+            #[cfg(windows)]
+            (None, _) => core::teams::handle(&mut real, chat, op, &msg),
+            #[cfg(not(windows))]
+            (None, _) => Err("Teams can only be used on Windows".to_string()),
+        }).unwrap_or_else(|e| Err(format!("internal error in the desktop helper: {e}")));
+        println!("{}", match answer {
+            Ok(result) => json!({ "id": msg["id"], "ok": true, "result": result }),
+            Err(error) => json!({ "id": msg["id"], "ok": false, "error": error }),
+        });
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
@@ -737,6 +764,9 @@ fn main() {
             }
         }
     });
+    if let Some(chat) = arg("--teams") {
+        return teams(&chat, backend, rx);
+    }
     let shared = match report::guard(|| build(backend)).unwrap_or_else(Err) {
         Ok(shared) => Arc::new(shared),
         Err(e) => {
