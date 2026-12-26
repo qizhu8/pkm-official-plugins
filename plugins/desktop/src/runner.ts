@@ -69,7 +69,7 @@ export function chooseModel(sources: ModelSource[], preferred: string): ModelCho
 const SYSTEM = `You are PKM Desktop Control. You operate the user's Windows computer with the mouse and keyboard while the user watches and can take over at any time.
 Every turn you get the current screen (an image; coordinates are pixels of that image) and the accessibility tree of the active window: one element per line, "id role "name" [x,y,width,height]".
 Call exactly one tool each turn:
-- act: 1-5 actions toward the goal, with a one-sentence intent. Prefer element targets ({"element": "e12@s3"}) from the latest tree; use x,y only for things that are not in the tree. Optionally add expect checks (windowTitle, focusName, elementAppears, screenChanges, settleMs).
+- act: 1-5 actions toward the goal, with a one-sentence intent. Prefer element targets ({"element": "e12@s3"}) from the latest tree; use x,y only for things that are not in the tree. Optionally give next: a few words about what you intend to do after this step; omit it when you do not know, and never include typed text or secrets. Optionally add expect checks (windowTitle, focusName, elementAppears, screenChanges, settleMs).
 - done: the goal is reached (or cannot be reached); summarize what you did in the user's language.
 - ask_user: you need a decision or information only the user has. The task pauses until they answer in PKM Chat.
 - handoff: the user must do a step themselves (sign in, a password, a captcha, an admin prompt).
@@ -95,6 +95,7 @@ const ACTION_SCHEMA = {
 export const TOOLS: ToolDefinition[] = [
   { name: "act", description: "Do 1-5 actions on the screen.", parameters: { type: "object", properties: {
     intent: { type: "string", description: "One sentence: what this does (shown to the user)" },
+    next: { type: "string", description: "Optional next-step intent, a few words, no typed text or secrets" },
     actions: { type: "array", items: ACTION_SCHEMA, minItems: 1, maxItems: 5 },
     expect: { type: "array", items: { type: "object" }, description: 'Optional checks, e.g. [{"windowTitle":"Notepad"}]' },
   }, required: ["intent", "actions"] } },
@@ -144,6 +145,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         `Accessibility tree:\n${treeText(frame)}`].filter(Boolean).join("\n\n");
       const image: ContentPart = { type: "image", image: frame.ref, mime: "image/jpeg" };
       const messages: ChatMessage[] = [{ role: "system", content: SYSTEM }, ...turns.slice(-4).flat(), { role: "user", content: [{ type: "text", text }, image] }];
+      task.setPanelPhase("choosing");
       let result: ChatResult;
       try {
         // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
@@ -187,7 +189,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           break;
         case "act": {
           const actions = tidyActions(args.actions), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
-          const r = await task.act(actions, intent, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined);
+          const r = await task.act(actions, intent, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined);
           outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;
           break;
         }
