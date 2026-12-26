@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { appLines } from "./apps.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { panel, PanelSender, type PanelPhase } from "./panel.js";
-import { chatAsks, clean, clearNeed, lineOf, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest } from "./request.js";
+import { chatAsks, clean, clearNeed, lineOf, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Probe, type Review } from "./safety.js";
 import { fill, overlayLabels, words, type Lang } from "./text.js";
 
@@ -473,7 +473,7 @@ export class DesktopTask {
   }
 
   async act(actions: ActionV2[], intent: string, expect?: Expectation[], next?: string): Promise<ActV2Result> {
-    this.record.next = next?.trim() || undefined;
+    this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
     const problems = checkParamsV2("act", { sessionId: this.id, actions, intent }, bounds);
@@ -482,7 +482,7 @@ export class DesktopTask {
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
     const resolved = this.resolve(actions);
     if (resolved.error) return { status: "failed", results: [], reason: resolved.error };
-    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent, actions: actions.map(summarize), status: "running", app: frame.foreground.app };
+    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent: withoutTyped(intent, actions), actions: actions.map(summarize), status: "running", app: frame.foreground.app };
     this.record.steps.push(step);
     if (this.record.steps.length > 400) this.record.steps.splice(0, this.record.steps.length - 400);
     this.changed();

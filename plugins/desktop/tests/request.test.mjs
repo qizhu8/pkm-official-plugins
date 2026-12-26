@@ -3,7 +3,7 @@
 // and the end when nobody comes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clean, needsItem, readHandoff, readQuestion, requestCard } from "../dist/index.js";
+import { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "../dist/index.js";
 import { act, fakeNeeds, setup, skip } from "./support/session.mjs";
 import { elementId } from "./support/sim.mjs";
 
@@ -228,6 +228,23 @@ test("what the model wrote is bounded plain text without secrets; doubt means on
   assert.equal(userOnly("Which one?", { choices: ["a@b.com", "c@d.com"] }), true);
   for (const q of ["What is your PIN?", "Tell me the verification code", "请告诉我验证码"]) assert.ok(readQuestion({ question: q, about: "other" }).refused, q);
   assert.equal(readQuestion({ question: "Which?", about: "other", choices: ["a", "a", "b", "c", "d", "e"] }).choices.length, 4);
+});
+
+test("an intent does not repeat what is typed, except everyday words and addresses", () => {
+  const typed = text => [{ type: "click" }, { type: "type", text }];
+  assert.equal(withoutTyped("Type Hunter2! into the field", typed("Hunter2!")), "Type … into the field");
+  assert.equal(withoutTyped("Write “Hi Anna, the total is €1,240.” as the reply", typed("Hi Anna, the total is €1,240.")), "Write “…” as the reply");
+  assert.equal(withoutTyped("Search for invoices", typed("invoices")), "Search for invoices");
+  assert.equal(withoutTyped("Address it to anna@contoso.com", typed("anna@contoso.com")), "Address it to anna@contoso.com");
+});
+
+test("the bar and the record leave out what is typed", { skip }, async t => {
+  const env = await begin(t, [m => ({ name: "act", arguments: { intent: "Type Hunter2! into the body", next: "Then use Hunter2! again; password: abc", actions: [{ type: "click", element: elementId(m, "Message body") }, { type: "type", text: "Hunter2!" }] } }), account]);
+  await env.open();
+  await wait(300);   // the bar changes at most five times a second
+  const { overlay } = await env.state();
+  assert.deepEqual(overlay.panel.steps.map(s => s.text), ["Type … into the body", "Your turn: Which account should I use?", "Then use … again; password: ••••"]);
+  assert.ok(!JSON.stringify(await env.task(env.taskId)).includes("Hunter2!"));
 });
 
 test("both kinds in both languages: every text is there and fits what Needs You takes", () => {

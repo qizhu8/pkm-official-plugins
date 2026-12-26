@@ -393,4 +393,4 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, PanelSender } from "./panel.js";
-export { clean, needsItem, readHandoff, readQuestion, requestCard } from "./request.js";
+export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
