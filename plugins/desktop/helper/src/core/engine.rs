@@ -37,6 +37,8 @@ pub struct Context<'a> {
     /// The overlay: where the agent's cursor is, and the target it is about to click (None hides it).
     pub on_move: &'a dyn Fn(Point),
     pub on_target: &'a dyn Fn(Option<Rect>),
+    /// PKM's panel gets out of the way of these points; the ms to wait before asking again (0: go on).
+    pub make_way: &'a dyn Fn(&[Point]) -> u64,
     pub sleep: &'a dyn Fn(u64),
 }
 
@@ -48,12 +50,13 @@ pub struct Outcome {
     pub results: Vec<Value>,
     pub reason: Option<String>,
     /// `(kind, reason)`: `password`, `elevated`, `blocked-app`, `secure-desktop`, `agent`.
-    pub handoff: Option<(String, String)>,
+    /// With the window it is about, when there is one.
+    pub handoff: Option<(String, String, Option<WindowInfo>)>,
 }
 
 enum Halt {
     Interrupted(Stop),
-    Handoff(String, String),
+    Handoff(String, String, Option<WindowInfo>),
     /// Outside the task's app limit: refused, the model may try something else.
     Outside(String),
     Failed(String),
@@ -93,7 +96,7 @@ impl Run<'_, '_> {
     /// The window that gets the input may be used: not blocked (asked first, it wins), and inside the app limit.
     fn window_ok(&self, w: &WindowInfo) -> Result<(), Halt> {
         if let Some(reason) = policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
-            return Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason));
+            return Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason, Some(w.clone())));
         }
         policy::outside(w, self.ctx.only).map_or(Ok(()), |reason| Err(Halt::Outside(reason)))
     }
@@ -218,14 +221,33 @@ impl Run<'_, '_> {
         let window = self.desktop.foreground();
         self.window_ok(&window)?;
         if typing && self.desktop.focused().is_some_and(|e| e.password) {
-            return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into()));
+            return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(window)));
         }
         Ok(window)
+    }
+
+    /// Before a pointer action: PKM's own panel must not be where it goes.
+    fn clear_the_way(&self, a: &Value) -> Result<(), Halt> {
+        let path = a["path"].as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(a));
+        let targets: Vec<Point> = path.iter().filter_map(|p| Some(self.ctx.map.to_screen(p["x"].as_f64()?, p["y"].as_f64()?))).collect();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        for _ in 0..3 {
+            match (self.ctx.make_way)(&targets) {
+                0 => break,
+                ms => self.wait(ms.min(1000))?,
+            }
+        }
+        Ok(())
     }
 
     fn one(&mut self, a: &Value) -> Result<(), Halt> {
         self.check()?;
         let kind = a["type"].as_str().unwrap_or("");
+        if matches!(kind, "click" | "double_click" | "triple_click" | "move" | "scroll" | "drag") {
+            self.clear_the_way(a)?;
+        }
         match kind {
             "click" | "double_click" | "triple_click" => {
                 let b = Button::parse(a["button"].as_str()).ok_or_else(|| Halt::Failed("unknown button".into()))?;
@@ -340,7 +362,7 @@ impl Run<'_, '_> {
                 self.wait(150)
             }
             "annotate" | "annotate_clear" => Ok(()),
-            "handoff" => Err(Halt::Handoff("agent".into(), a["reason"].as_str().unwrap_or("the agent needs you").into())),
+            "handoff" => Err(Halt::Handoff("agent".into(), a["reason"].as_str().unwrap_or("the agent needs you").into(), None)),
             other => Err(Halt::Failed(format!("unknown action {other}"))),
         }
     }
@@ -371,7 +393,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     Halt::Interrupted(Stop::Takeover) => ("interrupted", Some("takeover".to_string()), None, "you took over".to_string()),
                     Halt::Interrupted(Stop::Stop) => ("paused", Some("stopped".to_string()), None, "stopped".to_string()),
                     Halt::Interrupted(_) => ("paused", Some("paused".to_string()), None, "paused".to_string()),
-                    Halt::Handoff(kind, reason) => ("handoff", Some(reason.clone()), Some((kind, reason.clone())), reason),
+                    Halt::Handoff(kind, reason, window) => ("handoff", Some(reason.clone()), Some((kind, reason.clone(), window)), reason),
                     Halt::Outside(reason) => ("denied", Some(reason.clone()), None, reason),
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
@@ -398,7 +420,25 @@ mod tests {
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: Mapping { scale: 1.0, origin: Point::default() },
-            on_move: &|_| {}, on_target: &|_| {}, sleep: &|_| {} }
+            on_move: &|_| {}, on_target: &|_| {}, make_way: &|_| 0, sleep: &|_| {} }
+    }
+
+    #[test]
+    fn the_panel_makes_way_before_anything_is_checked_or_moved() {
+        let mut d = SimDesktop::scene();
+        let (i, before) = (Interrupt::default(), d.cursor());
+        let asked = std::cell::RefCell::new(Vec::new());
+        let (moved, slept) = (std::cell::Cell::new(false), std::cell::Cell::new(0));
+        let c = Context { make_way: &|t| { assert!(!moved.get()); asked.borrow_mut().push(t.to_vec()); if asked.borrow().len() == 1 { 250 } else { 0 } },
+            on_move: &|_| moved.set(true), sleep: &|ms| if !moved.get() { slept.set(slept.get() + ms) }, ..ctx(&i, &[]) };
+        let to = Point { x: before.x + 40, y: before.y };
+        run(&mut d, &[json!({ "type": "move", "x": to.x, "y": to.y })], &c);
+        assert_eq!(*asked.borrow(), [vec![to], vec![to]], "asked again after the time it gave");
+        assert!(slept.get() >= 250 && moved.get());
+        asked.borrow_mut().clear();
+        moved.set(false);
+        run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] }), json!({ "type": "wait", "ms": 1 })], &c);
+        assert_eq!(asked.borrow()[0], [Point { x: 300, y: 300 }, Point { x: 320, y: 330 }], "a drag needs its whole path");
     }
 
     #[test]
@@ -445,7 +485,7 @@ mod tests {
         let sleeps = std::cell::Cell::new(0);
         let sleep = |_| { sleeps.set(sleeps.get() + 1); if sleeps.get() == 3 { flag.raise(Stop::Takeover); } };
         let c = Context { speed: Speed::Slow, blocked: &[], allowed: &[], only: &[], interrupt: &i, map: Mapping { scale: 1.0, origin: Point::default() },
-            on_move: &|_| {}, on_target: &|_| {}, sleep: &sleep };
+            on_move: &|_| {}, make_way: &|_| 0, on_target: &|_| {}, sleep: &sleep };
         let out = run(&mut d, &[json!({ "type": "key_down", "key": "SHIFT" }), json!({ "type": "click", "x": 900, "y": 600 }),
             json!({ "type": "type", "text": "never" })], &c);
         assert_eq!(out.status, "interrupted");

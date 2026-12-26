@@ -8,20 +8,23 @@
 use crate::core::frame::Bgra;
 use crate::core::guard::{physical_click, InputFrom, Source};
 use crate::core::held::{self, Held};
+use crate::core::ink::{compose, Font, Type};
 use crate::core::keys::{self, Key};
 use crate::core::overlay::{Cmd, Color, Draw, Op, Style, View, Win, PINK, PURPLE};
+use crate::core::panel::Screen;
 use crate::core::report::{self, lock};
 use crate::core::{now_ms, Button, Desktop, Element, Node, Owner, Point, Rect, WindowInfo};
 use crate::{Overlay, Shared};
 use serde_json::Value;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::*;
@@ -31,7 +34,7 @@ use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
-use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -358,6 +361,7 @@ impl Desktop for WinDesktop {
             return Err("secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".into());
         }
         let (w, h) = (self.screen.width, self.screen.height);
+        let _hidden = Hidden::unless_excluded();
         unsafe {
             let screen = GetDC(None);
             let mem = CreateCompatibleDC(Some(screen));
@@ -406,7 +410,12 @@ impl Desktop for WinDesktop {
     }
 
     fn element_at(&self, p: Point) -> Option<Element> {
-        UIA.with(|uia| unsafe { uia.as_ref()?.ElementFromPoint(POINT { x: p.x, y: p.y }).ok().map(|e| current_element(&e)) })
+        UIA.with(|uia| unsafe {
+            let e = uia.as_ref()?.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
+            // The overlay is no part of what the agent sees.
+            let own = e.CurrentProcessId().is_ok_and(|pid| pid as u32 == GetCurrentProcessId());
+            (!own).then(|| current_element(&e))
+        })
     }
 
     fn focused(&self) -> Option<Element> {
@@ -521,13 +530,20 @@ impl Desktop for WinDesktop {
 
 // ---- overlay ---------------------------------------------------------------------------------------------------------
 
-/// Work for the UI thread. `Show` and `Check` answer with whether it worked.
+type Done = Result<(), String>;
+
+/// Work for the UI thread. All but `Do` answer: whether it worked, or what was asked.
 enum Job {
     Do(Cmd),
-    Show(Value, Sender<Result<(), String>>),
-    Check(Value, Sender<Result<(), String>>),
+    Show(Value, Sender<Done>),
+    Panel(Value, Sender<Done>),
+    Check(Value, Sender<Done>),
+    MakeWay(Vec<Point>, Sender<u64>),
+    /// Take the whole overlay off the screen, or put it back.
+    Hide(bool, Sender<Done>),
 }
 
+#[derive(Clone)]
 struct WinOverlay {
     tid: u32,
     queue: Arc<Mutex<VecDeque<Job>>>,
@@ -539,22 +555,28 @@ impl WinOverlay {
         unsafe { PostThreadMessageW(self.tid, WM_COMMAND_QUEUE, WPARAM(0), LPARAM(0)) }.map_err(|e| format!("the overlay thread does not answer: {e}"))
     }
 
-    fn ask(&self, job: impl FnOnce(Sender<Result<(), String>>) -> Job) -> Result<(), String> {
+    fn ask<T>(&self, job: impl FnOnce(Sender<T>) -> Job) -> Result<T, String> {
         let (tx, rx) = channel();
         self.push(job(tx))?;
-        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err("the overlay did not answer within 3 s".into()))
+        rx.recv_timeout(Duration::from_secs(3)).map_err(|_| "the overlay did not answer within 3 s".into())
     }
 }
 
 impl Overlay for WinOverlay {
-    fn status(&self, state: &str, text: &str, labels: &Value) {
-        let _ = self.push(Job::Do(Cmd::Status(state.into(), text.into(), labels.clone())));
+    fn status(&self, state: &str, text: &str, title: &str, labels: &Value) {
+        let _ = self.push(Job::Do(Cmd::Status(state.into(), text.into(), title.into(), labels.clone())));
+    }
+    fn panel(&self, content: &Value) -> Result<(), String> {
+        self.ask(|reply| Job::Panel(content.clone(), reply))?
+    }
+    fn make_way(&self, targets: &[Point]) -> u64 {
+        self.ask(|reply| Job::MakeWay(targets.to_vec(), reply)).unwrap_or(0)
     }
     fn card(&self, card: &Value) -> Result<(), String> {
-        self.ask(|reply| Job::Show(card.clone(), reply))
+        self.ask(|reply| Job::Show(card.clone(), reply))?
     }
     fn check(&self, card: &Value) -> Result<(), String> {
-        self.ask(|reply| Job::Check(card.clone(), reply))
+        self.ask(|reply| Job::Check(card.clone(), reply))?
     }
     fn hide_card(&self, id: &str) {
         let _ = self.push(Job::Do(Cmd::HideCard(id.into())));
@@ -577,6 +599,11 @@ impl Overlay for WinOverlay {
 static WINDOWS: [AtomicIsize; Win::COUNT] = [const { AtomicIsize::new(0) }; Win::COUNT];
 /// The clickable windows on the screen now.
 static HITS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
+/// The windows that belong on the screen, also while they are hidden for a screen image.
+static WANTED: [AtomicBool; Win::COUNT] = [const { AtomicBool::new(false) }; Win::COUNT];
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+/// Set when Windows did not agree to leave the overlay out of screen images: it is then hidden while one is taken.
+static CAPTURED: OnceLock<WinOverlay> = OnceLock::new();
 /// A drawing that began and did not end: Windows can swallow a crash inside a window procedure and carry on.
 static DRAWING: AtomicBool = AtomicBool::new(false);
 
@@ -598,16 +625,37 @@ fn win_of(hwnd: HWND) -> Option<Win> {
     WINDOWS.iter().position(|w| w.load(Ordering::SeqCst) == hwnd.0 as isize).and_then(Win::at)
 }
 
-fn screen_rect() -> Rect {
-    unsafe { Rect { x: 0, y: 0, width: GetSystemMetrics(SM_CXSCREEN), height: GetSystemMetrics(SM_CYSCREEN) } }
+/// The agent's monitor (the primary one, as in the screen images), now.
+fn screen() -> Screen {
+    unsafe {
+        let bounds = Rect { x: 0, y: 0, width: GetSystemMetrics(SM_CXSCREEN), height: GetSystemMetrics(SM_CYSCREEN) };
+        let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let work = if GetMonitorInfoW(monitor, &mut info).as_bool() { rect_of(info.rcWork) } else { bounds };
+        let (mut dpi, mut same) = (96u32, 96u32);
+        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        Screen { bounds, work, scale: (dpi as f64 / 96.0).clamp(1.0, 5.0) }
+    }
 }
 
-fn carry_out(ops: &[Op]) {
+/// Shows a window without activating it; while the overlay is hidden only notes that it belongs on the screen.
+fn reveal(w: Win) -> SET_WINDOW_POS_FLAGS {
+    WANTED[w.index()].store(true, Ordering::SeqCst);
+    if HIDDEN.load(Ordering::SeqCst) { SWP_NOACTIVATE } else { SWP_NOACTIVATE | SWP_SHOWWINDOW }
+}
+
+/// The first error of a transparent window; the other steps are carried out all the same.
+fn carry_out(ops: &[Op]) -> Done {
+    let mut done = Ok(());
     for op in ops {
         unsafe {
             match *op {
-                Op::Place(w, r) => drop(SetWindowPos(hwnd(w), Some(HWND_TOPMOST), r.x, r.y, r.width, r.height, SWP_NOACTIVATE | SWP_SHOWWINDOW)),
-                Op::Hide(w) => drop(ShowWindow(hwnd(w), SW_HIDE)),
+                Op::Place(w, r) => drop(SetWindowPos(hwnd(w), Some(HWND_TOPMOST), r.x, r.y, r.width, r.height, reveal(w))),
+                Op::Layer(w) => done = done.and(layer(w)),
+                Op::Hide(w) => {
+                    WANTED[w.index()].store(false, Ordering::SeqCst);
+                    let _ = ShowWindow(hwnd(w), SW_HIDE);
+                }
                 Op::Color(w, c) => {
                     SetWindowLongPtrW(hwnd(w), GWLP_USERDATA, c as isize + 1);
                     let _ = InvalidateRect(Some(hwnd(w)), None, true);
@@ -618,20 +666,199 @@ fn carry_out(ops: &[Op]) {
             }
         }
     }
+    done
 }
 
-fn apply(cmd: Cmd) {
-    let screen = screen_rect();
-    if let Some((ops, hits)) = view(|v| (v.apply(cmd, screen, now_ms()), v.hits())) {
-        *lock(&HITS) = hits;
-        carry_out(&ops);
+/// Change what the overlay shows, then carry it out.
+fn change<T>(f: impl FnOnce(&mut View) -> (Vec<Op>, T)) -> Result<T, String> {
+    let ((ops, result), hits) = view(|v| (f(v), v.hits())).ok_or("the overlay is busy")?;
+    *lock(&HITS) = hits;
+    carry_out(&ops).map(|()| result)
+}
+
+fn apply(cmd: Cmd) -> Done {
+    let screen = screen();
+    change(|v| (v.apply(cmd, screen, now_ms()), ()))
+}
+
+/// For what nobody waits for: the user can still stop with the keyboard, so the task goes on, and PKM's log says it.
+fn tell(done: Done) {
+    static TOLD: AtomicU64 = AtomicU64::new(0);
+    if let (Err(e), Some(shared)) = (done, SHARED.get()) {
+        if TOLD.fetch_add(1, Ordering::SeqCst) < 3 {
+            shared.emit(serde_json::json!({ "event": "warning", "warning": format!("the panel: {e}") }));
+        }
     }
+}
+
+/// While this lives the overlay is off the screen, if Windows would put it into screen images.
+struct Hidden;
+
+impl Hidden {
+    fn unless_excluded() -> Option<Hidden> {
+        let overlay = CAPTURED.get()?;
+        let _ = overlay.ask(|reply| Job::Hide(true, reply));
+        // What was behind it has to be drawn first.
+        unsafe {
+            let _ = DwmFlush();
+        }
+        std::thread::sleep(Duration::from_millis(40));
+        Some(Hidden)
+    }
+}
+
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        if let Some(overlay) = CAPTURED.get() {
+            let _ = overlay.push(Job::Hide(false, channel().0));
+        }
+    }
+}
+
+fn hide(hidden: bool) -> Done {
+    HIDDEN.store(hidden, Ordering::SeqCst);
+    for w in (0..Win::COUNT).filter_map(Win::at).filter(|w| WANTED[w.index()].load(Ordering::SeqCst)) {
+        unsafe {
+            let _ = ShowWindow(hwnd(w), if hidden { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        }
+    }
+    Ok(())
+}
+
+/// A picture in memory that GDI can draw on: 32 bits a pixel, top-down.
+struct Sheet {
+    dc: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u8,
+    len: usize,
+}
+
+impl Sheet {
+    fn new(width: i32, height: i32) -> Option<Sheet> {
+        unsafe {
+            let info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -height,
+                biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+            let dc = CreateCompatibleDC(None);
+            let mut bits = std::ptr::null_mut();
+            let Ok(bmp) = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                let _ = DeleteDC(dc);
+                return None;
+            };
+            let old = SelectObject(dc, bmp.into());
+            let sheet = Sheet { dc, bmp, old, bits: bits as *mut u8, len: width as usize * height as usize * 4 };
+            (!bits.is_null()).then_some(sheet)
+        }
+    }
+
+    fn pixels(&mut self) -> &mut [u8] {
+        // SAFETY: the bitmap is ours and `len` bytes long; GDI is done with it after the flush.
+        unsafe {
+            let _ = GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, self.len)
+        }
+    }
+}
+
+impl Drop for Sheet {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bmp.into());
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+/// GDI's letters: it finds Chinese, Japanese, Korean and symbols in other fonts by itself; emoji get theirs.
+struct Letters {
+    dc: HDC,
+    fonts: HashMap<Font, Gdi>,
+}
+
+impl Letters {
+    fn new() -> Letters {
+        Letters { dc: unsafe { CreateCompatibleDC(None) }, fonts: HashMap::new() }
+    }
+
+    fn font(&mut self, f: Font) -> HGDIOBJ {
+        self.fonts.entry(f).or_insert_with(|| Gdi(unsafe {
+            CreateFontW(-f.px, 0, 0, 0, if f.bold { 700 } else { 400 }, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                0, if f.emoji { w!("Segoe UI Emoji") } else { w!("Segoe UI") })
+        }.into())).0
+    }
+
+    fn extent(&mut self, text: &[u16], font: Font) -> SIZE {
+        let mut size = SIZE::default();
+        let font = self.font(font);
+        // An empty buffer has a dangling pointer, which GDI may read.
+        if !text.is_empty() {
+            unsafe {
+                let old = SelectObject(self.dc, font);
+                let _ = GetTextExtentPoint32W(self.dc, text, &mut size);
+                SelectObject(self.dc, old);
+            }
+        }
+        size
+    }
+}
+
+impl Drop for Letters {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+impl Type for Letters {
+    fn width(&mut self, text: &str, font: Font) -> i32 {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        self.extent(&text, font).cx
+    }
+
+    fn mask(&mut self, text: &str, font: Font, width: i32, height: i32) -> Option<Vec<u8>> {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let mut sheet = Sheet::new(width, height)?;
+        let high = self.extent(&text, font).cy;
+        if !text.is_empty() {
+            let font = self.font(font);
+            unsafe {
+                let old = SelectObject(sheet.dc, font);
+                SetBkMode(sheet.dc, TRANSPARENT);
+                SetTextColor(sheet.dc, COLORREF(0x00FF_FFFF));
+                let _ = TextOutW(sheet.dc, 0, (height - high) / 2, &text);
+                SelectObject(sheet.dc, old);
+            }
+        }
+        Some(sheet.pixels().chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect())
+    }
+}
+
+/// Draw a transparent window and put it on the screen, picture and place in one step.
+fn layer(win: Win) -> Done {
+    let Some((at, steps, scale)) = view(|v| v.ink(win)).flatten() else { return Ok(()) };
+    let picture = compose(at.width, at.height, scale, &steps, &mut Letters::new())?;
+    let mut sheet = Sheet::new(picture.width, picture.height).ok_or("Windows has no memory for its picture")?;
+    sheet.pixels().copy_from_slice(&picture.px);
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    unsafe {
+        UpdateLayeredWindow(hwnd(win), None, Some(&POINT { x: at.x, y: at.y }), Some(&SIZE { cx: picture.width, cy: picture.height }), Some(sheet.dc),
+            Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA).map_err(|e| format!("Windows did not draw it: {e}"))?;
+        SetWindowPos(hwnd(win), Some(HWND_TOPMOST), 0, 0, 0, 0, reveal(win) | SWP_NOMOVE | SWP_NOSIZE).map_err(|e| format!("Windows did not show it: {e}"))
+    }
+}
+
+fn show_panel(content: Value) -> Done {
+    apply(Cmd::Panel(content))?;
+    let there = HIDDEN.load(Ordering::SeqCst) || unsafe { IsWindowVisible(hwnd(Win::Panel)).as_bool() && IsWindowVisible(hwnd(Win::Bar)).as_bool() };
+    if there { Ok(()) } else { Err("Windows did not show the panel".into()) }
 }
 
 /// Put the card on the screen, drawn, and say whether it is there.
 fn show(card: Value) -> Result<(), String> {
     DRAWING.store(false, Ordering::SeqCst);
-    apply(Cmd::Card(card));
+    tell(apply(Cmd::Card(card)));
     unsafe {
         let _ = UpdateWindow(hwnd(Win::Card));
         if DRAWING.load(Ordering::SeqCst) {
@@ -651,14 +878,14 @@ fn check(card: Value) -> Result<(), String> {
             return Err("a window of the overlay is gone".into());
         }
         let mut probe = View::default();
-        let ops = probe.apply(Cmd::Card(card), screen_rect(), now_ms());
+        let ops = probe.apply(Cmd::Card(card), screen(), now_ms());
         let Some(&Op::Place(_, r)) = ops.first() else { return Err("the screen has no room for the card".into()) };
         let steps = probe.paint(Win::Card, r.width, r.height, now_ms());
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
         let bmp = CreateCompatibleBitmap(screen, r.width, r.height);
         let old = SelectObject(mem, bmp.into());
-        draw(mem, &steps);
+        draw(mem, &steps, crate::win::screen().scale);
         let pixels = bits(mem, bmp, r.width, r.height);
         SelectObject(mem, old);
         let _ = DeleteObject(bmp.into());
@@ -666,8 +893,16 @@ fn check(card: Value) -> Result<(), String> {
         ReleaseDC(None, screen);
         let pixels = pixels.ok_or("Windows could not draw the card")?;
         let drawn = pixels.chunks_exact(4).filter(|p| p[..3] != pixels[..3]).count();
-        if drawn < 50 { Err("Windows drew an empty card".into()) } else { Ok(()) }
+        if drawn < 50 {
+            return Err("Windows drew an empty card".into());
+        }
     }
+    // The panel says how to stop: a task without it must not begin.
+    let mut letters = Letters::new();
+    let font = Font { px: 19, bold: true, emoji: false };
+    let width = letters.width("Esc", font);
+    let drawn = letters.mask("Esc", font, width.max(1), 30).is_some_and(|m| m.iter().filter(|c| **c > 128).count() > 10);
+    if drawn { Ok(()) } else { Err("Windows cannot draw the panel's text".into()) }
 }
 
 /// The bitmap's pixels, top-down BGRA.
@@ -694,11 +929,11 @@ impl Drop for Gdi {
     }
 }
 
-fn draw(hdc: HDC, steps: &[Draw]) {
+fn draw(hdc: HDC, steps: &[Draw], scale: f64) {
     unsafe {
-        let font = |height, weight| Gdi(CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        let font = |size: f64, weight| Gdi(CreateFontW(-(size * scale).round() as i32, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
             CLEARTYPE_QUALITY, 0, w!("Segoe UI")).into());
-        let (plain, bold) = (font(-15, 400), font(-16, 700));
+        let (plain, bold) = (font(15.0, 400), font(16.0, 700));
         SetBkMode(hdc, TRANSPARENT);
         for step in steps {
             match step {
@@ -766,7 +1001,7 @@ fn paint(hwnd: HWND) {
     let (width, height) = client(hwnd);
     if let Some(win) = win_of(hwnd) {
         DRAWING.store(true, Ordering::SeqCst);
-        draw(on.2, &view(|v| v.paint(win, width, height, now_ms())).unwrap_or_default());
+        draw(on.2, &view(|v| v.paint(win, width, height, now_ms())).unwrap_or_default(), screen().scale);
         DRAWING.store(false, Ordering::SeqCst);
     }
 }
@@ -791,9 +1026,9 @@ fn click(hwnd: HWND, at: Point) -> Option<(String, String)> {
     if !physical_click(tagged, source, since_button) {
         return None;
     }
-    let (width, height) = client(hwnd);
+    let (_, height) = client(hwnd);
     let win = win_of(hwnd)?;
-    view(|v| v.click(win, width, height, at)).flatten()
+    view(|v| v.click(win, height, at)).flatten()
 }
 
 fn raw_input(lparam: LPARAM) {
@@ -823,6 +1058,7 @@ fn raw_input(lparam: LPARAM) {
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
             let over = shared.overlay.hit(Point { x: p.x, y: p.y });
+            tell(change(|v| (v.pointed(Point { x: p.x, y: p.y }), ())));
             if from == InputFrom::Device && over && flags & 0x03FF != 0 {
                 LAST_PHYSICAL_BUTTON.store(now_ms(), Ordering::SeqCst);
             }
@@ -883,20 +1119,30 @@ fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             let color = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
             if color != 0 {
                 let (width, height) = client(hwnd);
-                draw(HDC(wparam.0 as _), &[Draw::Fill(Rect { x: 0, y: 0, width, height }, (color - 1) as Color)]);
+                draw(HDC(wparam.0 as _), &[Draw::Fill(Rect { x: 0, y: 0, width, height }, (color - 1) as Color)], 1.0);
             }
             LRESULT(1)
         }
         WM_LBUTTONUP => {
             let at = Point { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
-            if let (Some((card, button)), Some(shared)) = (click(hwnd, at), SHARED.get()) {
-                shared.overlay_click(&card, &button);
+            match (click(hwnd, at), SHARED.get()) {
+                (Some((card, button)), _) if card == "status" && button == "fold" => tell(apply(Cmd::Fold)),
+                (Some((_, button)), _) if button == "move" => tell(apply(Cmd::MoveCard)),
+                (Some((card, button)), Some(shared)) => shared.overlay_click(&card, &button),
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        // Resolution, scale or taskbar changed. Every window hears it; once is enough.
+        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
+            if win_of(hwnd) == Some(Win::Panel) {
+                tell(apply(Cmd::Screen));
             }
             LRESULT(0)
         }
         WM_TIMER => {
             if let Some(win) = win_of(hwnd) {
-                carry_out(&view(|v| v.timer(win, now_ms())).unwrap_or_default());
+                tell(change(|v| (v.timer(win, now_ms()), ())));
             }
             LRESULT(0)
         }
@@ -917,7 +1163,9 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
         Win::Edge(_) | Win::Target(_) => (true, Some(PURPLE), 190),
         Win::Note(_) => (true, Some(PINK), 190),
         Win::Halo => (true, Some(PURPLE), 110),
-        Win::Bar => (false, None, 240),
+        // These two bring their own transparency with every picture (`layer`).
+        Win::Panel => (true, None, 0),
+        Win::Bar => (false, None, 0),
         Win::Card => (false, None, 245),
         Win::Label => (true, None, 235),
     };
@@ -926,10 +1174,12 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
         let hwnd = CreateWindowExW(ex, CLASS, w!(""), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)
             .map_err(|e| format!("Windows did not create the overlay window {win:?}: {e}"))?;
         // A layered window without attributes stays invisible.
-        SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA).map_err(|e| format!("Windows cannot show the overlay window {win:?}: {e}"))?;
+        if alpha > 0 {
+            SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA).map_err(|e| format!("Windows cannot show the overlay window {win:?}: {e}"))?;
+        }
         if let Err(e) = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
             if warnings.is_empty() {
-                warnings.push(format!("the overlay will be in the screen images (Windows 10 before version 2004?): {e}"));
+                warnings.push(format!("{IN_IMAGES} (Windows 10 before version 2004?): {e}"));
             }
         }
         if let Some(c) = color {
@@ -940,6 +1190,7 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
     Ok(())
 }
 
+const IN_IMAGES: &str = "Windows does not keep the overlay out of screen images, so it is hidden for a moment while one is taken";
 const CLASS: PCWSTR = w!("PKMDesktopOverlay");
 
 fn set_up() -> Result<Started, String> {
@@ -992,9 +1243,15 @@ fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>
             let job = lock(queue).pop_front();
             let Some(job) = job else { break };
             let (reply, done) = match job {
-                Job::Do(cmd) => (None, report::guard(|| apply(cmd)).map(Ok)),
+                Job::Do(cmd) => (None, report::guard(|| tell(apply(cmd))).map(Ok)),
+                Job::MakeWay(targets, reply) => (None, report::guard(|| {
+                    let screen = screen();
+                    let _ = reply.send(change(|v| v.make_way(&targets, screen, now_ms())).unwrap_or(0));
+                }).map(Ok)),
                 Job::Show(card, reply) => (Some(reply), report::guard(|| show(card))),
+                Job::Panel(content, reply) => (Some(reply), report::guard(|| show_panel(content))),
                 Job::Check(card, reply) => (Some(reply), report::guard(|| check(card))),
+                Job::Hide(hidden, reply) => (Some(reply), report::guard(|| hide(hidden))),
             };
             if let Err(e) = &done {
                 overlay_failed(e);
@@ -1024,7 +1281,11 @@ pub fn build(common: impl FnOnce(Box<dyn Desktop>, Box<dyn Overlay>) -> Shared) 
         }
     });
     let started = rx.recv().map_err(|_| "the overlay thread ended while it started".to_string())??;
-    let mut shared = common(Box::new(WinDesktop::new()), Box::new(WinOverlay { tid: started.tid, queue }));
+    let overlay = WinOverlay { tid: started.tid, queue };
+    if started.warnings.iter().any(|w| w.starts_with(IN_IMAGES)) {
+        let _ = CAPTURED.set(overlay.clone());
+    }
+    let mut shared = common(Box::new(WinDesktop::new()), Box::new(overlay));
     shared.unwatched = started.unwatched;
     for warning in started.warnings {
         shared.emit(serde_json::json!({ "event": "warning", "warning": warning }));
