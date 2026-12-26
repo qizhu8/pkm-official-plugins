@@ -14,19 +14,22 @@
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
-import { DEFAULTS, DesktopTask, type Settings, type TaskRecord, type Timing } from "./desktop.js";
+import { DEFAULTS, DesktopTask, grantCard, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
-import { chooseModel, runTask, type ModelChoice } from "./runner.js";
+import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
 import { systemLang, words, type Lang } from "./text.js";
 
 export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
+export { exitWords, startWords } from "./exit.js";
 export { treeText } from "./runner.js";
 export type { HelperLink } from "./link.js";
 
 export interface Options {
   /** Start the helper for a task (default: the pinned helper through pkm.process). */
-  link?: (ctx: PluginContext, executionId: string) => Promise<HelperLink>;
+  link?: (ctx: PluginContext, executionId?: string) => Promise<HelperLink>;
+  /** The helper program and its arguments (default: the pinned helper). */
+  helper?: string[];
   timing?: Partial<Timing>;
   lang?: Lang;
   /** Skip model selection (tests). */
@@ -65,24 +68,39 @@ export function createPlugin(options: Options = {}) {
     if (task.final && durable) void ctx.publish("desktop.task.ended", { taskId: task.id, state: task.state, reason: task.record.reason ?? null }).catch(() => undefined);
   }
 
-  async function startLink(executionId: string): Promise<HelperLink> {
+  async function startLink(executionId?: string): Promise<HelperLink> {
     if (options.link) return options.link(ctx, executionId);
+    if (options.helper) return ProcessLink.start(ctx, options.helper[0], executionId, options.helper.slice(1));
     const program = helperPath(ctx);
     if (!program) throw new Error(`Desktop Control works on Windows; this PKM runs on ${process.platform}. From another machine, ask the Windows PKM (Portal) — coming in a later version.`);
     return ProcessLink.start(ctx, program, executionId);
   }
 
-  /** A task with its helper and execution; ends both with the task. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown }, s: Settings): Promise<DesktopTask> {
+  /** A started helper that reaches the desktop and can draw `card`; throws, with the helper closed, when it cannot. */
+  async function readyLink(card: Record<string, unknown>, executionId?: string): Promise<{ link: HelperLink; version: string }> {
+    const link = await startLink(executionId);
+    try {
+      const hello = await link.request<{ version?: string; interactive: boolean; reason?: string | null }>("hello", {}, 10_000);
+      if (!hello.interactive) throw new Error(hello.reason || "PKM cannot reach your desktop now");
+      await link.request("check", card, 10_000).catch(error => {
+        throw link.alive ? new Error(`the desktop helper cannot draw the permission card: ${(error as Error).message}`) : error;
+      });
+      return { link, version: hello.version ?? "" };
+    } catch (error) {
+      await link.close().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
+  async function open(asked: { goal: string; context?: string; apps?: unknown }, s: Settings, model: string): Promise<DesktopTask> {
     const goal = { ...asked, apps: appLimit(asked.apps) };
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
     let link: HelperLink;
     try {
-      link = await startLink(execution.id);
-      const hello = await link.request<{ interactive: boolean; reason?: string | null }>("hello", {}, 10_000);
-      if (!hello.interactive) { await link.close(); throw new Error(hello.reason || "PKM cannot reach your desktop now"); }
+      ({ link } = await readyLink(grantCard(lang, { ...goal, model, minutes: s.grantMinutes }), execution.id));
     } catch (error) {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
@@ -108,8 +126,8 @@ export function createPlugin(options: Options = {}) {
 
   async function startTask(goal: { goal: string; context?: string; apps?: unknown }) {
     const s = await settings();
-    const choice = options.model ? await options.model(ctx, s.model) : await chooseModel(ctx, s.model);
-    const task = await open(goal, s);
+    const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
+    const task = await open(goal, s, choice.label);
     void (async () => {
       try {
         if (await task.requestGrant(choice.label)) await runTask(ctx, task, choice, s.maxSteps);
@@ -155,11 +173,43 @@ export function createPlugin(options: Options = {}) {
       ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
   }
 
-  async function status() {
+  /** What a task needs before it asks the user: a model that sees images, and a helper that can draw the card. */
+  async function preflight() {
+    const s = await settings();
+    const model = async () => {
+      const found = await modelSources(ctx).catch((error: Error) => error);
+      if (found instanceof Error) return { ok: false, reason: `the model sources cannot be asked: ${found.message}`, sources: [] };
+      const sources = found.map(x => ({ source: x.label, ok: !x.reason, ...(x.reason ? { reason: x.reason } : {}) }));
+      try {
+        const choice = options.model ? await options.model(ctx, s.model) : chooseModel(found, s.model);
+        return { ok: true, uses: choice.label, sources };
+      } catch (error) {
+        return { ok: false, reason: (error as Error).message, sources };
+      }
+    };
+    const helper = async () => {
+      if (current && !current.final && current.link.alive) return { ok: true, running: true };
+      try {
+        const { link, version } = await readyLink(grantCard(lang, { goal: "…", model: "…", minutes: s.grantMinutes }));
+        await link.close();
+        return { ok: true, version };
+      } catch (error) {
+        return { ok: false, reason: (error as Error).message };
+      }
+    };
+    const [m, h] = await Promise.all([model(), helper()]);
+    return { model: m, helper: h };
+  }
+
+  /** `check`: also start the helper and look for a model, as a task does before it asks the user. */
+  async function status(check = true) {
     const program = (() => { try { return helperPath(ctx); } catch { return null; } })();
-    const ready = !!options.link || (process.platform === "win32" && !!program);
+    const possible = !!options.link || !!options.helper || (process.platform === "win32" && !!program);
+    const checks = possible && check ? await preflight() : null;
+    const ready = possible && (!checks || (checks.model.ok && checks.helper.ok));
     return { ready, platform: `${process.platform}-${process.arch}`,
-      ...(ready ? {} : { reason: process.platform === "win32" ? "the desktop helper is missing from this installation; reinstall Desktop Control" : `Desktop Control works on Windows; this PKM runs on ${process.platform}` }),
+      ...(ready ? {} : { reason: checks ? [checks.helper, checks.model].flatMap(c => "reason" in c && c.reason ? [c.reason] : []).join("; ") : process.platform === "win32" ? "the desktop helper is missing from this installation; reinstall Desktop Control" : `Desktop Control works on Windows; this PKM runs on ${process.platform}` }),
+      ...(checks ? { checks } : {}),
       task: current && !current.final ? summary(current) : null };
   }
 
@@ -262,7 +312,7 @@ export function createPlugin(options: Options = {}) {
       },
       "pkm.computer": {
         describe: async () => {
-          const s = await status();
+          const s = await status(false);
           return { environment: "local-desktop", ready: s.ready, ...(s.reason ? { reason: s.reason } : {}),
             actions: ["click", "double_click", "triple_click", "move", "drag", "scroll", "type", "keypress", "key_down", "key_up", "wait", "focus_app", "annotate", "annotate_clear", "handoff"],
             displays: [], features: { stream: false, uiTree: true, overlay: true, elementTargets: true, speed: true } };
@@ -271,10 +321,11 @@ export function createPlugin(options: Options = {}) {
           const problems = checkParamsV2("session.open", args);
           if (problems.length) throw new Error(problems.join("; "));
           const s = await settings();
-          const task = await open({ goal: String(args.title), apps: args.apps?.allow }, s);
+          const model = info.caller ?? "the calling agent's model";
+          const task = await open({ goal: String(args.title), apps: args.apps?.allow }, s, model);
           tasks.delete(task.id);
           sessions.set(task.id, task);
-          const granted = task.requestGrant(info.caller ?? "the calling agent's model");
+          const granted = task.requestGrant(model);
           await Promise.race([granted, new Promise(r => setTimeout(r, remaining(info, 120_000)).unref?.())]);
           return { sessionId: task.id, state: task.state === "running" ? "active" : task.final ? "ended" : "needs-grant", displays: [],
             expiresAt: task.record.grant?.expiresAt ?? null };

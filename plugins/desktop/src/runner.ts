@@ -13,33 +13,56 @@ export interface ModelChoice { provider: string; model: string; label: string }
 
 const KIND_ORDER = ["vscode-lm", "copilot", "openai-compatible", "azure-openai", "other"];
 
-/**
- * The model for desktop tasks: the setting (`provider/model`) when it is offered and sees images; else Copilot through
- * VS Code (decision of 2026-12-22), then Copilot, then any other source with a model that sees images.
- */
-export async function chooseModel(ctx: PluginContext, preferred: string): Promise<ModelChoice> {
+/** A model source, and why desktop tasks cannot use it (null: they can, with `model`). */
+export interface ModelSource { provider: string; label: string; model: ModelInfo | null; reason: string | null; models: ModelInfo[] }
+
+const sees = (m: ModelInfo) => !!m.capabilities?.vision && m.capabilities?.tools !== false;
+const short = (text: string) => text.length > 200 ? `${text.slice(0, 199)}…` : text;
+
+/** Every model source, the preferred kinds first, each checked for a model that sees images and uses tools. */
+export async function modelSources(ctx: PluginContext): Promise<ModelSource[]> {
   const [described, listed] = await Promise.all([
     ctx.fanout<ProviderDescription>(MODEL_CAPABILITY, "describe", {}, { deadlineMs: 15_000 }),
     ctx.fanout<{ models: ModelInfo[] }>(MODEL_CAPABILITY, "models", {}, { deadlineMs: 30_000 }),
   ]);
-  const sources = described.results.flatMap(d => d.ok && d.value ? [{ provider: d.provider, kind: d.value.kind, label: d.value.label,
-    models: listed.results.flatMap(m => m.provider === d.provider && m.ok ? m.value?.models ?? [] : []).filter((m: ModelInfo) => m.status !== "deprecated") }] : []);
-  const sees = (m: ModelInfo) => !!m.capabilities?.vision && m.capabilities?.tools !== false;
+  const order = (kind: string) => { const i = KIND_ORDER.indexOf(kind); return i < 0 ? KIND_ORDER.length : i; };
+  return described.results.map(d => {
+    const about = d.ok ? d.value : null;
+    const list = listed.results.find(m => m.provider === d.provider);
+    const models = list?.ok ? (list.value?.models ?? []).filter(m => m.status !== "deprecated") : [];
+    const reason = !d.ok ? `does not answer: ${short(d.error ?? "unknown error")}`
+      : about?.auth === "missing" ? "you are not signed in there, or its key is not set"
+      : !list?.ok ? `its models cannot be listed: ${short(list?.error ?? "no answer")}`
+      : !models.length ? `offers no models${about?.configured ? "" : " (not set up)"}`
+      : models.some(sees) ? null
+      : models.some(m => m.capabilities?.vision) ? "its models that see images cannot use tools"
+      : models.length === 1 ? "its only model cannot see images" : `none of its ${models.length} models can see images`;
+    return { kind: order(about?.kind ?? "other"), source: { provider: d.provider, label: about?.label || d.provider, model: reason ? null : models.find(sees) ?? null, reason, models } };
+  }).sort((a, b) => a.kind - b.kind).map(s => s.source);
+}
+
+/**
+ * The model for desktop tasks: the setting (`provider/model`) when it is offered and sees images; else Copilot through
+ * VS Code (decision of 2026-12-22), then Copilot, then any other source with a model that sees images.
+ */
+export function chooseModel(sources: ModelSource[], preferred: string): ModelChoice {
   if (preferred) {
     const [provider, ...rest] = preferred.split("/");
     const id = rest.join("/");
     const source = sources.find(s => s.provider === provider);
     const model = source?.models.find(m => m.id === id);
-    if (!source || !model) throw new Error(`the model ${preferred} chosen for desktop tasks is not available; choose another in Settings › Desktop Control`);
+    if (!source || !model) {
+      const why = source ? source.reason ?? "it does not offer this model" : "this source is not installed or enabled";
+      throw new Error(`the model ${preferred} chosen for desktop tasks is not available (${why}); choose another in Settings › Desktop Control`);
+    }
     if (!sees(model)) throw new Error(`the model ${preferred} cannot see images; desktop tasks need one that can`);
+    if (source.reason) throw new Error(`the model ${preferred} chosen for desktop tasks cannot be used: ${source.reason}`);
     return { provider, model: id, label: model.label || id };
   }
-  sources.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-  for (const s of sources) {
-    const model = s.models.find(sees);
-    if (model) return { provider: s.provider, model: model.id, label: `${model.label || model.id} (${s.label})` };
-  }
-  throw new Error("no model that can see images is available: open PKM in VS Code with GitHub Copilot, or add a model account that supports images");
+  const first = sources.find(s => s.model);
+  if (first?.model) return { provider: first.provider, model: first.model.id, label: `${first.model.label || first.model.id} (${first.label})` };
+  throw new Error(`no model that can see images is available. ${sources.length ? sources.map(s => `${s.label}: ${s.reason}`).join("; ") : "No model source is installed or enabled"}. `
+    + "Open PKM in VS Code with GitHub Copilot, or add a model account that supports images");
 }
 
 const SYSTEM = `You are PKM Desktop Control. You operate the user's Windows computer with the mouse and keyboard while the user watches and can take over at any time.

@@ -3,7 +3,10 @@
 // a review the intent does not explain, password handoff, Esc Esc, and who may decide.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
 import { createPlugin } from "../dist/index.js";
 import { elementId, fakeModel, simHelper, stdioLink } from "./support/sim.mjs";
@@ -332,4 +335,83 @@ test("app limit: a helper that does not confirm the limit never runs the task", 
   const task = await env.until(taskId, s => s.state === "failed");
   assert.match(task.reason, /does not enforce the app limit/);
   assert.equal(task.steps.length, 0);
+});
+
+// ---- the helper ends, or cannot start ----------------------------------------------------------------------------
+
+/** The plugin with its real process link (pkm.process) and a helper that fails in a chosen way. */
+async function broken(t, how, { models = [fakeModel([() => act("Open the menu", [{ type: "wait", ms: 1 }])]).plugin] } = {}) {
+  const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-stub-")), "marker");
+  const stub = fileURLToPath(new URL("./support/stub-helper.mjs", import.meta.url));
+  const definition = createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000 }, helper: [process.execPath, stub, how, marker] });
+  const host = await createTestHost([{ manifest, definition }, ...models], { "pkm.settings": { values: () => ({ values: {} }) } });
+  t.after(async () => { await host.dispose(); fs.rmSync(path.dirname(marker), { recursive: true, force: true }); });
+  const wait = async (what, read) => { for (let i = 0; i < 150; i++) { const v = await read(); if (v) return v; await new Promise(r => setTimeout(r, 40)); } throw new Error(`timed out: ${what}`); };
+  return { host, marker, wait, warnings: () => host.logs.filter(l => l.level === "warn").map(l => l.message),
+    start: () => host.callTool("pkm.desktop", "desktop_task", { goal: "Tidy up" }),
+    ended: id => wait("the task to end", async () => { const { task } = await host.call("pkm.desktop", "tasks.get", { taskId: id }); return task.state === "failed" ? task : null; }) };
+}
+
+const DIED = "code 9 — internal error: RefCell already borrowed at src/win.rs:885";
+
+test("a helper that ends before the first answer: the call says how, where and why, PKM's log too, and nobody is asked", async t => {
+  const env = await broken(t, "hello");
+  await assert.rejects(env.start(), error => error.message.includes(`the desktop helper exited right after it started (hello): ${DIED}`));
+  assert.ok(env.warnings().some(m => m.includes("exited right after it started (hello): code 9")), JSON.stringify(env.warnings()));
+  assert.equal(env.host.approvals().length, 0);
+});
+
+test("a helper that ends while the grant card is shown ends the task with the reason", async t => {
+  const env = await broken(t, "waiting");
+  const { taskId } = await env.start();
+  assert.equal((await env.ended(taskId)).reason, `the desktop helper exited while it waited (after overlay): ${DIED}`);
+});
+
+test("a helper that ends while acting: what it held down is released by a fresh one", async t => {
+  const env = await broken(t, "act");
+  const { taskId } = await env.start();
+  await env.wait("the grant", async () => env.host.approvals("pending")[0]);
+  await env.host.call("pkm.desktop", "user.grant", { taskId, decision: "allow", minutes: 15 });
+  assert.match((await env.ended(taskId)).reason, /exited while it used the mouse and keyboard \(act\): code 9/);
+  await env.wait("the release", async () => fs.existsSync(env.marker));
+});
+
+test("a helper that runs but whose output ended is not called exited, and is stopped", async t => {
+  const env = await broken(t, "mute");
+  await assert.rejects(env.start(), /the desktop helper runs, but its output could not be read right after it started \(hello\): the pipe ended; it was stopped/);
+  await env.wait("the helper to be gone", async () => env.host.processes().every(p => !p.running));
+});
+
+test("before asking the user: the card can be drawn and a model sees images, else each source says why not", async t => {
+  const noCard = await broken(t, "no-card");
+  await assert.rejects(noCard.start(), /cannot draw the permission card: Windows drew an empty card/);
+  assert.equal(noCard.host.approvals().length, 0);
+
+  const source = (id, about, models) => ({ manifest: { ...fakeModel([]).plugin.manifest, id }, definition: { capabilities: { "pkm.model": {
+    describe: () => ({ kind: "other", configured: true, auth: "ok", embeddings: false, ...about }), models } } } });
+  const text = { id: "m", label: "M", status: "active", capabilities: { tools: true, vision: false, reasoning: null } };
+  const env = await broken(t, "none", { models: [source("test.a", { label: "Text only" }, () => ({ models: [text] })),
+    source("test.b", { label: "Copilot", kind: "vscode-lm", auth: "missing" }, () => ({ models: [] })),
+    source("test.c", { label: "Mine" }, () => { throw new Error("connection refused"); })] });
+  const reason = /no model that can see images is available\. Copilot: you are not signed in there.*; Text only: its only model cannot see images; Mine: its models cannot be listed: .*connection refused/;
+  await assert.rejects(env.start(), reason);
+  assert.equal(env.host.processes().length, 0, "no helper was started");
+  const status = await env.host.callTool("pkm.desktop", "desktop_status", {});
+  assert.equal(status.ready, false);
+  assert.match(status.reason, reason);
+  assert.deepEqual(status.checks.helper, { ok: true, version: "stub" });
+  assert.deepEqual(status.checks.model.sources.map(s => [s.source, s.ok]), [["Copilot", false], ["Text only", false], ["Mine", false]]);
+});
+
+test("the helper: an internal error is the answer to its request, not the end; ending a session releases held keys", { skip }, async t => {
+  const link = stdioLink(bin);
+  t.after(() => link.kill());
+  await link.ready;
+  await assert.rejects(link.request("sim.fault", { kind: "panic" }), /internal error in the desktop helper: a test asked for this at src\/main\.rs:\d+/);
+  await link.request("session.begin", {});
+  await link.request("act", { actions: [{ type: "focus_app", app: "notepad" }, { type: "key_down", key: "SHIFT" }] });
+  const pressed = async () => (await link.request("sim.state")).log.includes("keys SHIFT");
+  assert.equal(await pressed(), false, "still down between batches");
+  await link.request("session.end");
+  assert.equal(await pressed(), true, "let go");
 });

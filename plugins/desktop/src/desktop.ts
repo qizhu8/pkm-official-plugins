@@ -104,6 +104,18 @@ const summarize = (a: ActionV2): string => {
   }
 };
 
+/** The grant card: what the user allows, on their screen. Also drawn, unseen, before a task asks (`check`). */
+export function grantCard(lang: Lang, ask: { goal: string; apps?: string[]; model: string; minutes: number }) {
+  const w = words(lang);
+  const options = [...new Set([ask.minutes, 15, 120])].filter(m => m >= 5 && m <= 480);
+  const [first, ...more] = appLines(ask.apps ?? []);
+  return { card: "grant", kind: "grant", title: fill(w.grantTitle, { minutes: ask.minutes }), lines: [
+    fill(w.grantTask, { goal: ask.goal.slice(0, 140) }),
+    ...(first ? [fill(w.grantAppsOnly, { apps: first }), ...more, w.grantAppsRest] : [w.grantApps]),
+    fill(w.grantModel, { model: ask.model }), w.grantStop,
+  ], buttons: [...options.map((m, i) => ({ id: `allow:${m}`, label: fill(w.allowFor, { minutes: m }), primary: i === 0 })), { id: "deny", label: w.deny }] };
+}
+
 export class DesktopTask {
   readonly record: TaskRecord;
   private frame: Frame | null = null;
@@ -162,16 +174,10 @@ export class DesktopTask {
   async requestGrant(model: string): Promise<boolean> {
     const w = words(this.lang);
     const minutes = this.settings.grantMinutes;
-    const options = [...new Set([minutes, 15, 120])].filter(m => m >= 5 && m <= 480);
     const limit = this.record.apps ?? [];
-    const [first, ...more] = appLines(limit);
     this.record.model = model;
     const decided = new Promise<{ allow: boolean; minutes?: number; by: string }>(resolve => { this.grantDecision = resolve; });
-    await this.link.request("card", { card: "grant", kind: "grant", title: fill(w.grantTitle, { minutes }), lines: [
-      fill(w.grantTask, { goal: this.record.goal.slice(0, 140) }),
-      ...(first ? [fill(w.grantAppsOnly, { apps: first }), ...more, w.grantAppsRest] : [w.grantApps]),
-      fill(w.grantModel, { model }), w.grantStop,
-    ], buttons: [...options.map((m, i) => ({ id: `allow:${m}`, label: fill(w.allowFor, { minutes: m }), primary: i === 0 })), { id: "deny", label: w.deny }] });
+    await this.link.request("card", grantCard(this.lang, { goal: this.record.goal, apps: limit, model, minutes }));
     await this.link.request("overlay", { state: "grant", text: fill(w.grantTitle, { minutes }) }).catch(() => undefined);
     // The same request as one global approval: decided on the screen, in PKM Chat's card, in Activity › Approvals or in
     // the VS Code notice — whichever comes first (the others are withdrawn).
@@ -277,7 +283,11 @@ export class DesktopTask {
         break;
       }
       case "exit":
-        if (!this.final) void this.end("failed", `the desktop helper stopped: ${String(e.reason ?? "")}`);
+        void this.end("failed", String(e.reason ?? "the desktop helper ended"));
+        break;
+      case "error":
+        // The overlay is how the user sees and stops the agent: without it nothing may go on.
+        if (e.where === "overlay") void this.end("failed", `the desktop helper had an internal error: ${String(e.error ?? "unknown")}`);
         break;
     }
   }

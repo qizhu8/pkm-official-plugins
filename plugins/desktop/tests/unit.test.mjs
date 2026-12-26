@@ -1,7 +1,7 @@
 // L0: the review rules, the line protocol and the tree text — no helper, no kernel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Lines, review, treeText, Wire } from "../dist/index.js";
+import { exitWords, Lines, review, startWords, treeText, Wire } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -71,3 +71,20 @@ test("the tree text never shows password values", () => {
 });
 
 function pick(r) { return { level: r.level, kind: r.kind }; }
+
+test("how the helper ended is told in plain words, Windows codes in hex", () => {
+  const code = exitCode => exitWords({ exitCode, signal: null });
+  assert.equal(code(-1073741819), "code 0xC0000005 (crashed: memory access error)", "the kernel reports it as a signed number");
+  assert.equal(code(0xc0000135), "code 0xC0000135 (a DLL it needs is missing)");
+  assert.match(code(0xc0000906), /^code 0xC0000906 \(blocked: antivirus/);
+  assert.match(code(1), /^code 1 \(ended from outside: antivirus, Task Manager/);
+  assert.equal(code(0xc0001234), "code 0xC0001234 (crashed)");
+  assert.equal(code(9), "code 9");
+  assert.match(exitWords({ exitCode: null, signal: 9 }), /^signal 9 \(ended by PKM or from outside\)/);
+  assert.match(startWords("cannot start x: … [spawn-failed, os error 225]"), /did not start: antivirus says it is infected \(cannot start x/);
+});
+
+test("a character split between two chunks of the helper's output stays whole", () => {
+  const lines = new Lines(), bytes = Buffer.from('{"name":"发送"}\n');
+  assert.deepEqual([...lines.feed(bytes.subarray(0, 11)), ...lines.feed(bytes.subarray(11))], ['{"name":"发送"}']);
+});
