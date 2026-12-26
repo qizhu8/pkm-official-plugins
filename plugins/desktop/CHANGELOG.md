@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+- **A task bar** replaces the status bar while an agent uses your mouse and keyboard: half-transparent, always in front,
+  with the emergency key as its largest text (*Press Esc twice to stop at once*), what was done, what happens now and what
+  comes next. It lets clicks through, moves out of the agent's way, fades near your pointer, follows the screen's scale,
+  and is not in the images the model sees.
+- **When only you can do something, you are asked properly.** *Do this yourself* (sign-in, password, code, captcha,
+  administrator prompt, permission, Windows' secure screen, blocked app) says where, what to do and why. While you do it PKM
+  neither looks at the screen nor sends anything, and your typing is not a takeover. Then it checks that it is done and
+  otherwise says what is missing, at most twice more.
+- **When the agent is not sure, it asks**: which account, is this the right person, which of these. The question, the value
+  it sees and the possible answers are on the screen. Until now it only paused and told the calling agent.
+- Both are in PKM › Needs You too, so your phone can tell you; an answer in one place closes the other. Another agent may
+  answer only ordinary questions, never about accounts, people or permissions.
+- You are reminded once after 5 minutes. After 30 minutes without you (new setting) the task ends and says what was not done.
+- Windows' secure screen (administrator prompt, sign-in) no longer ends a task; it is handed to you.
+- The agent is told to ask before it guesses an account or a recipient, and can never ask for a password or code. What it
+  types no longer appears in a step's text when the model repeats it there (everyday words and addresses stay).
+- Cards follow the screen's scale (at 200 % they were half the size they should be).
+- For agents: `desktop_task_status` returns `request`; `desktop_task_steer` refuses to answer a question that is the user's.
+- Desktop helper 0.4.0 (rebuilt and re-pinned).
+
 ## 0.3.1
 
 On a real Windows 11 computer 0.3.0 failed with only "the desktop helper exited". Its cause there is **not proven**: that
