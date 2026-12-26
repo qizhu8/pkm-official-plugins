@@ -36,7 +36,8 @@
   },
   "privileges": [
     "process",
-    "needs.answer"
+    "needs.answer",
+    "desktop.tasks"
   ],
   "resources": {
     "memoryMb": 192
@@ -100,11 +101,11 @@
   },
   "files": {
     "dist/folder-helper.js": "b4a7c28ea19ecb10dd8f0b1576a3fb6428e879bf1a270f968ab42bc89075e0a2",
-    "dist/index.js": "c92d31c0b90f060b983ce41cc3a247ebbe71cf3bba215858e6070bc04ea57444",
-    "ui/app.js": "553c8c093f690329b62f5b74f17ae8d45c2f7c6d8f6ddbbe884db0bdac790b56",
-    "ui/index.html": "add5399db3ad1280794f86f368efba638b8ed380b7c9a8397a572d45d2ad557d",
-    "ui/locales/en.js": "a2e7574bcf0d3d55fc8c6df8bff9983fd5aa72ad198395a8eb65820cc730be40",
-    "ui/locales/zh-hans.js": "98e89de083a6eb53b027f07f4ca49ea625ad93572d43f6ac3c97183b60fb2abe",
+    "dist/index.js": "45daaaef78a570e810770fcbf0d899173af5dd9b5f6567bd0b4a208c3cc69fe9",
+    "ui/app.js": "ebe9e5e6081bdd2bab765c7a8c2cf407b7306f47485b5feb3eb4458bd7729fef",
+    "ui/index.html": "66a054277e08cab14bb0cb5b95a131c535ed0fb05dbeaaa1ddc50ef218102530",
+    "ui/locales/en.js": "84ffbc7fa30b2ddf238614b90f56da0680af5ce95d9def1872d71ebd416931f8",
+    "ui/locales/zh-hans.js": "6c5e331ebcef45df4f56bc375f1f71e1f946d480d05d1466d57d3b34e3927a17",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

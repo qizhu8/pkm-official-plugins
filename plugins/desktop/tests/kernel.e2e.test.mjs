@@ -145,3 +145,32 @@ test("a question and a step of the user's in the real Needs You: PKM takes both,
   assert.equal((await desktop("tasks.get", { taskId })).task.state, "done");
   assert.deepEqual((await attention("list", {})).items.filter(i => i.owner === "pkm.desktop"), []);
 });
+
+test("another plugin's task: the kernel's own record of its permission decides; an older PKM knows none, so there nobody may", { skip, timeout: 120_000 }, async t => {
+  const h = await kernelHelpers();
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-asker-")));
+  t.after(() => removeScratch(scratch));
+  const k = h.startKernel(path.join(scratch, "root"), ["--test-mode"]);
+  t.after(() => k.stop());
+  const { dir, model } = stage(scratch, h, "");
+  await k.call("plugins.install", { path: model, bundled: true });
+  await k.call("plugins.install", { path: dir, bundled: true });
+  const asker = async (name, privileges) => {
+    const plugin = path.join(scratch, name);
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, "index.mjs"), `export default { commands: { call: (p, context) => context.call("pkm.desktop", p.method, p.params).then(value => ({ value }), e => ({ reason: e.reason ?? e.message })) } };`);
+    fs.writeFileSync(path.join(plugin, "pkm-plugin.json"), JSON.stringify({ schema: "pkm.plugin/v3", id: `pkm.${name}`, name, description: "Test fixture.", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.mjs", privileges,
+      requires: { capabilities: { "pkm.desktop": 1 } }, contributes: { commands: [{ id: "call", title: "C" }] }, files: {} }, null, 2));
+    execFileSync(process.execPath, [h.pin, "pin", plugin, "."]);
+    await k.call("plugins.install", { path: plugin, bundled: true });
+    return (method, params = {}) => k.call("commands.invoke", { plugin: `pkm.${name}`, command: "call", args: { method, params } });
+  };
+  const without = await asker("test-broad", ["tools.invoke", "process"]);
+  assert.equal((await without("tasks.start", { goal: "Look" })).reason, "privilege-required");
+  const known = await asker("test-asker", ["desktop.tasks"]).catch(error => { assert.match(error.message, /privilege "desktop\.tasks"/); return null; });
+  if (!known) return;
+  const { taskId } = (await known("tasks.start", { goal: "Look" })).value;
+  assert.equal((await without("tasks.get", { taskId })).reason, "not-yours");
+  assert.equal((await known("tasks.get", { taskId })).value.task.state, "needs-grant");
+  assert.equal((await known("tasks.stop", { taskId })).value.task.state, "stopped");
+});

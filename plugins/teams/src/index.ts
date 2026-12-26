@@ -41,9 +41,9 @@ const user = (work: (t: Teams, p: Record<string, any>) => Promise<unknown>) => a
 };
 const text = (value: unknown, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(value) }], ...(isError ? { isError: true } : {}) });
 const changed = async (_event: PkmEvent, ctx: PluginContext) => { const t = teamsOf(ctx); if ((await t.config()).on) await t.soon(); };
-const desktop = (ended: boolean) => async (event: PkmEvent, ctx: PluginContext) => {
+const desktop = async (event: PkmEvent, ctx: PluginContext) => {
   if (event.kind !== "event") return;
-  try { await teamsOf(ctx).desktopChanged((event.payload ?? {}) as Record<string, unknown>, ended); } catch (error) { ctx.log.warn(`after setting up: ${(error as Error).message}`); }
+  try { await teamsOf(ctx).desktopChanged((event.payload ?? {}) as Record<string, unknown>); } catch (error) { ctx.log.warn(`after setting up: ${(error as Error).message}`); }
 };
 
 export default definePlugin({
@@ -54,6 +54,7 @@ export default definePlugin({
       computers: async (_p, ctx) => ({ computers: await teamsOf(ctx).computers() }),
       prepare: user((t, p) => t.prepare(p)),
       "desktop.start": user(t => t.startDesktop()),
+      "desktop.stop": user(t => t.stopDesktop()),
       test: user(t => t.test()),
       confirm: user((t, p) => t.confirm(p.yes === true)),
       turn: user((t, p) => t.turn(p.on === true)),
@@ -68,6 +69,6 @@ export default definePlugin({
       try { return text(await teamsOf(ctx).relay(peer.hostId, args)); } catch (error) { return text({ error: (error as Error).message.slice(0, 300) }, true); }
     },
   },
-  events: { "pkm.approval.changed": changed, "attention.changed": changed, "desktop.task.changed": desktop(false), "desktop.task.ended": desktop(true) },
+  events: { "pkm.approval.changed": changed, "attention.changed": changed, "desktop.task.changed": desktop, "desktop.task.ended": desktop },
   timers: { look: async (_t, ctx) => teamsOf(ctx).look() },
 });

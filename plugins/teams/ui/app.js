@@ -4,49 +4,52 @@
   const t = (key, vars) => PKM.t(key, vars);
   const call = (method, args = {}) => PKM.capability("pkm.teams", method, args);
   const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
-  let state = null, banner = null, typed = false;
+  const ACTIVE = { "needs-grant": "needs-grant", running: "running", paused: "needs-you", confirm: "needs-you", handoff: "needs-you" };
+  let state = null, banner = null, others = [], typed = false, again = false, steps = false, why = null;
 
-  function problemText({ reason, text }) {
-    const key = `tm.problem.${reason}`;
-    return ["other-computer", "no-access", "not-there"].includes(reason) ? t(key, { text }) : t("tm.problem.failed", { text });
-  }
+  const task = () => ACTIVE[state.task?.state];
   function statusText() {
-    const s = state, active = s.task && ["needs-grant", "running", "paused", "confirm", "handoff"].includes(s.task.state);
-    if (s.problem) return problemText(s.problem);
-    if (active) return t("tm.task.text");
+    const s = state;
+    if (s.problem) return t(["other-computer", "no-access", "not-there"].includes(s.problem.reason) ? `tm.problem.${s.problem.reason}` : "tm.problem.failed", { text: s.problem.text });
+    if (task()) return t(`tm.task.${task()}`);
     if (s.status === "confirm") return t("tm.confirm.text", s.by);
     if (s.status === "test") return t("tm.test.text");
-    if (s.task && ["failed", "stopped", "denied"].includes(s.task.state) && s.status !== "on") return t("tm.task.failed", { reason: s.task.reason ?? "" });
-    if (s.status === "paused") return t("tm.paused.text");
-    if (s.status !== "on") return t("tm.off.text");
-    const tested = s.testedAt ? ` ${t("tm.tested.text", { time: new Date(s.testedAt).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "short", timeStyle: "short" }) })}` : "";
-    return s.other ? t("tm.other.text", { computer: s.other.alias, name: s.owner.name, open: s.open }) : t("tm.on.text", { ...s.owner, open: s.open }) + tested;
+    if (s.status === "on") return s.other ? t("tm.other.text", { computer: s.other.alias, name: s.owner.name }) : t("tm.on.text", s.owner);
+    if (["denied", "stopped", "failed"].includes(s.task?.state)) return t(`tm.task.${s.task.state}`);
+    return t(s.status === "paused" ? "tm.paused.text" : "tm.off.text");
   }
   function render() {
     if (!state) return;
-    const s = state, waits = s.status === "test" || s.status === "confirm";
+    const s = state, waits = s.status === "test" || s.status === "confirm", busy = !!task(), form = !busy && !waits && s.windows && (again || s.status === "off");
     $("status").textContent = statusText();
-    $("chip").textContent = t(s.problem ? "tm.chip.problem" : waits ? "tm.chip.test" : s.status === "on" ? "tm.chip.on" : "tm.chip.off");
-    $("chip").className = `pkm-chip ${s.problem ? "err" : waits ? "warn" : s.status === "on" ? "ok" : "idle"}`;
-    $("yes").hidden = $("no").hidden = s.status !== "confirm";
-    $("take").hidden = s.problem?.reason !== "other-computer";
-    $("test").hidden = !s.ready;
-    $("on").hidden = s.status !== "paused";
-    $("off").hidden = s.status !== "on" && s.status !== "test";
+    const [chip, tone] = s.problem ? ["problem", "err"] : busy ? ["setup", "info"] : waits ? ["test", "warn"] : s.status === "on" ? ["on", "ok"] : ["off", "idle"];
+    $("chip").textContent = t(`tm.chip.${chip}`);
+    $("chip").className = `pkm-chip ${tone}`;
+    const show = { yes: s.status === "confirm", no: s.status === "confirm", stop: busy, take: s.problem?.reason === "other-computer", on: s.status === "paused" && !busy, test: s.ready && !busy && s.status !== "confirm",
+      again: s.windows && !busy && !waits && !again && s.status !== "off", off: !busy && (s.status === "on" || s.status === "test") };
+    for (const [id, shown] of Object.entries(show)) $(id).hidden = !shown;
+    $("buttons").hidden = !Object.values(show).some(Boolean);
+    $("form").hidden = !form;
     if (!typed) { $("folder").value = s.folder; $("email").value = s.email; }
+    $("why").hidden = !why;
+    $("why").textContent = why ? t(`tm.desktop.${why.why}`, { text: why.text ?? "" }) : "";
+    $("steps").hidden = !steps || !s.ready;
     $("zip").textContent = s.zip;
     $("cloud").textContent = s.cloud ? `${s.cloud}/Requests` : "";
     $("to").textContent = s.email;
+    const choose = !busy && !waits && (s.status === "off" || again);
+    $("others").hidden = !choose || !others.length;
+    $("windows").hidden = !choose || s.windows || !!others.length;
   }
   async function refresh() { try { state = await call("state"); } catch (error) { return fail(error); } render(); }
   async function computers() {
-    const { computers } = await call("computers").catch(() => ({ computers: [] }));
-    $("others").hidden = !computers.length;
-    $("computers").replaceChildren(...computers.map(c => {
+    others = (await call("computers").catch(() => null))?.computers ?? [];
+    $("computers").replaceChildren(...others.map(c => {
       const b = Object.assign(document.createElement("button"), { type: "button", className: "pkm-btn", textContent: t("tm.use", { name: c.alias }) });
       b.onclick = () => act(b, "use", c);
       return b;
     }));
+    render();
   }
 
   async function act(button, method, args) {
@@ -55,6 +58,7 @@
   }
   /** The folder and the address; false while PKM waits for the user's permission (`then` follows once it is given). */
   async function prepare(button, then) {
+    why = null; steps = false;
     const r = await act(button, "prepare", { folder: $("folder").value, email: $("email").value });
     if (!r) return false;
     typed = false;
@@ -63,13 +67,21 @@
     if (!r.ready && r.approval) banner = PKM.approvalBanner($("approval"), { id: r.approval, message: t("tm.permission"), onDecided: decision => { if (decision === "approved") then(); } });
     return r.ready;
   }
-  async function byHand() { if (await prepare($("hand"), byHand)) $("steps").hidden = false; }
-  async function setUp() { if (await prepare($("setup"), setUp) && !await act($("setup"), "desktop.start")) $("steps").hidden = false; }
+  async function byHand() { if (await prepare($("hand"), byHand)) { steps = true; render(); } }
+  async function setUp() {
+    if (!await prepare($("setup"), setUp)) return;
+    const r = await act($("setup"), "desktop.start");
+    if (r?.started) again = false;
+    else if (r) { why = r; steps = true; }
+    render();
+  }
 
   $("setup").onclick = setUp;
   $("hand").onclick = byHand;
   $("folder").oninput = $("email").oninput = () => { typed = true; };
-  $("test").onclick = async () => { if (await act($("test"), "test")) PKM.toast(t("tm.sent"), { icon: "pass" }); };
+  $("again").onclick = () => { again = true; render(); };
+  $("stop").onclick = () => act($("stop"), "desktop.stop");
+  $("test").onclick = async () => { if (await act($("test"), "test")) { again = steps = false; why = null; render(); } };
   $("yes").onclick = () => act($("yes"), "confirm", { yes: true });
   $("no").onclick = () => act($("no"), "confirm", { yes: false });
   $("take").onclick = () => act($("take"), "take");

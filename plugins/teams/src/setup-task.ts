@@ -43,8 +43,8 @@ RULES
 
 A. OPEN
 1. Open a new tab with https://make.powerautomate.com and wait for the start page. If it shows a sign-in page: "Do this yourself", kind sign-in: sign in with your work account.
-2. Click the account picture at the top right and read the address. Close that panel. Ask "Answer this" (about account): "Is this you?", seen: the address, choices "Yes" and "No, stop". On "No, stop", end the task and say so.
-3. Open My flows. If a flow called "${FLOW_NAME}" is already there, ask "Answer this": "A flow ${FLOW_NAME} is already there. What should I do?", choices "Check and use it" and "Stop". "Check and use it": open Edit on that flow and continue with C.
+2. Click the account picture at the top right and read the address. Close that panel. Ask "Answer this" (about account): "Is this you?", seen: the address, choices "Yes" and "No, stop". On "No, stop", end the task with status failed.
+3. Open My flows. If a flow called "${FLOW_NAME}" is already there, ask "Answer this": "A flow ${FLOW_NAME} is already there. What should I do?", choices "Check and use it" and "No, stop". On "No, stop", end the task with status failed. "Check and use it": open Edit on that flow and continue with C.
 
 B. IMPORT (if there is no Import Package entry, or the import reports an error, go to D)
 4. In My flows choose Import, then Import Package (Legacy).
@@ -57,9 +57,9 @@ C. CHECK EVERY VALUE BEFORE SAVE
 9. First step "When a file is created" (OneDrive for Business): Folder must be ${cloud}/${REQUESTS}. After an import it is not set: click the folder icon and choose it, folder by folder. Infer Content Type: No.
 10. Step "Ask" (Microsoft Teams, Post adaptive card and wait for a response): Post as Flow bot; Post in Chat with Flow bot; Recipient ${email}. Only this one recipient.
 11. Step "Answer" (OneDrive for Business, Create file): Folder Path ${cloud}/${ANSWERS}.
-12. Read the recipient again from the page, letter by letter; several people have similar names. Ask "Answer this" (about person): "The cards go to this address. Is this your own address?", seen: the recipient on the page, choices "Yes, save" and "No, stop". If it is not ${email}, correct it first and ask again.
-13. Only after "Yes, save": click Save. If the page reports an error, read it to the user and stop.
-14. Go back to the flow's page. If the flow is off, click Turn on. Read the page once more: name ${FLOW_NAME}, status On. Then the task is done; PKM sends the test card itself.
+12. Read the recipient again from the page, letter by letter; several people have similar names. Ask "Answer this" (about person): "The cards go to this address. Is this your own address?", seen: the recipient on the page, choices "Yes, save" and "No, stop". If it is not ${email}, correct it first and ask again. On "No, stop", do not save; end the task with status failed.
+13. Only after "Yes, save": click Save. If the page reports an error, end the task with status failed and say what it reports.
+14. Go back to the flow's page. If the flow is off, click Turn on. Read the page once more: name ${FLOW_NAME}, status On. Only then end the task with status done; PKM sends the test card itself.
 
 D. BUILD BY HAND (only if B did not work)
 15. My flows, New flow, Automated cloud flow. Name ${FLOW_NAME}. Trigger "When a file is created" of OneDrive for Business. Create. Set it as in 9.
