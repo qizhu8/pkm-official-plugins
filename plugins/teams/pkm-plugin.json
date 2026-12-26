@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "Teams"
   },
-  "description": "Optional (Preview): answer PKM on your phone in Microsoft Teams. What needs you becomes a card with buttons in your own chat; one tap answers it. Nothing to install: cards and answers are small files in your work OneDrive, and a Power Automate flow of your own posts them. Lasting permissions and sign-ins stay on your computer. Set up once on a Windows computer; your other computers can send through it.",
-  "version": "0.2.0",
+  "description": "Optional (Preview): write “pkm status” in your own Microsoft Teams chat, from your phone, and PKM answers there: your computers, what runs, what is wrong and what waits for you. View only, off by default. It reads and writes only that chat, in the Teams app you are signed in to on a Windows computer that is on, with Desktop Control. No bot, app registration or admin.",
+  "version": "0.3.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -17,10 +17,13 @@
   },
   "requires": {
     "capabilities": {
-      "pkm.needs": 1,
-      "pkm.process": 1,
+      "pkm.kernel": 1,
       "pkm.permissions": 1,
-      "pkm.settings": {
+      "pkm.desktop": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.notify.phone": {
         "major": 1,
         "optional": true
       },
@@ -28,19 +31,29 @@
         "major": 1,
         "optional": true
       },
-      "pkm.desktop": {
+      "pkm.monitor": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.sync": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.attention": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.settings": {
         "major": 1,
         "optional": true
       }
     }
   },
   "privileges": [
-    "process",
-    "needs.answer",
-    "desktop.tasks"
+    "desktop.teams"
   ],
   "resources": {
-    "memoryMb": 192
+    "memoryMb": 128
   },
   "events": {
     "publish": [
@@ -50,35 +63,24 @@
       {
         "topic": "pkm.approval.changed",
         "wake": true
-      },
-      {
-        "topic": "attention.changed",
-        "wake": true
-      },
-      {
-        "topic": "desktop.task.changed"
-      },
-      {
-        "topic": "desktop.task.ended",
-        "wake": true
       }
     ]
   },
   "contributes": {
     "tools": [
       {
-        "name": "teams_relay",
-        "description": "Internal: one of the user's own computers sends its cards through this one (called by PKM's Portal only; refused otherwise).",
+        "name": "teams_status",
+        "description": "Internal: one of the user's own computers asks this one how it is, for an answer in Teams (called by PKM's Portal only; refused otherwise).",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "op": {
-              "type": "string"
+            "on": {
+              "type": "boolean"
+            },
+            "since": {
+              "type": "number"
             }
-          },
-          "required": [
-            "op"
-          ]
+          }
         },
         "authorizes": true,
         "mcpDeferred": true
@@ -100,12 +102,11 @@
     ]
   },
   "files": {
-    "dist/folder-helper.js": "b4a7c28ea19ecb10dd8f0b1576a3fb6428e879bf1a270f968ab42bc89075e0a2",
-    "dist/index.js": "1be15f9b41e40b6b75ceccca1e62655fcc5d75e0d18fa9087ac6d42292c3f499",
-    "ui/app.js": "82f4d6cb4bc36000e78803ab8836585d10277f4b00e8b0644c8e97f69386554f",
-    "ui/index.html": "06b080acf532726bee4cf68d58458fb7fa6643eccd1a31ccd7f2ae42b1a4c053",
-    "ui/locales/en.js": "cd535a0aec6f0521182416ec543dc9a0cb0bdf5ce0df6fd7cca356097c26cb4e",
-    "ui/locales/zh-hans.js": "1fd381f1f69cdbca9b0bcdb546cfd98ac60ac1b2b024503dbdadd577ed965a12",
+    "dist/index.js": "80922c0eb1acf583ecae0daa9b88d4937d0a8006f6ef4728f1300d2b56adf688",
+    "ui/app.js": "d5fb4762b261344a433f0f49b5c119e625161fe5245bf228163aa28966699b4a",
+    "ui/index.html": "f7f012432f721e0db130868e1959f0c01fa74341eefb2fcb93362f20c2be3942",
+    "ui/locales/en.js": "7dde58f34cbbd3a78f5cf34674fe6f9db1c935631fd5acb77f427a6812c0b8f8",
+    "ui/locales/zh-hans.js": "0688037d61a05c4e387519f0b07d2517ef3faee70bf928d4fadd115cb321028f",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

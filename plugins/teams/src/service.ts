@@ -1,401 +1,339 @@
 /**
- * pkm.teams on one computer. Either this computer sends (it has the OneDrive folder), or it hands its cards to another
- * computer of the user that does (`other`, over PKM's Portal). Only the way of the cards differs: which requests are sent
- * and how an answer is applied is `answers.ts` on the computer that has the request, in both cases.
+ * The control room on one computer: reads the user's own Teams chat through Desktop Control (`pkm.desktop` `teams.*`),
+ * and answers each question at most once. DESIGN.md, "Control room".
+ *
+ * A question is noted before anything else happens with it. `waiting`: nothing was written yet, so it goes on after a
+ * restart. `writing`: an answer may be on its way, so after a restart it is never written again.
  */
-import { randomBytes } from "node:crypto";
-import os from "node:os";
-import { requestPermission, runDetached, type PluginContext } from "@pkm/sdk";
-import { Answers, type Cards, type Needs, type Person } from "./answers.js";
-import { cardOf } from "./card.js";
-import { CARD_DAYS, flowPackage } from "./flow.js";
-import { FLOW } from "./folder-helper.js";
-import { answerOf, cardText, chatUrl, cloudPath, FolderError, folderCards, run, type Answered, type Place } from "./folder.js";
-import { requestsOf, type Lang, type Listed, type Request } from "./requests.js";
-import { emailOf, setUpTask } from "./setup-task.js";
+import { runDetached, type PluginContext } from "@pkm/sdk";
+import { attentionOf } from "@pkm/sdk/contracts/attention";
+import { noteApproval, numbersFor, otherComputers, thisComputer, type Peer, type Turn } from "./status.js";
+import { commandOf, computerText, helpText, nameOf, statusText, unknownText, type Command, type Computer, type Lang } from "./text.js";
 
-export interface Owner extends Person { name: string; address: string; /** Their chat with the Flow bot, where the cards are. */ chat?: string }
-export interface Config {
-  on: boolean;
-  /** This computer sends: the folder and the user's own address, as they typed it. */
-  folder?: string; email?: string;
-  /** The user allowed the folder and the flow's package is in it. */
-  ready?: boolean;
-  /** Another computer sends for this one. */
-  other?: { hostId: string; alias: string };
-  /** The person whose answers count, from the answer to the test card. */
-  owner?: Owner;
-  test?: { id: string; at: number; answeredAt?: number; /** Somebody with another address answered it: the user says who that is. */ by?: Owner };
-  task?: { id: string; state: string; reason?: string };
-  problem?: { reason: string; text: string };
-}
-/** A card this computer posts for another one, and its answer until that one took it. */
-interface Relayed { host: string; at: number; answer?: { choice: string; text?: string } }
-/** Nobody provides `pkm.desktop` (any more). */
-const GONE = /no enabled|not enabled|no provider|not provided|not available/i;
-const ENDED = ["done", "failed", "stopped", "denied"];
+const TIMER = "look", LOOK_MS = 60_000, READ_WAIT_MS = 20_000, SOON_MS = 3_000;
+/** A question older than this is not answered any more. */
+const LIFE_MS = 10 * 60_000;
+const OPEN_AGAIN_MS = 5 * 60_000, DIFFERENT_MS = 10 * 60_000, PEERS_MS = 5 * 60_000;
+const MOST = 6;
+const DIFFERENT = "pkm.teams/different";
+const NOT_REPEATED = new Set(["changed", "not-opened", "not-filled", "failed"]);
+
+export type Off = "denied" | "revoked" | "other-computer";
+interface Config { on: boolean; since: number; asking?: boolean; off?: Off; other?: string }
+interface Question { id: number; seen: number; command: Command; phase: "waiting" | "writing"; tries: number; phoned?: string }
+/** How the last question ended: `sent`, `pending`, `unconfirmed`, `phone`, `dropped`, `lost`, or what stopped it. */
+export interface Last { id: number; at: number; end: string; why?: string; phone?: string; left?: boolean; locked?: boolean; totalMs?: number; seenMs?: number; times?: Record<string, number> }
+interface Window { state: string; since: number; cost?: { reads: number; readMs: number; cpuMs: number } }
+interface Access { supported?: boolean; access?: string }
+interface Sent { state: string; left?: boolean; locked?: boolean; times?: Record<string, number> }
+
+export interface Options { now?: () => number; sleep?: (ms: number) => Promise<void>; /** Tests: one round at a time (`round`). */ manual?: boolean }
 export class TeamsError extends Error { constructor(readonly reason: string, message: string) { super(message); } }
 
-const MINUTE = 60_000, DAY = 86_400_000, TIMER = "look", RELAYED = "relayed:", MAX_RELAYED = 20, MAX_CARD = 28_000;
-export const TOOL = "teams_relay";
-/** Not sent before: what is answered at the computer at once never becomes a card. */
-export const DELAY_MS = 30_000;
-/** While a card is open: often at first, then every minute. The flow itself looks once a minute. */
-const FAST_MS = 15_000, FAST_FOR = 30 * MINUTE, SLOW_MS = MINUTE;
-
-export interface Options { now?: () => number; computer?: string }
-
-export class Teams {
-  readonly answers: Answers;
-  readonly computer: string;
-  private lang: Lang = "en";
-  private looking: Promise<void> | null = null;
-  private again = false;
-  private ending: Promise<unknown> = Promise.resolve();
-  private lastChange: number;
+export class ControlRoom {
   private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private running = false;
+  private window: Window = { state: "", since: 0 };
+  private question: Question | null | undefined;
+  private openedAt = 0;
+  private peersAt = 0;
+  private answered: number[] = [];
+  private failed = "";
+  private lang: Lang = "en";
+  private names: string[] = [];
+  private collected: { at: number; all: Computer[] } | null = null;
+  private stopped = false;
 
-  constructor(readonly ctx: PluginContext, o: Options = {}) {
+  constructor(readonly ctx: PluginContext, private readonly o: Options = {}) {
     this.now = o.now ?? Date.now;
-    this.lastChange = this.now();
-    this.computer = (o.computer ?? os.hostname()).slice(0, 40);
-    const here = folderCards(ctx, () => this.place(), this.computer, () => this.lang);
-    const there: Cards = {
-      post: async (id, request) => { await this.ask("post", { id, card: cardText(id, request, this.computer, this.lang) }); },
-      close: async id => { await this.ask("close", { id }); },
-    };
-    const cards = async () => (await this.config()).other ? there : here;
-    const needs: Needs = { list: p => ctx.call("pkm.needs", "list", p), answer: p => ctx.call("pkm.needs", "answer", p, { deadlineMs: 65_000 }) };
-    this.answers = new Answers({
-      store: ctx.store, needs, delayMs: DELAY_MS, lifeMs: CARD_DAYS * DAY, lang: () => this.lang, now: this.now, log: m => ctx.log.info(m),
-      owner: async () => { const c = await this.config(); return c.on ? c.owner ?? null : null; },
-      cards: { post: async (id, r) => { await (await cards()).post(id, r); this.lastChange = this.now(); }, close: async (id, r, t) => (await cards()).close(id, r, t) },
+    this.sleep = o.sleep ?? (ms => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); }));
+  }
+
+  // ---- what is kept -------------------------------------------------------------------------------------------------------
+
+  private async get<T>(key: string): Promise<T | null> { return (await this.ctx.store.get<T>(key)).value; }
+  private put = (changes: Record<string, unknown>) => this.ctx.store.commit({ changes: Object.entries(changes).map(([key, value]) => ({ key, value })) });
+  async config(): Promise<Config> { return await this.get<Config>("room") ?? { on: false, since: 0 }; }
+  private async configure(next: Config) {
+    await this.put({ room: next });
+    if (next.on || next.asking) await this.ctx.timers.set(TIMER, { everyMs: LOOK_MS });
+    else await this.ctx.timers.cancel(TIMER);
+    this.changed();
+  }
+  private changed() { void this.ctx.publish("teams.changed", {}, { durable: false }).catch(() => undefined); }
+  private async ended(last: Last) {
+    this.question = null;
+    await this.put({ question: null, last });
+    this.changed();
+  }
+
+  /** From 0.2.0, which sent cards through OneDrive and Power Automate: its records, its folder and its timers go. */
+  async migrate() {
+    if (await this.get("form") === 3) return;
+    const old = await this.get<{ folder?: unknown }>("config"), changes: Array<{ key: string; value: unknown }> = [];
+    for (let after: string | undefined; ;) {
+      const page = await this.ctx.store.list({ limit: 500, ...(after ? { after } : {}) });
+      changes.push(...page.entries.filter(e => !e.key.startsWith("waiting:")).map(e => ({ key: e.key, value: null })));
+      if (!page.next) break;
+      after = page.next;
+    }
+    if (old) {
+      await this.ctx.call("pkm.permissions", "revoke", {}, { deadlineMs: 10_000 }).catch(error => this.ctx.log.warn(`giving back the old folder: ${(error as Error).message}`));
+      await this.ctx.timers.cancel(TIMER);
+    }
+    await this.ctx.store.commit({ changes: [...changes, { key: "form", value: 3 }, ...(typeof old?.folder === "string" && old.folder ? [{ key: "oldFolder", value: old.folder }] : [])] });
+  }
+
+  // ---- turning on and off --------------------------------------------------------------------------------------------------
+
+  private async access(): Promise<{ state: "allowed" | "asked" | "denied" | "off" | "windows-only" | "no-desktop" | "old-desktop" }> {
+    try {
+      const a = await this.ctx.call<Access>("pkm.desktop", "teams.state", {}, { deadlineMs: 15_000 });
+      return { state: a.supported === false ? "windows-only" : (a.access as "allowed") ?? "off" };
+    } catch (error) {
+      const e = error as Error & { reason?: string };
+      if (e.reason === "privilege-required") return { state: "off" };
+      return { state: /has no method|unknown method|not implemented/i.test(e.message) ? "old-desktop" : "no-desktop" };
+    }
+  }
+
+  async turn(on: boolean) {
+    const c = await this.config();
+    if (!on) {
+      await this.ctx.call("pkm.desktop", "teams.end", {}, { deadlineMs: 15_000 }).catch(() => undefined);
+      await this.off();
+      return;
+    }
+    if (c.on) return;
+    const { state } = await this.access();
+    if (state === "windows-only") throw new TeamsError(state, "Teams can be turned on at a Windows computer");
+    if (state === "no-desktop" || state === "old-desktop") throw new TeamsError(state, "Desktop Control 0.5.0 or newer is needed");
+    if (state === "allowed") return this.begin();
+    await this.ctx.call("pkm.desktop", "teams.ask", {}, { deadlineMs: 15_000 });
+    await this.configure({ on: false, since: 0, asking: true });
+  }
+  private async begin() {
+    // What was written before is not for us.
+    const since = this.now();
+    await this.put({ cursor: since, question: null, oldFolder: null });
+    this.question = null;
+    this.window = { state: "", since };
+    this.peersAt = this.openedAt = 0;
+    await this.configure({ on: true, since });
+    this.start();
+  }
+  private async off(why?: Off, other?: string) {
+    this.question = null;
+    await this.put({ question: null });
+    await attentionOf(this.ctx).clear(DIFFERENT);
+    await this.configure({ on: false, since: 0, ...(why ? { off: why } : {}), ...(other ? { other } : {}) });
+  }
+  /** After an approval was decided, and now and then: is what the user wants still so? */
+  async check() {
+    const c = await this.config();
+    if (!c.on && !c.asking) return;
+    const { state } = await this.access();
+    if (c.asking) {
+      if (state === "allowed") await this.begin();
+      else if (state === "denied" || state === "off") await this.off("denied");
+    } else if (state === "denied" || state === "off") await this.off("revoked");
+    else this.start();
+  }
+
+  /** Only one computer answers: the one turned on last. `name`: the other one. */
+  async heard(turn: Turn | null, name: string): Promise<boolean> {
+    const c = await this.config();
+    if (!c.on || !turn?.on || turn.since <= c.since) return false;
+    await this.ctx.call("pkm.desktop", "teams.end", {}, { deadlineMs: 15_000 }).catch(() => undefined);
+    await this.off("other-computer", name);
+    return true;
+  }
+  async turnOf(): Promise<Turn> { const c = await this.config(); return { on: c.on, since: c.since }; }
+
+  async noteApproval(a: Record<string, unknown>) {
+    await noteApproval(this.ctx, a, this.now());
+    if (a.action === "desktop.teams" && a.state !== "pending") await this.check();
+  }
+
+  // ---- the loop --------------------------------------------------------------------------------------------------------------
+
+  start() {
+    if (this.running || this.stopped || this.o.manual) return;
+    this.running = true;
+    void runDetached(async () => {
+      try { while (!this.stopped && await this.round()) { /* the reading waits */ } }
+      catch (error) { this.ctx.log.warn(`control room: ${(error as Error).message}`); }
+      finally { this.running = false; }
     });
   }
+  stop() { this.stopped = true; }
 
-  // ---- state ---------------------------------------------------------------------------------------------------------
+  /** One look at the chat and what follows from it. False: turned off. */
+  async round(): Promise<boolean> {
+    const c = await this.config();
+    if (!c.on) return false;
+    if (this.question === undefined) await this.resume();
+    if (this.now() >= this.peersAt) {
+      // Two computers may both be on; also learns the names for `pkm <computer>`.
+      this.peersAt = this.now() + PEERS_MS;
+      if ((await this.collect()) === null) return false;
+    }
+    if (this.question && !(await this.answer(this.question))) return (await this.config()).on;
+    let read;
+    const cursor = await this.get<number>("cursor") ?? c.since;
+    const after = Math.max(cursor, c.since, this.now() - LIFE_MS), waitMs = this.question ? SOON_MS : READ_WAIT_MS;
+    try {
+      read = await this.ctx.call<{ state: string; messages?: Array<{ id: number; text?: string }>; delivered?: boolean; cost?: Window["cost"] }>("pkm.desktop", "teams.read",
+        { after, known: this.window.state, waitMs }, { deadlineMs: waitMs + 30_000 });
+      this.failed = "";
+    } catch (error) {
+      const e = error as Error & { reason?: string };
+      if (e.reason === "not-allowed" || e.reason === "privilege-required") { await this.check(); return (await this.config()).on; }
+      if (this.failed !== e.message) this.ctx.log.warn(`reading the own chat: ${this.failed = e.message}`);
+      this.seen("failed");
+      await this.sleep(SOON_MS * 3);
+      return true;
+    }
+    this.seen(read.state, read.cost);
+    if (read.delivered) await this.delivered();
+    await this.different();
+    if (read.state === "not-open" || read.state === "no-teams") await this.open();
+    const messages = (read.messages ?? []).filter(m => Number.isSafeInteger(m.id) && m.id > after).sort((a, b) => a.id - b.id);
+    if (messages.length) await this.take(messages, c);
+    return true;
+  }
 
-  async config(): Promise<Config> { return (await this.ctx.store.get<Config>("config")).value ?? { on: false }; }
-  private async set(patch: Partial<Config>): Promise<Config> {
-    const next = { ...await this.config(), ...patch };
-    for (const k of Object.keys(next) as Array<keyof Config>) if (next[k] === undefined) delete next[k];
-    await this.ctx.store.commit({ changes: [{ key: "config", value: next }] });
-    void this.ctx.publish("teams.changed", {}, { durable: false }).catch(() => undefined);
-    return next;
+  private seen(state: string, cost?: Window["cost"]) {
+    const changed = state !== this.window.state && state !== "changed";
+    if (changed) this.window = { state, since: this.now() };
+    if (cost) this.window.cost = cost;
+    if (changed) this.changed();
   }
-  /** This computer's name for the folder's one sender. */
-  private async self(): Promise<{ id: string; name: string }> {
-    let id = (await this.ctx.store.get<string>("computer")).value;
-    if (!id) await this.ctx.store.commit({ changes: [{ key: "computer", value: id = randomBytes(8).toString("hex") }] });
-    return { id, name: this.computer };
+
+  /** The user cannot open their chat from the phone. Desktop Control does it only when nobody is there. */
+  private async open() {
+    if (this.now() < this.openedAt) return;
+    const r = await this.ctx.call<Sent>("pkm.desktop", "teams.open", {}, { deadlineMs: 100_000 }).catch(() => ({ state: "failed" }));
+    this.openedAt = this.now() + (r.state === "in-use" ? 0 : r.state === "no-teams" ? LOOK_MS : OPEN_AGAIN_MS);
   }
-  private async place(): Promise<Place> {
-    const { folder } = await this.config();
-    if (!folder) throw new TeamsError("not-set-up", "Teams is not set up");
-    return { folder, sender: await this.self() };
+
+  private async different() {
+    const w = this.window;
+    if (w.state === "ok") await this.told(false);
+    else if (w.state === "different" && this.now() - w.since >= DIFFERENT_MS) await this.told(true);
+  }
+  private toldOf: boolean | null = null;
+  private async told(yes: boolean) {
+    if (this.toldOf === yes) return;
+    this.toldOf = yes;
+    const needs = attentionOf(this.ctx);
+    if (!yes) { await needs.clear(DIFFERENT); return; }
+    await needs.raise({ key: DIFFERENT, view: "pkm.teams/teams", severity: "warn", requiresAction: true,
+      reason: { en: "Teams looks different; PKM stopped reading your own chat", "zh-hans": "Teams 界面变了，PKM 已停止读取你自己的聊天" } });
+  }
+
+  /** New messages: each is noted first, so it is looked at once, also after a restart. */
+  private async take(messages: Array<{ id: number; text?: string }>, c: Config) {
+    const now = this.now(), found: Question[] = [];
+    for (const m of messages) {
+      const command = m.id > c.since && m.id > now - LIFE_MS && typeof m.text === "string" ? commandOf(m.text, this.names) : null;
+      if (command) found.push({ id: m.id, seen: now, command, phase: "waiting", tries: 0 });
+    }
+    this.answered = this.answered.filter(at => at > now - LIFE_MS);
+    // Several at once: the newest counts. A newer one also replaces one that still waits.
+    const next = this.answered.length < MOST ? found.at(-1) : undefined;
+    await this.put({ cursor: messages.at(-1)!.id, ...(next ? { question: next } : {}) });
+    if (!next) return;
+    this.answered.push(now);
+    this.question = next;
+  }
+
+  private async resume() {
+    const q = await this.get<Question>("question");
+    this.question = null;
+    if (!q) return;
+    if (q.phase === "writing") await this.ended({ id: q.id, at: this.now(), end: "lost" });
+    else this.question = q;
+  }
+
+  /** All computers, or null when another one answers from now on. */
+  private async collect(): Promise<Computer[] | null> {
+    const [here, peers] = await Promise.all([thisComputer(this.ctx, this.now()), otherComputers(this.ctx, await this.turnOf())]) as [Awaited<ReturnType<typeof thisComputer>>, Peer[]];
+    for (const p of peers) if (await this.heard(p.turn, p.name)) return null;
+    const all: Computer[] = [{ state: "online", here }, ...peers.map(p => p.computer)];
+    this.names = all.map(nameOf);
+    this.collected = { at: this.now(), all };
+    return all;
   }
   private async readLang() {
     const v = await this.ctx.call<{ value: unknown }>("pkm.settings", "get", { key: "pkm.settings/uiLanguage", default: "auto" }, { deadlineMs: 3000 }).then(r => r.value, () => null);
     this.lang = typeof v === "string" && v.toLowerCase().startsWith("zh") ? "zh-hans" : "en";
   }
 
-  /** For the settings page. `status`: `off`, `test` (waits for the tap on the test card), `confirm`, `on`, `paused`. */
-  async state() {
-    await this.checkDesktop();
-    const c = await this.config();
-    const status = c.on ? "on" : c.test?.by ? "confirm" : c.test && !c.test.answeredAt ? "test" : c.owner ? "paused" : "off";
-    return { status, computer: this.computer, windows: process.platform === "win32", folder: c.folder ?? "", email: c.email ?? "", ready: c.ready === true, cloud: c.folder ? cloudPath(c.folder) : null, zip: c.folder ? c.folder + (c.folder.includes("\\") ? "\\" : "/") + FLOW : "", other: c.other ?? null,
-      owner: c.owner ? { name: c.owner.name, address: c.owner.address } : null, by: c.test?.by ? { name: c.test.by.name, address: c.test.by.address } : null,
-      testedAt: c.test?.answeredAt ?? null, task: c.task ?? null, problem: c.problem ?? null, open: c.on ? await this.answers.open() : 0 };
-  }
-
-  // ---- set up --------------------------------------------------------------------------------------------------------
-
-  /** The folder and address, the user's permission for the folder, and what is in it. `approval`: it waits for that. */
-  async prepare(p: { folder?: unknown; email?: unknown }): Promise<{ ready: true } | { ready: false; approval: string | null }> {
-    const folder = String(p.folder ?? "").trim().replace(/[\\/]+$/, ""), email = emailOf(p.email);
-    if (!cloudPath(folder)) throw new TeamsError("folder", "Choose a folder inside your work OneDrive, for example C:\\Users\\you\\OneDrive - Company\\PKM cards");
-    if (!email) throw new TeamsError("email", "Enter your work e-mail address");
-    const before = await this.config(), same = before.folder === folder && before.email?.toLowerCase() === email.toLowerCase();
-    if (!same || before.other) { await this.stop(); await this.set({ on: false, folder, email, ready: undefined, other: undefined, owner: undefined, test: undefined, task: undefined, problem: undefined }); }
-    for (let i = 0; ; i++) {
-      const r = await requestPermission(this.ctx, { filesystem: [{ path: folder, access: "rw" }], reason: "PKM puts the cards for Microsoft Teams there and reads your answers from there.",
-        want: { en: `read and change files in ${folder}`, "zh-hans": `读取并修改 ${folder} 中的文件` }, again: true }).catch((error: Error) => {
-        throw /does not exist/.test(error.message) ? new TeamsError("folder", "This folder does not exist yet. Create it in your OneDrive first.") : error;
-      });
-      if (r.granted) break;
-      if (!r.applying || i > 20) return { ready: false, approval: r.approval?.id ?? null };
-      await new Promise(done => setTimeout(done, 250));
-    }
-    await run(this.ctx, await this.place(), { prepare: { flow: flowPackage(cloudPath(folder)!, email, new Date(this.now())).toString("base64") } }).catch(e => this.failed(e));
-    await this.set({ ready: true, problem: undefined });
-    return { ready: true };
-  }
-
-  /**
-   * Lets Desktop Control make the flow. It asks the user on the screen before it does anything. `why`: it cannot; the
-   * page then says so and shows the steps by hand.
-   */
-  async startDesktop(): Promise<{ started: true } | { started: false; why: "missing" | "old" | "busy" | "other"; text?: string }> {
-    const { folder, email, ready } = await this.config();
-    if (!folder || !email || !ready) throw new TeamsError("not-set-up", "Enter the folder and your address first");
-    await this.stopDesktop();
-    try {
-      const { taskId } = await this.ctx.call<{ taskId: string }>("pkm.desktop", "tasks.start", setUpTask({ folder, email }), { deadlineMs: 60_000 });
-      if (typeof taskId !== "string") return { started: false, why: "old" };
-      await this.set({ task: { id: taskId, state: "needs-grant" } });
-      return { started: true };
-    } catch (error) {
-      const text = (error as Error).message, reason = (error as { reason?: string }).reason;
-      await this.set({ task: undefined });
-      if (/has no method/.test(text) || reason === "privilege-required") return { started: false, why: "old" };
-      if (GONE.test(text)) return { started: false, why: "missing" };
-      if (/another desktop task/.test(text)) return { started: false, why: "busy" };
-      return { started: false, why: "other", text: text.slice(0, 200) };
-    }
-  }
-  /** Ends the set-up task, if one is running. */
-  async stopDesktop() {
-    const { task } = await this.config();
-    if (!task || ENDED.includes(task.state)) return;
-    await this.ctx.call("pkm.desktop", "tasks.stop", { taskId: task.id }, { deadlineMs: 10_000 }).catch(() => undefined);
-    await this.desktopEnded(task.id, "stopped");
-  }
-  async desktopChanged(p: { taskId?: unknown; state?: unknown; reason?: unknown }) {
-    const { task } = await this.config();
-    if (!task || p.taskId !== task.id || typeof p.state !== "string" || ENDED.includes(task.state) || p.state === task.state) return;
-    if (ENDED.includes(p.state)) await this.desktopEnded(task.id, p.state, typeof p.reason === "string" ? p.reason : undefined);
-    else await this.set({ task: { id: task.id, state: p.state.slice(0, 40) } });
-  }
-  /** Only a task that reached its end sends the test card; anything else leaves Teams as it was before. */
-  private desktopEnded(id: string, state: string, reason?: string): Promise<void> {
-    // Two events and the settings page may tell it at the same moment: one test card.
-    const next = this.ending.then(() => this.endDesktop(id, state, reason));
-    this.ending = next.catch(() => undefined);
-    return next;
-  }
-  private async endDesktop(id: string, state: string, reason?: string) {
-    const c = await this.config();
-    if (c.task?.id !== id || ENDED.includes(c.task.state)) return;
-    await this.set({ task: { id, state, ...(reason && state === "failed" ? { reason: reason.slice(0, 200) } : {}) } });
-    if (state === "done") await this.test();
-  }
-  /** After a restart of PKM or Desktop Control no event tells how the task ended. */
-  private async checkDesktop() {
-    const { task } = await this.config();
-    if (!task || ENDED.includes(task.state)) return;
-    const now = await this.ctx.call<{ task: { state: string; reason?: string } }>("pkm.desktop", "tasks.get", { taskId: task.id }, { deadlineMs: 5000 })
-      .then(r => r.task, error => (error as { reason?: string }).reason === "not-yours" || GONE.test((error as Error).message) ? { state: "stopped" } : null);
-    if (now) await this.desktopChanged({ taskId: task.id, ...now });
-  }
-
-  /** A card that only proves the way there and back, and who answers. */
-  async test(): Promise<void> {
-    const c = await this.config();
-    if (c.other) throw new TeamsError("other", `Send the test card on ${c.other.alias}`);
-    if (!c.ready) throw new TeamsError("not-set-up", "Set it up first");
-    const place = await this.place(), id = randomBytes(16).toString("hex");
+  /** False: turned off meanwhile. */
+  private async answer(q: Question): Promise<boolean> {
+    if (q.id < this.now() - LIFE_MS) { await this.ended({ id: q.id, at: this.now(), end: "dropped", ...(q.phoned ? { phone: q.phoned } : {}) }); return true; }
+    // While it waits for the user to leave, the others are not asked again every few seconds.
+    const computers = q.tries && this.collected && this.now() - this.collected.at < LOOK_MS ? this.collected.all : await this.collect();
+    if (!computers) return false;
     await this.readLang();
-    const zh = this.lang === "zh-hans";
-    const request: Request = { key: "test", version: "1", title: zh ? "PKM 测试" : "PKM test", from: `PKM · ${this.computer}`, essence: zh ? "在手机上点按下面的按钮。" : "Tap the button on your phone.", facts: [],
-      choices: [{ id: "works", label: zh ? "可以了" : "It works" }], since: this.now() };
-    await this.set({ test: { id, at: this.now() }, problem: undefined });
-    await run(this.ctx, place, { post: { id, text: JSON.stringify(cardOf(id, request, this.lang)) }, ...(c.test ? { remove: [c.test.id] } : {}) }).catch(e => this.failed(e));
-    this.lastChange = this.now();
-    await this.soon(FAST_MS);
-  }
-  async confirm(yes: boolean) {
-    const by = (await this.config()).test?.by;
-    if (!by) throw new TeamsError("nothing", "There is nothing to confirm");
-    await this.set(yes ? { on: true, owner: by, test: { ...(await this.config()).test!, by: undefined } } : { test: undefined });
-    await this.soon();
-  }
-
-  async turn(on: boolean) {
-    const c = await this.config();
-    if (on && !c.owner) throw new TeamsError("not-set-up", "Set it up first");
-    if (!on) await this.stop();
-    await this.set({ on, test: on ? c.test : undefined, task: undefined, problem: undefined });
-    if (on) await this.soon();
-  }
-  /** Takes back what is on its way; cards already in Teams stay there and do nothing any more. */
-  private async stop() {
-    await this.stopDesktop();
-    const c = await this.config();
-    await this.answers.clear();
-    if (c.folder && !c.other) {
-      const relayed = await this.relayed();
-      await run(this.ctx, await this.place(), { remove: [...relayed.keys(), ...(c.test ? [c.test.id] : [])] }).catch(() => undefined);
-      if (relayed.size) await this.ctx.store.commit({ changes: [...relayed.keys()].map(id => ({ key: RELAYED + id, value: null })) });
+    const lang = q.command.lang ?? this.lang, now = this.now(), numbers = await numbersFor(this.ctx, computers, now), wanted = q.command;
+    const one = wanted.kind === "computer" ? computers.find(c => nameOf(c) === wanted.name) : undefined;
+    const text = (names: boolean) => one ? computerText(one, numbers, lang, now, names) : wanted.kind === "status" ? statusText(computers, numbers, lang, now, names)
+      : wanted.kind === "help" ? helpText(this.names, lang) : unknownText(lang);
+    this.question = { ...q, phase: "writing", tries: q.tries + 1 };
+    await this.put({ question: this.question });
+    let r: Sent;
+    try { r = await this.ctx.call<Sent>("pkm.desktop", "teams.send", { text: text(true) }, { deadlineMs: 120_000 }); }
+    catch (error) {
+      const e = error as Error & { reason?: string };
+      if (e.reason === "not-allowed" || e.reason === "privilege-required") { await this.check(); return (await this.config()).on; }
+      // It may have been sent.
+      this.ctx.log.warn(`answering in the own chat: ${e.message}`);
+      await this.ended({ id: q.id, at: this.now(), end: "unconfirmed" });
+      return true;
     }
-  }
-  /** This computer sends from now on, although another one did. */
-  async take() { await run(this.ctx, await this.place(), {}, true).catch(e => this.failed(e)); await this.set({ problem: undefined }); await this.soon(); }
-
-  /** Lets another of the user's computers send this one's cards. */
-  async use(node: { hostId: string; alias: string }) {
-    const hello = await this.ask<{ owner: Owner | null }>("hello", {}, node.hostId);
-    if (!hello.owner) throw new TeamsError("other", `Turn on Teams on ${node.alias} first`);
-    await this.stop();
-    await this.set({ on: true, other: { hostId: node.hostId, alias: node.alias.slice(0, 80) }, owner: hello.owner, folder: undefined, email: undefined, ready: undefined, test: undefined, task: undefined, problem: undefined });
-    await this.soon();
-  }
-  /** The user's own computers that are online. */
-  async computers(): Promise<Array<{ hostId: string; alias: string }>> {
-    try {
-      const [nodes, trust] = await Promise.all([this.ctx.call<{ nodes: any[] }>("pkm.portal", "nodes.list", {}, { deadlineMs: 5000 }), this.ctx.call<{ peerTrust: Record<string, { ownership: string }> }>("pkm.portal", "trust.list", {}, { deadlineMs: 5000 })]);
-      return nodes.nodes.map(n => ({ hostId: String(n.hostId ?? n.identity?.hostId ?? ""), alias: String(n.alias ?? n.identity?.alias ?? ""), online: n.presence === "online" }))
-        .filter(n => n.hostId && n.online && trust.peerTrust?.[n.hostId]?.ownership === "mine").map(({ hostId, alias }) => ({ hostId, alias }));
-    } catch { return []; }
-  }
-
-  // ---- looking -------------------------------------------------------------------------------------------------------
-
-  soon = async (delayMs = 1500) => { await this.ctx.timers.set(TIMER, { delayMs }); };
-
-  /** Reads answers, compares Needs You with the cards, and says when to look again. One at a time. */
-  look(): Promise<void> {
-    if (this.looking) { this.again = true; return this.looking; }
-    // By itself, not for the call or event it was asked in: PKM takes a user's answer from this plugin only like that.
-    return this.looking = runDetached(async () => {
-      try { do { this.again = false; await this.lookOnce(); } while (this.again); } finally { this.looking = null; }
-    });
-  }
-  private async lookOnce() {
-    let c = await this.config();
-    if (c.test && !c.test.answeredAt && c.test.at < this.now() - DAY) {
-      // Nobody tapped it for a day: it does not wait for ever.
-      await run(this.ctx, await this.place(), { remove: [c.test.id] }).catch(() => undefined);
-      c = await this.set({ test: undefined });
+    // Turned off while it was on its way.
+    if (!(await this.config()).on) return false;
+    const at = this.now(), facts = { id: q.id, at, seenMs: q.seen - q.id, totalMs: at - q.id, ...(r.locked !== undefined ? { locked: r.locked } : {}), ...(r.times ? { times: r.times } : {}), ...(r.left ? { left: true } : {}) };
+    this.ctx.log.info(`answer ${r.state}: seen after ${facts.seenMs} ms, ${JSON.stringify(r.times ?? {})}`);
+    if (["sent", "pending", "unconfirmed"].includes(r.state)) { await this.ended({ ...facts, end: r.state }); return true; }
+    // Nothing was sent. Somebody is there, or something is in the way: the phone, if there is one.
+    let phoned = q.phoned;
+    if (phoned !== "delivered") phoned = await this.phone(q.id, text(false));
+    if (phoned === "delivered") { await this.ended({ ...facts, end: "phone", why: r.state, phone: phoned }); return true; }
+    if (r.state === "in-use" && !r.left || NOT_REPEATED.has(r.state) && !r.left && this.question!.tries < 2) {
+      this.question = { ...this.question!, phase: "waiting", phoned };
+      await this.put({ question: this.question });
+      return true;
     }
-    const testing = !!c.test && !c.test.answeredAt;
-    if (!c.on && !testing) return;
-    let next: number | null = null, problem: Config["problem"];
-    try {
-      await this.readLang();
-      if (c.other) await this.fetchAnswers(); else await this.readAnswers();
-      next = await this.answers.sync();
-    } catch (error) {
-      problem = this.problemOf(error);
-      this.ctx.log.warn(`looking failed: ${problem.reason}`);
-      next = this.now() + MINUTE;
-    }
-    const after = await this.config();
-    if (after.problem?.reason !== problem?.reason || after.problem?.text !== problem?.text) await this.set({ problem });
-    const now = this.now(), waiting = (after.on ? await this.answers.open() : 0) || (await this.relayed()).size || after.test && !after.test.answeredAt;
-    if (waiting) next = Math.min(next ?? Infinity, now + (now - this.lastChange < FAST_FOR ? FAST_MS : SLOW_MS));
-    if (next !== null) await this.ctx.timers.set(TIMER, { delayMs: Math.max(1000, next - now) });
-  }
-  private problemOf(error: unknown): { reason: string; text: string } {
-    if (error instanceof FolderError) return { reason: error.reason, text: error.message };
-    const reason = (error as { reason?: string }).reason ?? "failed";
-    return { reason, text: (error as Error).message.slice(0, 300) };
-  }
-  private async failed(error: unknown): Promise<never> { await this.set({ problem: this.problemOf(error) }); throw error; }
-
-  private async readAnswers() {
-    const place = await this.place(), { answers = [] } = await run(this.ctx, place, { read: true }), done: string[] = [];
-    for (const a of answers) {
-      const answer = answerOf(a.text);
-      // Not an answer: perhaps OneDrive is still writing it; later it is of no use to anyone.
-      if (answer ? await this.accept(answer) : a.text === null || a.ageMs > 10 * MINUTE) done.push(a.name);
-    }
-    // Only now: a stop before this reads them again, and an answer counts once.
-    if (done.length) { this.lastChange = this.now(); await run(this.ctx, place, { done }); }
-    const old = [...await this.relayed()].filter(([, r]) => r.at < this.now() - (CARD_DAYS + 1) * DAY).map(([id]) => id);
-    if (old.length) { await run(this.ctx, place, { remove: old }); await this.ctx.store.commit({ changes: old.map(id => ({ key: RELAYED + id, value: null })) }); }
-  }
-  /** One answer; true: its file can go. */
-  private async accept(a: Answered): Promise<boolean> {
-    const c = await this.config();
-    if (a.by.chat && c.owner && c.owner.chat !== a.by.chat && a.by.objectId === c.owner.objectId && a.by.tenantId === c.owner.tenantId) await this.set({ owner: { ...c.owner, chat: a.by.chat } });
-    if (c.test?.id === a.card) { if (!c.test.answeredAt) await this.tested(c, a); return true; }
-    const relayed = (await this.ctx.store.get<Relayed>(RELAYED + a.card)).value;
-    if (!relayed) { await this.answers.answer(a); return true; }
-    if (!relayed.answer && c.on && c.owner && a.by.objectId === c.owner.objectId && a.by.tenantId === c.owner.tenantId)
-      await this.ctx.store.commit({ changes: [{ key: RELAYED + a.card, value: { ...relayed, answer: { choice: a.choice, ...(a.text ? { text: a.text.slice(0, 4000) } : {}) } } }] });
+    await this.ended({ ...facts, end: r.state, phone: phoned });
     return true;
   }
-  private async tested(c: Config, a: Answered) {
-    const by: Owner = { tenantId: a.by.tenantId, objectId: a.by.objectId, name: a.by.name, address: a.by.addresses[0] ?? "", ...(a.by.chat ? { chat: a.by.chat } : {}) }, test = { ...c.test!, answeredAt: this.now() };
-    const known = c.owner && c.owner.objectId === by.objectId && c.owner.tenantId === by.tenantId;
-    if (known) await this.set({ test });
-    else if (a.by.addresses.includes(c.email!.toLowerCase())) await this.set({ test, owner: by, on: true });
-    // The user typed one address and an account with another one answered: they say whether that is them.
-    else await this.set({ test: { ...test, by } });
-    await run(this.ctx, await this.place(), { remove: [test.id] });
-  }
 
-  /**
-   * For a notification about `keys` (`approval:<id>` or the key of a question): which of them get a card that can answer
-   * them, and what opens the chat they come to. `on: false` when Teams is off or its folder or computer is not there now.
-   */
-  async shows(keys: string[]): Promise<{ on: false } | { on: true; url: string; answerable: string[] }> {
-    const c = await this.config();
-    if (!c.on || !c.owner) return { on: false };
-    let owner = c.owner;
+  /** `delivered`, or why not: `none` (no phone set up), `asks` (the user must allow it first), `failed`. */
+  private async phone(id: number, body: string): Promise<string> {
     try {
-      if (c.other) {
-        const there = (await this.ask<{ owner: Owner | null }>("hello", {})).owner;
-        if (there?.objectId !== owner.objectId || there.tenantId !== owner.tenantId) return { on: false };
-        owner = there;
-      } else await run(this.ctx, await this.place(), {});
-      const listed = await this.ctx.call<Listed>("pkm.needs", "list", { approvals: [], refs: [] }), can = new Set(requestsOf(listed).filter(r => r.choices.length).map(r => r.key));
-      return { on: true, url: chatUrl(owner.chat), answerable: keys.filter(k => can.has(k)) };
-    } catch (error) {
-      this.ctx.log.info(`not told as reachable: ${this.problemOf(error).reason}`);
-      return { on: false };
-    }
+      const r = await this.ctx.call<{ state: string; reason?: string }>("pkm.notify.phone", "send", { title: "PKM", body: body.replace(/^PKM: /, ""), requestId: `teams-${id}` }, { deadlineMs: 30_000 });
+      if (["delivered", "partial"].includes(r.state)) return "delivered";
+      return r.reason === "source-pending" ? "asks" : r.reason === "no-devices" ? "none" : "failed";
+    } catch { return "none"; }
   }
 
-  // ---- other computers -----------------------------------------------------------------------------------------------
+  private async delivered() {
+    const last = await this.get<Last>("last");
+    if (last && (last.end === "pending" || last.end === "unconfirmed")) await this.put({ last: { ...last, end: "sent" } });
+    this.changed();
+  }
 
-  private async relayed(): Promise<Map<string, Relayed>> {
-    return new Map((await this.ctx.store.list<Relayed>({ prefix: RELAYED, limit: 1000 })).entries.map(e => [e.key.slice(RELAYED.length), e.value]));
+  // ---- the settings page -----------------------------------------------------------------------------------------------------
+
+  async state() {
+    const [c, last, oldFolder, access, phone] = await Promise.all([this.config(), this.get<Last>("last"), this.get<string>("oldFolder"), this.access(),
+      this.ctx.call<{ ready?: boolean }>("pkm.notify.phone", "describe", {}, { deadlineMs: 5000 }).then(d => d.ready === true, () => false)]);
+    return { on: c.on, asking: c.asking === true && access.state === "asked", off: c.off ?? null, other: c.other ?? null, possible: !["windows-only", "no-desktop", "old-desktop"].includes(access.state), access: access.state,
+      window: c.on ? this.window.state : "", cost: c.on ? this.window.cost ?? null : null, waiting: !!this.question, phone, last, oldFolder };
   }
-  private async ask<T>(op: string, args: Record<string, unknown>, node?: string): Promise<T> {
-    const target = node ?? (await this.config()).other!.hostId;
-    const r = await this.ctx.call<{ result: { content?: Array<{ text?: string }> } }>("pkm.portal", "plugin.call", { node: target, tool: TOOL, arguments: { op, ...args }, waitMs: 30_000 }, { deadlineMs: 35_000 });
-    const out = JSON.parse(r.result?.content?.[0]?.text ?? "null");
-    if (!out || out.error) throw new TeamsError("other", out?.error ?? "no answer from the other computer");
-    return out as T;
-  }
-  private async fetchAnswers() {
-    const { owner, answers } = await this.ask<{ owner: Owner; answers: Array<{ card: string; choice: string; text?: string }> }>("answers", {});
-    const c = await this.config();
-    if (!c.on || !c.owner || owner?.objectId !== c.owner.objectId || owner.tenantId !== c.owner.tenantId) throw new TeamsError("other", `Teams on ${c.other?.alias} was set up again. Choose it again here.`);
-    if (owner.chat !== c.owner.chat) await this.set({ owner: { ...c.owner, chat: owner.chat } });
-    for (const a of answers) await this.answers.answer({ card: String(a.card), choice: String(a.choice), ...(typeof a.text === "string" ? { text: a.text } : {}), by: owner });
-    if (answers.length) { this.lastChange = this.now(); await this.ask("done", { ids: answers.map(a => a.card) }); }
-  }
-  /** What another of the user's computers asks of this one (`host`: stamped by the Portal). */
-  async relay(host: string, args: Record<string, any>): Promise<unknown> {
-    const c = await this.config(), sends = c.on && !!c.owner && !!c.folder && !c.other;
-    if (args.op === "hello") return { owner: sends ? c.owner : null };
-    if (!sends) throw new TeamsError("other", `Teams is turned off on ${this.computer}`);
-    const all = await this.relayed(), mine = (id: unknown): id is string => typeof id === "string" && all.get(id)?.host === host;
-    switch (args.op) {
-      case "post": {
-        const { id, card } = args;
-        if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || typeof card !== "string" || Buffer.byteLength(card) > MAX_CARD || JSON.parse(card)?.type !== "AdaptiveCard") throw new TeamsError("other", "not a card");
-        if (all.has(id) && !mine(id)) throw new TeamsError("other", "not a card");
-        if (all.get(id)?.answer) return { ok: true };
-        if (!all.has(id)) {
-          if ([...all.values()].filter(r => r.host === host).length >= MAX_RELAYED) throw new TeamsError("other", "too many open cards");
-          await this.ctx.store.commit({ changes: [{ key: RELAYED + id, value: { host, at: this.now() } }] });
-        }
-        await run(this.ctx, await this.place(), { post: { id, text: card } });
-        this.lastChange = this.now();
-        await this.soon(FAST_MS);
-        return { ok: true };
-      }
-      case "close": case "done": {
-        const ids = (args.op === "close" ? [args.id] : Array.isArray(args.ids) ? args.ids : []).filter(mine);
-        if (ids.length) { await run(this.ctx, await this.place(), { remove: ids }); await this.ctx.store.commit({ changes: ids.map(id => ({ key: RELAYED + id, value: null })) }); }
-        return { ok: true };
-      }
-      case "answers": return { owner: c.owner, answers: [...all].filter(([, r]) => r.host === host && r.answer).map(([card, r]) => ({ card, ...r.answer })) };
-      default: throw new TeamsError("other", "unknown");
-    }
-  }
+  async forgetOldFolder() { await this.put({ oldFolder: null }); }
 }

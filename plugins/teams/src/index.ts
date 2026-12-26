@@ -1,79 +1,70 @@
 /**
- * pkm.teams — answer PKM from Microsoft Teams. See README.md.
+ * pkm.teams: the user's own Teams chat is PKM's control room. `pkm status` written there on the phone is answered there.
+ * View only. DESIGN.md has the whole; README.md is for the user.
  *
- * - `requests.ts`, `answers.ts`: which requests are sent, what of them, and how an answer is applied (know nothing of Teams);
- * - `card.ts`: the Adaptive Card; `folder.ts`, `folder-helper.ts`: cards and answers as files in the user's OneDrive;
- * - `flow.ts`, `setup-task.ts`: the user's Power Automate flow, and how Desktop Control makes it;
- * - `service.ts`: state, set-up and the loop on one computer, and sending for the user's other computers.
+ * - `text.ts`: commands and the texts of answers; `status.ts`: what the computers say; `service.ts`: the life of one question.
+ * - Teams itself is touched only by Desktop Control (`pkm.desktop` `teams.*`), which knows one chat and one way.
  */
 import { definePlugin, PkmCallError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
-import { FolderError } from "./folder.js";
-import { Teams, TeamsError, TOOL, type Options } from "./service.js";
+import { ControlRoom, TeamsError, type Options } from "./service.js";
+import { thisComputer, TOOL } from "./status.js";
 
 /** For tests: the parts. */
-export * from "./core.js";
-export { answerOf, chatOf, chatUrl, cloudPath } from "./folder.js";
-export { flowPackage, packageFiles } from "./flow.js";
-export { setUpTask } from "./setup-task.js";
+export * from "./text.js";
+export { numbersFor, otherComputers, readPeer, thisComputer } from "./status.js";
+export { ControlRoom } from "./service.js";
 
-const all = new Map<string, Teams>();
-export function teamsOf(ctx: PluginContext): Teams {
-  let t = all.get(ctx.dataDir);
-  if (!t || t.ctx !== ctx) all.set(ctx.dataDir, t = new Teams(ctx, options));
-  return t;
-}
 let options: Options = {};
-/** Tests: a clock and a name for what is created from now on. */
 export const useOptions = (o: Options) => { options = o; };
+const rooms = new Map<string, ControlRoom>();
+export function roomOf(ctx: PluginContext): ControlRoom {
+  let room = rooms.get(ctx.dataDir);
+  if (!room || room.ctx !== ctx) {
+    room?.stop();
+    rooms.set(ctx.dataDir, room = new ControlRoom(ctx, options));
+  }
+  return room;
+}
 
 /** The user in PKM's own window on this computer; not an agent, a program, another plugin or a paired phone. */
 function atComputer(call: CallInfo & { device?: unknown }) {
-  if (call.caller !== null || call.device || (call.actor ?? "user:local") !== "user:local") throw new PkmCallError("rejected", "Teams is set up by you, in PKM's settings on this computer", "user-only");
+  if (call.caller !== null || call.device || (call.actor ?? "user:local") !== "user:local") throw new PkmCallError("rejected", "Teams is turned on by you, in PKM's settings on this computer", "user-only");
 }
-const tell = (error: unknown): never => {
-  if (error instanceof TeamsError || error instanceof FolderError) throw new PkmCallError("failed", error.message, error.reason);
-  throw error;
-};
-const user = (work: (t: Teams, p: Record<string, any>) => Promise<unknown>) => async (p: unknown, ctx: PluginContext, call: CallInfo) => {
+const user = (work: (room: ControlRoom, p: Record<string, unknown>) => Promise<unknown>) => async (p: unknown, ctx: PluginContext, call: CallInfo) => {
   atComputer(call);
-  const t = teamsOf(ctx);
-  try { const value = await work(t, (p ?? {}) as Record<string, any>); return { ...(value && typeof value === "object" ? value : {}), state: await t.state() }; } catch (error) { return tell(error); }
+  const room = roomOf(ctx);
+  try { await work(room, (p ?? {}) as Record<string, unknown>); return await room.state(); }
+  catch (error) { throw error instanceof TeamsError ? new PkmCallError("failed", error.message, error.reason) : error; }
 };
 const text = (value: unknown, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(value) }], ...(isError ? { isError: true } : {}) });
-const changed = async (_event: PkmEvent, ctx: PluginContext) => { const t = teamsOf(ctx); if ((await t.config()).on) await t.soon(); };
-const desktop = async (event: PkmEvent, ctx: PluginContext) => {
-  if (event.kind !== "event") return;
-  try { await teamsOf(ctx).desktopChanged((event.payload ?? {}) as Record<string, unknown>); } catch (error) { ctx.log.warn(`after setting up: ${(error as Error).message}`); }
-};
 
 export default definePlugin({
-  async activate(ctx) { const t = teamsOf(ctx), c = await t.config(); if (c.on || c.test && !c.test.answeredAt) await t.soon(); },
+  async activate(ctx) {
+    const room = roomOf(ctx);
+    await room.migrate();
+    const c = await room.config();
+    if (c.on) room.start();
+  },
+  deactivate(ctx?: PluginContext) { if (ctx) { roomOf(ctx).stop(); rooms.delete(ctx.dataDir); } else for (const r of rooms.values()) r.stop(); },
   capabilities: {
     "pkm.teams": {
-      state: async (_p, ctx) => teamsOf(ctx).state(),
-      /** For Phone notifications: where a tap leads, and for which requests (README › The link in a notification). */
-      shows: async (p, ctx, call) => {
-        if (call.caller !== null && call.caller !== "pkm.phone-notify") throw new PkmCallError("rejected", "only for Phone notifications", "not-allowed");
-        return teamsOf(ctx).shows((Array.isArray(p?.keys) ? p.keys : []).filter((k: unknown) => typeof k === "string").slice(0, 500));
-      },
-      computers: async (_p, ctx) => ({ computers: await teamsOf(ctx).computers() }),
-      prepare: user((t, p) => t.prepare(p)),
-      "desktop.start": user(t => t.startDesktop()),
-      "desktop.stop": user(t => t.stopDesktop()),
-      test: user(t => t.test()),
-      confirm: user((t, p) => t.confirm(p.yes === true)),
-      turn: user((t, p) => t.turn(p.on === true)),
-      take: user(t => t.take()),
-      use: user((t, p) => t.use({ hostId: String(p.hostId ?? ""), alias: String(p.alias ?? "") })),
+      state: async (_p, ctx) => roomOf(ctx).state(),
+      turn: user((room, p) => room.turn(p.on === true)),
+      "old.done": user(room => room.forgetOldFolder()),
     },
   },
   tools: {
+    /** The user's other computers ask for this one's state, and say whether they answer in Teams. */
     [TOOL]: async (args: any, ctx, call) => {
       const peer = args?.portalPeer;
       if (call.actor !== "plugin:pkm.portal-network" || peer?.ownership !== "mine" || typeof peer.hostId !== "string") return text({ error: `${TOOL} is only for PKM on your own computers` }, true);
-      try { return text(await teamsOf(ctx).relay(peer.hostId, args)); } catch (error) { return text({ error: (error as Error).message.slice(0, 300) }, true); }
+      const room = roomOf(ctx);
+      await room.heard({ on: args.on === true, since: Number.isFinite(args.since) ? args.since : 0 }, String(peer.alias ?? "").slice(0, 40));
+      return text({ v: 1, ...await room.turnOf(), here: await thisComputer(ctx, Date.now()) });
     },
   },
-  events: { "pkm.approval.changed": changed, "attention.changed": changed, "desktop.task.changed": desktop, "desktop.task.ended": desktop },
-  timers: { look: async (_t, ctx) => teamsOf(ctx).look() },
+  events: {
+    "pkm.approval.changed": async (event: PkmEvent, ctx) => { if (event.kind === "event") await roomOf(ctx).noteApproval((event.payload ?? {}) as Record<string, unknown>); },
+  },
+  timers: { look: async (_t, ctx) => roomOf(ctx).check() },
 });

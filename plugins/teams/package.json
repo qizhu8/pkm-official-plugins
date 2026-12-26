@@ -1,22 +1,24 @@
 {
   "name": "@pkm/plugin-teams",
-  "version": "0.2.0",
-  "description": "Answer PKM from Microsoft Teams: what needs you becomes a card in your own chat, through your OneDrive and a Power Automate flow of your own.",
+  "version": "0.3.0",
+  "description": "Your own Microsoft Teams chat as PKM's control room: write pkm status there from your phone, PKM answers there with the state of your computers.",
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "tsc -p . && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js && esbuild src/folder-main.ts --bundle --platform=node --format=esm --outfile=dist/folder-helper.js && pkm-plugin pin .",
+    "build": "tsc -p . && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js && pkm-plugin pin .",
     "test": "node --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {
-    "@pkm/sdk": "^1.102.0"
+    "@pkm/sdk": "^1.103.0"
   },
   "pkm": {
     "optional": true,
-    "minKernel": "0.2.0",
+    "minKernel": "0.3.0",
     "platforms": [
       "any"
     ],
-    "dependencies": {}
+    "dependencies": {
+      "pkm.desktop": "^0.5.0"
+    }
   }
 }
