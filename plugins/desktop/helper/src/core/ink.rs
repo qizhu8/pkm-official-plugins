@@ -1,0 +1,379 @@
+//! Drawing with real transparency: a picture in memory whose background lets the screen through and whose text does not.
+//! The platform only tells how wide a text is and which pixels it covers (`Type`); everything else is computed here.
+//!
+//! Text stays readable on any background because each letter lies on its own dark halo, which lets much less through than
+//! the panel around it (`HALO`). The contrast test at the end measures finished pictures on white, black and between.
+
+use super::overlay::Color;
+use super::Rect;
+
+/// How much of the screen the panel hides, normally and while a pointer is over it; and the halo around letters.
+pub const PANEL: f32 = 0.62;
+pub const FADED: f32 = 0.35;
+const HALO: f32 = 0.86;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Font {
+    pub px: i32,
+    pub bold: bool,
+    pub emoji: bool,
+}
+
+/// What the platform's text drawing has to give. All sizes are pixels.
+pub trait Type {
+    fn width(&mut self, text: &str, font: Font) -> i32;
+    /// Coverage (0-255) of `text` in a box, left-aligned and vertically centred.
+    fn mask(&mut self, text: &str, font: Font, width: i32, height: i32) -> Option<Vec<u8>>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Check,
+    Cross,
+    Play,
+    Ring,
+    Up,
+    Down,
+}
+
+/// One step of a picture, in units of 1/96 inch.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ink {
+    Round { rect: Rect, radius: i32, color: Color, alpha: f32 },
+    Icon { icon: Icon, rect: Rect, color: Color },
+    /// One line, cut with "…". `keys`: draw the word Esc as a key.
+    Line { text: String, rect: Rect, size: i32, bold: bool, color: Color, keys: bool, center: bool },
+}
+
+/// Premultiplied BGRA, top-down.
+pub struct Canvas {
+    pub width: i32,
+    pub height: i32,
+    pub px: Vec<u8>,
+    /// Halos without their letters: what a text is read against (the contrast test).
+    bare: bool,
+}
+
+fn channels(c: Color) -> [f32; 3] {
+    [(c >> 16 & 255) as f32, (c >> 8 & 255) as f32, (c & 255) as f32]
+}
+
+impl Canvas {
+    pub fn new(width: i32, height: i32) -> Canvas {
+        let (width, height) = (width.max(1), height.max(1));
+        Canvas { width, height, px: vec![0; width as usize * height as usize * 4], bare: false }
+    }
+
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        (x >= 0 && y >= 0 && x < self.width && y < self.height).then(|| (y as usize * self.width as usize + x as usize) * 4)
+    }
+
+    fn put(&mut self, x: i32, y: i32, color: [f32; 3], alpha: f32) {
+        let Some(i) = self.index(x, y).filter(|_| alpha > 0.0) else { return };
+        for (c, value) in color.iter().enumerate() {
+            self.px[i + c] = (value * alpha + self.px[i + c] as f32 * (1.0 - alpha)).round() as u8;
+        }
+        self.px[i + 3] = (255.0 * alpha + self.px[i + 3] as f32 * (1.0 - alpha)).round() as u8;
+    }
+
+    /// Fill where `distance` (px, negative inside) says, with a smooth edge.
+    fn fill(&mut self, r: Rect, color: Color, alpha: f32, distance: impl Fn(f32, f32) -> f32) {
+        for y in r.y..r.y + r.height {
+            for x in r.x..r.x + r.width {
+                let inside = (0.5 - distance((x - r.x) as f32 + 0.5, (y - r.y) as f32 + 0.5)).clamp(0.0, 1.0);
+                self.put(x, y, channels(color), alpha * inside);
+            }
+        }
+    }
+
+    fn round(&mut self, r: Rect, radius: f32, color: Color, alpha: f32) {
+        let (hw, hh) = (r.width as f32 / 2.0, r.height as f32 / 2.0);
+        let radius = radius.min(hw).min(hh);
+        self.fill(r, color, alpha, |x, y| {
+            let (dx, dy) = ((x - hw).abs() - hw + radius, (y - hh).abs() - hh + radius);
+            dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius
+        });
+    }
+
+    /// Paint `mask` in `color`. Where the picture lets the screen through, the letters get their halo first.
+    fn cover(&mut self, r: Rect, mask: &[u8], color: Color, scale: f32) {
+        let (spread, soft) = ((4.0 * scale).round() as i32, (2.0 * scale).round() as i32);
+        let edge = spread + soft;
+        let (w, h) = (r.width + 2 * edge, r.height + 2 * edge);
+        let mut halo = vec![0f32; (w * h) as usize];
+        for y in 0..r.height {
+            for x in 0..r.width {
+                halo[((y + edge) * w + x + edge) as usize] = (mask[(y * r.width + x) as usize] as f32 / 128.0).min(1.0);
+            }
+        }
+        // Widen by `spread`, then soften by `soft`: full strength up to spread - soft px from a letter, gone after both.
+        for (by, widest) in [(spread, true), (soft, false)] {
+            for (step, line) in [(1, false), (w, true)] {
+                let from = halo.clone();
+                for y in 0..h {
+                    for x in 0..w {
+                        let (at, end) = if line { (y, h) } else { (x, w) };
+                        let near = (at - by).max(0)..=(at + by).min(end - 1);
+                        let value = |k: i32| from[(y * w + x + (k - at) * step) as usize];
+                        halo[(y * w + x) as usize] = if widest { near.map(value).fold(0.0, f32::max) } else {
+                            near.map(value).sum::<f32>() / (2 * by + 1) as f32
+                        };
+                    }
+                }
+            }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let Some(i) = self.index(r.x - edge + x, r.y - edge + y) else { continue };
+                let (have, want) = (self.px[i + 3] as f32 / 255.0, HALO * halo[(y * w + x) as usize]);
+                // Never outside the panel (its corners), never over something that already hides the screen.
+                if have > 0.0 && have < want {
+                    for (c, value) in channels(super::overlay::DARK).iter().enumerate() {
+                        self.px[i + c] = (value * want).round() as u8;
+                    }
+                    self.px[i + 3] = (255.0 * want).round() as u8;
+                }
+            }
+        }
+        if self.bare {
+            return;
+        }
+        for y in 0..r.height {
+            for x in 0..r.width {
+                self.put(r.x + x, r.y + y, channels(color), mask[(y * r.width + x) as usize] as f32 / 255.0);
+            }
+        }
+    }
+
+    fn icon(&mut self, icon: Icon, r: Rect, color: Color, scale: f32) {
+        let s = r.width as f32;
+        let line = |x: f32, y: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
+            let (px, py, dx, dy) = (x / s - ax, y / s - ay, bx - ax, by - ay);
+            let t = ((px * dx + py * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            (px - t * dx).hypot(py - t * dy) * s
+        };
+        let half = 1.1 * scale;
+        let distance = |x: f32, y: f32| match icon {
+            Icon::Check => line(x, y, (0.12, 0.52), (0.4, 0.8)).min(line(x, y, (0.4, 0.8), (0.88, 0.22))) - half,
+            Icon::Cross => line(x, y, (0.18, 0.18), (0.82, 0.82)).min(line(x, y, (0.82, 0.18), (0.18, 0.82))) - half,
+            Icon::Ring => ((x - s / 2.0).hypot(y - s / 2.0) - s * 0.36).abs() - half * 0.8,
+            Icon::Play => (s * 0.2 - x).max((x - s * 0.9) * 0.55 + (y - s / 2.0).abs() * 0.84),
+            Icon::Up => line(x, y, (0.2, 0.65), (0.5, 0.35)).min(line(x, y, (0.5, 0.35), (0.8, 0.65))) - half,
+            Icon::Down => line(x, y, (0.2, 0.35), (0.5, 0.65)).min(line(x, y, (0.5, 0.65), (0.8, 0.35))) - half,
+        };
+        let mask: Vec<u8> = (0..r.height).flat_map(|y| (0..r.width).map(move |x| (x, y)))
+            .map(|(x, y)| ((0.5 - distance(x as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0) * 255.0) as u8).collect();
+        self.cover(r, &mask, color, scale);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Plain,
+    Key,
+    Emoji,
+}
+
+fn is_emoji(c: char) -> bool {
+    matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF)
+}
+
+/// Marks that belong to the emoji before them: joiner, variation selector, keycap.
+fn joins(c: char) -> bool {
+    matches!(c as u32, 0x200D | 0xFE0F | 0x20E3)
+}
+
+/// Pieces drawn with their own font or look, in order.
+fn pieces(text: &str, keys: bool) -> Vec<(Kind, String)> {
+    let mut out: Vec<(Kind, String)> = Vec::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let after = |n: usize| rest[n..].chars().next();
+        let starts = !out.last().is_some_and(|(k, t)| *k == Kind::Plain && t.ends_with(|c: char| c.is_ascii_alphanumeric()));
+        if keys && starts && (rest.starts_with("Esc") || rest.starts_with("ESC")) && !after(3).is_some_and(|c| c.is_ascii_alphanumeric()) {
+            out.push((Kind::Key, rest[..3].into()));
+            rest = &rest[3..];
+            continue;
+        }
+        let kind = if is_emoji(c) || joins(c) && out.last().is_some_and(|(k, _)| *k == Kind::Emoji) { Kind::Emoji } else { Kind::Plain };
+        match out.last_mut() {
+            Some((k, t)) if *k == kind => t.push(c),
+            _ => out.push((kind, c.into())),
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
+/// The pieces with their place in `room` px; the first that does not fit ends with "…". `width` includes a key's border.
+fn fit(pieces: Vec<(Kind, String)>, room: i32, mut width: impl FnMut(Kind, &str) -> i32) -> Vec<(Kind, String, i32, i32)> {
+    let widths: Vec<i32> = pieces.iter().map(|(k, t)| width(*k, t)).collect();
+    let dots = width(Kind::Plain, "…");
+    let (mut out, mut x) = (Vec::new(), 0);
+    for (i, (kind, text)) in pieces.into_iter().enumerate() {
+        let w = widths[i];
+        if x + widths[i..].iter().sum::<i32>() <= room || x + w + dots <= room {
+            out.push((kind, text, x, w));
+            x += w;
+            continue;
+        }
+        let mut cut = String::from("…");
+        if kind != Kind::Key {
+            // The longest beginning that leaves room for the dots.
+            let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).filter(|i| !text[*i..].starts_with(joins)).collect();
+            let best = ends.partition_point(|end| width(kind, &format!("{}…", text[..*end].trim_end())) <= room - x);
+            cut = format!("{}…", text[..best.checked_sub(1).map_or(0, |b| ends[b])].trim_end());
+        }
+        let w = width(if kind == Kind::Key { Kind::Plain } else { kind }, &cut);
+        if w <= room - x {
+            out.push((if kind == Kind::Key { Kind::Plain } else { kind }, cut, x, w));
+        }
+        break;
+    }
+    out
+}
+
+/// Draw `steps` at `scale` on an empty picture of that size.
+pub fn compose(width: i32, height: i32, scale: f64, steps: &[Ink], letters: &mut dyn Type) -> Result<Canvas, String> {
+    let mut canvas = Canvas::new(width, height);
+    draw(&mut canvas, scale, steps, letters)?;
+    Ok(canvas)
+}
+
+fn draw(canvas: &mut Canvas, scale: f64, steps: &[Ink], letters: &mut dyn Type) -> Result<(), String> {
+    let px = |units: i32| (units as f64 * scale).round() as i32;
+    let to_px = |r: Rect| Rect { x: px(r.x), y: px(r.y), width: px(r.width), height: px(r.height) };
+    for step in steps {
+        match step {
+            Ink::Round { rect, radius, color, alpha } => canvas.round(to_px(*rect), px(*radius) as f32, *color, *alpha),
+            Ink::Icon { icon, rect, color } => canvas.icon(*icon, to_px(*rect), *color, scale as f32),
+            Ink::Line { text, rect, size, bold, color, keys, center } => {
+                let (r, border) = (to_px(*rect), px(7));
+                let font = |kind| Font { px: px(*size), bold: *bold, emoji: kind == Kind::Emoji };
+                let placed = fit(pieces(text, *keys), r.width, |kind, t| letters.width(t, font(kind)) + if kind == Kind::Key { 2 * border } else { 0 });
+                let used = placed.last().map_or(0, |(_, _, x, w)| x + w);
+                let start = r.x + if *center { (r.width - used) / 2 } else { 0 };
+                for (kind, t, x, w) in placed {
+                    let mut at = Rect { x: start + x, y: r.y, width: w, height: r.height };
+                    if kind == Kind::Key {
+                        let high = px(size + 9).min(r.height);
+                        let cap = Rect { x: at.x + px(1), y: r.y + (r.height - high) / 2, width: w - px(2), height: high };
+                        canvas.round(cap, px(5) as f32, 0x00D4_C8CC, 1.0);
+                        let inner = Rect { x: cap.x + px(1), y: cap.y + px(1), width: cap.width - 2 * px(1), height: cap.height - px(1) - px(3) };
+                        canvas.round(inner, px(4) as f32, 0x0045_3A40, 1.0);
+                        at = Rect { x: at.x + border, y: inner.y, width: w - 2 * border, height: inner.height };
+                    }
+                    if at.width <= 0 || at.height <= 0 || t.trim().is_empty() {
+                        continue;
+                    }
+                    let mask = letters.mask(&t, font(kind), at.width, at.height).ok_or("Windows could not draw a text")?;
+                    canvas.cover(at, &mask, *color, scale as f32);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// Letters as bars, 0.6 of the size wide (wide characters: the size), with a gap: thin strokes on the background.
+    pub struct Bars;
+
+    impl Type for Bars {
+        fn width(&mut self, text: &str, font: Font) -> i32 {
+            text.chars().map(|c| if joins(c) { 0 } else if c as u32 >= 0x1100 && c != '…' { font.px } else { font.px * 6 / 10 }).sum()
+        }
+        fn mask(&mut self, text: &str, font: Font, width: i32, height: i32) -> Option<Vec<u8>> {
+            let mut out = vec![0; (width * height) as usize];
+            let mut x = 1;
+            for c in text.chars() {
+                for y in height / 4..height * 3 / 4 {
+                    if c != ' ' && x + 1 < width {
+                        out[(y * width + x) as usize] = 255;
+                        out[(y * width + x + 1) as usize] = 90;
+                    }
+                }
+                x += self.width(&c.to_string(), font);
+            }
+            Some(out)
+        }
+    }
+
+    fn luminance(rgb: [f32; 3]) -> f32 {
+        let l = rgb.map(|v| { let v = v / 255.0; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } });
+        // Channels are blue, green, red.
+        0.0722 * l[0] + 0.7152 * l[1] + 0.2126 * l[2]
+    }
+
+    /// WCAG contrast of the worst letter pixel in each colour, with the greys `behind` as the screen: against the same
+    /// picture without letters, at that pixel and up to 2 px around it.
+    pub fn worst_contrast(width: i32, height: i32, scale: f64, steps: &[Ink], behind: &[f32]) -> Vec<(Color, f32)> {
+        let picture = compose(width, height, scale, steps, &mut Bars).unwrap();
+        let mut paper = Canvas { bare: true, ..Canvas::new(width, height) };
+        draw(&mut paper, scale, steps, &mut Bars).unwrap();
+        let mut worst: Vec<(Color, f32)> = Vec::new();
+        for color in steps.iter().filter_map(|s| match s { Ink::Line { color, .. } | Ink::Icon { color, .. } => Some(*color), _ => None }) {
+            if worst.iter().any(|(c, _)| *c == color) {
+                continue;
+            }
+            let (text, mut least) = (channels(color), f32::NAN);
+            for i in (0..picture.px.len()).step_by(4) {
+                if picture.px[i..i + 4] == paper.px[i..i + 4] || (0..3).any(|c| (picture.px[i + c] as f32 - text[c]).abs() >= 2.0) {
+                    continue;
+                }
+                let (x, y) = ((i as i32 / 4) % width, (i as i32 / 4) / width);
+                for (dx, dy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-2, 0), (2, 0), (0, -2), (0, 2)] {
+                    let Some(k) = paper.index(x + dx, y + dy) else { continue };
+                    let through = 1.0 - paper.px[k + 3] as f32 / 255.0;
+                    for grey in behind {
+                        let (a, b) = (luminance(text), luminance([0, 1, 2].map(|c| paper.px[k + c] as f32 + grey * through)));
+                        least = least.min((a.max(b) + 0.05) / (a.min(b) + 0.05));
+                    }
+                }
+            }
+            worst.push((color, least));
+        }
+        worst
+    }
+
+    #[test]
+    fn esc_is_a_key_and_emoji_have_their_own_font() {
+        let got = |t: &str| pieces(t, true).into_iter().map(|(k, t)| format!("{k:?}:{t}")).collect::<Vec<_>>();
+        assert_eq!(got("Press Esc twice"), ["Plain:Press ", "Key:Esc", "Plain: twice"]);
+        assert_eq!(got("连按两下Esc立即停止"), ["Plain:连按两下", "Key:Esc", "Plain:立即停止"]);
+        assert_eq!(got("Escape, DEsc"), ["Plain:Escape, DEsc"]);
+        assert_eq!(got("a 👩‍💻✅ b"), ["Plain:a ", "Emoji:👩‍💻✅", "Plain: b"]);
+        assert!(got("").is_empty());
+    }
+
+    #[test]
+    fn a_long_line_ends_with_dots_inside_its_room() {
+        let wide = |k: Kind, t: &str| Bars.width(t, Font { px: 10, bold: false, emoji: false }) + if k == Kind::Key { 14 } else { 0 };
+        for text in ["Press Esc twice to stop everything at once", "在浏览器里打开项目主页并检查 🙂🙂🙂🙂🙂 每一部分", "Esc Esc Esc Esc", "x"] {
+            for room in 0..300 {
+                let out = fit(pieces(text, true), room, wide);
+                let end = out.last().map_or(0, |(_, _, x, w)| x + w);
+                assert!(end <= room, "{text} in {room}: {out:?}");
+                let all: String = out.iter().map(|(_, t, _, _)| t.as_str()).collect();
+                assert!(all == text || all.ends_with('…') || room < 6, "{text} in {room}: {all}");
+            }
+        }
+        assert_eq!(fit(pieces("abcdef", false), 24, wide)[0].1, "abc…");
+    }
+
+    #[test]
+    fn the_screen_shines_through_but_not_behind_letters() {
+        let steps = [Ink::Round { rect: Rect { x: 0, y: 0, width: 200, height: 60 }, radius: 10, color: super::super::overlay::DARK, alpha: PANEL },
+            Ink::Line { text: "ab".into(), rect: Rect { x: 20, y: 10, width: 100, height: 40 }, size: 20, bold: false, color: 0x00FF_FFFF, keys: false, center: false }];
+        for scale in [1.0, 1.5, 2.0] {
+            let c = compose((200.0 * scale) as i32, (60.0 * scale) as i32, scale, &steps, &mut Bars).unwrap();
+            let alpha = |x: f64, y: f64| c.px[c.index((x * scale) as i32, (y * scale) as i32).unwrap() + 3];
+            assert_eq!(alpha(180.0, 30.0), (255.0 * PANEL).round() as u8, "the panel");
+            assert_eq!(alpha(0.0, 0.0), 0, "outside the round corner");
+            assert!(alpha(19.0, 30.0) as f32 >= 255.0 * HALO - 1.0, "beside a letter");
+        }
+    }
+}
