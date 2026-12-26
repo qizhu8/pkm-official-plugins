@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 25,
+  "sequence": 26,
   "plugins": [
     {
       "id": "example.hello",
@@ -717,6 +717,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "67ff6c3655965772bd86a200fd04da19b4695715f0f81c87536f2dda83350804",
+            "size": 518090,
+            "path": "artifacts/pkm.desktop-0.4.1.tgz"
+          },
+          "manifestSha256": "e6efea8f37dea44f90ae50469f06e31dc207fe6d5a032bb33dda0e09de0b4786",
+          "changelog": "- **Another plugin can ask for a task** (`pkm.desktop` `tasks.start`), if you gave it the permission for exactly this. The\n  card names the plugin, and you allow every task as before. Its text is shown and given to the model as the plugin's words,\n  never as yours. It can see the state of its own tasks and stop them, nothing else.\n- Other plugins can no longer read tasks that are not theirs, or pause and stop them.",
+          "publishedAt": "2026-12-26T10:48:53.707Z"
+        },
+        {
           "version": "0.4.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -980,6 +997,31 @@
           "publishedAt": "2026-12-24T01:46:07.967Z"
         }
       ]
+    },
+    {
+      "id": "pkm.teams",
+      "name": "Teams",
+      "description": "Optional (Preview): answer PKM on your phone in Microsoft Teams. What needs you becomes a card with buttons in your own chat; one tap answers it. Nothing to install: cards and answers are small files in your work OneDrive, and a Power Automate flow of your own posts them. Lasting permissions and sign-ins stay on your computer. Set up once on a Windows computer; your other computers can send through it.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.102.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "896b0db92e428fa656bb3f3eb8963dc536bafa2e00b7ad09574582ffc094f1a3",
+            "size": 144855,
+            "path": "artifacts/pkm.teams-0.1.0.tgz"
+          },
+          "manifestSha256": "1cbd7bc566309a3d2122f2c6ce8e91bf2c79bc4666f02f9dfa33fed60e15de42",
+          "changelog": "First version (Preview). What needs you comes as a card to your chat in Microsoft Teams, through your work OneDrive and a\nPower Automate flow of your own; a tap on the phone answers it. Set-up by Desktop Control or by hand, a test card that\npairs your account, other computers of yours send through the first. Tested with a fake flow, not yet with the real one.",
+          "publishedAt": "2026-12-26T10:48:53.707Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -1234,6 +1276,13 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.6.0",
+          "plugins": {
+            "pkm.desktop": "0.4.1"
+          },
+          "changelog": "pkm.desktop 0.4.1"
+        },
+        {
           "version": "1.5.0",
           "plugins": {
             "pkm.desktop": "0.4.0"
@@ -1279,9 +1328,17 @@
     },
     {
       "id": "phone-notifications",
-      "name": "Phone notifications (Preview)",
-      "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
+      "name": "On your phone (Preview)",
+      "description": "What needs you reaches your phone. Phone notifications: a push through the Bark app (iPhone, iPad) for approvals waiting, GitHub Sync failing, a machine offline, and jobs and PKM Chat tasks that finished or need you; agents, programs and your other machines can notify you too, without seeing the app, servers or keys. Teams: the same requests as cards with buttons in your own Microsoft Teams chat, so you can answer from the phone; through your work OneDrive and a flow of your own, nothing to install.",
       "versions": [
+        {
+          "version": "1.9.0",
+          "plugins": {
+            "pkm.phone-notify": "0.3.0",
+            "pkm.teams": "0.1.0"
+          },
+          "changelog": "pkm.phone-notify 0.3.0, pkm.teams 0.1.0"
+        },
         {
           "version": "1.8.0",
           "plugins": {
@@ -1348,5 +1405,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T10:15:26.246Z"
+  "generatedAt": "2026-12-26T10:48:53.707Z"
 }
