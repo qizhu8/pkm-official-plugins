@@ -65,6 +65,14 @@ test("a question keeps its answers; links and answers for the computer are not b
   assert.deepEqual(r.facts, [], "the same words once");
 });
 
+test("a step only the user can do has no button and says what to do at the computer; a question of Desktop Control has its choices", () => {
+  const by = { from: { name: "Desktop Control" }, context: [{ type: "text", text: "The page asks for your password." }] };
+  const step = cardOf("c1", requestsOf({ approvals: [], items: [question("do", {}, { ...by, title: "Sign in to Power Automate", actions: [{ id: "done", label: "I did it", remote: "computer" }] })] })[0]);
+  assert.deepEqual([step.actions, all(step, "TextRun").some(r => r.text === "Do this at your computer: Sign in to Power Automate"), JSON.stringify(step).includes("password")], [undefined, true, false]);
+  const asked = cardOf("c1", requestsOf({ approvals: [], items: [question("ask", {}, { ...by, title: "Is this you: yuwang8@contoso.com?", actions: [{ id: "yes", label: "Yes", remote: "tap" }, { id: "no", label: "No, stop", remote: "tap" }] })] })[0]);
+  assert.deepEqual(asked.actions.map(a => a.title), ["Yes", "No, stop"]);
+});
+
 test("a shortened question can still be answered, but not one that allows something", () => {
   const long = { context: [{ type: "text", text: "很".repeat(9000) }] };
   assert.deepEqual(ids(requestsOf({ approvals: [], items: [question("q", {}, long)] })[0]), ["choice-0", "answer"]);
