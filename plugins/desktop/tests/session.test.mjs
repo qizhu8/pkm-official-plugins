@@ -435,3 +435,41 @@ test("the helper: an internal error is the answer to its request, not the end; e
   await link.request("session.end");
   assert.equal(await pressed(), true, "let go");
 });
+
+
+for (const refuses of [false, true]) test(`panel session: ${refuses ? "older helper refuses" : "records latest intents"}`, { skip }, async t => {
+  const panels = [];
+  const env = await setup(t, [
+    () => ({ name: "act", arguments: { intent: "Open Outlook", next: "Write the reply", actions: [{ type: "focus_app", app: "outlook" }] } }),
+    () => ({ name: "ask_user", arguments: { question: "Which reply?" } }),
+    () => ({ name: "act", arguments: { intent: "Write the reply", actions: [{ type: "type", text: "private-typed-value" }] } }),
+    () => ({ name: "ask_user", arguments: { question: "Ready?" } }),
+    () => ({ name: "done", arguments: { status: "done", summary: "Finished." } }),
+  ], { wrap: link => {
+    const request = link.request.bind(link);
+    link.request = async (op, params, ...rest) => {
+      if (op !== "panel") return request(op, params, ...rest);
+      panels.push({ op, ...params });
+      if (refuses) throw Error("unknown op panel");
+      return {};
+    };
+    return link;
+  } });
+  const { taskId } = await env.start("Reply in Outlook");
+  assert.equal(panels.length, 0);
+  await env.click("grant", "allow:30");
+  await env.until(taskId, t => t.state === "paused");
+  await new Promise(r => setTimeout(r, 250));
+  assert.equal(panels[0].stop, "Press Esc twice to stop at once");
+  assert.ok(panels.at(-1).steps.some(s => s.state === "next" && s.text === "Write the reply"));
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
+  await env.until(taskId, t => t.steps.length === 2 && t.state === "paused");
+  await new Promise(r => setTimeout(r, 250));
+  assert.ok(!panels.at(-1).steps.some(s => s.state === "next"));
+  assert.ok(!JSON.stringify(panels).includes("private-typed-value"));
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
+  await env.until(taskId, t => t.state === "done");
+  const count = panels.length;
+  await new Promise(r => setTimeout(r, 250));
+  assert.equal(panels.length, count);
+});

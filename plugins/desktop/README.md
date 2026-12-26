@@ -153,3 +153,15 @@ screen, antivirus, several monitors and scaling.
 
 **To watch on the first real run**: Windows must keep PKM's mark on the agent's own input. If it does not, the agent
 pauses itself at its first step; the log then says "paused by … input without a device, … ms after its own input".
+
+
+### Task bar
+
+After you Allow a session, the helper receives a task bar with the emergency key
+(press Esc twice), the short goal, up to three recent outcomes, the current intent
+or phase, and the model's optional next-step intent. Earlier outcomes are counted;
+long texts are shortened to one line. English and Simplified Chinese are supported.
+Only intents are shown, never typed text, passwords, action parameters or screen contents.
+Updates are coalesced to at most five per second without waiting for helper replies.
+Older helpers that do not support `panel` still run the task normally. No panel
+updates are sent after the task ends.
