@@ -359,3 +359,5 @@ export function createPlugin(options: Options = {}) {
 }
 
 export default createPlugin();
+
+export { panel, PanelSender } from "./panel.js";

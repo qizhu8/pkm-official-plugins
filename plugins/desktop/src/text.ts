@@ -3,6 +3,13 @@
 export type Lang = "en" | "zh-hans";
 
 const EN = {
+  panelStop: "Press Esc twice to stop at once",
+  panelLooking: "Looking at the screen",
+  panelChoosing: "Choosing the next step",
+  panelDecision: "Waiting for your decision",
+  panelPaused: "Paused — click Resume to go on",
+  panelYourTurn: "Your turn",
+  panelEarlier: "+{n} earlier",
   working: "PKM is working",
   paused: "PKM paused",
   confirm: "PKM waits for you",
@@ -34,6 +41,13 @@ const EN = {
 };
 
 const ZH: typeof EN = {
+  panelStop: "连按两次 Esc，立即停止",
+  panelLooking: "正在查看屏幕",
+  panelChoosing: "正在选择下一步",
+  panelDecision: "等待你决定",
+  panelPaused: "已暂停，点击“继续”接着做",
+  panelYourTurn: "该你了",
+  panelEarlier: "+{n} 个更早步骤",
   working: "PKM 正在操作",
   paused: "PKM 已暂停",
   confirm: "PKM 在等你",
