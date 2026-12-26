@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- *PKM needs you* and approvals no longer link to Teams: Teams 0.3.0 has no cards. They say where to answer, as before 0.4.0.
+
 ## 0.4.0
 
 - **A tap on "PKM needs you" opens your Teams chat**, where the cards with the buttons come, when the Teams plugin (0.2.0) is

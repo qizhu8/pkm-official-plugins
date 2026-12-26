@@ -18,7 +18,7 @@ other machines can notify you — or people you invite — through one provider-
    - **Let PKM use the device keys** — once, in Needs You (the keys live in PKM's credential broker).
    - **Send a test notification**.
 3. Sources (Settings › Phone notifications › Sources) decide what may push: PKM's own (**PKM needs you** is on: one
-   notification without details for everything on the Needs You page; with the Teams plugin on, a tap opens the chat where you can answer; approvals with details are off) and each program, agent or machine, which waits for your OK the first time it sends.
+   notification without details for everything on the Needs You page; approvals with details are off) and each program, agent or machine, which waits for your OK the first time it sends.
 
 Your other machines: mark them **Mine** in Portal Connections (on both machines). A device bound on one is shared with
 the others (end to end encrypted, see below); each can push to it, and the push names the machine (`[Windows] GitHub
@@ -54,10 +54,9 @@ Sources page; Settings can allow or block new sources instead). Your own Mine ma
 source: mute, highest level, critical alerts (as in Settings, ask, allow, never), group, quiet hours, devices, and which
 people it may also notify. Revoke forgets it (its next push asks again); Block refuses it.
 
-**Where a tap leads.** Pushes about something that waits for you (*PKM needs you*, approvals) ask the Teams plugin
-(`pkm.teams` `shows`) each time. If it is on and can be reached, and at least one of the requests has a button there, the link
-is your chat in Teams, and the text says that the card can take a few minutes. If only the computer can answer, or Teams is
-off, there is no link and the text says so. Which form of link this is and what is proven: README of `../teams`.
+**Something waits for you: no link.** PKM does not open on a phone, so *PKM needs you* and approvals say where to answer
+instead. To ask from the phone what waits, use the Teams plugin (`pkm status` in your own chat). Its answers come here when it
+cannot write in Teams; like every plugin, it needs your OK the first time.
 
 Every push says what happened, whether anything is at risk and what to do, in PKM's language (English or Chinese); its
 `url` opens the place in PKM (`vscode://uone.personal-knowledge/open?url=pkm://phone/open/<view>`, a `pkm://` link, or
@@ -133,7 +132,7 @@ by name); prefer `phone_notify`.
 - Links: `pkm://phone/open/<plugin>/<view>` (or `shell/<page>`) opens that view; `pkm://phone/` this page.
 - Publishes `phone-notify.changed`, `phone-notify.sent` (no secrets).
 - Privileges: `approvals` (allowing new sources; critical alerts from sources). Requires `pkm.credentials`, `pkm.secrets`, `pkm.authorize`,
-  `pkm.approvals`, `pkm.permissions`, `pkm.kernel`, `pkm.links`; optional `pkm.portal`, `pkm.settings`, `pkm.teams`.
+  `pkm.approvals`, `pkm.permissions`, `pkm.kernel`, `pkm.links`; optional `pkm.portal`, `pkm.settings`.
 
 ## Future providers
 
