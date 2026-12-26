@@ -50,12 +50,13 @@ pub struct Outcome {
     pub results: Vec<Value>,
     pub reason: Option<String>,
     /// `(kind, reason)`: `password`, `elevated`, `blocked-app`, `secure-desktop`, `agent`.
-    pub handoff: Option<(String, String)>,
+    /// With the window it is about, when there is one.
+    pub handoff: Option<(String, String, Option<WindowInfo>)>,
 }
 
 enum Halt {
     Interrupted(Stop),
-    Handoff(String, String),
+    Handoff(String, String, Option<WindowInfo>),
     /// Outside the task's app limit: refused, the model may try something else.
     Outside(String),
     Failed(String),
@@ -95,7 +96,7 @@ impl Run<'_, '_> {
     /// The window that gets the input may be used: not blocked (asked first, it wins), and inside the app limit.
     fn window_ok(&self, w: &WindowInfo) -> Result<(), Halt> {
         if let Some(reason) = policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
-            return Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason));
+            return Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason, Some(w.clone())));
         }
         policy::outside(w, self.ctx.only).map_or(Ok(()), |reason| Err(Halt::Outside(reason)))
     }
@@ -220,7 +221,7 @@ impl Run<'_, '_> {
         let window = self.desktop.foreground();
         self.window_ok(&window)?;
         if typing && self.desktop.focused().is_some_and(|e| e.password) {
-            return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into()));
+            return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(window)));
         }
         Ok(window)
     }
@@ -361,7 +362,7 @@ impl Run<'_, '_> {
                 self.wait(150)
             }
             "annotate" | "annotate_clear" => Ok(()),
-            "handoff" => Err(Halt::Handoff("agent".into(), a["reason"].as_str().unwrap_or("the agent needs you").into())),
+            "handoff" => Err(Halt::Handoff("agent".into(), a["reason"].as_str().unwrap_or("the agent needs you").into(), None)),
             other => Err(Halt::Failed(format!("unknown action {other}"))),
         }
     }
@@ -392,7 +393,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     Halt::Interrupted(Stop::Takeover) => ("interrupted", Some("takeover".to_string()), None, "you took over".to_string()),
                     Halt::Interrupted(Stop::Stop) => ("paused", Some("stopped".to_string()), None, "stopped".to_string()),
                     Halt::Interrupted(_) => ("paused", Some("paused".to_string()), None, "paused".to_string()),
-                    Halt::Handoff(kind, reason) => ("handoff", Some(reason.clone()), Some((kind, reason.clone())), reason),
+                    Halt::Handoff(kind, reason, window) => ("handoff", Some(reason.clone()), Some((kind, reason.clone(), window)), reason),
                     Halt::Outside(reason) => ("denied", Some(reason.clone()), None, reason),
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };

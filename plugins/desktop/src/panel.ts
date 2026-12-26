@@ -1,4 +1,5 @@
 import type { TaskRecord } from "./desktop.js";
+import { shortOf } from "./request.js";
 import { words, type Lang } from "./text.js";
 
 export type PanelPhase = "looking" | "choosing";
@@ -17,7 +18,8 @@ const line = (s: string) => {
 /** Only intentions, never actions, typed text, errors or screen contents. */
 export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelContent {
   const w = words(lang);
-  const ended = record.steps.filter(s => s.status !== "running");
+  // A step handed to the user is not over: it is what waits now.
+  const ended = record.steps.filter(s => s.status !== "running" && s.status !== "handoff");
   const shown = ended.slice(-3);
   const omitted = Math.max(0, (shown[0]?.n ?? 1) - 1);
   const steps: PanelContent["steps"] = shown.map((s, i) => ({
@@ -25,9 +27,11 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelC
     text: line(`${i === 0 && omitted ? w.panelEarlier.replace("{n}", String(omitted)) + " · " : ""}${s.intent}`),
   }));
   const running = [...record.steps].reverse().find(s => s.status === "running");
-  const now = record.state === "confirm" ? w.panelDecision
+  const now = record.request ? `${w.panelYourTurn}${lang === "en" ? ": " : "："}${shortOf(record.request, lang)}`
+    : record.state === "confirm" ? w.panelDecision
     : record.state === "paused" ? w.panelPaused
-    : record.state === "handoff" ? w.panelYourTurn
+    // They said it is done: PKM looks whether it is.
+    : record.state === "handoff" ? w.panelLooking
     : record.state === "running" ? running?.intent || (phase === "looking" ? w.panelLooking : w.panelChoosing)
     : w.panelYourTurn;
   steps.push({ state: "now", text: line(now) || w.panelChoosing });

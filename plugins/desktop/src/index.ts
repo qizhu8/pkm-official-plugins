@@ -5,7 +5,7 @@
  * - Tools for agents: `desktop_task` (start; returns at once), `desktop_task_status` (follow, may wait),
  *   `desktop_task_steer`, `desktop_task_stop`, `desktop_status`.
  * - `pkm.desktop` v1 for PKM's UI (the PKM Chat card): `status`, `tasks.get|list`, and the user's own decisions
- *   `user.grant`, `user.control`, `user.confirm` (accepted only from a click: a view call with `userAction`, a local
+ *   `user.grant`, `user.control`, `user.confirm`, `user.answer` (accepted only from a click: a view call with `userAction`, a local
  *   user client, or pkm.chat relaying its view's click).
  * - `pkm.computer` v2 (environment `local-desktop`) for other agents that run their own loop.
  *
@@ -15,6 +15,7 @@ import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
 import { DEFAULTS, DesktopTask, grantCard, type Settings, type TaskRecord, type Timing } from "./desktop.js";
+import { answeredBy, clean, each, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
 import { systemLang, words, type Lang } from "./text.js";
@@ -94,7 +95,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown }, s: Settings, model: string): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown }, s: Settings, model: string, fromChat = false): Promise<DesktopTask> {
     const goal = { ...asked, apps: appLimit(asked.apps) };
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
@@ -106,7 +107,7 @@ export function createPlugin(options: Options = {}) {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
     }
-    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist);
+    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat);
     tasks.set(task.id, task);
     current = task;
     const beat = setInterval(() => void ctx.executions.heartbeat(execution.id, execution.epoch, { leaseMs: LEASE_MS }).catch(() => undefined), LEASE_MS / 3);
@@ -125,10 +126,10 @@ export function createPlugin(options: Options = {}) {
     return task;
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown }) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown }, fromChat: boolean) {
     const s = await settings();
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
-    const task = await open(goal, s, choice.label);
+    const task = await open(goal, s, choice.label, fromChat);
     void (async () => {
       try {
         if (await task.requestGrant(choice.label)) await runTask(ctx, task, choice, s.maxSteps);
@@ -164,11 +165,15 @@ export function createPlugin(options: Options = {}) {
     const waiting = {
       "needs-grant": "Waiting for the user to allow it on their screen.",
       paused: r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
-        : r.reason === "agent:ask_user" ? `Waiting for the user's answer: ${r.banner?.text ?? ""} Pass the answer with desktop_task_steer.` : `Paused (${r.reason ?? "paused"}); the user resumes it.`,
+        : r.request?.type === "answer" ? r.request.userOnly
+          ? `Only the user may answer this, on their screen or in PKM › Needs You: “${r.request.question}” Tell them it waits; do not answer it for them.`
+          : `The task asks: “${r.request.question}”${r.request.choices.length ? ` (${r.request.choices.join(" · ")})` : ""} The user can answer on their screen or in PKM › Needs You; if you know the answer, pass it with desktop_task_steer.` : `Paused (${r.reason ?? "paused"}); the user resumes it.`,
       confirm: `Waiting for the user's review: ${r.confirm?.label ?? ""}.`,
       handoff: `The user must do a step themselves: ${r.banner?.text ?? ""}`,
     } as Record<string, string>;
+    const q = r.request;
     return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}),
+      ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
       ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
@@ -219,6 +224,8 @@ export function createPlugin(options: Options = {}) {
   return definePlugin({
     activate(context) {
       ctx = context;
+      // Tasks do not survive a restart of PKM, so neither do their requests.
+      void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
     },
     async deactivate() {
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
@@ -241,10 +248,11 @@ export function createPlugin(options: Options = {}) {
       },
     },
     tools: {
-      desktop_task: async (args: any) => {
+      desktop_task: async (args: any, _c, info) => {
         const goal = String(args?.goal ?? "").trim();
         if (!goal) throw new Error("goal is required");
-        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps });
+        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps },
+          info?.caller === "pkm.chat" || info?.actor === "plugin:pkm.chat" || /^agent:/.test(info?.actor ?? ""));
         return { ...summary(task), message: words("en").grantStop };
       },
       desktop_task_status: async (args: any, _c, info) => {
@@ -260,9 +268,15 @@ export function createPlugin(options: Options = {}) {
       desktop_task_steer: async (args: any) => {
         const task = find(args?.taskId);
         if (task.final) throw new Error(`the task is ${task.state}`);
+        const asked = task.request;
+        if (asked?.type === "answer") {
+          // Who the user is, whom they mean and what they allow is not an agent's to say, also not in their name.
+          if (asked.userOnly) throw new Error(`only the user may answer this, on their screen or in PKM › Needs You: “${asked.question}”`);
+          if (!clean(args?.message, 2000)) throw new Error("message is required");
+          task.answer(asked.id, "text", String(args.message), "agent:steer");
+          return { taskId: task.id, state: task.state, answered: asked.question };
+        }
         task.steer(String(args?.message ?? ""));
-        // The agent paused itself to ask: the answer lets it go on. A pause the user made stays until they resume.
-        if (task.state === "paused" && task.record.reason === "agent:ask_user") await task.resume("agent:answer");
         return summary(task);
       },
       desktop_task_stop: async (args: any) => {
@@ -303,12 +317,30 @@ export function createPlugin(options: Options = {}) {
           if (!find(args?.taskId).decideConfirm(String(args?.confirmId ?? ""), args?.decision === "proceed" ? "proceed" : "stop", by)) throw new Error("this review is no longer open");
           return { decided: true };
         },
+        "user.answer": (args: any, _c, info) => {
+          const by = needUser(info, args);
+          if (!find(args?.taskId).answer(String(args?.requestId ?? ""), String(args?.action ?? ""), typeof args?.text === "string" ? args.text : undefined, by, { place: "computer" })) throw new Error("this request is no longer open, or this is not one of its answers");
+          return { decided: true };
+        },
         "history.clear": async (_args: any, _c, info) => {
           needUser(info, _args);
           const { entries } = await ctx.store.list({ prefix: "task:", limit: 1000 });
           const done = entries.filter(e => !tasks.get(e.key.slice(5)) || tasks.get(e.key.slice(5))!.final);
           if (done.length) await ctx.store.commit({ changes: done.map(e => ({ key: e.key, value: null })) });
           return { cleared: done.length };
+        },
+      },
+      // The user's answer in Needs You.
+      "pkm.attention.owner": {
+        respond: (args: any, _c, info) => {
+          const from = answeredBy(info, args?.from), id = String(args?.key ?? "").slice(NEEDS_PREFIX.length);
+          const task = tasks.get(id) ?? sessions.get(id), asked = task?.request;
+          if (!task || !asked) return { state: "gone" };
+          if (args.state !== stateOf(asked)) return { state: "stale" };
+          // At another computer nobody can do or see the step.
+          if (from.place === "device" && (asked.type === "do" ? args.action === "done" : asked.permission && args.action !== "stop")) return { state: "refused", message: each(l => words(l).ask.atComputer) };
+          if (!task.answer(asked.id, String(args.action), typeof args.text === "string" ? args.text : undefined, `user:needs-you${from.place === "device" ? ":device" : ""}`, from)) return { state: "refused", message: each(l => words(l).ask.notAnswer) };
+          return { state: "done", message: each(l => args.action === "stop" ? words(l).ask.stopped : asked.type === "do" ? words(l).ask.checking : words(l).ask.passedOn) };
         },
       },
       "pkm.computer": {
@@ -361,3 +393,4 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, PanelSender } from "./panel.js";
+export { clean, needsItem, readHandoff, readQuestion, requestCard } from "./request.js";

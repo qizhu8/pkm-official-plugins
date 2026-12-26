@@ -470,7 +470,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 engine::run(desktop.as_mut(), &actions, &ctx)
             };
             json!({ "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
-                "handoff": outcome.handoff.map(|(kind, reason)| json!({ "kind": kind, "reason": reason })) })
+                "handoff": outcome.handoff.map(|(kind, reason, w)| json!({ "kind": kind, "reason": reason, "window": w.map(|w| json!({ "app": w.app, "title": w.title })) })) })
         });
         if reply.is_err() {
             shared.release_held();

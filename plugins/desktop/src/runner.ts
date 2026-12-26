@@ -8,6 +8,7 @@ import { MODEL_CAPABILITY, readChatChunks, type ChatMessage, type ChatResult, ty
   type ToolDefinition } from "@pkm/sdk/contracts/model";
 import type { Expectation } from "@pkm/sdk/contracts/computer-v2";
 import type { DesktopTask, Frame } from "./desktop.js";
+import { ABOUT, DO_KINDS, readHandoff, readQuestion, shortOf } from "./request.js";
 import { tidyActions } from "./tidy.js";
 
 export interface ModelChoice { provider: string; model: string; label: string }
@@ -71,9 +72,9 @@ Every turn you get the current screen (an image; coordinates are pixels of that 
 Call exactly one tool each turn:
 - act: 1-5 actions toward the goal, with a one-sentence intent. Prefer element targets ({"element": "e12@s3"}) from the latest tree; use x,y only for things that are not in the tree. Optionally give next: a few words about what you intend to do after this step; omit it when you do not know, and never include typed text or secrets. Optionally add expect checks (windowTitle, focusName, elementAppears, screenChanges, settleMs).
 - done: the goal is reached (or cannot be reached); summarize what you did in the user's language.
-- ask_user: you need a decision or information only the user has. The task pauses until they answer in PKM Chat.
-- handoff: the user must do a step themselves (sign in, a password, a captcha, an admin prompt).
-Rules: never type passwords, codes or other secrets; never try to get around a blocked app, an admin prompt or a refusal; say honestly in the intent when a step sends, posts, pays, deletes or installs — the user reviews those; do not repeat a failed step unchanged, look at the screen again; stop as soon as the goal is reached.`;
+- ask_user: you need a decision or information only the user has. They get the question on their screen and in PKM, and you get their answer. Give what you see on the screen (seen: just the one value, e.g. the account name) and the possible answers (choices) when you know them. about says what it is about: account (which account, user name or identity), person (is this the right person or recipient), permission, or other.
+- handoff: the user must do a step on the screen themselves: sign-in, password, code, captcha, admin prompt, consent (a permission in their name). Name the app or site and say in one to three short steps what to do. You see the screen again when they say it is done.
+Rules: ask before you guess an account, a user name or a recipient that the goal does not name exactly; never ask the user to tell you a password or code, and never write one in a question, a step or an intent; never type passwords, codes or other secrets; never try to get around a blocked app, an admin prompt or a refusal; say honestly in the intent when a step sends, posts, pays, deletes or installs — the user reviews those; do not repeat a failed step unchanged, look at the screen again; stop as soon as the goal is reached.`;
 
 const ACTION_SCHEMA = {
   type: "object",
@@ -101,8 +102,14 @@ export const TOOLS: ToolDefinition[] = [
   }, required: ["intent", "actions"] } },
   { name: "done", description: "The goal is reached or cannot be reached.", parameters: { type: "object", properties: {
     status: { enum: ["done", "failed"] }, summary: { type: "string" } }, required: ["status", "summary"] } },
-  { name: "ask_user", description: "Ask the user a question; the task pauses.", parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] } },
-  { name: "handoff", description: "The user must do a step themselves.", parameters: { type: "object", properties: { reason: { type: "string" } }, required: ["reason"] } },
+  { name: "ask_user", description: "Ask the user a question and wait for the answer. Never for a password or code.", parameters: { type: "object", properties: {
+    question: { type: "string", maxLength: 200, description: "One short question in the user's language" },
+    seen: { type: "string", maxLength: 120, description: "The value on the screen it is about, e.g. yuwang8@microsoft.com" },
+    choices: { type: "array", items: { type: "string", maxLength: 60 }, maxItems: 4, description: "Possible answers, shown as buttons" },
+    about: { enum: [...ABOUT], description: "What it is about; other only when it is none of the first three" } }, required: ["question", "about"] } },
+  { name: "handoff", description: "The user must do a step on the screen themselves; wait until they did.", parameters: { type: "object", properties: {
+    kind: { enum: [...DO_KINDS] }, app: { type: "string", maxLength: 60, description: "The app or site, e.g. Outlook or github.com" },
+    steps: { type: "array", items: { type: "string", maxLength: 140 }, minItems: 1, maxItems: 3, description: "What to do, in the user's language; no passwords or codes" } }, required: ["kind", "app", "steps"] } },
 ];
 
 export function treeText(frame: Frame, max = 120): string {
@@ -116,13 +123,8 @@ export function treeText(frame: Frame, max = 120): string {
   return lines.join("\n") || "(no accessibility tree for this window)";
 }
 
-export interface RunnerHooks {
-  /** A question for the user (ask_user); the answer arrives as steering. */
-  ask?: (question: string) => void;
-}
-
 /** Run a granted task until it ends. Never throws: failures end the task. */
-export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, maxSteps: number, hooks: RunnerHooks = {}): Promise<void> {
+export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, maxSteps: number): Promise<void> {
   /** Earlier turns, text only: [user, assistant (tool call), tool result] each. */
   const turns: ChatMessage[][] = [];
   const goal = [`Goal: ${task.record.goal}`, task.record.context ? `Context: ${task.record.context}` : "",
@@ -136,7 +138,17 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (task.final) return;
       if (task.record.step >= maxSteps) { await task.end("failed", `stopped after ${maxSteps} steps`, `I stopped after ${maxSteps} steps without reaching the goal.`); return; }
       // After an action, wait for the screen to settle instead of a fixed sleep.
-      const frame = await task.observe({ uiTree: true, settleMs: turn > 0 ? 150 : 0 });
+      let frame: Frame;
+      try {
+        frame = await task.observe({ uiTree: true, settleMs: turn > 0 ? 150 : 0 });
+      } catch (error) {
+        if (task.final) return;
+        // Windows shows its secure screen: that is the user's (or they just took over).
+        const what = await task.handed();
+        if (what) { last = `looked at the screen → Windows showed a secure screen; ${what}`; continue; }
+        if (task.state !== "running") continue;
+        throw error;
+      }
       if (!task.present()) { await task.idlePause(); continue; }
       const steering = task.takeSteering();
       const text = [turn === 0 ? goal : "", last ? `Last step: ${last}` : "",
@@ -178,24 +190,30 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
           return;
         case "handoff":
-          outcome = "handed to the user";
-          await task.act([{ type: "handoff", reason: String(args.reason ?? "your turn") }], String(args.reason ?? "Your turn"));
+        {
+          const spec = readHandoff(args), at = await task.inFront();
+          if (task.state !== "running") { outcome = `not handed over: the task is ${task.state}`; break; }
+          outcome = await task.handOver({ ...spec, ...(at ? { window: at.window } : {}) }, task.noteStep(spec.steps?.join(" ") || shortOf(spec, "en"), `handoff: ${spec.kind}`));
           break;
+        }
         case "ask_user":
-          outcome = "asked the user; waiting for the answer";
-          hooks.ask?.(String(args.question ?? ""));
-          await task.pause("agent:ask_user");
-          task.record.banner = { kind: "user", text: String(args.question ?? "") };
+        {
+          const spec = readQuestion(args);
+          outcome = "refused" in spec ? `not asked: ${spec.refused}`
+            : task.state !== "running" ? `not asked: the task is ${task.state}` : await task.askUser(spec);
           break;
+        }
         case "act": {
           const actions = tidyActions(args.actions), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
           const r = await task.act(actions, intent, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined);
           outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;
+          if (r.status === "handoff") outcome += `; ${await task.handed()}`;
           break;
         }
         default:
           outcome = `unknown tool ${call.name}`;
       }
+      if (task.final) return;
       last = `${call.name} ${args.intent ? `“${String(args.intent).slice(0, 120)}” ` : ""}→ ${outcome}`;
       history.push({ role: "tool", toolCallId: call.id, content: outcome });
     }
