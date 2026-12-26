@@ -31,6 +31,9 @@ export interface Config {
 }
 /** A card this computer posts for another one, and its answer until that one took it. */
 interface Relayed { host: string; at: number; answer?: { choice: string; text?: string } }
+/** Nobody provides `pkm.desktop` (any more). */
+const GONE = /no enabled|not enabled|no provider|not provided|not available/i;
+const ENDED = ["done", "failed", "stopped", "denied"];
 export class TeamsError extends Error { constructor(readonly reason: string, message: string) { super(message); } }
 
 const MINUTE = 60_000, DAY = 86_400_000, TIMER = "look", RELAYED = "relayed:", MAX_RELAYED = 20, MAX_CARD = 28_000;
@@ -48,6 +51,7 @@ export class Teams {
   private lang: Lang = "en";
   private looking: Promise<void> | null = null;
   private again = false;
+  private ending: Promise<unknown> = Promise.resolve();
   private lastChange: number;
   private readonly now: () => number;
 
@@ -97,6 +101,7 @@ export class Teams {
 
   /** For the settings page. `status`: `off`, `test` (waits for the tap on the test card), `confirm`, `on`, `paused`. */
   async state() {
+    await this.checkDesktop();
     const c = await this.config();
     const status = c.on ? "on" : c.test?.by ? "confirm" : c.test && !c.test.answeredAt ? "test" : c.owner ? "paused" : "off";
     return { status, computer: this.computer, windows: process.platform === "win32", folder: c.folder ?? "", email: c.email ?? "", ready: c.ready === true, cloud: c.folder ? cloudPath(c.folder) : null, zip: c.folder ? c.folder + (c.folder.includes("\\") ? "\\" : "/") + FLOW : "", other: c.other ?? null,
@@ -127,25 +132,61 @@ export class Teams {
     return { ready: true };
   }
 
-  /** Lets Desktop Control make the flow. It asks the user on the screen before it does anything. */
-  async startDesktop(): Promise<{ taskId: string }> {
-    const { folder, email } = await this.config();
-    if (!folder || !email || !(await this.config()).ready) throw new TeamsError("not-set-up", "Enter the folder and your address first");
-    let started: { taskId?: string };
-    try { started = await this.ctx.call("pkm.desktop", "tasks.start", setUpTask({ folder, email }), { deadlineMs: 60_000 }); }
-    catch (error) {
-      const why = (error as Error).message;
-      throw new TeamsError("desktop", /has no method|no enabled|not provided|no provider|not enabled/i.test(why) ? "Desktop Control is not installed or too old. Set it up by hand instead." : `Desktop Control could not start: ${why.slice(0, 300)}`);
+  /**
+   * Lets Desktop Control make the flow. It asks the user on the screen before it does anything. `why`: it cannot; the
+   * page then says so and shows the steps by hand.
+   */
+  async startDesktop(): Promise<{ started: true } | { started: false; why: "missing" | "old" | "busy" | "other"; text?: string }> {
+    const { folder, email, ready } = await this.config();
+    if (!folder || !email || !ready) throw new TeamsError("not-set-up", "Enter the folder and your address first");
+    await this.stopDesktop();
+    try {
+      const { taskId } = await this.ctx.call<{ taskId: string }>("pkm.desktop", "tasks.start", setUpTask({ folder, email }), { deadlineMs: 60_000 });
+      if (typeof taskId !== "string") return { started: false, why: "old" };
+      await this.set({ task: { id: taskId, state: "needs-grant" } });
+      return { started: true };
+    } catch (error) {
+      const text = (error as Error).message, reason = (error as { reason?: string }).reason;
+      await this.set({ task: undefined });
+      if (/has no method/.test(text) || reason === "privilege-required") return { started: false, why: "old" };
+      if (GONE.test(text)) return { started: false, why: "missing" };
+      if (/another desktop task/.test(text)) return { started: false, why: "busy" };
+      return { started: false, why: "other", text: text.slice(0, 200) };
     }
-    if (typeof started?.taskId !== "string") throw new TeamsError("desktop", "Desktop Control could not start");
-    await this.set({ task: { id: started.taskId, state: "needs-grant" } });
-    return { taskId: started.taskId };
   }
-  async desktopChanged(p: { taskId?: unknown; state?: unknown; reason?: unknown }, ended: boolean) {
+  /** Ends the set-up task, if one is running. */
+  async stopDesktop() {
+    const { task } = await this.config();
+    if (!task || ENDED.includes(task.state)) return;
+    await this.ctx.call("pkm.desktop", "tasks.stop", { taskId: task.id }, { deadlineMs: 10_000 }).catch(() => undefined);
+    await this.desktopEnded(task.id, "stopped");
+  }
+  async desktopChanged(p: { taskId?: unknown; state?: unknown; reason?: unknown }) {
+    const { task } = await this.config();
+    if (!task || p.taskId !== task.id || typeof p.state !== "string" || ENDED.includes(task.state) || p.state === task.state) return;
+    if (ENDED.includes(p.state)) await this.desktopEnded(task.id, p.state, typeof p.reason === "string" ? p.reason : undefined);
+    else await this.set({ task: { id: task.id, state: p.state.slice(0, 40) } });
+  }
+  /** Only a task that reached its end sends the test card; anything else leaves Teams as it was before. */
+  private desktopEnded(id: string, state: string, reason?: string): Promise<void> {
+    // Two events and the settings page may tell it at the same moment: one test card.
+    const next = this.ending.then(() => this.endDesktop(id, state, reason));
+    this.ending = next.catch(() => undefined);
+    return next;
+  }
+  private async endDesktop(id: string, state: string, reason?: string) {
     const c = await this.config();
-    if (!c.task || p.taskId !== c.task.id || typeof p.state !== "string" || c.task.state === "done") return;
-    await this.set({ task: { id: c.task.id, state: p.state.slice(0, 40), ...(ended && typeof p.reason === "string" ? { reason: p.reason.slice(0, 300) } : {}) } });
-    if (ended && p.state === "done") await this.test();
+    if (c.task?.id !== id || ENDED.includes(c.task.state)) return;
+    await this.set({ task: { id, state, ...(reason && state === "failed" ? { reason: reason.slice(0, 200) } : {}) } });
+    if (state === "done") await this.test();
+  }
+  /** After a restart of PKM or Desktop Control no event tells how the task ended. */
+  private async checkDesktop() {
+    const { task } = await this.config();
+    if (!task || ENDED.includes(task.state)) return;
+    const now = await this.ctx.call<{ task: { state: string; reason?: string } }>("pkm.desktop", "tasks.get", { taskId: task.id }, { deadlineMs: 5000 })
+      .then(r => r.task, error => (error as { reason?: string }).reason === "not-yours" || GONE.test((error as Error).message) ? { state: "stopped" } : null);
+    if (now) await this.desktopChanged({ taskId: task.id, ...now });
   }
 
   /** A card that only proves the way there and back, and who answers. */
@@ -174,11 +215,12 @@ export class Teams {
     const c = await this.config();
     if (on && !c.owner) throw new TeamsError("not-set-up", "Set it up first");
     if (!on) await this.stop();
-    await this.set({ on, test: on ? c.test : undefined, problem: undefined });
+    await this.set({ on, test: on ? c.test : undefined, task: undefined, problem: undefined });
     if (on) await this.soon();
   }
   /** Takes back what is on its way; cards already in Teams stay there and do nothing any more. */
   private async stop() {
+    await this.stopDesktop();
     const c = await this.config();
     await this.answers.clear();
     if (c.folder && !c.other) {
@@ -220,7 +262,12 @@ export class Teams {
     });
   }
   private async lookOnce() {
-    const c = await this.config();
+    let c = await this.config();
+    if (c.test && !c.test.answeredAt && c.test.at < this.now() - DAY) {
+      // Nobody tapped it for a day: it does not wait for ever.
+      await run(this.ctx, await this.place(), { remove: [c.test.id] }).catch(() => undefined);
+      c = await this.set({ test: undefined });
+    }
     const testing = !!c.test && !c.test.answeredAt;
     if (!c.on && !testing) return;
     let next: number | null = null, problem: Config["problem"];

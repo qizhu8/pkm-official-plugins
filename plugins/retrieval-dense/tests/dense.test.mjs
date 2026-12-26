@@ -390,7 +390,7 @@ test("setup: needs setup after install; a download needs its size confirmed and 
   // 5.1.23: the step waits for that approval (Allow / Deny right on it), named in plain words; no "approve it in Activity".
   const asked = await setupCall("run", { step: "python", choice: "env-env-dense" });
   const waiting = asked.steps[0];
-  assert.deepEqual([asked.state, waiting.state, waiting.error.code, waiting.error.rerun], ["problem", "failed", "needs-approval", true]);
+  assert.deepEqual([asked.state, waiting.state, waiting.error.code, waiting.error.rerun], ["needs-setup", "failed", "needs-approval", true], "waiting for the user is not a problem (SDK 1.97)");
   assert.match(waiting.error.message, /^Dense retrieval needs your permission to use the Python in /);
   assert.equal(waiting.error.remedy, undefined);
   const pending = host.approvals("pending");

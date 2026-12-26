@@ -12,20 +12,18 @@ import { approval, question, world } from "./support/world.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), ID = "pkm.teams";
 const manifest = JSON.parse(fs.readFileSync(path.join(here, "pkm-plugin.json"), "utf8"));
-// The test host of this repository's SDK does not know the new privilege; its rules are tested on the real kernel.
-manifest.privileges = ["process"];
 
 /** PKM's Portal as this computer sees it: it calls the tool for another computer and stamps which one. */
 const PORTAL = { manifest: { ...manifest, id: "pkm.portal-network", name: "Portal", files: {}, provides: {}, events: {}, requires: { capabilities: { "pkm.tools": 1 } }, privileges: ["tools.invoke"], contributes: { commands: [{ id: "in", title: "In" }] } },
   definition: { commands: { in: ({ tool, args, from }, ctx) => ctx.call("pkm.tools", "invoke", { tool, arguments: { ...args, portalPeer: { hostId: from, alias: from, ownership: "mine" } } }) } } };
 
-async function computer(t, { stubs = {}, name = "DESK" } = {}) {
+async function computer(t, { stubs = {}, plugins = [], name = "DESK" } = {}) {
   fs.mkdirSync(path.join(here, "tests/.scratch"), { recursive: true });
   const base = fs.mkdtempSync(path.join(here, "tests/.scratch/service-")), folder = path.join(base, "OneDrive - Contoso/PKM cards");
   fs.mkdirSync(folder, { recursive: true });
   const w = world(), clock = { now: Date.now() };
   useOptions({ now: () => clock.now, computer: name });
-  const host = await createTestHost([{ manifest: { ...manifest, files: {} }, definition: plugin }, PORTAL], { "pkm.needs": w.needs, ...stubs });
+  const host = await createTestHost([{ manifest: { ...manifest, files: {} }, definition: plugin }, PORTAL, ...plugins], { "pkm.needs": w.needs, ...stubs });
   // The helper runs from the built plugin.
   t.after(async () => { await host.dispose(); fs.rmSync(base, { recursive: true, force: true }); });
   const call = (method, params = {}) => host.call("pkm.teams", method, params);
@@ -184,21 +182,20 @@ test("only the user at this computer sets it up; the relay tool only answers the
   assert.match(JSON.stringify(await c.host.callTool(ID, "teams_relay", { op: "answers", portalPeer: { hostId: "h", ownership: "mine" } })), /only for PKM on your own computers/);
 });
 
-test("Desktop Control: the fixed task, then the test card by itself; an old or missing one says so", async t => {
-  const started = [];
-  const c = await computer(t, { stubs: { "pkm.desktop": { "tasks.start": p => { started.push(p); return { taskId: "t1" }; } } } });
+test("no Desktop Control, an old one, or a busy one: it says why, and nothing is half on", async t => {
+  const start = async (stubs, ...plugins) => { const c = await computer(t, { stubs, plugins }); await c.prepare(); const r = await c.call("desktop.start"); assert.deepEqual([r.state.status, r.state.task, r.state.ready], ["off", null, true]); return [r.started, r.why, r.text]; };
+  assert.deepEqual(await start({}), [false, "missing", undefined]);
+  assert.deepEqual(await start({}, { manifest: { ...PORTAL.manifest, id: "pkm.desktop", name: "Desktop Control 0.4.0", provides: { capabilities: { "pkm.desktop": 1 } }, contributes: {} }, definition: { capabilities: { "pkm.desktop": { status: () => ({}) } } } }), [false, "old", undefined]);
+  assert.deepEqual(await start({ "pkm.desktop": { "tasks.start": () => { throw new Error("another desktop task is running (x); stop it first"); } } }), [false, "busy", undefined]);
+  assert.deepEqual(await start({ "pkm.desktop": { "tasks.start": () => { throw new Error("no model that can see images is available"); } } }), [false, "other", "no model that can see images is available"]);
+});
+
+test("a test card nobody taps does not wait for ever", async t => {
+  const c = await computer(t);
   await c.prepare();
-  assert.equal((await c.call("desktop.start")).state.task.state, "needs-grant");
-  assert.deepEqual([started.length, started[0].apps], [1, ["msedge.exe", "chrome.exe"]]);
-  await c.host.emit("desktop.task.ended", { taskId: "other", state: "done" }, "pkm.desktop");
-  assert.equal((await c.call("state")).status, "off");
-  await c.host.emit("desktop.task.changed", { taskId: "t1", state: "running" }, "pkm.desktop");
-  await c.host.emit("desktop.task.ended", { taskId: "t1", state: "done" }, "pkm.desktop");
-  assert.equal((await c.call("state")).status, "test");
-  assert.equal(c.flow.poll().chat.length, 1);
-  const old = await computer(t, { stubs: { "pkm.desktop": { status: () => ({}) } } });
-  await old.prepare();
-  await assert.rejects(old.call("desktop.start"), e => e.reason === "desktop" && /by hand/.test(e.message));
+  await c.call("test");
+  await c.round(25 * 3_600_000);
+  assert.deepEqual([(await c.call("state")).status, c.flow.files("Requests")], ["off", []]);
 });
 
 test("a second computer sends through the first: its own requests, its own answers, one owner", async t => {

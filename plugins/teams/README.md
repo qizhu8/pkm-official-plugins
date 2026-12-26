@@ -36,6 +36,9 @@ You need: Windows, your work OneDrive running, Teams with the *Workflows* app.
 PKM pairs with the account that answered the test card. If its address is not the one you entered, PKM asks whether that
 is you. Only this account's answers count.
 
+If you refuse, press Stop or stop it half-way, Teams stays off and no card is sent. A half-made flow does
+nothing without PKM's files, and the next set-up finds it. Without Desktop Control, or with an old one, the page shows the steps by hand.
+
 On another computer (for example Linux), open the same page and choose **Use** and the name of the first one.
 
 ### By hand
@@ -86,10 +89,13 @@ permission: PKM itself refuses those from here (`pkm.needs`), and it records eve
 | `src/setup-task.ts` | The fixed instructions for Desktop Control |
 | `src/service.ts` | State, set-up, the loop, sending for your other computers |
 
-It needs PKM with `pkm.needs` (SDK 1.102) and, for **Set up**, a Desktop Control with `pkm.desktop` `tasks.start`.
+It needs PKM with `pkm.needs` (kernel 0.2.0, SDK 1.102) and, for **Set up**, Desktop Control 0.4.1 (`tasks.start`). Its
+permissions: `process` (the folder helper), `needs.answer` (pass on your answers) and `desktop.tasks` (ask Desktop Control
+for the set-up; you allow it on the screen).
 
 ```sh
 npm run build
 npm test                                # with a fake flow that watches the folder
+                                        # (set-up runs with ../desktop on its fake desktop, if that is built; needs cargo)
 PKM_REPO=/path/to/pkm npm test          # + the real kernel and its sandbox
 ```

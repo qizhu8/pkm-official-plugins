@@ -52,10 +52,11 @@
     },
     {
       "id": "phone-notifications",
-      "name": "Phone notifications (Preview)",
-      "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
+      "name": "On your phone (Preview)",
+      "description": "What needs you reaches your phone. Phone notifications: a push through the Bark app (iPhone, iPad) for approvals waiting, GitHub Sync failing, a machine offline, and jobs and PKM Chat tasks that finished or need you; agents, programs and your other machines can notify you too, without seeing the app, servers or keys. Teams: the same requests as cards with buttons in your own Microsoft Teams chat, so you can answer from the phone; through your work OneDrive and a flow of your own, nothing to install.",
       "plugins": [
-        "pkm.phone-notify"
+        "pkm.phone-notify",
+        "pkm.teams"
       ]
     }
   ]

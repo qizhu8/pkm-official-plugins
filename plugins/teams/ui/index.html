@@ -13,7 +13,10 @@
     .tm-grow { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
     .tm-field { flex: 1 1 260px; min-width: 0; }
     .tm-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); }
-    .tm-stack p, .tm-stack h3 { margin: 0; }
+    .tm-stack p, .tm-stack ol { margin: 0; }
+    .tm-stack ol { display: grid; gap: var(--pkm-gap-s); padding-inline-start: 1.4em; }
+    .tm-text { overflow-wrap: anywhere; }
+    .tm-value { user-select: all; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -24,47 +27,50 @@
         <h2 class="tm-grow" data-i18n="tm.title">Teams</h2>
         <span id="chip" class="pkm-chip"></span>
       </div>
-      <p class="pkm-muted" data-i18n="tm.intro">What needs you comes as a card to your own chat in Microsoft Teams. Tap a button on your phone to answer.</p>
-      <p class="pkm-muted" data-i18n="tm.privacy">The text on a card goes to Microsoft 365: who asks, what, and the details you need to decide. File contents, passwords and results are not sent.</p>
+      <p class="pkm-muted" data-i18n="tm.intro">Answer PKM on your phone, in your own Teams chat.</p>
+      <p class="pkm-muted" data-i18n="tm.privacy">The text on a card goes to Microsoft 365. File contents and passwords are not sent.</p>
 
       <div class="tm-stack">
       <div class="pkm-card tm-stack">
-        <p id="status" class="tm-grow"></p>
-        <div id="approval"></div>
-        <div class="tm-row">
+        <p id="status" class="tm-text" role="status"></p>
+        <div id="buttons" class="tm-row">
           <button id="yes" class="pkm-btn primary" data-i18n="tm.yes" hidden>Yes, that is me</button>
           <button id="no" class="pkm-btn" data-i18n="tm.no" hidden>No</button>
+          <button id="stop" class="pkm-btn" data-i18n="tm.stop" hidden>Stop</button>
           <button id="take" class="pkm-btn" data-i18n="tm.take" hidden>Send from this computer</button>
-          <button id="test" class="pkm-btn" data-i18n="tm.test" hidden>Send a test card</button>
           <button id="on" class="pkm-btn primary" data-i18n="tm.on" hidden>Turn on</button>
+          <button id="test" class="pkm-btn" data-i18n="tm.test" hidden>Send a test card</button>
+          <button id="again" class="pkm-btn" data-i18n="tm.again" hidden>Set up again</button>
           <button id="off" class="pkm-btn" data-i18n="tm.off" hidden>Turn off</button>
         </div>
       </div>
 
-      <div class="pkm-card tm-stack">
-        <h3 data-i18n="tm.setup.title">Set up on this computer</h3>
-        <p class="pkm-muted" data-i18n="tm.setup.hint">Make an empty folder in your work OneDrive first. Desktop Control then makes the flow in your browser while you watch.</p>
+      <div id="form" class="pkm-card tm-stack" hidden>
+        <p data-i18n="tm.setup.hint">First make an empty folder in your work OneDrive.</p>
         <div class="pkm-form-row">
-          <label class="pkm-form-field tm-field"><span data-i18n="tm.folder">Folder in your OneDrive</span><input id="folder" class="pkm-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="tm.folder.example" placeholder="C:\Users\you\OneDrive - Company\PKM cards"></label>
+          <label class="pkm-form-field tm-field"><span data-i18n="tm.folder">The folder</span><input id="folder" class="pkm-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="tm.folder.example" placeholder="C:\Users\you\OneDrive - Company\PKM cards"></label>
           <label class="pkm-form-field tm-field"><span data-i18n="tm.email">Your work e-mail address</span><input id="email" class="pkm-input" type="email" autocomplete="off"></label>
         </div>
+        <div id="approval"></div>
         <div class="tm-row">
           <button id="setup" class="pkm-btn primary" data-i18n="tm.setup">Set up</button>
           <button id="hand" class="pkm-btn" data-i18n="tm.hand">Do it by hand</button>
         </div>
-        <ol id="steps" hidden>
-          <li data-i18n="tm.step.1">Open make.powerautomate.com. Choose My flows, Import, Import Package (Legacy).</li>
-          <li><span data-i18n="tm.step.2">Upload this file and import it as new, with your own connections:</span> <span id="zip"></span></li>
-          <li><span data-i18n="tm.step.3">Open the flow and choose Edit. In the first step choose this folder:</span> <span id="cloud"></span></li>
-          <li><span data-i18n="tm.step.4">Check that the card goes only to your address:</span> <span id="to"></span></li>
-          <li data-i18n="tm.step.5">Save the flow and turn it on. Then come back and send a test card.</li>
+        <p id="why" class="tm-text" role="status" hidden></p>
+        <ol id="steps" class="tm-text" hidden>
+          <li data-i18n="tm.step.1">Open make.powerautomate.com › My flows › Import › Import Package (Legacy).</li>
+          <li><span data-i18n="tm.step.2">Upload as a new flow, with your own connections:</span> <span id="zip" class="tm-value"></span></li>
+          <li><span data-i18n="tm.step.3">Edit the flow. In its first step, choose the folder</span> <span id="cloud" class="tm-value"></span></li>
+          <li><span data-i18n="tm.step.4">Check that cards go only to</span> <span id="to" class="tm-value"></span></li>
+          <li data-i18n="tm.step.5">Save it, turn it on, and send a test card from here.</li>
         </ol>
       </div>
 
       <div id="others" class="pkm-card tm-stack" hidden>
-        <h3 data-i18n="tm.others">Or send through another of your computers</h3>
+        <p data-i18n="tm.others">Send through your other computer</p>
         <div id="computers" class="tm-row"></div>
       </div>
+      <p id="windows" class="pkm-muted" hidden data-i18n="tm.setup.windows">Set up Teams on your Windows computer first. Then choose it here.</p>
       </div>
     </div>
   </div>
