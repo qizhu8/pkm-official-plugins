@@ -8,12 +8,14 @@
  * exact form, and `answers.ts` only the random id of an open card, one of its choices, and the paired person.
  */
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { PluginContext, ProcessRun } from "@pkm/sdk";
 import type { Answer, Cards, Person } from "./answers.js";
 import { cardOf, tapOf } from "./card.js";
 import type { Done, Job } from "./folder-helper.js";
 import type { Lang, Request } from "./requests.js";
 
+const HELPER = path.join(path.dirname(fileURLToPath(import.meta.url)), "folder-helper.js");
 /** The folder of the user's OneDrive as it is called on disk (`OneDrive - Contoso`; `OneDrive` alone is a personal one). */
 const BUSINESS = /^OneDrive - (?!Personal$)/i;
 /** `C:\Users\me\OneDrive - Contoso\PKM cards` → `/PKM cards`: the same folder as Power Automate names it. Null: not one we can use. */
@@ -30,10 +32,9 @@ export interface Place { folder: string; sender: { id: string; name: string } }
 
 /** Runs one job of the helper in PKM's sandbox with this folder only. */
 export async function run(ctx: PluginContext, place: Place, job: Omit<Job, "folder" | "sender">, take = false): Promise<Done> {
-  const helper = path.join(ctx.pluginDir, "dist/folder-helper.js");
   let r: ProcessRun;
   try {
-    r = await ctx.call<ProcessRun>("pkm.process", "run", { argv: [process.execPath, helper], stdin: JSON.stringify({ folder: place.folder, sender: { ...place.sender, take }, ...job }),
+    r = await ctx.call<ProcessRun>("pkm.process", "run", { argv: [process.execPath, HELPER], stdin: JSON.stringify({ folder: place.folder, sender: { ...place.sender, take }, ...job }),
       folders: [{ path: place.folder, access: "rw" }], limits: { timeoutMs: 20_000 } }, { deadlineMs: 25_000 });
   } catch (error) { throw new FolderError("failed", `the folder helper did not start: ${(error as Error).message}`); }
   let out: Done & { failed?: string };
