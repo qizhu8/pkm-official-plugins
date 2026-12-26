@@ -1,7 +1,7 @@
 // One card per request and version, one answer per card, and nothing lost or doubled when PKM stops at any point.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_OPEN } from "../dist/core.js";
+import { MAX_OPEN } from "../dist/index.js";
 import { approval, ME, question, world } from "./support/world.mjs";
 
 const sent = w => w.posts.map(p => p.request.key);
