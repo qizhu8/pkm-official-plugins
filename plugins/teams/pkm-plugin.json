@@ -103,8 +103,8 @@
   },
   "files": {
     "dist/index.js": "80922c0eb1acf583ecae0daa9b88d4937d0a8006f6ef4728f1300d2b56adf688",
-    "ui/app.js": "d5fb4762b261344a433f0f49b5c119e625161fe5245bf228163aa28966699b4a",
-    "ui/index.html": "f7f012432f721e0db130868e1959f0c01fa74341eefb2fcb93362f20c2be3942",
+    "ui/app.js": "a3f9d0a2efb3b6705c3c9ded02ae71e6381cc7a0c0f413674847377af33f301d",
+    "ui/index.html": "7ba683ae2252ba267923c5a56a163fb28c5ee08a177ed3dd0f4dc93fa1d6b147",
     "ui/locales/en.js": "7dde58f34cbbd3a78f5cf34674fe6f9db1c935631fd5acb77f427a6812c0b8f8",
     "ui/locales/zh-hans.js": "0688037d61a05c4e387519f0b07d2517ef3faee70bf928d4fadd115cb321028f",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",

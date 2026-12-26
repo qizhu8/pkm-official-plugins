@@ -48,9 +48,10 @@
     const blocked = blockedText(s);
     $("blocked").textContent = blocked;
     $("blocked").hidden = !blocked;
-    $("try").hidden = !(s.on && s.window === "ok" && s.last?.end !== "sent");
+    $("try").hidden = !(s.on && s.window === "ok" && s.last?.end !== "sent" && !blocked);
     $("on").hidden = s.on || s.asking || !s.possible;
     $("off").hidden = !s.on && !s.asking;
+    $("buttons").hidden = $("on").hidden && $("off").hidden;
     $("old").hidden = !s.oldFolder;
     $("oldText").textContent = t("tm.old", { folder: s.oldFolder ?? "" });
     $("phoneNote").textContent = t(s.phone ? "tm.note.phone" : "tm.note.noPhone");
