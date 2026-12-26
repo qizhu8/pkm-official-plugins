@@ -22,6 +22,11 @@
 - For agents: `desktop_task_status` returns `request`; `desktop_task_steer` refuses to answer a question that is the user's.
 - Desktop helper 0.4.0 (rebuilt and re-pinned).
 
+## 0.3.2
+
+- Works with the Copilot models in VS Code, which accept a required tool choice only with a single tool.
+- Understands the ways different models write an action.
+
 ## 0.3.1
 
 On a real Windows 11 computer 0.3.0 failed with only "the desktop helper exited". Its cause there is **not proven**: that
