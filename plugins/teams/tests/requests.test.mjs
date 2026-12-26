@@ -2,7 +2,7 @@
 // belongs to the computer or could not be shown.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardOf, requestsOf, resultCard, tapOf } from "../dist/core.js";
+import { cardOf, requestsOf, resultCard, tapOf } from "../dist/index.js";
 import { approval, question } from "./support/world.mjs";
 
 const one = (a, items = []) => requestsOf({ approvals: [a], items })[0];

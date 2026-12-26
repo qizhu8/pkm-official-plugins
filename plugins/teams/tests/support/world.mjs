@@ -1,6 +1,6 @@
 // A small PKM: `pkm.needs` as the kernel answers it (one decision wins, a version that changed is stale, the same request
 // id is one answer), an in-memory store, and a way to Teams that remembers what it was given.
-import { Answers } from "../../dist/core.js";
+import { Answers } from "../../dist/index.js";
 
 export const ME = { tenantId: "11111111-1111-1111-1111-111111111111", objectId: "22222222-2222-2222-2222-222222222222" };
 

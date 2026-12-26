@@ -153,7 +153,7 @@ export class Answers {
   }
 
   /** Cards that can still be answered or have something to tell. */
-  open(): Promise<number> { return this.inTurn(async () => [...(await this.all()).values()].filter(c => c.state !== "closed" || c.untold).length); }
+  async open(): Promise<number> { return [...(await this.all()).values()].filter(c => c.state !== "closed" || c.untold).length; }
 
   /** What the user tapped. Applied at most once; anything else changes nothing and says why. */
   answer(a: Answer): Promise<Applied> {
