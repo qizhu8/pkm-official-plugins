@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- **Ask PKM in your own Teams chat.** Write `pkm status` there from your phone; PKM answers there how your computers are and what
+  waits for you. View only, off until you turn it on, allowed once.
+- Nothing to configure: no OneDrive folder, no Power Automate flow, no address. PKM uses the Teams app you are signed in to, on a
+  Windows computer with Desktop Control 0.5.0.
+- **The cards of 0.2.0 are gone**, and with them answering from the phone for now. After the update Teams is off; its folder
+  permission and records are removed. You can delete the folder and the flow.
+- Needs a newer PKM (kernel 0.3.0) for the permission that allows exactly this chat and nothing else.
+
 ## 0.2.0
 
 - **A Bark notification can open the chat your cards come to** (Phone notifications 0.4.0). PKM learns the chat from your

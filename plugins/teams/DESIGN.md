@@ -1,6 +1,7 @@
 # Teams for PKM: design
 
-Status: proposal. The helper and the permission exist on this branch as work in progress. Version 1 is not built.
+Status: version 1 (control room, view only) is built, versions 2 to 7 are not. The 10 runs with the chat id link and the
+licence answer are still open.
 
 **What it is.** A local Teams interface for PKM users. A fixed program reads and writes in the Teams window you are signed in to.
 No Microsoft Graph, app registration, admin, flow or key. Its users: the **control room** (`pkm status` in your own chat), later
@@ -107,13 +108,15 @@ trace and compliance copies can stay. Editing is the alternative, but it needs t
 
 ## Control room
 
-Commands start with `pkm`, so notes are never mistaken: `pkm status`, `pkm <computer>`, `pkm help`, in Chinese too. Unknown word: one
+Commands start with `pkm`, so notes are never mistaken: `pkm` or `pkm status`, `pkm <computer>`, `pkm help`, in Chinese too. Unknown word: one
 line of help. Everything else is ignored. Answers start with `PKM:`. Waiting items get numbers that are not reused for a week.
+An answer names what kind of thing waits and who asks; a phone notification only how many.
 
 A question goes: **seen** (noted first, at most 10 min old) → **prepared** (other computers get 2 s, else "no answer yet") → **waits
 until nobody is there** → **filled** → **sent**. A draft of yours in the box, a doubled or a returned old text: not sent, phone notification,
 settings say what to delete. Shown without the "sent" sign: **pending**. Not shown: **unconfirmed**. Neither is ever sent again. After a
 restart a noted question is not answered twice. Two computers: the one turned on last answers.
+When nobody is there, PKM opens the own chat itself, at most every 5 min.
 
 **Never**: other chats, text that is not exactly ours, guessing when Teams looks different, instructions from a chat, secrets or
 paths in an answer. Mouse, keyboard, clipboard and screenshots: never in tier 1.
@@ -122,9 +125,11 @@ paths in an answer. Mouse, keyboard, clipboard and screenshots: never in tier 1.
 
 - **Helper**: Teams' node rules, reading, link, checks, Send. Gets the allowed chat ids from `pkm.desktop`, not from callers.
 - **pkm.desktop**: permission and added chats, every stop. **pkm.teams**: queue, callers, commands, rules, settings.
-- **Set-up**: 1. install Teams, 2. *Turn on* and allow on PKM's card. No address.
-- **Repair**: a missing or double part is "Teams looks different"; PKM stops and tells you once. *Copy structure* (ids masked,
-  texts as lengths) becomes a new test copy, then a new release. No rules are loaded from outside.
+- **Set-up**: 1. install Teams and Desktop Control, 2. *Turn on* and allow on PKM's card. No address. (Teams cannot bring Desktop
+  Control along: that is for Windows only, and Teams is also useful on the other computers.)
+- **How the text gets into the box** is one function of the helper, `fill` in `core/teams.rs`.
+- **Repair**: a missing or double part is "Teams looks different"; PKM stops and tells you once. A new copy of the
+  window's structure (ids masked, texts as lengths; by script) becomes the test copy, then a new release. No rules are loaded from outside.
 
 ## Rejected
 
