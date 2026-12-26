@@ -40,8 +40,12 @@ const EXIT_NO_DESKTOP: i32 = 71;
 /// What the overlay shows. The Windows backend draws it (click-through, excluded from screen capture); the fake desktop
 /// only records it.
 pub trait Overlay: Send + Sync {
-    /// `state`: `off`, `working`, `paused`, `confirm`, `handoff`, `grant`; `text`: the status line.
-    fn status(&self, state: &str, text: &str, labels: &Value);
+    /// `state`: `off`, `working`, `paused`, `confirm`, `handoff`, `grant`; `text` says it, `title` is the task.
+    fn status(&self, state: &str, text: &str, title: &str, labels: &Value);
+    /// The panel's content `{stop, title, steps: [{state, text}]}`, always all of it; `off` ends it.
+    fn panel(&self, content: &Value) -> Result<(), String>;
+    /// The agent is about to point at `targets`: the panel gets out of the way. Returns the ms to wait before asking again.
+    fn make_way(&self, targets: &[Point]) -> u64;
     /// A card `{card, title, lines, buttons: [{id, label, primary?}], deadline?}` (grant, countdown, approval, handoff,
     /// "still there?"). Physical clicks on its buttons become `{event: "card", card, button}`.
     /// Returns once the card is on the screen, or with why it is not.
@@ -54,7 +58,7 @@ pub trait Overlay: Send + Sync {
     fn halo(&self, p: Option<Point>);
     fn target(&self, r: Option<Rect>);
     fn annotate(&self, shape: &str, at: Point, text: &str, ttl_ms: u64);
-    /// Whether the screen point is on one of the overlay's clickable windows (cards, status bar).
+    /// Whether the screen point is on one of the overlay's clickable windows (cards, the panel's buttons).
     fn hit(&self, p: Point) -> bool;
     fn snapshot(&self) -> Value {
         Value::Null
@@ -68,8 +72,19 @@ struct Recorded {
 }
 
 impl Overlay for Recorded {
-    fn status(&self, state: &str, text: &str, _labels: &Value) {
-        lock(&self.state)["status"] = json!({ "state": state, "text": text });
+    fn status(&self, state: &str, text: &str, title: &str, _labels: &Value) {
+        let mut s = lock(&self.state);
+        s["status"] = json!({ "state": state, "text": if title.is_empty() { text.to_string() } else { format!("{text} · {title}") } });
+        if state == "off" {
+            s["panel"] = Value::Null;
+        }
+    }
+    fn panel(&self, content: &Value) -> Result<(), String> {
+        lock(&self.state)["panel"] = content.clone();
+        Ok(())
+    }
+    fn make_way(&self, _targets: &[Point]) -> u64 {
+        0
     }
     fn card(&self, card: &Value) -> Result<(), String> {
         lock(&self.state)["card"] = card.clone();
@@ -116,6 +131,8 @@ pub struct Shared {
     session: Mutex<Session>,
     desktop: Mutex<Box<dyn Desktop>>,
     pub(crate) overlay: Box<dyn Overlay>,
+    /// The panel is on the screen: a status other than `off`.
+    shown: AtomicBool,
     busy: AtomicBool,
     hashes: Mutex<Option<Vec<u64>>>,
     seq: AtomicU64,
@@ -172,7 +189,7 @@ impl Shared {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         self.release_held();
-        self.overlay.status("off", "", &Value::Null);
+        self.show_status("off", "", "", &Value::Null);
         self.overlay.hide_card("*");
         self.overlay.halo(None);
         self.overlay.target(None);
@@ -182,14 +199,18 @@ impl Shared {
         lock(&self.session).speed.unwrap_or(Speed::Normal)
     }
 
+    fn show_status(&self, state: &str, text: &str, title: &str, labels: &Value) {
+        self.shown.store(state != "off", Ordering::SeqCst);
+        self.overlay.status(state, text, title, labels);
+    }
+
     fn status_text(&self, state: &str) {
         let s = lock(&self.session);
         let key = match state { "paused" => "paused", "confirm" => "confirm", "handoff" => "handoff", _ => "working" };
         let label = s.labels[key].as_str().map(str::to_string).unwrap_or_else(|| match key { "paused" => "PKM paused", _ => "PKM is working" }.into());
-        let text = if s.title.is_empty() { label } else { format!("{label} · {}", s.title) };
-        let labels = s.labels.clone();
+        let (title, labels) = (s.title.clone(), s.labels.clone());
         drop(s);
-        self.overlay.status(state, &text, &labels);
+        self.show_status(state, &label, &title, &labels);
     }
 
     fn pause(&self, event: Value) {
@@ -389,6 +410,13 @@ fn probe(shared: &Shared, p: &Value) -> Value {
     let map = *lock(&shared.mapping);
     let targets: Vec<Value> = p["points"].as_array().map(|a| a.iter().map(|pt| {
         let at = map.to_screen(pt["x"].as_f64().unwrap_or(-1.0), pt["y"].as_f64().unwrap_or(-1.0));
+        // What counts is the window that will be there when the agent clicks, not a button of the panel.
+        for _ in 0..3 {
+            match shared.overlay.make_way(&[at]) {
+                0 => break,
+                ms => std::thread::sleep(std::time::Duration::from_millis(ms.min(1000))),
+            }
+        }
         let mut window = serde_json::to_value(desktop.window_at(at)).unwrap_or(Value::Null);
         if shared.overlay.hit(at) {
             window["self"] = json!(true);
@@ -424,7 +452,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
             }
             let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map,
-                on_move: &|pt| overlay.halo(Some(pt)), on_target: &|r| overlay.target(r),
+                on_move: &|pt| overlay.halo(Some(pt)), on_target: &|r| overlay.target(r), make_way: &|targets| overlay.make_way(targets),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             let outcome = {
                 let mut desktop = lock(&shared.desktop);
@@ -486,12 +514,15 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             match p["text"].as_str() {
                 Some(text) => {
                     let labels = lock(&shared.session).labels.clone();
-                    shared.overlay.status(state, text, &labels);
+                    shared.show_status(state, text, "", &labels);
                 }
                 None => shared.status_text(state),
             }
             Ok(json!({ "shown": true }))
         }
+        // After `off` a late one must not bring the panel back.
+        "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "steps": p["steps"] })).map(|()| json!({ "shown": true })),
         "card" => shared.overlay.card(p).map(|()| json!({ "shown": true })),
         "check" => shared.overlay.check(p).map(|()| json!({ "drawn": true })),
         "card.hide" => {
@@ -714,7 +745,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
-        desktop: Mutex::new(desktop), overlay, busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
         mapping: Mutex::new(Mapping { scale: 1.0, origin: Point::default() }), backend, unwatched: None,
     };

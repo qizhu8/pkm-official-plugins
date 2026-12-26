@@ -37,6 +37,8 @@ pub struct Context<'a> {
     /// The overlay: where the agent's cursor is, and the target it is about to click (None hides it).
     pub on_move: &'a dyn Fn(Point),
     pub on_target: &'a dyn Fn(Option<Rect>),
+    /// PKM's panel gets out of the way of these points; the ms to wait before asking again (0: go on).
+    pub make_way: &'a dyn Fn(&[Point]) -> u64,
     pub sleep: &'a dyn Fn(u64),
 }
 
@@ -223,9 +225,28 @@ impl Run<'_, '_> {
         Ok(window)
     }
 
+    /// Before a pointer action: PKM's own panel must not be where it goes.
+    fn clear_the_way(&self, a: &Value) -> Result<(), Halt> {
+        let path = a["path"].as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(a));
+        let targets: Vec<Point> = path.iter().filter_map(|p| Some(self.ctx.map.to_screen(p["x"].as_f64()?, p["y"].as_f64()?))).collect();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        for _ in 0..3 {
+            match (self.ctx.make_way)(&targets) {
+                0 => break,
+                ms => self.wait(ms.min(1000))?,
+            }
+        }
+        Ok(())
+    }
+
     fn one(&mut self, a: &Value) -> Result<(), Halt> {
         self.check()?;
         let kind = a["type"].as_str().unwrap_or("");
+        if matches!(kind, "click" | "double_click" | "triple_click" | "move" | "scroll" | "drag") {
+            self.clear_the_way(a)?;
+        }
         match kind {
             "click" | "double_click" | "triple_click" => {
                 let b = Button::parse(a["button"].as_str()).ok_or_else(|| Halt::Failed("unknown button".into()))?;
@@ -398,7 +419,25 @@ mod tests {
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: Mapping { scale: 1.0, origin: Point::default() },
-            on_move: &|_| {}, on_target: &|_| {}, sleep: &|_| {} }
+            on_move: &|_| {}, on_target: &|_| {}, make_way: &|_| 0, sleep: &|_| {} }
+    }
+
+    #[test]
+    fn the_panel_makes_way_before_anything_is_checked_or_moved() {
+        let mut d = SimDesktop::scene();
+        let (i, before) = (Interrupt::default(), d.cursor());
+        let asked = std::cell::RefCell::new(Vec::new());
+        let (moved, slept) = (std::cell::Cell::new(false), std::cell::Cell::new(0));
+        let c = Context { make_way: &|t| { assert!(!moved.get()); asked.borrow_mut().push(t.to_vec()); if asked.borrow().len() == 1 { 250 } else { 0 } },
+            on_move: &|_| moved.set(true), sleep: &|ms| if !moved.get() { slept.set(slept.get() + ms) }, ..ctx(&i, &[]) };
+        let to = Point { x: before.x + 40, y: before.y };
+        run(&mut d, &[json!({ "type": "move", "x": to.x, "y": to.y })], &c);
+        assert_eq!(*asked.borrow(), [vec![to], vec![to]], "asked again after the time it gave");
+        assert!(slept.get() >= 250 && moved.get());
+        asked.borrow_mut().clear();
+        moved.set(false);
+        run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] }), json!({ "type": "wait", "ms": 1 })], &c);
+        assert_eq!(asked.borrow()[0], [Point { x: 300, y: 300 }, Point { x: 320, y: 330 }], "a drag needs its whole path");
     }
 
     #[test]
@@ -445,7 +484,7 @@ mod tests {
         let sleeps = std::cell::Cell::new(0);
         let sleep = |_| { sleeps.set(sleeps.get() + 1); if sleeps.get() == 3 { flag.raise(Stop::Takeover); } };
         let c = Context { speed: Speed::Slow, blocked: &[], allowed: &[], only: &[], interrupt: &i, map: Mapping { scale: 1.0, origin: Point::default() },
-            on_move: &|_| {}, on_target: &|_| {}, sleep: &sleep };
+            on_move: &|_| {}, make_way: &|_| 0, on_target: &|_| {}, sleep: &sleep };
         let out = run(&mut d, &[json!({ "type": "key_down", "key": "SHIFT" }), json!({ "type": "click", "x": 900, "y": 600 }),
             json!({ "type": "type", "text": "never" })], &c);
         assert_eq!(out.status, "interrupted");
