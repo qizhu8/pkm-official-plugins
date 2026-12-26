@@ -15,6 +15,7 @@ pub const PINK: Color = 0x00B6_7AFF; // #ff7ab6
 pub const DARK: Color = 0x0026_1A1D; // #1d1a26
 const LIGHT: Color = 0x00EE_EEEE;
 const MUTED: Color = 0x0093_9D8B;
+const NOTE: Color = 0x00C0_B4B8; // #b8b4c0
 const ON_ACCENT: Color = 0x001F_1306;
 const PRIMARY: Color = 0x00FF_A14E;
 const PLAIN: Color = 0x0040_3A44;
@@ -82,6 +83,8 @@ pub enum Cmd {
     Panel(Value),
     /// The user folds or unfolds the panel.
     Fold,
+    /// The user moves the card to the other corner: it covers what they need.
+    MoveCard,
     /// The screen changed: size, scale or taskbar.
     Screen,
     Card(Value),
@@ -141,6 +144,8 @@ pub struct View {
     pointer: Option<Point>,
     panel_at: Option<Rect>,
     card: Value,
+    /// In the left corner instead of the right one (`Cmd::MoveCard`).
+    card_left: bool,
     label: String,
     note_until: u64,
     bar_at: Option<Rect>,
@@ -168,6 +173,45 @@ fn frame(win: fn(u8) -> Win, r: Option<Rect>, thick: i32) -> [Op; 4] {
 /// Room a label needs: Chinese, Japanese and Korean characters are about twice as wide as Latin ones.
 fn text_width(text: &str) -> i32 {
     text.chars().take(MAX_TEXT).map(|c| if c as u32 >= 0x1100 { 16 } else { 8 }).sum()
+}
+
+/// How wide a text may get at most, for texts nobody has measured yet: better a line break too early than a cut line.
+fn roomy(text: &str) -> i32 {
+    text.chars().map(|c| match c {
+        c if c as u32 >= 0x1100 => 16,
+        'W' | 'M' | 'm' | 'w' | '@' | '%' => 14,
+        c if c.is_uppercase() => 11,
+        'i' | 'l' | 'j' | 't' | 'f' | 'r' | ' ' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | '(' | ')' => 6,
+        _ => 9,
+    }).sum()
+}
+
+/// `text` in lines of `width` units, at most `most`; the last one ends with "…" when something is left out. Breaks at
+/// spaces and between wide characters, and inside a word only when it is longer than a line.
+fn wrap(text: &str, width: i32, most: usize) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for c in text.chars().take(MAX_TEXT) {
+        let wide = |c: char| c as u32 >= 0x2E80;
+        match words.last_mut() {
+            // A closing mark stays with what is before it.
+            Some(w) if c == ' ' || matches!(c, '，' | '。' | '、' | '”' | '）' | '：' | '；' | '？' | '！') || !w.ends_with(' ') && !wide(c) && !w.ends_with(wide) && roomy(w) + 16 <= width => w.push(c),
+            _ => words.push(c.into()),
+        }
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for word in words {
+        match lines.last_mut() {
+            Some(line) if roomy(&format!("{line}{}", word.trim_end())) <= width => line.push_str(&word),
+            _ => lines.push(word),
+        }
+    }
+    let cut = lines.len() > most;
+    lines.truncate(most.max(1));
+    if let (true, Some(last)) = (cut, lines.last_mut()) {
+        while roomy(last) + 16 > width && last.pop().is_some() {}
+        *last = format!("{}…", last.trim_end());
+    }
+    lines.iter().map(|l| l.trim_end().to_string()).filter(|l| !l.is_empty()).collect()
 }
 
 fn put(out: &mut Vec<Draw>, text: &str, rect: Rect, color: Color, bold: bool, style: Style) {
@@ -222,6 +266,13 @@ impl View {
                 self.place.folded = !self.place.folded;
                 ops.extend(self.arrange());
             }
+            Cmd::MoveCard => {
+                if self.card_at.is_some() {
+                    self.card_left = !self.card_left;
+                    ops.extend([self.place_card(), Op::Repaint(Win::Card)]);
+                    ops.extend(self.arrange());
+                }
+            }
             Cmd::Screen => {
                 if self.on() {
                     ops.extend(frame(Win::Edge, Some(screen.bounds), px(4)));
@@ -233,7 +284,7 @@ impl View {
             }
             Cmd::Card(card) => {
                 let timer = if card["deadline"].is_u64() { Op::Timer(Win::Card, 100) } else { Op::StopTimer(Win::Card) };
-                self.card = card;
+                (self.card, self.card_left) = (card, false);
                 ops.extend([self.place_card(), Op::Repaint(Win::Card), timer]);
                 ops.extend(self.arrange());
             }
@@ -283,8 +334,68 @@ impl View {
 
     fn place_card(&mut self) -> Op {
         let lines = self.card["lines"].as_array().map_or(0, |l| l.len().min(20)) as i32;
-        self.card_at = Some(self.place.card(&self.screen, self.screen.px(92 + lines * 22 + 44), self.panel.is_some()));
+        let height = self.screen.px(self.request().map_or(92 + lines * 22 + 44, |(_, _, height)| height));
+        // The user works on the screen: the card goes beside it.
+        let at = if self.card["kind"] == "do" { self.place.aside(&self.screen, height, self.card_left, self.panel.is_some()) }
+            else { self.place.card(&self.screen, height, self.panel.is_some()) };
+        self.card_at = Some(at);
         place(Win::Card, self.card_at)
+    }
+
+    /// A card that asks the user to do or to answer something (`rows`): what to draw, its buttons, its height, in units.
+    fn request(&self) -> Option<(Vec<Draw>, Vec<ButtonBox>, i32)> {
+        const WIDTH: i32 = 480;
+        let rows = self.card["rows"].as_array()?;
+        let text = |v: &Value| v.as_str().unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+        let layout = |most: usize| {
+            let (mut out, mut y) = (Vec::new(), 12);
+            let mut lines = |y: &mut i32, t: &str, x: i32, most: usize, color, bold| {
+                for line in wrap(t, WIDTH - 18 - x, most) {
+                    put(&mut out, &line, rect(x, *y, WIDTH - 10 - x, 22), color, bold, Style::Line);
+                    *y += 22;
+                }
+            };
+            lines(&mut y, &text(&self.card["caption"]), 20, 1, AMBER, true);
+            lines(&mut y, &text(&self.card["title"]), 20, most.max(2), LIGHT, true);
+            y += 6;
+            let (mut step, mut boxes) = (0, Vec::new());
+            for row in rows.iter().take(10) {
+                let (t, top) = (text(&row["text"]), y);
+                match row["style"].as_str().unwrap_or("") {
+                    "step" => {
+                        step += 1;
+                        lines(&mut top.clone(), &step.to_string(), 20, 1, AMBER, true);
+                        lines(&mut y, &t, 42, most, LIGHT, false);
+                    }
+                    "value" => {
+                        y += 4;
+                        lines(&mut y, &t, 32, most.min(2), WHITE, true);
+                        boxes.push(Draw::Fill(rect(20, top, WIDTH - 40, y + 4 - top), PLAIN));
+                        y += 8;
+                    }
+                    "warn" => lines(&mut y, &t, 20, most, AMBER_TEXT, false),
+                    "text" => lines(&mut y, &t, 20, most, LIGHT, false),
+                    _ => lines(&mut y, &t, 20, most, NOTE, false),
+                }
+                y += 4;
+            }
+            boxes.append(&mut out);
+            y += 6;
+            let (mut buttons, mut x) = (Vec::new(), 20);
+            for b in self.card["buttons"].as_array().into_iter().flatten().take(8) {
+                let label = Some(text(&b["label"])).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| "OK".into());
+                let width = (24 + roomy(&label)).min(WIDTH - 40);
+                if x > 20 && x + width > WIDTH - 20 {
+                    (x, y) = (20, y + 36);
+                }
+                buttons.push(ButtonBox { id: b["id"].as_str().unwrap_or("").into(), label, primary: b["primary"] == true, rect: rect(x, y, width, 30) });
+                x += width + 8;
+            }
+            (boxes, buttons, y + if buttons_empty(&self.card) { 6 } else { 44 })
+        };
+        let room = self.screen.units(self.screen.work.height) - TOP - 3 * super::panel::GAP;
+        let made = (1..=3).rev().map(layout).find(|(_, _, height)| *height <= room);
+        Some(made.unwrap_or_else(|| layout(1)))
     }
 
     /// What the panel says below its stop line: the state and the task.
@@ -366,6 +477,10 @@ impl View {
         let wide = |text: &str| (24 + text_width(text)).clamp(70, 150);
         let stop = self.label("stop", "Stop");
         let mut out = Vec::new();
+        // While the user does or answers something there is nothing to pause; how to go on is on the card.
+        if self.state == "handoff" && self.card_at.is_some() {
+            return vec![button("stop", stop.clone(), false, wide(&stop))];
+        }
         if self.panel.is_some() && self.card_at.is_none() {
             out.push(button("fold", String::new(), false, 30));
         }
@@ -422,6 +537,9 @@ impl View {
     }
 
     fn card_buttons(&self, height: i32) -> Vec<ButtonBox> {
+        if let Some((_, buttons, _)) = self.request() {
+            return buttons;
+        }
         let mut x = 16;
         self.card["buttons"].as_array().into_iter().flatten().map(|b| {
             let label = b["label"].as_str().unwrap_or("OK").to_string();
@@ -437,6 +555,13 @@ impl View {
         let (width, height) = (all.width, all.height);
         let mut out = Vec::new();
         match win {
+            Win::Card if self.card["rows"].is_array() => {
+                out.extend([Draw::Fill(all, DARK), Draw::Fill(rect(0, 0, 5, height), AMBER)]);
+                if let Some((steps, buttons, _)) = self.request() {
+                    out.extend(steps);
+                    buttons.iter().for_each(|b| put_button(&mut out, b));
+                }
+            }
             Win::Card => {
                 out.push(Draw::Fill(all, DARK));
                 let mut title_width = width - 32;
@@ -477,6 +602,10 @@ impl View {
             _ => None,
         }
     }
+}
+
+fn buttons_empty(card: &Value) -> bool {
+    card["buttons"].as_array().is_none_or(|b| b.is_empty())
 }
 
 fn grow(r: Rect) -> Rect {
@@ -541,6 +670,90 @@ mod tests {
             v.apply(Cmd::HideCard("grant".into()), screen(scale), 0);
             assert!(v.hits().is_empty() && v.click(Win::Card, at.height, deny).is_none());
         }
+    }
+
+    fn do_card(steps: &[&str]) -> Value {
+        let rows: Vec<Value> = steps.iter().map(|t| json!({ "style": "step", "text": t })).chain([json!({ "style": "note", "text": "PKM does not look while you do this." })]).collect();
+        json!({ "card": "r1", "kind": "do", "caption": "Your turn · Microsoft Edge", "title": "Sign in yourself", "rows": rows,
+            "buttons": [{ "id": "done", "label": "Done, continue", "primary": true }, { "id": "stop", "label": "Stop" }, { "id": "move", "label": "Move" }] })
+    }
+
+    #[test]
+    fn a_request_shows_all_of_its_text_and_buttons_inside_the_card() {
+        let long = "Type your password into the field “Password” of the page, press Enter, and wait until the page of the project is there";
+        let wide = "在“密码”框中输入你的密码，按回车键，等到项目主页出现，然后再点击下面的按钮，不要关闭这个窗口";
+        for scale in [1.0, 1.5, 2.0] {
+            for steps in [vec!["Sign in"], vec![long, wide, long]] {
+                let mut v = working(scale);
+                v.apply(Cmd::Status("handoff".into(), "Your turn".into(), String::new(), Value::Null), screen(scale), 0);
+                v.apply(Cmd::Card(do_card(&steps)), screen(scale), 0);
+                let (at, p) = (v.card_at.unwrap(), v.panel_at.unwrap());
+                assert!(at.y >= 0 && at.y + at.height <= 860 && (p.y + p.height <= at.y || at.y + at.height <= p.y || at.x >= p.x + p.width), "{at:?} {p:?}");
+                assert_eq!(lines(&v, Win::Bar), ["Stop"], "nothing to pause, and one way to go on");
+                let drawn = v.paint(Win::Card, at.width, at.height, 0);
+                for d in &drawn {
+                    if let Draw::Text { text, rect: r, .. } = d {
+                        assert!(r.x >= 0 && r.y >= 0 && r.x + r.width <= at.width && r.y + r.height <= at.height, "{text} at {r:?} in {at:?}");
+                    }
+                }
+                if scale == 1.0 {
+                    let all = texts(&drawn).concat().replace(' ', "");
+                    assert!(steps.iter().all(|s| all.contains(&s.replace(' ', ""))), "nothing is cut: {all}");
+                }
+                let done = drawn.iter().find_map(|d| match d { Draw::Text { text, rect, .. } if text == "Done, continue" => Some(rect.center()), _ => None }).unwrap();
+                assert_eq!(v.click(Win::Card, at.height, done), Some(("r1".into(), "done".into())));
+            }
+        }
+    }
+
+    #[test]
+    fn a_request_moves_to_the_other_corner_and_back() {
+        let mut v = working(1.0);
+        v.apply(Cmd::Card(do_card(&["Sign in"])), screen(1.0), 0);
+        let right = v.card_at.unwrap();
+        v.apply(Cmd::MoveCard, screen(1.0), 0);
+        let left = v.card_at.unwrap();
+        assert!(right.x > 800 && left.x < 100 && left.y == right.y && v.hits().contains(&left), "{left:?} {right:?}");
+        v.apply(Cmd::MoveCard, screen(1.0), 0);
+        assert_eq!(v.card_at, Some(right));
+        v.apply(Cmd::HideCard("*".into()), screen(1.0), 0);
+        assert!(v.apply(Cmd::MoveCard, screen(1.0), 0).is_empty());
+    }
+
+    #[test]
+    fn many_answers_wrap_into_rows_and_each_can_be_clicked() {
+        let choices = ["yuwang8@microsoft.com", "yu.wang.personal@outlook.com", "另一个账号", "None of these"];
+        let buttons: Vec<Value> = choices.iter().enumerate().map(|(i, c)| json!({ "id": format!("choice:{i}"), "label": c })).chain([json!({ "id": "stop", "label": "Stop" })]).collect();
+        let mut v = working(1.0);
+        v.apply(Cmd::Card(json!({ "card": "q", "kind": "answer", "title": "Which account?", "rows": [{ "style": "value", "text": "yuwang8@microsoft.com" }], "buttons": buttons })), screen(1.0), 0);
+        let at = v.card_at.unwrap();
+        let boxes = v.card_buttons(at.height);
+        for (i, b) in boxes.iter().enumerate() {
+            assert!(b.rect.x + b.rect.width <= 480 && b.rect.y + b.rect.height <= at.height, "{:?}", b.rect);
+            assert_eq!(v.click(Win::Card, at.height, b.rect.center()).unwrap().1, if i < 4 { format!("choice:{i}") } else { "stop".into() });
+            assert!(boxes[..i].iter().all(|o| o.rect.y != b.rect.y || o.rect.x + o.rect.width < b.rect.x));
+        }
+    }
+
+    #[test]
+    fn a_broken_request_is_still_a_card() {
+        for card in [json!({ "card": "x", "rows": [] }), json!({ "card": "x", "rows": [5, { "text": 7 }, {}], "buttons": [{}, 3], "title": ["?"] }),
+            json!({ "card": "x", "kind": "do", "rows": [{ "style": "step", "text": "x".repeat(5000) }], "buttons": "none" })] {
+            let mut v = View::default();
+            v.apply(Cmd::Card(card), screen(2.0), 0);
+            let at = v.card_at.unwrap();
+            assert!(at.height > 0 && at.y + at.height <= 860);
+            v.paint(Win::Card, at.width, at.height, 0);
+        }
+    }
+
+    #[test]
+    fn lines_break_at_words_and_long_words_break_too() {
+        assert_eq!(wrap("one two three", 80, 9), ["one two", "three"]);
+        assert_eq!(wrap("one two three four five six", 80, 2), ["one two", "three fo…"]);
+        assert_eq!(wrap("输入密码，按回车", 70, 9), ["输入密", "码，按回", "车"]);
+        assert!(wrap(&"x".repeat(100), 90, 99).iter().all(|l| roomy(l) <= 90));
+        assert!(wrap("", 90, 3).is_empty());
     }
 
     #[test]

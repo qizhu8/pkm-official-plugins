@@ -116,6 +116,9 @@ impl Overlay for Recorded {
 struct Session {
     active: bool,
     paused: bool,
+    /// The user does or answers something now: nothing is looked at, nothing is sent, and their own mouse and keys do not
+    /// count as taking over (they are paused already).
+    handed: bool,
     blocked: Vec<String>,
     allowed: Vec<String>,
     /// The task's app limit: the only programs it may use (empty: no limit).
@@ -423,7 +426,15 @@ fn probe(shared: &Shared, p: &Value) -> Value {
         }
         json!({ "window": window, "element": desktop.element_at(at).map(|e| element_json(&map, &e)) })
     }).collect()).unwrap_or_default();
-    json!({ "targets": targets, "focused": desktop.focused().map(|e| element_json(&map, &e)), "foreground": desktop.foreground() })
+    let window = desktop.foreground();
+    let mut foreground = serde_json::to_value(&window).unwrap_or(Value::Null);
+    // Why the agent may not use it: after the user did a step, PKM looks whether the way is free.
+    let s = lock(&shared.session);
+    if let Some(why) = crate::core::policy::refusal(&window, &s.blocked, &s.allowed).or_else(|| crate::core::policy::outside(&window, &s.only)) {
+        foreground["refused"] = json!(why);
+    }
+    drop(s);
+    json!({ "targets": targets, "focused": desktop.focused().map(|e| element_json(&map, &e)), "foreground": foreground })
 }
 
 fn act(shared: Arc<Shared>, id: Value, p: Value) {
@@ -497,7 +508,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let limit = only.len();
             {
                 let mut s = lock(&shared.session);
-                *s = Session { active: true, paused: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only,
+                *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only,
                     speed: p["speed"].as_str().and_then(Speed::parse), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
             }
@@ -529,6 +540,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             shared.overlay.hide_card(p["card"].as_str().unwrap_or(""));
             Ok(json!({ "hidden": true }))
         }
+        "observe" | "probe" if lock(&shared.session).handed => Err("handed-over: the user has the computer now; PKM does not look until they are done".into()),
         "observe" => {
             if shared.busy.load(Ordering::SeqCst) {
                 return Some(Err("busy: a batch is running".into()));
@@ -546,8 +558,22 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     shared.pause(json!({ "event": "paused", "by": "pkm" }));
                     shared.interrupt.raise(Stop::Pause);
                 }
+                // Before the user is asked to do or answer something. No event: PKM asked for it.
+                "handoff" => {
+                    {
+                        let mut s = lock(&shared.session);
+                        (s.paused, s.handed) = (true, true);
+                    }
+                    shared.interrupt.raise(Stop::Pause);
+                    shared.overlay.halo(None);
+                    shared.overlay.target(None);
+                    shared.status_text("handoff");
+                }
                 "resume" => {
-                    lock(&shared.session).paused = false;
+                    {
+                        let mut s = lock(&shared.session);
+                        (s.paused, s.handed) = (false, false);
+                    }
                     shared.grace_until.store(now_ms() + GRACE_MS, Ordering::SeqCst);
                     shared.interrupt.clear();
                     shared.status_text("working");
@@ -563,6 +589,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 let mut s = lock(&shared.session);
                 s.active = false;
                 s.paused = false;
+                s.handed = false;
             }
             shared.quit();
             Ok(json!({ "ended": true }))
@@ -583,6 +610,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 "shortcut" => shared.physical_key(VK_SPACE, true, true, from),
                 "resume" => shared.physical_key(crate::core::keys::VK_P, true, true, from),
                 "card" => shared.overlay_click(p["card"].as_str().unwrap_or(""), p["button"].as_str().unwrap_or("")),
+                "key" => shared.physical_key(b'A' as u16, false, false, from),
                 "lock" => shared.session_event("lock"),
                 other => return Some(Err(format!("unknown physical input {other}"))),
             }
@@ -594,8 +622,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         "sim.state" if shared.backend == "sim" => {
             let mut desktop = lock(&shared.desktop);
-            let log = desktop.as_sim().map(|s| s.log.clone()).unwrap_or_default();
-            Ok(json!({ "overlay": shared.overlay.snapshot(), "log": log, "busy": shared.busy.load(Ordering::SeqCst) }))
+            let (log, looks) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get())).unwrap_or_default();
+            Ok(json!({ "overlay": shared.overlay.snapshot(), "log": log, "looks": looks, "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         "sim.fault" if shared.backend == "sim" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -652,6 +680,10 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "taskbar" => sim.show_taskbar(),
         "password" => sim.show_password_dialog(),
         "uac" => sim.show_uac(),
+        "secure" => sim.secure = true,
+        // The user finished: the window in front is gone, or the secure screen.
+        "done" if sim.secure => sim.secure = false,
+        "done" => sim.close_front(),
         other => return Err(format!("unknown scene {other}")),
     }
     Ok(json!({ "shown": show }))
