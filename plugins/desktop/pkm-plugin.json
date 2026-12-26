@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -170,7 +170,7 @@
       },
       {
         "name": "desktop_status",
-        "description": "Whether Desktop Control can run on this computer (Windows desktop, helper ready) and the current task.",
+        "description": "Whether Desktop Control can run on this computer: starts the desktop helper, checks that it can draw the permission card, and looks for a model that can see images; says what is missing, per model source. Also the current task.",
         "inputSchema": {
           "type": "object",
           "properties": {},
@@ -319,7 +319,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "b8029bc7dcf07c0377d5ac8a3bf785b7d5eb8b9e6c0f626560b9ce65f26b3564",
-    "dist/index.js": "3192a5566a9efeb504e1c4f0f77b41e47a5f98cd6d3bee9fdff07783b160448a"
+    "bin/win32-x64/pkm-desktop-helper.exe": "5a2ccd029ca3e2522befc8af95dde5a3be7dd5ae2b28853ff21217a1fa5a653b",
+    "dist/index.js": "cb4302030902537eac709171b68ae9c9c251089d6a72851f9b97b64fde6f147a"
   }
 }

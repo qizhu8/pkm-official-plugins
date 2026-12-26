@@ -5,9 +5,14 @@
 pub mod engine;
 pub mod frame;
 pub mod guard;
+pub mod held;
 pub mod keys;
 pub mod motion;
+// Only the Windows backend draws.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod overlay;
 pub mod policy;
+pub mod report;
 pub mod sim;
 
 use serde::Serialize;

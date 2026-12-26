@@ -6,13 +6,19 @@
 //! No `uiAccess`, never elevated: Windows itself keeps our input out of admin windows, UAC and the secure desktop.
 
 use crate::core::frame::Bgra;
+use crate::core::held::{self, Held};
 use crate::core::keys::{self, Key};
+use crate::core::overlay::{Cmd, Color, Draw, Op, Style, View, Win, PINK, PURPLE};
+use crate::core::report::{self, lock};
 use crate::core::{now_ms, Button, Desktop, Element, Node, Owner, Point, Rect, WindowInfo};
 use crate::{Overlay, Shared};
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -275,6 +281,56 @@ fn keyboard(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: TAG } } }
 }
 
+fn button_event(b: Button, down: bool) -> INPUT {
+    let flags = match (b, down) {
+        (Button::Left, true) => MOUSEEVENTF_LEFTDOWN,
+        (Button::Left, false) => MOUSEEVENTF_LEFTUP,
+        (Button::Right, true) => MOUSEEVENTF_RIGHTDOWN,
+        (Button::Right, false) => MOUSEEVENTF_RIGHTUP,
+        (Button::Middle, true) => MOUSEEVENTF_MIDDLEDOWN,
+        (Button::Middle, false) => MOUSEEVENTF_MIDDLEUP,
+    };
+    mouse(flags, 0, 0, 0)
+}
+
+fn key_event(k: Key, down: bool) {
+    let up = if down { KEYBD_EVENT_FLAGS(0) } else { KEYEVENTF_KEYUP };
+    match k {
+        Key::Vk(vk) => {
+            let ext = if keys::extended(vk) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) };
+            let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
+            send(&[keyboard(vk, scan, up | ext)]);
+        }
+        Key::Char(c) => {
+            let mut units = [0u16; 2];
+            for unit in c.encode_utf16(&mut units) {
+                send(&[keyboard(0, *unit, KEYEVENTF_UNICODE | up)]);
+            }
+        }
+    }
+}
+
+/// Let go of these keys and buttons. Takes no lock: it also runs while the process crashes.
+pub fn release(held: &[Held]) {
+    for h in held {
+        match *h {
+            Held::Key(k) => key_event(k, false),
+            Held::Button(b) => send(&[button_event(b, false)]),
+        }
+    }
+}
+
+/// `--release`: let go of every modifier and mouse button that is down, whoever pressed it (a helper ended from outside
+/// could not do it itself).
+pub fn release_down() {
+    let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
+    let buttons = [(VK_LBUTTON, Button::Left), (VK_RBUTTON, Button::Right), (VK_MBUTTON, Button::Middle)];
+    let modifiers = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
+    let held: Vec<Held> = buttons.into_iter().filter(|(vk, _)| down(vk.0)).map(|(_, b)| Held::Button(b))
+        .chain(modifiers.into_iter().filter(|vk| down(vk.0)).map(|vk| Held::Key(Key::Vk(vk.0)))).collect();
+    release(&held);
+}
+
 pub struct WinDesktop {
     screen: Rect,
 }
@@ -303,18 +359,13 @@ impl Desktop for WinDesktop {
             let bmp = CreateCompatibleBitmap(screen, w, h);
             let old = SelectObject(mem, bmp.into());
             let blit = BitBlt(mem, 0, 0, w, h, Some(screen), self.screen.x, self.screen.y, SRCCOPY | CAPTUREBLT);
-            let mut info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h,
-                biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
-            let mut data = vec![0u8; (w * h * 4) as usize];
-            let lines = GetDIBits(mem, bmp, 0, h as u32, Some(data.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
+            let data = bits(mem, bmp, w, h);
             SelectObject(mem, old);
             let _ = DeleteObject(bmp.into());
             let _ = DeleteDC(mem);
             ReleaseDC(None, screen);
             blit.map_err(|e| format!("screen capture failed: {e}"))?;
-            if lines == 0 {
-                return Err("screen capture failed (GetDIBits)".into());
-            }
+            let data = data.ok_or("screen capture failed (GetDIBits)")?;
             Ok(Bgra { width: w as usize, height: h as usize, data })
         }
     }
@@ -372,15 +423,8 @@ impl Desktop for WinDesktop {
     }
 
     fn button(&mut self, b: Button, down: bool) {
-        let flags = match (b, down) {
-            (Button::Left, true) => MOUSEEVENTF_LEFTDOWN,
-            (Button::Left, false) => MOUSEEVENTF_LEFTUP,
-            (Button::Right, true) => MOUSEEVENTF_RIGHTDOWN,
-            (Button::Right, false) => MOUSEEVENTF_RIGHTUP,
-            (Button::Middle, true) => MOUSEEVENTF_MIDDLEDOWN,
-            (Button::Middle, false) => MOUSEEVENTF_MIDDLEUP,
-        };
-        send(&[mouse(flags, 0, 0, 0)]);
+        held::note(Held::Button(b), down);
+        send(&[button_event(b, down)]);
     }
 
     fn wheel(&mut self, dx: i32, dy: i32) {
@@ -393,20 +437,8 @@ impl Desktop for WinDesktop {
     }
 
     fn key(&mut self, k: Key, down: bool) -> Result<(), String> {
-        let up = if down { KEYBD_EVENT_FLAGS(0) } else { KEYEVENTF_KEYUP };
-        match k {
-            Key::Vk(vk) => {
-                let ext = if keys::extended(vk) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) };
-                let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
-                send(&[keyboard(vk, scan, up | ext)]);
-            }
-            Key::Char(c) => {
-                let mut units = [0u16; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    send(&[keyboard(0, *unit, KEYEVENTF_UNICODE | up)]);
-                }
-            }
-        }
+        held::note(Held::Key(k), down);
+        key_event(k, down);
         Ok(())
     }
 
@@ -441,7 +473,7 @@ impl Desktop for WinDesktop {
             found: Vec<(isize, WindowInfo)>,
         }
         unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
-            unsafe {
+            let _ = report::guard(|| unsafe {
                 let search = &mut *(lparam.0 as *mut Search);
                 if IsWindowVisible(hwnd).as_bool() && GetWindowTextLengthW(hwnd) > 0 && GetAncestor(hwnd, GA_ROOTOWNER) == hwnd {
                     let w = window_info(hwnd);
@@ -450,8 +482,8 @@ impl Desktop for WinDesktop {
                         search.found.push((hwnd.0 as isize, w));
                     }
                 }
-                BOOL(1)
-            }
+            });
+            BOOL(1)
         }
         let mut search = Search { needle: app.to_lowercase(), found: Vec::new() };
         unsafe {
@@ -466,8 +498,14 @@ impl Desktop for WinDesktop {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
-            // Windows lets the process that sent the last input bring a window to the front: send a harmless ALT tap.
-            send(&[keyboard(keys::VK_MENU, 0, KEYBD_EVENT_FLAGS(0)), keyboard(keys::VK_MENU, 0, KEYEVENTF_KEYUP)]);
+            if GetForegroundWindow() == hwnd {
+                return Ok(());
+            }
+            // Windows lets the process that sent the last input bring a window to the front: send a harmless ALT tap. With
+            // a key inside that means nothing: a lone ALT opens the menu bar, and what is typed next goes there.
+            const NO_KEY: u16 = 0xE8;
+            let (down, up) = (KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP);
+            send(&[keyboard(keys::VK_MENU, 0, down), keyboard(NO_KEY, 0, down), keyboard(NO_KEY, 0, up), keyboard(keys::VK_MENU, 0, up)]);
             if !SetForegroundWindow(hwnd).as_bool() {
                 return Err(format!("Windows did not let PKM bring {} to the front", window_info(hwnd).title));
             }
@@ -478,322 +516,265 @@ impl Desktop for WinDesktop {
 
 // ---- overlay ---------------------------------------------------------------------------------------------------------
 
-enum Cmd {
-    Status(String, String, Value),
-    Card(Value),
-    HideCard(String),
-    Halo(Option<Point>),
-    Target(Option<Rect>),
-    Annotate(String, Point, String, u64),
+/// Work for the UI thread. `Show` and `Check` answer with whether it worked.
+enum Job {
+    Do(Cmd),
+    Show(Value, Sender<Result<(), String>>),
+    Check(Value, Sender<Result<(), String>>),
 }
 
 struct WinOverlay {
     tid: u32,
-    queue: Arc<Mutex<VecDeque<Cmd>>>,
-    hits: Arc<Mutex<Vec<Rect>>>,
+    queue: Arc<Mutex<VecDeque<Job>>>,
 }
 
 impl WinOverlay {
-    fn push(&self, cmd: Cmd) {
-        self.queue.lock().unwrap().push_back(cmd);
-        unsafe {
-            let _ = PostThreadMessageW(self.tid, WM_COMMAND_QUEUE, WPARAM(0), LPARAM(0));
-        }
+    fn push(&self, job: Job) -> Result<(), String> {
+        lock(&self.queue).push_back(job);
+        unsafe { PostThreadMessageW(self.tid, WM_COMMAND_QUEUE, WPARAM(0), LPARAM(0)) }.map_err(|e| format!("the overlay thread does not answer: {e}"))
+    }
+
+    fn ask(&self, job: impl FnOnce(Sender<Result<(), String>>) -> Job) -> Result<(), String> {
+        let (tx, rx) = channel();
+        self.push(job(tx))?;
+        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_else(|_| Err("the overlay did not answer within 3 s".into()))
     }
 }
 
 impl Overlay for WinOverlay {
     fn status(&self, state: &str, text: &str, labels: &Value) {
-        self.push(Cmd::Status(state.into(), text.into(), labels.clone()));
+        let _ = self.push(Job::Do(Cmd::Status(state.into(), text.into(), labels.clone())));
     }
-    fn card(&self, card: &Value) {
-        self.push(Cmd::Card(card.clone()));
+    fn card(&self, card: &Value) -> Result<(), String> {
+        self.ask(|reply| Job::Show(card.clone(), reply))
+    }
+    fn check(&self, card: &Value) -> Result<(), String> {
+        self.ask(|reply| Job::Check(card.clone(), reply))
     }
     fn hide_card(&self, id: &str) {
-        self.push(Cmd::HideCard(id.into()));
+        let _ = self.push(Job::Do(Cmd::HideCard(id.into())));
     }
     fn halo(&self, p: Option<Point>) {
-        self.push(Cmd::Halo(p));
+        let _ = self.push(Job::Do(Cmd::Halo(p)));
     }
     fn target(&self, r: Option<Rect>) {
-        self.push(Cmd::Target(r));
+        let _ = self.push(Job::Do(Cmd::Target(r)));
     }
     fn annotate(&self, shape: &str, at: Point, text: &str, ttl_ms: u64) {
-        self.push(Cmd::Annotate(shape.into(), at, text.into(), ttl_ms));
+        let _ = self.push(Job::Do(Cmd::Annotate(shape.into(), at, text.into(), ttl_ms)));
     }
     fn hit(&self, p: Point) -> bool {
-        self.hits.lock().unwrap().iter().any(|r| r.contains(p))
+        lock(&HITS).iter().any(|r| r.contains(p))
     }
 }
 
-/// UI-thread state: the overlay windows and what they show.
-struct Ui {
-    edges: [HWND; 4],
-    boxes: [HWND; 4],
-    notes: [HWND; 4],
-    halo: HWND,
-    bar: HWND,
-    card: HWND,
-    label: HWND,
-    state: String,
-    text: String,
-    labels: Value,
-    card_spec: Value,
-    card_buttons: Vec<(String, RECT)>,
-    bar_buttons: Vec<(String, RECT)>,
-    label_text: String,
-    note_until: u64,
-    hits: Arc<Mutex<Vec<Rect>>>,
-}
+/// The overlay's windows (`Win::index`), written once when the UI thread starts.
+static WINDOWS: [AtomicIsize; Win::COUNT] = [const { AtomicIsize::new(0) }; Win::COUNT];
+/// The clickable windows on the screen now.
+static HITS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
+/// A drawing that began and did not end: Windows can swallow a crash inside a window procedure and carry on.
+static DRAWING: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    static UI: std::cell::RefCell<Option<Ui>> = const { std::cell::RefCell::new(None) };
+    static VIEW: RefCell<View> = RefCell::new(View::default());
 }
 
-const PURPLE: COLORREF = COLORREF(0x00FF8CB4); // BGR of #b48cff
-const AMBER: COLORREF = COLORREF(0x0041B3E0); // #e0b341
-const PINK: COLORREF = COLORREF(0x00B67AFF); // #ff7ab6
-const DARK: COLORREF = COLORREF(0x00261A1D); // #1d1a26
-const LIGHT: COLORREF = COLORREF(0x00EEEEEE);
-const MUTED: COLORREF = COLORREF(0x00939D8B);
-
-fn label(labels: &Value, key: &str, fallback: &str) -> String {
-    labels[key].as_str().unwrap_or(fallback).to_string()
+/// The only way to what the overlay shows. Never call Windows inside `f`: most window and drawing calls send messages to
+/// `wndproc` before they return, and it comes back here. (`View` holds no handles, so there is nothing to call with.)
+fn view<R>(f: impl FnOnce(&mut View) -> R) -> Option<R> {
+    VIEW.with(|v| v.try_borrow_mut().ok().map(|mut v| f(&mut v)))
 }
 
-unsafe fn make(class: PCWSTR, ex: WINDOW_EX_STYLE, color: Option<COLORREF>, alpha: u8) -> HWND {
-    unsafe {
-        let hwnd = CreateWindowExW(ex | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, class, w!(""), WS_POPUP, 0, 0, 1, 1,
-            None, None, None, None).unwrap_or_default();
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
-        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
-        if let Some(c) = color {
-            // The window's own colour (WM_ERASEBKGND); all overlay windows share one class.
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, c.0 as isize + 1);
-        }
-        hwnd
-    }
+fn hwnd(win: Win) -> HWND {
+    HWND(WINDOWS[win.index()].load(Ordering::SeqCst) as _)
 }
 
-fn place(hwnd: HWND, r: Option<Rect>) {
-    unsafe {
-        match r {
-            Some(r) if r.width > 0 && r.height > 0 => {
-                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), r.x, r.y, r.width, r.height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            }
-            _ => {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-            }
-        }
-    }
-}
-
-/// Four thin windows around a rectangle (the screen edge, a target, an annotation).
-fn frame(windows: &[HWND; 4], r: Option<Rect>, thick: i32) {
-    let parts = r.map(|r| [
-        Rect { x: r.x, y: r.y, width: r.width, height: thick },
-        Rect { x: r.x, y: r.y + r.height - thick, width: r.width, height: thick },
-        Rect { x: r.x, y: r.y, width: thick, height: r.height },
-        Rect { x: r.x + r.width - thick, y: r.y, width: thick, height: r.height },
-    ]);
-    for (i, hwnd) in windows.iter().enumerate() {
-        place(*hwnd, parts.map(|p| p[i]));
-    }
-}
-
-fn recolor(windows: &[HWND], c: COLORREF) {
-    unsafe {
-        for hwnd in windows {
-            SetWindowLongPtrW(*hwnd, GWLP_USERDATA, c.0 as isize + 1);
-            let _ = InvalidateRect(Some(*hwnd), None, true);
-        }
-    }
+fn win_of(hwnd: HWND) -> Option<Win> {
+    WINDOWS.iter().position(|w| w.load(Ordering::SeqCst) == hwnd.0 as isize).and_then(Win::at)
 }
 
 fn screen_rect() -> Rect {
     unsafe { Rect { x: 0, y: 0, width: GetSystemMetrics(SM_CXSCREEN), height: GetSystemMetrics(SM_CYSCREEN) } }
 }
 
-fn apply(ui: &mut Ui, cmd: Cmd) {
-    let screen = screen_rect();
-    match cmd {
-        Cmd::Status(state, text, labels) => {
-            ui.state = state.clone();
-            ui.text = text;
-            if !labels.is_null() {
-                ui.labels = labels;
-            }
-            if state == "off" {
-                frame(&ui.edges, None, 4);
-                place(ui.bar, None);
-                place(ui.halo, None);
-            } else {
-                recolor(&ui.edges, if matches!(state.as_str(), "paused" | "confirm" | "handoff" | "grant") { AMBER } else { PURPLE });
-                frame(&ui.edges, Some(screen), 4);
-                let width = 720.min(screen.width - 40);
-                place(ui.bar, Some(Rect { x: screen.x + (screen.width - width) / 2, y: screen.y + 8, width, height: 36 }));
-                unsafe {
-                    let _ = InvalidateRect(Some(ui.bar), None, true);
-                }
-            }
-        }
-        Cmd::Card(spec) => {
-            ui.card_spec = spec;
-            let lines = ui.card_spec["lines"].as_array().map_or(0, |l| l.len()) as i32;
-            let (width, height) = (480.min(screen.width - 40), 92 + lines * 22 + 44);
-            place(ui.card, Some(Rect { x: screen.x + (screen.width - width) / 2, y: screen.y + 56, width, height }));
-            unsafe {
-                let _ = InvalidateRect(Some(ui.card), None, true);
-                if ui.card_spec["deadline"].is_u64() {
-                    SetTimer(Some(ui.card), 1, 100, None);
-                }
-            }
-        }
-        Cmd::HideCard(id) => {
-            if id == "*" || ui.card_spec["card"].as_str() == Some(id.as_str()) {
-                ui.card_spec = Value::Null;
-                place(ui.card, None);
-                unsafe {
-                    let _ = KillTimer(Some(ui.card), 1);
-                }
-            }
-        }
-        Cmd::Halo(p) => place(ui.halo, p.map(|p| Rect { x: p.x - 16, y: p.y - 16, width: 32, height: 32 })),
-        Cmd::Target(r) => frame(&ui.boxes, r.map(|r| Rect { x: r.x - 3, y: r.y - 3, width: r.width + 6, height: r.height + 6 }), 3),
-        Cmd::Annotate(shape, at, text, ttl) => {
-            let r = if shape == "text" { None } else { Some(Rect { x: at.x - 28, y: at.y - 20, width: 56, height: 40 }) };
-            frame(&ui.notes, r, 3);
-            ui.label_text = text;
-            if !ui.label_text.is_empty() {
-                place(ui.label, Some(Rect { x: at.x + 34, y: at.y - 16, width: 12 + 8 * ui.label_text.chars().count().min(60) as i32, height: 26 }));
-                unsafe {
-                    let _ = InvalidateRect(Some(ui.label), None, true);
-                }
-            }
-            ui.note_until = now_ms() + ttl.clamp(500, 15_000);
-            unsafe {
-                SetTimer(Some(ui.label), 2, 250, None);
-            }
-        }
-    }
-    // Clickable areas (moving the mouse there is not a takeover; the engine never clicks there).
-    let mut hits = Vec::new();
-    for hwnd in [ui.bar, ui.card] {
+fn carry_out(ops: &[Op]) {
+    for op in ops {
         unsafe {
-            if IsWindowVisible(hwnd).as_bool() {
-                let mut r = RECT::default();
-                let _ = GetWindowRect(hwnd, &mut r);
-                hits.push(rect_of(r));
+            match *op {
+                Op::Place(w, r) => drop(SetWindowPos(hwnd(w), Some(HWND_TOPMOST), r.x, r.y, r.width, r.height, SWP_NOACTIVATE | SWP_SHOWWINDOW)),
+                Op::Hide(w) => drop(ShowWindow(hwnd(w), SW_HIDE)),
+                Op::Color(w, c) => {
+                    SetWindowLongPtrW(hwnd(w), GWLP_USERDATA, c as isize + 1);
+                    let _ = InvalidateRect(Some(hwnd(w)), None, true);
+                }
+                Op::Repaint(w) => drop(InvalidateRect(Some(hwnd(w)), None, true)),
+                Op::Timer(w, ms) => drop(SetTimer(Some(hwnd(w)), 1, ms, None)),
+                Op::StopTimer(w) => drop(KillTimer(Some(hwnd(w)), 1)),
             }
         }
     }
-    *ui.hits.lock().unwrap() = hits;
 }
 
-unsafe fn text_at(hdc: HDC, text: &str, r: RECT, color: COLORREF, flags: DRAW_TEXT_FORMAT) {
-    unsafe {
-        SetTextColor(hdc, color);
-        let mut buf: Vec<u16> = text.encode_utf16().collect();
-        let mut r = r;
-        DrawTextW(hdc, &mut buf, &mut r, flags | DT_NOPREFIX);
+fn apply(cmd: Cmd) {
+    let screen = screen_rect();
+    if let Some((ops, hits)) = view(|v| (v.apply(cmd, screen, now_ms()), v.hits())) {
+        *lock(&HITS) = hits;
+        carry_out(&ops);
     }
 }
 
-unsafe fn button(hdc: HDC, r: RECT, text: &str, primary: bool) {
+/// Put the card on the screen, drawn, and say whether it is there.
+fn show(card: Value) -> Result<(), String> {
+    DRAWING.store(false, Ordering::SeqCst);
+    apply(Cmd::Card(card));
     unsafe {
-        let brush = CreateSolidBrush(if primary { COLORREF(0x00FFA14E) } else { COLORREF(0x00403A44) });
-        FillRect(hdc, &r, brush);
-        let _ = DeleteObject(brush.into());
-        text_at(hdc, text, r, if primary { COLORREF(0x001F1306) } else { LIGHT }, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        let _ = UpdateWindow(hwnd(Win::Card));
+        if DRAWING.load(Ordering::SeqCst) {
+            return Err("drawing the card failed".into());
+        }
+        if !IsWindowVisible(hwnd(Win::Card)).as_bool() {
+            return Err("Windows did not show the card on the screen".into());
+        }
+    }
+    Ok(())
+}
+
+/// Draw the card into memory and look whether anything came out; nothing appears on the screen.
+fn check(card: Value) -> Result<(), String> {
+    unsafe {
+        if (0..Win::COUNT).filter_map(Win::at).any(|w| !IsWindow(Some(hwnd(w))).as_bool()) {
+            return Err("a window of the overlay is gone".into());
+        }
+        let mut probe = View::default();
+        let ops = probe.apply(Cmd::Card(card), screen_rect(), now_ms());
+        let Some(&Op::Place(_, r)) = ops.first() else { return Err("the screen has no room for the card".into()) };
+        let steps = probe.paint(Win::Card, r.width, r.height, now_ms());
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, r.width, r.height);
+        let old = SelectObject(mem, bmp.into());
+        draw(mem, &steps);
+        let pixels = bits(mem, bmp, r.width, r.height);
+        SelectObject(mem, old);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        let pixels = pixels.ok_or("Windows could not draw the card")?;
+        let drawn = pixels.chunks_exact(4).filter(|p| p[..3] != pixels[..3]).count();
+        if drawn < 50 { Err("Windows drew an empty card".into()) } else { Ok(()) }
     }
 }
 
-fn paint(ui: &mut Ui, hwnd: HWND) {
+/// The bitmap's pixels, top-down BGRA.
+unsafe fn bits(dc: HDC, bmp: HBITMAP, w: i32, h: i32) -> Option<Vec<u8>> {
+    let mut info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h,
+        biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+    let mut data = vec![0u8; w.max(0) as usize * h.max(0) as usize * 4];
+    let lines = unsafe { GetDIBits(dc, bmp, 0, h.max(0) as u32, Some(data.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS) };
+    (lines != 0 && !data.is_empty()).then_some(data)
+}
+
+fn to_rect(r: Rect) -> RECT {
+    RECT { left: r.x, top: r.y, right: r.x + r.width, bottom: r.y + r.height }
+}
+
+/// A brush or font of ours, deleted when it goes out of use.
+struct Gdi(HGDIOBJ);
+
+impl Drop for Gdi {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteObject(self.0);
+        }
+    }
+}
+
+fn draw(hdc: HDC, steps: &[Draw]) {
     unsafe {
-        let mut ps = PAINTSTRUCT::default();
-        let hdc = BeginPaint(hwnd, &mut ps);
-        let mut rc = RECT::default();
-        let _ = GetClientRect(hwnd, &mut rc);
-        let bg = CreateSolidBrush(if hwnd == ui.label { PINK } else { DARK });
-        FillRect(hdc, &rc, bg);
-        let _ = DeleteObject(bg.into());
+        let font = |height, weight| Gdi(CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, 0, w!("Segoe UI")).into());
+        let (plain, bold) = (font(-15, 400), font(-16, 700));
         SetBkMode(hdc, TRANSPARENT);
-        let font = CreateFontW(-15, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
-        let bold = CreateFontW(-16, 0, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
-        let old = SelectObject(hdc, font.into());
-        if hwnd == ui.bar {
-            let paused = ui.state == "paused";
-            let accent = CreateSolidBrush(if paused { AMBER } else { PURPLE });
-            FillRect(hdc, &RECT { left: 10, top: 10, right: 26, bottom: 26 }, accent);
-            let _ = DeleteObject(accent.into());
-            let stop = RECT { left: rc.right - 84, top: 5, right: rc.right - 8, bottom: rc.bottom - 5 };
-            let toggle = RECT { left: rc.right - 170, top: 5, right: rc.right - 92, bottom: rc.bottom - 5 };
-            ui.bar_buttons = vec![("stop".into(), stop), (if paused { "resume" } else { "pause" }.into(), toggle)];
-            button(hdc, toggle, &if paused { label(&ui.labels, "resume", "Resume") } else { label(&ui.labels, "pause", "Pause") }, paused);
-            button(hdc, stop, &label(&ui.labels, "stop", "Stop"), false);
-            text_at(hdc, &format!("{}   ({})", ui.text, label(&ui.labels, "hint", "Esc Esc to stop")),
-                RECT { left: 36, top: 0, right: toggle.left - 8, bottom: rc.bottom }, LIGHT, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        } else if hwnd == ui.card {
-            let spec = ui.card_spec.clone();
-            SelectObject(hdc, bold.into());
-            let mut y = 14;
-            let mut title_rect = RECT { left: 16, top: y, right: rc.right - 64, bottom: y + 44 };
-            if let Some(deadline) = spec["deadline"].as_u64() {
-                let left = deadline.saturating_sub(now_ms()).div_ceil(1000);
-                let ring = CreateSolidBrush(AMBER);
-                let old_brush = SelectObject(hdc, ring.into());
-                let _ = Ellipse(hdc, rc.right - 54, 12, rc.right - 14, 52);
-                SelectObject(hdc, old_brush);
-                let _ = DeleteObject(ring.into());
-                text_at(hdc, &left.to_string(), RECT { left: rc.right - 54, top: 12, right: rc.right - 14, bottom: 52 }, COLORREF(0x001F1306),
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            } else {
-                title_rect.right = rc.right - 16;
+        for step in steps {
+            match step {
+                Draw::Fill(r, c) => {
+                    let brush = CreateSolidBrush(COLORREF(*c));
+                    FillRect(hdc, &to_rect(*r), brush);
+                    drop(Gdi(brush.into()));
+                }
+                Draw::Ellipse(r, c) => {
+                    let brush = Gdi(CreateSolidBrush(COLORREF(*c)).into());
+                    let old = SelectObject(hdc, brush.0);
+                    let _ = Ellipse(hdc, r.x, r.y, r.x + r.width, r.y + r.height);
+                    SelectObject(hdc, old);
+                }
+                Draw::Text { text, rect, color, bold: strong, style } => {
+                    let mut buf: Vec<u16> = text.encode_utf16().collect();
+                    // An empty buffer has a dangling pointer, which DrawTextW may read.
+                    if buf.is_empty() {
+                        continue;
+                    }
+                    let old = SelectObject(hdc, if *strong { bold.0 } else { plain.0 });
+                    SetTextColor(hdc, COLORREF(*color));
+                    let how = match style {
+                        Style::Center => DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                        Style::Line => DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                        Style::Wrap => DT_WORDBREAK,
+                    };
+                    DrawTextW(hdc, &mut buf, &mut to_rect(*rect), how | DT_NOPREFIX);
+                    SelectObject(hdc, old);
+                }
             }
-            text_at(hdc, spec["title"].as_str().unwrap_or(""), title_rect, LIGHT, DT_WORDBREAK);
-            y += 48;
-            SelectObject(hdc, font.into());
-            for line in spec["lines"].as_array().into_iter().flatten() {
-                text_at(hdc, &format!("• {}", line.as_str().unwrap_or("")), RECT { left: 16, top: y, right: rc.right - 16, bottom: y + 22 }, MUTED,
-                    DT_SINGLELINE | DT_END_ELLIPSIS);
-                y += 22;
-            }
-            let mut x = 16;
-            ui.card_buttons.clear();
-            for b in spec["buttons"].as_array().into_iter().flatten() {
-                let text = b["label"].as_str().unwrap_or("OK");
-                let width = 24 + 8 * text.chars().count() as i32;
-                let r = RECT { left: x, top: rc.bottom - 40, right: x + width, bottom: rc.bottom - 12 };
-                button(hdc, r, text, b["primary"].as_bool() == Some(true));
-                ui.card_buttons.push((b["id"].as_str().unwrap_or("").to_string(), r));
-                x += width + 8;
-            }
-        } else if hwnd == ui.label {
-            SelectObject(hdc, bold.into());
-            text_at(hdc, &ui.label_text, rc, COLORREF(0x00140B1A), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
-        SelectObject(hdc, old);
-        let _ = DeleteObject(font.into());
-        let _ = DeleteObject(bold.into());
-        let _ = EndPaint(hwnd, &ps);
     }
 }
 
-fn click(ui: &Ui, hwnd: HWND, x: i32, y: i32) -> Option<(String, String)> {
+fn client(hwnd: HWND) -> (i32, i32) {
+    let mut r = RECT::default();
+    unsafe {
+        let _ = GetClientRect(hwnd, &mut r);
+    }
+    (r.right, r.bottom)
+}
+
+/// A paint that always ends: BeginPaint alone validates the window (without it Windows sends WM_PAINT for ever).
+struct Paint(HWND, PAINTSTRUCT, HDC);
+
+impl Paint {
+    fn begin(hwnd: HWND) -> Paint {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+        Paint(hwnd, ps, hdc)
+    }
+}
+
+impl Drop for Paint {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = EndPaint(self.0, &self.1);
+        }
+    }
+}
+
+fn paint(hwnd: HWND) {
+    let on = Paint::begin(hwnd);
+    let (width, height) = client(hwnd);
+    if let Some(win) = win_of(hwnd) {
+        DRAWING.store(true, Ordering::SeqCst);
+        draw(on.2, &view(|v| v.paint(win, width, height, now_ms())).unwrap_or_default());
+        DRAWING.store(false, Ordering::SeqCst);
+    }
+}
+
+fn click(hwnd: HWND, at: Point) -> Option<(String, String)> {
     // Only physical clicks: not ours (the tag), and a physical button event just happened.
     let extra = unsafe { GetMessageExtraInfo() }.0 as usize;
     if extra == TAG || now_ms().saturating_sub(LAST_PHYSICAL_BUTTON.load(Ordering::SeqCst)) > 1500 {
         return None;
     }
-    let inside = |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    if hwnd == ui.bar {
-        return ui.bar_buttons.iter().find(|(_, r)| inside(r)).map(|(id, _)| ("status".into(), id.clone()));
-    }
-    if hwnd == ui.card {
-        let card = ui.card_spec["card"].as_str().unwrap_or("").to_string();
-        return ui.card_buttons.iter().find(|(_, r)| inside(r)).map(|(id, _)| (card, id.clone()));
-    }
-    None
+    let (width, height) = client(hwnd);
+    let win = win_of(hwnd)?;
+    view(|v| v.click(win, width, height, at)).flatten()
 }
 
 fn raw_input(lparam: LPARAM) {
@@ -840,129 +821,196 @@ fn raw_input(lparam: LPARAM) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    unsafe {
-        match msg {
-            WM_INPUT => {
-                raw_input(lparam);
-                DefWindowProcW(hwnd, msg, wparam, lparam)
-            }
-            WM_SESSION_CHANGE => {
-                if let Some(shared) = SHARED.get() {
-                    match wparam.0 {
-                        7 => shared.session_event("lock"),
-                        8 => shared.session_event("unlock"),
-                        _ => {}
-                    }
-                }
-                LRESULT(0)
-            }
-            WM_PAINT => {
-                UI.with(|ui| if let Some(ui) = ui.borrow_mut().as_mut() { paint(ui, hwnd) });
-                LRESULT(0)
-            }
-            WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-            WM_ERASEBKGND => {
-                let color = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-                if color != 0 {
-                    let mut rc = RECT::default();
-                    let _ = GetClientRect(hwnd, &mut rc);
-                    let brush = CreateSolidBrush(COLORREF((color - 1) as u32));
-                    FillRect(HDC(wparam.0 as _), &rc, brush);
-                    let _ = DeleteObject(brush.into());
-                }
-                LRESULT(1)
-            }
-            WM_LBUTTONUP => {
-                let (x, y) = ((lparam.0 & 0xFFFF) as i16 as i32, ((lparam.0 >> 16) & 0xFFFF) as i16 as i32);
-                let hit = UI.with(|ui| ui.borrow().as_ref().and_then(|ui| click(ui, hwnd, x, y)));
-                if let (Some((card, button)), Some(shared)) = (hit, SHARED.get()) {
-                    shared.overlay_click(&card, &button);
-                }
-                LRESULT(0)
-            }
-            WM_TIMER => {
-                UI.with(|ui| {
-                    if let Some(ui) = ui.borrow_mut().as_mut() {
-                        if wparam.0 == 1 {
-                            let _ = InvalidateRect(Some(ui.card), None, true);
-                        } else if wparam.0 == 2 && now_ms() >= ui.note_until {
-                            frame(&ui.notes, None, 3);
-                            place(ui.label, None);
-                            let _ = KillTimer(Some(ui.label), 2);
-                        }
-                    }
-                });
-                LRESULT(0)
-            }
-            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    // A panic may not leave this function: it would end the process.
+    report::guard(|| message(hwnd, msg, wparam, lparam)).unwrap_or_else(|e| {
+        overlay_failed(&e);
+        LRESULT(0)
+    })
+}
+
+/// The overlay hit an internal error: the user may not see what happens, so PKM ends the task.
+fn overlay_failed(error: &str) {
+    static TOLD: AtomicU64 = AtomicU64::new(0);
+    if TOLD.fetch_add(1, Ordering::SeqCst) < 3 {
+        if let Some(shared) = SHARED.get() {
+            shared.failed("overlay", error);
         }
     }
 }
 
-/// The UI thread: overlay windows, Raw Input, session notifications, and the queue of overlay commands.
-fn ui_thread(queue: Arc<Mutex<VecDeque<Cmd>>>, hits: Arc<Mutex<Vec<Rect>>>, ready: std::sync::mpsc::Sender<u32>) {
+fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_INPUT => {
+            raw_input(lparam);
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_SESSION_CHANGE => {
+            if let Some(shared) = SHARED.get() {
+                match wparam.0 {
+                    7 => shared.session_event("lock"),
+                    8 => shared.session_event("unlock"),
+                    _ => {}
+                }
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            paint(hwnd);
+            LRESULT(0)
+        }
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_ERASEBKGND => {
+            // The frames have no content, only their own colour.
+            let color = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+            if color != 0 {
+                let (width, height) = client(hwnd);
+                draw(HDC(wparam.0 as _), &[Draw::Fill(Rect { x: 0, y: 0, width, height }, (color - 1) as Color)]);
+            }
+            LRESULT(1)
+        }
+        WM_LBUTTONUP => {
+            let at = Point { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
+            if let (Some((card, button)), Some(shared)) = (click(hwnd, at), SHARED.get()) {
+                shared.overlay_click(&card, &button);
+            }
+            LRESULT(0)
+        }
+        WM_TIMER => {
+            if let Some(win) = win_of(hwnd) {
+                carry_out(&view(|v| v.timer(win, now_ms())).unwrap_or_default());
+            }
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// What the UI thread tells when its windows exist.
+struct Started {
+    tid: u32,
+    /// Why physical input cannot be watched.
+    unwatched: Option<String>,
+    warnings: Vec<String>,
+}
+
+fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(), String> {
+    let (through, color, alpha) = match win {
+        Win::Edge(_) | Win::Target(_) => (true, Some(PURPLE), 190),
+        Win::Note(_) => (true, Some(PINK), 190),
+        Win::Halo => (true, Some(PURPLE), 110),
+        Win::Bar => (false, None, 240),
+        Win::Card => (false, None, 245),
+        Win::Label => (true, None, 235),
+    };
+    let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | if through { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
     unsafe {
-        let instance = GetModuleHandleW(None).unwrap_or_default();
-        let class = w!("PKMDesktopOverlay");
-        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+        let hwnd = CreateWindowExW(ex, CLASS, w!(""), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)
+            .map_err(|e| format!("Windows did not create the overlay window {win:?}: {e}"))?;
+        // A layered window without attributes stays invisible.
+        SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA).map_err(|e| format!("Windows cannot show the overlay window {win:?}: {e}"))?;
+        if let Err(e) = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
+            if warnings.is_empty() {
+                warnings.push(format!("the overlay will be in the screen images (Windows 10 before version 2004?): {e}"));
+            }
+        }
+        if let Some(c) = color {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, c as isize + 1);
+        }
+        WINDOWS[win.index()].store(hwnd.0 as isize, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+const CLASS: PCWSTR = w!("PKMDesktopOverlay");
+
+fn set_up() -> Result<Started, String> {
+    let mut warnings = Vec::new();
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None).map_err(|e| format!("GetModuleHandle: {e}"))?.into();
+        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance, lpszClassName: CLASS, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default() };
-        RegisterClassW(&wc);
-        let through = WS_EX_TRANSPARENT;
-        let thin = |c| make(class, through, Some(c), 190);
-        let ui = Ui {
-            edges: [thin(PURPLE), thin(PURPLE), thin(PURPLE), thin(PURPLE)],
-            boxes: [thin(PURPLE), thin(PURPLE), thin(PURPLE), thin(PURPLE)],
-            notes: [thin(PINK), thin(PINK), thin(PINK), thin(PINK)],
-            halo: make(class, through, Some(PURPLE), 110),
-            bar: make(class, WINDOW_EX_STYLE(0), None, 240),
-            card: make(class, WINDOW_EX_STYLE(0), None, 245),
-            label: make(class, through, None, 235),
-            state: "off".into(), text: String::new(), labels: Value::Null, card_spec: Value::Null, card_buttons: Vec::new(), bar_buttons: Vec::new(),
-            label_text: String::new(), note_until: 0, hits,
-        };
-        let _ = SetWindowRgn(ui.halo, Some(CreateEllipticRgn(0, 0, 32, 32)), false);
+        if RegisterClassW(&wc) == 0 {
+            return Err(format!("Windows did not register the overlay's window class: {}", windows::core::Error::from_thread()));
+        }
+        for win in (0..Win::COUNT).filter_map(Win::at) {
+            create(win, instance, &mut warnings)?;
+        }
+        let _ = SetWindowRgn(hwnd(Win::Halo), Some(CreateEllipticRgn(0, 0, 32, 32)), false);
         // Raw Input and session changes go to a hidden window of this thread.
-        let sink = CreateWindowExW(WS_EX_TOOLWINDOW, class, w!("PKM Desktop Control"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
-            .unwrap_or_default();
+        let sink = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("PKM Desktop Control"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)
+            .map_err(|e| format!("Windows did not create the input window: {e}"))?;
         let devices = [
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
         ];
-        if let Err(e) = RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32) {
-            if let Some(shared) = SHARED.get() {
-                shared.emit(serde_json::json!({ "event": "warning", "warning": format!("cannot watch the mouse and keyboard: {e}") }));
-            }
+        let unwatched = RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32).err().map(|e| e.to_string());
+        if let Err(e) = WTSRegisterSessionNotification(sink, NOTIFY_FOR_THIS_SESSION) {
+            warnings.push(format!("locking the PC will not pause a task: {e}"));
         }
-        let _ = WTSRegisterSessionNotification(sink, NOTIFY_FOR_THIS_SESSION);
-        UI.with(|cell| *cell.borrow_mut() = Some(ui));
-        let _ = ready.send(GetCurrentThreadId());
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            if msg.message == WM_COMMAND_QUEUE {
-                loop {
-                    let cmd = queue.lock().unwrap().pop_front();
-                    let Some(cmd) = cmd else { break };
-                    UI.with(|ui| if let Some(ui) = ui.borrow_mut().as_mut() { apply(ui, cmd) });
-                }
-                continue;
+        Ok(Started { tid: GetCurrentThreadId(), unwatched, warnings })
+    }
+}
+
+/// The UI thread: overlay windows, Raw Input, session notifications, and the queue of overlay jobs.
+fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>>) {
+    let started = set_up();
+    let failed = started.is_err();
+    let _ = ready.send(started);
+    if failed {
+        return;
+    }
+    let mut msg = MSG::default();
+    // 0: quit, -1: an error.
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+        if msg.message != WM_COMMAND_QUEUE {
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+            continue;
+        }
+        loop {
+            let job = lock(queue).pop_front();
+            let Some(job) = job else { break };
+            let (reply, done) = match job {
+                Job::Do(cmd) => (None, report::guard(|| apply(cmd)).map(Ok)),
+                Job::Show(card, reply) => (Some(reply), report::guard(|| show(card))),
+                Job::Check(card, reply) => (Some(reply), report::guard(|| check(card))),
+            };
+            if let Err(e) = &done {
+                overlay_failed(e);
+            }
+            if let Some(reply) = reply {
+                let _ = reply.send(done.unwrap_or_else(|e| Err(format!("internal error in the desktop helper: {e}"))));
+            }
         }
     }
 }
 
-pub fn build(common: impl FnOnce(Box<dyn Desktop>, Box<dyn Overlay>) -> Shared) -> Shared {
+pub fn build(common: impl FnOnce(Box<dyn Desktop>, Box<dyn Overlay>) -> Shared) -> Result<Shared, String> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let queue = Arc::new(Mutex::new(VecDeque::new()));
-    let hits = Arc::new(Mutex::new(Vec::new()));
-    let (tx, rx) = std::sync::mpsc::channel();
-    let (q, h) = (queue.clone(), hits.clone());
-    std::thread::spawn(move || ui_thread(q, h, tx));
-    let tid = rx.recv().unwrap_or(0);
-    common(Box::new(WinDesktop::new()), Box::new(WinOverlay { tid, queue, hits }))
+    let (tx, rx) = channel();
+    let jobs = queue.clone();
+    std::thread::spawn(move || {
+        let ended = report::guard(|| ui_thread(&jobs, tx));
+        // Without this thread nobody sees the overlay or notices the user taking over: never go on without it.
+        if let Some(shared) = SHARED.get() {
+            release(&held::take());
+            shared.failed("overlay", &format!("the overlay ended{}", ended.err().map(|e| format!(": {e}")).unwrap_or_default()));
+            report::stderr("the overlay ended");
+            std::process::exit(crate::EXIT_BROKEN);
+        }
+    });
+    let started = rx.recv().map_err(|_| "the overlay thread ended while it started".to_string())??;
+    let mut shared = common(Box::new(WinDesktop::new()), Box::new(WinOverlay { tid: started.tid, queue }));
+    shared.unwatched = started.unwatched;
+    for warning in started.warnings {
+        shared.emit(serde_json::json!({ "event": "warning", "warning": warning }));
+    }
+    Ok(shared)
 }
 
 /// After `build`: let the UI thread report physical input and session changes.

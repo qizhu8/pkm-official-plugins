@@ -66,9 +66,26 @@ use your mouse and keyboard, through a separate desktop helper, while you allow 
 file of `desktop.helpers` for this platform, re-checking its SHA-256 at every start, in its own Job Object (killed with
 the plugin or PKM).
 
-Helper protocol: one JSON message per line on stdin/stdout — `hello`, `session.begin`, `observe`, `probe`, `act`,
-`card`, `card.hide`, `overlay`, `control`, `session.end`, `exit`; events `ready`, `takeover`, `stop`, `resume`,
-`card`, `lock`, `unlock`. `--backend sim` runs a scripted fake desktop (tests, Linux).
+Helper protocol: one JSON message per line on stdin/stdout — `hello`, `check` (draws a card unseen), `session.begin`,
+`observe`, `probe`, `act`, `card`, `card.hide`, `overlay`, `control`, `session.end`, `exit`; events `ready`, `takeover`,
+`stop`, `resume`, `card`, `lock`, `unlock`, `warning`, `error`. `--backend sim` runs a scripted fake desktop (tests,
+Linux); `--release` only lets go of modifier keys and mouse buttons that are down.
+
+The overlay is plain data in `helper/src/core/overlay.rs`: commands and timers go in, window operations and drawing steps
+come out, and `win.rs` carries them out afterwards. Windows sends messages to our window procedure while a window or
+drawing call is still running, so nothing may hold that state across such a call.
+
+## When it does not start or ends
+
+Before you are asked, the plugin looks for a model that can see images, starts the helper and lets it draw the permission
+card into memory. `desktop_status` runs the same check and lists each model source with why it cannot be used. If the
+helper ends, the task and PKM's log (`[pkm.desktop] warn: …`) say at which step, the exit code and its last error lines:
+
+> the desktop helper exited right after it started (hello): code 0xC0000005 (crashed: memory access error) — native error
+> 0xC0000005 in user32.dll+0x1234
+
+Code 1 usually means another program ended it, such as antivirus or Task Manager; 70 and 71 are the helper's own (its
+overlay ended; it cannot use this desktop). Error lines name places in the code, never texts from your screen.
 
 ## Agent tools
 
@@ -77,7 +94,7 @@ Helper protocol: one JSON message per line on stdin/stdout — `hello`, `session
 | `desktop_task {goal, context?, apps?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. |
 | `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, result; waits up to 100 s for a change. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it resumes only a pause the agent made itself (`ask_user`). |
-| `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here. |
+| `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
 
 A machine that may start tasks here through PKM Portal needs `desktop_task_stop` in its granted tools too: Portal does not
 yet add it to `desktop_task`.
@@ -108,3 +125,14 @@ The fake desktop harness is the real helper with `--backend sim` (Outlook-like m
 password dialog, a UAC prompt, a browser that covers Notepad or takes the focus, file dialogs, the taskbar) and a
 scripted vision model. What needs real Windows (capture, UI Automation, SendInput,
 Raw Input, the overlay) is in `files/desktop-520/acceptance.md` of the PKM design notes.
+
+**Run under Wine 9.22** (0.3.1, the shipped `win32-x64` program on a virtual screen; by hand, not part of `npm test`):
+the cards and the status bar in English and Chinese, clicks on Allow and Stop, takeover by mouse, Esc Esc, screen capture,
+focus and typing in Notepad, errors put into the overlay on purpose, and a whole task on PKM 5.1.35's Windows kernel,
+also with the helper ended by `taskkill`.
+
+**Not run on real Windows yet**: everything above, and what Wine does not have: PKM's AppContainer, UI Automation trees
+of real apps, keeping the overlay out of screen images (Wine refuses it), UAC and the lock screen, antivirus, several
+monitors and scaling. Known gap: Windows may report a precision touchpad without a device, which the helper takes for
+software input; then touchpad movement does not pause the agent and a touchpad click on the card does nothing (Esc Esc
+and the card in PKM Chat are not affected).

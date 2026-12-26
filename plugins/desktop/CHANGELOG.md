@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.1
+
+On a real Windows 11 computer 0.3.0 failed with only "the desktop helper exited". Its cause there is **not proven**: that
+text means the helper ended after it started and before its first answer, which could not be repeated under Wine. This
+version removes the crashes that were found, and says what happened if it ends again.
+
+- **A crash of the desktop helper under Wine is fixed**: a card with an empty text or button label made it read an
+  invalid address while drawing; the overlay's state stayed locked, and the next timer ended the helper. Empty texts are
+  no longer drawn, and the overlay's state is never in use while the helper calls Windows.
+- **It no longer ends silently.** An internal error is the answer to the request (or an event that ends the task) with
+  its place in the code; a native crash leaves a line with its code and module. What it held down is let go when a
+  session or the helper ends; if it was ended from outside while acting, a fresh one lets go of modifier keys and mouse
+  buttons.
+- **The reason is told**, in the task and in PKM's log: at which step it ended, its exit code in words (crashed, a DLL is
+  missing, ended or blocked by antivirus, …) and its last error lines. A helper that runs but whose output cannot be read
+  is no longer called "exited".
+- **Checked before you are asked**: a model that can see images (else each model source with why it cannot be used), and
+  that the helper starts and can draw the permission card. `desktop_status` shows the same check. A model source you are
+  not signed in to is skipped. Where your mouse and keyboard cannot be watched, no session starts.
+- `focus_app` no longer opens the menu bar of the app: what was typed next could go to its menus.
+- Chinese button labels have enough room; names split between two reads of the helper's output stay readable.
+- Desktop helper 0.3.1 (rebuilt and re-pinned).
+
 ## 0.3.0
 
 - **"Apps: only …" is enforced.** Until now a task's app limit was only an instruction to the model. The desktop helper

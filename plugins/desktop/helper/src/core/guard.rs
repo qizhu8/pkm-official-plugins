@@ -71,7 +71,8 @@ impl MouseMotion {
             self.start = now;
             self.moved = 0.0;
         }
-        self.moved += ((dx * dx + dy * dy) as f64).sqrt();
+        // As f64: tablets and remote desktops report absolute positions, whose squares overflow i32.
+        self.moved += f64::from(dx).hypot(f64::from(dy));
         self.moved > 6.0
     }
 }
@@ -96,6 +97,7 @@ mod tests {
         assert!(!m.delta(1, 0, 1050));
         assert!(m.delta(6, 0, 1100));
         assert!(!m.delta(2, 0, 2000), "a new window");
+        assert!(m.delta(65_535, 65_535, 3000), "an absolute position");
     }
 
     #[test]
