@@ -219,14 +219,16 @@ function questionRequest(i: ListedItem, lang: Lang): Request | null {
   }
   const effects = ask.actions.map(a => a.effect), effect = (["delete", "spend", "lasting", "send"] as const).find(e => effects.includes(e));
   // An answer that does more than answer, or that allows something, needs all of the question on the card.
-  const here = answers.filter(a => a.remote === "tap" && a.effect !== "delete" && a.effect !== "lasting"
+  let here = answers.filter(a => a.remote === "tap" && a.effect !== "delete" && a.effect !== "lasting"
     && !(budget.short && (a.effect || ask.kind === "approval" && !/^(deny|decline|refuse|no)$/.test(a.id))));
+  // A step only the user can do at the computer (Desktop Control's "Do this yourself": a sign-in, a code, a consent prompt) has
+  // no buttons: "Stop" would be the only one, and look like the answer.
+  if (here.every(a => a.id === "stop") && here.length < answers.length) here = [];
   if (!here.length) facts.length = 0;
   const there = answers.filter(a => !here.includes(a)).map(a => choices.get(a)!.label);
   return {
     key: i.key, version: ask.version, ...(i.ref ? { ref: i.ref } : {}), title, from, essence: essence === title ? "" : essence, ...(effect ? { effect: attentionText(EFFECT[effect], lang) } : {}), facts,
     choices: here.map(a => choices.get(a)!),
-    // Also a step only the user can do (Desktop Control's "Do this yourself": a sign-in, a code, a consent prompt).
     ...(!here.length ? { computer: `${attentionText(WORDS.doComputer, lang)} ${title}` }
       : there.length || budget.short ? { computer: [there.length ? `${attentionText(WORDS.someComputer, lang)} ${there.join(", ")}` : "", budget.short ? attentionText(WORDS.shortened, lang) : ""].filter(Boolean).join("\n") } : {}),
     since: Date.parse(i.openedAt ?? i.raisedAt) || 0, ...(ask.expiresAt ? { until: Date.parse(ask.expiresAt) } : {}),

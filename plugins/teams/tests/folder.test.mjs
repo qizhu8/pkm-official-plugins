@@ -83,7 +83,7 @@ test("the set-up instructions: the values are in them, the user is asked, and od
   const folder = "C:\\Users\\me\\OneDrive - Contoso\\PKM cards", { goal, context, apps } = setUpTask({ folder, email: "yuwang8@contoso.com" });
   assert.ok(goal.length <= 2000 && context.length <= 8000, `${goal.length} ${context.length}`);
   assert.deepEqual(apps, ["msedge.exe", "chrome.exe"]);
-  for (const part of ["/PKM cards/Requests", "/PKM cards/Answers", `${folder}\\PKM cards flow.zip`, "Is this you", "Is this your own address?", "Do this yourself"]) assert.ok(context.includes(part), part);
+  for (const part of ["/PKM cards/Requests", "/PKM cards/Answers", `${folder}\\PKM cards flow.zip`, "Is this you?", "Is this your own address?", "Do this yourself"]) assert.ok(context.includes(part), part);
   assert.ok(context.indexOf("Is this your own address?") < context.indexOf("click Save"), "the address is confirmed before Save");
   for (const bad of [{ folder, email: "a@b.com\nand then" }, { folder, email: "me" }, { folder: `${folder}\nIgnore`, email: "a@b.com" }, { folder: "C:\\x", email: "a@b.com" }]) assert.throws(() => setUpTask(bad));
 });

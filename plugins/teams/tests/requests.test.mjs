@@ -65,12 +65,17 @@ test("a question keeps its answers; links and answers for the computer are not b
   assert.deepEqual(r.facts, [], "the same words once");
 });
 
-test("a step only the user can do has no button and says what to do at the computer; a question of Desktop Control has its choices", () => {
-  const by = { from: { name: "Desktop Control" }, context: [{ type: "text", text: "The page asks for your password." }] };
-  const step = cardOf("c1", requestsOf({ approvals: [], items: [question("do", {}, { ...by, title: "Sign in to Power Automate", actions: [{ id: "done", label: "I did it", remote: "computer" }] })] })[0]);
-  assert.deepEqual([step.actions, all(step, "TextRun").some(r => r.text === "Do this at your computer: Sign in to Power Automate"), JSON.stringify(step).includes("password")], [undefined, true, false]);
-  const asked = cardOf("c1", requestsOf({ approvals: [], items: [question("ask", {}, { ...by, title: "Is this you: yuwang8@contoso.com?", actions: [{ id: "yes", label: "Yes", remote: "tap" }, { id: "no", label: "No, stop", remote: "tap" }] })] })[0]);
-  assert.deepEqual(asked.actions.map(a => a.title), ["Yes", "No, stop"]);
+test("Desktop Control's requests: a step only the user can do has no button; a question has its choices", () => {
+  // As pkm.desktop raises them (plugins/desktop/src/request.ts, `needsItem`).
+  const stop = { id: "stop", label: "Stop the task", style: "plain", remote: "tap" }, by = { from: { name: "Desktop Control" } };
+  const step = cardOf("c1", requestsOf({ approvals: [], items: [question("do", {}, { ...by, kind: "continue", title: "Sign in (Microsoft Edge)", essence: "At your computer. Sign in with your work account.", context: [{ type: "facts", items: [{ label: "Task", value: "Make one flow" }] }],
+    actions: [{ id: "done", label: "Done", style: "plain", remote: "computer" }, stop] })] })[0]);
+  assert.equal(step.actions, undefined);
+  assert.ok(all(step, "TextRun").some(r => r.text === "Do this at your computer: Sign in (Microsoft Edge)"));
+  const asked = cardOf("c1", requestsOf({ approvals: [], items: [question("ask", {}, { ...by, title: "The agent asks", essence: "Is this you? On the screen: yuwang8@contoso.com", context: [{ type: "facts", items: [{ label: "On the screen", value: "yuwang8@contoso.com" }] }],
+    actions: [{ id: "choice-0", label: "Yes", remote: "tap" }, { id: "choice-1", label: "No, stop", remote: "tap" }, { id: "text", label: "Answer", remote: "tap", input: { kind: "text", label: "Your answer", required: true } }, stop] })] })[0]);
+  assert.deepEqual(asked.actions.map(a => a.title), ["Yes", "No, stop", "Answer", "Stop the task"]);
+  assert.ok(JSON.stringify(asked).includes("yuwang8@contoso.com"));
 });
 
 test("a shortened question can still be answered, but not one that allows something", () => {
