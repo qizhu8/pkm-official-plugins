@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 23,
+  "sequence": 24,
   "plugins": [
     {
       "id": "example.hello",
@@ -717,6 +717,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "746ddba33e950057310d8b0da76ee77748bc9ee914748dbc3ee1f62fcfe1b995",
+            "size": 451981,
+            "path": "artifacts/pkm.desktop-0.3.2.tgz"
+          },
+          "manifestSha256": "11b6b001e2fecf933f0298b9aeeed5d21d13c8fc0398235e82524a4624f51076",
+          "changelog": "- **Tasks work with GitHub Copilot's models in VS Code.** The first step of every task failed with\n  \"LanguageModelChatToolMode.Required is not supported with more than one tool\".\n- Models write an action in several ways (\"key\" for \"keys\", \"CTRL+L\" for two keys, a target on \"type\"). They are understood\n  now instead of refused; text for a certain field is typed there, not wherever the focus is.\n- Tried with four Copilot models on the fake desktop, without images: 28 steps, none refused.",
+          "publishedAt": "2026-12-26T09:11:58.077Z"
+        },
+        {
           "version": "0.3.1",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1200,6 +1217,13 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.desktop": "0.3.2"
+          },
+          "changelog": "pkm.desktop 0.3.2"
+        },
+        {
           "version": "1.3.0",
           "plugins": {
             "pkm.desktop": "0.3.1"
@@ -1300,5 +1324,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T08:48:47.088Z"
+  "generatedAt": "2026-12-26T09:11:58.077Z"
 }
