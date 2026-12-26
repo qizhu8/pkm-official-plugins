@@ -158,8 +158,7 @@ yet add it to `desktop_task`.
 
 ### Tasks another plugin asks for
 
-`pkm.desktop` v1 `tasks.start {goal, context?, apps?}` → `{taskId}` lets another plugin ask for a task (for example Teams, to
-set itself up). It needs the privilege `desktop.tasks`, which the user gives when they install that plugin and which allows
+`pkm.desktop` v1 `tasks.start {goal, context?, apps?}` → `{taskId}` lets another plugin ask for a task. It needs the privilege `desktop.tasks`, which the user gives when they install that plugin and which allows
 nothing else (PKM with kernel 0.2.0; an older PKM has no such privilege, so there nobody may).
 
 - **You allow every task**, on the screen or in PKM. The card says *Asked by the plugin Teams (pkm.teams)*: its own name and
@@ -168,6 +167,31 @@ nothing else (PKM with kernel 0.2.0; an older PKM has no such privilege, so ther
   yours, change none of its rules and answer none of its questions to you.
 - `tasks.get`, `tasks.list` and `tasks.stop` give a plugin only its own tasks, and of them only the state, the number of
   steps and why it ended; never the steps, the screen or your answers. It cannot allow, resume or answer anything.
+
+### Your own Teams chat
+
+`pkm.desktop` v1 `teams.*` lets one kind of plugin (privilege `desktop.teams`, PKM with kernel 0.3.0) read and answer **your
+own chat** in Microsoft Teams. You allow it once, on PKM's approval card, until you turn it off.
+
+| Method | Does |
+| --- | --- |
+| `teams.ask`, `teams.state`, `teams.end` | ask for your permission, how it is, give it back |
+| `teams.read {after, known?, waitMs?}` | your messages newer than `after`; waits for one. Long ones come without their text |
+| `teams.open` | shows the chat in Teams, for reading |
+| `teams.send {text}` | writes one answer: plain text that starts with `PKM: ` |
+
+- The helper runs for this as its own process (`--teams 48:notes`) that can do nothing else. The chat is fixed there; a caller
+  cannot name a chat, a link or a person.
+- It knows Teams by its signed package and the parts of its window by their ids, never by words. A missing or double part is
+  `different`: nothing is done.
+- `teams.open` and `teams.send` work only while nobody used the computer for a minute, or it is locked, and end when you touch it.
+- **An answer is sent only if the box holds exactly its text, once, for 1.5 s, and again right before Send.** A draft of yours is
+  left alone. States: `sent` (Teams shows its sign for a sent message), `pending` (shown without the sign), `unconfirmed` (not
+  seen), `draft`, `leftover` (an old text of PKM is in the box), `twice`, `text-differs`, `not-filled`, `not-opened`, `in-use`,
+  `no-teams`, `different`, `changed`, `not-sent`, `refused`. `left`: PKM's text is still in the box.
+- `cost` in `teams.read` counts the looks at the chat (every 2 s) and the time they took.
+- When Teams changed: the ids are at the top of `helper/src/core/teams.rs`; the tests use a copy of a real window
+  (`helper/fixtures`, ids masked, texts only as lengths).
 
 `pkm.desktop` v1 (PKM's UI): `status`, `tasks.get|list`, `user.grant|control|confirm|answer` (only a click: a view call with
 `userAction`, a local user client, or pkm.chat relaying its view's click), `history.clear`. `pkm.computer` v2

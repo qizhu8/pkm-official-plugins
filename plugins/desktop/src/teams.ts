@@ -1,10 +1,10 @@
 /**
  * The user's own chat in Microsoft Teams, for a plugin the user allows it (`pkm.desktop` `teams.*`, privilege
- * `desktop.teams`): read what they write there, write an answer there. Nothing else can be asked for: the chat, the way and
- * the address are fixed here and in the helper, which runs as its own process with this one ability (`--teams`).
+ * `desktop.teams`): read what they write there, write an answer there. Nothing else can be asked for: the chat and the way
+ * are fixed here and in the helper, which runs as its own process with this one ability (`--teams`).
  *
- * The user allows it once, on PKM's approval card, for one address. It ends when it is turned off, with `stop-all`, with the
- * emergency stop of a task, and when the address turns out not to be theirs.
+ * The user allows it once, on PKM's approval card. It ends when it is turned off, with `stop-all`, and with the emergency
+ * stop of a task.
  */
 import type { PluginContext } from "@pkm/sdk";
 import { refuse, shownName, type Asker } from "./asker.js";
@@ -23,12 +23,12 @@ const SEND_MS = 90_000;
 /** Without requests the helper ends. */
 const REST_MS = 2 * 60_000;
 
-/** `proven`: this address led to the own chat, so an answer may go there without opening the chat first. */
-interface Access { address: string; approval?: string; allowedAt?: number; proven?: boolean }
+interface Access { approval?: string; allowedAt?: number }
 export type AccessState = "off" | "asked" | "allowed" | "denied";
 /** `left`: a text of PKM is in the editor, not sent. `times`: ms since it began. */
 export interface SendResult { state: string; left: boolean; locked?: boolean; times?: Record<string, number> }
-export interface ReadResult { state: string; messages: Array<{ id: number; text?: string }>; delivered?: boolean; readMs?: number }
+/** `cost`: looks at the chat since the helper started, how long Teams took to answer them, processor time of the helper (ms). */
+export interface ReadResult { state: string; messages: Array<{ id: number; text?: string }>; delivered?: boolean; cost?: { reads: number; readMs: number; cpuMs: number } }
 
 export class TeamsAccess {
   private link: Promise<HelperLink> | null = null;
@@ -46,42 +46,40 @@ export class TeamsAccess {
   }
 
   /** What is allowed now. The approval itself is asked, so a decision made while PKM restarted counts too. */
-  async state(asker: Asker): Promise<{ access: AccessState; address?: string }> {
+  async state(asker: Asker): Promise<{ access: AccessState; allowedAt?: number }> {
     const a = await this.get(asker.id);
     if (!a) return { access: "off" };
-    if (a.allowedAt) return { access: "allowed", address: a.address };
+    if (a.allowedAt) return { access: "allowed", allowedAt: a.allowedAt };
     const { state } = await this.ctx().call<{ state: string }>("pkm.approvals", "get", { id: a.approval }, { deadlineMs: 10_000 }).catch(() => ({ state: "gone" }));
-    if (state === "pending") return { access: "asked", address: a.address };
+    if (state === "pending") return { access: "asked" };
     if (state === "approved") {
-      await this.put(asker.id, { address: a.address, allowedAt: Date.now() });
-      return { access: "allowed", address: a.address };
+      const allowedAt = Date.now();
+      await this.put(asker.id, { allowedAt });
+      return { access: "allowed", allowedAt };
     }
     await this.put(asker.id, null);
     return { access: "denied" };
   }
 
-  /** Ask the user, for this address. */
-  async ask(asker: Asker, to: unknown): Promise<{ access: AccessState; address?: string }> {
-    const address = String(to ?? "").trim().toLowerCase();
-    if (address.length > 200 || !/^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(address)) throw refuse("invalid", "address must be an e-mail address");
+  /** Ask the user, once. */
+  async ask(asker: Asker): Promise<{ access: AccessState; allowedAt?: number }> {
     const now = await this.state(asker);
-    if ((now.access === "asked" || now.access === "allowed") && now.address === address) return now;
-    await this.end(asker);
+    if (now.access === "asked" || now.access === "allowed") return now;
     const by = shownName(asker);
     const title = { en: `${by} wants to read and answer your own chat in Microsoft Teams`, "zh-hans": `${by} 想读取你在 Microsoft Teams 里与自己的聊天，并在那里回答` };
     const approval = await this.ctx().call<{ id: string }>("pkm.approvals", "request", {
-      title: title.en, action: PRIVILEGE, resource: asker.id, arguments: { plugin: asker.id, address }, operationId: `teams:${asker.id}:${Date.now()}`, timeoutMs: ASK_MS,
+      title: title.en, action: PRIVILEGE, resource: asker.id, arguments: { plugin: asker.id }, operationId: `teams:${asker.id}:${Date.now()}`, timeoutMs: ASK_MS,
       detail: {
         title, feature: { en: "Desktop Control", "zh-hans": "桌面操控" }, kind: "write", grant: "write",
         action: {
-          en: `Reads what you write in your own chat (${address}) in the Teams window on this computer, and writes answers there. Only this chat. No mouse, no keyboard, no pictures of the screen. To answer, it brings Teams to the front, only while nobody uses the computer. Until you turn it off.`,
-          "zh-hans": `读取你在这台电脑的 Teams 窗口里写给自己（${address}）的消息，并在那里写回答。只限这个聊天。不用鼠标和键盘，不截屏。回答时会把 Teams 放到最前面，且只在没有人用电脑时进行。直到你关闭为止。`,
+          en: "Reads what you write in your own chat in the Teams window on this computer, and writes answers there. Only this chat. No mouse, no keyboard, no pictures of the screen. It opens the chat and answers only while nobody uses the computer; Teams then comes to the front. Until you turn it off.",
+          "zh-hans": "读取你在这台电脑的 Teams 窗口里写给自己的消息，并在那里写回答。只限这个聊天。不用鼠标和键盘，不截屏。只在没有人用电脑时打开这个聊天和回答，这时 Teams 会到最前面。直到你关闭为止。",
         },
         target: { en: "Microsoft Teams on this computer: your own chat", "zh-hans": "这台电脑上的 Microsoft Teams：你与自己的聊天" },
         askedBy: { kind: "plugin", name: by, names: { en: by, "zh-hans": by } }, task: { kind: "adhoc" },
       } });
-    await this.put(asker.id, { address, approval: approval.id });
-    return { access: "asked", address };
+    await this.put(asker.id, { approval: approval.id });
+    return { access: "asked" };
   }
 
   /** No more access; what runs is stopped at once. */
@@ -106,15 +104,8 @@ export class TeamsAccess {
     if (link) await link.then(l => l.kill(), () => undefined);
   }
 
-  /** The user's Windows sign-in name, when it is an address: to be confirmed by them. */
-  async suggest(): Promise<string | null> {
-    return (await this.request<{ address: string | null }>("address", {}, READ_MS)).address;
-  }
-
   private async allowed(asker: Asker) {
-    const now = await this.state(asker);
-    if (now.access !== "allowed") throw refuse("not-allowed", "the user did not allow this, or turned it off");
-    return now.address!;
+    if ((await this.state(asker)).access !== "allowed") throw refuse("not-allowed", "the user did not allow this, or turned it off");
   }
 
   /**
@@ -130,18 +121,19 @@ export class TeamsAccess {
     return out;
   }
 
+  /** Shows the own chat in Teams, for reading. Only while nobody uses the computer. */
+  async open(asker: Asker): Promise<SendResult> {
+    await this.allowed(asker);
+    if (this.busy()) return { state: "in-use", left: false };
+    return this.request<SendResult>("open", { idleMs: IDLE_MS }, SEND_MS);
+  }
+
   async send(asker: Asker, text: unknown): Promise<SendResult> {
-    const to = await this.allowed(asker);
+    await this.allowed(asker);
     if (typeof text !== "string" || !text) throw refuse("invalid", "text is required");
     // A task may wait for the user with its windows open.
     if (this.busy()) return { state: "in-use", left: false };
-    const out = await this.request<SendResult>("send", { to, text, idleMs: IDLE_MS, known: (await this.get(asker.id))?.proven === true }, SEND_MS);
-    if (out.state === "wrong-address") await this.end(asker);
-    else if (["sent", "pending"].includes(out.state)) {
-      const a = await this.get(asker.id);
-      if (a?.address === to && !a.proven) await this.put(asker.id, { ...a, proven: true });
-    }
-    return out;
+    return this.request<SendResult>("send", { text, idleMs: IDLE_MS }, SEND_MS);
   }
 
   private request<T>(op: string, params: Record<string, unknown>, ms: number): Promise<T> {

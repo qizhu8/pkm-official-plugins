@@ -332,18 +332,18 @@ export function createPlugin(options: Options = {}) {
           const seen = new Set(live.map(t => t.id));
           return { tasks: [...live, ...entries.map(e => e.value).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
         },
-        /** The user's own Teams chat (teams.ts). `suggest`: also the address Windows knows them by. */
-        "teams.state": async (args: any, _c, info) => {
+        /** The user's own Teams chat (teams.ts). */
+        "teams.state": async (_args: any, _c, info) => {
           const asker = await askerOf(ctx, info, TEAMS);
-          if (!teamsPossible()) return { supported: false, access: "off" };
-          return { supported: true, ...await teams.state(asker), ...(args?.suggest ? { suggested: await teams.suggest() } : {}) };
+          return teamsPossible() ? { supported: true, ...await teams.state(asker) } : { supported: false, access: "off" };
         },
-        "teams.ask": async (args: any, _c, info) => {
+        "teams.ask": async (_args: any, _c, info) => {
           const asker = await askerOf(ctx, info, TEAMS);
           if (!teamsPossible()) throw refuse("windows-only", "this works on Windows only");
-          return teams.ask(asker, args?.address);
+          return teams.ask(asker);
         },
         "teams.read": async (args: any, _c, info) => teams.read(await askerOf(ctx, info, TEAMS), args ?? {}),
+        "teams.open": async (_args: any, _c, info) => teams.open(await askerOf(ctx, info, TEAMS)),
         "teams.send": async (args: any, _c, info) => teams.send(await askerOf(ctx, info, TEAMS), args?.text),
         "teams.end": async (_args: any, _c, info) => { await teams.end(await askerOf(ctx, info, TEAMS)); return { access: "off" }; },
         "user.grant": (args: any, _c, info) => {

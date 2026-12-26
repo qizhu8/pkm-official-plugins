@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- **The plugin Teams can read and answer your own Teams chat** ("Your Name (You)"), after you allowed it once on PKM's card.
+  It cannot name another chat. No mouse, keyboard, clipboard or pictures: the text comes in by Teams' own link, and *Send* is
+  pressed through Windows' accessibility interface, only when the box holds exactly that text, once.
+- It opens the chat and answers only while nobody uses the computer, and stops when you touch it. The emergency stop of a task
+  and *stop every session now* end it too.
+- Desktop helper 0.5.0 (rebuilt and re-pinned).
+
 ## 0.4.1
 
 - **Another plugin can ask for a task** (`pkm.desktop` `tasks.start`), if you gave it the permission for exactly this. The
