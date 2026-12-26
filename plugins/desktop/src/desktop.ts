@@ -1,3 +1,4 @@
+import { panel, PanelSender, type PanelPhase } from "./panel.js";
 /**
  * Desktop Control tasks and sessions. A task = one goal on the user's desktop, run by one session of the helper:
  *
@@ -48,6 +49,7 @@ export interface TaskRecord {
   grant?: { minutes: number; expiresAt: number; by: string };
   /** The global approval of the grant (Activity › Approvals, the VS Code notice, PKM.approvalBanner) while it is asked. */
   approvalId?: string | null;
+  next?: string;
   step: number;
   steps: StepRecord[];
   confirm: ConfirmView | null;
@@ -128,6 +130,8 @@ export class DesktopTask {
   private expiryTimer: NodeJS.Timeout | null = null;
   private stopRequested: string | null = null;
   private outside = 0;
+  private panelPhase: PanelPhase = "looking";
+  private readonly panelSender: PanelSender;
 
   constructor(
     private readonly ctx: PluginContext,
@@ -140,6 +144,7 @@ export class DesktopTask {
   ) {
     this.record = { id: randomUUID(), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
+    this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
   }
 
@@ -148,7 +153,18 @@ export class DesktopTask {
   get final() { return FINAL.includes(this.record.state); }
   get lastFrame() { return this.frame; }
 
+  setPanelPhase(phase: PanelPhase) {
+    this.panelPhase = phase;
+    this.updatePanel();
+  }
+
+  private updatePanel() {
+    if (this.final) this.panelSender.close();
+    else if (this.record.startedAt !== undefined) this.panelSender.update(panel(this.record, this.panelPhase, this.lang));
+  }
+
   private changed(durable = false) {
+    this.updatePanel();
     for (const w of [...this.waiters]) w();
     this.onChange(this, durable);
   }
@@ -357,6 +373,7 @@ export class DesktopTask {
 
   /** A fresh frame as a memory-only blob (the previous one is released), with the UI tree of the foreground window. */
   async observe(options: { uiTree?: boolean; maxEdge?: number; settleMs?: number } = {}): Promise<Frame> {
+    this.setPanelPhase("looking");
     const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0,
       uiTree: options.uiTree === false ? null : { maxNodes: 150, depth: 12 } }, 20_000);
     const bytes = Buffer.from(String(r.image), "base64");
@@ -400,7 +417,8 @@ export class DesktopTask {
     return { actions: out };
   }
 
-  async act(actions: ActionV2[], intent: string, expect?: Expectation[]): Promise<ActV2Result> {
+  async act(actions: ActionV2[], intent: string, expect?: Expectation[], next?: string): Promise<ActV2Result> {
+    this.record.next = next?.trim() || undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
     const problems = checkParamsV2("act", { sessionId: this.id, actions, intent }, bounds);
