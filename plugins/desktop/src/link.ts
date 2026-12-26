@@ -16,6 +16,8 @@ export interface HelperLink {
   request<T = any>(op: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
   onEvent(listener: (e: HelperEvent) => void): () => void;
   close(): Promise<void>;
+  /** End it at once, whatever it is doing. */
+  kill(): Promise<void>;
   readonly alive: boolean;
 }
 
@@ -147,7 +149,7 @@ export class ProcessLink implements HelperLink {
     if (link.wire.closed) throw link.wire.closed;
     if (!(await ready)) {
       link.closing = true;
-      await link.kill();
+      await link.killProcess();
       const message = `the desktop helper started but was not ready within 15 s${link.tail()}`;
       ctx.log.warn(message);
       throw new Error(message);
@@ -189,7 +191,7 @@ export class ProcessLink implements HelperLink {
     const problem = await this.read("stdout");
     // The kernel also reports a failed read as the end of the stream: only the process itself tells whether it exited.
     const exit = await this.ctx.call<ProcessEnd>("pkm.process", "wait", { process: this.process }, { deadlineMs: 3000 }).catch(() => null);
-    if (!exit) await this.kill();
+    if (!exit) await this.killProcess();
     await Promise.race([errors, pause(500)]);
     const step = stepWords(this.wire.pending, this.wire.last);
     const message = `${exit ? `the desktop helper exited ${step}: ${exitWords(exit)}`
@@ -206,8 +208,13 @@ export class ProcessLink implements HelperLink {
       .catch(error => this.ctx.log.warn(`releasing keys and mouse buttons: ${(error as Error).message}`));
   }
 
-  private async kill() {
+  private async killProcess() {
     await this.ctx.call("pkm.process", "kill", { process: this.process, signal: "KILL" }, { deadlineMs: 4000 }).catch(() => undefined);
+  }
+  async kill() {
+    this.closing = true;
+    this.wire.close(new Error("the desktop helper was stopped"));
+    await this.killProcess();
   }
 
   /** Its last error lines, as the end of a message. */
@@ -224,7 +231,7 @@ export class ProcessLink implements HelperLink {
     this.closing = true;
     try { await this.wire.request("exit", {}, 3000); } catch { /* exiting */ }
     const exited = await this.ctx.call("pkm.process", "wait", { process: this.process }, { deadlineMs: 4000 }).then(() => true, () => false);
-    if (!exited) await this.kill();
+    if (!exited) await this.killProcess();
     this.wire.close(new Error("closed"));
   }
 }

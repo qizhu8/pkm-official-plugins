@@ -8,6 +8,7 @@
  *   `user.grant`, `user.control`, `user.confirm`, `user.answer` (accepted only from a click: a view call with `userAction`, a local
  *   user client, or pkm.chat relaying its view's click).
  * - `pkm.desktop` `tasks.start|stop|get|list` for other plugins with the privilege `desktop.tasks`, for their own tasks (asker.ts).
+ * - `pkm.desktop` `teams.*` for a plugin with the privilege `desktop.teams`: the user's own Teams chat, nothing else (teams.ts).
  * - `pkm.computer` v2 (environment `local-desktop`) for other agents that run their own loop.
  *
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
@@ -15,11 +16,12 @@
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
-import { askerOf, notYours, readTask, stateFor, type Asker } from "./asker.js";
+import { askerOf, notYours, readTask, refuse, stateFor, type Asker } from "./asker.js";
 import { DEFAULTS, DesktopTask, grantCard, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
+import { OWN_CHAT, PRIVILEGE as TEAMS, TeamsAccess } from "./teams.js";
 import { systemLang, words, type Lang } from "./text.js";
 
 export { review } from "./safety.js";
@@ -32,6 +34,8 @@ export type { HelperLink } from "./link.js";
 export interface Options {
   /** Start the helper for a task (default: the pinned helper through pkm.process). */
   link?: (ctx: PluginContext, executionId?: string) => Promise<HelperLink>;
+  /** Start the helper for the user's own Teams chat. */
+  teams?: (ctx: PluginContext) => Promise<HelperLink>;
   /** The helper program and its arguments (default: the pinned helper). */
   helper?: string[];
   timing?: Partial<Timing>;
@@ -80,6 +84,14 @@ export function createPlugin(options: Options = {}) {
     return ProcessLink.start(ctx, program, executionId);
   }
 
+  const teams = new TeamsAccess(() => ctx, async () => {
+    if (options.teams) return options.teams(ctx);
+    const program = helperPath(ctx);
+    if (!program) throw refuse("windows-only", "this works on Windows only");
+    return ProcessLink.start(ctx, program, undefined, ["--teams", OWN_CHAT]);
+  }, () => !!current && !current.final);
+  const teamsPossible = () => !!options.teams || !!helperPath(ctx);
+
   /** A started helper that reaches the desktop and can draw `card`; throws, with the helper closed, when it cannot. */
   async function readyLink(card: Record<string, unknown>, executionId?: string): Promise<{ link: HelperLink; version: string }> {
     const link = await startLink(executionId);
@@ -110,6 +122,8 @@ export function createPlugin(options: Options = {}) {
       throw error;
     }
     const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat);
+    // The emergency stop means everything PKM does on this screen.
+    link.onEvent(e => { if (e.event === "stop" && e.reason !== "overlay") void teams.endAll().catch(error => ctx.log.warn(`turning Teams access off: ${(error as Error).message}`)); });
     tasks.set(task.id, task);
     current = task;
     const beat = setInterval(() => void ctx.executions.heartbeat(execution.id, execution.epoch, { leaseMs: LEASE_MS }).catch(() => undefined), LEASE_MS / 3);
@@ -238,6 +252,7 @@ export function createPlugin(options: Options = {}) {
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
     },
     async deactivate() {
+      await teams.stop();
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
     },
     events: {
@@ -254,7 +269,7 @@ export function createPlugin(options: Options = {}) {
       "stop-all": async () => {
         const live = [...tasks.values(), ...sessions.values()].filter(t => !t.final);
         for (const t of live) await t.end("stopped", "you stopped every session");
-        return { stopped: live.length };
+        return { stopped: live.length, teams: await teams.endAll() > 0 };
       },
     },
     tools: {
@@ -317,6 +332,20 @@ export function createPlugin(options: Options = {}) {
           const seen = new Set(live.map(t => t.id));
           return { tasks: [...live, ...entries.map(e => e.value).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
         },
+        /** The user's own Teams chat (teams.ts). `suggest`: also the address Windows knows them by. */
+        "teams.state": async (args: any, _c, info) => {
+          const asker = await askerOf(ctx, info, TEAMS);
+          if (!teamsPossible()) return { supported: false, access: "off" };
+          return { supported: true, ...await teams.state(asker), ...(args?.suggest ? { suggested: await teams.suggest() } : {}) };
+        },
+        "teams.ask": async (args: any, _c, info) => {
+          const asker = await askerOf(ctx, info, TEAMS);
+          if (!teamsPossible()) throw refuse("windows-only", "this works on Windows only");
+          return teams.ask(asker, args?.address);
+        },
+        "teams.read": async (args: any, _c, info) => teams.read(await askerOf(ctx, info, TEAMS), args?.after),
+        "teams.send": async (args: any, _c, info) => teams.send(await askerOf(ctx, info, TEAMS), args?.text),
+        "teams.end": async (_args: any, _c, info) => { await teams.end(await askerOf(ctx, info, TEAMS)); return { access: "off" }; },
         "user.grant": (args: any, _c, info) => {
           const by = needUser(info, args);
           const ok = find(args?.taskId).decideGrant(args?.decision === "allow", Number(args?.minutes) || undefined, by);

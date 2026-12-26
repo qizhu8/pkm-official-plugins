@@ -13,14 +13,14 @@ const MAX = { goal: 2000, context: 8000 };
 export interface Asker { id: string; name: string }
 export const shownName = (a: Asker) => `${a.name} (${a.id})`;
 
-const refuse = (reason: string, message: string) => Object.assign(new Error(message), { name: "PkmCallError", outcome: "rejected", reason });
+export const refuse = (reason: string, message: string) => Object.assign(new Error(message), { name: "PkmCallError", outcome: "rejected", reason });
 
-/** The calling plugin, if the user lets it ask for tasks. PKM's own record decides; an older PKM has none and nobody may. */
-export async function askerOf(ctx: PluginContext, info: CallInfo): Promise<Asker> {
-  if (!info.caller) throw refuse("plugins-only", "tasks.start is for plugins; agents use the tool desktop_task");
+/** The calling plugin, if the user gave it `privilege`. PKM's own record decides; an older PKM has none and nobody may. */
+export async function askerOf(ctx: PluginContext, info: CallInfo, privilege = PRIVILEGE): Promise<Asker> {
+  if (!info.caller) throw refuse("plugins-only", privilege === PRIVILEGE ? "tasks.start is for plugins; agents use the tool desktop_task" : "this is for plugins");
   const { plugins } = await ctx.call<{ plugins: Array<{ id: string; name?: string; enabled?: boolean; grantedPrivileges?: string[] }> }>("pkm.kernel", "plugins", {}, { deadlineMs: 10_000 });
   const p = plugins.find(x => x.id === info.caller);
-  if (!p?.grantedPrivileges?.includes(PRIVILEGE)) throw refuse("privilege-required", `${info.caller} may not ask Desktop Control for a task: it needs the permission ${PRIVILEGE}`);
+  if (!p?.grantedPrivileges?.includes(privilege)) throw refuse("privilege-required", `${info.caller} may not ask Desktop Control for this: it needs the permission ${privilege}`);
   return { id: p.id, name: clean(p.name, 30) || p.id };
 }
 
