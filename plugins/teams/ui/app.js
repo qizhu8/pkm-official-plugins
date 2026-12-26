@@ -25,11 +25,12 @@
     const [chip, tone] = s.problem ? ["problem", "err"] : busy ? ["setup", "info"] : waits ? ["test", "warn"] : s.status === "on" ? ["on", "ok"] : ["off", "idle"];
     $("chip").textContent = t(`tm.chip.${chip}`);
     $("chip").className = `pkm-chip ${tone}`;
-    const show = { yes: s.status === "confirm", no: s.status === "confirm", stop: busy, take: s.problem?.reason === "other-computer", on: s.status === "paused" && !busy, test: s.ready && !busy && s.status !== "confirm",
+    const show = { yes: s.status === "confirm", no: s.status === "confirm", stop: busy, take: s.problem?.reason === "other-computer", on: s.status === "paused" && !busy, test: s.ready && !busy && (s.status === "on" || s.status === "test" || steps),
       again: s.windows && !busy && !waits && !again && s.status !== "off", off: !busy && (s.status === "on" || s.status === "test") };
     for (const [id, shown] of Object.entries(show)) $(id).hidden = !shown;
     $("buttons").hidden = !Object.values(show).some(Boolean);
     $("form").hidden = !form;
+    $("hint").hidden = s.ready;
     if (!typed) { $("folder").value = s.folder; $("email").value = s.email; }
     $("why").hidden = !why;
     $("why").textContent = why ? t(`tm.desktop.${why.why}`, { text: why.text ?? "" }) : "";

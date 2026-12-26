@@ -10,7 +10,7 @@
   <script src="locales/zh-hans.js"></script>
   <style>
     .tm-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
-    .tm-grow { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+    .tm-grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
     .tm-field { flex: 1 1 260px; min-width: 0; }
     .tm-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); }
     .tm-stack p, .tm-stack ol { margin: 0; }
@@ -46,7 +46,7 @@
       </div>
 
       <div id="form" class="pkm-card tm-stack" hidden>
-        <p data-i18n="tm.setup.hint">First make an empty folder in your work OneDrive.</p>
+        <p id="hint" data-i18n="tm.setup.hint">First make an empty folder in your work OneDrive.</p>
         <div class="pkm-form-row">
           <label class="pkm-form-field tm-field"><span data-i18n="tm.folder">The folder</span><input id="folder" class="pkm-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="tm.folder.example" placeholder="C:\Users\you\OneDrive - Company\PKM cards"></label>
           <label class="pkm-form-field tm-field"><span data-i18n="tm.email">Your work e-mail address</span><input id="email" class="pkm-input" type="email" autocomplete="off"></label>
