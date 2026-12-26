@@ -38,7 +38,7 @@ PKM.i18n.register("zh-hans", {
   "tm.task.needs-grant": "请在屏幕上允许桌面操控。",
   "tm.task.running": "桌面操控正在设置，请看着屏幕。",
   "tm.task.needs-you": "桌面操控需要你，请看屏幕。",
-  "tm.task.denied": "你没有允许桌面操控，未做任何更改。",
+  "tm.task.denied": "你没有允许桌面操控。Teams 处于关闭状态。",
   "tm.task.stopped": "没有完成就停止了。Teams 处于关闭状态。",
   "tm.task.failed": "桌面操控未能完成。Teams 处于关闭状态。",
   "tm.desktop.missing": "没有安装桌面操控。你可以手动设置：",

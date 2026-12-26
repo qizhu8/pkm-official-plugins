@@ -38,7 +38,7 @@ PKM.i18n.register("en", {
   "tm.task.needs-grant": "Allow Desktop Control on your screen.",
   "tm.task.running": "Desktop Control is setting it up. Watch your screen.",
   "tm.task.needs-you": "Desktop Control needs you. Look at your screen.",
-  "tm.task.denied": "You did not allow Desktop Control. Nothing was changed.",
+  "tm.task.denied": "You did not allow Desktop Control. Teams is off.",
   "tm.task.stopped": "Stopped before it was finished. Teams is off.",
   "tm.task.failed": "Desktop Control could not finish. Teams is off.",
   "tm.desktop.missing": "Desktop Control is not installed. You can do it by hand:",
