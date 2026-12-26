@@ -19,6 +19,10 @@ version removes the crashes that were found, and says what happened if it ends a
 - **Checked before you are asked**: a model that can see images (else each model source with why it cannot be used), and
   that the helper starts and can draw the permission card. `desktop_status` shows the same check. A model source you are
   not signed in to is skipped. Where your mouse and keyboard cannot be watched, no session starts.
+- **Precision touchpads**: a click on a card or the status bar counts when Windows says it comes from hardware (mouse,
+  touchpad, touch, pen), so a touchpad can press Allow; clicks sent by other software or by PKM are refused as before.
+  Touchpad movement and taps, which Windows may report without a device, now pause the agent. So does other software
+  that moves the mouse or types while a task runs, such as remote control or the on-screen keyboard; it can never resume.
 - `focus_app` no longer opens the menu bar of the app: what was typed next could go to its menus.
 - Chinese button labels have enough room; names split between two reads of the helper's output stay readable.
 - Desktop helper 0.3.1 (rebuilt and re-pinned).

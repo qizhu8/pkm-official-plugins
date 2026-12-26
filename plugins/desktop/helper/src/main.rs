@@ -19,7 +19,7 @@ mod win;
 
 use crate::core::engine::{self, Mapping};
 use crate::core::frame;
-use crate::core::guard::{EscEsc, Interrupt, MouseMotion, Stop};
+use crate::core::guard::{EscEsc, InputFrom, Interrupt, MouseMotion, Stop};
 use crate::core::held::{self, Held};
 use crate::core::motion::Speed;
 use crate::core::report::{self, lock};
@@ -121,6 +121,8 @@ pub struct Shared {
     seq: AtomicU64,
     snapshot: AtomicU64,
     last_physical: AtomicU64,
+    /// When we last sent input ourselves.
+    pub(crate) last_sent: AtomicU64,
     /// Physical input does not count as taking over until then: the hand that just clicked Allow or Resume.
     grace_until: AtomicU64,
     watch: Mutex<(EscEsc, MouseMotion)>,
@@ -205,6 +207,17 @@ impl Shared {
         self.emit(event);
     }
 
+    /// The user took over. An event without a device tells how long ago we sent input: always a few ms would mean that
+    /// Windows drops our tag and the agent pauses itself.
+    fn taken_over(&self, reason: &str, from: InputFrom) {
+        let mut event = json!({ "event": "takeover", "reason": reason });
+        if from == InputFrom::Unnamed {
+            event["device"] = json!(false);
+            event["sinceOwnMs"] = json!(now_ms().saturating_sub(self.last_sent.load(Ordering::SeqCst)));
+        }
+        self.pause(event);
+    }
+
     fn stop(&self, reason: &str) {
         let active = lock(&self.session).active;
         if !active {
@@ -214,23 +227,27 @@ impl Shared {
         self.emit(json!({ "event": "stop", "reason": reason }));
     }
 
-    /// A physical mouse event (not ours). `over_overlay`: the pointer is on a card or the status bar (moving there to
+    /// The user's mouse (`from`: never ours). `over_overlay`: the pointer is on a card or the status bar (moving there to
     /// click Stop or Send now is not taking over).
-    pub fn physical_mouse(&self, dx: i32, dy: i32, button_or_wheel: bool, over_overlay: bool) {
+    pub fn physical_mouse(&self, dx: i32, dy: i32, button_or_wheel: bool, over_overlay: bool, from: InputFrom) {
         let now = now_ms();
-        self.last_physical.store(now, Ordering::SeqCst);
+        // Software that nudges the mouse to keep the PC awake does not show that the user is there.
+        if from == InputFrom::Device {
+            self.last_physical.store(now, Ordering::SeqCst);
+        }
         if over_overlay || now < self.grace_until.load(Ordering::SeqCst) {
             return;
         }
         let moved = lock(&self.watch).1.delta(dx, dy, now);
         if moved || button_or_wheel {
-            self.pause(json!({ "event": "takeover", "reason": if button_or_wheel { "click" } else { "mouse" } }));
+            self.last_physical.store(now, Ordering::SeqCst);
+            self.taken_over(if button_or_wheel { "click" } else { "mouse" }, from);
         }
     }
 
-    /// A physical key press (not ours): Esc twice stops, Ctrl+Alt+Space stops, Ctrl+Alt+P pauses or resumes; any other
-    /// key takes over.
-    pub fn physical_key(&self, vk: u16, ctrl: bool, alt: bool) {
+    /// The user's key press (`from`: never ours): Esc twice stops, Ctrl+Alt+Space stops, Ctrl+Alt+P pauses or resumes
+    /// (resumes only from a named keyboard); any other key takes over.
+    pub fn physical_key(&self, vk: u16, ctrl: bool, alt: bool, from: InputFrom) {
         use crate::core::keys::*;
         let now = now_ms();
         self.last_physical.store(now, Ordering::SeqCst);
@@ -241,7 +258,11 @@ impl Shared {
         }
         if ctrl && alt && vk == VK_P {
             let paused = lock(&self.session).paused;
-            if paused { self.emit(json!({ "event": "resume", "by": "shortcut" })) } else { self.pause(json!({ "event": "takeover", "reason": "shortcut" })) }
+            if !paused {
+                self.taken_over("shortcut", from);
+            } else if from == InputFrom::Device {
+                self.emit(json!({ "event": "resume", "by": "shortcut" }));
+            }
             return;
         }
         if vk == VK_ESCAPE && lock(&self.watch).0.press(now) {
@@ -251,11 +272,12 @@ impl Shared {
         if matches!(vk, VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN) || now < self.grace_until.load(Ordering::SeqCst) {
             return;
         }
-        self.pause(json!({ "event": "takeover", "reason": "keyboard" }));
+        self.taken_over("keyboard", from);
     }
 
     /// A physical click on a card button or the status bar.
     pub fn overlay_click(&self, card: &str, button: &str) {
+        self.last_physical.store(now_ms(), Ordering::SeqCst);
         if card == "status" {
             match button {
                 "stop" => self.stop("overlay"),
@@ -520,13 +542,15 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             if p["respectGrace"] != true {
                 shared.grace_until.store(0, Ordering::SeqCst);
             }
+            let from = InputFrom::raw(p["device"] != false, false, Default::default());
             match p["kind"].as_str().unwrap_or("mouse") {
-                "mouse" => shared.physical_mouse(40, 0, false, false),
+                "mouse" => shared.physical_mouse(p["dx"].as_i64().unwrap_or(40) as i32, 0, false, false, from),
                 "esc" => {
-                    shared.physical_key(VK_ESCAPE, false, false);
-                    shared.physical_key(VK_ESCAPE, false, false);
+                    shared.physical_key(VK_ESCAPE, false, false, from);
+                    shared.physical_key(VK_ESCAPE, false, false, from);
                 }
-                "shortcut" => shared.physical_key(VK_SPACE, true, true),
+                "shortcut" => shared.physical_key(VK_SPACE, true, true, from),
+                "resume" => shared.physical_key(crate::core::keys::VK_P, true, true, from),
                 "card" => shared.overlay_click(p["card"].as_str().unwrap_or(""), p["button"].as_str().unwrap_or("")),
                 "lock" => shared.session_event("lock"),
                 other => return Some(Err(format!("unknown physical input {other}"))),
@@ -691,7 +715,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
-        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), grace_until: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
+        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
         mapping: Mutex::new(Mapping { scale: 1.0, origin: Point::default() }), backend, unwatched: None,
     };
     #[cfg(windows)]

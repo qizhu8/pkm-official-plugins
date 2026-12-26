@@ -6,6 +6,7 @@
 //! No `uiAccess`, never elevated: Windows itself keeps our input out of admin windows, UAC and the secure desktop.
 
 use crate::core::frame::Bgra;
+use crate::core::guard::{physical_click, InputFrom, Source};
 use crate::core::held::{self, Held};
 use crate::core::keys::{self, Key};
 use crate::core::overlay::{Cmd, Color, Draw, Op, Style, View, Win, PINK, PURPLE};
@@ -41,6 +42,7 @@ const WM_COMMAND_QUEUE: u32 = WM_APP + 1;
 const WM_SESSION_CHANGE: u32 = 0x02B1;
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
+/// The last button event of a named device on the overlay.
 static LAST_PHYSICAL_BUTTON: AtomicU64 = AtomicU64::new(0);
 
 fn rect_of(r: RECT) -> Rect {
@@ -268,6 +270,9 @@ fn tree(max_nodes: usize, depth: usize) -> Vec<Node> {
 // ---- input ------------------------------------------------------------------------------------------------------------
 
 fn send(inputs: &[INPUT]) {
+    if let Some(shared) = SHARED.get() {
+        shared.last_sent.store(now_ms(), Ordering::SeqCst);
+    }
     unsafe {
         SendInput(inputs, std::mem::size_of::<INPUT>() as i32);
     }
@@ -766,10 +771,24 @@ fn paint(hwnd: HWND) {
     }
 }
 
+/// Where Windows says the message being handled comes from; unknown for posted and sent ones.
+fn source() -> Source {
+    let mut s = INPUT_MESSAGE_SOURCE::default();
+    match unsafe { GetCurrentInputMessageSource(&mut s) } {
+        Ok(()) => Source { device: s.deviceType.0, origin: s.originId.0 },
+        Err(_) => Source::default(),
+    }
+}
+
 fn click(hwnd: HWND, at: Point) -> Option<(String, String)> {
-    // Only physical clicks: not ours (the tag), and a physical button event just happened.
-    let extra = unsafe { GetMessageExtraInfo() }.0 as usize;
-    if extra == TAG || now_ms().saturating_sub(LAST_PHYSICAL_BUTTON.load(Ordering::SeqCst)) > 1500 {
+    let tagged = unsafe { GetMessageExtraInfo() }.0 as usize == TAG;
+    let source = source();
+    let since_button = now_ms().saturating_sub(LAST_PHYSICAL_BUTTON.load(Ordering::SeqCst));
+    if source != Source::default() {
+        // That button event was this click's: it does not vouch for a message posted after it.
+        LAST_PHYSICAL_BUTTON.store(0, Ordering::SeqCst);
+    }
+    if !physical_click(tagged, source, since_button) {
         return None;
     }
     let (width, height) = client(hwnd);
@@ -791,31 +810,31 @@ fn raw_input(lparam: LPARAM) {
             return;
         }
         let raw = &*(buf.as_ptr() as *const RAWINPUT);
-        // SendInput events (ours, or other software's) have no device.
-        if raw.header.hDevice.0.is_null() {
-            return;
-        }
+        // Without a device: SendInput (ours has the tag), and also precision touchpads.
+        let named = !raw.header.hDevice.0.is_null();
         if raw.header.dwType == RIM_TYPEMOUSE.0 {
             let m = raw.data.mouse;
-            if m.ulExtraInformation as usize == TAG {
+            let from = InputFrom::raw(named, m.ulExtraInformation as usize == TAG, source());
+            if from == InputFrom::Ours {
                 return;
             }
             let flags = m.Anonymous.Anonymous.usButtonFlags as u32;
             let button = flags & 0x0155 != 0 || flags & (RI_MOUSE_WHEEL as u32 | RI_MOUSE_HWHEEL as u32) != 0;
-            if flags & 0x0155 != 0 {
-                LAST_PHYSICAL_BUTTON.store(now_ms(), Ordering::SeqCst);
-            }
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
             let over = shared.overlay.hit(Point { x: p.x, y: p.y });
-            shared.physical_mouse(m.lLastX, m.lLastY, button, over);
+            if from == InputFrom::Device && over && flags & 0x03FF != 0 {
+                LAST_PHYSICAL_BUTTON.store(now_ms(), Ordering::SeqCst);
+            }
+            shared.physical_mouse(m.lLastX, m.lLastY, button, over, from);
         } else if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
             let k = raw.data.keyboard;
-            if k.ExtraInformation as usize == TAG || k.Flags as u32 & RI_KEY_BREAK as u32 != 0 {
+            let from = InputFrom::raw(named, k.ExtraInformation as usize == TAG, source());
+            if from == InputFrom::Ours || k.Flags as u32 & RI_KEY_BREAK as u32 != 0 {
                 return;
             }
             let down = |vk: u16| GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0;
-            shared.physical_key(k.VKey, down(keys::VK_CONTROL), down(keys::VK_MENU));
+            shared.physical_key(k.VKey, down(keys::VK_CONTROL), down(keys::VK_MENU), from);
         }
     }
 }

@@ -75,6 +75,21 @@ The overlay is plain data in `helper/src/core/overlay.rs`: commands and timers g
 come out, and `win.rs` carries them out afterwards. Windows sends messages to our window procedure while a window or
 drawing call is still running, so nothing may hold that state across such a call.
 
+## Who may click and who takes over
+
+| Input | Press a card or status bar button | While a task runs |
+|---|---|---|
+| Your mouse, touchpad, touch or pen (Windows says *hardware*) | yes | pauses it |
+| Without a device (some touchpads, the on-screen keyboard, remote control and other software) | only if Windows says *hardware* | pauses or stops it, never resumes |
+| Sent by other software (Windows says *injected*) | no | pauses or stops it, never resumes |
+| A mouse message posted to the window by other software | no | nothing |
+| PKM's own (marked) | no | nothing |
+
+A click whose source Windows does not name counts only within 1.5 s of a button press by a real device on the card. By
+Windows' definition *hardware* includes trusted assistive programs with UIAccess (signed and installed by an
+administrator), such as the on-screen keyboard: they can press the buttons, as they can everywhere. Movements under 6 px
+(tools that keep the PC awake) do not count; a tool that presses keys for that pauses the task.
+
 ## When it does not start or ends
 
 Before you are asked, the plugin looks for a model that can see images, starts the helper and lets it draw the permission
@@ -127,12 +142,14 @@ scripted vision model. What needs real Windows (capture, UI Automation, SendInpu
 Raw Input, the overlay) is in `files/desktop-520/acceptance.md` of the PKM design notes.
 
 **Run under Wine 9.22** (0.3.1, the shipped `win32-x64` program on a virtual screen; by hand, not part of `npm test`):
-the cards and the status bar in English and Chinese, clicks on Allow and Stop, takeover by mouse, Esc Esc, screen capture,
+the cards and the status bar in English and Chinese, clicks on Allow and Stop, takeover by mouse, Esc Esc,
+clicks, movement, keys and posted messages from another program (refused on the buttons; pausing the task), screen capture,
 focus and typing in Notepad, errors put into the overlay on purpose, and a whole task on PKM 5.1.35's Windows kernel,
 also with the helper ended by `taskkill`.
 
 **Not run on real Windows yet**: everything above, and what Wine does not have: PKM's AppContainer, UI Automation trees
-of real apps, keeping the overlay out of screen images (Wine refuses it), UAC and the lock screen, antivirus, several
-monitors and scaling. Known gap: Windows may report a precision touchpad without a device, which the helper takes for
-software input; then touchpad movement does not pause the agent and a touchpad click on the card does nothing (Esc Esc
-and the card in PKM Chat are not affected).
+of real apps, touchpads, touch and pens, keeping the overlay out of screen images (Wine refuses it), UAC and the lock
+screen, antivirus, several monitors and scaling.
+
+**To watch on the first real run**: Windows must keep PKM's mark on the agent's own input. If it does not, the agent
+pauses itself at its first step; the log then says "paused by … input without a device, … ms after its own input".

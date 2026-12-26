@@ -3,6 +3,54 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
+/// Who a raw input event is from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputFrom {
+    /// This helper's own input (it carries our tag).
+    Ours,
+    /// A mouse or keyboard Windows names.
+    Device,
+    /// No device: a precision touchpad, the on-screen keyboard, or other software. Pausing for it is the safe side, so it
+    /// counts as the user taking over; it is no proof of a person, so it never lets the agent go on.
+    Unnamed,
+}
+
+impl InputFrom {
+    /// `source`: what Windows says about the message, if it does. Input it calls injected is no device's, named or not.
+    pub fn raw(has_device: bool, tagged: bool, source: Source) -> InputFrom {
+        match (tagged, has_device && matches!(source.origin, UNAVAILABLE | HARDWARE)) {
+            (true, _) => InputFrom::Ours,
+            (_, true) => InputFrom::Device,
+            _ => InputFrom::Unnamed,
+        }
+    }
+}
+
+/// Windows' own word on where a mouse message comes from (`INPUT_MESSAGE_SOURCE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Source {
+    pub device: i32,
+    pub origin: i32,
+}
+
+const UNAVAILABLE: i32 = 0;
+const HARDWARE: i32 = 1;
+
+/// How long a button event of a named device on the overlay vouches for a click message of unknown origin.
+const VOUCH_MS: u64 = 1500;
+
+/// Whether a click on a card or the status bar was made by a person. `since_button`: ms since a button event of a named
+/// device on the overlay. Anything not known to be hardware is refused.
+pub fn physical_click(tagged: bool, source: Source, since_button: u64) -> bool {
+    const MOUSE_TOUCH_PEN_TOUCHPAD: i32 = 2 | 4 | 8 | 16;
+    match source.origin {
+        _ if tagged => false,
+        HARDWARE => source.device & MOUSE_TOUCH_PEN_TOUCHPAD != 0,
+        UNAVAILABLE => since_button <= VOUCH_MS,
+        _ => false,
+    }
+}
+
 /// Why the agent's input must stop now (shared between the input watcher and the action engine).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -88,6 +136,37 @@ mod tests {
         assert!(e.press(1500));
         assert!(!e.press(1600), "a third press starts over");
         assert!(!e.press(3000));
+    }
+
+    #[test]
+    fn a_raw_event_is_ours_only_by_its_tag() {
+        let from = |origin| Source { device: 2, origin };
+        for source in [Source::default(), from(1)] {
+            assert_eq!(InputFrom::raw(true, false, source), InputFrom::Device);
+            assert_eq!(InputFrom::raw(false, false, source), InputFrom::Unnamed, "a precision touchpad");
+            assert_eq!(InputFrom::raw(false, true, source), InputFrom::Ours);
+            assert_eq!(InputFrom::raw(true, true, source), InputFrom::Ours);
+        }
+        assert_eq!(InputFrom::raw(true, false, from(2)), InputFrom::Unnamed, "injected, although a device is named");
+    }
+
+    #[test]
+    fn only_hardware_clicks_press_a_button() {
+        const LONG_AGO: u64 = u64::MAX;
+        let from = |device, origin| Source { device, origin };
+        for (name, device) in [("mouse", 2), ("touch", 4), ("pen", 8), ("touchpad", 16)] {
+            assert!(physical_click(false, from(device, 1), LONG_AGO), "{name}: hardware, whether or not raw input named it");
+            assert!(!physical_click(true, from(device, 1), 0), "{name}: our tag");
+            for (origin, value) in [("injected", 2), ("system", 4), ("one Windows adds later", 8)] {
+                assert!(!physical_click(false, from(device, value), 0), "{name}: {origin}, even right after a real click");
+            }
+        }
+        assert!(!physical_click(false, from(1, 1), 0), "a keyboard does not click");
+        assert!(!physical_click(false, from(0, 1), 0), "hardware of no known kind");
+        // Origin unknown: only right after a button event of a named device on the overlay.
+        assert!(physical_click(false, Source::default(), 1500));
+        assert!(!physical_click(false, Source::default(), 1501));
+        assert!(!physical_click(true, Source::default(), 0));
     }
 
     #[test]
