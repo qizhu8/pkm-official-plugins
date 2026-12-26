@@ -55,6 +55,7 @@ const both = (en: string, zh: string) => ({ en, "zh-hans": zh });
 
 export const WORDS = {
   onlyComputer: both("Answer this one in PKM on your computer.", "请在电脑上的 PKM 里回答。"),
+  doComputer: both("Do this at your computer:", "请在电脑上完成："),
   allowComputer: both("You can allow this only in PKM on your computer.", "只能在电脑上的 PKM 里允许。"),
   notShown: both("Not everything can be shown here, so you can allow this only in PKM on your computer.", "此处无法显示全部内容，因此只能在电脑上的 PKM 里允许。"),
   someComputer: both("Only on your computer:", "只能在电脑上："),
@@ -225,7 +226,8 @@ function questionRequest(i: ListedItem, lang: Lang): Request | null {
   return {
     key: i.key, version: ask.version, ...(i.ref ? { ref: i.ref } : {}), title, from, essence: essence === title ? "" : essence, ...(effect ? { effect: attentionText(EFFECT[effect], lang) } : {}), facts,
     choices: here.map(a => choices.get(a)!),
-    ...(!here.length ? { computer: attentionText(WORDS.onlyComputer, lang) }
+    // Also a step only the user can do (Desktop Control's "Do this yourself": a sign-in, a code, a consent prompt).
+    ...(!here.length ? { computer: `${attentionText(WORDS.doComputer, lang)} ${title}` }
       : there.length || budget.short ? { computer: [there.length ? `${attentionText(WORDS.someComputer, lang)} ${there.join(", ")}` : "", budget.short ? attentionText(WORDS.shortened, lang) : ""].filter(Boolean).join("\n") } : {}),
     since: Date.parse(i.openedAt ?? i.raisedAt) || 0, ...(ask.expiresAt ? { until: Date.parse(ask.expiresAt) } : {}),
   };

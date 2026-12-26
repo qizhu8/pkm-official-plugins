@@ -49,6 +49,8 @@ export interface Options {
   now?(): number;
   /** Not sent before it waited this long: what is answered at the computer meanwhile never becomes a card. */
   delayMs?: number;
+  /** After this a card cannot be answered any more (the way to Teams stops waiting): a request that still waits gets a new one. */
+  lifeMs?: number;
   log?: (message: string) => void;
 }
 
@@ -80,6 +82,7 @@ export class Answers {
     this.queue = next.catch(() => undefined);
     return next;
   }
+  private over = (card: Card, now = this.now()) => !!card.until && card.until <= now || !!this.o.lifeMs && card.at + this.o.lifeMs <= now;
   private put = (id: string, card: Card | null) => this.o.store.commit({ changes: [{ key: PREFIX + id, value: card }] });
   private async all(): Promise<Map<string, Card>> {
     const out = new Map<string, Card>();
@@ -108,7 +111,7 @@ export class Answers {
       const requests = requestsOf(listed, this.o.lang?.() ?? "en"), current = new Map(requests.map(r => [r.key, r]));
       for (const [id, card] of open) {
         const same = current.get(card.key);
-        if (same?.version === card.version && !(card.until && card.until <= now)) {
+        if (same?.version === card.version && !this.over(card, now)) {
           if (card.state === "sending") retry = !await this.post(id, card, same) || retry;
         } else await this.close(id, card, same && same.version !== card.version ? this.result("changed", both("This changed. A new card follows.", "内容有变化，新的卡片随后发送。")) : this.ending(card, listed.ended));
       }
@@ -139,10 +142,18 @@ export class Answers {
         if (card.untold) { await this.tell(id, card); retry ||= !!card.untold; }
         else if (card.state === "closed" && card.at < now - KEEP_MS && current.get(card.key)?.version !== card.version) await this.put(id, null);
       }
-      for (const c of cards.values()) if (c.state === "open" && c.until) next = Math.min(next ?? c.until, c.until);
+      for (const c of cards.values()) if (c.state === "open") for (const end of [c.until, this.o.lifeMs && c.at + this.o.lifeMs]) if (end) next = Math.min(next ?? end, end);
       return retry ? Math.min(next ?? Infinity, now + 60_000) : next;
     });
   }
+
+  /** Takes every open card back (sending is turned off). An answer that is being applied is finished later. */
+  clear(): Promise<void> {
+    return this.inTurn(async () => { for (const [id, card] of await this.all()) if (card.state === "sending" || card.state === "open") await this.close(id, card, this.result("withdrawn")); });
+  }
+
+  /** Cards that can still be answered or have something to tell. */
+  open(): Promise<number> { return this.inTurn(async () => [...(await this.all()).values()].filter(c => c.state !== "closed" || c.untold).length); }
 
   /** What the user tapped. Applied at most once; anything else changes nothing and says why. */
   answer(a: Answer): Promise<Applied> {
@@ -158,7 +169,7 @@ export class Answers {
       if (!choice) return no(CHOOSE);
       if (choice.text === "required" && !text) return no(WRITE);
       if (text.length > MAX_TEXT) return no(LONG);
-      if (card.until && card.until <= this.now()) { await this.close(a.card, card, this.result("expired")); return { applied: false, result: card.result! }; }
+      if (this.over(card)) { await this.close(a.card, card, this.result("expired")); return { applied: false, result: card.result! }; }
       Object.assign(card, { state: "answering", answer: { choice: choice.id, ...(choice.text && text ? { text } : {}), at: this.now() } });
       await this.put(a.card, card);
       const applied = await this.apply(a.card, card);
@@ -190,7 +201,7 @@ export class Answers {
 
   private ending(card: Card, ended: Ended[] = []): Result {
     const e = ended.find(x => card.approval ? x.approval === card.approval : !!card.ref && x.ref === card.ref);
-    if (card.until && card.until <= this.now() || e?.reason === "expired") return this.result("expired");
+    if (this.over(card) || e?.reason === "expired") return this.result("expired");
     if (e?.reason !== "answered") return this.result("withdrawn");
     const what = e.decision === "approved" ? both("allowed", "已允许") : e.decision === "denied" ? both("not allowed", "未允许") : null;
     const where = e.answeredFrom?.place === "device" ? both(`Already answered on ${e.answeredFrom.name ?? "another device"}`, `已在${e.answeredFrom.name ?? "其他设备"}上回答`) : SAY.elsewhere;
