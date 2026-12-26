@@ -203,6 +203,26 @@ test("the helper: the hand that just clicked Allow does not take over; later mov
   assert.deepEqual(events, ["takeover", "takeover", "stop"]);
 });
 
+test("the helper: input without a device (a precision touchpad) takes over and stops, but never lets the agent go on", { skip }, async t => {
+  const link = stdioLink(bin);
+  t.after(() => link.kill());
+  await link.ready;
+  const events = [];
+  link.onEvent(e => events.push(e));
+  const seen = () => events.splice(0).map(e => [e.event, e.reason ?? e.by, e.device]);
+  await link.request("session.begin", {});
+  await link.request("sim.physical", { kind: "mouse", device: false, dx: 1 });
+  assert.deepEqual(seen(), [], "a nudge that keeps the PC awake");
+  await link.request("sim.physical", { kind: "mouse", device: false });
+  assert.deepEqual(seen(), [["takeover", "mouse", false]]);
+  await link.request("sim.physical", { kind: "resume", device: false });
+  assert.deepEqual(seen(), [], "software may not resume");
+  await link.request("sim.physical", { kind: "resume" });
+  assert.deepEqual(seen(), [["resume", "shortcut", undefined]]);
+  await link.request("sim.physical", { kind: "esc", device: false });
+  assert.deepEqual(seen(), [["stop", "esc-esc", undefined]], "it is still paused: Esc twice stops");
+});
+
 // ---- the app limit ("Apps: only …"): checked by the helper right before each input ---------------------------------
 
 const focusNotepad = () => act("Open Notepad", [{ type: "focus_app", app: "notepad" }]);

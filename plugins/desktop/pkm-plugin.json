@@ -319,7 +319,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "5a2ccd029ca3e2522befc8af95dde5a3be7dd5ae2b28853ff21217a1fa5a653b",
-    "dist/index.js": "cb4302030902537eac709171b68ae9c9c251089d6a72851f9b97b64fde6f147a"
+    "bin/win32-x64/pkm-desktop-helper.exe": "880f00560eb55b17ca9deba840e7ed23ffc165d2a0e0557ec991b689df27c318",
+    "dist/index.js": "8e49aebadade7ed8811c4a58f6a1a073ee6b5d8bbc075af551a8cc9a7e0562d8"
   }
 }

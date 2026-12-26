@@ -121,6 +121,11 @@ export class ProcessLink implements HelperLink {
     this.wire.onEvent(e => {
       if (e.event === "warning" || e.event === "error") ctx.log.warn(`desktop helper: ${String(e.warning ?? e.error)}${e.where ? ` [${String(e.where)}]` : ""}`);
     });
+    this.wire.onEvent(e => {
+      if (e.event === "takeover" && e.device === false && Number(e.sinceOwnMs) < 100) {
+        ctx.log.warn(`desktop helper: paused by ${String(e.reason)} input without a device, ${String(e.sinceOwnMs)} ms after its own input; if this happens at every step, Windows does not mark the agent's own input`);
+      }
+    });
     this.ended = new Promise(resolve => { this.wire.onEvent(e => { if (e.event === "exit") resolve(true); }); });
   }
 
