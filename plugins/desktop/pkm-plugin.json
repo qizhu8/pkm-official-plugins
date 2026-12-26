@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -338,7 +338,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "880f00560eb55b17ca9deba840e7ed23ffc165d2a0e0557ec991b689df27c318",
-    "dist/index.js": "bac8bbeeee03fdb82f4a5743b2547d1170ad7bba8bb2738f59ecac72f24f3c12"
+    "bin/win32-x64/pkm-desktop-helper.exe": "15566186d5a7437ac6246c25c5e7aa03b3a0f497aac200c2871ae049b00b0f8d",
+    "dist/index.js": "a0cd8b6a267be6fea880da6c6785650e757e794817c5b225f03dc88e46b4ba8c"
   }
 }
