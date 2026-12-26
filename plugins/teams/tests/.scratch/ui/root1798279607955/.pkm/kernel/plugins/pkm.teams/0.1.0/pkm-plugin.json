@@ -1,0 +1,113 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.teams",
+  "name": "Teams",
+  "names": {
+    "zh-hans": "Teams"
+  },
+  "description": "Optional (Preview): answer PKM on your phone in Microsoft Teams. What needs you becomes a card with buttons in your own chat; one tap answers it. Nothing to install: cards and answers are small files in your work OneDrive, and a Power Automate flow of your own posts them. Lasting permissions and sign-ins stay on your computer. Set up once on a Windows computer; your other computers can send through it.",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "dist/index.js",
+  "provides": {
+    "capabilities": {
+      "pkm.teams": 1
+    }
+  },
+  "requires": {
+    "capabilities": {
+      "pkm.needs": 1,
+      "pkm.process": 1,
+      "pkm.permissions": 1,
+      "pkm.settings": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.portal": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.desktop": {
+        "major": 1,
+        "optional": true
+      }
+    }
+  },
+  "privileges": [
+    "process",
+    "needs.answer"
+  ],
+  "resources": {
+    "memoryMb": 192
+  },
+  "events": {
+    "publish": [
+      "teams.*"
+    ],
+    "subscribe": [
+      {
+        "topic": "pkm.approval.changed",
+        "wake": true
+      },
+      {
+        "topic": "attention.changed",
+        "wake": true
+      },
+      {
+        "topic": "desktop.task.changed"
+      },
+      {
+        "topic": "desktop.task.ended",
+        "wake": true
+      }
+    ]
+  },
+  "contributes": {
+    "tools": [
+      {
+        "name": "teams_relay",
+        "description": "Internal: one of the user's own computers sends its cards through this one (called by PKM's Portal only; refused otherwise).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ]
+        },
+        "authorizes": true,
+        "mcpDeferred": true
+      }
+    ],
+    "views": [
+      {
+        "id": "teams",
+        "title": "Teams",
+        "titles": {
+          "zh-hans": "Teams"
+        },
+        "location": "main",
+        "group": "settings",
+        "entry": "ui/index.html",
+        "icon": "comment-discussion",
+        "preview": true
+      }
+    ]
+  },
+  "files": {
+    "dist/folder-helper.js": "b4a7c28ea19ecb10dd8f0b1576a3fb6428e879bf1a270f968ab42bc89075e0a2",
+    "dist/index.js": "327134061b740f0cdb853efe0e415e5f7bb1f82593677a4f9e48a47a5bca1d36",
+    "ui/app.js": "2814471b3bfa71fe49d0a9ae55cf0ff47de81a0000b8fed49358e852836cece1",
+    "ui/index.html": "4ef33b89cc17439393d71ff9fa3317f612ecbe30eed9dad7d4be67a92ec836f0",
+    "ui/locales/en.js": "a2e7574bcf0d3d55fc8c6df8bff9983fd5aa72ad198395a8eb65820cc730be40",
+    "ui/locales/zh-hans.js": "98e89de083a6eb53b027f07f4ca49ea625ad93572d43f6ac3c97183b60fb2abe",
+    "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
+    "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
+    "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
+    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc"
+  }
+}

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="settings.page.title">Settings</title>
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <script src="locales/es.js"></script>
+  <script src="locales/ja.js"></script>
+  <script src="locales/ko.js"></script>
+  <script src="locales/fr.js"></script>
+  <script src="locales/de.js"></script>
+  <script src="locales/pt-br.js"></script>
+  <script src="locales/it.js"></script>
+  <script src="locales/ru.js"></script>
+  <script src="locales/ar.js"></script>
+  <style>
+    /* The page's name for screen readers: on screen the shell's tab says it. */
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    /* Legacy page layout (panel.css): a centered column. */
+    .set-page { width: 100%; max-width: 980px; margin: 0 auto; padding-top: var(--pkm-gap-l); }
+    .set-head { margin-inline-end: auto; display: grid; gap: var(--pkm-gap-xs); min-width: 0; overflow-wrap: anywhere; }
+    .set-head p, .set-item p { margin: 0; }
+    #filter { min-width: 240px; }
+    .set-item { padding: 10px 0; border-top: 1px solid var(--pkm-border); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pkm-gap-xs); overflow-wrap: anywhere; }
+    .set-item.modified { border-inline-start: 2px solid var(--pkm-accent); padding-inline-start: 10px; }
+    .set-title { font-weight: 600; }
+    .set-key { font-size: var(--pkm-fs-s); }
+    .set-row { display: flex; flex-wrap: wrap; gap: var(--pkm-gap-s); align-items: center; }
+    .set-json, .set-lines { width: 100%; min-height: 60px; }
+    .set-advanced { width: 100%; }
+    .set-advanced > summary { cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="pkm-view"><div class="pkm-content"><div class="set-page">
+    <div class="pkm-section-head">
+      <div class="set-head"><h2 class="sr-only" data-i18n="settings.page.title">Settings</h2>
+        <p class="pkm-muted" data-i18n="settings.page.intro">Settings of installed plugins. Changes apply immediately and are kept by this Knowledge Root.</p></div>
+      <input id="filter" class="pkm-input" type="search" data-i18n-placeholder="settings.page.search" placeholder="Search settings" data-i18n-aria-label="settings.page.search" aria-label="Search settings">
+      <button id="refresh" class="pkm-btn icon" data-i18n-title="settings.page.refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
+    </div>
+    <p id="notice" class="pkm-error" role="alert" hidden></p>
+    <main id="list" data-i18n-aria-label="settings.page.title" aria-label="Settings"><p class="pkm-muted" role="status" data-i18n="settings.page.loading">Loading settings...</p></main>
+  </div></div></div>
+  <script>
+    const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const notice = message => { const n = document.getElementById("notice"); n.textContent = message || ""; n.hidden = !message; };
+    let settings = null;
+
+    function control(s) {
+      const id = `v-${esc(s.id)}`;
+      if (s.type === "boolean") return `<label class="pkm-check"><input id="${id}" type="checkbox" data-key="${esc(s.id)}" data-kind="boolean"${s.value ? " checked" : ""}><span>${esc(s.title)}</span></label>`;
+      const option = (e, i) => `<option value="${i}"${JSON.stringify(e) === JSON.stringify(s.value) ? " selected" : ""}>${esc(typeof e === "string" ? e : JSON.stringify(e))}</option>`;
+      if (s.enum) { const options = s.enum.map(option).join(""); return `<select id="${id}" class="pkm-select" data-key="${esc(s.id)}" data-kind="enum" aria-label="${esc(s.title)}">${options}</select>`; }
+      if (s.type === "string") return `<input id="${id}" class="pkm-input" data-key="${esc(s.id)}" data-kind="string" value="${esc(s.value)}" aria-label="${esc(s.title)}" size="48">`;
+      if (s.type === "number" || s.type === "integer") return `<input id="${id}" class="pkm-input" type="number" data-key="${esc(s.id)}" data-kind="number" value="${esc(s.value)}" aria-label="${esc(s.title)}"${s.minimum !== undefined ? ` min="${s.minimum}"` : ""}${s.maximum !== undefined ? ` max="${s.maximum}"` : ""}${s.type === "integer" ? ' step="1"' : ""}>`;
+      // A list of plain values: one per line (no JSON to type).
+      if (isLines(s)) {
+        const hint = esc(PKM.t("settings.item.lines"));
+        return `<textarea id="${id}" class="pkm-textarea set-lines" data-key="${esc(s.id)}" data-kind="lines" aria-label="${esc(s.title)}" placeholder="${hint}" title="${hint}" rows="${Math.min(8, Math.max(2, s.value.length + 1))}">${esc(s.value.join("\n"))}</textarea>`;
+      }
+      // Structured values: a summary; the JSON editor is one click away.
+      const label = esc(PKM.t("settings.item.json", { title: s.title }));
+      const count = Array.isArray(s.value) ? s.value.length : s.value && typeof s.value === "object" ? Object.keys(s.value).length : null;
+      const summary = esc(count === null ? (s.value === null || s.value === undefined ? PKM.t("settings.item.empty") : String(s.value)) : count ? PKM.t("settings.item.entries", { n: count }) : PKM.t("settings.item.empty"));
+      return `<details class="set-advanced"><summary><span>${summary}</span> <span class="pkm-muted">${esc(PKM.t("settings.item.editJson"))}</span></summary>
+        <textarea id="${id}" class="pkm-textarea pkm-mono set-json" data-key="${esc(s.id)}" data-kind="json" aria-label="${label}">${esc(JSON.stringify(s.value, null, 2))}</textarea></details>`;
+    }
+    const plain = v => typeof v === "string" || typeof v === "number";
+    // A list of plain values: declared (`items.type`), else every value and default element is a string or number.
+    const isLines = s => s.type === "array" && Array.isArray(s.value) && !s.items?.enum && s.value.every(plain) && s.value.every(v => !String(v).includes("\n"))
+      && (s.items?.type ? ["string", "number", "integer"].includes(s.items.type)
+        : Array.isArray(s.default) && [...s.value, ...s.default].length > 0 && s.default.every(plain));
+    let pluginNames = {};
+    const pluginTitle = id => { const p = pluginNames[id]; return p ? (p.names?.[PKM.i18n.locale] ?? p.names?.[PKM.i18n.locale.split("-")[0]] ?? p.name) : id; };
+    function meta(s) {
+      const parts = [s.id];
+      if (s.scope === "machine") parts.push(PKM.t("settings.item.machine"));
+      if (s.legacyKey) parts.push(PKM.t("settings.item.replaces", { key: s.legacyKey }));
+      if (!s.isDefault) parts.push(PKM.t("settings.item.changedBy", { who: s.updatedBy || PKM.t("settings.item.unknown") }));
+      return parts.join(" · ");
+    }
+    function render() {
+      if (!settings) return;
+      const query = document.getElementById("filter").value.trim().toLowerCase();
+      const shown = settings.filter(s => !query || `${s.id} ${s.plugin} ${s.title} ${s.description ?? ""} ${pluginTitle(s.plugin)}`.toLowerCase().includes(query));
+      const groups = new Map();
+      for (const s of shown) (groups.get(s.plugin) ?? groups.set(s.plugin, []).get(s.plugin)).push(s);
+      const list = document.getElementById("list");
+      if (!shown.length) { list.innerHTML = `<p class="pkm-muted">${esc(PKM.t(settings.length ? "settings.page.noMatch" : "settings.page.none"))}</p>`; return; }
+      list.innerHTML = [...groups].map(([plugin, items]) => `<section><div class="pkm-section-head"><h3 title="${esc(plugin)}">${esc(pluginTitle(plugin))}</h3></div>${items.map(item).join("")}</section>`).join("");
+    }
+    function item(s) {
+      const reset = esc(PKM.t("settings.item.reset", { value: JSON.stringify(s.default) }));
+      const title = s.type === "boolean" ? "" : `<div class="set-title">${esc(s.title)}</div>`;
+      const description = s.description ? `<p class="pkm-muted">${esc(s.description)}</p>` : "";
+      const resetButton = s.isDefault ? "" : `<button class="pkm-btn icon" data-reset="${esc(s.id)}" title="${reset}"><span class="codicon codicon-discard"></span></button>`;
+      const problem = s.problem ? `<div class="pkm-error">${esc(s.problem)}</div>` : "";
+      return `<div class="set-item${s.isDefault ? "" : " modified"}" data-setting="${esc(s.id)}">${title}${description}
+          <div class="set-row">${control(s)}${resetButton}</div>
+          <div class="set-key pkm-muted">${esc(meta(s))}</div>${problem}</div>`;
+    }
+    // Context menu on a setting (VS Code's gear menu): Reset, Copy Setting ID, Copy Setting as JSON. Text fields keep
+    // the browser's copy / paste menu.
+    async function copyText(text) {
+      await PKM.copy(text, { toast: PKM.t("settings.menu.copied", { text }) });
+    }
+    PKM.menu.bind(document.getElementById("list"), "[data-setting]", el => {
+      const s = settings?.find(x => x.id === el.dataset.setting);
+      if (!s) return null;
+      return [
+        { label: PKM.t("settings.menu.reset"), icon: "discard", disabled: s.isDefault, run: () => el.querySelector("[data-reset]")?.click() },
+        "-",
+        { label: PKM.t("settings.menu.copyId"), icon: "copy", run: () => copyText(s.id) },
+        { label: PKM.t("settings.menu.copyJson"), icon: "json", run: () => copyText(JSON.stringify({ [s.id]: s.value }, null, 2)) },
+      ];
+    });
+    async function load() {
+      // Titles and descriptions in the UI language (manifest `titles` / `descriptions`), else the English ones.
+      const pick = (texts, text) => texts?.[PKM.i18n.locale] ?? texts?.[PKM.i18n.locale.split("-")[0]] ?? text;
+      try { const listed = await PKM.command("list", {}); pluginNames = listed.plugins ?? {}; settings = listed.settings.map(s => ({ ...s, title: pick(s.titles, s.title), description: pick(s.descriptions, s.description) })); notice(""); render(); }
+      catch (error) { notice(error.message); }
+    }
+    async function change(key, value) {
+      try { await PKM.command("set", { key, value }); await load(); }
+      catch (error) { notice(error.message); }
+    }
+    document.getElementById("list").addEventListener("change", event => {
+      const el = event.target.closest("[data-key]");
+      if (!el) return;
+      const s = settings.find(x => x.id === el.dataset.key);
+      if (!s) return;
+      if (el.dataset.kind === "boolean") return change(s.id, el.checked);
+      if (el.dataset.kind === "enum") return change(s.id, s.enum[Number(el.value)]);
+      if (el.dataset.kind === "number") return change(s.id, Number(el.value));
+      if (el.dataset.kind === "lines") {
+        const numbers = ["number", "integer"].includes(s.items?.type);
+        return change(s.id, el.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => numbers ? Number(l) : l));
+      }
+      if (el.dataset.kind === "json") { try { return change(s.id, JSON.parse(el.value)); } catch { return notice(PKM.t("settings.item.badJson", { key: s.id })); } }
+      return change(s.id, el.value);
+    });
+    document.getElementById("list").addEventListener("click", async event => {
+      const key = event.target.closest("[data-reset]")?.dataset.reset;
+      if (!key) return;
+      try { await PKM.command("reset", { key }); await load(); } catch (error) { notice(error.message); }
+    });
+    document.getElementById("filter").addEventListener("input", render);
+    // Opened at a surface (e.g. PKM Chat's model picker → Configure: the plugin id): the list shows those settings.
+    const showSurface = surface => { if (typeof surface === "string" && surface) { document.getElementById("filter").value = surface; render(); } };
+    showSurface(new URLSearchParams(location.search).get("surface"));
+    addEventListener("message", event => { if (event.source === parent && event.data?.type === "pkm.surface") showSurface(event.data.surface); });
+    document.getElementById("refresh").addEventListener("click", load);
+    addEventListener("pkm:locale", load);
+    load();
+  </script>
+</body>
+</html>

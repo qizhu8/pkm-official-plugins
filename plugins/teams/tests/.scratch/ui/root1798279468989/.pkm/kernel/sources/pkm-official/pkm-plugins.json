@@ -1,0 +1,1328 @@
+{
+  "schema": "pkm.plugins.catalog/v1",
+  "publisher": {
+    "id": "qizhu8",
+    "name": "PKM Official Plugins",
+    "url": "https://github.com/qizhu8/pkm-official-plugins"
+  },
+  "sequence": 24,
+  "plugins": [
+    {
+      "id": "example.hello",
+      "name": "Hello",
+      "description": "Template plugin: one command, one MCP tool, one capability and one view.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.3.3",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ed2198b70ffef3c88266862adcb2e7b0d2642fb4bcb9bb0944305aeb1d883a5d",
+            "size": 108542,
+            "path": "artifacts/example.hello-1.3.3.tgz"
+          },
+          "manifestSha256": "c3d81dd6108457e813157e5938ca13ed12a72b5d1dfab5e65dfc39bfcf7976ed",
+          "changelog": "- UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for permissions; no change in behaviour).",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "1.3.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "cbd87a5cd2e5f8d8755d3e675515db3c782061e8bef6a02cc3dfecbf7fe0d959",
+            "size": 103787,
+            "path": "artifacts/example.hello-1.3.2.tgz"
+          },
+          "manifestSha256": "cb5a24ad19b1326486ab0a5b1260b494f1f72ee1f4c0c3aad3e498055b560838",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
+          "version": "1.3.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "96ce15f1690e96cab5c9f60263ad44caaa9aeaf9f74666554b0c3530c614a94e",
+            "size": 102634,
+            "path": "artifacts/example.hello-1.3.1.tgz"
+          },
+          "manifestSha256": "88203a6c740fc5f5bed599c3579f26753d3ba6d38abd4675cce052a2dc674da9",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
+          "version": "1.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f055c3bbe5e699d134a0616079cc5eae253d5c2ef7fc15c041f69fa27356fe3c",
+            "size": 102372,
+            "path": "artifacts/example.hello-1.3.0.tgz"
+          },
+          "manifestSha256": "be0a0cabbe4538e25cfc340dd78b5393fb73de9f71bedec5d39a40fdebafd3df",
+          "changelog": "- Template: a `setup` section (what you get, what changes) for the install consent and the tour.",
+          "publishedAt": "2026-12-22T04:37:12.595Z"
+        },
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "a9630d62e5c463241a39c7c719944a61f4ab7ae9d89a0815b8f4bea3c66b4bdf",
+            "size": 83686,
+            "path": "artifacts/example.hello-1.2.0.tgz"
+          },
+          "manifestSha256": "31e9c15371c732a5f9951fc697f3302a946970c4fcb9b34857ccd68497873208",
+          "changelog": "- Current PKM UI kit; name, command and setting titles in all 11 PKM languages (passes `pkm-plugin check`).",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        },
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "56c468a714892376fee6e2d38dcc1e99729d3844cd677a492cd53ed40670ed39",
+            "size": 68597,
+            "path": "artifacts/example.hello-1.1.0.tgz"
+          },
+          "manifestSha256": "892ed4466dd70b9251ee9e51680cdc6088c2360e0536d4bdbeb9567fdeed71b2",
+          "changelog": "- Pilot update: published from the plugin repository.",
+          "publishedAt": "2026-12-19T04:29:06.746Z"
+        },
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d2dc52a24a576aa07870092a42b8bfdfd6af2c5173186fad72f94d47b6a0004c",
+            "size": 68597,
+            "path": "artifacts/example.hello-1.0.0.tgz"
+          },
+          "manifestSha256": "dedca72de523e4733c43b97b6ab7815042acba3d2783f3d2b96928a7a3551cc2",
+          "changelog": "- Template plugin: one command, one MCP tool, one capability and one view.",
+          "publishedAt": "2026-12-19T04:29:02.810Z"
+        }
+      ]
+    },
+    {
+      "id": "example.hello-greeter",
+      "name": "Hello Greeter",
+      "description": "Pilot suite member: greets twice through Hello's example.greeting capability.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.0.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "dependencies": {
+            "example.hello": "^1.0.0"
+          },
+          "artifact": {
+            "sha256": "d2785265a865b28bbc40f8230e03da9474b886160606367c11bcdf6bb66a1f75",
+            "size": 1002,
+            "path": "artifacts/example.hello-greeter-1.0.2.tgz"
+          },
+          "manifestSha256": "44bfa8732fa85f6b71a6305ab719fad21046e60016c5580f347b61f5db205083",
+          "changelog": "- Rebuilt with PKM SDK 1.91 and re-pinned (no change in behaviour).",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "1.0.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "dependencies": {
+            "example.hello": "^1.0.0"
+          },
+          "artifact": {
+            "sha256": "b44d5a3b4eecab477386b1f476cb22e3f602a45fc842758e359b5db8b77b5e6d",
+            "size": 935,
+            "path": "artifacts/example.hello-greeter-1.0.1.tgz"
+          },
+          "manifestSha256": "ad27a9d6bb0dfab6bbdac56de21c3e1ce28f674687c3c833e99c7fc2f75fb850",
+          "changelog": "- Rebuilt with SDK 1.74 (no change in behaviour).",
+          "publishedAt": "2026-12-22T04:37:12.595Z"
+        },
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.42.0",
+          "platforms": [
+            "any"
+          ],
+          "dependencies": {
+            "example.hello": "^1.0.0"
+          },
+          "artifact": {
+            "sha256": "b33676670ab2c92e4bfbdf72bdba66af509ca36a4a28a5626bb3af28f95d9f90",
+            "size": 625,
+            "path": "artifacts/example.hello-greeter-1.0.0.tgz"
+          },
+          "manifestSha256": "a42070e6edd0ed0af860d74f73c1d3335c23a897125138fc499262207829d9f7",
+          "changelog": "- First version: greet-twice.",
+          "publishedAt": "2026-12-19T04:29:02.810Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.realbrowser",
+      "name": "Real Browser",
+      "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.7.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "007c3bcc15869d8673dd812f6909c53a0a6450810fe07a2a1029e6d09f9ecbd0",
+            "size": 268223,
+            "path": "artifacts/pkm.realbrowser-0.7.2.tgz"
+          },
+          "manifestSha256": "7fdc1f5ef5eb9ea3dc0ffb7c43aafebf079d5b0eb00f81e6b8186dbfdbd56bb5",
+          "changelog": "- Cookie values, stored site data and network exports with secrets can be shown, copied and exported only on the computer PKM runs on, not from a paired browser or phone.\n- Texts name the page where you decide by its new name, Needs You (待办), as in PKM 5.1.29.",
+          "publishedAt": "2026-12-25T02:44:44.588Z"
+        },
+        {
+          "version": "0.7.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d25833352425000fe248212ddd98477cac001e025fad38aebe7c5ffc2ca35cf0",
+            "size": 268142,
+            "path": "artifacts/pkm.realbrowser-0.7.1.tgz"
+          },
+          "manifestSha256": "dffc6a140901ef8a47bdfbf6c82d7c79eea693ffc6f3e8868cdd15a68ccbcab2",
+          "changelog": "- Chromium and the small helper programs (the Linux secret service check, `pactl`) start through `@pkm/sdk/process`\n  (SDK 1.94): in a Windows AppContainer Node's own pipes for a child hang `spawn` for ever (libuv before 1.53); there\n  the SDK gives the child pipes in the container's own namespace. No change elsewhere. Needs PKM SDK 1.94.",
+          "publishedAt": "2026-12-24T06:28:48.067Z"
+        },
+        {
+          "version": "0.7.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "1b491d71016bbf7f8bb96ef5fb358fbbf3ed9fd0c6e73bae57708832c10746cb",
+            "size": 266327,
+            "path": "artifacts/pkm.realbrowser-0.7.0.tgz"
+          },
+          "manifestSha256": "f25711937b4464a92e2e0e52f08f90cc9444664905ec3675ca65fefbfd13b864",
+          "changelog": "- Access an agent needs (use an identity, its audio, its cookies) is asked as one global approval instead of \"ask them\n  to grant access in PKM › Tools › Browser\": \"<agent> wants to use your browser identity “Work” for 30 min\". Activity ›\n  Approvals, the VS Code notice and the Browser view (a banner above everything, Allow / Deny / Details) show it;\n  allowed, the grant is made for that time and the agent's next call goes through; a \"no\" is not asked again for\n  10 minutes. Tool errors carry the approval (`needs.approvalId`).\n- UI kit 1.4 (PKM SDK 1.91).",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "0.6.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.74.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "c986860f67721480f6123bd0f0b0a578ae3a94fbfdf54dafdc62b82c6131df0d",
+            "size": 259631,
+            "path": "artifacts/pkm.realbrowser-0.6.0.tgz"
+          },
+          "manifestSha256": "93fedea3a76a5349402a7a370d17293d508132f1b5a0c6cb2db383b722081e36",
+          "changelog": "- **Browse** (the live view) is a browser that fills the pane: the page is laid out at the pane's size and pixel ratio\n  (Fit; headed windows keep their size, letterboxed), drawn on one canvas without flicker, resized with the pane,\n  narrow or wide; **Full panel** keeps only the tabs and the page. Keys, IME text, paste, drags and double-clicks reach\n  the page; Escape gives the keys back to PKM.\n- **Tabs**: a tab strip with titles, icons, loading and sound indicators; new (+, Ctrl+T), close (×, Ctrl+W), switch\n  (click, Ctrl+Tab, Ctrl+1…9), reorder by drag, reopen closed (Ctrl+Shift+T), duplicate, close others. Links that open\n  a new window (`target=_blank`, `window.open`) open as tabs in front instead of getting lost. Only the active tab streams.\n- **Bookmarks** per identity and a folder shared by all identities: the star (Ctrl+D), the bookmarks bar (Ctrl+Shift+B,\n  folders, drag, right-click menu, » for the rest), and a manager (search, edit, HTML import / export, import from Chrome\n  or Edge on this computer after you pick the file).\n- **Inspector** of each identity, beside the page and as the part **Activity and data**: an activity timeline (agents'\n  calls — who, what, which tab — next to your own browsing), cookies (masked values, reveal / copy, add / edit / delete,\n  filter, import / export with a confirmation, clear site data), storage (localStorage, sessionStorage, IndexedDB per\n  site), history, downloads, the network log (HAR export after a confirmation, cookies left out unless ticked),\n  permissions per site (location, notifications, camera, microphone…), what websites see (the emulation in effect and\n  what a page reads, compared), audio devices. Nothing leaves the machine.\n- Agents: tools take `tabId`; `tab` lists each tab's place, loading and sound state and moves tabs; the tab an agent\n  drives shows a robot in your tab strip. New read-only tool `bookmarks` (\"open my X bookmark\"; needs a grant).\n- The Cookies part became part of the inspector. New strings in English and Simplified Chinese (other languages show\n  English for them for now).",
+          "publishedAt": "2026-12-24T00:40:54.086Z"
+        },
+        {
+          "version": "0.5.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.74.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "e790a8ed3380d379e4fc81198d9056fb744af893f91962406483226ff5632424",
+            "size": 210243,
+            "path": "artifacts/pkm.realbrowser-0.5.0.tgz"
+          },
+          "manifestSha256": "a4d5b952a60f45d715bc49175feb568e62f8726a63f82325197b47d46b9a8e2e",
+          "changelog": "- One Browser tab in Tools (PKM 5.1.x with the Browser section): this view is its **My browser** sub-tab, next to\n  **Agent activity** (the browser agents use for you, part of PKM). The view is titled \"My browser\" in every UI language;\n  links to the view (`pkm.realbrowser/browser`) keep working. Texts that point to it say Tools › Browser › My browser.\n- UI kit refreshed with SDK 1.82 (views follow their pane's width).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
+          "version": "0.4.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.74.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d799df59a1c13543f2bbe33e27560a28296117f3c13a308db03552142e50fbf3",
+            "size": 208969,
+            "path": "artifacts/pkm.realbrowser-0.4.1.tgz"
+          },
+          "manifestSha256": "f1e289d391f6ab45b72d6e31ccfed7fcfa7e72ebb26ad26d1ff14df84254d1a7",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
+          "version": "0.4.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.74.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "5970394cacddc3bc73f36e7f2fbd89b980330f1330b4d029ee8bb31e4baf5465",
+            "size": 208710,
+            "path": "artifacts/pkm.realbrowser-0.4.0.tgz"
+          },
+          "manifestSha256": "1965ebf4e8d8e3307c0a615c369cd3924e217e054938fed754389894f18597a2",
+          "changelog": "- Set up after install (Plugins › Set up): use Chrome, Edge or Chromium already on this computer (nothing to download) or\n  download the pinned engine with its size, progress and Stop; optionally create a first identity. New identities use\n  the chosen engine.\n- The consent page says what you get, where the windows open, what agents may do and what happens next.",
+          "publishedAt": "2026-12-22T04:37:12.595Z"
+        },
+        {
+          "version": "0.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.46.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "dcfbfdfa4ce414edae0a8e8608f6d74455216a081b6b7a5348891fe98c59ab42",
+            "size": 184160,
+            "path": "artifacts/pkm.realbrowser-0.3.0.tgz"
+          },
+          "manifestSha256": "6c68699d23e943f9888283255c5bcb7a549f1b75c67e100075e2712e71a0edb1",
+          "changelog": "- The Browser view (live view and session lists) is final: no \"Preview\" badge. Asking before new sites stays the default.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        },
+        {
+          "version": "0.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.46.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3bb863f9181d80b80ff0078d09993c231c42e27fdf2db749925a97495210e22e",
+            "size": 184168,
+            "path": "artifacts/pkm.realbrowser-0.2.0.tgz"
+          },
+          "manifestSha256": "198a69ff5f7e8eb03120fbdcf0f5dd6171d2b5eeaa9ffb9f101bc2fd5ad57ce9",
+          "changelog": "- Live view: see and use a window's tabs inside PKM (screencast, mouse, keys, address field); \"Inside PKM\" opens an\n  identity without a separate window, also on a machine without a desktop (Remote-SSH).\n- Session list: each open tab with a small screenshot and the window's recent agent actions.\n- New sites need you: an agent opening a site the window does not show (typed, linked, redirected) asks first; grants\n  can allow any site or list sites up front; you see and remove the sites agents may open.\n- Agents can sign in with a saved credential (`credential_fill` through the Credentials plugin; never shown to them).\n- The agent microphone is live (heard at once while a page listens); `audio_say` speaks text through a speech plugin.\n- After PKM was killed, the next start removes what windows left (private identities, microphone and upload files).",
+          "publishedAt": "2026-12-20T22:17:44.480Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.research-map",
+      "name": "Research Map",
+      "description": "Research Map: Knowledge › Research › Map shows every paper and idea as a point in 3D, near the papers it shares words with, colored by topic, citations as lines; a click opens the paper in Research. Reads papers/ of the Knowledge Root; keeps one cache file.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.2.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.90.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "a35c73fe85cf304575a94d98a6658ea29225e21b0aa4d5b0a13df1542eaee1f4",
+            "size": 124526,
+            "path": "artifacts/pkm.research-map-1.2.1.tgz"
+          },
+          "manifestSha256": "ec53dd3de6b8f448cb3687e835ad3d0edb89c04d0a9e00f96889c86afa75f685",
+          "changelog": "- UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for approvals; no change in behaviour).",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.90.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "159cb4364d6a5f04038393714c549472c5aaaa42950e401db0501c069594ea96",
+            "size": 119713,
+            "path": "artifacts/pkm.research-map-1.2.0.tgz"
+          },
+          "manifestSha256": "33addd8112c880fc7c46be3c36019e885c2c82245e605900618d55aa7c336ec2",
+          "changelog": "- Research Map is a mode of Knowledge › Research, not a tab of its own: the Research tab has a **List | Map** switcher\n  (PKM remembers the last choice) and the map fills the tab. A click on a paper opens it in Research's own detail pane;\n  right-click offers Open in Research and Copy PKM URL; Research's **Show on Map** (paper detail and list menu) opens the\n  map with the paper selected. Old links to the Research Map view open Research › Map. Needs PKM with SDK 1.90\n  (manifest `areaView`); an older PKM shows it as before, as its own tab.",
+          "publishedAt": "2026-12-24T01:46:07.967Z"
+        },
+        {
+          "version": "1.1.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "9f04e257e2bc70e5a6ca09d5fa5a5542cd4caff3eb90eb3183c9419bed20cef7",
+            "size": 119185,
+            "path": "artifacts/pkm.research-map-1.1.2.tgz"
+          },
+          "manifestSha256": "3e0ae2af0af76a808a8d35dc2a7f9cae03e7509e8f8a302d46b0ae086104a2b1",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
+          "version": "1.1.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "aaac96e368ef278023c0a6d14536ebafdbd1361c98e7e49d2cb67d6a808c0246",
+            "size": 118021,
+            "path": "artifacts/pkm.research-map-1.1.1.tgz"
+          },
+          "manifestSha256": "992cf866cefeea32426c5ad4b465dd510a2414090eecd1c65260f84c8aa7661a",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "bb3a465c0899a9cc3c475416d8931734ed1ac592c6890a1dab63cc0e9f5b6995",
+            "size": 117755,
+            "path": "artifacts/pkm.research-map-1.1.0.tgz"
+          },
+          "manifestSha256": "3bb6852b447646b9adaf954edaeb117084ae937878527dbd1b7bff0b457a6170",
+          "changelog": "- The consent page says what you get; PKM shows where Knowledge › Research Map is after install.",
+          "publishedAt": "2026-12-22T04:37:12.595Z"
+        },
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.55.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "512f32074c6d72a47565296ec1359bf25d9a3e0a1382d8ed89cf931e5344125b",
+            "size": 98625,
+            "path": "artifacts/pkm.research-map-1.0.0.tgz"
+          },
+          "manifestSha256": "b3ba14e881bafb7ad403c9317cc9114d9ba7e7a8ce0c6a6f770af2f647095490",
+          "changelog": "- Research Map as its own view (Knowledge › Research Map), moved out of PKM's Knowledge browser (Research › Map) into\n  the Research suite: topics, legend, citations, hover, open a paper, search highlight; 11 languages.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.retrieval-adaptive",
+      "name": "Adaptive retrieval",
+      "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.1.4",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d4c798aab595e373623a8a844e7c9f6b10f4c9ce9bd4652b68b9111e8cb9bc4d",
+            "size": 122181,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.4.tgz"
+          },
+          "manifestSha256": "124dcfe0fe6d19f899d3a0eade1b20c4dcf7a9be7d853e9606bf9f8ee0663891",
+          "changelog": "- Settings › Retrieval learning fits a side bar (340 px): the table of model versions scrolls in its own box instead of\n  the whole page.",
+          "publishedAt": "2026-12-25T22:30:03.328Z"
+        },
+        {
+          "version": "1.1.3",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "d18a3deb69d449e1315c5557245ad43da8cc31d1e2af74882364a841e708e559",
+            "size": 122144,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.3.tgz"
+          },
+          "manifestSha256": "a66de000e71fce3d2a58406e87946663f16e8ff2f6b206b06eec7fb317d80f93",
+          "changelog": "- UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for permissions; no change in behaviour).",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "1.1.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "63149bd37f0303ec3865fecfe27acd62007aaa275be086d4535fd16cfea49740",
+            "size": 117434,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.2.tgz"
+          },
+          "manifestSha256": "a545ccd14ebc11175cdffb566be6b4bd267d8b49bf1ceffd69f038a82816d6d2",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
+          "version": "1.1.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3f39ab5b9ae07fec374d157a62ad36617fec3bc01445546a4d6a85440171f3f1",
+            "size": 116277,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.1.tgz"
+          },
+          "manifestSha256": "4bc768db5f5e5a7f4605945af389d44c911af364f15b1b9d2b0771c7a05fda9d",
+          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "84dd8b37f32aadeaf8e5263783bf4de50701f902ce1e3589308b121c33bc9f41",
+            "size": 116023,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.0.tgz"
+          },
+          "manifestSha256": "a7a27e6e40b3e975fcced596e4f68bf96953f47e48c1ef47cea85e53726c12da",
+          "changelog": "- The consent page says why it comes with Retrieval models, what you get and what runs in the background; PKM shows\n  where Settings › Retrieval learning is after install.",
+          "publishedAt": "2026-12-22T04:37:12.595Z"
+        },
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "00b96c9904f26ecb94f5e2100fe268017a82f7b5798ce134c137d4e7b4ec3a2b",
+            "size": 96894,
+            "path": "artifacts/pkm.retrieval-adaptive-1.0.0.tgz"
+          },
+          "manifestSha256": "eb6298412eee4cd5bea0ae4357c56f4ad71c34489c0ad820487ebf0b733291e6",
+          "changelog": "- pkm.retrieval-adaptive 1.0.0: learns locally which results you use and re-ranks the router's results (shadow, promotion, rollback; Settings › Retrieval learning). Moved out of PKM 5.1's bundle into the Retrieval models suite.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.retrieval-dense",
+      "name": "Dense retrieval (local model)",
+      "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "1.3.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f2d9fff5bcb398b714673e0413f41941082b4c5dceb325f6b8f2c919383a2065",
+            "size": 178225,
+            "path": "artifacts/pkm.retrieval-dense-1.3.2.tgz"
+          },
+          "manifestSha256": "5c6365d1e0b63d3c44fb9ea3f30f67c637ca4db797ff554db766f30b5573e990",
+          "changelog": "- Settings › Retrieval models fits a side bar (340 px): a model's size and buttons go under its text, and the table of\n  indexes scrolls in its own box instead of the whole page.",
+          "publishedAt": "2026-12-25T22:30:03.328Z"
+        },
+        {
+          "version": "1.3.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "56e66258277b2ca7dd8fc4c89e2d6c4bbfeded05b1dd8be1e32fce8c8d0fa4c1",
+            "size": 178064,
+            "path": "artifacts/pkm.retrieval-dense-1.3.1.tgz"
+          },
+          "manifestSha256": "1f5fe9e0c2cb69beae9643b3157cc110088ae2d7bde56fb6c5711327512e5fd1",
+          "changelog": "- A helper that is gone is named: \"it was killed (SIGKILL) — usually because the computer ran out of memory …\", \"it\n  exited with code 1: <its last error>\", \"it did not answer for 120 s while working on 32 texts, so PKM stopped it\"\n  (1.3.0 said \"The embedding helper stopped or did not answer:\" with nothing after the colon).\n- A slow computer is not a dead helper: the helper reports progress after each of its batches and PKM waits as long as\n  progress comes (only 120 s of silence ends it). A failed read of its output (a missed deadline on a busy computer) is\n  no longer taken for its end — 1.3.0 then started a second helper next to the first, doubling the memory.\n- A helper that dies mid-build is started again and the batch retried (twice); a build that still fails is tried\n  again by itself after 30 s, 2 min and 10 min, each time from its checkpoint.\n- Knowledge restarting while the documents are read (\"plugin pkm.knowledge was stopped before replying\") starts the\n  read again instead of failing the build.\n- Memory: batches are planned from the texts' tokens and the memory available (CPU: a quarter of MemAvailable, at most\n  192 MB of activations; GPU: half its free memory), long texts in small batches, no autograd, freed memory returned\n  after each request. Measured with multilingual-e5-small, 32 texts of 512 tokens: helper peak 1,217 → 1,064 MB on the\n  CPU at the same speed (751 MB of it is the loaded model and PyTorch); 1,297 MB on the GPU (CUDA context). Settings ›\n  Retrieval models status gives the helper's memory now and at its peak.",
+          "publishedAt": "2026-12-24T12:44:03.003Z"
+        },
+        {
+          "version": "1.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "fb1f8334b2ade7d9cadbae3ddca9404c6adf83c5f7330978d137885576010ad9",
+            "size": 174133,
+            "path": "artifacts/pkm.retrieval-dense-1.3.0.tgz"
+          },
+          "manifestSha256": "64a8a4dec3931407cf935cf2eac768ba46a8f6f90af02a03e2a4bca7c5e02db5",
+          "changelog": "- Permissions through PKM's global approvals (SDK 1.91 `permissionGate` / `requestPermission`): the Python folder the\n  model needs, a model download and a folder import are one normal approval with a plain title (\"Dense retrieval wants\n  to use the Python in ~/pkm-envs/pkm-dense\") that Activity › Approvals, the VS Code notice and the attention dot show\n  too. The warning in Settings › Retrieval models, the Router card and Plugins › Set up show Allow / Deny / Details\n  bound to it; once allowed the index build goes on by itself, refused it stays paused with Ask again (no new approval\n  on every rebuild).\n- `status` adds `approval` (state `needs-permission`); the setup steps carry it (`problem.approval`), so the strip above\n  the view names the step and offers Allow / Deny instead of \"has a setup problem\". A permission need is no longer\n  reported as a failed index build, and messages no longer end in \"..\".\n- Checkpoint / resume (断点续存): a build saves what it embedded as it goes (every 15 s and when it stops; atomic,\n  checksummed chunks per model identity), so a pause, a cancel, a plugin restart (a PKM update restarts plugins), a\n  crash or a reboot continue where it stopped (\"Embedded 4,200 of 12,944 texts (4,120 resumed)\"). Unchanged texts are\n  found by content hash in any generation; a model change invalidates the saved vectors; damaged chunks are dropped;\n  the same text is embedded once per build.\n- Fixed: a build no longer runs inside an event delivery or the setup click (their deadlines cancelled it and the\n  retried delivery started it again from zero — \"Embedded 256 of 12944\" for ever on PKM 5.1.22); events only queue work.\n- Speed: the GPU when you allow it (setup \"Use the GPU (much faster)\" or Settings › Retrieval models › Run on; PKM\n  5.1.24's `device:gpu` grant binds the GPU into the model's sandbox; CUDA, ROCm, Apple MPS; fp16); on the CPU half the\n  cores (up to 8) instead of 2, configurable; texts of similar length batched together, cut to what the model reads.\n  Measured here: CPU 2 threads ≈ 3.9 texts/s (56 min), 8 threads ≈ 28 texts/s (6.5 min), A6000 ≈ 700 texts/s (15 s).\n- One time left everywhere: a moving average over work (not texts), the same number on the setup card, this view, the\n  Router's Retrieval worker (operation `etaMs`) and Status › Who is busy; texts/s and the device (\"on CPU, 8 threads\",\n  \"on GPU 0 (NVIDIA RTX A6000)\"). The setup plan says how many texts and how long on the CPU and the GPU here\n  (measured, or a device-aware estimate) instead of a fixed \"about 5 min\".\n- Pause / Resume / Cancel (and Discard the saved progress) on Settings › Retrieval models; Stop on the setup card\n  pauses; \"Build the index only on mains power / only while the computer is otherwise idle\".\n- Needs PKM SDK 1.92 or newer (global approvals 1.91; operation estimates, setup steps outside the user's call, `stop`: 1.92);\n  the GPU needs PKM 5.1.24+.",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "1.2.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.75.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "19b8e8592f336a5f547a528c9841a4ce58fcf013fc333dbc0ddefa97bd7118f9",
+            "size": 151494,
+            "path": "artifacts/pkm.retrieval-dense-1.2.1.tgz"
+          },
+          "manifestSha256": "f39fed34f0364653d799df78bec66e159dfb4d93930fcb2f5c5ca37a839bd761",
+          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
+          "publishedAt": "2026-12-22T09:48:55.942Z"
+        },
+        {
+          "version": "1.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.75.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3e167c5e95de2e23ac18f7d48838f05c5bfaa4c24e94f1d8354a91fe05378c4c",
+            "size": 150336,
+            "path": "artifacts/pkm.retrieval-dense-1.2.0.tgz"
+          },
+          "manifestSha256": "3541ae993760a215e8d99c0f2353728781e0ad74be399df78f9e36bf280eebcb",
+          "changelog": "- Says what it is doing, live: the index build or update, the model start (preparing: Python and its packages; loading\n  the model) and a model download run as operations on `retrieval.backend.operation` (phases, counts, the end), which\n  PKM's Router shows on the Retrieval worker, its side panel and the method card (\"Building index 1,234/10,512 docs ·\n  3 min left\", \"Downloading model 43%\", \"Needs setup: choose Python environment\"); Status › Who is busy shows the same\n  step. `status` adds `needs` (model, environment, packages, permission), `operation`, `downloads`, `downloaded` and the\n  `preparing` state; an update records what changed (`building.cause`).\n- Settings › Retrieval models: models are \"In use\" or \"Downloaded, not in use\"; models downloaded while none is switched\n  on show \"Downloaded but not switched on\" with one button, \"Use E5 Small\". The view follows the plugin's operations\n  instead of polling every 2 s.\n- Needs PKM SDK 1.75 or newer (operations, setup choices).",
+          "publishedAt": "2026-12-22T05:15:39.520Z"
+        },
+        {
+          "version": "1.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.75.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "8095f8a1915d9a03f9a8ba0e56273c41354eacf4b41db169a34bb32677fa4692",
+            "size": 146239,
+            "path": "artifacts/pkm.retrieval-dense-1.1.0.tgz"
+          },
+          "manifestSha256": "8efbdda7e7daf9c698d60cbaae6daa86c2877dd93c8ee289ac3cabc83162593b",
+          "changelog": "- Models follow the user's retrieval research: Recommended E5 small (the delivered engine, L1 documents + L2 sections),\n  E5 base (the research control), and under \"More models\" the experimental BGE-M3 and GTE + reranker (best on 8\n  validation samples; PKM cannot run it yet) and a custom model (any sentence-transformers model pinned to a commit,\n  marked unmeasured). Each has \"Why this model?\" (the research note or file).\n- One choice, one button (\"Download and use E5 small (493 MB)\"); once a model is active the others are \"Switch to…\".\n  One download at a time (a second asks \"Use this instead?\"), Cancel on a download, the old model offered for removal\n  after a switch; the storage path shortened with the full path in its tooltip and Copy. Sizes in decimal units.\n- Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`); PKM checks that\n  torch, transformers and sentence-transformers import and offers \"Install missing packages\" with its size; choose and download a\n  model with its size (or use an installed one; every file checked), then build the index with progress and the time\n  left. Nothing downloads before the click. The router lists the semantic route once the index is ready.\n- Uninstall says what it would delete (model packages, index, with sizes); only ticked items are deleted.\n- The consent page says what you get, what it needs and what happens next.\n- Root changes outside Knowledge (build output, source checkouts) are ignored and a changed folder is rescanned alone,\n  not the whole corpus; the plugin runs at background CPU priority.",
+          "publishedAt": "2026-12-22T04:37:12.595Z"
+        },
+        {
+          "version": "1.0.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "743adb8247ac1ab0dc6f3853f97660c3456c8a5a7cc55312f1aa09c867e8b783",
+            "size": 107192,
+            "path": "artifacts/pkm.retrieval-dense-1.0.0.tgz"
+          },
+          "manifestSha256": "66944a86a93e483ac988151f42c56cbc0073b0c2c46ebe0cfc1e0b83f5616c8a",
+          "changelog": "- pkm.retrieval-dense 1.0.0: dense (model-based) retrieval with a local embedding model (multilingual-e5), index generations, model packages; serves the router's dense and hybrid routes. Moved out of PKM 5.1's bundle into the Retrieval models suite.",
+          "publishedAt": "2026-12-20T23:39:12.652Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.desktop",
+      "name": "Desktop Control",
+      "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.3.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "746ddba33e950057310d8b0da76ee77748bc9ee914748dbc3ee1f62fcfe1b995",
+            "size": 451981,
+            "path": "artifacts/pkm.desktop-0.3.2.tgz"
+          },
+          "manifestSha256": "11b6b001e2fecf933f0298b9aeeed5d21d13c8fc0398235e82524a4624f51076",
+          "changelog": "- **Tasks work with GitHub Copilot's models in VS Code.** The first step of every task failed with\n  \"LanguageModelChatToolMode.Required is not supported with more than one tool\".\n- Models write an action in several ways (\"key\" for \"keys\", \"CTRL+L\" for two keys, a target on \"type\"). They are understood\n  now instead of refused; text for a certain field is typed there, not wherever the focus is.\n- Tried with four Copilot models on the fake desktop, without images: 28 steps, none refused.",
+          "publishedAt": "2026-12-26T09:11:58.077Z"
+        },
+        {
+          "version": "0.3.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "d4cc51c05096940311103b541874f19e1ce87df7f7473466c324fde7b735d800",
+            "size": 451235,
+            "path": "artifacts/pkm.desktop-0.3.1.tgz"
+          },
+          "manifestSha256": "be901431bf21aec5f39f5066f4f0ddf5d31475cd8e23e94fed660d6d1d2b8149",
+          "changelog": "On a real Windows 11 computer 0.3.0 failed with only \"the desktop helper exited\". Its cause there is **not proven**: that\ntext means the helper ended after it started and before its first answer, which could not be repeated under Wine. This\nversion removes the crashes that were found, and says what happened if it ends again.\n\n- **A crash of the desktop helper under Wine is fixed**: a card with an empty text or button label made it read an\n  invalid address while drawing; the overlay's state stayed locked, and the next timer ended the helper. Empty texts are\n  no longer drawn, and the overlay's state is never in use while the helper calls Windows.\n- **It no longer ends silently.** An internal error is the answer to the request (or an event that ends the task) with\n  its place in the code; a native crash leaves a line with its code and module. What it held down is let go when a\n  session or the helper ends; if it was ended from outside while acting, a fresh one lets go of modifier keys and mouse\n  buttons.\n- **The reason is told**, in the task and in PKM's log: at which step it ended, its exit code in words (crashed, a DLL is\n  missing, ended or blocked by antivirus, …) and its last error lines. A helper that runs but whose output cannot be read\n  is no longer called \"exited\".\n- **Checked before you are asked**: a model that can see images (else each model source with why it cannot be used), and\n  that the helper starts and can draw the permission card. `desktop_status` shows the same check. A model source you are\n  not signed in to is skipped. Where your mouse and keyboard cannot be watched, no session starts.\n- **Precision touchpads**: a click on a card or the status bar counts when Windows says it comes from hardware (mouse,\n  touchpad, touch, pen), so a touchpad can press Allow; clicks sent by other software or by PKM are refused as before.\n  Touchpad movement and taps, which Windows may report without a device, now pause the agent. So does other software\n  that moves the mouse or types while a task runs, such as remote control or the on-screen keyboard; it can never resume.\n- `focus_app` no longer opens the menu bar of the app: what was typed next could go to its menus.\n- Chinese button labels have enough room; names split between two reads of the helper's output stay readable.\n- Desktop helper 0.3.1 (rebuilt and re-pinned).",
+          "publishedAt": "2026-12-26T08:48:47.088Z"
+        },
+        {
+          "version": "0.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "77b52cea30cc032f43e2b395d6299a70a8eaaba43945316c065d00bf334620a4",
+            "size": 368566,
+            "path": "artifacts/pkm.desktop-0.3.0.tgz"
+          },
+          "manifestSha256": "563497216d019f2388ce98c504c7b6a46b47c237868d2d494f16a9838bc6032a",
+          "changelog": "- **\"Apps: only …\" is enforced.** Until now a task's app limit was only an instruction to the model. The desktop helper\n  now checks the window that gets each click, scroll, drop, key and character right before it is sent, by its executable\n  (never its title); outside the limit nothing is done, the agent is told which app it was, and after three refusals the\n  task is handed to you. Unknown windows, the taskbar, Alt+Tab and Windows-key shortcuts are outside; dialogs of the app\n  are inside; the block list still wins. The same for `apps.allow` of `pkm.computer` v2 sessions.\n- The card shows the programs that are enforced (`Word` → `winword.exe`) and what is not limited: the agent still sees the\n  whole screen, and these apps may open others. A limit that names no program is refused instead of ignored; window title\n  words no longer limit a task.\n- For every task, the block list and the password check are asked again right before each click, key and character, so a\n  blocked window that comes up in between gets nothing; the block list also finds store apps (Windows Settings) by their\n  program and blocked programs embedded in another app's window. Ctrl+Alt+Delete, Win+L and your stop and pause shortcuts\n  cannot be put together with `key_down` within a step any more.\n- Desktop helper 0.2.0 (rebuilt and re-pinned). The plugin refuses to run a limited task with a helper that does not\n  confirm the limit.",
+          "publishedAt": "2026-12-25T22:30:03.328Z"
+        },
+        {
+          "version": "0.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "1fa3d02a4eb6526781a716f0a5118295deea5bc8d7b6971a06218c461335f70a",
+            "size": 361323,
+            "path": "artifacts/pkm.desktop-0.2.0.tgz"
+          },
+          "manifestSha256": "4a5b33302edc2f8360bed6569d8f75a3aa40f576a12a66f8c50456aeef859b26",
+          "changelog": "- The grant (\"Let PKM control this computer for N min?\") is also one global approval: Activity › Approvals, the VS Code\n  notice and the attention dot show it with the task, the apps, the model and how to stop; allowed there (or in a\n  view's `PKM.approvalBanner`), the task starts as if allowed on the screen; decided on the screen or in PKM Chat's card,\n  the approval is withdrawn. Tasks carry `approvalId` while they wait.\n- Declares the `approvals` privilege (asked at install) and subscribes to `pkm.approval.changed`.\n- Rebuilt with PKM SDK 1.91 and re-pinned (the committed pins of 0.1.0 no longer matched a fresh build).",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "0.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a04be555c2708465474224710de6cbd24f5293ea42f5230a03874780349527e7",
+            "size": 360395,
+            "path": "artifacts/pkm.desktop-0.1.0.tgz"
+          },
+          "manifestSha256": "6b1f82fe2865ea5463aebe06b59960da93e0d02fa710269427e0d20c3349a2ad",
+          "changelog": "- First version (Preview, Windows): Desktop Control — PKM Chat does a task on your Windows computer with its screen,\n  mouse and keyboard while you watch. You allow each session (15 / 30 / 120 minutes) on the screen or on the card in\n  PKM Chat; moving the mouse or typing pauses it at once, Esc twice or Ctrl+Alt+Space stops it. Sending, posting and\n  deleting wait for a countdown you can stop; permanent deletes, payments, installs and anything the agent did not\n  explain wait for your approval. Password fields, admin prompts and blocked apps are always handed to you. Screen\n  images go only to the model you chose, as memory-only frames, and are never stored; the task history keeps words.\n- The desktop helper (pkm-desktop-helper.exe) captures the screen (GDI, changed tiles), reads the window's UI\n  Automation tree, sends input with SendInput, watches your physical mouse and keyboard with Raw Input and draws the\n  overlay (status bar, cards, cursor halo, target highlight), all excluded from screen capture.\n- Provides `pkm.computer` v2 (environment `local-desktop`) for other agents and `pkm.desktop` v1 for PKM's UI.",
+          "publishedAt": "2026-12-22T22:51:20.014Z"
+        }
+      ]
+    },
+    {
+      "id": "pkm.phone-notify",
+      "name": "Phone notifications",
+      "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.3.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "b0b069b635b80550ad83c612b0cde042317fc6b611d0e23a10a684671d8bbcc9",
+            "size": 170340,
+            "path": "artifacts/pkm.phone-notify-0.3.0.tgz"
+          },
+          "manifestSha256": "9a6efb538eaa5dc8c1e6bdd6b92d7fcbce9c96f4a80176303246d5b81c8a70dc",
+          "changelog": "- **PKM needs you** (on by default): whatever waits on PKM's Needs You page for more than two minutes reaches your phone:\n  a goal to confirm, a question, an approval, a sync conflict. It is one notification for all of it and says only how many\n  things wait. What they are is not sent through Bark's and Apple's servers.\n- Sync conflicts and Chat tasks that wait for you are part of it, so they no longer arrive twice.",
+          "publishedAt": "2026-12-25T03:42:26.156Z"
+        },
+        {
+          "version": "0.2.6",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f718f68fcd018f5b52927ad693fe6feec376ef04c67a2f555c4a3e8daec04f34",
+            "size": 168788,
+            "path": "artifacts/pkm.phone-notify-0.2.6.tgz"
+          },
+          "manifestSha256": "8e5538312acb79805125301183e502a5aa3b31e77e6bf58090f4559459860149",
+          "changelog": "- Texts name the page where you decide by its new name, Needs You (待办), as in PKM 5.1.29.",
+          "publishedAt": "2026-12-25T02:44:44.588Z"
+        },
+        {
+          "version": "0.2.5",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "17c53056e55c337381ff94ec47ee10523ae931dc128a03ab11980c9a7d81a55c",
+            "size": 168818,
+            "path": "artifacts/pkm.phone-notify-0.2.5.tgz"
+          },
+          "manifestSha256": "42683b6849e89ed9ed3eecde4ccb100d02a2b5f16d69ec2aaf03ff460b12a829",
+          "changelog": "- Sharing your phones with another of your machines that can't take them (for example, this plugin isn't installed\n  there) no longer tries again several times a second. It tries when that machine comes online, then less and less often.",
+          "publishedAt": "2026-12-24T23:35:31.214Z"
+        },
+        {
+          "version": "0.2.4",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ba6322bbe0b80187bcdf240853e6086784f50b716d33d6ba9bf2f27ade163bb4",
+            "size": 168140,
+            "path": "artifacts/pkm.phone-notify-0.2.4.tgz"
+          },
+          "manifestSha256": "4056c8afffb7cdf03169fa1138244181ebc41cb06263620455b277f11c16784d",
+          "changelog": "- Connect a phone by scanning one code, from any network, with nothing to copy. The phone registers with Bark's server\n  under a key PKM put in the code; PKM sees that and adds it. It no longer connects to this computer, so PKM opens no\n  port for it (the local-network permission is gone), and people you invite can be anywhere.\n- The first notification arrives by itself, also when you allow the device keys only afterwards; it completes setup.\n- Pasting is still there under \"Other way\" and takes the whole command Bark's first page copies (`curl …`). An address\n  without a key (`YOUR_KEY`) is refused with what to copy instead.",
+          "publishedAt": "2026-12-24T21:33:04.699Z"
+        },
+        {
+          "version": "0.2.3",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "6c44857625a4c37fd2eb104cf9086000557c603135963d53d1243ef611f3c340",
+            "size": 169038,
+            "path": "artifacts/pkm.phone-notify-0.2.3.tgz"
+          },
+          "manifestSha256": "2f301c96a91718258975d1869ce3db713e4d0a1b5434d7aaa02fdc77f0ac4238",
+          "changelog": "- Setup no longer says \"failed\" before you did anything: adding your phone is a step to do, and it completes by itself\n  once a device is there. The page opens with the QR code already shown while you have no device.\n- Waiting for your permission to use the device keys shows Allow / Deny right on the setup step.",
+          "publishedAt": "2026-12-24T21:22:14.219Z"
+        },
+        {
+          "version": "0.2.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3ce45a5ac6d46dc17bd5978f2d2c7a6f109ec0a0c221b117c2b84b286a435859",
+            "size": 169039,
+            "path": "artifacts/pkm.phone-notify-0.2.2.tgz"
+          },
+          "manifestSha256": "fb3c4f632b4e43791b21c2e6a988f297a07c0138bfc0a96abf41e12d3603d7aa",
+          "changelog": "- Adding a phone starts with a QR code and link to the right app in the App Store (\"Bark - Custom Notifications\"):\n  several apps are called Bark. Pasting the address comes first, since it works from any network.",
+          "publishedAt": "2026-12-24T20:58:59.650Z"
+        },
+        {
+          "version": "0.2.1",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "85348c01f06f69841b0b3088f843d2ed3610ba908c5661c52b86dee561e2c122",
+            "size": 168063,
+            "path": "artifacts/pkm.phone-notify-0.2.1.tgz"
+          },
+          "manifestSha256": "1d4762886b252895352a274eb8a02894c7a3853e301340ca1ad53d7326537026",
+          "changelog": "- Installs next to other plugins with a setup wizard (Real Browser, Dense retrieval). 0.2.0 was refused there:\n  \"capability pkm.setup is already provided by … and is single-provider\".",
+          "publishedAt": "2026-12-24T20:47:02.879Z"
+        },
+        {
+          "version": "0.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "05dfc5ab0e0e66a6421df70c04d830bd5a3f21dee8f544498c93390ef2b0a190",
+            "size": 168061,
+            "path": "artifacts/pkm.phone-notify-0.2.0.tgz"
+          },
+          "manifestSha256": "bc7519a2bd0bd9dd33d9bcc3dd71c6b4b1f4d7fea893be6ac3be9fa03758225c",
+          "changelog": "- Your own Bark server: the address is asked as one global approval (\"Phone notifications wants to send phone\n  notifications through <host>\"), with Allow / Deny right under the address (`PKM.approvalBanner`); allowed, it is\n  saved. Before, the toast sent you to Activity › Approvals.\n- UI kit 1.4 (PKM SDK 1.91).",
+          "publishedAt": "2026-12-24T05:06:58.263Z"
+        },
+        {
+          "version": "0.1.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "49af4e0f144c2369fdec95ead14f971a4aabdb0d4bcbbab465e1c16d4a51e3f2",
+            "size": 162438,
+            "path": "artifacts/pkm.phone-notify-0.1.0.tgz"
+          },
+          "manifestSha256": "1ceb34f49da9f0e5fc775542c45345dd65db77dc9f4bbd6349788818cfee7552",
+          "changelog": "- First version (Preview): phone notifications through the Bark app (iPhone, iPad). Settings › Phone notifications:\n  My devices (QR code or pasted Bark address; on/off, quiet hours, optional end-to-end encryption), People you invite\n  (they only install Bark and open the invite; highest level and who may notify them), Rules for PKM events (approvals\n  waiting — off by default —, GitHub Sync, plugin health, Portal peers, Actions, agent job status, PKM Chat results you\n  ask for per Chat, Desktop Control) and every program, agent, plugin or machine that notifies you (it appears on first\n  use and waits until you allow it; mute, level, critical, group, quiet hours, devices, people, revoke), each with its\n  last activity; Activity; Settings (server, new sources, critical alerts, machine name, links, language).\n- `phone_notify` / `pkm.notify.phone` v1 for agents (MCP), programs (`pkm call phone_notify`), plugins and your other\n  machines over the Portal, provider-neutral; `phone_watch` (\"notify my phone when this Chat's result is ready\");\n  `bark_push` for your own devices. Delivered / refused / failed receipts,\n  dedupe by request_id, rate limits per caller, device and rule; critical alerts from callers ask you by default.\n- Keys only in PKM's credential broker (one consent); My devices shared with your Mine machines end to end encrypted\n  over the Portal (`plugin.call`, PKM 5.1.23); one push per event across your machines.",
+          "publishedAt": "2026-12-24T01:46:07.967Z"
+        }
+      ]
+    }
+  ],
+  "suites": [
+    {
+      "id": "hello",
+      "name": "Hello suite (pilot)",
+      "description": "Pilot: the template plugin and a plugin that depends on it.",
+      "versions": [
+        {
+          "version": "1.6.0",
+          "plugins": {
+            "example.hello": "1.3.3",
+            "example.hello-greeter": "1.0.2"
+          },
+          "changelog": "example.hello 1.3.3, example.hello-greeter 1.0.2"
+        },
+        {
+          "version": "1.5.0",
+          "plugins": {
+            "example.hello": "1.3.2",
+            "example.hello-greeter": "1.0.1"
+          },
+          "changelog": "example.hello 1.3.2, example.hello-greeter 1.0.1"
+        },
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "example.hello": "1.3.1",
+            "example.hello-greeter": "1.0.1"
+          },
+          "changelog": "example.hello 1.3.1, example.hello-greeter 1.0.1"
+        },
+        {
+          "version": "1.3.0",
+          "plugins": {
+            "example.hello": "1.3.0",
+            "example.hello-greeter": "1.0.1"
+          },
+          "changelog": "example.hello 1.3.0, example.hello-greeter 1.0.1"
+        },
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "example.hello": "1.2.0",
+            "example.hello-greeter": "1.0.0"
+          },
+          "changelog": "example.hello 1.2.0, example.hello-greeter 1.0.0"
+        },
+        {
+          "version": "1.1.0",
+          "plugins": {
+            "example.hello": "1.1.0",
+            "example.hello-greeter": "1.0.0"
+          },
+          "changelog": "example.hello 1.1.0, example.hello-greeter 1.0.0"
+        },
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "example.hello": "1.0.0",
+            "example.hello-greeter": "1.0.0"
+          },
+          "changelog": "example.hello 1.0.0, example.hello-greeter 1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "browser",
+      "name": "Browser",
+      "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
+      "versions": [
+        {
+          "version": "1.8.0",
+          "plugins": {
+            "pkm.realbrowser": "0.7.2"
+          },
+          "changelog": "pkm.realbrowser 0.7.2"
+        },
+        {
+          "version": "1.7.0",
+          "plugins": {
+            "pkm.realbrowser": "0.7.1"
+          },
+          "changelog": "pkm.realbrowser 0.7.1"
+        },
+        {
+          "version": "1.6.0",
+          "plugins": {
+            "pkm.realbrowser": "0.7.0"
+          },
+          "changelog": "pkm.realbrowser 0.7.0"
+        },
+        {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.realbrowser": "0.6.0"
+          },
+          "changelog": "pkm.realbrowser 0.6.0"
+        },
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.realbrowser": "0.5.0"
+          },
+          "changelog": "pkm.realbrowser 0.5.0"
+        },
+        {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.realbrowser": "0.4.1"
+          },
+          "changelog": "pkm.realbrowser 0.4.1"
+        },
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.realbrowser": "0.4.0"
+          },
+          "changelog": "pkm.realbrowser 0.4.0"
+        },
+        {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.realbrowser": "0.3.0"
+          },
+          "changelog": "pkm.realbrowser 0.3.0"
+        },
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.realbrowser": "0.2.0"
+          },
+          "changelog": "pkm.realbrowser 0.2.0"
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
+      "versions": [
+        {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.research-map": "1.2.1"
+          },
+          "changelog": "pkm.research-map 1.2.1"
+        },
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.research-map": "1.2.0"
+          },
+          "changelog": "pkm.research-map 1.2.0"
+        },
+        {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.research-map": "1.1.2"
+          },
+          "changelog": "pkm.research-map 1.1.2"
+        },
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.research-map": "1.1.1"
+          },
+          "changelog": "pkm.research-map 1.1.1"
+        },
+        {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.research-map": "1.1.0"
+          },
+          "changelog": "pkm.research-map 1.1.0"
+        },
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.research-map": "1.0.0"
+          },
+          "changelog": "pkm.research-map 1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "retrieval-models",
+      "name": "Retrieval models",
+      "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
+      "versions": [
+        {
+          "version": "1.6.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.3.2",
+            "pkm.retrieval-adaptive": "1.1.4"
+          },
+          "changelog": "pkm.retrieval-dense 1.3.2, pkm.retrieval-adaptive 1.1.4"
+        },
+        {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.3.1",
+            "pkm.retrieval-adaptive": "1.1.3"
+          },
+          "changelog": "pkm.retrieval-dense 1.3.1, pkm.retrieval-adaptive 1.1.3"
+        },
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.3.0",
+            "pkm.retrieval-adaptive": "1.1.3"
+          },
+          "changelog": "pkm.retrieval-dense 1.3.0, pkm.retrieval-adaptive 1.1.3"
+        },
+        {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.2.1",
+            "pkm.retrieval-adaptive": "1.1.2"
+          },
+          "changelog": "pkm.retrieval-dense 1.2.1, pkm.retrieval-adaptive 1.1.2"
+        },
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.2.0",
+            "pkm.retrieval-adaptive": "1.1.1"
+          },
+          "changelog": "pkm.retrieval-dense 1.2.0, pkm.retrieval-adaptive 1.1.1"
+        },
+        {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.1.0",
+            "pkm.retrieval-adaptive": "1.1.0"
+          },
+          "changelog": "pkm.retrieval-dense 1.1.0, pkm.retrieval-adaptive 1.1.0"
+        },
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.0.0",
+            "pkm.retrieval-adaptive": "1.0.0"
+          },
+          "changelog": "pkm.retrieval-dense 1.0.0, pkm.retrieval-adaptive 1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "desktop",
+      "name": "Desktop Control (Preview)",
+      "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
+      "versions": [
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.desktop": "0.3.2"
+          },
+          "changelog": "pkm.desktop 0.3.2"
+        },
+        {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.desktop": "0.3.1"
+          },
+          "changelog": "pkm.desktop 0.3.1"
+        },
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.desktop": "0.3.0"
+          },
+          "changelog": "pkm.desktop 0.3.0"
+        },
+        {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.desktop": "0.2.0"
+          },
+          "changelog": "pkm.desktop 0.2.0"
+        },
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.desktop": "0.1.0"
+          },
+          "changelog": "pkm.desktop 0.1.0"
+        }
+      ]
+    },
+    {
+      "id": "phone-notifications",
+      "name": "Phone notifications (Preview)",
+      "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted.",
+      "versions": [
+        {
+          "version": "1.8.0",
+          "plugins": {
+            "pkm.phone-notify": "0.3.0"
+          },
+          "changelog": "pkm.phone-notify 0.3.0"
+        },
+        {
+          "version": "1.7.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.6"
+          },
+          "changelog": "pkm.phone-notify 0.2.6"
+        },
+        {
+          "version": "1.6.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.5"
+          },
+          "changelog": "pkm.phone-notify 0.2.5"
+        },
+        {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.4"
+          },
+          "changelog": "pkm.phone-notify 0.2.4"
+        },
+        {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.3"
+          },
+          "changelog": "pkm.phone-notify 0.2.3"
+        },
+        {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.2"
+          },
+          "changelog": "pkm.phone-notify 0.2.2"
+        },
+        {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.1"
+          },
+          "changelog": "pkm.phone-notify 0.2.1"
+        },
+        {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.phone-notify": "0.2.0"
+          },
+          "changelog": "pkm.phone-notify 0.2.0"
+        },
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.phone-notify": "0.1.0"
+          },
+          "changelog": "pkm.phone-notify 0.1.0"
+        }
+      ]
+    }
+  ],
+  "generatedAt": "2026-12-26T09:11:58.077Z"
+}

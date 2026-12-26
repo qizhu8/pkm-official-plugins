@@ -30,7 +30,7 @@
     $("chip").className = `pkm-chip ${s.problem ? "err" : waits ? "warn" : s.status === "on" ? "ok" : "idle"}`;
     $("yes").hidden = $("no").hidden = s.status !== "confirm";
     $("take").hidden = s.problem?.reason !== "other-computer";
-    $("test").hidden = !s.folder;
+    $("test").hidden = !s.ready;
     $("on").hidden = s.status !== "paused";
     $("off").hidden = s.status !== "on" && s.status !== "test";
     if (!typed) { $("folder").value = s.folder; $("email").value = s.email; }

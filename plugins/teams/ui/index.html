@@ -12,7 +12,9 @@
     .tm-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
     .tm-grow { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
     .tm-field { flex: 1 1 260px; min-width: 0; }
-    [hidden] { display: none; }
+    .tm-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); }
+    .tm-stack p, .tm-stack h3 { margin: 0; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -25,7 +27,8 @@
       <p class="pkm-muted" data-i18n="tm.intro">What needs you comes as a card to your own chat in Microsoft Teams. Tap a button on your phone to answer.</p>
       <p class="pkm-muted" data-i18n="tm.privacy">The text on a card goes to Microsoft 365: who asks, what, and the details you need to decide. File contents, passwords and results are not sent.</p>
 
-      <div class="pkm-card">
+      <div class="tm-stack">
+      <div class="pkm-card tm-stack">
         <p id="status" class="tm-grow"></p>
         <div id="approval"></div>
         <div class="tm-row">
@@ -38,7 +41,7 @@
         </div>
       </div>
 
-      <div id="setupCard" class="pkm-card">
+      <div class="pkm-card tm-stack">
         <h3 data-i18n="tm.setup.title">Set up on this computer</h3>
         <p class="pkm-muted" data-i18n="tm.setup.hint">Make an empty folder in your work OneDrive first. Desktop Control then makes the flow in your browser while you watch.</p>
         <div class="pkm-form-row">
@@ -58,9 +61,10 @@
         </ol>
       </div>
 
-      <div id="others" class="pkm-card" hidden>
+      <div id="others" class="pkm-card tm-stack" hidden>
         <h3 data-i18n="tm.others">Or send through another of your computers</h3>
         <div id="computers" class="tm-row"></div>
+      </div>
       </div>
     </div>
   </div>
