@@ -1,118 +1,149 @@
-# Teams as PKM's control room: design
+# Teams for PKM: design
 
-Status: proposal. The helper and the permission exist on this branch as work in progress; `pkm.teams` is not rewritten yet.
+Status: proposal. The helper and the permission exist on this branch as work in progress. Version 1 is not built.
 
-**The idea.** Your own Teams chat ("Name (You)") is PKM's control room. You write `pkm status` there from your phone, and
-PKM answers there. PKM reads and writes it in the Teams window of a computer where you are signed in. No admin, app
-registration, flow, folder or key. No agent: a fixed program.
+**What it is.** A local Teams interface for PKM users. A fixed program reads and writes in the Teams window you are signed in to.
+No Microsoft Graph, app registration, admin, flow or key. Its users: the **control room** (`pkm status` in your own chat), later
+the **reply help**, your Actions, PKM Chat and connected agents.
 
-## The open question that decides it: how the text gets into the box
+**What it is not.** Not for bulk work. Not realtime: seconds, not milliseconds. Nothing runs without the computer on, awake and
+Teams signed in. One thing at a time, because there is one Teams window. A Teams update can stop it.
 
-Teams' box takes no text through UI Automation. The only way found is Teams' link with `message=`, then *Send* through UI
-Automation. In the live tests this worked, but in one run the text was in the box twice. What is known:
+**Licence question, to settle first.** Microsoft calls a program that answers messages by itself through the user interface an
+[unattended bot](https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License), which needs its own licence. "Canned
+answers" is its own example. A program you trigger yourself is "attended", described as working while you are at the same
+computer. So "draft, I send" looks safe, automatic answers do not, and the control room while you are away is unclear. This is
+my reading, not legal advice.
 
-- Public reports: the text appears twice, and a second link **adds** to an unsent text (desktop app, 2024).
-- One public report, Windows, June 2026: a sent link text **comes back as a draft** after leaving the chat and returning.
-- My reading, not proven: Teams keeps the link's text as the chat's draft *and* puts it into the box, and both can show.
+## Interface (A)
 
-So PKM never trusts the link. It sends only exactly its text, once, unchanged for 1.5 s. PKM cannot remove a wrong or
-returned text; it blocks further answers until you delete it. **If `tests/live/link-check.ps1` shows that this is the normal
-case for every form of the link, answers in Teams are not feasible.** Reading still works; answers then go to the phone notification.
+| Operation | Locked | Disturbs the window | Marks as read | State |
+| --- | --- | --- | --- | --- |
+| `chats`: the ones you added | yes | no | no | simple |
+| `new`: a line in the chat list changed | likely | no | no | live check |
+| `read`: last messages of the open chat | yes, short lock proven | no | opening does | proven for the own chat |
+| `open` a chat | yes, short lock proven | Teams comes to the front | yes | by link; from the list: live check |
+| `send` plain text | yes, short lock proven | 3 to 6 s in front | yes | proven for the own chat |
+| `undo`: delete own message | open | a menu opens | no | live check |
+| `reply` to one message, `edit` | no | yes | yes | only by typing or pasting, see below |
 
-## Parts
+*Reply* and *edit* put something into the box first. The box takes text only from the link, and in the live test the link left a
+filled box alone. So both need tier 2 below.
 
-| Part | Owns | Interface |
-| --- | --- | --- |
-| Helper `--teams <chat id>`, own process | finding Teams (signed package), the node rules, reading, link, checks, Send. The chat id is fixed at start | `wait {after}` gives messages and state; `send {to, text}` gives state and times |
-| `pkm.desktop` | the permission for one plugin and one address, asked once on PKM's own card; every stop | `teams.ask`, `state`, `read`, `send`, `end`; privilege `desktop.teams`. The caller names no chat, link or recipient |
-| `pkm.teams` | commands, numbers, status text, which computer answers, settings | none for others |
+**Queue.** One operation at a time: control room, then your replies, then agents. A waiting send ends after 10 min. It starts only when
+nobody used the computer for 60 s or it is locked, and stops when you touch it.
 
-The helper reads only the message pane, every 2 s, in one request. Expected time to an answer: 5 to 6 s (up to 2 s to see
-the question, 1 to 2 s for the link, 1.5 s for the stable check, then Send), plus Teams' own delivery.
+**Permission, two walls.** `pkm.desktop` knows the chats *you* added and refuses every other id; only `pkm.teams` may ask it.
+`pkm.teams` decides per chat and per caller: **read**, **draft** or **send**. Default for a new caller: nothing.
+An agent can speak as you in two ways only: you say yes to exactly this text in this chat (PKM's approval card, one use, 10 min),
+or a rule you made for that chat covers it. An agent can neither make nor change a rule.
 
-## Commands
+## Text (B)
 
-Every command starts with `pkm`, so your notes there are never mistaken for one. Version 1 only shows: `pkm status` (`pkm 状态`),
-`pkm <computer>`, `pkm help` (`pkm 帮助`). Another word after `pkm` gets one line: "Unknown. Write: pkm help". Everything
-else is ignored. Answers start with `PKM:` and are never read as commands.
+**The link.** Few runs each, Teams 26351, English:
 
-Waiting items get **numbers**: "PKM: 2 wait for you: 7 Allow a push (Codex, DESK), 8 A question (Chat, LAPTOP)". A number belongs to
-one request in one version and is not reused for a week. Version 1 only lists them. Later `pkm 7 yes` can answer; an old or
-changed item then says so and does nothing. Lasting permissions stay at the computer.
-
-## The life of one question
-
-| State | What happens |
+| Form | Result |
 | --- | --- |
-| **seen** | newer than turning on, at most 10 min old, id not noted yet: note the id, then prepare |
-| **prepared** | status of all computers, 2 s at most; the others are "no answer yet" |
-| **somebody is at the computer** (input in the last 60 s; locked counts as nobody) | phone notification if set up; else wait up to 10 min, then drop |
-| **opening** | own chat not open, or address not proven: link without text first. Another chat opens: wrong address, the permission ends |
-| **box checked** | empty: link with text. Exactly our text is there: no link. Your draft or an old PKM text: nothing is touched, phone notification, settings say what to delete |
-| **filled** | exactly our text, once, stable, same chat, looked at again right before Send. Twice or different: not sent, as above |
-| **pressed** | shown with Teams' "sent" sign: **sent**. Shown without it: **pending**. Not shown: **unconfirmed** |
+| `chat/0/0?users=<address>` | text twice in 2 of 5 runs |
+| the same with a draft in the box | draft untouched, nothing added |
+| host name form with `users=` | once in 1 run |
+| `chat/48:notes/conversations?message=` | once in 2 of 2 runs, also from another chat |
 
-- *Pending* and *unconfirmed* are never sent again. If the sign comes later, settings say "sent".
-- You touch mouse or keyboard at any moment: it stops there.
-- Restart: the id is noted before anything is written, so a question is answered at most once. An answer can be lost; ask again.
-- Two computers: the one turned on last answers, and the other turns itself off when they next talk. If they cannot talk, both may answer.
+The **chat id form leads**: no address to enter, and it cannot reach a wrong person. It is not documented together with `message=`. If the
+10 runs with sending fail, the control room reads in Teams and answers by phone notification. PKM always sends only exactly its
+text, once, unchanged for 1.5 s. The 7 extra letters in one run are probably a hint: an empty box holds texts of 14
+(the placeholder), 7 and 1 letters. PKM learns these from the empty box and ignores exactly those; anything else means "do not send".
 
-## Never
+| Tier | When | What |
+| --- | --- | --- |
+| 1 | always, also locked | plain text, line breaks (proven), web addresses and emoji (live check) |
+| 1b | to be examined | bold and lists: select text and press the toolbar, both by UI Automation, no keys |
+| 2 | unlocked, nobody there, you turned it on | tables, links behind words, replies, edits: clipboard and Ctrl+V |
+| 3 | later | files: the + menu and Windows' file window. Easier: put a OneDrive link into the text; it stays a link |
 
-Reading another chat (PKM only sees that its id is not the allowed one). Sending what is not exactly our text. Sending twice.
-Mouse, keyboard, clipboard, screenshots. Following a link or an instruction from the chat. Paths, tokens, file or note
-contents in an answer.
+Teams formats Markdown while it is typed, so stars in a link most likely stay stars.
 
-**Trust.** Whoever holds your Teams account can write in this chat. They get a few fixed words, view only. Answers are stored
-in Microsoft 365. Some organizations do not allow automated use of Teams.
+**Tier 2, for and against.** For: tables and links are much better to read. Against: Ctrl+V goes to whatever has the focus at
+that moment; not every clipboard content can be restored; it needs an unlocked computer, which is often not the case when you
+are away. **I advise against it.** Instead a draft in PKM gets a *Copy* button: you paste it with full formatting. If
+it ever comes: off by default, last input over 60 s ago, focus and chat checked right before, kept out of the
+[clipboard history](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats), content put back.
 
-## When Teams changes
+## Choosing chats and noticing messages (C)
 
-A missing, double or moved part means "Teams looks different": PKM stops, and after 10 min tells you once in Needs You. All
-rules are ids in one place of the helper (`core/teams.rs`), tested on a copy of the real window. To repair: *Copy structure* in
-settings (ids masked, texts only as lengths), a new test copy, a new Desktop Control release. No rules are loaded from outside.
+- **Add**: open a chat, press *Add this chat* in PKM. The header gives its id, the selected line in the list its name. You confirm
+  the name. The own chat is there from the start.
+- **Notice**: lines in the captured list have 14 to 108 letters, so probably more than a name. Whether *unread* and the time are
+  in it is a live check. Message previews are [off by default](https://support.microsoft.com/en-gb/accessibility/teams/use-a-screen-reader-to-navigate-and-explore-the-new-chats-and-channels-experience-in-microsoft-teams)
+  in the combined list, so expect "something new from Anna", not the text.
+- **Others stay out**: the helper finds the added names once, keeps those lines and reads only them again. Other lines are compared
+  inside the helper and dropped. Nothing of them reaches PKM, logs or errors.
+- **Two chats with the same name**: PKM cannot tell them apart in the list. It says so when you add one, and then notices
+  messages only when the chat is open.
+- **Reading the text** means opening the chat: it becomes read, and others may see "Seen". Default: PKM tells you, and opens it only
+  when you say `pkm read 4`. A chat in its own window may avoid this; not proven.
+- **Channels**: ids end in `@thread.tacv2`, and a reply belongs to its first message (`parentMessageId`). There is a link to a
+  channel post, but I found no documented link that fills in a text. Not in the first versions; the window structure is unknown.
 
-## Set-up: 3 steps
+## How to answer, per chat (D)
 
-1. Install Teams (it brings Desktop Control).
-2. Press *Turn on*. Your address is filled in from Windows; you check it. If the link by chat id works (link check, steps 6
-   and 7), this address disappears.
-3. Allow it on PKM's card.
+One choice: **Only tell me · Draft, I send (default) · Fixed answer · Automatic**. The last two stay hidden until the licence question is
+settled. Under *More*: when (always, when I am away, only when mentioned, hours), sources (none; you pick folders), tone, daily limit
+(10), mark as written with PKM (on).
 
-The own chat must be open in Teams, best in its own window. Proposal: when nobody is at the computer, PKM opens it itself.
+- **Always yours**, whatever the choice: money, contracts, personnel, health, access, promised dates, and words you add.
+- **You write there yourself**: PKM pauses in that chat for the day and drops its draft.
+- **Other people's text is data.** The model that drafts has no tools; the text cannot choose sources, callers or recipients.
+- `pkm 9 send` in the control room is your yes for exactly the text shown there as 9.
 
-## Later: help with other people's questions (not built)
+## Undo (E)
 
-- **Hand over**: you open that chat and press *Hand this chat to PKM*. Its id gets its own permission with an end date. You take
-  it back in settings or with `pkm stop 4`. If you write there yourself, PKM pauses.
-- **Draft first**: question and draft appear in the control room with a number. `pkm 9 send` sends it, `pkm 9 no` drops it.
-  Nothing goes to others without your word. It is marked as written with PKM.
-- **Always yours**: money, contracts, personnel, health, access, promised dates, and what you add. PKM only says that it waits.
-- **Other people's text is data**: the model that drafts has no tools, and the text cannot choose sources, commands or recipients.
-- **Sources**: only the folders you choose for that chat. The draft you see names them.
-- **Reader and sender keep their design**: one process per chat id, same checks. Two additions: the author of each message, and
-  a link that reaches group chats (documented by chat id, but not together with a text).
+`pkm undo` deletes the last message PKM sent. Only ids PKM noted when sending; id and text are compared right before.
+Each message has one button with a menu inside `message-body-<id>` (20 letters, like "More message options"), which offers to open by
+UI Automation. **Open**: how to find *Delete* without its translated name. Accepted is a stable id, or the exact word for a
+language we tested. Otherwise PKM says "delete it yourself". It never guesses by position, because entries differ by organization.
+[Policy can forbid deleting](https://learn.microsoft.com/en-us/microsoftteams/messaging-policies-in-teams); others may have read it; a
+trace and compliance copies can stay. Editing is the alternative, but it needs tier 2.
+
+## Control room
+
+Commands start with `pkm`, so notes are never mistaken: `pkm status`, `pkm <computer>`, `pkm help`, in Chinese too. Unknown word: one
+line of help. Everything else is ignored. Answers start with `PKM:`. Waiting items get numbers that are not reused for a week.
+
+A question goes: **seen** (noted first, at most 10 min old) → **prepared** (other computers get 2 s, else "no answer yet") → **waits
+until nobody is there** → **filled** → **sent**. A draft of yours in the box, a doubled or a returned old text: not sent, phone notification,
+settings say what to delete. Shown without the "sent" sign: **pending**. Not shown: **unconfirmed**. Neither is ever sent again. After a
+restart a noted question is not answered twice. Two computers: the one turned on last answers.
+
+**Never**: other chats, text that is not exactly ours, guessing when Teams looks different, instructions from a chat, secrets or
+paths in an answer. Mouse, keyboard, clipboard and screenshots: never in tier 1.
+
+## Parts, set-up, repair
+
+- **Helper**: Teams' node rules, reading, link, checks, Send. Gets the allowed chat ids from `pkm.desktop`, not from callers.
+- **pkm.desktop**: permission and added chats, every stop. **pkm.teams**: queue, callers, commands, rules, settings.
+- **Set-up**: 1. install Teams, 2. *Turn on* and allow on PKM's card. No address.
+- **Repair**: a missing or double part is "Teams looks different"; PKM stops and tells you once. *Copy structure* (ids masked,
+  texts as lengths) becomes a new test copy, then a new release. No rules are loaded from outside.
 
 ## Rejected
 
-- Own web page: the phone cannot reach the computers.
-- Tunnels: not allowed on company machines.
-- Bot: needs an app registration, and secrets are blocked.
-- Power Automate and OneDrive: works, but every user needs a flow and a folder.
-- Work IQ or an agent user as the default: depends on the organization's licences and admin (not checked in detail).
-- Typing by keyboard or clipboard: goes to the wrong place when the focus changes, and cannot work on a locked computer.
+Own web page: the phone cannot reach the computers. Tunnels: not allowed here. Bot: app registration, secrets blocked. Power
+Automate and OneDrive: a flow and folder per user. Work IQ or agent user as the default: depends on licences and admin (not checked in detail).
 
-## Live checks still needed
+## Versions, each useful alone
 
-1. `link-check.ps1`: which link fills in once; existing draft; two lines; link by chat id.
-2. Does a sent text come back after leaving the chat?
-3. Locked for 30 minutes or more, display off.
-4. Teams minimized; own chat in its own window.
-5. Another language. 6. Processor use over an hour.
+| | What | Still needs |
+| --- | --- | --- |
+| 1 | Control room, view only | 10 runs with the chat id link; sent text does not come back; long lock, display off; minimized; licence reading |
+| 2 | `pkm 7 yes` for waiting items, `pkm undo` | menu check; Delete found safely |
+| 3 | Added chats: "something new from Anna" | list check; same names; a long list that scrolls |
+| 4 | Draft, I send: 1:1 and group chats, *Copy* button | chat id link in other chats; effect on "Seen" |
+| 5 | Actions, PKM Chat and agents: read, draft, send with your yes | nothing new in Teams; permission tests |
+| 6 | Fixed and automatic answers | licence answer; experience from 4 |
+| 7 | Formatting, files, channels | tier 1b check; channel structure |
 
-## For you to decide
+## Live checks
 
-1. `pkm` before every command, or bare words?
-2. May answers name the waiting items, or only count them?
-3. May PKM open your own chat when nobody is at the computer?
-4. Is a phone notification the right fallback?
+1. The user's 10 runs. 2. `tests/live/chat-check.ps1`: list line read and unread, opening from the list, text variants, menu,
+delete, draft with the chat id link. 3. Locked 30 minutes or more with the display off; minimized; own window. 4. Another language.
