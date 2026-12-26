@@ -6,7 +6,7 @@
     "zh-hans": "Teams"
   },
   "description": "Optional (Preview): answer PKM on your phone in Microsoft Teams. What needs you becomes a card with buttons in your own chat; one tap answers it. Nothing to install: cards and answers are small files in your work OneDrive, and a Power Automate flow of your own posts them. Lasting permissions and sign-ins stay on your computer. Set up once on a Windows computer; your other computers can send through it.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -101,7 +101,7 @@
   },
   "files": {
     "dist/folder-helper.js": "b4a7c28ea19ecb10dd8f0b1576a3fb6428e879bf1a270f968ab42bc89075e0a2",
-    "dist/index.js": "45daaaef78a570e810770fcbf0d899173af5dd9b5f6567bd0b4a208c3cc69fe9",
+    "dist/index.js": "1be15f9b41e40b6b75ceccca1e62655fcc5d75e0d18fa9087ac6d42292c3f499",
     "ui/app.js": "82f4d6cb4bc36000e78803ab8836585d10277f4b00e8b0644c8e97f69386554f",
     "ui/index.html": "06b080acf532726bee4cf68d58458fb7fa6643eccd1a31ccd7f2ae42b1a4c053",
     "ui/locales/en.js": "cd535a0aec6f0521182416ec543dc9a0cb0bdf5ce0df6fd7cca356097c26cb4e",

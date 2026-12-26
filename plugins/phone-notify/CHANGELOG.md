@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- **A tap on "PKM needs you" opens your Teams chat**, where the cards with the buttons come, when the Teams plugin (0.2.0) is
+  on. The same for approvals pushed by themselves, and for another computer that sends through the first one. The text says
+  that a card can take a few minutes, and what you can answer only at your computer (then there is no link).
+- Without Teams, or when it cannot be reached, these pushes have no link and say to open PKM. Approvals had a link to PKM in
+  VS Code before, which does nothing on a phone.
+- Desktop Control asking for permission or handing a step to you is part of "PKM needs you" and no longer comes twice.
+- Built with SDK 1.102; current UI kit.
+
 ## 0.3.0
 
 - **PKM needs you** (on by default): whatever waits on PKM's Needs You page for more than two minutes reaches your phone:

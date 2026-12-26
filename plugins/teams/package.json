@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-teams",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Answer PKM from Microsoft Teams: what needs you becomes a card in your own chat, through your OneDrive and a Power Automate flow of your own.",
   "type": "module",
   "private": true,

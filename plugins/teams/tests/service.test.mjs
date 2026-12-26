@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
 import plugin, { useOptions } from "../dist/index.js";
-import { fakeFlow, OTHER, YU } from "./support/flow.mjs";
+import { CHAT, fakeFlow, OTHER, YU } from "./support/flow.mjs";
 import { approval, question, world } from "./support/world.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), ID = "pkm.teams";
@@ -182,6 +182,40 @@ test("only the user at this computer sets it up; the relay tool only answers the
   assert.match(JSON.stringify(await c.host.callTool(ID, "teams_relay", { op: "answers", portalPeer: { hostId: "h", ownership: "mine" } })), /only for PKM on your own computers/);
 });
 
+test("for a notification: the chat from the test card, which requests have a button there, and nothing when Teams is off or away", async t => {
+  const c = await computer(t), shows = keys => c.call("shows", { keys }), url = `https://teams.microsoft.com/l/chat/${CHAT}/conversations`;
+  assert.deepEqual(await shows(["approval:a"]), { on: false });
+  await c.on();
+  c.w.approvals = [approval("a"), approval("b", { level: "computer" })];
+  c.w.items = [question("q")];
+  assert.deepEqual(await shows(["approval:a", "approval:b", "pkm.chat/q", "gone/x"]), { on: true, url, answerable: ["approval:a", "pkm.chat/q"] });
+  assert.ok(!JSON.stringify(await c.call("state")).includes("unq.gbl"));
+  await assert.rejects(c.host.call("pkm.teams", "shows", { keys: [] }, "pkm.portal-network"));
+  fs.renameSync(c.folder, `${c.folder}-away`);
+  assert.deepEqual(await shows(["approval:a"]), { on: false });
+  fs.renameSync(`${c.folder}-away`, c.folder);
+  assert.equal((await shows([])).on, true);
+  await c.call("turn", { on: false });
+  assert.deepEqual(await shows(["approval:a"]), { on: false });
+});
+
+test("paired before the chat was known: the app's link, until the first answer brings the chat; a forged one does not", async t => {
+  const c = await computer(t);
+  c.flow.link = "https://...";
+  await c.on();
+  assert.equal((await c.call("shows", { keys: [] })).url, "msteams://");
+  c.w.approvals = [approval("a"), approval("b", { title: "Second" })];
+  await c.round();
+  c.flow.link = `https://teams.microsoft.com/l/message/${CHAT.replace(YU.objectId, OTHER.objectId)}/1`;
+  c.flow.tap(c.card("Second"), "Allow once");
+  await c.round();
+  assert.equal((await c.call("shows", { keys: [] })).url, "msteams://");
+  c.flow.link = `https://teams.microsoft.com/l/message/${CHAT}/1`;
+  c.flow.tap(c.card("Run a program"), "Allow once");
+  await c.round();
+  assert.match((await c.call("shows", { keys: [] })).url, /^https:\/\/teams\.microsoft\.com\/l\/chat\/19:/);
+});
+
 test("no Desktop Control, an old one, or a busy one: it says why, and nothing is half on", async t => {
   const start = async (stubs, ...plugins) => { const c = await computer(t, { stubs, plugins }); await c.prepare(); const r = await c.call("desktop.start"); assert.deepEqual([r.state.status, r.state.task, r.state.ready], ["off", null, true]); return [r.started, r.why, r.text]; };
   assert.deepEqual(await start({}), [false, "missing", undefined]);
@@ -214,7 +248,9 @@ test("a second computer sends through the first: its own requests, its own answe
   await linux.look();
   windows.flow.poll();
   const card = windows.card("LINUX");
+  assert.deepEqual(await linux.call("shows", { keys: ["approval:l", "x"] }), { on: true, url: `https://teams.microsoft.com/l/chat/${CHAT}/conversations`, answerable: ["approval:l"] }, "the same chat");
   up = false;
+  assert.deepEqual(await linux.call("shows", { keys: ["approval:l"] }), { on: false });
   windows.flow.tap(card, "Allow once");
   await windows.round();
   assert.deepEqual([windows.w.decided, windows.flow.files("Answers")], [[], []]);

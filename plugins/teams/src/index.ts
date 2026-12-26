@@ -12,7 +12,7 @@ import { Teams, TeamsError, TOOL, type Options } from "./service.js";
 
 /** For tests: the parts. */
 export * from "./core.js";
-export { answerOf, cloudPath } from "./folder.js";
+export { answerOf, chatOf, chatUrl, cloudPath } from "./folder.js";
 export { flowPackage, packageFiles } from "./flow.js";
 export { setUpTask } from "./setup-task.js";
 
@@ -51,6 +51,11 @@ export default definePlugin({
   capabilities: {
     "pkm.teams": {
       state: async (_p, ctx) => teamsOf(ctx).state(),
+      /** For Phone notifications: where a tap leads, and for which requests (README › The link in a notification). */
+      shows: async (p, ctx, call) => {
+        if (call.caller !== null && call.caller !== "pkm.phone-notify") throw new PkmCallError("rejected", "only for Phone notifications", "not-allowed");
+        return teamsOf(ctx).shows((Array.isArray(p?.keys) ? p.keys : []).filter((k: unknown) => typeof k === "string").slice(0, 500));
+      },
       computers: async (_p, ctx) => ({ computers: await teamsOf(ctx).computers() }),
       prepare: user((t, p) => t.prepare(p)),
       "desktop.start": user(t => t.startDesktop()),

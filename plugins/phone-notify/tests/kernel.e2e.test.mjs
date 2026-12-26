@@ -292,3 +292,46 @@ test("two kernels as Mine peers: bind once, push from both, one push per shared 
   const audit = (await caps.linux("history", { limit: 10 })).entries.find(e => e.title === "Your build is ready");
   assert.equal(audit.caller, "windows", "Activity names the calling machine");
 });
+
+const teamsPlugin = path.join(here, "../teams");
+const noTeams = skip || (!fs.existsSync(path.join(pkmRepo, "framework/kernel/src/needs.rs")) && "needs a PKM with pkm.needs") || (!fs.existsSync(path.join(teamsPlugin, "dist/index.js")) && "build ../teams first");
+test("with the Teams plugin, paired by a test card: one push whose tap opens the user's chat with the cards", { skip: noTeams, timeout: 180_000 }, async t => {
+  const { CHAT, fakeFlow } = await import("../../teams/tests/support/flow.mjs");
+  const h = await kernelHelpers(), scratch = scratchDir(t, "teams-"), bark = await fakeBark();
+  t.after(() => bark.close());
+  const k = await h.startSocketKernel(path.join(scratch, "root"));
+  t.after(() => k.stop());
+  const cap = await setUp(k, scratch, h, bark), install = await h.firstParty(k, scratch);
+  await install(path.join(pkmRepo, "plugins/settings"));
+  await install(teamsPlugin);
+  const asker = path.join(scratch, "asker");
+  fs.mkdirSync(asker);
+  fs.writeFileSync(path.join(asker, "index.mjs"), "export default { commands: { ask: (p, context) => context.call('pkm.approvals', 'request', p) } };\n");
+  fs.writeFileSync(path.join(asker, "pkm-plugin.json"), JSON.stringify({ schema: "pkm.plugin/v3", id: "pkm.test-asker", name: "Asker", description: "Test fixture.", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.mjs", privileges: ["approvals"],
+    requires: { capabilities: { "pkm.approvals": 1 } }, contributes: { commands: [{ id: "ask", title: "Ask" }] }, files: {} }, null, 2));
+  execFileSync(process.execPath, [h.pin, "pin", asker, "."]);
+  await install(asker);
+  await cap("device.add", { kind: "mine", name: "iPhone", input: `${bark.url}/${KEY}/test` });
+  await consent(k, cap);
+
+  const teams = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.teams", method, params, deadlineMs: 60_000 });
+  const folder = path.join(scratch, "OneDrive - Contoso/PKM cards"), setup = () => teams("prepare", { folder, email: "yuwang8@contoso.com" });
+  fs.mkdirSync(folder, { recursive: true });
+  await k.call("approvals.decide", { id: (await setup()).approval, decision: "approve" });
+  assert.equal((await setup()).ready, true);
+  await teams("test");
+  const flow = fakeFlow(folder);
+  flow.tap(flow.poll().chat[0], "It works");
+  assert.ok(await until(async () => (await teams("state")).status === "on", 40_000), "paired");
+
+  await cap("rules.set", { id: "needs", patch: { delayMinutes: 0 } });
+  const ask = more => k.call("commands.invoke", { plugin: "pkm.test-asker", command: "ask", args: { title: "Send the secret report", action: "outbound.send", detail: { kind: "send", to: "team@example.com" }, ...more } });
+  await Promise.all([ask({ allowRemote: true }), ask({})]);
+  const paged = () => bark.pushes.filter(p => /PKM needs you/.test(p.title));
+  assert.ok(await until(async () => paged().length, 40_000), "pushed");
+  assert.deepEqual([paged()[0].body, paged()[0].url], ["2 things are waiting for your answer. Tap to answer 1 in Teams (cards can take a few minutes), the rest at your computer.", `https://teams.microsoft.com/l/chat/${CHAT}/conversations`]);
+  assert.ok(!/secret report|team@example/.test(JSON.stringify(paged())));
+  assert.ok(await until(async () => flow.poll().chat.length === 3, 60_000), "the cards come later");
+  await new Promise(r => setTimeout(r, 3000));
+  assert.equal(paged().length, 1, "no second push when they do");
+});

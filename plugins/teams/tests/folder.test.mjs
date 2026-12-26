@@ -5,8 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { answerOf, cloudPath, flowPackage, packageFiles, setUpTask } from "../dist/index.js";
-import { fakeFlow, YU } from "./support/flow.mjs";
+import { answerOf, chatOf, chatUrl, cloudPath, flowPackage, packageFiles, setUpTask } from "../dist/index.js";
+import { CHAT, fakeFlow, LINK, YU } from "./support/flow.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), helper = path.join(here, "../dist/folder-helper.js"), ID = "a".repeat(32), ME = { id: "one", name: "DESK" };
 function place(t) {
@@ -18,10 +18,20 @@ function place(t) {
 
 test("what the flow writes is an answer; anything else is not", () => {
   const { output } = fakeFlow("."), data = { pkmCard: ID, pkmChoice: "deny:why", pkmText: "use a branch" };
-  assert.deepEqual(answerOf(output(data)), { card: ID, choice: "deny:why", text: "use a branch", by: { tenantId: YU.tenantId, objectId: YU.objectId, name: "Yu Wang", addresses: ["yu.wang8@contoso.com", "yuwang8@contoso.com"] } });
+  assert.deepEqual(answerOf(output(data)), { card: ID, choice: "deny:why", text: "use a branch", by: { chat: CHAT, tenantId: YU.tenantId, objectId: YU.objectId, name: "Yu Wang", addresses: ["yu.wang8@contoso.com", "yuwang8@contoso.com"] } });
   const bad = { "no JSON": "{", "half a file": output(data).slice(0, 80), nothing: "", null: null, "a list": "[]", "no person": JSON.stringify({ data }), "a person without an id": output(data, { ...YU, objectId: "me" }),
     "no tenant": output(data, { ...YU, tenantId: undefined }), "a path as card": output({ ...data, pkmCard: "../../x" }), "no choice": output({ ...data, pkmChoice: "" }), "a choice that is no text": output({ ...data, pkmChoice: ["approve"] }), "other data": output({ a: 1 }) };
   for (const [what, text] of Object.entries(bad)) assert.equal(answerOf(text), null, what);
+});
+
+test("the chat is learned only from a link to this user's own chat of two; anything else opens the Teams app", () => {
+  assert.equal(chatOf(LINK, YU.objectId.toUpperCase()), CHAT);
+  assert.equal(chatOf(`https://teams.cloud.microsoft/l/message/${CHAT}/1`, YU.objectId), CHAT);
+  assert.equal(chatUrl(CHAT), `https://teams.microsoft.com/l/chat/${CHAT}/conversations`);
+  const bot = "f1b94dcf-0aa3-4989-bcdf-ef4a5ed00f86", stranger = "33333333-3333-3333-3333-333333333333";
+  for (const no of [undefined, 5, "", "https://...", "msteams://x", `http://teams.microsoft.com/l/message/${CHAT}/1`, `https://teams.microsoft.com.evil.example/l/message/${CHAT}/1`, `https://evil.example/?https://teams.microsoft.com/l/message/${CHAT}/1`,
+    `https://teams.microsoft.com/l/message/19:${stranger}_${bot}@unq.gbl.spaces/1`, "https://teams.microsoft.com/l/message/19:abc@thread.v2/1", "https://teams.microsoft.com/l/message/a:1abc/1", "https://teams.microsoft.com/l/message/%E0%A4%A/1", `https://teams.microsoft.com/l/chat/${CHAT}/0`]) assert.equal(chatOf(no, YU.objectId), undefined, String(no));
+  assert.deepEqual([chatUrl(undefined), chatUrl(`${CHAT}/../../x?y`)], ["msteams://", "msteams://"]);
 });
 
 test("only a folder inside a work OneDrive is used", () => {

@@ -19,7 +19,7 @@ PKM.i18n.register("en", {
   "pn.rules.group": "Group",
   "pn.rule.delay": "Only when still waiting after (minutes)",
   "pn.rule.needs": "PKM needs you",
-  "pn.rule.needs.hint": "Everything on the Needs You page: goals to confirm, questions, approvals, sync conflicts… One notification for all of it, without any details: they are not sent through Bark and Apple",
+  "pn.rule.needs.hint": "Everything on the Needs You page: goals to confirm, questions, approvals, sync conflicts… One notification for all of it, without any details: they are not sent through Bark and Apple. A tap opens Teams when it is on.",
   "pn.rule.approvals": "Approvals, with details",
   "pn.rule.approvals.hint": "Its own notification naming who asks for what. Off: approvals are part of “PKM needs you”",
   "pn.rule.sync": "GitHub Sync failing or in conflict",

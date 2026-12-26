@@ -5,6 +5,7 @@
  */
 import { type Level, isLevel, LEVEL_RANK } from "./bark.js";
 import { type Window, validWindow } from "./limits.js";
+import type { Way } from "./teams.js";
 
 export const SEVERITIES = ["info", "warn", "error"] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -83,7 +84,7 @@ export interface Alert {
   place: Place;
   /** Bark `id`: a newer alert about the same thing replaces the older notification on the phone. */
   replaces?: string;
-  /** A pager: no machine name in the title, no link; it says only that something waits. */
+  /** A pager: no machine name in the title, no content; it says only that something waits. */
   plain?: boolean;
   /** The number on the app's icon. */
   badge?: number;
@@ -91,18 +92,25 @@ export interface Alert {
   chat?: string;
 }
 
+const AT_COMPUTER = T("You can answer only at your computer.", "只能在电脑上处理。");
+const IN_TEAMS = T("Tap to answer in Teams. The card can take a few minutes.", "点开在 Teams 里处理，卡片可能要等几分钟。");
 const clip = (s: unknown, n = 160) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 
 // ---- everything that waits for the user (Needs You) --------------------------------------------------------------------
 
-/** The pager: what waits is read in PKM, never sent through Bark's and Apple's servers. */
-export function needsAlert(count: number, key: string): Alert {
+/**
+ * The pager: what waits is read in PKM, never sent through Bark's and Apple's servers. `way`: Teams is on (teams.ts); its
+ * card comes a few minutes after the request, so the text does not say it is there.
+ */
+export function needsAlert(count: number, key: string, way: Way | null = null): Alert {
+  const waits = count === 1 ? T("Something is waiting for your answer.", "有一件事在等你处理。") : T(`${count} things are waiting for your answer.`, `有 ${count} 件事在等你处理。`);
+  const what = !way ? T("Open PKM › Needs You.", "请打开 PKM › 待办。")
+    : !way.teams ? AT_COMPUTER
+    : way.computer ? T(`Tap to answer ${way.teams} in Teams (cards can take a few minutes), the rest at your computer.`, `点开可在 Teams 里处理 ${way.teams} 件（卡片可能要等几分钟），其余在电脑上处理。`)
+    : IN_TEAMS;
   return {
     rule: "needs", severity: "warn", key: `needs:${key}`, replaces: "pkm-needs-you", plain: true, badge: count,
-    title: T("PKM needs you", "PKM 需要你"),
-    body: count === 1 ? T("Something is waiting for your answer. Open PKM › Needs You.", "有一件事在等你处理。请打开 PKM › 待办。")
-      : T(`${count} things are waiting for your answer. Open PKM › Needs You.`, `有 ${count} 件事在等你处理。请打开 PKM › 待办。`),
-    place: {},
+    title: T("PKM needs you", "PKM 需要你"), body: T(`${waits.en} ${what.en}`, `${waits.zh}${what.zh}`), place: way?.teams ? { link: way.url } : {},
   };
 }
 
@@ -110,14 +118,15 @@ export function needsAlert(count: number, key: string): Alert {
 
 export interface ApprovalLike { id: string; state: string; title?: string; owner?: string; detail?: { askedBy?: { name?: string } } | null }
 
-export function approvalAlert(a: ApprovalLike): Alert {
+export function approvalAlert(a: ApprovalLike, way: Way | null = null): Alert {
   const what = clip(a.title || a.id, 120), who = clip(a.detail?.askedBy?.name ?? a.owner ?? "", 60);
+  const how = !way ? T("Open PKM › Needs You to approve or deny.", "打开 PKM › 待办 来批准或拒绝。") : way.teams ? IN_TEAMS : AT_COMPUTER;
   return {
     rule: "approvals", severity: "warn", key: `approval:${a.id}`, replaces: `approval-${a.id}`.slice(0, 64),
     title: T(`Waiting for your approval: ${what}`, `等待你批准：${what}`),
-    body: T(`${who ? `${who} asks. ` : ""}Nothing happens until you decide. Open PKM › Needs You to approve or deny.`,
-      `${who ? `${who} 请求。` : ""}在你决定之前什么都不会发生。打开 PKM › 待办 来批准或拒绝。`),
-    place: { route: "shell/approvals" },
+    body: T(`${who ? `${who} asks. ` : ""}Nothing happens until you decide. ${how.en}`, `${who ? `${who} 请求。` : ""}在你决定之前什么都不会发生。${how.zh}`),
+    // PKM itself does not open on a phone: no link instead of a dead one.
+    place: way?.teams ? { link: way.url } : {},
   };
 }
 

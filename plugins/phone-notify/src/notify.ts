@@ -278,7 +278,7 @@ export class Phone {
   private linkFor(url: string | undefined, style: Config["linkStyle"]): string | undefined {
     if (!url) return undefined;
     if (url.startsWith("pkm://")) return style === "none" ? undefined : style === "vscode" ? VSCODE_OPEN + encodeURIComponent(url) : url;
-    return /^(https?|vscode|bark|shortcuts):\/\//i.test(url) ? url : undefined;
+    return /^(https?|vscode|bark|shortcuts|msteams):\/\//i.test(url) ? url : undefined;
   }
 
   /** One push to everyone `input` names, with every check. Never throws for a refusal: the receipt says it. */
