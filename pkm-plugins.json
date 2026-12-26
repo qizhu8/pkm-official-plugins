@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 26,
+  "sequence": 27,
   "plugins": [
     {
       "id": "example.hello",
@@ -844,6 +844,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ee25eb399544b239819c73503e6f81993724693086a435d0572e804fef2ad182",
+            "size": 182597,
+            "path": "artifacts/pkm.phone-notify-0.4.0.tgz"
+          },
+          "manifestSha256": "e423c9ddf376663832ac7232c8c4ad7edcb5cdcba48549bffbb810f04a360460",
+          "changelog": "- **A tap on \"PKM needs you\" opens your Teams chat**, where the cards with the buttons come, when the Teams plugin (0.2.0) is\n  on. The same for approvals pushed by themselves, and for another computer that sends through the first one. The text says\n  that a card can take a few minutes, and what you can answer only at your computer (then there is no link).\n- Without Teams, or when it cannot be reached, these pushes have no link and say to open PKM. Approvals had a link to PKM in\n  VS Code before, which does nothing on a phone.\n- Desktop Control asking for permission or handing a step to you is part of \"PKM needs you\" and no longer comes twice.\n- Built with SDK 1.102; current UI kit.",
+          "publishedAt": "2026-12-26T11:01:04.066Z"
+        },
+        {
           "version": "0.3.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1004,6 +1021,23 @@
       "description": "Optional (Preview): answer PKM on your phone in Microsoft Teams. What needs you becomes a card with buttons in your own chat; one tap answers it. Nothing to install: cards and answers are small files in your work OneDrive, and a Power Automate flow of your own posts them. Lasting permissions and sign-ins stay on your computer. Set up once on a Windows computer; your other computers can send through it.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.2.0",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.102.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ac47de325087f24e0567ee177e9a34331274a90db3e2577e212d1068bc7a8db7",
+            "size": 145590,
+            "path": "artifacts/pkm.teams-0.2.0.tgz"
+          },
+          "manifestSha256": "046cc323ce1951e85e4838666c5d4dac2f4d11f1dd39cf7a63053eafc5ec84be",
+          "changelog": "- **A Bark notification can open the chat your cards come to** (Phone notifications 0.4.0). PKM learns the chat from your\n  answer to the test card, or from the next answer if you paired before. No change to the flow.",
+          "publishedAt": "2026-12-26T11:01:04.066Z"
+        },
         {
           "version": "0.1.0",
           "minKernel": "0.2.0",
@@ -1332,6 +1366,14 @@
       "description": "What needs you reaches your phone. Phone notifications: a push through the Bark app (iPhone, iPad) for approvals waiting, GitHub Sync failing, a machine offline, and jobs and PKM Chat tasks that finished or need you; agents, programs and your other machines can notify you too, without seeing the app, servers or keys. Teams: the same requests as cards with buttons in your own Microsoft Teams chat, so you can answer from the phone; through your work OneDrive and a flow of your own, nothing to install.",
       "versions": [
         {
+          "version": "1.10.0",
+          "plugins": {
+            "pkm.phone-notify": "0.4.0",
+            "pkm.teams": "0.2.0"
+          },
+          "changelog": "pkm.phone-notify 0.4.0, pkm.teams 0.2.0"
+        },
+        {
           "version": "1.9.0",
           "plugins": {
             "pkm.phone-notify": "0.3.0",
@@ -1405,5 +1447,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T10:48:53.707Z"
+  "generatedAt": "2026-12-26T11:01:04.066Z"
 }
