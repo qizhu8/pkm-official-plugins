@@ -52,6 +52,12 @@ test("file contents and secrets are not sent", () => {
   assert.match(texts, /8 characters, not sent to Teams/);
 });
 
+test("words about passwords stay readable, values do not", () => {
+  const shown = text => one(approval("a", { title: text })).title;
+  assert.equal(shown("Never write a password or code here"), "Never write a password or code here");
+  for (const [text, value] of [["mysql --password hunter", "hunter"], ["the password is hunter22", "hunter22"], ["token abc-def", "abc-def"], ["password: hunter", "hunter"], ["secret = x", "= x"]]) assert.ok(!shown(text).includes(value), shown(text));
+});
+
 test("fields of their own are shown when a request has no arguments", () => {
   const r = one(approval("a", { action: "outbound.send", detail: { kind: "send", to: "team@example.com", subject: "Report" } }));
   assert.deepEqual(r.facts.slice(0, 2), [{ label: "to", value: "team@example.com" }, { label: "subject", value: "Report" }]);

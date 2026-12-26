@@ -78,7 +78,10 @@ const SECRETS: Array<[RegExp, string]> = [
   [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@"'<>]+@/gi, `$1${HIDDEN}@`],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})/g, HIDDEN],
   [/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*)?/g, HIDDEN],
-  [/((?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key)["']?(?:\s*[:=]\s*|\s+)["']?)[^\s"',;&}\]]+/gi, `$1${HIDDEN}`],
+  [/((?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;&}\]]+/gi, `$1${HIDDEN}`],
+  // Without a sign between them: an option, or a value that is not a word ("a password or code" stays).
+  [/(--?[\w-]*(?:password|passwd|pwd|passphrase|secret|token|key)\s+["']?)[^\s"',;&}\]]+/gi, `$1${HIDDEN}`],
+  [/(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key)\s+(?:is\s+)?["']?)(?=[^\s"',;&}\]]*[^\sA-Za-z"',;.&}\]])[^\s"',;&}\]]+/gi, `$1${HIDDEN}`],
 ];
 /** `text` as it may leave the computer. */
 export const clean = (text: string) => SECRETS.reduce((out, [pattern, by]) => out.replace(pattern, by), text.replace(/\r\n?/g, "\n").replace(NOT_SHOWN, " ")).trim();
