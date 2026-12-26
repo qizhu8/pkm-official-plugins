@@ -1127,6 +1127,7 @@ fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             let at = Point { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
             match (click(hwnd, at), SHARED.get()) {
                 (Some((card, button)), _) if card == "status" && button == "fold" => tell(apply(Cmd::Fold)),
+                (Some((_, button)), _) if button == "move" => tell(apply(Cmd::MoveCard)),
                 (Some((card, button)), Some(shared)) => shared.overlay_click(&card, &button),
                 _ => {}
             }

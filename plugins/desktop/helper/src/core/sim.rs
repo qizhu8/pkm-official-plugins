@@ -29,6 +29,10 @@ pub struct SimDesktop {
     chord_logged: bool,
     /// A window that appears in front after so many more input events (another app steals the focus).
     popup: Option<(usize, SimWindow)>,
+    /// Windows shows its secure screen (UAC, sign-in): nothing can be captured.
+    pub secure: bool,
+    /// How often the screen or the elements on it were read.
+    pub looks: std::cell::Cell<usize>,
 }
 
 fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
@@ -59,7 +63,7 @@ impl SimDesktop {
         ]);
         explorer.class = "CabinetWClass".into();
         SimDesktop { windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, looks: Default::default() }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -99,6 +103,11 @@ impl SimDesktop {
         let mut bar = win("explorer.exe", "", Rect { x: 0, y: 760, width: 1280, height: 40 }, [20, 20, 20], vec![el("button", "Start", 600, 765, 40, 30)]);
         bar.class = "Shell_TrayWnd".into();
         self.windows.insert(0, bar);
+    }
+
+    pub fn close_front(&mut self) {
+        self.windows.remove(0);
+        self.focus = None;
     }
 
     fn event(&mut self) {
@@ -175,6 +184,10 @@ impl Desktop for SimDesktop {
     }
 
     fn capture(&mut self) -> Result<Bgra, String> {
+        self.looks.set(self.looks.get() + 1);
+        if self.secure {
+            return Err("secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".into());
+        }
         let (w, h) = (1280usize, 800usize);
         let mut data = vec![0u8; w * h * 4];
         for px in data.chunks_mut(4) {
@@ -218,6 +231,7 @@ impl Desktop for SimDesktop {
     }
 
     fn focused(&self) -> Option<Element> {
+        self.looks.set(self.looks.get() + 1);
         let (title, name) = self.focus.clone()?;
         let mut e = self.windows.iter().find(|w| w.title == title)?.elements.iter().find(|e| e.name == name)?.clone();
         e.focused = true;
@@ -225,6 +239,7 @@ impl Desktop for SimDesktop {
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Vec<Node> {
+        self.looks.set(self.looks.get() + 1);
         let Some(w) = self.windows.first() else { return Vec::new() };
         let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
         let focused = self.focus.clone();
