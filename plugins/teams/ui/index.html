@@ -14,7 +14,7 @@
     .tm-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); }
     .tm-stack p, .tm-stack ul { margin: 0; overflow-wrap: anywhere; }
     .tm-notes { display: grid; gap: 4px; padding-inline-start: 1.3em; }
-    .tm-inside { padding: 0 10px 6px; }
+    .tm-inside { padding: 4px 10px 8px; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -25,7 +25,7 @@
         <h2 class="tm-grow" data-i18n="tm.title">Teams</h2>
         <span id="chip" class="pkm-chip"></span>
       </div>
-      <p class="pkm-muted" data-i18n="tm.intro"></p>
+      <p id="intro" class="pkm-muted" data-i18n="tm.intro"></p>
       <div class="tm-stack">
         <div class="pkm-card tm-stack">
           <p id="status" role="status"></p>
@@ -40,16 +40,19 @@
           <p id="oldText"></p>
           <div class="tm-row"><button id="oldDone" class="pkm-btn" data-i18n="tm.old.done"></button></div>
         </div>
-        <ul class="tm-notes pkm-muted">
-          <li data-i18n="tm.note.chat"></li>
-          <li data-i18n="tm.note.computer"></li>
-          <li id="phoneNote"></li>
-          <li data-i18n="tm.note.update"></li>
-          <li><span data-i18n="tm.note.rules"></span> <a href="https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License" target="_blank" rel="noreferrer" data-i18n="tm.note.licence"></a></li>
-        </ul>
+        <div id="before" class="tm-stack" hidden>
+          <ul id="short" class="tm-notes pkm-muted"></ul>
+          <details class="pkm-details">
+            <summary data-i18n="tm.more"></summary>
+            <div class="tm-inside"><ul id="more" class="tm-notes pkm-muted"></ul></div>
+          </details>
+        </div>
         <details id="details" class="pkm-details" hidden>
           <summary data-i18n="tm.details"></summary>
-          <div class="tm-inside"><dl id="facts" class="pkm-facts"></dl></div>
+          <div class="tm-inside">
+            <dl id="facts" class="pkm-facts"></dl>
+            <ul id="all" class="tm-notes pkm-muted"></ul>
+          </div>
         </details>
       </div>
     </div>
