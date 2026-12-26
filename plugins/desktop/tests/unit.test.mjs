@@ -102,3 +102,52 @@ test("a model's own way to write an action becomes the exact one; a target is ne
     [{ type: "click", button: "right", element: "e2@s1" }, { type: "scroll", x: 1, y: 2, dx: 0, dy: 300 }, { type: "wait", ms: 500 }]);
   assert.deepEqual(tidyActions("click"), []);
 });
+
+
+test("panel: phases, recent outcomes, clipping and no action data", async () => {
+  const { panel } = await import("../dist/index.js");
+  const record = { goal: "A long goal\n" + "文".repeat(100), state: "running", steps: [], step: 0 };
+  for (const lang of ["en", "zh-hans"]) {
+    for (const [state, phase, expected] of [
+      ["running", "looking", lang === "en" ? "Looking at the screen" : "正在查看屏幕"],
+      ["running", "choosing", lang === "en" ? "Choosing the next step" : "正在选择下一步"],
+      ["confirm", "looking", lang === "en" ? "Waiting for your decision" : "等待你决定"],
+      ["paused", "looking", lang === "en" ? "Paused — click Resume to go on" : "已暂停，点击“继续”接着做"],
+      ["handoff", "looking", lang === "en" ? "Looking at the screen" : "正在查看屏幕"],
+    ]) {
+      const content = panel({ ...record, state }, phase, lang);
+      assert.equal(content.steps[0].text, expected);
+      assert.equal(content.steps.length, 1);
+      assert.ok([...content.title].length <= 80 && content.title.endsWith("…"));
+      assert.equal(content.stop, lang === "en" ? "Press Esc twice to stop at once" : "连按两次 Esc，立即停止");
+    }
+  }
+  // While the user does or answers something, that is the current step; a step handed to them is not over.
+  const waits = request => panel({ ...record, state: "handoff", request, steps: [{ n: 1, intent: "Fill it in", status: "handoff" }] }, "looking", "en").steps;
+  assert.deepEqual(waits({ type: "do", kind: "password" }), [{ state: "now", text: "Your turn: type your password" }]);
+  assert.deepEqual(waits({ type: "answer", question: "Which account?" }), [{ state: "now", text: "Your turn: Which account?" }]);
+  record.steps = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, intent: `Step ${i + 1}`, status: i === 4 ? "failed" : "completed", actions: ["password-secret"], error: "typed-secret" }));
+  record.steps.push({ n: 7, intent: "Current\n" + "x".repeat(100), status: "running" });
+  const content = panel({ ...record, next: "Save\nthe result" }, "choosing", "en");
+  assert.deepEqual(content.steps.map(s => s.state), ["done", "failed", "done", "now", "next"]);
+  assert.equal(content.steps[0].text, "+3 earlier · Step 4");
+  assert.equal(content.steps.at(-1).text, "Save the result");
+  assert.ok(content.steps.every(s => [...s.text].length <= 80 && !s.text.includes("\n")));
+  assert.ok(!JSON.stringify(content).includes("secret"));
+});
+
+test("panel: latest value arrives at most five times a second and stops after close", async () => {
+  const { PanelSender } = await import("../dist/index.js");
+  const sent = [];
+  const sender = new PanelSender(async p => { sent.push({ p, at: Date.now() }); throw Error("unknown op panel"); });
+  sender.update({ title: "first" });
+  for (let i = 0; i < 20; i++) sender.update({ title: String(i) });
+  await new Promise(r => setTimeout(r, 250));
+  assert.deepEqual(sent.map(s => s.p.title), ["first", "19"]);
+  assert.ok(sent[1].at - sent[0].at >= 195);
+  sender.update({ title: "pending" });
+  sender.close();
+  sender.update({ title: "after end" });
+  await new Promise(r => setTimeout(r, 250));
+  assert.equal(sent.length, 2);
+});

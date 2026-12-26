@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 24,
+  "sequence": 25,
   "plugins": [
     {
       "id": "example.hello",
@@ -717,6 +717,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "3a4ef8e614c8774419337e50476c20035ec5dc78cf9224ff469c6e44c531dc78",
+            "size": 516902,
+            "path": "artifacts/pkm.desktop-0.4.0.tgz"
+          },
+          "manifestSha256": "546af8ffa5cbd7e89d9dc067b8b8ea45a049c1e52ad5ea73a64862a063403df2",
+          "changelog": "- **A task bar** replaces the status bar while an agent uses your mouse and keyboard: half-transparent, always in front,\n  with the emergency key as its largest text (*Press Esc twice to stop at once*), what was done, what happens now and what\n  comes next. It lets clicks through, moves out of the agent's way, fades near your pointer, follows the screen's scale,\n  and is not in the images the model sees.\n- **When only you can do something, you are asked properly.** *Do this yourself* (sign-in, password, code, captcha,\n  administrator prompt, permission, Windows' secure screen, blocked app) says where, what to do and why. While you do it PKM\n  neither looks at the screen nor sends anything, and your typing is not a takeover. Then it checks that it is done and\n  otherwise says what is missing, at most twice more.\n- **When the agent is not sure, it asks**: which account, is this the right person, which of these. The question, the value\n  it sees and the possible answers are on the screen. Until now it only paused and told the calling agent.\n- Both are in PKM › Needs You too, so your phone can tell you; an answer in one place closes the other. Another agent may\n  answer only ordinary questions, never about accounts, people or permissions.\n- You are reminded once after 5 minutes. After 30 minutes without you (new setting) the task ends and says what was not done.\n- Windows' secure screen (administrator prompt, sign-in) no longer ends a task; it is handed to you.\n- The agent is told to ask before it guesses an account or a recipient, and can never ask for a password or code. What it\n  types no longer appears in a step's text when the model repeats it there (everyday words and addresses stay).\n- Cards follow the screen's scale (at 200 % they were half the size they should be).\n- For agents: `desktop_task_status` returns `request`; `desktop_task_steer` refuses to answer a question that is the user's.\n- Desktop helper 0.4.0 (rebuilt and re-pinned).",
+          "publishedAt": "2026-12-26T10:15:26.246Z"
+        },
+        {
           "version": "0.3.2",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1217,6 +1234,13 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.5.0",
+          "plugins": {
+            "pkm.desktop": "0.4.0"
+          },
+          "changelog": "pkm.desktop 0.4.0"
+        },
+        {
           "version": "1.4.0",
           "plugins": {
             "pkm.desktop": "0.3.2"
@@ -1324,5 +1348,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T09:11:58.077Z"
+  "generatedAt": "2026-12-26T10:15:26.246Z"
 }

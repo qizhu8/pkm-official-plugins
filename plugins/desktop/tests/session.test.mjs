@@ -9,44 +9,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
 import { createPlugin } from "../dist/index.js";
-import { elementId, fakeModel, simHelper, stdioLink } from "./support/sim.mjs";
-
-const manifest = JSON.parse(fs.readFileSync(new URL("../pkm-plugin.json", import.meta.url), "utf8"));
-const bin = simHelper();
-const skip = bin ? false : "the helper cannot be built here (no cargo)";
-
-async function setup(t, script, { countdownMs = 400, approveTimeoutMs = 1500, wrap = l => l, ...settings } = {}) {
-  const links = [];
-  const definition = createPlugin({
-    lang: "en",
-    timing: { countdownMs, approveTimeoutMs, grantTimeoutMs: 5000 },
-    link: async () => { const l = wrap(stdioLink(bin)); links.push(l); await l.ready; return l; },
-  });
-  const model = fakeModel(script);
-  const host = await createTestHost([{ manifest, definition }, model.plugin], {
-    "pkm.settings": { values: () => ({ values: { countdownSeconds: 3, ...settings } }) },
-  });
-  t.after(async () => { for (const l of links) await l.kill(); await host.dispose(); });
-  const helper = () => links[links.length - 1];
-  const task = async id => (await host.call("pkm.desktop", "tasks.get", { taskId: id })).task;
-  const until = async (id, pred, ms = 8000) => {
-    const end = Date.now() + ms;
-    for (;;) {
-      const t = await task(id);
-      if (pred(t)) return t;
-      if (Date.now() > end) throw new Error(`timed out; task is ${JSON.stringify({ state: t.state, reason: t.reason, steps: t.steps })}`);
-      await new Promise(r => setTimeout(r, 30));
-    }
-  };
-  const start = async (goal, more = {}) => {
-    const out = await host.callTool("pkm.desktop", "desktop_task", { goal, ...more });
-    return out.content ? JSON.parse(out.content[0].text) : out;
-  };
-  const click = async (card, button) => helper().request("sim.physical", { kind: "card", card, button });
-  return { host, model, helper, task, until, start, click };
-}
-
-const act = (intent, actions) => ({ name: "act", arguments: { intent, actions } });
+import { act, bin, manifest, setup, skip } from "./support/session.mjs";
+import { elementId, fakeModel, stdioLink } from "./support/sim.mjs";
 
 test("a granted task replies by mail; the send waits for the countdown; frames are memory-only and records are text", { skip }, async t => {
   const env = await setup(t, [
@@ -313,7 +277,7 @@ test("app limit: the block list wins over it, and without a limit every app that
   const { taskId } = await env.start("Write", { apps: ["notepad.exe"] });
   await env.click("grant", "allow:30");
   const task = await env.until(taskId, s => s.state === "handoff");
-  assert.match(task.banner.text, /blocked/);
+  assert.match(task.banner.text, /may not use this app \(Notepad\)/);
 });
 
 test("app limit: the third refusal hands the task to the user, who resumes it; the card names programs and says what is not limited", { skip }, async t => {
@@ -326,7 +290,7 @@ test("app limit: the third refusal hands the task to the user, who resumes it; t
   await env.click("grant", "allow:30");
   const handed = await env.until(taskId, s => s.state === "handoff");
   assert.deepEqual(handed.steps.map(s => s.status), ["denied", "denied", "handoff"]);
-  assert.match(handed.banner.text, /OUTLOOK\.EXE/);
+  assert.match(handed.banner.text, /Outside the apps you allowed \(Outlook\)/);
   await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
   const done = await env.until(taskId, s => s.state === "done");
   assert.equal(done.steps[3].status, "denied", "resuming does not lift the limit");
@@ -434,4 +398,42 @@ test("the helper: an internal error is the answer to its request, not the end; e
   assert.equal(await pressed(), false, "still down between batches");
   await link.request("session.end");
   assert.equal(await pressed(), true, "let go");
+});
+
+
+for (const refuses of [false, true]) test(`panel session: ${refuses ? "older helper refuses" : "records latest intents"}`, { skip }, async t => {
+  const panels = [];
+  const env = await setup(t, [
+    () => ({ name: "act", arguments: { intent: "Open Outlook", next: "Write the reply", actions: [{ type: "focus_app", app: "outlook" }] } }),
+    () => ({ name: "ask_user", arguments: { question: "Which reply?" } }),
+    () => ({ name: "act", arguments: { intent: "Write the reply", actions: [{ type: "type", text: "private-typed-value" }] } }),
+    () => ({ name: "ask_user", arguments: { question: "Ready?" } }),
+    () => ({ name: "done", arguments: { status: "done", summary: "Finished." } }),
+  ], { wrap: link => {
+    const request = link.request.bind(link);
+    link.request = async (op, params, ...rest) => {
+      if (op !== "panel") return request(op, params, ...rest);
+      panels.push({ op, ...params });
+      if (refuses) throw Error("unknown op panel");
+      return {};
+    };
+    return link;
+  } });
+  const { taskId } = await env.start("Reply in Outlook");
+  assert.equal(panels.length, 0);
+  await env.click("grant", "allow:30");
+  await env.until(taskId, t => t.state === "paused");
+  await new Promise(r => setTimeout(r, 250));
+  assert.equal(panels[0].stop, "Press Esc twice to stop at once");
+  assert.ok(panels.at(-1).steps.some(s => s.state === "next" && s.text === "Write the reply"));
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
+  await env.until(taskId, t => t.steps.length === 2 && t.state === "paused");
+  await new Promise(r => setTimeout(r, 250));
+  assert.ok(!panels.at(-1).steps.some(s => s.state === "next"));
+  assert.ok(!JSON.stringify(panels).includes("private-typed-value"));
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
+  await env.until(taskId, t => t.state === "done");
+  const count = panels.length;
+  await new Promise(r => setTimeout(r, 250));
+  assert.equal(panels.length, count);
 });

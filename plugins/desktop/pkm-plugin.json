@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -16,7 +16,11 @@
         "major": 2,
         "multi": true
       },
-      "pkm.desktop": 1
+      "pkm.desktop": 1,
+      "pkm.attention.owner": {
+        "major": 1,
+        "multi": true
+      }
     }
   },
   "requires": {
@@ -31,7 +35,11 @@
         "major": 1,
         "optional": true
       },
-      "pkm.approvals": 1
+      "pkm.approvals": 1,
+      "pkm.attention": {
+        "major": 1,
+        "optional": true
+      }
     }
   },
   "privileges": [
@@ -107,7 +115,7 @@
       },
       {
         "name": "desktop_task_status",
-        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over), waiting for a review, done (summary) or failed. waitSeconds (0-100) waits for a change.",
+        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, or a question waits), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed. waitSeconds (0-100) waits for a change.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -128,7 +136,7 @@
       },
       {
         "name": "desktop_task_steer",
-        "description": "Tell a running Desktop Control task what the user said (a correction or more detail). It reads it before its next step. It cannot resume a task the user paused.",
+        "description": "Tell a running Desktop Control task what the user said (a correction or more detail). It reads it before its next step. It also answers a question the task asked, when desktop_task_status says youMayAnswer; questions about accounts, people and permissions only the user can answer. It cannot resume a task the user paused.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -212,6 +220,17 @@
         "default": 10,
         "minimum": 2,
         "maximum": 60
+      },
+      {
+        "key": "waitMinutes",
+        "title": "When only you can do or answer something: end the task after this long without you (minutes)",
+        "titles": {
+          "zh-hans": "需要你操作或回答时，多久没有回应就结束任务（分钟）"
+        },
+        "type": "integer",
+        "default": 30,
+        "minimum": 5,
+        "maximum": 240
       },
       {
         "key": "speed",
@@ -319,7 +338,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "880f00560eb55b17ca9deba840e7ed23ffc165d2a0e0557ec991b689df27c318",
-    "dist/index.js": "abf2eef7ff57083fbd3b4cf655ee83286946f2c6cafa6355f53ea3797a33fa1e"
+    "bin/win32-x64/pkm-desktop-helper.exe": "15566186d5a7437ac6246c25c5e7aa03b3a0f497aac200c2871ae049b00b0f8d",
+    "dist/index.js": "a0cd8b6a267be6fea880da6c6785650e757e794817c5b225f03dc88e46b4ba8c"
   }
 }
