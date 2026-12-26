@@ -14,7 +14,7 @@
     .tm-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); }
     .tm-stack p, .tm-stack ul { margin: 0; overflow-wrap: anywhere; }
     .tm-notes { display: grid; gap: 4px; padding-inline-start: 1.3em; }
-    details .pkm-facts { padding: 0 10px 6px; }
+    .tm-inside { padding: 0 10px 6px; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -49,7 +49,7 @@
         </ul>
         <details id="details" class="pkm-details" hidden>
           <summary data-i18n="tm.details"></summary>
-          <dl id="facts" class="pkm-facts"></dl>
+          <div class="tm-inside"><dl id="facts" class="pkm-facts"></dl></div>
         </details>
       </div>
     </div>
