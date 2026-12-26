@@ -14,7 +14,7 @@ There is no bot, no app password and no open port.
 - **The text on a card goes to Microsoft 365**: OneDrive, the run history of your flow (30 days) and the Teams chat. It is
   who asks, what, and the details you need to decide. File contents, passwords, tokens and results are not sent. PKM deletes the files after
   use, but OneDrive keeps deleted files in its recycle bin for some time (93 days by default).
-- **Some things stay on the computer.** Lasting permissions, installing, deleting, and anything that did not fit on the
+- **Some things stay on the computer.** Lasting permissions, installing, and anything that did not fit on the
   card have no Allow button. The card says so.
 - **A card cannot be changed from outside.** If you answer at the computer, the card in Teams stays as it was. A tap on it
   then changes nothing. What you answer within 30 seconds never becomes a card.
