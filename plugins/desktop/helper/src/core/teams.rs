@@ -45,8 +45,10 @@ pub trait Teams {
     fn foreground(&mut self) -> isize;
     /// Puts a window back in front, if Windows allows it.
     fn restore(&mut self, window: isize);
-    /// The sign-in name of the Windows user when it is an address: a suggestion for the Teams address.
-    fn address(&mut self) -> Option<String>;
+    /// Teams runs, perhaps without a window.
+    fn running(&mut self) -> bool;
+    /// What this process used of the processor since it started.
+    fn cpu_ms(&mut self) -> u64;
 }
 
 /// Every answer starts with it: tells ours from the user's words.
@@ -75,8 +77,8 @@ pub enum View {
     Waking,
     /// No chat is open in this window.
     NoChat,
-    /// Another chat. Its id serves to notice a change and goes nowhere.
-    Other(String),
+    /// Another chat.
+    Other,
     Open(Chat),
     /// A chat is open, but not built as we know it.
     Different,
@@ -100,7 +102,7 @@ pub fn view(nodes: &[Node], allowed: &str) -> View {
     };
     let id = &nodes[header].id[HEADER.len()..];
     if id != allowed {
-        return View::Other(id.into());
+        return View::Other;
     }
     let ([pane], [editor]) = (&panes[..], &editors[..]) else { return View::Different };
     let (pane, editor) = (*pane, *editor);
@@ -232,31 +234,16 @@ fn percent(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-pub fn address_ok(address: &str) -> bool {
-    let Some((name, host)) = address.split_once('@') else { return false };
-    let plain = |s: &str, more: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || more.contains(c));
-    address.len() <= 200 && plain(name, "._%+'-") && host.contains('.') && host.split('.').all(|part| plain(part, "-"))
-}
-
 /// Only an answer of ours: its mark, short, plain text.
 pub fn text_ok(text: &str) -> bool {
     text.starts_with(MARK) && text.chars().count() <= MAX_TEXT && !text.contains("://")
         && !text.chars().any(|c| c != '\n' && (c.is_control() || invisible(c)))
 }
 
-/// Teams' documented link to a chat with a person; `message` is put into its editor.
-fn link(to: &str, message: Option<&str>) -> String {
-    format!("msteams:/l/chat/0/0?users={}{}", percent(to), message.map(|m| format!("&message={}", percent(m))).unwrap_or_default())
-}
-
-pub struct Answer<'a> {
-    /// The user's own address.
-    pub to: &'a str,
-    pub text: &'a str,
-    /// How long nobody must have touched the computer; a locked one is not used by anybody.
-    pub idle_ms: u64,
-    /// This address led to the own chat before.
-    pub known: bool,
+/// Teams' link to a chat by its id; `message` is put into its editor when that is empty. Microsoft documents links by chat
+/// id and links with a message, not both together. The form with an address (`chat/0/0?users=`) often put the text in twice.
+fn link(chat: &str, message: Option<&str>) -> String {
+    format!("msteams:/l/chat/{chat}/conversations{}", message.map(|m| format!("?message={}", percent(m))).unwrap_or_default())
 }
 
 const STEP_MS: u64 = 200;
@@ -304,9 +291,32 @@ struct Run {
     /// A text of ours is in the editor, not sent.
     left: bool,
     times: Value,
+    locked: bool,
+    /// The window that was in front before.
+    front: isize,
 }
 
 impl Run {
+    /// Nobody may use the computer for `idle_ms`; a locked one is not used by anybody.
+    fn begin(ui: &mut dyn Teams, idle_ms: u64) -> Result<Run, &'static str> {
+        let locked = ui.locked();
+        if !locked && ui.idle_ms() < idle_ms {
+            return Err("in-use");
+        }
+        // A link would start Teams: that is for the user.
+        if ui.windows().is_empty() && !ui.running() {
+            return Err("no-teams");
+        }
+        let start = ui.now_ms();
+        Ok(Run { start, quiet: start - ui.idle_ms(), left: false, times: json!({}), locked, front: ui.foreground() })
+    }
+    /// Puts the old window back in front, unless somebody is there by now.
+    fn end(self, ui: &mut dyn Teams, state: &str) -> Value {
+        if !self.touched(ui) && self.front != 0 && ui.foreground() != self.front {
+            ui.restore(self.front);
+        }
+        json!({ "state": state, "left": self.left, "locked": self.locked, "times": self.times })
+    }
     /// Somebody moved the mouse or pressed a key since.
     fn touched(&self, ui: &mut dyn Teams) -> bool {
         const CLOCK_MS: u64 = 100;
@@ -326,11 +336,14 @@ pub struct Session {
     /// The only Teams window, with the parts of its last outline, and when that was.
     kept: Option<(isize, Chat, u64)>,
     pending: Option<Pending>,
+    /// Looks at the chat made while waiting, and how long Teams took to answer them.
+    reads: u64,
+    read_ms: u64,
 }
 
 impl Session {
     pub fn new(chat: &str) -> Self {
-        Session { allowed: chat.into(), kept: None, pending: None }
+        Session { allowed: chat.into(), kept: None, pending: None, reads: 0, read_ms: 0 }
     }
 
     /// The allowed chat in every window that shows it, or why there is none. Cheap while nothing changes: one request for
@@ -397,11 +410,12 @@ impl Session {
         loop {
             let began = ui.now_ms();
             let mut out = self.read(ui, after, max_text);
-            let took = ui.now_ms() - began;
+            self.reads += 1;
+            self.read_ms += ui.now_ms() - began;
             // Changing right now: not worth telling.
             let same = out["state"] == known || out["state"] == "changed";
             if !same || out["messages"] != json!([]) || out["delivered"] == true || ui.now_ms() + POLL_MS > until {
-                out["readMs"] = json!(took);
+                out["cost"] = json!({ "reads": self.reads, "readMs": self.read_ms, "cpuMs": ui.cpu_ms() });
                 return out;
             }
             ui.sleep(POLL_MS);
@@ -409,34 +423,41 @@ impl Session {
     }
 
     /// Writes one answer into the allowed chat, if nobody uses the computer and nothing else is in its editor.
-    fn send(&mut self, ui: &mut dyn Teams, a: &Answer) -> Value {
-        if !address_ok(a.to) || !text_ok(a.text) || link(a.to, Some(a.text)).len() > MAX_LINK {
+    fn send(&mut self, ui: &mut dyn Teams, text: &str, idle_ms: u64) -> Value {
+        if !text_ok(text) || link(&self.allowed, Some(text)).len() > MAX_LINK {
             return json!({ "state": "refused", "left": false });
         }
-        let locked = ui.locked();
-        if !locked && ui.idle_ms() < a.idle_ms {
-            return json!({ "state": "in-use", "left": false });
+        match Run::begin(ui, idle_ms) {
+            Err(why) => json!({ "state": why, "left": false }),
+            Ok(mut run) => {
+                let (Ok(state) | Err(state)) = self.write(ui, text, &mut run);
+                run.end(ui, state)
+            }
         }
-        if ui.windows().is_empty() {
-            return json!({ "state": "no-teams", "left": false });
-        }
-        let (front, start) = (ui.foreground(), ui.now_ms());
-        let mut run = Run { start, quiet: start - ui.idle_ms(), left: false, times: json!({}) };
-        let (Ok(state) | Err(state)) = self.write(ui, a, &mut run);
-        if !run.touched(ui) && front != 0 && ui.foreground() != front {
-            ui.restore(front);
-        }
-        json!({ "state": state, "left": run.left, "locked": locked, "times": run.times })
     }
 
-    fn write(&mut self, ui: &mut dyn Teams, a: &Answer, run: &mut Run) -> Result<&'static str, &'static str> {
-        let ours = bare(a.text);
-        // The own chat is open already and the address is proven: no need to open it first.
-        let open = if a.known { self.editors(ui, &ours).ok() } else { None };
-        let editors = match open {
-            Some(editors) => editors,
-            None => {
-                let editors = self.open_chat(ui, a.to, &ours, run)?;
+    /// Shows the allowed chat in Teams, for reading, if nobody uses the computer.
+    fn open(&mut self, ui: &mut dyn Teams, idle_ms: u64) -> Value {
+        match Run::begin(ui, idle_ms) {
+            Err(why) => json!({ "state": why, "left": false }),
+            Ok(mut run) => {
+                let state = match self.open_chat(ui, "", &mut run) {
+                    Ok(_) | Err("draft" | "leftover") => "ok",
+                    Err(why) => why,
+                };
+                run.left = false;
+                run.end(ui, state)
+            }
+        }
+    }
+
+    fn write(&mut self, ui: &mut dyn Teams, text: &str, run: &mut Run) -> Result<&'static str, &'static str> {
+        let ours = bare(text);
+        let editors = match self.editors(ui, &ours) {
+            Ok(editors) => editors,
+            Err("draft" | "leftover") => self.settled(ui, &ours, run)?,
+            Err(_) => {
+                let editors = self.open_chat(ui, &ours, run)?;
                 run.time(ui, "opened");
                 editors
             }
@@ -445,10 +466,16 @@ impl Session {
         for (_, snap) in self.snaps(ui)? {
             before.extend(messages(&snap.nodes).ok_or("different")?.iter().filter_map(|m| m.id));
         }
+        for (w, _) in &editors.hints {
+            if !matches!(look(ui, *w, &self.allowed), View::Open(chat) if chat.send.is_some()) {
+                return Err("different");
+            }
+        }
+        self.kept = None;
         run.check(ui)?;
         // A text that is there already only needs to be sent; another link would add to it.
         if !editors.filled {
-            ui.open(&link(a.to, Some(a.text))).map_err(|_| "not-opened")?;
+            self.fill(ui, text)?;
         }
         let window = self.filled(ui, &editors, &ours, run)?;
         run.time(ui, "filled");
@@ -477,19 +504,24 @@ impl Session {
         }
     }
 
-    /// Opens the chat alone, without a text. An address that is not the user's own opens somebody else's chat, and a draft
-    /// may be in the own one: in both cases nothing was written there.
-    fn open_chat(&mut self, ui: &mut dyn Teams, to: &str, ours: &str, run: &mut Run) -> Result<Editors, &'static str> {
-        let before = self.others(ui);
-        ui.open(&link(to, None)).map_err(|_| "not-opened")?;
+    /// How a text gets into the empty editor. The one place to change when Teams changes this.
+    fn fill(&self, ui: &mut dyn Teams, text: &str) -> Result<(), &'static str> {
+        ui.open(&link(&self.allowed, Some(text))).map_err(|_| "not-opened")
+    }
+
+    /// Opens the chat alone, without a text: a draft may be in it, and the empty editor shows its hints.
+    fn open_chat(&mut self, ui: &mut dyn Teams, ours: &str, run: &mut Run) -> Result<Editors, &'static str> {
+        ui.open(&link(&self.allowed, None)).map_err(|_| "not-opened")?;
+        ui.sleep(STEP_MS);
+        self.settled(ui, ours, run)
+    }
+
+    /// The editors of the chat, once nothing changes in them any more.
+    fn settled(&mut self, ui: &mut dyn Teams, ours: &str, run: &mut Run) -> Result<Editors, &'static str> {
         let until = ui.now_ms() + OPEN_MS;
         let mut since: Option<(Result<Editors, &'static str>, u64)> = None;
         loop {
-            ui.sleep(STEP_MS);
             run.check(ui)?;
-            if self.others(ui).iter().any(|now| !before.contains(now)) {
-                return Err("wrong-address");
-            }
             let now = self.editors(ui, ours);
             let at = match since.take() { Some((first, at)) if first == now => at, _ => ui.now_ms() };
             let settled = ui.now_ms() >= at + SETTLE_MS;
@@ -498,10 +530,11 @@ impl Session {
                     run.left = now == Err("leftover");
                     return now;
                 }
-                _ if ui.now_ms() >= until => return Err(match now { Err("not-open" | "waking") => "not-opened", Err(why) => why, Ok(_) => "changed" }),
+                _ if ui.now_ms() >= until => return Err(match now { Err("not-open" | "waking" | "no-teams") => "not-opened", Err(why) => why, Ok(_) => "changed" }),
                 // The window may still be on its way to the chat.
                 _ => since = Some((now, at)),
             }
+            ui.sleep(STEP_MS);
         }
     }
 
@@ -550,12 +583,6 @@ impl Session {
         ui.invoke(button).map_err(|_| "not-sent")
     }
 
-    /// The other chats that are open, by window.
-    fn others(&mut self, ui: &mut dyn Teams) -> Vec<(isize, String)> {
-        self.kept = None;
-        ui.windows().into_iter().filter_map(|w| match look(ui, w, &self.allowed) { View::Other(id) => Some((w, id)), _ => None }).collect()
-    }
-
     /// The editors of the allowed chat, when nothing is in them but, perhaps, exactly our text.
     fn editors(&mut self, ui: &mut dyn Teams, ours: &str) -> Result<Editors, &'static str> {
         let mut out = Editors::default();
@@ -581,12 +608,16 @@ impl Session {
         match op {
             "wait" => Ok(self.wait(ui, p["after"].as_u64().ok_or("after is missing")?, p["maxText"].as_u64().unwrap_or(40).min(200) as usize,
                 p["known"].as_str().unwrap_or(""), p["waitMs"].as_u64().unwrap_or(0).min(60_000))),
-            "send" => Ok(self.send(ui, &Answer { to: p["to"].as_str().unwrap_or(""), text: p["text"].as_str().unwrap_or(""),
-                idle_ms: p["idleMs"].as_u64().unwrap_or(60_000).max(30_000), known: p["known"] == true })),
-            "address" => Ok(json!({ "address": ui.address().filter(|a| address_ok(a)) })),
+            "send" => Ok(self.send(ui, p["text"].as_str().unwrap_or(""), idle_of(p))),
+            "open" => Ok(self.open(ui, idle_of(p))),
             _ => Err(format!("unknown request: {op}")),
         }
     }
+}
+
+/// How long nobody must have touched the computer.
+fn idle_of(p: &Value) -> u64 {
+    p["idleMs"].as_u64().unwrap_or(60_000).max(30_000)
 }
 
 /// Why a text is not ours: seen in the real Teams is the prefilled one twice in a row.

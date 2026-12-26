@@ -6,9 +6,9 @@ use crate::core::teams::{Node, Teams};
 use crate::report;
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Security::Authentication::Identity::{GetUserNameExW, NameUserPrincipal};
 use windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::ProcessStatus::K32EnumProcesses;
 use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::*;
@@ -196,9 +196,25 @@ impl Teams for RealTeams {
         }
     }
 
-    fn address(&mut self) -> Option<String> {
-        let mut name = [0u16; 256];
-        let mut size = name.len() as u32;
-        unsafe { GetUserNameExW(NameUserPrincipal, Some(PWSTR(name.as_mut_ptr())), &mut size) }.then(|| String::from_utf16_lossy(&name[..size as usize]))
+    fn running(&mut self) -> bool {
+        let mut ids = vec![0u32; 4096];
+        let mut used = 0u32;
+        unsafe {
+            if K32EnumProcesses(ids.as_mut_ptr(), (ids.len() * 4) as u32, &mut used).as_bool() {
+                return ids[..used as usize / 4].iter().any(|&pid| is_teams(pid));
+            }
+        }
+        false
+    }
+
+    fn cpu_ms(&mut self) -> u64 {
+        let (mut start, mut end, mut kernel, mut user) = Default::default();
+        unsafe {
+            if GetProcessTimes(GetCurrentProcess(), &mut start, &mut end, &mut kernel, &mut user).is_err() {
+                return 0;
+            }
+        }
+        let ms = |t: FILETIME| (((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64) / 10_000;
+        ms(kernel) + ms(user)
     }
 }
