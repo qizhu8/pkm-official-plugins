@@ -23,6 +23,7 @@ export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
 export { exitWords, startWords } from "./exit.js";
 export { treeText } from "./runner.js";
+export { tidyActions } from "./tidy.js";
 export type { HelperLink } from "./link.js";
 
 export interface Options {

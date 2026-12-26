@@ -1,7 +1,7 @@
 // L0: the review rules, the line protocol and the tree text — no helper, no kernel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exitWords, Lines, review, startWords, treeText, Wire } from "../dist/index.js";
+import { exitWords, Lines, review, startWords, tidyActions, treeText, Wire } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -87,4 +87,18 @@ test("how the helper ended is told in plain words, Windows codes in hex", () => 
 test("a character split between two chunks of the helper's output stays whole", () => {
   const lines = new Lines(), bytes = Buffer.from('{"name":"发送"}\n');
   assert.deepEqual([...lines.feed(bytes.subarray(0, 11)), ...lines.feed(bytes.subarray(11))], ['{"name":"发送"}']);
+});
+
+test("a model's own way to write an action becomes the exact one; a target is never ignored", () => {
+  const tidy = (...actions) => tidyActions(actions);
+  assert.deepEqual(tidy({ type: "keypress", key: "ENTER" }), [{ type: "keypress", keys: ["ENTER"] }]);
+  assert.deepEqual(tidy({ type: "keypress", keys: "CTRL+L" }, { type: "keypress", keys: ["ctrl+shift", "+"] }), [{ type: "keypress", keys: ["CTRL", "L"] }, { type: "keypress", keys: ["ctrl", "shift", "+"] }]);
+  assert.deepEqual(tidy({ type: "key_down", keys: ["SHIFT"] }), [{ type: "key_down", key: "SHIFT" }]);
+  // Without the click the text would go wherever the focus is.
+  assert.deepEqual(tidy({ type: "type", element: "e1@s1", text: "https://a.org\n" }), [{ type: "click", element: "e1@s1" }, { type: "type", text: "https://a.org" }, { type: "keypress", keys: ["ENTER"] }]);
+  assert.deepEqual(tidy({ type: "click", element: "e1@s1" }, { type: "type", element: "e1@s1", text: "a" }), [{ type: "click", element: "e1@s1" }, { type: "type", text: "a" }]);
+  assert.deepEqual(tidy({ type: "type", text: "a\nb\n" }), [{ type: "type", text: "a\nb\n" }], "a text of several lines stays one text");
+  assert.deepEqual(tidy({ type: "click", element: "e2@s1", x: 5, y: 6, button: "right" }, { type: "scroll", x: 1, y: 2, dy: 300 }, { type: "wait" }),
+    [{ type: "click", button: "right", element: "e2@s1" }, { type: "scroll", x: 1, y: 2, dx: 0, dy: 300 }, { type: "wait", ms: 500 }]);
+  assert.deepEqual(tidyActions("click"), []);
 });

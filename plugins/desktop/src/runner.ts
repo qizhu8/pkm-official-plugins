@@ -6,8 +6,9 @@
 import type { PluginContext } from "@pkm/sdk";
 import { MODEL_CAPABILITY, readChatChunks, type ChatMessage, type ChatResult, type ContentPart, type ModelInfo, type ProviderDescription,
   type ToolDefinition } from "@pkm/sdk/contracts/model";
-import type { ActionV2, Expectation } from "@pkm/sdk/contracts/computer-v2";
+import type { Expectation } from "@pkm/sdk/contracts/computer-v2";
 import type { DesktopTask, Frame } from "./desktop.js";
+import { tidyActions } from "./tidy.js";
 
 export interface ModelChoice { provider: string; model: string; label: string }
 
@@ -83,8 +84,9 @@ const ACTION_SCHEMA = {
     button: { enum: ["left", "right", "middle"] },
     dx: { type: "number" }, dy: { type: "number", description: "scroll: positive dy scrolls down (pixels)" },
     path: { type: "array", items: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } }, required: ["x", "y"] } },
-    text: { type: "string" }, keys: { type: "array", items: { type: "string" }, description: 'Pressed together, e.g. ["CTRL","S"]' },
-    key: { type: "string" }, ms: { type: "integer" }, app: { type: "string", description: "focus_app: exe name or window title words" },
+    text: { type: "string", description: "type: goes to what has the focus; give element (or x, y) to click there first" },
+    keys: { type: "array", items: { type: "string" }, description: 'keypress: pressed together, e.g. ["ENTER"] or ["CTRL","S"]' },
+    key: { type: "string", description: "key_down, key_up" }, ms: { type: "integer" }, app: { type: "string", description: "focus_app: exe name or window title words" },
     shape: { enum: ["circle", "arrow", "box", "text"] },
   },
   required: ["type"],
@@ -144,7 +146,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       const messages: ChatMessage[] = [{ role: "system", content: SYSTEM }, ...turns.slice(-4).flat(), { role: "user", content: [{ type: "text", text }, image] }];
       let result: ChatResult;
       try {
-        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: TOOLS, toolChoice: "required", maxOutputTokens: 1200 },
+        // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
+        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: TOOLS, maxOutputTokens: 1200 },
           { provider: choice.provider, deadlineMs: 120_000 });
         for await (const _ of readChatChunks(stream)) { /* text is not shown */ }
         result = await stream.result;
@@ -183,8 +186,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           task.record.banner = { kind: "user", text: String(args.question ?? "") };
           break;
         case "act": {
-          const actions = (Array.isArray(args.actions) ? args.actions : []) as ActionV2[];
-          const r = await task.act(actions, String(args.intent ?? ""), Array.isArray(args.expect) ? args.expect as Expectation[] : undefined);
+          const actions = tidyActions(args.actions), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
+          const r = await task.act(actions, intent, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined);
           outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;
           break;
         }
