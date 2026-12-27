@@ -5,14 +5,31 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 31,
+  "sequence": 32,
   "plugins": [
     {
       "id": "pkm.realbrowser",
       "name": "Real Browser",
-      "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
+      "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own sign-ins, cookies and history. They open in their own window with the Edge or Chrome you have; on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.8.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "79ae54b3627c02130ed0ff853b904ffbd1d9393faa09ce92e9a19166d0d27d9a",
+            "size": 289785,
+            "path": "artifacts/pkm.realbrowser-0.8.0.tgz"
+          },
+          "manifestSha256": "ceff09f936a29f36b663dd59c3060d2c86d4aa46e8361f60f8add4ae7da1c757",
+          "changelog": "The page is a control panel now, made for somebody who opens it for the first time.\n\n- **A browser is its own real window**, opened with the Edge or Chrome you have. PKM shows no picture of it: it says which\n  page it shows and brings it to the front. The page is shown in PKM only where there is no window to look at: on a\n  computer without a desktop, from a paired phone or computer, and for a browser you open without a window.\n- **Nothing to set up** where Edge, Chrome or Chromium is installed (Edge first on Windows): no notice, nothing about an\n  engine. The download is offered only where there is no browser at all.\n- **One thing to do at a time**: an empty page has one button (New browser), which needs only a name; a closed browser\n  has Open; an open one Show window and Close. The parts have words: Page, Privacy, Data, Agents, More.\n- \"Identity\" is called a **browser** (\"浏览器\") everywhere you read it. No flag emoji (Windows shows them as letters).\n- **No country unless you choose one.** It was offered right under the name without saying that it is a disguise. A\n  browser that has one says \"Pretends to be in: United States\" with **Turn off**; languages it had written into the\n  profile go too.\n- **Agents**: a line says what they do now, with Take over, Hand back and Stop agents. Take over is new: agents wait.\n- Deleting says what is lost: sign-ins, pages of history, bookmarks.\n- **Hidden browsers mind their memory**: over 1.5 GB for 3 minutes and idle, one is restarted with the same pages,\n  sign-ins and permissions, at most once an hour; one nobody used for an hour is closed, and its pages open again next\n  time. Never while an agent works, a text is unsent, something plays or downloads, and never a private one. Your own windows are not touched. More › Details shows\n  the memory and what PKM did.\n- Fixed: closing a window could finish before its permissions ended; Ctrl+D right after a page changed could bookmark the\n  page before.\n- Removed: the session list and its small screenshots (`sessions`).\n\n| Before | Now |\n|---|---|\n| Launch | Open |\n| \"Inside PKM\" next to Launch | \"…\" › Open here, without a window (by itself on a computer without a desktop) |\n| New private identity (flame) | New browser › More options › Delete everything when it closes |\n| Mute, Rename, Clone, Delete (icons) | \"…\" menu |\n| Overview: facts, engine | More › Details |\n| Overview: consistency | Privacy › Does it fit together? (with a country or a proxy) |\n| Overview: tabs with screenshots | Page › tabs (own window), the tab strip (shown here) |\n| Overview: recent agent actions | the line above the parts; Agents › What they did |\n| Browse (monitor icon) | Page |\n| Bookmarks bar, manager, Fit (icons) | \"…\" in the address row; the manager also in the \"…\" menu |\n| Network and location | Privacy |\n| Activity and data: activity, history, downloads, cookies, storage, network | Data |\n| Activity and data: permissions, what websites see | Privacy |\n| Activity and data: audio devices | More › Sound devices |\n| Audio and devices | More › Sound and camera |\n| Agent access | Agents (audio, cookies, any site: Allow more) |\n| Engine at the bottom of the list | More › Details, only when it was downloaded |\n| Show it here anyway (own window) | only from another device |",
+          "publishedAt": "2026-12-27T12:12:36.270Z"
+        },
         {
           "version": "0.7.3",
           "minKernel": "0.1.0",
@@ -958,6 +975,13 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.10.0",
+          "plugins": {
+            "pkm.realbrowser": "0.8.0"
+          },
+          "changelog": "pkm.realbrowser 0.8.0"
+        },
+        {
           "version": "1.9.0",
           "plugins": {
             "pkm.realbrowser": "0.7.3"
@@ -1282,5 +1306,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T11:31:18.879Z"
+  "generatedAt": "2026-12-27T12:12:36.270Z"
 }
