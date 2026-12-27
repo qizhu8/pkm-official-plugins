@@ -69,12 +69,6 @@ const BY_CODE = new Map(COUNTRIES.map(c => [c.code, c]));
 
 export const country = (code: string | undefined | null): Country | undefined => code ? BY_CODE.get(code.toUpperCase()) : undefined;
 
-/** Regional-indicator emoji for an ISO 3166 alpha-2 code ("DE" → 🇩🇪); "" for anything else. */
-export function flag(code: string | undefined | null): string {
-  if (!code || !/^[A-Za-z]{2}$/.test(code)) return "";
-  return String.fromCodePoint(...[...code.toUpperCase()].map(ch => 0x1f1e6 + ch.charCodeAt(0) - 65));
-}
-
 /** Great-circle distance in km. */
 export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const rad = (d: number) => d * Math.PI / 180;

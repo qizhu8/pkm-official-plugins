@@ -22,23 +22,37 @@
   <script src="locales/ru.js"></script>
   <script src="locales/ar.js"></script>
   <style>
-    .rb-head { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
-    .rb-head h2 { flex: 1; margin: 0; min-width: 120px; }
-    .rb-flag { margin-inline-end: var(--pkm-gap-xs); }
-    .rb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--pkm-gap-s) var(--pkm-gap-m); }
+    .rb-head { display: flex; align-items: center; gap: var(--pkm-gap-s); }
+    .rb-head h2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rb-head > .rb-grow { flex: 1; }
+    .rb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--pkm-gap-s) var(--pkm-gap-m); }
     .rb-checks li, .rb-line { display: flex; align-items: center; gap: var(--pkm-gap-s); }
     .rb-line > .rb-grow { flex: 1; }
     .rb-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
     .rb-row > .rb-grow { flex: 1; min-width: 140px; }
-    .rb-part { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); }
+    .rb-part { display: grid; gap: var(--pkm-gap-m); min-width: 0; align-content: start; }
+    .rb-part > *, .rb-slot { min-width: 0; }
     .rb-part[hidden], #detail[hidden] { display: none; }
+    .rb-part h2 { margin-top: var(--pkm-gap-s); }
+    .rb-part p { margin: 0; }
     #main { display: grid; gap: var(--pkm-gap-m); align-content: start; }
-    .rb-foot { display: flex; align-items: center; gap: var(--pkm-gap-s); }
-    .rb-foot #engineText { flex: 1; }
-    .rb-thumb { width: 96px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; flex: none; }
+    #detail { display: grid; gap: var(--pkm-gap-m); min-width: 0; }
+    #parts { margin: 0; }
+    /* One thing to do: a sentence and a button, in the middle. */
+    .rb-one { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--pkm-gap-m); padding: 12vh var(--pkm-gap-m) var(--pkm-gap-l); text-align: center; }
+    .rb-one > * { max-width: min(46ch, 100%); margin: 0; overflow-wrap: anywhere; }
+    .rb-one > .codicon { font-size: var(--pkm-fs-xl); color: var(--pkm-muted); }
+    .rb-one > details { width: min(46ch, 100%); text-align: start; }
+    .rb-one .rb-row { justify-content: center; }
+    #open { min-width: 200px; min-height: 44px; font-size: var(--pkm-fs-l); }
+    /* No browser yet: no list either, whatever the width. */
+    body.rb-none #outerSplit { display: block; }
+    body.rb-none #outerSplit > :not(#main) { display: none; }
+    body.rb-none #main { height: 100%; }
     /* Browse: the page fills what is left of the pane under the tabs, the address row and the bookmarks bar. */
     #main.rb-fill { display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--pkm-gap-s); }
-    #main.rb-fill > #detail:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #main.rb-fill > #detail:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--pkm-gap-s); }
+    #main.rb-fill > #detail > :not(.rb-part) { flex: none; }
     #main.rb-fill .rb-live:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .rb-browser:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); overflow: hidden; }
     .rb-tabrow { display: flex; align-items: stretch; min-width: 0; background: var(--pkm-panel); }
@@ -52,10 +66,6 @@
     .rb-live-split { flex: 1; min-height: 0; height: auto; }
     #liveSplit:not(.collapsed):not(.overlay) { grid-template-columns: minmax(0, 1fr) 14px clamp(240px, var(--rb-side, 320px), 33.333%); }
     #liveSplit.overlay > #inspectorSide { width: min(var(--rb-side, 320px), 92%); }
-    .rb-own { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-l); text-align: center; min-width: 0; }
-    .rb-own > * { max-width: min(46ch, 100%); margin: 0; overflow-wrap: anywhere; }
-    .rb-own > .codicon { font-size: var(--pkm-fs-xl); color: var(--pkm-muted); }
-    .rb-own .rb-row { justify-content: center; margin-top: var(--pkm-gap-s); }
     .rb-steps { list-style: none; margin: 0; padding: 0 0 var(--pkm-gap-xs); padding-inline-start: 26px; width: 100%; }
     .rb-steps > li { display: flex; gap: var(--pkm-gap-s); padding: 2px 0; }
     .rb-steps .rb-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -66,14 +76,14 @@
     .rb-status { margin: 0; padding: 2px var(--pkm-gap-s); min-height: 1.4em; }
     .rb-status:empty { display: none; }
     /* Full panel: only the tabs and the page. */
-    body.rb-full .rb-head, body.rb-full #parts, body.rb-full #navbar, body.rb-full #marks, body.rb-full #outerNav, body.rb-full #outerDivider { display: none; }
+    body.rb-full .rb-head, body.rb-full #parts, body.rb-full #pretend, body.rb-full #navbar, body.rb-full #marks, body.rb-full #outerNav, body.rb-full #outerDivider { display: none; }
     body.rb-full #main.rb-fill { padding: 0; grid-column: 3; grid-row: 1; }
     body.rb-full .rb-browser { border: 0; border-radius: 0; }
     body.rb-full #outerSplit { grid-template-columns: 0 0 minmax(0, 1fr) !important; }
     .rb-inspector { display: flex; flex-direction: column; gap: var(--pkm-gap-s); min-width: 0; padding: var(--pkm-gap-s); }
-    #inspectTabs { flex-wrap: wrap; }
+    #inspectTabs { flex-wrap: wrap; overflow: visible; margin: 0; }
     .rb-in-head { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
-    .rb-in-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rb-in-head { justify-content: flex-end; }
     .rb-in-head > select { max-width: 45%; }
     .rb-in-body { display: grid; gap: var(--pkm-gap-s); min-width: 0; }
     .rb-in-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-xs); }
@@ -95,78 +105,64 @@
     <div class="pkm-split" id="outerSplit">
       <aside class="pkm-nav" id="outerNav">
         <div class="pkm-nav-head">
-          <span data-i18n="rb.identities">Identities</span><span class="pkm-count" id="count">0</span>
-          <button class="pkm-btn icon" id="add" type="button" data-i18n-title="rb.add" title="New identity"><span class="codicon codicon-add"></span></button>
-          <button class="pkm-btn icon" id="addPrivate" type="button" data-i18n-title="rb.addPrivate" title="New private identity"><span class="codicon codicon-flame"></span></button>
+          <span data-i18n="rb.browsers">Browsers</span><span class="pkm-count" id="count">0</span>
+          <button class="pkm-btn icon" id="add" type="button" data-i18n-title="rb.new" title="New browser"><span class="codicon codicon-add"></span></button>
         </div>
         <div class="pkm-nav-body"><ul class="pkm-tree" id="list"></ul></div>
-        <div class="pkm-nav-foot rb-foot">
-          <span class="codicon codicon-package"></span><span class="pkm-meta" id="engineText"></span>
-          <button class="pkm-btn icon" id="engineRemove" type="button" data-i18n-title="rb.engine.remove" title="Remove the browser engine" hidden><span class="codicon codicon-trash"></span></button>
-        </div>
       </aside>
       <div class="pkm-divider" id="outerDivider"><button></button></div>
       <main class="pkm-content" id="main">
         <div id="access" class="rb-access" hidden></div>
         <div class="pkm-card" id="engineBanner" hidden>
-          <span class="pkm-title" data-i18n="rb.engine.missing">The browser engine is not installed yet.</span>
+          <span class="pkm-title" data-i18n="rb.engine.missing">No browser was found on this computer.</span>
           <p class="pkm-muted" id="engineInfo"></p>
           <div class="pkm-progress" id="engineProgress" hidden><i class="accent" id="engineBar"></i></div>
           <div class="pkm-toolbar">
             <button class="pkm-btn primary" id="engineDownload" type="button"><span class="codicon codicon-cloud-download"></span><span id="engineDownloadText"></span></button>
           </div>
         </div>
-        <div class="pkm-card" id="noDisplay" hidden>
-          <span class="pkm-title" data-i18n="rb.noDisplay">This PKM runs without a desktop (for example over Remote-SSH).</span>
-          <p class="pkm-muted" data-i18n="rb.noDisplay.hint">Open identities inside PKM (shown here), or open windows on your own computer through Portal.</p>
-          <div class="rb-row" id="peers"></div>
+        <div class="rb-one" id="empty" hidden>
+          <span class="codicon codicon-browser"></span>
+          <p data-i18n="rb.empty">Extra browsers for you and your agents, each with its own sign-ins.</p>
+          <button class="pkm-btn primary" id="addFirst" type="button"><span class="codicon codicon-add"></span><span data-i18n="rb.new">New browser</span></button>
         </div>
-        <div class="pkm-empty" id="empty" data-i18n="rb.empty">Create an identity to start.</div>
         <div id="detail" hidden>
           <div class="rb-head">
-            <h2><span class="rb-flag" id="flag"></span><span id="name"></span></h2>
-            <span class="pkm-chip" id="state"></span>
-            <label class="pkm-check" id="inViewLabel" data-i18n-title="rb.inView.hint" title="No separate window: the page is shown and used here (also over Remote-SSH)"><input type="checkbox" id="inView"><span data-i18n="rb.inView">Inside PKM</span></label>
-            <button class="pkm-btn primary" id="launch" type="button"><span class="codicon codicon-play"></span><span data-i18n="rb.launch">Launch</span></button>
-            <button class="pkm-btn icon" id="close" type="button" data-i18n-title="rb.close" title="Close the window" hidden><span class="codicon codicon-debug-stop"></span></button>
-            <button class="pkm-btn icon" id="mute" type="button" data-i18n-title="rb.mute" title="Mute the window" hidden><span class="codicon codicon-mute"></span></button>
-            <button class="pkm-btn icon" id="rename" type="button" data-i18n-title="rb.rename" title="Rename"><span class="codicon codicon-edit"></span></button>
-            <button class="pkm-btn icon" id="clone" type="button" data-i18n-title="rb.clone" title="Clone"><span class="codicon codicon-copy"></span></button>
-            <button class="pkm-btn icon danger" id="delete" type="button" data-i18n-title="rb.delete" title="Delete identity"><span class="codicon codicon-trash"></span></button>
+            <h2 id="name"></h2>
+            <span class="pkm-chip ok" id="state" data-i18n="rb.state.open">Open</span>
+            <span class="rb-grow"></span>
+            <button class="pkm-btn" id="close" type="button" data-i18n="rb.close" hidden>Close</button>
+            <button class="pkm-btn icon" id="menu" type="button" data-i18n-title="rb.more" title="More" aria-haspopup="menu"><span class="codicon codicon-ellipsis"></span></button>
           </div>
-          <div class="pkm-icon-tabs" id="parts" role="tablist">
-            <button data-value="overview" aria-selected="true" data-i18n-title="rb.part.overview" title="Overview"><span class="codicon codicon-info"></span></button>
-            <button data-value="live" aria-selected="false" data-i18n-title="rb.part.live" title="Live view"><span class="codicon codicon-device-desktop"></span></button>
-            <button data-value="location" aria-selected="false" data-i18n-title="rb.part.location" title="Network and location"><span class="codicon codicon-globe"></span></button>
-            <button data-value="data" aria-selected="false" data-i18n-title="rb.part.data" title="Activity and data"><span class="codicon codicon-inspect"></span></button>
-            <button data-value="audio" aria-selected="false" data-i18n-title="rb.part.audio" title="Audio and devices"><span class="codicon codicon-unmute"></span></button>
-            <button data-value="agents" aria-selected="false" data-i18n-title="rb.part.agents" title="Agent access"><span class="codicon codicon-robot"></span></button>
+          <div class="pkm-banner" id="pretend" hidden><span class="codicon codicon-globe"></span><span id="pretendText"></span>
+            <button class="pkm-btn" id="pretendOff" type="button" data-i18n="rb.pretend.off">Turn off</button></div>
+          <div class="pkm-banner" id="agentBar" hidden><span class="codicon codicon-robot"></span><span id="agentText"></span>
+            <button class="pkm-btn" id="agentShow" type="button" data-i18n="rb.own.front">Show window</button>
+            <button class="pkm-btn" id="agentResume" type="button" data-i18n="rb.resume">Hand back to the agent</button>
+            <button class="pkm-btn" id="agentTake" type="button" data-i18n="rb.take">Take over</button>
+            <button class="pkm-btn danger" id="agentStop" type="button" data-i18n="rb.stop">Stop agents</button></div>
+          <div class="pkm-tabs" id="parts" role="tablist">
+            <button data-value="page" role="tab" aria-selected="true" data-i18n="rb.part.page">Page</button>
+            <button data-value="privacy" role="tab" aria-selected="false" data-i18n="rb.part.privacy">Privacy</button>
+            <button data-value="data" role="tab" aria-selected="false" data-i18n="rb.part.data">Data</button>
+            <button data-value="agents" role="tab" aria-selected="false" data-i18n="rb.part.agents">Agents</button>
+            <button data-value="more" role="tab" aria-selected="false" data-i18n="rb.part.more">More</button>
           </div>
 
-          <section class="rb-part" data-part="overview">
-            <dl class="pkm-facts" id="facts"></dl>
-            <div class="pkm-section-head"><h2 data-i18n="rb.checks">Consistency</h2>
-              <button class="pkm-btn icon" id="recheck" type="button" data-i18n-title="rb.checks.live" title="Check what sites see now"><span class="codicon codicon-refresh"></span></button></div>
-            <ul class="pkm-list rb-checks" id="checks"></ul>
-            <div class="pkm-section-head" id="tabsHead" hidden><h2 data-i18n="rb.tabs">Tabs</h2></div>
-            <ul class="pkm-list" id="tabs"></ul>
-            <div class="pkm-section-head" id="windowLogHead" hidden><h2 data-i18n="rb.windowLog">Recent agent actions</h2></div>
-            <ul class="pkm-list" id="windowLog"></ul>
-          </section>
-
-          <section class="rb-part rb-live" data-part="live" hidden>
-            <div class="pkm-empty" id="liveEmpty" data-i18n="rb.live.closed">Launch the identity to see and use its pages here.</div>
-            <div class="pkm-banner warn" id="liveHandoff" hidden><span class="codicon codicon-person"></span><span id="liveHandoffText"></span>
-              <button class="pkm-btn" id="liveResume" type="button"><span class="codicon codicon-debug-continue"></span><span data-i18n="rb.resume">Hand back to the agent</span></button></div>
-            <div class="rb-own" id="ownWindow" hidden>
+          <section class="rb-part rb-live" data-part="page">
+            <div class="rb-one" id="start">
+              <button class="pkm-btn primary" id="open" type="button" data-i18n="rb.open">Open</button>
+              <p class="pkm-muted" id="startText"></p>
+              <div class="rb-row" id="peers"></div>
+            </div>
+            <div class="rb-one" id="ownWindow" hidden>
               <span class="codicon codicon-multiple-windows"></span>
               <h3 id="ownTitle"></h3>
               <p class="pkm-muted" id="ownAddress"></p>
-              <p data-i18n="rb.own.text">This browser is open in its own window.</p>
-              <div class="rb-row">
-                <button class="pkm-btn primary" id="ownFront" type="button"><span class="codicon codicon-link-external"></span><span data-i18n="rb.own.front">Show that window</span></button>
-                <button class="pkm-btn" id="ownHere" type="button" data-i18n="rb.own.here">Show it here anyway</button>
-              </div>
+              <p data-i18n="rb.own.text">Open in its own window.</p>
+              <button class="pkm-btn primary" id="ownFront" type="button"><span class="codicon codicon-link-external"></span><span data-i18n="rb.own.front">Show window</span></button>
+              <button class="pkm-btn primary" id="ownHere" type="button" data-i18n="rb.own.here" hidden>Show it here</button>
+              <details class="pkm-details" id="ownTabs" hidden><summary><span id="ownTabsText"></span></summary><ul class="pkm-list" id="tabs"></ul></details>
             </div>
             <div class="rb-browser" id="liveBody" hidden>
               <div class="rb-tabrow">
@@ -181,12 +177,9 @@
                   <input class="pkm-input" id="liveUrl" spellcheck="false" autocomplete="off" data-i18n-aria-label="rb.live.address" aria-label="Address">
                   <button id="star" type="button"></button>
                 </div>
-                <button class="pkm-btn icon" id="marksToggle" type="button" data-i18n-title="rb.marks.toggle" title="Show or hide the bookmarks bar (Ctrl+Shift+B)"><span class="codicon codicon-bookmark"></span></button>
-                <button class="pkm-btn icon" id="marksManage" type="button" data-i18n-title="rb.marks.manage" title="Bookmark manager"><span class="codicon codicon-library"></span></button>
-                <button class="pkm-btn icon" id="fitToggle" type="button" data-i18n-title="rb.fit" title="Lay the page out at this pane's size"><span class="codicon codicon-arrow-both"></span></button>
                 <button class="pkm-btn icon" id="inspectToggle" type="button" data-i18n-title="rb.inspect.toggle" title="Show or hide the inspector"><span class="codicon codicon-layout-sidebar-right"></span></button>
-                <button class="pkm-btn icon" id="ownBack" type="button" data-i18n-title="rb.own.stop" title="Stop showing it here"><span class="codicon codicon-eye-closed"></span></button>
                 <button class="pkm-btn icon" id="fullEnter" type="button" data-i18n-title="rb.full.enter" title="Use the whole panel for the page"><span class="codicon codicon-screen-full"></span></button>
+                <button class="pkm-btn icon" id="liveMore" type="button" data-i18n-title="rb.more" title="More" aria-haspopup="menu"><span class="codicon codicon-ellipsis"></span></button>
               </div>
               <div id="marks"></div>
               <div class="pkm-split end rb-live-split" id="liveSplit">
@@ -202,21 +195,14 @@
             </div>
           </section>
 
-          <section class="rb-part" data-part="location" hidden>
-            <div class="pkm-section-head"><h2 data-i18n="rb.proxy">Proxy</h2></div>
+          <section class="rb-part" data-part="privacy" hidden>
+            <h2 data-i18n="rb.pretend">Pretend to be in</h2>
             <div class="rb-row">
-              <input class="pkm-input rb-grow" id="proxyUrl" data-i18n-placeholder="rb.proxy.url" placeholder="socks5://user@host:1080">
-              <input class="pkm-input rb-grow" id="proxyPassword" type="password" autocomplete="new-password" data-i18n-placeholder="rb.proxy.password" placeholder="Password">
-              <button class="pkm-btn icon" id="proxySave" type="button" data-i18n-title="rb.save" title="Save"><span class="codicon codicon-save"></span></button>
-              <button class="pkm-btn icon" id="proxyCheck" type="button" data-i18n-title="rb.proxy.check" title="Check the exit IP and country"><span class="codicon codicon-pulse"></span></button>
-              <button class="pkm-btn icon" id="proxyClear" type="button" data-i18n-title="rb.proxy.clear" title="No proxy"><span class="codicon codicon-circle-slash"></span></button>
+              <select class="pkm-select" id="country" data-i18n-aria-label="rb.pretend" aria-label="Country"></select>
+              <button class="pkm-btn" id="emulationSave" type="button" data-i18n="rb.save">Save</button>
             </div>
-            <p class="pkm-muted" id="proxyResult"></p>
-            <div class="pkm-section-head"><h2 data-i18n="rb.emulation">Location and language</h2></div>
-            <div class="rb-row">
-              <select class="pkm-select" id="country" data-i18n-aria-label="rb.country" aria-label="Country"></select>
-              <button class="pkm-btn" id="preset" type="button"><span class="codicon codicon-wand"></span><span data-i18n="rb.preset">Use this country's language, time zone and location</span></button>
-            </div>
+            <p class="pkm-muted" data-i18n="rb.pretend.hint">Sites see that country's language, time zone and place. It can slow pages down and upset a company sign-in.</p>
+            <details class="pkm-details" id="tune"><summary data-i18n="rb.pretend.tune">Language, time zone and place in detail</summary>
             <div class="rb-grid">
               <div class="pkm-field"><label for="locale" data-i18n="rb.locale">Locale</label><input class="pkm-input" id="locale" data-i18n-placeholder="rb.eg.locale" placeholder="de-DE"></div>
               <div class="pkm-field"><label for="languages" data-i18n="rb.languages">Languages (Accept-Language)</label><input class="pkm-input" id="languages" data-i18n-placeholder="rb.eg.languages" placeholder="de-DE, de, en"></div>
@@ -227,25 +213,28 @@
               <div class="pkm-field"><label for="uaPlatform" data-i18n="rb.uaPlatform">Platform for the User-Agent</label><select class="pkm-select" id="uaPlatform"></select></div>
               <div class="pkm-field"><label for="webrtc" data-i18n="rb.webrtc">WebRTC</label><select class="pkm-select" id="webrtc"></select></div>
             </div>
-            <div class="pkm-toolbar"><button class="pkm-btn primary" id="emulationSave" type="button"><span class="codicon codicon-save"></span><span data-i18n="rb.save">Save</span></button></div>
+            </details>
+            <h2 data-i18n="rb.proxy">Proxy</h2>
+            <div class="rb-row">
+              <input class="pkm-input rb-grow" id="proxyUrl" data-i18n-placeholder="rb.proxy.url" placeholder="socks5://user@host:1080" data-i18n-aria-label="rb.proxy" aria-label="Proxy">
+              <input class="pkm-input rb-grow" id="proxyPassword" type="password" autocomplete="new-password" data-i18n-placeholder="rb.proxy.password" placeholder="Password">
+              <button class="pkm-btn" id="proxySave" type="button" data-i18n="rb.save">Save</button>
+              <button class="pkm-btn" id="proxyCheck" type="button" data-i18n="rb.proxy.check">Check</button>
+              <button class="pkm-btn" id="proxyClear" type="button" data-i18n="rb.proxy.clear">Remove</button>
+            </div>
+            <p class="pkm-muted" id="proxyResult"></p>
+            <details class="pkm-details" id="fits"><summary><span data-i18n="rb.checks">Does it fit together?</span><span class="pkm-chip warn" id="fitsWarn" hidden></span></summary>
+              <ul class="pkm-list rb-checks" id="checks"></ul>
+              <div class="pkm-toolbar"><button class="pkm-btn" id="recheck" type="button" data-i18n="rb.checks.live">Check what sites see now</button></div></details>
+            <details class="pkm-details" name="rb-privacy" data-section="emulation"><summary data-i18n="rb.in.emulation">What websites see</summary><div class="rb-slot"></div></details>
+            <details class="pkm-details" name="rb-privacy" data-section="permissions"><summary data-i18n="rb.in.permissions">Site permissions</summary><div class="rb-slot"></div></details>
           </section>
 
           <section class="rb-part" data-part="data" hidden>
-            <div id="dataSlot">
+            <div class="rb-slot" id="dataSlot">
             <div class="rb-inspector" id="inspector">
-              <div class="pkm-icon-tabs" id="inspectTabs" role="tablist">
-                <button data-value="activity" aria-selected="true" data-i18n-title="rb.in.activity" title="Activity"><span class="codicon codicon-pulse"></span></button>
-                <button data-value="cookies" aria-selected="false" data-i18n-title="rb.in.cookies" title="Cookies"><span class="codicon codicon-key"></span></button>
-                <button data-value="storage" aria-selected="false" data-i18n-title="rb.in.storage" title="Storage"><span class="codicon codicon-database"></span></button>
-                <button data-value="history" aria-selected="false" data-i18n-title="rb.in.history" title="History"><span class="codicon codicon-history"></span></button>
-                <button data-value="downloads" aria-selected="false" data-i18n-title="rb.in.downloads" title="Downloads"><span class="codicon codicon-cloud-download"></span></button>
-                <button data-value="network" aria-selected="false" data-i18n-title="rb.in.network" title="Network"><span class="codicon codicon-radio-tower"></span></button>
-                <button data-value="permissions" aria-selected="false" data-i18n-title="rb.in.permissions" title="Permissions"><span class="codicon codicon-shield"></span></button>
-                <button data-value="emulation" aria-selected="false" data-i18n-title="rb.in.emulation" title="What websites see"><span class="codicon codicon-eye"></span></button>
-                <button data-value="devices" aria-selected="false" data-i18n-title="rb.in.devices" title="Audio devices"><span class="codicon codicon-unmute"></span></button>
-              </div>
+              <div class="pkm-tabs" id="inspectTabs" role="tablist"></div>
               <div class="rb-in-head">
-                <h3 class="rb-in-title" id="inTitle"></h3>
                 <select class="pkm-select" id="inTab" data-i18n-aria-label="rb.in.tabFilter" aria-label="Tab"></select>
                 <button class="pkm-btn icon" id="inRefresh" type="button" data-i18n-title="rb.in.refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
               </div>
@@ -257,7 +246,33 @@
           <input id="importFile" type="file" accept=".json,.txt" hidden>
           <input id="marksFile" type="file" accept=".html,.htm" hidden>
 
-          <section class="rb-part" data-part="audio" hidden>
+          <section class="rb-part" data-part="agents" hidden>
+            <p id="agentsNow"></p>
+            <div class="rb-row">
+              <button class="pkm-btn primary" id="grant" type="button" data-i18n="rb.grant">Allow agents</button>
+              <select class="pkm-select" id="minutes" data-i18n-aria-label="rb.duration" aria-label="Duration"></select>
+            </div>
+            <details class="pkm-details" id="grantMore"><summary data-i18n="rb.grant.more">Allow more</summary>
+              <div class="rb-part">
+                <label class="pkm-check"><input type="checkbox" id="anySite"><span data-i18n="rb.sites.any">Open any site without asking me</span></label>
+                <label class="pkm-check"><input type="checkbox" id="kindCookies"><span data-i18n="rb.kind.cookies">See cookie values</span></label>
+                <label class="pkm-check"><input type="checkbox" id="kindAudio"><span data-i18n="rb.kind.audio">Record its sound and speak</span></label>
+                <label class="pkm-check"><input type="checkbox" id="agentAudio"><span data-i18n="rb.agentAudio">Next time it opens: use the agents' microphone instead of mine</span></label>
+              </div></details>
+            <ul class="pkm-list" id="grants"></ul>
+            <details class="pkm-details"><summary><span data-i18n="rb.sites.approved">Sites they may open</span><span class="pkm-count" id="sitesCount">0</span></summary><ul class="pkm-list" id="agentSites"></ul></details>
+            <details class="pkm-details" id="recBox" hidden><summary><span data-i18n="rb.recordings">Recordings</span><span class="pkm-count" id="recCount">0</span></summary><ul class="pkm-list" id="recordings"></ul></details>
+            <details class="pkm-details" data-section="activity" open><summary data-i18n="rb.audit">What they did</summary><div class="rb-slot"></div></details>
+          </section>
+
+          <section class="rb-part" data-part="more" hidden>
+            <details class="pkm-details" id="about" open><summary data-i18n="rb.details">Details</summary>
+              <dl class="pkm-facts" id="facts"></dl>
+              <p class="pkm-muted" id="note" hidden></p>
+              <div class="rb-row"><label for="opensWith" data-i18n="rb.fact.engine">Opens with</label><select class="pkm-select" id="opensWith"></select></div>
+              <div class="rb-row" id="engineRow"><span class="pkm-muted" id="engineText"></span><button class="pkm-btn" id="engineRemove" type="button" data-i18n="rb.remove">Remove</button></div></details>
+            <details class="pkm-details" id="sound"><summary data-i18n="rb.sound">Sound and camera</summary>
+              <div class="rb-part">
             <label class="pkm-check"><input type="checkbox" id="muteStart"><span data-i18n="rb.audio.mute">Start windows muted</span></label>
             <div class="rb-grid">
               <div class="pkm-field"><label for="outDevice" data-i18n="rb.audio.output">Output device</label><input class="pkm-input" id="outDevice" data-i18n-placeholder="rb.audio.systemDefault" placeholder="System default"></div>
@@ -271,30 +286,9 @@
             <div class="rb-row"><input class="pkm-input rb-grow" id="siteOrigin" data-i18n-placeholder="rb.eg.origin" placeholder="https://meet.example.com">
               <select class="pkm-select" id="siteMic" data-i18n-aria-label="rb.audio.mic" aria-label="Microphone"></select><select class="pkm-select" id="siteCam" data-i18n-aria-label="rb.audio.camera" aria-label="Camera"></select>
               <button class="pkm-btn icon" id="siteAdd" type="button" data-i18n-title="rb.audio.siteAdd" title="Add site"><span class="codicon codicon-add"></span></button></div>
-            <div class="pkm-toolbar"><button class="pkm-btn primary" id="audioSave" type="button"><span class="codicon codicon-save"></span><span data-i18n="rb.save">Save</span></button></div>
-          </section>
-
-          <section class="rb-part" data-part="agents" hidden>
-            <p class="pkm-muted" data-i18n="rb.agents.hint">Agents cannot use this identity unless you allow it here, for a limited time.</p>
-            <div class="rb-row">
-              <label class="pkm-check"><input type="checkbox" id="kindControl" checked disabled><span data-i18n="rb.kind.control">Read and drive pages</span></label>
-              <label class="pkm-check"><input type="checkbox" id="kindAudio"><span data-i18n="rb.kind.audio">Audio</span></label>
-              <label class="pkm-check"><input type="checkbox" id="kindCookies"><span data-i18n="rb.kind.cookies">Cookie values</span></label>
-              <select class="pkm-select" id="minutes" data-i18n-aria-label="rb.duration" aria-label="Duration"></select>
-              <button class="pkm-btn primary" id="grant" type="button"><span class="codicon codicon-unlock"></span><span data-i18n="rb.grant">Allow agents</span></button>
-            </div>
-            <div class="rb-row">
-              <label for="grantSites" data-i18n="rb.sites.label">New sites</label>
-              <select class="pkm-select" id="grantSites"></select>
-            </div>
-            <ul class="pkm-list" id="grants"></ul>
-            <div class="pkm-section-head"><h2 data-i18n="rb.sites.approved">Sites agents may open</h2><span class="pkm-count" id="sitesCount">0</span></div>
-            <ul class="pkm-list" id="agentSites"></ul>
-            <label class="pkm-check"><input type="checkbox" id="agentAudio"><span data-i18n="rb.agentAudio">Next window: agent audio</span></label>
-            <div class="pkm-section-head"><h2 data-i18n="rb.recordings">Recordings</h2><span class="pkm-count" id="recCount">0</span></div>
-            <ul class="pkm-list" id="recordings"></ul>
-            <div class="pkm-section-head"><h2 data-i18n="rb.audit">Agent activity</h2></div>
-            <ul class="pkm-list" id="audit"></ul>
+            <div class="pkm-toolbar"><button class="pkm-btn" id="audioSave" type="button" data-i18n="rb.save">Save</button></div>
+              </div></details>
+            <details class="pkm-details" data-section="devices"><summary data-i18n="rb.in.devices">Sound devices</summary><div class="rb-slot"></div></details>
           </section>
         </div>
       </main>

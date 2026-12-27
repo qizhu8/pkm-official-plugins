@@ -1,11 +1,13 @@
 /**
  * Setup after install (SDK 1.74 `setupProvider`, manifest `setup`), in Plugins › Set up:
  *
- *   engine    which browser runs the windows: Chrome, Edge or Chromium already on this computer (nothing to download),
- *             or the pinned Chrome for Testing build (its size shown; downloaded, checked and unpacked only on the click)
- *   identity  (optional) a first identity, "Personal", with that engine
+ *   engine    which browser runs the windows: Chrome, Edge or Chromium already on this computer (then there is nothing to
+ *             set up), or the pinned Chrome for Testing build (its size shown; downloaded, checked and unpacked only on
+ *             the click)
+ *   identity  (optional) a first browser, "Personal"
  *
- * The choice is kept (store key `setup.engine`) and is the default engine of identities created afterwards.
+ * A choice made here is kept (store key `setup.engine`) for browsers created afterwards; without one they use the
+ * installed browser, else the downloaded engine.
  */
 import { type Localized, type PluginContext, type SetupCheck, SetupError, type SetupFoundChoice, setupProvider } from "@pkm/sdk";
 import fs from "node:fs";
@@ -15,11 +17,18 @@ import type { IdentityStore } from "./identities.js";
 export interface EngineChoice { engine: "bundled" | "system"; systemBrowser?: string }
 const KEY = "setup.engine";
 const L = (en: string, zh: string): Localized => ({ en, "zh-hans": zh });
-const KINDS: Record<string, string> = { chrome: "Google Chrome", edge: "Microsoft Edge", chromium: "Chromium" };
+const KINDS = engine.BROWSER_NAMES;
 const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
 export async function engineChoice(ctx: PluginContext): Promise<EngineChoice | null> {
   return (await ctx.store.get<EngineChoice>(KEY)).value ?? null;
+}
+
+/** The engine of a new browser: what the user chose in the setup, else the installed browser, else the downloaded one. */
+export async function engineFor(ctx: PluginContext): Promise<EngineChoice> {
+  const chosen = await engineChoice(ctx);
+  if (chosen && (chosen.engine === "system" || engine.status(ctx.dataDir).installed)) return chosen;
+  return { engine: engine.systemBrowsers().length ? "system" : "bundled" };
 }
 
 export function browserSetup(deps: { store: () => IdentityStore; mirror: (ctx: PluginContext) => Promise<string | undefined> }) {
@@ -47,6 +56,7 @@ export function browserSetup(deps: { store: () => IdentityStore; mirror: (ctx: P
         if (chosen?.engine === "system" && chosen.systemBrowser && fs.existsSync(chosen.systemBrowser))
           return { done: true, choices, choice: system.find(b => b.path === chosen.systemBrowser)?.id ?? null, detail: L(`Windows open with ${chosen.systemBrowser}`, `窗口使用 ${chosen.systemBrowser} 打开`) };
         if (s.installed) return { done: true, choices, choice: "download", detail: L(`${s.name} ${s.version} · ${mb(s.onDiskBytes)} on disk`, `${s.name} ${s.version} · 占用磁盘 ${mb(s.onDiskBytes)}`) };
+        if (system.length) return { done: true, choices, choice: system[0].id, detail: L(`Windows open with ${KINDS[system[0].kind]}`, `窗口使用 ${KINDS[system[0].kind]} 打开`) };
         return { done: false, choices, ...(d?.phase === "failed" ? { problem: { message: d.error ?? "the download failed",
           remedy: L("Check the network (or set an engine mirror in the plugin's settings), then try again; or use a browser on this computer.",
             "检查网络（或在插件设置里设置引擎镜像）后重试；或使用这台电脑上的浏览器。") } } : {}) };
@@ -79,7 +89,7 @@ export function browserSetup(deps: { store: () => IdentityStore; mirror: (ctx: P
         const b = found().find(x => x.id === choice);
         if (!b) throw new SetupError(`no browser ${choice} on this computer`, L("Install Chrome, Edge or Chromium, or download the engine.", "安装 Chrome、Edge 或 Chromium，或下载引擎。"));
         await save({ engine: "system", systemBrowser: b.path });
-        // Identities that would wait for the missing engine use this browser instead.
+        // Browsers that would wait for the missing engine use this browser instead.
         if (!engine.status(context.dataDir).installed)
           for (const i of deps.store().list()) if (i.engine !== "system") deps.store().update(i.id, { engine: "system", systemBrowser: b.path });
       },
@@ -87,11 +97,10 @@ export function browserSetup(deps: { store: () => IdentityStore; mirror: (ctx: P
     identity: {
       check: () => {
         const n = deps.store().list().length;
-        return { done: n > 0, ...(n ? { detail: L(`${n} identities`, `${n} 个身份`) } : {}) };
+        return { done: n > 0, ...(n ? { detail: L(`${n} ${n === 1 ? "browser" : "browsers"}`, `${n} 个浏览器`) } : {}) };
       },
       async run({ context }) {
-        const chosen = await engineChoice(context);
-        deps.store().create({ name: "Personal", ...(chosen ?? { engine: "bundled" }) } as any);
+        deps.store().create({ name: "Personal", ...await engineFor(context) });
       },
     },
   });

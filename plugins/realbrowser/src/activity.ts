@@ -228,7 +228,7 @@ export function timeline(input: { audit: Array<{ at: number; actor: string; op: 
   const same = new Map<string, number>();
   const unique = (id: string) => { const n = same.get(id) ?? 0; same.set(id, n + 1); return n ? `${id}:${n}` : id; };
   const items: TimelineItem[] = [
-    ...input.audit.map(a => ({ id: unique(`a:${a.at}:${a.op}`), at: a.at, who: a.actor, agent: agentActor(a.actor), kind: a.op, what: a.detail?.site ?? (a.detail?.url ? keptUrl(String(a.detail.url)) : a.detail?.error) ?? "", tab: a.tab ?? a.detail?.tab, outcome: a.outcome })),
+    ...input.audit.map(a => ({ id: unique(`a:${a.at}:${a.op}`), at: a.at, who: a.actor, agent: agentActor(a.actor), kind: a.op, what: a.detail?.site ?? (a.detail?.url ? pageName({ url: String(a.detail.url), title: "" }) : a.detail?.error) ?? "", tab: a.tab ?? a.detail?.tab, outcome: a.outcome })),
     ...foldVisits(input.visits).map(list => {
       const main = list.findLast(v => !isSignIn(v.url)) ?? list.at(-1)!, last = list.at(-1)!;
       // The page's own title when any of its loads had one ("Microsoft Teams"), else the address without parameters.

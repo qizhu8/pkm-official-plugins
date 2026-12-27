@@ -1,5 +1,7 @@
-// PKM Browser (pkm.realbrowser): identities on the left; the selected identity's window, network and location,
-// cookies, audio and agent access on the right. Everything goes to the view's own plugin through PKM.capability.
+// My browser (pkm.realbrowser): the control panel of the user's extra browsers. On a computer with a desktop each one is
+// its own real window and this page only says what it shows; the page itself is shown here (the live view) where there is
+// no window to look at. Everything goes to the view's own plugin through PKM.capability. In the code a browser of the
+// user is an "identity" (its profile, settings and window), the word agents' tools use too.
 (() => {
   const $ = id => document.getElementById(id);
   const t = (key, vars) => PKM.t(key, vars);
@@ -25,13 +27,12 @@
 
   let state = null;
   let selected = null;
-  let part = "overview";
+  let part = "page";
   let draftSites = [];
-  let audit = [];
   let live = null;
-  let peersLoaded = false;
-  let sessions = { at: 0, identity: null, list: [] };
+  let peers = null;
   const view = { tab: null, seq: undefined, running: false, window: null, tabs: null, closed: 0, fitSent: null };
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
   // ---- dialog ----
   function ask({ title, text = "", ok, danger = false, body = [] }) {
@@ -46,6 +47,10 @@
       const done = value => { $("dialog").hidden = true; $("dialogOk").onclick = $("dialogCancel").onclick = null; resolve(value); };
       $("dialogOk").onclick = () => done(true);
       $("dialogCancel").onclick = () => done(false);
+      $("dialog").onkeydown = e => {
+        if (e.key === "Escape") { e.preventDefault(); done(false); }
+        else if (e.key === "Enter" && e.target.matches("#dialogBody input:not([type=checkbox])")) { e.preventDefault(); done(true); }
+      };
     });
   }
 
@@ -53,8 +58,8 @@
   const option = (value, text, selectedValue) => el("option", { value, textContent: text, selected: value === selectedValue });
   const permissionOptions = (select, value) => select.replaceChildren(...["ask", "allow", "block"].map(v => option(v, t(`rb.perm.${v}`), value)));
   const countryName = code => { try { return new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "region" }).of(code); } catch { return code; } };
-  const countryOptions = (select, value) => select.replaceChildren(option("", t("rb.country.none"), value ?? ""),
-    ...[...state.countries].sort((a, b) => countryName(a.code).localeCompare(countryName(b.code))).map(c => option(c.code, `${c.flag} ${countryName(c.code)}`, value)));
+  const countryOptions = (select, value) => select.replaceChildren(option("", t("rb.pretend.none"), value ?? ""),
+    ...[...state.countries].sort((a, b) => countryName(a.code).localeCompare(countryName(b.code))).map(c => option(c.code, countryName(c.code), value)));
 
   // ---- data ----
   // The view asks every few seconds; it draws only when the answer differs (a form the user was typing in is filled later).
@@ -73,12 +78,10 @@
     selected ??= state.identities[0]?.id ?? null;
     render();
   }
-  /** What a part shows beyond the state, while it shows. */
+  /** What the page shows beyond the state, while it shows. */
   function tick() {
     const w = windowOf(current());
-    if (document.hidden || !w) return;
-    if (part === "overview" && Date.now() - sessions.at > 5000) loadSessions(w.identityId);
-    if (part === "live" && !looksHere(w)) ownWindow(w);
+    if (!document.hidden && w && part === "page" && !looksHere(w)) ownWindow(w);
   }
   const current = () => state?.identities.find(i => i.id === selected) ?? null;
   const windowOf = identity => state.windows.find(w => w.identityId === identity?.id) ?? null;
@@ -101,7 +104,8 @@
     renderList();
     renderEngine();
     const identity = current();
-    $("empty").hidden = !!identity;
+    document.body.classList.toggle("rb-none", !state.identities.length);
+    $("empty").hidden = !!state.identities.length || !$("engineBanner").hidden;
     $("detail").hidden = !identity;
     if (identity) renderDetail(identity);
     tick();
@@ -111,119 +115,144 @@
     $("count").textContent = String(state.identities.length);
     $("list").replaceChildren(...state.identities.map(i => {
       const w = windowOf(i);
-      const dot = w ? "ok" : i.proxy && i.lastCheck && !i.lastCheck.ok ? "err" : "idle";
-      const meta = i.proxy ? (i.lastCheck?.ok ? `${i.lastCheck.country ?? ""} ${i.lastCheck.ip ?? ""}`.trim() : i.proxy.scheme.toUpperCase()) : t("rb.direct");
-      const item = el("li", { className: `pkm-tree-item${i.id === selected ? " active" : ""}`, tabIndex: 0, title: i.proxyLabel ?? t("rb.direct") },
-        el("span", { className: `pkm-dot ${dot}` }),
-        el("span", { className: "pkm-title", textContent: `${i.flag ? i.flag + " " : ""}${i.name}` }),
-        i.burn ? el("span", { className: "codicon codicon-flame", title: t("rb.private") }) : el("span"),
-        w?.agent?.agent ? el("span", { className: "codicon codicon-robot", title: t("rb.agentActive") }) : el("span", { className: "pkm-meta", textContent: meta }));
-      item.onclick = () => { selected = i.id; live = null; draftSites = []; render(); };
-      item.onkeydown = e => { if (e.key === "Enter") item.onclick(); };
+      const item = el("li", { className: `pkm-tree-item${i.id === selected ? " active" : ""}`, tabIndex: 0 },
+        el("span", { className: `pkm-dot ${w ? "ok" : "idle"}`, title: t(w ? "rb.state.open" : "rb.state.closed") }),
+        el("span", { className: "pkm-title", textContent: i.name }),
+        ...(i.burn || agentsOf(i).length ? [el("span", {}, i.burn ? el("span", { className: "codicon codicon-flame", title: t("rb.private") }) : null,
+          agentsOf(i).length ? el("span", { className: "codicon codicon-robot", title: t("rb.agentActive") }) : null)] : []));
+      item.onclick = () => { if (selected !== i.id) { selected = i.id; live = null; draftSites = []; } render(); };
+      item.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.onclick(); } };
       return item;
     }));
   }
+  const agentsOf = i => state.grants.filter(g => g.identityId === i.id);
 
+  // Only where there is nothing to open a browser with: no Chrome, Edge or Chromium, and no downloaded engine.
   function renderEngine() {
-    const e = state.engine;
-    $("engineText").textContent = e.installed ? t("rb.engine.installed", { version: e.version, size: size(e.onDiskBytes) })
-      : e.supported ? t("rb.engine.none") : t("rb.engine.unsupported");
-    $("engineRemove").hidden = !e.installed;
-    const usesBundled = state.identities.some(i => i.engine !== "system") || !state.identities.length;
-    $("engineBanner").hidden = e.installed || !e.supported || !usesBundled;
+    const e = state.engine, busy = e.download && ["downloading", "verifying", "unpacking"].includes(e.download.phase);
+    $("engineBanner").hidden = !busy && (e.installed || !e.supported || (state.identities.length ? state.identities.every(i => i.opensWith) : state.systemBrowsers.length > 0));
     $("engineInfo").textContent = t("rb.engine.info", { name: e.name, version: e.version, download: size(e.downloadBytes), disk: size(e.diskBytes) });
     $("engineDownloadText").textContent = t("rb.engine.download", { size: size(e.downloadBytes) });
-    const busy = e.download && ["downloading", "verifying", "unpacking"].includes(e.download.phase);
     $("engineDownload").disabled = !!busy;
     $("engineProgress").hidden = !busy;
     if (busy) {
       $("engineBar").style.width = `${Math.round(100 * e.download.received / Math.max(1, e.download.total))}%`;
       $("engineInfo").textContent = t(`rb.engine.phase.${e.download.phase}`, { done: size(e.download.received), total: size(e.download.total) });
     } else if (e.download?.phase === "failed") $("engineInfo").textContent = t("rb.engine.failed", { error: e.download.error ?? "" });
-    // While browsing, the page gets the room (the note about a machine without a desktop stays in the other parts).
-    $("noDisplay").hidden = state.display || (part === "live" && !!windowOf(current()));
-    if (!state.display && !peersLoaded) {
-      peersLoaded = true;
-      call("portal.targets").then(r => $("peers").replaceChildren(...(r.peers.length ? r.peers.map(p => {
-        const b = el("button", { type: "button", className: "pkm-btn", onclick: () => call("portal.open", { node: p.node }).then(() => PKM.toast(t("rb.portal.opened", { name: p.alias })), fail) },
-          el("span", { className: "codicon codicon-remote" }), el("span", { textContent: t("rb.portal.open", { name: p.alias }) }));
-        return b;
-      }) : [el("span", { className: "pkm-muted", textContent: t("rb.portal.none") })])), fail);
-    }
   }
 
   function renderDetail(i) {
     const w = windowOf(i);
-    $("flag").textContent = i.flag;
-    $("name").textContent = i.name;
-    $("state").textContent = w ? t("rb.state.open") : t("rb.state.closed");
-    $("state").className = `pkm-chip ${w ? "ok" : ""}`;
-    $("launch").hidden = !!w;
-    $("close").hidden = $("mute").hidden = !w;
-    if (w) {
-      $("mute").querySelector(".codicon").className = `codicon codicon-${w.muted ? "unmute" : "mute"}`;
-      $("mute").title = t(w.muted ? "rb.unmute" : "rb.mute");
-    }
-    $("launch").disabled = i.engine !== "system" && !state.engine.installed;
-    $("launch").title = $("launch").disabled ? t("rb.engine.missing") : "";
-    // Without a desktop the window can only be shown inside PKM.
-    if (!state.display) $("inView").checked = true;
-    $("inView").disabled = !state.display;
-    $("inViewLabel").hidden = !!w;
+    setText($("name"), i.name);
+    $("name").title = i.name;
+    $("state").hidden = $("close").hidden = !w;
+    const e = i.emulation, disguised = !!(e.country || e.locale || e.languages?.length || e.timezone || e.geolocation);
+    $("pretend").hidden = !disguised;
+    if (disguised) setText($("pretendText"), e.country ? t("rb.pretend.is", { country: countryName(e.country) }) : t("rb.pretend.other"));
     for (const s of document.querySelectorAll(".rb-part")) s.hidden = s.dataset.part !== part;
-    renderOverview(i, w);
+    renderAgentBar(i, w);
+    renderStart(i, w);
     renderLive(i, w);
     renderLocation(i);
+    renderChecks(i, w);
     renderAudio(i);
     renderAgents(i, w);
+    renderAbout(i, w);
     renderInspector();
   }
 
-  function renderOverview(i, w) {
-    const fact = (label, value) => el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: value }));
-    $("facts").replaceChildren(
-      fact(t("rb.fact.country"), i.emulation.country ? `${i.flag} ${countryName(i.emulation.country)}` : t("rb.country.none")),
-      fact(t("rb.fact.proxy"), i.proxyLabel ?? t("rb.direct")),
-      fact(t("rb.fact.exit"), i.lastCheck ? (i.lastCheck.ok ? `${i.lastCheck.ip} · ${i.lastCheck.country ?? "?"}` : t("rb.proxy.failed", { error: i.lastCheck.error ?? "" })) : t("rb.fact.unchecked")),
-      fact(t("rb.fact.timezone"), i.emulation.timezone ?? t("rb.fact.machine")),
-      fact(t("rb.fact.language"), (i.emulation.languages ?? [i.emulation.locale]).filter(Boolean).join(", ") || t("rb.fact.machine")),
-      fact(t("rb.fact.engine"), i.engine === "system" ? (i.systemBrowser || t("rb.engine.system")) : `${state.engine.name} ${state.engine.version}`),
-      fact(t("rb.fact.kind"), i.burn ? t("rb.private") : t("rb.persistent")),
-      fact(t("rb.fact.created"), when(i.createdAt)));
-    const checks = live?.id === i.id ? live.checks : i.checks;
+  // Closed: one button. On a computer without a desktop the pages show here, or on another computer of the user.
+  function renderStart(i, w) {
+    $("start").hidden = !!w;
+    if (w) return;
+    $("open").disabled = !i.opensWith || !!view.opening;
+    setText($("startText"), view.opening ? t("rb.opening") : state.display ? "" : t("rb.start.noDesktop"));
+    if (!state.display && !peers) {
+      peers = [];
+      call("portal.targets").then(r => { peers = r.peers; render(); }, () => {});
+    }
+    $("peers").replaceChildren(...(state.display ? [] : peers ?? []).map(p => el("button", { type: "button", className: "pkm-btn", textContent: t("rb.portal.open", { name: p.alias }),
+      onclick: () => call("portal.open", { node: p.node }).then(() => PKM.toast(t("rb.portal.opened", { name: p.alias })), fail) })));
+  }
+
+  const opText = op => (OPS.includes(op) ? t(`rb.op.${op}`) : op);
+  const clock = ms => new Date(ms).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+  // Agents in this browser: who does what now, and the user's ways in: look, take over, hand back, stop.
+  function renderAgentBar(i, w) {
+    const grants = agentsOf(i), waiting = w?.tabs.find(x => x.handoff), kind = waiting?.handoff.kind;
+    $("agentBar").hidden = !waiting && !(w && grants.length);
+    if ($("agentBar").hidden) return;
+    const last = w.tabs.map(x => x.agent).filter(Boolean).sort((a, b) => Number(b.busy) - Number(a.busy) || b.at - a.at)[0];
+    $("agentBar").classList.toggle("warn", !!waiting);
+    setText($("agentText"), kind === "user" ? t("rb.took") : waiting ? t("rb.handoff", { kind: t(`rb.handoff.${kind}`) })
+      : last ? t(last.busy ? "rb.agent.now" : "rb.agent.last", { actor: actorName(last.actor), what: opText(last.op), time: clock(last.at) })
+        : t("rb.agents.until", { time: clock(Math.max(...grants.map(g => g.expiresAt))) }));
+    view.handoffTab = waiting?.targetId;
+    $("agentShow").hidden = !waiting || w.headless || state.remote;
+    $("agentResume").hidden = !waiting;
+    $("agentTake").hidden = !!waiting;
+    $("agentStop").hidden = !grants.length;
+  }
+
+  // Shown while it matters: with a country or a proxy, what does not match.
+  function renderChecks(i, w) {
+    $("fits").hidden = !i.emulation.country && !i.proxy;
+    const checks = live?.id === i.id ? live.checks : i.checks, wrong = checks.filter(c => c.status === "warn").length;
+    $("fitsWarn").hidden = !wrong;
+    setText($("fitsWarn"), String(wrong));
     $("checks").replaceChildren(...checks.map(c => el("li", {},
       el("span", { className: `pkm-dot ${c.status === "ok" ? "ok" : c.status === "warn" ? "warn" : "idle"}` }),
       el("span", { className: "pkm-title", textContent: t(`rb.check.${c.id}`) }),
       el("span", { className: "pkm-meta", textContent: c.note ? t(`rb.note.${c.note}`) : c.id === "webrtc" ? t({ disable_non_proxied_udp: "rb.webrtc.proxied", default_public_interface_only: "rb.webrtc.public" }[c.detail] ?? "rb.webrtc.default") : c.detail ?? "" }))),
       ...(live?.id === i.id && live.live ? [el("li", {}, el("span", { className: "codicon codicon-eye" }),
         el("span", { className: "pkm-title", textContent: t("rb.checks.seen") }),
-        el("span", { className: "pkm-meta", textContent: `${live.live.timezone} · ${live.live.locale} · ${live.live.languages.join(",")}${live.live.geolocation?.latitude !== undefined ? ` · ${live.live.geolocation.latitude.toFixed(3)}, ${live.live.geolocation.longitude.toFixed(3)}` : ""}` }))] : []));
+        el("span", { className: "pkm-meta", textContent: [live.live.timezone, live.live.locale, live.live.languages.join(","), live.live.geolocation?.latitude !== undefined ? `${live.live.geolocation.latitude.toFixed(3)}, ${live.live.geolocation.longitude.toFixed(3)}` : ""].filter(Boolean).join(" · ") }))] : []));
     $("recheck").disabled = !w;
-    $("tabsHead").hidden = !w;
-    // The session list: each tab with a small screenshot (fetched while the overview shows), its state, watch, resume.
-    const shot = w && sessions.identity === i.id ? sessions.list.find(x => x.windowId === w.windowId) : null;
-    $("tabs").replaceChildren(...(w?.tabs ?? []).map(tab => {
-      const thumb = shot?.tabs.find(x => x.targetId === tab.targetId)?.thumbnail;
-      return el("li", { className: "rb-line" },
-        thumb ? el("img", { className: "rb-thumb", src: thumb, alt: "" }) : el("span", { className: `codicon codicon-${tab.handoff ? "person" : "browser"}` }),
-        el("span", { className: "pkm-title rb-grow", textContent: tab.title || tab.url, title: tab.url }),
-        tab.handoff ? el("span", { className: "pkm-chip warn", textContent: t("rb.handoff", { kind: t(`rb.handoff.${tab.handoff.kind}`) }) }) : el("span"),
-        icon("eye", t("rb.live.watch"), () => { view.tab = tab.targetId; view.seq = undefined; call("view.tab", { window: w.windowId, action: "activate", targetId: tab.targetId }).catch(() => {}); showPart("live"); }),
-        tab.handoff ? icon("debug-continue", t("rb.resume"), () => call("handoff.resume", { window: w.windowId, tab: tab.targetId }).then(refresh, fail)) : el("span"));
-    }));
-    const log = shot?.log ?? [];
-    $("windowLogHead").hidden = !w || !log.length;
-    $("windowLog").replaceChildren(...log.slice(0, 12).map(auditLine));
   }
 
+  // Details: what somebody looks up once.
+  let about = { window: null, bytes: undefined };
+  function renderAbout(i, w) {
+    if (part !== "more") return;
+    const fact = (label, value) => el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: value }));
+    if (about.window !== (w?.windowId ?? null)) about = { window: w?.windowId ?? null, bytes: undefined };
+    if (w && about.bytes === undefined && $("about").open) {
+      about.bytes = null;
+      call("window.memory", { window: w.windowId }).then(r => { about.bytes = r.bytes; render(); }, () => {});
+    }
+    $("facts").replaceChildren(
+      fact(t("rb.fact.window"), w ? t(w.headless ? "rb.fact.here" : "rb.fact.own") : t("rb.state.closed")),
+      ...(w ? [fact(t("rb.fact.memory"), about.bytes ? size(about.bytes) : "…")] : []),
+      fact(t("rb.fact.kind"), i.burn ? t("rb.private") : t("rb.persistent")),
+      ...(i.lastCheck?.ok ? [fact(t("rb.fact.exit"), `${i.lastCheck.ip} · ${i.lastCheck.country ? countryName(i.lastCheck.country) : "?"}`)] : []),
+      fact(t("rb.fact.created"), when(i.createdAt)));
+    $("note").hidden = !i.note;
+    if (i.note) setText($("note"), t(`rb.note.${i.note.what}`, { time: when(i.note.at), size: i.note.bytes ? size(i.note.bytes) : "?" }));
+    const value = i.engine === "bundled" ? "bundled" : i.systemBrowser ? `system:${i.systemBrowser}` : "auto";
+    if (document.activeElement !== $("opensWith")) engineOptions($("opensWith"), value, i);
+    $("opensWith").disabled = !!w;
+    $("engineRow").hidden = !state.engine.installed;
+    setText($("engineText"), t("rb.engine.installed", { name: state.engine.name, version: state.engine.version, size: size(state.engine.onDiskBytes) }));
+  }
+  const kindName = { chrome: "Google Chrome", edge: "Microsoft Edge", chromium: "Chromium" }; // i18n-ok: product names
+  /** Which browser opens the windows: the installed one by itself, a certain one, or the downloaded engine. */
+  function engineOptions(select, value) {
+    const known = state.systemBrowsers, first = known[0];
+    const more = value.startsWith("system:") && !known.some(b => `system:${b.path}` === value) ? [{ kind: "", path: value.slice(7) }] : [];
+    select.replaceChildren(...(first ? [option("auto", t("rb.engine.auto", { name: kindName[first.kind] }), value)] : []),
+      ...[...known, ...more].map(b => option(`system:${b.path}`, kindName[b.kind] ? `${kindName[b.kind]} (${b.path})` : b.path, value)),
+      ...(state.engine.supported ? [option("bundled", `${state.engine.name}${state.engine.installed ? "" : ` (${t("rb.engine.download", { size: size(state.engine.downloadBytes) })})`}`, value)] : []));
+  }
+  const engineChoice = value => value === "bundled" ? { engine: "bundled" } : { engine: "system", systemBrowser: value.startsWith("system:") ? value.slice(7) : "" };
+
   function renderLocation(i) {
-    if (document.activeElement?.closest?.('[data-part="location"]')) { formsBehind = true; return; }
+    if (document.activeElement?.closest?.('[data-part="privacy"]')) { formsBehind = true; return; }
     const e = i.emulation;
     $("proxyUrl").value = i.proxyLabel ?? "";
     $("proxyPassword").value = "";
     $("proxyPassword").placeholder = i.proxy?.hasPassword ? t("rb.proxy.passwordSet") : t("rb.proxy.password");
     $("proxyResult").textContent = i.lastCheck ? (i.lastCheck.ok ? t("rb.proxy.ok", { ip: i.lastCheck.ip, country: i.lastCheck.country ?? "?", ms: i.lastCheck.latencyMs ?? 0 }) : t("rb.proxy.failed", { error: i.lastCheck.error ?? "" })) : "";
-    $("proxyCheck").disabled = $("proxyClear").disabled = !i.proxy;
+    $("proxyCheck").hidden = $("proxyClear").hidden = !i.proxy;
     countryOptions($("country"), e.country ?? "");
     $("locale").value = e.locale ?? "";
     $("languages").value = (e.languages ?? []).join(", ");
@@ -240,7 +269,7 @@
   }
 
   function renderAudio(i) {
-    if (document.activeElement?.closest?.('[data-part="audio"]')) { formsBehind = true; return; }
+    if (document.activeElement?.closest?.("#sound")) { formsBehind = true; return; }
     const a = i.audio;
     $("muteStart").checked = a.mute;
     $("outDevice").value = a.outputDevice ?? "";
@@ -260,47 +289,32 @@
   }
 
   function renderAgents(i, w) {
-    $("minutes").replaceChildren(...[15, 60, 240].map(m => option(String(m), t("rb.minutes", { n: m }), "60")));
-    const mine = state.grants.filter(g => g.identityId === i.id);
+    const mine = agentsOf(i);
+    setText($("agentsNow"), mine.length ? t("rb.agents.until", { time: clock(Math.max(...mine.map(g => g.expiresAt))) }) : t("rb.agents.none"));
+    if (!$("minutes").options.length || $("minutes").lang !== document.documentElement.lang) {
+      $("minutes").lang = document.documentElement.lang;
+      $("minutes").replaceChildren(...[30, 60, 240].map(m => option(String(m), t(m < 60 ? "rb.minutes" : m === 60 ? "rb.hour" : "rb.hours", { n: m < 60 ? m : m / 60 }), "60")));
+    }
+    $("grants").hidden = !mine.length;
     $("grants").replaceChildren(...mine.map(g => el("li", { className: "rb-line" },
       el("span", { className: "codicon codicon-robot" }),
-      el("span", { className: "pkm-title rb-grow", textContent: [...g.kinds.map(k => t(`rb.kind.${k}`)), ...(g.sites === "any" ? [t("rb.sites.any")] : [])].join(" · ") }),
-      el("span", { className: "pkm-meta", textContent: t("rb.until", { time: new Date(g.expiresAt).toLocaleTimeString(document.documentElement.lang || undefined) }) }),
-      icon("lock", t("rb.revoke"), () => call("grants.revoke", { id: g.id }).then(refresh, fail)))),
-      ...(mine.length ? [] : [el("li", { className: "pkm-muted", textContent: t("rb.noGrants") })]));
+      el("span", { className: "pkm-title rb-grow", textContent: [...g.kinds.map(k => t(`rb.may.${k}`)), ...(g.sites === "any" ? [t("rb.may.any")] : [])].join(" · ") }),
+      el("span", { className: "pkm-meta", textContent: t("rb.until", { time: clock(g.expiresAt) }) }),
+      el("button", { type: "button", className: "pkm-btn", textContent: t("rb.revoke"), onclick: () => call("grants.revoke", { id: g.id }).then(refresh, fail) }))));
     const recordings = state.recordings.filter(r => r.identityId === i.id);
+    $("recBox").hidden = !recordings.length;
     $("recCount").textContent = String(recordings.length);
     $("recordings").replaceChildren(...recordings.map(r => el("li", { className: "rb-line" },
       el("span", { className: "codicon codicon-record" }),
-      el("span", { className: "pkm-title rb-grow", textContent: r.url, title: r.url }),
+      el("span", { className: "pkm-title rb-grow", textContent: plainAddress(r.url), title: r.url }),
       el("span", { className: "pkm-meta", textContent: `${when(r.startedAt)} · ${size(r.bytes)} · ${r.format}` }),
-      icon("trash", t("rb.remove"), () => call("recordings.delete", { id: r.id }).then(refresh, fail)))),
-      ...(recordings.length ? [] : [el("li", { className: "pkm-muted", textContent: t("rb.noRecordings") })]));
-    $("audit").replaceChildren(...audit.filter(a => a.identity === i.id || !a.identity).slice(0, 30).map(auditLine));
-    $("grantSites").replaceChildren(option("ask", t("rb.sites.ask"), $("grantSites").value || "ask"), option("any", t("rb.sites.any"), $("grantSites").value));
+      icon("trash", t("rb.remove"), () => call("recordings.delete", { id: r.id }).then(refresh, fail)))));
     $("sitesCount").textContent = String(i.agentSites?.length ?? 0);
     $("agentSites").replaceChildren(...(i.agentSites ?? []).map(site => el("li", { className: "rb-line" },
       el("span", { className: "codicon codicon-globe" }), el("span", { className: "pkm-title rb-grow", textContent: site }),
       icon("close", t("rb.remove"), () => call("sites.remove", { identityId: i.id, site }).then(refresh, fail)))),
       ...(i.agentSites?.length ? [] : [el("li", { className: "pkm-muted", textContent: t("rb.sites.none") })]));
     void w;
-  }
-
-  function auditLine(a) {
-    return el("li", { className: "rb-line" },
-      el("span", { className: `pkm-dot ${/ok|done|completed|approved/.test(a.outcome) ? "ok" : /ACCESS|denied|failed/.test(a.outcome) ? "err" : "warn"}` }),
-      el("span", { className: "pkm-title rb-grow", textContent: `${a.op} · ${a.actor}${a.detail?.site ? ` · ${a.detail.site}` : ""}` }),
-      el("span", { className: "pkm-meta", textContent: `${new Date(a.at).toLocaleTimeString(document.documentElement.lang || undefined)} · ${a.outcome}` }));
-  }
-
-  async function loadSessions(identity) {
-    sessions.at = Date.now();
-    try {
-      const { sessions: list } = await call("sessions", { identity });
-      const changed = JSON.stringify([sessions.identity, sessions.list]) !== JSON.stringify([identity, list]);
-      sessions = { at: Date.now(), identity, list };
-      if (changed) render();
-    } catch { /* the next refresh tries again */ }
   }
 
   // ---- Browse: tabs, address row, bookmarks bar, the page, and the inspector beside it ----
@@ -312,24 +326,21 @@
   const liveWindow = () => state?.windows.find(w => w.windowId === view.window) ?? null;
   /** How the user arranged the view, kept by the plugin (this frame has no storage): the Inspector is closed until opened. */
   let layout = null;
-  /** The user's own windows shown here on request, until they close or the user has seen enough. */
+  /** Windows on the screen of PKM's computer, shown here because the user asked from another device. */
   const mirrored = new Set();
-  /** A window without a screen is shown here; the user's own window is not: it would be a slow copy of what they have. */
-  const looksHere = w => !!w && (w.headless || mirrored.has(w.windowId));
-  const watching = () => part === "live" && !document.hidden && looksHere(liveWindow());
+  /** The page is shown here only where there is no window to look at: a hidden browser, or a window on another computer. */
+  const looksHere = w => !!w && (w.headless || (state.remote && mirrored.has(w.windowId)));
+  const watching = () => part === "page" && !document.hidden && looksHere(liveWindow());
   const fitOn = w => !!w?.headless && (prefs.fit[w.identityId] ?? true);
   const plainAddress = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host + (u.pathname === "/" ? "" : u.pathname) : url.slice(0, 200); } catch { return ""; } };
 
   function renderLive(i, w) {
-    const here = looksHere(w), browsing = part === "live" && !!w;
-    $("liveEmpty").hidden = !!w;
+    const here = looksHere(w), browsing = part === "page" && !!w;
     $("liveBody").hidden = !here;
     $("ownWindow").hidden = !w || here;
-    $("main").classList.toggle("rb-fill", browsing);
+    $("main").classList.toggle("rb-fill", browsing && here);
     document.body.classList.toggle("rb-full", browsing && here && !!prefs.full);
     if (view.streaming && view.streaming !== w?.windowId) stopLive();
-    const handed = here ? null : w?.tabs.find(x => x.handoff);
-    if (!here) showHandoff(handed?.handoff, handed?.targetId);
     if (!w) { view.window = null; return; }
     if (view.window !== w.windowId) {
       Object.assign(view, { window: w.windowId, seq: undefined, tabs: w.tabs, tab: w.tabs.find(x => x.active)?.targetId ?? w.tabs[0]?.targetId ?? null, fitSent: null, closed: 0 });
@@ -337,30 +348,27 @@
     }
     if (!here) { stopLive(); return; }
     $("fullExit").hidden = !prefs.full;
-    $("fitToggle").hidden = !w.headless;
-    $("ownBack").hidden = w.headless;
-    $("fitToggle").setAttribute("aria-pressed", String(fitOn(w)));
-    $("marksToggle").setAttribute("aria-pressed", String(marks?.showBar !== false));
     arrangeInspector();
     renderTabs();
     renderMarks();
     if (watching()) startLive(); else stopLive();
   }
 
-  // The user's own window: what it shows, in words.
+  // The user's own window: what it shows, in words; its other tabs one click away.
   async function ownWindow(w) {
     const r = await call("window.current", { window: w.windowId }).catch(() => null);
     if (!r || windowOf(current())?.windowId !== w.windowId) return;
     const address = plainAddress(r.url), title = r.title && r.title !== r.url ? r.title : address || t("bc.tab.blank");
     setText($("ownTitle"), title);
     setText($("ownAddress"), address === title ? "" : address);
-  }
-  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-
-  function showHandoff(handoff, tab) {
-    $("liveHandoff").hidden = !handoff;
-    view.handoffTab = tab;
-    if (handoff) setText($("liveHandoffText"), t("rb.handoff", { kind: t(`rb.handoff.${handoff.kind}`) }));
+    $("ownFront").hidden = state.remote;
+    $("ownHere").hidden = !state.remote;
+    $("ownTabs").hidden = w.tabs.length < 2;
+    setText($("ownTabsText"), t("rb.own.tabs", { n: w.tabs.length }));
+    syncRows($("tabs"), w.tabs.map(tab => ({ key: tab.targetId, text: JSON.stringify([tab.title, tab.url, tab.handoff, document.documentElement.lang]), make: () => el("li", { className: "rb-line" },
+      el("span", { className: "pkm-title rb-grow", textContent: tab.title && tab.title !== tab.url ? tab.title : plainAddress(tab.url) || t("bc.tab.blank"), title: tab.url }),
+      tab.handoff ? el("span", { className: "pkm-chip warn", textContent: t("rb.waits") }) : null,
+      state.remote ? null : el("button", { type: "button", className: "pkm-btn", textContent: t("rb.own.tab"), onclick: () => call("window.front", { window: w.windowId, tab: tab.targetId }).catch(fail) })) })));
   }
 
   // The Inspector beside the page. The kit's divider button opens and closes the panel; every other way presses it, so
@@ -427,10 +435,9 @@
     const address = tab?.url && tab.url !== "about:blank" ? tab.url : "";
     if (document.activeElement !== $("liveUrl") && $("liveUrl").value !== address) $("liveUrl").value = address;
     star.set(!!tab && bookmarksOf(tab.url).length > 0);
-    const agent = tab?.agent;
-    setText($("liveStatus"), agent?.busy ? t("rb.live.agentDriving", { actor: actorName(agent.actor) }) : w?.agent?.agent ? t("rb.live.agent") : "");
+    setText($("liveStatus"), "");
   }
-  const actorName = a => String(a ?? "").replace(/^agent:|^mcp:|^plugin:/, "") || t("rb.who.agent");
+  const actorName = a => String(a ?? "").replace(/^(agent|mcp|plugin):/, "").replace(/^external$/, "") || t("rb.who.agent");
 
   async function sendFit(force) {
     const w = liveWindow();
@@ -464,7 +471,8 @@
         view.tabs = r.tabs ?? view.tabs;
         view.closed = r.closed ?? 0;
         renderTabs();
-        showHandoff(r.handoff, r.tab);
+        // An agent started or stopped waiting for the user: the bar above says so.
+        if (JSON.stringify(r.handoff ?? null) !== JSON.stringify(liveWindow()?.tabs.find(x => x.targetId === r.tab)?.handoff ?? null) && Date.now() - (view.asked ?? 0) > 1000) { view.asked = Date.now(); refresh(); }
         if (r.frame && r.frame.seq !== view.seq) {
           view.seq = r.frame.seq;
           // The next picture is asked for when this one is on screen: one that arrives during decoding would replace it unseen.
@@ -574,13 +582,14 @@
       else if (e.key === "Escape") { e.preventDefault(); renderTabs(); vp.focus(); }
     };
     $("liveUrl").onfocus = () => $("liveUrl").select();
-    $("liveResume").onclick = () => call("handoff.resume", { window: view.window, tab: view.handoffTab ?? view.tab }).then(refresh, fail);
-    $("marksToggle").onclick = () => toggleBar();
-    $("marksManage").onclick = () => manageBookmarks();
-    $("fitToggle").onclick = () => { const w = liveWindow(); if (!w) return; prefs.fit[w.identityId] = !fitOn(w); savePrefs(); view.fitSent = null; render(); sendFit(true); };
+    const refit = () => { const w = liveWindow(); if (!w) return; prefs.fit[w.identityId] = !fitOn(w); savePrefs(); view.fitSent = null; render(); sendFit(true); };
+    $("liveMore").onclick = () => openMenu($("liveMore"), [
+      { label: t("rb.marks.showBar"), checked: marks?.showBar !== false, keys: "Ctrl+Shift+B", run: () => toggleBar() },
+      { label: t("bc.mark.manage"), icon: "library", run: () => manageBookmarks() },
+      liveWindow()?.headless ? { label: t("rb.fit"), checked: fitOn(liveWindow()), run: refit } : { label: t("rb.own.stop"), icon: "eye-closed", run: () => { mirrored.delete(view.window); render(); } },
+    ]);
     $("ownFront").onclick = () => call("window.front", { window: view.window }).catch(fail);
     $("ownHere").onclick = () => { mirrored.add(view.window); render(); };
-    $("ownBack").onclick = () => { mirrored.delete(view.window); render(); };
     $("fullEnter").onclick = () => { prefs.full = true; savePrefs(); render(); vp.focus(); };
     $("fullExit").onclick = () => { prefs.full = false; savePrefs(); render(); };
     wireInspectorPanel();
@@ -625,6 +634,9 @@
     vp.focus();
   }
   async function bookmarkPage() {
+    // The page as it is now: the tabs here may be a moment old.
+    const now = (await call("state").catch(() => null))?.windows.find(w => w.windowId === view.window)?.tabs;
+    if (now) { view.tabs = now; renderTabs(); }
     const tab = (view.tabs ?? []).find(x => x.targetId === view.tab);
     if (!tab || !/^https?:/.test(tab.url)) return PKM.toast(t("rb.marks.noPage"), { icon: "info" });
     const known = bookmarksOf(tab.url)[0];
@@ -735,14 +747,35 @@
 
   // ---- inspector: one panel per identity (beside the page while browsing, or the "Activity and data" part) ----
   const inspect = { section: "activity", tab: "", data: {}, at: 0, busy: false, revealed: new Map(), opened: new Set(), manager: null, filter: { cookies: "", network: "", history: "", who: "all", type: "" } };
-  const SECTIONS = ["activity", "cookies", "storage", "history", "downloads", "network", "permissions", "emulation", "devices"];
-  const inspectorVisible = () => !!current() && (part === "data" || (part === "live" && looksHere(windowOf(current())) && !!layout?.inspector));
+  /** Where each section is found; beside the page (`page`) all of them. */
+  const PLACES = { data: ["activity", "history", "downloads", "cookies", "storage", "network"], page: ["activity", "history", "downloads", "cookies", "storage", "network", "permissions", "emulation", "devices"] };
+  const chosen = { data: "activity", page: "activity" };
+  /** The place the panel is in now: beside the page, the Data part, or an opened box of another part. Null: nothing is loaded. */
+  function place() {
+    if (!current()) return null;
+    if (part === "page") return looksHere(windowOf(current())) && layout?.inspector ? { slot: $("inspectorSlot"), sections: PLACES.page } : null;
+    if (part === "data") return { slot: $("dataSlot"), sections: PLACES.data };
+    const box = document.querySelector(`[data-part="${part}"] details[data-section][open]`);
+    return box ? { slot: box.querySelector(".rb-slot"), sections: [box.dataset.section], agents: part === "agents" } : null;
+  }
+  const inspectorVisible = () => !!place();
   /** Lists that grow while you look: asked for again this often. The rest is loaded when opened, and on Refresh. */
   const LIVE_MS = { activity: 3000, history: 3000, downloads: 3000, network: 1000 };
 
+  /** Move the panel to its place, with that place's sections in words. */
   function placeInspector() {
-    const slot = part === "live" ? $("inspectorSlot") : $("dataSlot");
-    if ($("inspector").parentElement !== slot) slot.append($("inspector"));
+    const at = place();
+    if (!at) return;
+    if ($("inspector").parentElement !== at.slot) at.slot.append($("inspector"));
+    inspect.agents = !!at.agents;
+    inspect.section = at.sections.length > 1 ? chosen[part] : at.sections[0];
+    $("inspectTabs").hidden = at.sections.length < 2;
+    const text = JSON.stringify([at.sections, document.documentElement.lang]);
+    if (text !== inspect.placed) {
+      inspect.placed = text;
+      $("inspectTabs").replaceChildren(...at.sections.map(v => { const b = el("button", { type: "button", role: "tab", textContent: t(`rb.in.${v}`) }); b.dataset.value = v; return b; }));
+    }
+    for (const b of $("inspectTabs").children) b.setAttribute("aria-selected", String(b.dataset.value === inspect.section));
   }
 
   /** The browser reports its requests only while the Network part shows. */
@@ -757,13 +790,12 @@
     recordNetwork();
     if (!inspectorVisible()) return;
     const w = windowOf(current());
-    setText($("inTitle"), t(`rb.in.${inspect.section}`));
     const tabs = w?.tabs ?? [];
     $("inTab").hidden = !["activity", "history", "network"].includes(inspect.section) || !tabs.length;
     const choices = [["", t("rb.in.allTabs")], ...tabs.map((x, n) => [x.targetId, `${n + 1}. ${x.title && x.title !== x.url ? x.title : plainAddress(x.url) || t("bc.tab.blank")}`])], text = JSON.stringify([choices, inspect.tab]);
     if (text !== inspect.tabsText) { inspect.tabsText = text; $("inTab").replaceChildren(...choices.map(([id, label]) => option(id, label, inspect.tab))); }
     // Something else is shown than what was loaded (another identity, its window opened or closed): load it.
-    const shown = JSON.stringify([selected, inspect.section, w?.windowId ?? null, document.documentElement.lang]);
+    const shown = JSON.stringify([selected, inspect.section, inspect.agents, w?.windowId ?? null, document.documentElement.lang]);
     if (force || shown !== inspect.shown) { inspect.shown = shown; loadSection(); }
     else paintSection();
   }
@@ -774,9 +806,9 @@
     if (inspect.busy) { inspect.again = true; return; }
     inspect.busy = true;
     const s = inspect.section, tab = inspect.tab || undefined, id = i.id;
-    const running = !!windowOf(i);
+    const running = !!windowOf(i), agents = inspect.agents;
     try {
-      const data = s === "activity" ? await call("activity.list", { id, tab, who: inspect.filter.who })
+      const data = s === "activity" ? await call("activity.list", { id, tab, who: inspect.agents ? "agents" : inspect.filter.who })
         : s === "cookies" ? (running || inspect.data.cookiesWanted === id ? await call("cookies.list", { id }) : { closed: true })
         : s === "storage" ? await call("storage.summary", { id })
         : s === "history" ? await call("history.list", { id, tab, q: inspect.filter.history })
@@ -785,7 +817,7 @@
         : s === "permissions" ? await call("permissions.list", { id })
         : s === "emulation" ? await call("inspect.emulation", { id })
         : await call("audio.devices", { id });
-      if (current()?.id === id && inspect.section === s) { inspect.data[s] = { id, ...data }; inspect.data.error = null; }
+      if (current()?.id === id && inspect.section === s && inspect.agents === agents) { inspect.data[s] = { id, ...data }; inspect.data.error = null; }
     } catch (error) { inspect.data.error = error?.message ?? String(error); }
     finally { inspect.busy = false; inspect.at = Date.now(); }
     if (inspect.again) { inspect.again = false; loadSection(); }
@@ -795,11 +827,11 @@
   /** Draw the section, only when something in it differs. Lists keep their rows and change the ones that differ. */
   function paintSection() {
     const s = inspect.section, d = inspect.data[s], body = $("inBody"), lang = document.documentElement.lang;
-    const text = JSON.stringify([s, selected, lang, inspect.data.error, d, inspect.filter, [...inspect.revealed], s === "storage" ? inspect.data.items : 0, (windowOf(current())?.tabs ?? []).map(x => x.targetId)]);
+    const text = JSON.stringify([s, inspect.agents, selected, lang, inspect.data.error, d, inspect.filter, [...inspect.revealed], s === "storage" ? inspect.data.items : 0, (windowOf(current())?.tabs ?? []).map(x => x.targetId)]);
     if (text === inspect.painted) return;
     inspect.painted = text;
     const list = !inspect.data.error && d?.id === selected && { activity: activityList, history: historyList, downloads: downloadsList, network: networkList }[s];
-    const key = JSON.stringify([s, selected, lang, d?.running]);
+    const key = JSON.stringify([s, inspect.agents, selected, lang, d?.running]);
     if (!list || inspect.list?.key !== key) inspect.list = null;
     if (list) {
       if (!inspect.list) { inspect.list = { key, ...list(d) }; body.replaceChildren(...inspect.list.nodes); }
@@ -866,6 +898,10 @@
   const button = (iconName, label, run, extra = "") => el("button", { type: "button", className: `pkm-btn ${extra}`.trim(), onclick: run }, el("span", { className: `codicon codicon-${iconName}` }), el("span", { textContent: label }));
   const noWindow = () => el("p", { className: "pkm-empty", textContent: t("rb.in.needsWindow") });
 
+  const OPS = ["navigate", "act", "tab", "snapshot", "read", "wait", "upload", "downloads", "cookies_get", "cookies_set", "open_window", "close_window", "bookmarks",
+    "audio_capture", "audio_inject", "audio_say", "credential_fill", "site", "cookies.reveal", "cookies.copy", "cookies.add", "cookies.edit", "cookies.delete", "cookies.export",
+    "cookies.import", "site.clear", "storage.clear", "storage.reveal", "history.clear", "network.export", "permission", "bookmarks.export", "bookmarks.import", "grant", "revoke",
+    "window.open", "window.closed", "window.restarted", "handoff", "identity.burned"];
   function activityList() {
     const seg = el("div", { className: "pkm-seg", role: "tablist" }, ...["all", "agents", "me"].map(v => {
       const b = el("button", { type: "button", textContent: t(`rb.who.${v}`) });
@@ -873,18 +909,14 @@
       return b;
     }));
     seg.onclick = e => { const v = e.target.closest("button")?.dataset.value; if (v) { inspect.filter.who = v; loadSection(); } };
-    const OPS = ["navigate", "act", "tab", "snapshot", "read", "wait", "upload", "downloads", "cookies_get", "cookies_set", "open_window", "close_window", "bookmarks",
-      "audio_capture", "audio_inject", "audio_say", "credential_fill", "site", "cookies.reveal", "cookies.copy", "cookies.add", "cookies.edit", "cookies.delete", "cookies.export",
-      "cookies.import", "site.clear", "storage.clear", "storage.reveal", "history.clear", "network.export", "permission", "bookmarks.export", "bookmarks.import", "grant", "revoke",
-      "window.open", "window.closed", "identity.burned"];
-    const kind = it => it.kind === "visit" ? t("rb.act.visit") : it.kind === "download" ? t("rb.act.download") : OPS.includes(it.kind) ? t(`rb.op.${it.kind}`) : it.kind;
+    const kind = it => it.kind === "visit" ? t("rb.act.visit") : it.kind === "download" ? t("rb.act.download") : opText(it.kind);
     // The icon says it was you; a visited page needs no verb.
     const words = it => [it.agent ? actorName(it.who) : it.who === "system" ? t("rb.who.system") : "", it.kind === "visit" && it.what ? "" : kind(it), it.what].filter(Boolean).join(" · ");
     const place = it => ((windowOf(current())?.tabs.length ?? 0) > 1 ? tabLabel(it.tab) : "");
     const who = it => it.agent ? actorName(it.who) : it.who === "system" ? t("rb.who.system") : t("rb.who.you");
     const line = it => [
       el("span", { className: `codicon codicon-${it.agent ? "robot" : it.who === "system" ? "gear" : "person"}`, title: who(it) }),
-      el("span", { className: "pkm-title rb-grow rb-cell", textContent: words(it), title: it.url ?? it.what ?? "" }),
+      el("span", { className: "pkm-title rb-grow", textContent: words(it), title: it.url ?? it.what ?? "" }),
       it.outcome && !/^(ok|done|completed)$/.test(it.outcome) ? el("span", { className: `pkm-chip ${/denied|failed|ACCESS/.test(it.outcome) ? "err" : "warn"}`, textContent: it.outcome }) : null,
       it.steps ? el("span", { className: "pkm-count", textContent: String(it.steps.length), title: t("rb.act.pages", { n: it.steps.length }) }) : null,
       el("span", { className: "pkm-meta", textContent: `${place(it)} ${timeOf(it.at)}`.trim() })];
@@ -900,7 +932,7 @@
       return el("li", { className: "rb-fold" }, head, steps);
     };
     const list = el("ul", { className: "pkm-list" }), none = el("p", { className: "pkm-empty", textContent: t("rb.in.noActivity") });
-    return { nodes: [el("div", { className: "rb-in-bar" }, seg), list, none], update(d) {
+    return { nodes: [...(inspect.agents ? [] : [el("div", { className: "rb-in-bar" }, seg)]), list, none], update(d) {
       for (const b of seg.children) b.setAttribute("aria-pressed", String(inspect.filter.who === b.dataset.value));
       list.hidden = !d.items.length;
       none.hidden = !!d.items.length;
@@ -1148,7 +1180,12 @@
   }
 
   function wireInspector() {
-    PKM.tabs($("inspectTabs"), value => { inspect.section = value; inspect.data.error = null; renderInspector(true); });
+    PKM.tabs($("inspectTabs"), value => { chosen[part] = value; inspect.data.error = null; renderInspector(true); });
+    // One box at a time in a part: the panel is in the one that was opened last.
+    for (const box of document.querySelectorAll("details[data-section]")) box.addEventListener("toggle", () => {
+      if (box.open) for (const other of box.parentElement.querySelectorAll(":scope > details[data-section][open]")) if (other !== box) other.open = false;
+      if (state) renderInspector();
+    });
     $("inTab").onchange = () => { inspect.tab = $("inTab").value; renderInspector(true); };
     $("inRefresh").onclick = () => renderInspector(true);
     $("importFile").onchange = async () => {
@@ -1177,36 +1214,65 @@
     render();
   }
 
+  /** A menu under its button. */
+  function openMenu(button, items) {
+    const r = button.getBoundingClientRect();
+    PKM.menu.context(button, items.filter(Boolean), { x: document.documentElement.dir === "rtl" ? r.left : r.right, y: r.bottom });
+  }
+
   // ---- actions ----
-  async function create(burn) {
-    const name = el("input", { className: "pkm-input", value: burn ? t("rb.private") : "" });
-    const country = el("select", { className: "pkm-select" });
+  // A name is all it takes. A country is a disguise, so it is never chosen for the user and says what it does.
+  async function create() {
+    const name = el("input", { className: "pkm-input", placeholder: t("rb.new.name"), maxLength: 80 });
+    const country = el("select", { className: "pkm-select" }), opens = el("select", { className: "pkm-select" }), proxy = el("input", { className: "pkm-input", placeholder: t("rb.proxy.url") }), burn = el("input", { type: "checkbox" });
     countryOptions(country, "");
-    const system = el("select", { className: "pkm-select" }, option("bundled", t("rb.engine.bundled"), "bundled"),
-      ...state.systemBrowsers.map(b => option(`system:${b.path}`, t("rb.engine.systemNamed", { kind: b.kind, path: b.path }))));
-    if (!await ask({ title: t(burn ? "rb.addPrivate" : "rb.add"), text: burn ? t("rb.private.hint") : "", ok: t("rb.create"),
-      body: [field(t("rb.name"), name), field(t("rb.country"), country), field(t("rb.fact.engine"), system)] })) return;
-    const engine = system.value.startsWith("system:") ? { engine: "system", systemBrowser: system.value.slice(7) } : { engine: "bundled" };
+    engineOptions(opens, state.systemBrowsers.length ? "auto" : "bundled");
+    const more = el("details", { className: "pkm-details" }, el("summary", { textContent: t("rb.new.more") }),
+      field(t("rb.pretend"), el("div", {}, country, el("p", { className: "pkm-muted", textContent: t("rb.pretend.hint") }))), field(t("rb.proxy"), proxy), field(t("rb.fact.engine"), opens),
+      el("label", { className: "pkm-check" }, burn, el("span", { textContent: t("rb.new.private") })));
+    if (!await ask({ title: t("rb.new"), ok: t("rb.create"), body: [field(t("rb.name"), name), more] })) return;
+    if (opens.value === "bundled" && !state.engine.installed && !await downloadEngine()) return;
     try {
-      const created = await call("identities.create", { name: name.value, burn, ...(country.value ? { country: country.value } : {}), ...engine });
+      const created = await call("identities.create", { name: name.value.trim() || t("rb.new.name"), burn: burn.checked, ...(country.value ? { country: country.value } : {}), ...(opens.value === "auto" ? {} : engineChoice(opens.value)) });
       selected = created.id;
+      if (proxy.value.trim()) await call("proxy.set", { id: created.id, url: proxy.value.trim() }).catch(fail);
+      showPart("page");
       await refresh();
+      $("open").focus();
     } catch (error) { fail(error); }
   }
 
-  async function launch() {
+  async function downloadEngine() {
+    const e = state.engine;
+    if (!await ask({ title: t("rb.engine.confirmTitle"), text: t("rb.engine.confirm", { name: e.name, version: e.version, download: size(e.downloadBytes), disk: size(e.diskBytes) }), ok: t("rb.engine.download", { size: size(e.downloadBytes) }) })) return false;
+    call("engine.download", { confirmBytes: e.downloadBytes }).then(refresh, fail);
+    return true;
+  }
+
+  async function open(hidden) {
     const i = current();
-    const inView = $("inView").checked;
+    view.opening = true;
+    render();
     try {
-      await call("launch", { identity: i.id, agentAudio: $("agentAudio").checked, ...(inView ? { headless: true } : {}) });
+      await call("launch", { identity: i.id, agentAudio: $("agentAudio").checked, ...(hidden || !state.display ? { headless: true } : {}) });
       $("agentAudio").checked = false;
-      if (inView) { await refresh(); return showPart("live"); }
-    }
-    catch (error) {
-      if (/without a desktop/.test(error.message)) $("noDisplay").hidden = false;
-      fail(error);
-    }
-    refresh();
+    } catch (error) { fail(error); }
+    view.opening = false;
+    await refresh();
+    render();
+  }
+
+  async function rename() {
+    const name = el("input", { className: "pkm-input", value: current().name, maxLength: 80 });
+    if (await ask({ title: t("rb.rename"), ok: t("rb.save"), body: [field(t("rb.name"), name)] })) call("identities.rename", { id: selected, name: name.value }).then(refresh, fail);
+  }
+
+  async function remove() {
+    const i = current(), holds = await call("identities.holds", { id: i.id }).catch(() => null);
+    const lost = [t("rb.delete.signIns"), holds?.visits ? t("rb.delete.visits", { n: holds.visits }) : "", holds?.bookmarks ? t("rb.delete.bookmarks", { n: holds.bookmarks }) : ""].filter(Boolean);
+    if (await ask({ title: t("rb.delete.title", { name: i.name }), text: t("rb.delete.confirm"), ok: t("rb.delete"), danger: true,
+      body: [el("ul", {}, ...lost.map(x => el("li", { textContent: x }))), el("p", { className: "pkm-muted", textContent: t("rb.delete.keeps") })] }))
+      call("identities.delete", { id: i.id }).then(() => { selected = null; return refresh(); }, fail);
   }
 
   function download(text, name, type = "text/plain") {
@@ -1217,26 +1283,44 @@
   }
 
   function wire() {
-    PKM.tabs($("parts"), value => { part = value; render(); if (value === "agents") call("audit.list", { limit: 100 }).then(r => { audit = r.entries; render(); }, () => {}); });
-    $("add").onclick = () => create(false);
-    $("addPrivate").onclick = () => create(true);
-    $("launch").onclick = launch;
-    $("close").onclick = () => call("close", { window: windowOf(current()).windowId }).then(refresh, fail);
-    $("mute").onclick = () => { const w = windowOf(current()); call("mute", { window: w.windowId, on: !w.muted }).then(refresh, fail); };
-    $("rename").onclick = async () => {
-      const name = el("input", { className: "pkm-input", value: current().name });
-      if (await ask({ title: t("rb.rename"), ok: t("rb.save"), body: [field(t("rb.name"), name)] })) call("identities.rename", { id: selected, name: name.value }).then(refresh, fail);
+    PKM.tabs($("parts"), value => showPart(value));
+    $("add").onclick = $("addFirst").onclick = () => create();
+    $("open").onclick = () => open(false);
+    $("close").onclick = async () => {
+      const i = current(), w = windowOf(i);
+      if (i.burn && !await PKM.confirm({ title: t("rb.close"), message: t("rb.private.closing"), ok: t("rb.close"), danger: true })) return;
+      call("close", { window: w.windowId }).then(refresh, fail);
     };
-    $("clone").onclick = () => call("identities.clone", { id: selected }).then(c => { selected = c.id; return refresh(); }, fail);
-    $("delete").onclick = async () => {
-      if (await ask({ title: t("rb.delete"), text: t("rb.delete.confirm", { name: current().name }), ok: t("rb.delete"), danger: true }))
-        call("identities.delete", { id: selected }).then(() => { selected = null; return refresh(); }, fail);
+    $("menu").onclick = () => {
+      const w = windowOf(current());
+      openMenu($("menu"), [
+        !w && state.display ? { label: t("rb.openHidden"), icon: "eye", run: () => open(true) } : null,
+        w ? { label: t(w.muted ? "rb.unmute" : "rb.mute"), icon: w.muted ? "unmute" : "mute", run: () => call("mute", { window: w.windowId, on: !w.muted }).then(refresh, fail) } : null,
+        { label: t("rb.rename"), icon: "edit", run: rename },
+        { label: t("rb.clone"), icon: "copy", run: () => call("identities.clone", { id: selected }).then(c => { selected = c.id; return refresh(); }, fail) },
+        { label: t("bc.mark.manage"), icon: "library", run: () => manageBookmarks() },
+        "-",
+        { label: t("rb.delete"), icon: "trash", danger: true, run: remove },
+      ]);
     };
-    $("engineDownload").onclick = async () => {
-      const e = state.engine;
-      if (!await ask({ title: t("rb.engine.confirmTitle"), text: t("rb.engine.confirm", { name: e.name, version: e.version, download: size(e.downloadBytes), disk: size(e.diskBytes) }), ok: t("rb.engine.download", { size: size(e.downloadBytes) }) })) return;
-      call("engine.download", { confirmBytes: e.downloadBytes }).then(refresh, fail);
+    $("pretendOff").onclick = async () => {
+      // The disguise only: a User-Agent and the WebRTC choice were set for other reasons.
+      const { userAgent, uaPlatform, webrtc } = current().emulation, open = !!windowOf(current());
+      call("identities.update", { id: selected, emulation: { ...(userAgent ? { userAgent } : {}), ...(uaPlatform ? { uaPlatform } : {}), ...(webrtc ? { webrtc } : {}) } })
+        .then(() => { if (open) PKM.toast(t("rb.pretend.next")); return refresh(); }, fail);
     };
+    $("agentShow").onclick = () => call("window.front", { window: windowOf(current()).windowId, tab: view.handoffTab }).catch(fail);
+    $("agentTake").onclick = () => call("handoff.take", { window: windowOf(current()).windowId }).then(refresh, fail);
+    $("agentResume").onclick = () => call("handoff.resume", { window: windowOf(current()).windowId, tab: view.handoffTab }).then(refresh, fail);
+    $("agentStop").onclick = () => Promise.all(agentsOf(current()).map(g => call("grants.revoke", { id: g.id }))).then(refresh, fail);
+    $("about").addEventListener("toggle", () => { about.bytes = undefined; if (state) render(); });
+    $("opensWith").onchange = async () => {
+      const v = $("opensWith").value;
+      $("opensWith").blur();
+      if (v === "bundled" && !state.engine.installed && !await downloadEngine()) return render();
+      call("identities.update", { id: selected, ...engineChoice(v) }).then(refresh, fail);
+    };
+    $("engineDownload").onclick = () => downloadEngine();
     $("engineRemove").onclick = async () => {
       if (await ask({ title: t("rb.engine.remove"), text: t("rb.engine.removeConfirm", { size: size(state.engine.onDiskBytes) }), ok: t("rb.remove"), danger: true }))
         call("engine.remove").then(refresh, fail);
@@ -1246,12 +1330,12 @@
       .then(() => { $("proxyPassword").value = ""; PKM.toast(t("rb.saved")); return refresh(); }, fail);
     $("proxyClear").onclick = () => call("proxy.set", { id: selected, proxy: null, password: null }).then(refresh, fail);
     $("proxyCheck").onclick = () => { $("proxyResult").textContent = t("rb.proxy.checking"); call("proxy.check", { id: selected }).then(refresh, fail); };
-    $("preset").onclick = async () => {
-      if (!$("country").value) return;
-      const p = await call("identities.preset", { country: $("country").value }).catch(fail);
+    // A country brings its language, time zone and place; "my real one" takes them away.
+    $("country").onchange = async () => {
+      const p = $("country").value ? await call("identities.preset", { country: $("country").value }).catch(fail) : { locale: "", languages: [], timezone: "" };
       if (!p) return;
       $("locale").value = p.locale; $("languages").value = p.languages.join(", "); $("timezone").value = p.timezone;
-      $("lat").value = p.geolocation.latitude; $("lon").value = p.geolocation.longitude;
+      $("lat").value = p.geolocation?.latitude ?? ""; $("lon").value = p.geolocation?.longitude ?? "";
     };
     $("emulationSave").onclick = () => {
       const num = v => v.trim() === "" ? null : Number(v);
@@ -1266,7 +1350,8 @@
         ...($("uaPlatform").value ? { uaPlatform: $("uaPlatform").value } : {}),
         ...($("webrtc").value ? { webrtc: $("webrtc").value } : {}),
       };
-      call("identities.update", { id: selected, emulation }).then(() => { PKM.toast(t("rb.saved")); return refresh(); }, fail);
+      const open = !!windowOf(current());
+      call("identities.update", { id: selected, emulation }).then(() => { PKM.toast(t(open ? "rb.pretend.next" : "rb.saved")); return refresh(); }, fail);
     };
     $("siteAdd").onclick = () => {
       let origin;
@@ -1282,9 +1367,7 @@
       .then(() => { PKM.toast(t("rb.saved")); return refresh(); }, fail);
     $("grant").onclick = () => {
       const kinds = ["control", ...($("kindAudio").checked ? ["audio"] : []), ...($("kindCookies").checked ? ["cookies"] : [])];
-      const w = windowOf(current());
-      call("grants.grant", { identityId: selected, kinds, minutes: Number($("minutes").value), sites: $("grantSites").value }).then(() => { PKM.toast(t("rb.granted")); return refresh(); }, fail);
-      void w;
+      call("grants.grant", { identityId: selected, kinds, minutes: Number($("minutes").value), sites: $("anySite").checked ? "any" : "ask" }).then(refresh, fail);
     };
     addEventListener("pkm:locale", () => { stripText = ""; render(); });
     addEventListener("message", e => { if (e.data?.type === "pkm.surface" && String(e.data.surface ?? "").startsWith("launch:")) { const i = state?.identities.find(x => x.name === e.data.surface.slice(7)); if (i) { selected = i.id; render(); } } });

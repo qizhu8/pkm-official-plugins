@@ -54,7 +54,7 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   assert.equal(json(await tool("windows", {})).windows[0].tabs, 1, "without a grant, no tab URLs");
   // 0.7.0: PKM asks the user with one global approval (Activity › Approvals, the notice, the Browser view's banner).
   const access = await k.call("approvals.get", { id: refusal.needs.approvalId });
-  assert.match(access.title, /wants to use your browser identity “Tokyo” for 30 min$/);
+  assert.match(access.title, /wants to use your browser “Tokyo” for 30 min$/);
   assert.deepEqual([access.action, access.resource, access.state], ["realbrowser.access", tokyo.id, "pending"]);
   assert.match(refusal.error, /PKM asked them \(approval [0-9a-f]+/);
   assert.equal(JSON.parse((await tool("navigate", { url: "http://site.test/env.html" })).content[0].text).needs.approvalId, access.id, "asked once while pending");
@@ -247,5 +247,44 @@ test("an app that waits for its workers and a cross-site frame starts, and an un
       assert.deepEqual(seen, { dedicated: sees, nested: sees, shared: sees, service: sees, iframe: sees });
     }
     await rb("close", { window: w.windowId });
+    // Turned off, the next window is this computer's own again: nothing is left in the profile or paused.
+    if (sees) {
+      fs.rmSync(path.join(scratch, "root/.pkm/kernel/data/pkm.realbrowser/identities", id, "profile/pkm-languages")); // as 0.7 left it
+      await rb("identities.update", { id, emulation: {} });
+      spy.mark();
+      const plain = await rb("launch", { identity: id, headless: true, url: site.url("/env.html") });
+      const env = JSON.parse(json(await k.call("tools.call", { name: "pkm.realbrowser/read", arguments: { window: plain.windowId, what: "text", selector: "#env" } })).text);
+      assert.ok(!env.languages.some(l => /^de/.test(l)) && !/^de/.test(env.locale) && env.tz !== "Europe/Berlin", JSON.stringify(env));
+      assert.ok(!spy.seen().some(m => /setUserAgentOverride|setTimezoneOverride|runIfWaitingForDebugger/.test(m)));
+      await rb("close", { window: plain.windowId });
+    }
   }
+});
+
+// PKM does this itself with a hidden browser that grew over its limit (memory.ts); here it is asked to.
+test("a hidden browser restarted for its memory is the same one afterwards: window id, grants, pages, sign-ins", { skip: !engine.executable && engine.reason, timeout: 60_000 }, async t => {
+  const scratch = scratchDir("pkm-rb-mem-");
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const site = await startSite();
+  t.after(() => site.close());
+  const k = await startKernel(path.join(scratch, "root"));
+  t.after(() => k.stop());
+  await (await firstParty(k, scratch))(pluginDir);
+  const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
+  const { id } = await rb("identities.create", { name: "Hidden", engine: "system", systemBrowser: engine.executable });
+  const w = await rb("launch", { identity: id, headless: true, url: site.url("/env.html") });
+  await rb("view.tab", { window: w.windowId, action: "new", url: site.url("/upload.html") });
+  await rb("cookies.set", { id, cookie: { name: "until-closed", value: "signed-in", domain: "127.0.0.1", path: "/" } });
+  await rb("grants.grant", { identityId: id, windowId: w.windowId, kinds: ["control"], minutes: 5 });
+  assert.ok((await rb("window.memory", { window: w.windowId })).bytes > 50e6, "the memory of its whole process tree");
+  const again = await rb("window.restart", { window: w.windowId });
+  assert.equal(again.windowId, w.windowId);
+  const urls = async () => (await rb("state")).windows[0].tabs.map(x => new URL(x.url).pathname);
+  for (let i = 0; i < 50 && (await urls()).join() !== "/env.html,/upload.html"; i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(await urls(), ["/env.html", "/upload.html"]);
+  assert.equal((await rb("cookies.value", { id, name: "until-closed", domain: "127.0.0.1", path: "/" })).value, "signed-in", "a sign-in that lasts until the browser closes");
+  const s = await rb("state");
+  assert.deepEqual([s.grants.length, s.identities[0].note.what], [1, "restarted"]);
+  await rb("close", { window: w.windowId });
+  assert.equal((await rb("state")).grants.length, 0, "closed by the user: its grants end");
 });

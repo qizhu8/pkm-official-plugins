@@ -83,7 +83,8 @@ test("agent audio: tab capture of a tone, live microphone and text-to-speech, gr
     for (let i = 0; i < part.length; i += 2) peak = Math.max(peak, Math.abs(part.readInt16LE(i)));
     if (peak > 1000) windows.push(part);
   }
-  assert.ok(windows.length >= 10, `${windows.length} windows with sound`);
+  // One second of tone was waited for: 10 windows, less one at each end that may start or stop inside a window.
+  assert.ok(windows.length >= 8, `${windows.length} windows with sound`);
   const mean = hz => windows.reduce((sum, part) => sum + audio.toneStrength(part, sampleRate, hz), 0) / windows.length;
   const at440 = mean(440), at880 = mean(880);
   assert.ok(at440 > 0.25 && at880 < at440 / 100, `440 Hz: ${at440}, 880 Hz: ${at880}, ${data.length} bytes at ${sampleRate} Hz`);

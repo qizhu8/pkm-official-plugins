@@ -51,7 +51,7 @@ test("installed on request only; no download or prompt until the user confirms; 
   const open = await mcp.call("tools/call", { name: "pkm_realbrowser__open_window", arguments: { identity: id } });
   assert.equal(open.isError, true);
   assert.equal(json(open).code, "ACCESS_REQUIRED");
-  assert.equal(json(await mcp.call("tools/call", { name: "pkm_realbrowser__identities", arguments: {} })).identities[0].flag, "🇩🇪");
+  assert.equal(json(await mcp.call("tools/call", { name: "pkm_realbrowser__identities", arguments: {} })).identities[0].country, "DE");
   // The user's side is not reachable for agents (it is no tool; plugins calling it are refused as non-users).
   assert.ok(!names.some(n => /grant|engine|cleanup/.test(n)));
 
@@ -59,14 +59,13 @@ test("installed on request only; no download or prompt until the user confirms; 
   // never starts without its size confirmed.
   const setup = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.setup", provider: "pkm.realbrowser", method, params });
   const s = await setup("status");
-  assert.equal(s.state, "needs-setup");
-  const [engineStep, identityStep] = s.steps;
-  assert.equal(engineStep.state, "todo");
+  const [engineStep, identityStep] = s.steps, found = state.systemBrowsers.length > 0;
+  assert.deepEqual([s.state, engineStep.state], found ? ["ready", "done"] : ["needs-setup", "todo"], "an installed browser needs no setup");
   const download = engineStep.choices.find(c => c.id === "download");
   assert.equal(download.downloadBytes, state.engine.downloadBytes, "the exact size for this platform");
   const system = engineStep.choices.filter(c => c.id.startsWith("system"));
   assert.ok(system.length, JSON.stringify(engineStep.choices));
-  assert.deepEqual([identityStep.state, identityStep.detail], ["done", { en: "1 identities", "zh-hans": "1 个身份" }]);
+  assert.deepEqual([identityStep.state, identityStep.detail], ["done", { en: "1 browser", "zh-hans": "1 个浏览器" }]);
   await assert.rejects(setup("run", { step: "engine", choice: "download" }), /confirm that size/);
   await assert.rejects(setup("run", { step: "engine", choice: "download", confirmBytes: 1 }), /confirm that size/);
   if (system[0].unavailable) await assert.rejects(setup("run", { step: "engine", choice: "system" }), /choose one of: download/);

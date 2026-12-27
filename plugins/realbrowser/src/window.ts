@@ -77,8 +77,12 @@ export function indicatorScript(state: { agent: boolean; recording: boolean; lab
 })();`;
 }
 
+/** The languages PKM wrote into a profile's preferences, so they can be taken out again. */
+export const languagesFile = (profileDir: string) => path.join(profileDir, "pkm-languages");
+
 export class BrowserWindow {
-  readonly id = randomUUID();
+  /** When somebody last looked at it or an agent used it. */
+  lastUse = Date.now();
   readonly startedAt = Date.now();
   readonly attached = new Map<string, Attached>();
   readonly tabs = new Map<string, Tab>();
@@ -121,17 +125,25 @@ export class BrowserWindow {
 
   private constructor(readonly ctx: PluginContext, public identity: Identity, readonly process: string, readonly cdp: Cdp,
     readonly execution: { id: string; epoch: number } | null, readonly options: LaunchOptions, readonly bridge: Bridge | null,
-    readonly dir: string) {
+    readonly dir: string, readonly id: string = randomUUID()) {
     this.muted = !!(options.mute ?? identity.audio.mute);
   }
 
-  static async launch(ctx: PluginContext, identity: Identity, executable: string, profileDir: string, options: LaunchOptions, bridge: Bridge | null): Promise<BrowserWindow> {
+  static async launch(ctx: PluginContext, identity: Identity, executable: string, profileDir: string, options: LaunchOptions, bridge: Bridge | null, id?: string): Promise<BrowserWindow> {
     // Preferences first: Chromium reads them at start.
     const prefsFile = preferencesFile(profileDir);
     let prefs: unknown = {};
     try { prefs = JSON.parse(fs.readFileSync(prefsFile, "utf8")); } catch { /* new profile */ }
     fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
-    fs.writeFileSync(prefsFile, JSON.stringify(mergePrefs(prefs, preferencesPatch(identity))));
+    const next = mergePrefs(prefs, preferencesPatch(identity));
+    // Languages PKM once wrote into the profile go with the setting; the user's own choice in the browser stays.
+    const ours = languagesFile(profileDir), set = (preferencesPatch(identity) as any).intl?.accept_languages;
+    if (set) fs.writeFileSync(ours, set);
+    else if (fs.existsSync(ours)) {
+      if (next.intl?.accept_languages === fs.readFileSync(ours, "utf8")) { delete next.intl.accept_languages; delete next.intl.selected_languages; }
+      fs.rmSync(ours);
+    }
+    fs.writeFileSync(prefsFile, JSON.stringify(next));
     const args = launchArgs(identity, profileDir, { ...options, bridgePort: bridge?.port, startUrl: "about:blank" });
     const created = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!options.headless }, start: true, leaseMs: LEASE_MS });
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
@@ -149,7 +161,7 @@ export class BrowserWindow {
     const cdp = new Cdp(text => detached.runInAsyncScope(() => ctx.call("pkm.process", "write", { process: info.process, text }, { deadlineMs: 30_000 })));
     const dir = path.join(ctx.dataDir, "windows", identity.id);
     fs.mkdirSync(dir, { recursive: true });
-    const w = new BrowserWindow(ctx, identity, info.process, cdp, execution, options, bridge, dir);
+    const w = new BrowserWindow(ctx, identity, info.process, cdp, execution, options, bridge, dir, id);
     detached.runInAsyncScope(() => w.pump());
     try {
       const version = await cdp.send<{ userAgent: string }>("Browser.getVersion", {}, undefined, 30_000);
@@ -710,9 +722,9 @@ export class BrowserWindow {
     return this.activeTarget = seen.find(Boolean) ?? this.activeTarget;
   }
 
-  /** Bring the user's window to the front, at the tab it shows. */
-  async front() {
-    const targetId = await this.visibleTab();
+  /** Bring the user's window to the front, at `tab` or the tab it shows. */
+  async front(tab?: string) {
+    const targetId = tab ?? await this.visibleTab();
     if (!targetId) throw new Error("this window has no tab");
     const { windowId, bounds } = await this.cdp.send("Browser.getWindowForTarget", { targetId }, undefined, 5000).catch(() => ({}) as any);
     if (bounds?.windowState === "minimized") await this.cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } }, undefined, 5000).catch(() => undefined);
@@ -764,8 +776,11 @@ export class BrowserWindow {
     else { this.cdp.close(new Error("the window was closed")); await this.finish("succeeded"); }
   }
 
-  private async finish(state: "succeeded" | "cancelled") {
-    if (this.closed) return;
+  /** Once, whoever notices first; everybody waits until the closed handlers ran. */
+  private finishing: Promise<void> | null = null;
+  private finish(state: "succeeded" | "cancelled") { return this.finishing ??= this.end(state); }
+
+  private async end(state: "succeeded" | "cancelled") {
     this.closed = true;
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.holdTimer) clearInterval(this.holdTimer);

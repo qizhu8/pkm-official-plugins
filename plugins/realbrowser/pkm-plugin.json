@@ -14,8 +14,8 @@
     "ru": "Настоящий браузер",
     "ar": "متصفح حقيقي"
   },
-  "description": "Optional: a real browser for you (Tools › Browser › My browser) — isolated identities (cookies, storage, history), per-identity proxy and country emulation (language, time zone, location, User-Agent), cookie import/export, burn-after-use private identities, audio devices; tabs, bookmarks and an inspector of each identity's cookies, storage, history, downloads, network, permissions and what sites see, with agents' actions in its activity timeline. Agents may drive a window only while you grant it. Downloads its browser engine (Chrome for Testing) only when you confirm.",
-  "version": "0.7.3",
+  "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own sign-ins, cookies and history. They open in their own window with the Edge or Chrome you have; on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
+  "version": "0.8.0",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -116,7 +116,7 @@
     "tools": [
       {
         "name": "identities",
-        "description": "List the user's browser identities (name, country, proxy, whether agents have access). Agents get nothing else until the user grants access to an identity or window in PKM › Tools › Browser › My browser.",
+        "description": "List the user's extra browsers, called identities here (name, country, proxy, whether agents have access); say \"browser\" to the user. Agents get nothing else until the user allows it in PKM › Tools › Browser › My browser.",
         "readOnly": true,
         "inputSchema": {
           "type": "object",
@@ -811,25 +811,25 @@
     ]
   },
   "files": {
-    "dist/index.js": "8cb30a9d375c4653df90e05bcbbd9f6a18fadd7e26fe60006f54b5173a789a08",
+    "dist/index.js": "8f29750f86f4aa6adc20262cba8f399fc83b66994dbc343f528ae683df0e758e",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
-    "ui/app.js": "4cb93b2d9b63c8edb6a0378c274b40cfad0583568950ab1fe7e05ec93e895a72",
+    "ui/app.js": "8e534d1363b97c0dbcc4dab9873958dde6715ded56cd61314cf6a30cf5a4a220",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
     "ui/bc-strip.js": "09f35d1d7b5cca8ec384554b811c1cbde74441d079a95361f9af5cb3c25a3b6f",
     "ui/bc-viewport.css": "bd7f2186d66566e038e982751bf25594269235a97fe4483f8167f3ca63484876",
     "ui/bc-viewport.js": "36bf3a38b9672e1f5eadf1b6aee90f2c34766e32c3acf5589cf892100bdd032a",
-    "ui/index.html": "6d85927c4b921f17e311bee44f8d07c03a24c79fe95bd0db32599533d5850418",
-    "ui/locales/ar.js": "f37a0e1ee178e85b16c5460f8a492213fcd31a08da459451b44935d4744f7924",
-    "ui/locales/de.js": "51bb842ac42c6f5e1cd7f1b1c1c5c4dc432f16eb01f20b42fae4036a904369f8",
-    "ui/locales/en.js": "55be92f67df95e72ca02bd19dfb1a53b6585128d5c278dd0879ba68290648d19",
-    "ui/locales/es.js": "e94a507d6cf11a8b9ebdd85db55869383414c317ddbcc07b6a12cd71c45254f5",
-    "ui/locales/fr.js": "48e24e51e1066cfcdeda1ecc813646142a304a1967e9886d2413085e78830c20",
-    "ui/locales/it.js": "296a348d052cb484cbf2a44e2b08dc0dc44776a8b131ce14e4b1493ea511a6f4",
-    "ui/locales/ja.js": "13c846ade56d94e1a5ee6f07c1c06edbf524bb9102d42af513f6a8dee53b7288",
-    "ui/locales/ko.js": "800cbd83caab624806b2e47da678b420f9b360ef1e94e0a38a2cfecc83464fd1",
-    "ui/locales/pt-br.js": "74b46ac86fa26d0297baaa7930e34ac5b4f114e418b60200d56f32baee7ccc41",
-    "ui/locales/ru.js": "a27519a66b54d0dca0f72989e7f48d6ebbf0907cb2a0d92d151743d245423b4b",
-    "ui/locales/zh-hans.js": "ef7977d377ce2fd78f94aa56435272cd2525f2a6961bd64c39c4e482d8b61049",
+    "ui/index.html": "ab3584ac0f785d7d738f9c6664cb49384ac4b1d901cbd7d88745236167c0576e",
+    "ui/locales/ar.js": "2e8a7d6d881d0515d4ee3684e1e8715c9153ae49190f221827c1f20e45170ffa",
+    "ui/locales/de.js": "31ac740ea7c057a45d459671fc4d05f62cbb9b67fdbe1e93661c82ac9d8ec95b",
+    "ui/locales/en.js": "b97011bceddc953bda1805cb03551464cfac799e49b56feff0a9626e1dfeafdf",
+    "ui/locales/es.js": "04f691ff6988fb632ae7777c3b18ab2c6245d0de883fd492293905fb8903bbbd",
+    "ui/locales/fr.js": "99803ad0d440881c3396683454c5f1af3c8dc8f2f888bcfaabfb257e67ed3719",
+    "ui/locales/it.js": "f03e92ebaca7c5a58fdaa628a1379a81b0a1be33635f50b432abbad886a1c518",
+    "ui/locales/ja.js": "5c7d9054e46894aaeb9457b1a91782bf1982d1d4c2953787940f32027b7e7e70",
+    "ui/locales/ko.js": "705d978cce68478fd7bd740fbafa729979c71ee210b7b2d995492fd30a5e9ff3",
+    "ui/locales/pt-br.js": "6e412d080899af5ade864dfe6c9160f49c7099c947665bfa666c4e1d0c81c9d0",
+    "ui/locales/ru.js": "21bae8be43e899cd18269d60eb4009493de8a22a20bf417a7d6dd77c5e6d9c0d",
+    "ui/locales/zh-hans.js": "bc9c8d1e6add44888c8b22fd62fa6249844db63ca3519b5e83ac9e726efb6516",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
@@ -838,12 +838,12 @@
   "setup": {
     "gives": [
       {
-        "en": "A real browser for you, with separate identities: each keeps its own cookies, logins, history, proxy, country, language and time zone.",
-        "zh-hans": "一个给你用的真实浏览器，带相互隔离的身份：每个身份有自己的 Cookie、登录、历史、代理、国家、语言和时区。"
+        "en": "Extra browsers for you and your agents, each with its own sign-ins, cookies and history. They open in their own window.",
+        "zh-hans": "给你和智能体用的额外浏览器，每个都有自己的登录、Cookie 和历史记录，并在自己的窗口中打开。"
       },
       {
-        "en": "Agents can use a window only while you grant it, and ask you before opening a new site.",
-        "zh-hans": "只有在你授权期间智能体才能使用窗口，打开新网站前会先问你。"
+        "en": "Agents can use one only while you allow it, and ask you before opening a new site.",
+        "zh-hans": "只有在你允许期间智能体才能使用，打开新网站前会先问你。"
       }
     ],
     "why": {
@@ -851,20 +851,20 @@
       "zh-hans": "PKM 自带的“智能体活动”（工具 › 浏览器，智能体替你使用的浏览器，pkm.browser）不依赖它。"
     },
     "next": {
-      "en": "Installing adds only the code (about 0.6 MB). PKM then opens its setup: use Chrome or Edge already on this computer, or download the pinned engine (about 210 MB). Nothing is downloaded until you click.",
-      "zh-hans": "安装只添加代码（约 0.6 MB）。随后 PKM 打开它的设置：使用这台电脑上已有的 Chrome 或 Edge，或下载固定版本的引擎（约 210 MB）。你点击之前不会下载任何东西。"
+      "en": "Installing adds only the code (about 0.6 MB). It uses the Edge or Chrome on this computer; there is nothing to set up. Only without one is a browser download (about 210 MB) offered, and nothing is downloaded until you click.",
+      "zh-hans": "安装只添加代码（约 0.6 MB）。它使用这台电脑上的 Edge 或 Chrome，无需设置。只有都没有时才提供浏览器下载（约 210 MB），你点击之前不会下载任何东西。"
     },
     "steps": [
       {
         "id": "engine",
         "kind": "choose",
         "title": {
-          "en": "Browser engine",
-          "zh-hans": "浏览器引擎"
+          "en": "Which browser opens the windows",
+          "zh-hans": "用哪个浏览器打开窗口"
         },
         "description": {
-          "en": "Which browser runs your windows. A browser on this computer needs no download; the pinned engine is separate from your own browser and is checked before use.",
-          "zh-hans": "用哪个浏览器运行你的窗口。使用这台电脑上的浏览器无需下载；固定版本的引擎与你自己的浏览器分开，使用前会校验。"
+          "en": "The Edge or Chrome on this computer is used by itself. A downloaded one is only needed without it; it is checked before use.",
+          "zh-hans": "默认使用这台电脑上的 Edge 或 Chrome。只有没有它们时才需要下载；下载的浏览器使用前会校验。"
         },
         "choices": [
           {
@@ -895,13 +895,13 @@
         "id": "identity",
         "kind": "account",
         "title": {
-          "en": "A first identity",
-          "zh-hans": "第一个身份"
+          "en": "A first browser",
+          "zh-hans": "第一个浏览器"
         },
         "required": false,
         "description": {
-          "en": "Creates “Personal” with that engine. Add identities with a country, proxy or burn-after-use in Tools › Browser › My browser at any time.",
-          "zh-hans": "用该引擎创建“Personal”。随时可以在 工具 › 浏览器 › 我的浏览器 里添加带国家、代理或用后即焚的身份。"
+          "en": "Creates “Personal”. Add more in Tools › Browser › My browser at any time.",
+          "zh-hans": "创建“Personal”。随时可以在 工具 › 浏览器 › 我的浏览器 里添加更多。"
         }
       }
     ],
@@ -910,23 +910,23 @@
         "kind": "view",
         "id": "browser",
         "text": {
-          "en": "Your identities, open windows with a live view and session list, agent access and recordings.",
-          "zh-hans": "你的身份、打开的窗口（实时画面和会话列表）、智能体访问权限和录音。"
+          "en": "Your browsers: open and close them, what agents may do, privacy and data.",
+          "zh-hans": "你的浏览器：打开和关闭、智能体的权限、隐私和数据。"
         }
       },
       {
         "kind": "window",
         "text": {
-          "en": "A window opens as its own browser window on your desktop. Without a desktop (e.g. Remote-SSH) choose “Inside PKM” and use it in Tools › Browser › My browser.",
-          "zh-hans": "窗口作为独立的浏览器窗口在你的桌面上打开。没有桌面时（例如 Remote-SSH）选择“在 PKM 内”，在 工具 › 浏览器 › 我的浏览器 里使用。"
+          "en": "A browser opens as its own window on your desktop. Without a desktop (e.g. Remote-SSH) its pages show in Tools › Browser › My browser.",
+          "zh-hans": "浏览器在你的桌面上以自己的窗口打开。没有桌面时（例如 Remote-SSH），页面显示在 工具 › 浏览器 › 我的浏览器 里。"
         }
       },
       {
         "kind": "tool",
         "id": "open_window",
         "text": {
-          "en": "Agents see your identities; they open, read and drive a window only after you grant it in Tools › Browser › My browser › Agent access.",
-          "zh-hans": "智能体能看到你的身份；只有你在 工具 › 浏览器 › 我的浏览器 › 智能体访问 里授权后，它们才能打开、读取和操作窗口。"
+          "en": "Agents see the names of your browsers; they open, read and use one only after you allow it (My browser › Agents, or when they ask).",
+          "zh-hans": "智能体能看到你的浏览器名称；只有你允许后（我的浏览器 › 智能体，或在它们请求时），它们才能打开、读取和使用。"
         }
       },
       {
@@ -955,8 +955,8 @@
     },
     "keeps": [
       {
-        "en": "Your identities (cookies, history), the engine and recordings, unless you tick them above.",
-        "zh-hans": "你的身份（Cookie、历史）、引擎和录音（除非在上面勾选）。"
+        "en": "Your browsers (sign-ins, history), a downloaded browser and recordings, unless you tick them above.",
+        "zh-hans": "你的浏览器（登录、历史记录）、下载的浏览器和录音（除非在上面勾选）。"
       },
       {
         "en": "The browser on your computer is never changed.",

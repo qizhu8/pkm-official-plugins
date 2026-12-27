@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.8.0
+
+The page is a control panel now, made for somebody who opens it for the first time.
+
+- **A browser is its own real window**, opened with the Edge or Chrome you have. PKM shows no picture of it: it says which
+  page it shows and brings it to the front. The page is shown in PKM only where there is no window to look at: on a
+  computer without a desktop, from a paired phone or computer, and for a browser you open without a window.
+- **Nothing to set up** where Edge, Chrome or Chromium is installed (Edge first on Windows): no notice, nothing about an
+  engine. The download is offered only where there is no browser at all.
+- **One thing to do at a time**: an empty page has one button (New browser), which needs only a name; a closed browser
+  has Open; an open one Show window and Close. The parts have words: Page, Privacy, Data, Agents, More.
+- "Identity" is called a **browser** ("浏览器") everywhere you read it. No flag emoji (Windows shows them as letters).
+- **No country unless you choose one.** It was offered right under the name without saying that it is a disguise. A
+  browser that has one says "Pretends to be in: United States" with **Turn off**; languages it had written into the
+  profile go too.
+- **Agents**: a line says what they do now, with Take over, Hand back and Stop agents. Take over is new: agents wait.
+- Deleting says what is lost: sign-ins, pages of history, bookmarks.
+- **Hidden browsers mind their memory**: over 1.5 GB for 3 minutes and idle, one is restarted with the same pages,
+  sign-ins and permissions, at most once an hour; one nobody used for an hour is closed, and its pages open again next
+  time. Never while an agent works, a text is unsent, something plays or downloads, and never a private one. Your own windows are not touched. More › Details shows
+  the memory and what PKM did.
+- Fixed: closing a window could finish before its permissions ended; Ctrl+D right after a page changed could bookmark the
+  page before.
+- Removed: the session list and its small screenshots (`sessions`).
+
+| Before | Now |
+|---|---|
+| Launch | Open |
+| "Inside PKM" next to Launch | "…" › Open here, without a window (by itself on a computer without a desktop) |
+| New private identity (flame) | New browser › More options › Delete everything when it closes |
+| Mute, Rename, Clone, Delete (icons) | "…" menu |
+| Overview: facts, engine | More › Details |
+| Overview: consistency | Privacy › Does it fit together? (with a country or a proxy) |
+| Overview: tabs with screenshots | Page › tabs (own window), the tab strip (shown here) |
+| Overview: recent agent actions | the line above the parts; Agents › What they did |
+| Browse (monitor icon) | Page |
+| Bookmarks bar, manager, Fit (icons) | "…" in the address row; the manager also in the "…" menu |
+| Network and location | Privacy |
+| Activity and data: activity, history, downloads, cookies, storage, network | Data |
+| Activity and data: permissions, what websites see | Privacy |
+| Activity and data: audio devices | More › Sound devices |
+| Audio and devices | More › Sound and camera |
+| Agent access | Agents (audio, cookies, any site: Allow more) |
+| Engine at the bottom of the list | More › Details, only when it was downloaded |
+| Show it here anyway (own window) | only from another device |
+
 ## 0.7.3
 
 - **Web apps that wait for a worker start again** (Teams stayed at its loading picture). Since 0.6.0 a page's own

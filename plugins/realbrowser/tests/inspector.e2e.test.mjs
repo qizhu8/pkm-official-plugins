@@ -8,7 +8,7 @@
 //    and the read-only agent tool;
 //  - the Inspector's panel: closed until opened, closed by each of its buttons (and staying closed), remembered, its width,
 //    narrow; it does not redraw while nothing happens; a sign-in is one row of the activity;
-//  - the user's own window is not mirrored until asked for, a hidden window's pictures stop when nobody looks;
+//  - the user's own window is not mirrored, a hidden window's pictures stop when nobody looks;
 //  - the inspector: cookies (masked, reveal, add, edit, delete, filter), storage, history, downloads, network (HAR export
 //    with consent), permissions, what websites see, audio devices.
 // PKM_SCREENSHOTS=<dir> saves screenshots (en and zh-hans, wide and narrow).
@@ -82,13 +82,14 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   const view = page.frameLocator('iframe[data-plugin="pkm.realbrowser"]');
   const frame = () => ({ evaluate: async (fn, arg) => (await (await page.locator('iframe[data-plugin="pkm.realbrowser"]').elementHandle()).contentFrame()).evaluate(fn, arg) });
   const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+  const liveMenu = async label => { await view.locator("#liveMore").click(); await view.locator(".pkm-menu button, .pkm-menu [role^=menuitem]", { hasText: label }).first().click(); };
   const tabs = () => view.locator("#liveTabs .bc-tab");
   // Focus the page without clicking a link (bottom right corner).
   const focusPage = async () => { const b = await view.locator("#liveView canvas").boundingBox(); await page.mouse.click(b.x + b.width - 20, b.y + b.height - 20); };
   const activeUrl = async () => (await rb("state")).windows.find(x => x.windowId === w.windowId).tabs.find(x => x.active)?.url ?? "";
 
   await view.locator("#list .pkm-tree-item", { hasText: "US Chrome Test" }).click();
-  await view.locator('#parts [data-value="live"]').click();
+  await view.locator('#parts [data-value="page"]').click();
   const canvas = view.locator("#liveView canvas.bc-canvas");
   await until(async () => Number(await canvas.getAttribute("data-frames")) > 0, "a first frame");
 
@@ -195,10 +196,10 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await rb("bookmarks.add", { id: us.id, parentId: "bar", folder: true, title: "Reading" });
   const shared = await rb("bookmarks.add", { id: us.id, parentId: "shared", title: "Team wiki", url: site.url("/env.html") });
   assert.ok(shared.bookmark.id.startsWith("s:"));
-  assert.equal((await rb("bookmarks.get", { id: other.id })).shared.bar[0].title, "Team wiki", "the shared folder is in every identity");
+  assert.equal((await rb("bookmarks.get", { id: other.id })).shared.bar[0].title, "Team wiki", "the shared folder is in every browser");
   const htmlFile = path.join(scratch, "import.html");
   fs.writeFileSync(htmlFile, `<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3><DL><p><DT><A HREF="${site.url("/live.html")}">Imported live</A></DL><p></DL>`);
-  await view.locator("#marksManage").click();
+  await liveMenu("Bookmark manager");
   await view.locator("#dialog:not([hidden]) .pkm-list").waitFor();
   await shot("en-wide-03-bookmark-manager");
   await view.locator("#marksFile").setInputFiles(htmlFile);
@@ -212,7 +213,7 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await focusPage();
   await page.keyboard.press("Control+Shift+b");
   await until(async () => await view.locator("#marks").isHidden(), "Ctrl+Shift+B hides the bar");
-  await view.locator("#marksToggle").click();
+  await liveMenu("Show the bookmarks bar");
   await view.locator("#marks:not([hidden])").waitFor();
   const exported = await rb("bookmarks.export", { id: us.id });
   assert.match(exported.text, /My store/);
@@ -300,7 +301,7 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await page.goto(`${web.url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`);
   await page.reload();
   await view.locator("#list .pkm-tree-item", { hasText: "US Chrome Test" }).click();
-  await view.locator('#parts [data-value="live"]').click();
+  await view.locator('#parts [data-value="page"]').click();
   await until(async () => Number(await canvas.getAttribute("data-frames")) > 0, "a frame (zh)");
   await view.locator("#inspectToggle").click();
   assert.equal(await view.locator('[data-i18n="rb.inspect.title"]').textContent(), "检查器");
@@ -314,7 +315,7 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await view.locator('#parts [data-value="data"]').click();
   await section("activity");
   await shot("zh-wide-03-activity");
-  await view.locator('#parts [data-value="live"]').click();
+  await view.locator('#parts [data-value="page"]').click();
   await page.setViewportSize({ width: 620, height: 900 });
   await until(async () => (await view.locator("#liveView").boundingBox()).width < 600 && (await view.locator("#liveView").boundingBox()).width > 300, "narrow pane (zh)");
   await shot("zh-narrow-01-browse");
@@ -346,7 +347,7 @@ async function open(t, { own = false } = {}) {
     await page.goto(`${web.url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`);
     await page.reload();
     await view.locator("#list .pkm-tree-item", { hasText: name }).click();
-    await view.locator('#parts [data-value="live"]').click();
+    await view.locator('#parts [data-value="page"]').click();
   };
   const inFrame = async (fn, arg) => (await (await page.locator('iframe[data-plugin="pkm.realbrowser"]').elementHandle()).contentFrame()).evaluate(fn, arg);
   const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
@@ -455,7 +456,7 @@ test("the Inspector stays closed until opened, closes with every button, is reme
   assert.deepEqual(errors, []);
 });
 
-test("the user's own window is not mirrored until asked for; a hidden window's pictures stop when nobody looks", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
+test("the user's own window is not mirrored; a hidden window's pictures stop when nobody looks", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
   const { scratch, site, rb, page, view, live, shot, errors } = await open(t, { own: true });
   const own = spyBrowser(scratch, engine.executable, { own: true }), hidden = spyBrowser(scratch, engine.executable);
   const mine = await rb("identities.create", { name: "Mine", engine: "system", systemBrowser: own.path });
@@ -468,22 +469,17 @@ test("the user's own window is not mirrored until asked for; a hidden window's p
   assert.ok(await view.locator("#liveBody").isHidden());
   await shot("own-window-card");
   await sleep(4000);
-  // The overview neither: its list of tabs has no pictures of the user's window.
-  await view.locator('#parts [data-value="overview"]').click();
-  await view.locator("#tabs li").first().waitFor();
-  await sleep(1500);
+  await view.locator('#parts [data-value="more"]').click();
+  await view.locator("#facts dd", { hasText: "MB" }).waitFor();
   const quiet = own.seen().filter(m => /^<?(Page|Network|Runtime|Emulation)\./.test(m) && m !== "Runtime.evaluate");
   assert.deepEqual(quiet, [], "no pictures, no events, no other size");
-  await view.locator('#parts [data-value="live"]').click();
+  await view.locator('#parts [data-value="page"]').click();
   await view.locator("#ownFront").click();
   await until(async () => own.seen().includes("Page.bringToFront"), "that window to the front");
   // Never another size, whoever asks.
   assert.equal((await rb("view.fit", { window: w.windowId, width: 500, height: 400, dpr: 1 })).fit, null);
 
-  await view.locator("#ownHere").click();
-  await view.locator("#liveView canvas[data-frames]").waitFor();
-  assert.ok(own.seen().includes("Page.startScreencast"));
-  assert.ok(await view.locator("#fitToggle").isHidden());
+  assert.ok(await view.locator("#ownHere").isHidden(), "no picture offered where the window is");
   const stopped = async (spy, what) => {
     await until(async () => spy.seen().filter(m => /ScreenCast$/i.test(m)).at(-1) === "Page.stopScreencast", what);
     await sleep(600);
@@ -491,10 +487,6 @@ test("the user's own window is not mirrored until asked for; a hidden window's p
     await sleep(4000);
     assert.deepEqual(spy.seen().filter(m => /^<?Page\.|Metrics/.test(m)), [], `${what}: no pictures, no page events`);
   };
-  await view.locator("#ownBack").click();
-  await view.locator("#ownWindow").waitFor();
-  await stopped(own, "back to the card");
-  assert.ok(!own.seen().includes("Emulation.setDeviceMetricsOverride"));
   await rb("close", { window: w.windowId });
 
   // A window without a screen is shown here, while somebody looks.
@@ -510,7 +502,7 @@ test("the user's own window is not mirrored until asked for; a hidden window's p
   hidden.mark();
   await view.locator('#parts [data-value="agents"]').click();
   await stopped(hidden, "another part");
-  await view.locator('#parts [data-value="live"]').click();
+  await view.locator('#parts [data-value="page"]').click();
   await until(async () => hidden.seen().includes("Page.startScreencast"), "shown again");
   await until(async () => hidden.seen().includes("Emulation.setDeviceMetricsOverride"), "laid out again");
   hidden.mark();

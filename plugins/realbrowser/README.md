@@ -28,7 +28,7 @@ to install it.
   `--host-resolver-rules=MAP * ~NOTFOUND` makes any local resolution fail instead of leaking; WebRTC defaults to
   `disable_non_proxied_udp` when a proxy is set. On Linux the bridge only serves the same OS user (`/proc/net/tcp`).
 - **Proxy check**: exit IP and country through the proxy (`ipEcho` setting, default `https://ipinfo.io/json`), and a
-  **consistency panel** (time zone, language, location vs country; exit country; WebRTC) including what a site in the
+  **consistency list** (time zone, language, location vs country; exit country; WebRTC) including what a site in the
   active tab actually sees.
 - **Cookies**: export/import JSON (CDP shape, also EditThisCookie/Cookie-Editor exports) and Netscape `cookies.txt`;
   clear. A closed identity is opened headless for a moment (cookie stores are encrypted per OS).
@@ -37,8 +37,9 @@ to install it.
   per-site choices; mute a running window.
 - **Engine**: Chrome for Testing 159.0.8154.112, pinned per platform (SHA-256 and size in `src/engine.ts`), downloaded
   from `storage.googleapis.com` **only after you confirm its size** (`engine.download {confirmBytes}` must equal the
-  pinned size), verified, unpacked into the plugin's data (`engine/<version>-<platform>/`). Or use an installed
-  Chrome/Edge/Chromium per identity (`engine: "system"`).
+  pinned size), verified, unpacked into the plugin's data (`engine/<version>-<platform>/`). It is for computers without
+  a browser: where Edge, Chrome or Chromium is installed (`systemBrowsers()`: Edge first on Windows, else Chrome first)
+  new identities use it (`engine: "system"`; without `systemBrowser` the first one found), and there is nothing to set up.
 
 ## Privileges and trust
 
@@ -56,14 +57,26 @@ identities (profile and proxy secret), the agent microphone and upload files, pa
 
 ## Views
 
-Tools › **Browser** (`ui/index.html`, `"preview": true` until approved): identities on the left (flag, proxy status,
-running, agent badge); on the right the identity with Launch (optionally **Inside PKM**) / Close / Mute / Rename / Clone
-/ Delete and six parts: Overview (facts, consistency, the **session list**: each tab with a small screenshot, its
-handoff and a Show live button, and the window's recent agent actions), **Browse** (the live view), Network and
-location, **Activity and data** (the inspector), Audio and devices, Agent access (grants with the new-sites choice,
-sites agents may open, agent audio, recordings, activity).
+Tools › Browser › **My browser** (`ui/index.html`). The user reads "browser" (浏览器); "identity" is the word of the code and
+of the agents' tools. The list on the left; on the right the chosen one, with one main action: **Open** when it is
+closed, **Show window** when it is open in its own window (the page's title and address, its other tabs, no picture), the
+page itself (below) where there is no window to look at: a computer without a desktop, a browser opened without a window
+("…" menu), a window seen from a paired device. **Close** and a "…" menu (open here, mute, rename, duplicate, bookmarks,
+delete) are at the top; below them, when it applies, "Pretends to be in: …" with **Turn off**, and what agents do with
+**Take over** / **Hand back** (`handoff.take|resume`: while the user has it every agent call answers `handoff`) and **Stop agents**.
+- **Page**. **Privacy**: the country to pretend to be in (none by default; details folded), the proxy, whether they fit
+  together, what websites see, site permissions. **Data**: activity, history, downloads, cookies, site storage, network.
+  **Agents**: allow them for a time (pages only; more on request), the sites they may open, recordings, what they did.
+  **More**: details (memory, contents, which browser opens it), sound and camera, sound devices.
+- The panel of these lists (`#inspector`) is one element that moves to where it is opened; closed boxes load nothing.
 
-**Browse** (`view.frame` / `view.input` / `view.navigate` / `view.tab` / `view.fit` / `view.selection`) is a browser:
+**Hidden browsers** (`src/memory.ts`) are looked at every 30 s: one over 1.5 GB (its whole process tree) for 3 minutes and
+idle for 2 is restarted with the same profile, window id, grants, pages and session cookies, at most once an hour; one that nobody looked at,
+no agent used and none may use for an hour is closed, and its pages come back when it is opened. Not while an agent call
+runs, a tab waits for the user, a text is unsent, something plays, records or downloads; never a private one. The user's own
+windows are only measured. `sessionStorage` does not survive a restart, and tab ids change.
+
+**The page, shown here** (`view.frame` / `view.input` / `view.navigate` / `view.tab` / `view.fit` / `view.selection`) is a browser:
 - The page fills the pane under the tab strip, the address row and the bookmarks bar, drawn on one canvas
   (`ui/bc-viewport.js`: frames decoded off the DOM, so no flicker; letterboxed only when not fitted). **Fit** (default
   for windows shown inside PKM) lays the pages out at the pane's CSS size and pixel ratio
@@ -110,11 +123,11 @@ sites agents may open, agent audio, recordings, activity).
     PipeWire), the devices a page sees.
   Addresses of sign-in pages are kept without their parameters.
   Nothing leaves the machine: history, downloads and the network log stay in PKM; exports happen only on a click.
-**Inside PKM** launches the identity headless and shows it here: no separate window, so it works on a machine without
+A browser without a window (headless) is shown here, so it works on a machine without
 a desktop (Remote-SSH) and through the web UI. At most 20 pictures a second, a sharp one at rest, none while nothing
 changes; they stop at once when another part or page of PKM shows (`view.stop`), else 5 s after the view stops asking.
-**Your own window** is not mirrored: Browse says what it shows and brings it to the front (`window.front`); it is shown
-here only when you ask, and never gets another page size. The engine
+**The user's own window** is not mirrored: `window.current` says what it shows, `window.front` brings it to the front; only
+a paired device can look at it here, and it never gets another page size. The engine
 download is offered with its size; nothing starts without a click.
 11 locales; UI kit; `check-ui` clean.
 
@@ -193,20 +206,19 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
 - `pkm.realbrowser` v1 — the view's API, **user only** (`user:*` actors): `state`, `engine.status|download|remove`,
   `identities.create|update|rename|clone|delete|preset`, `proxy.parse|set|check`, `consistency`, `launch`, `close`,
   `mute`, `cookies.export|import|clear|count`, `grants.list|grant|revoke` (`grant {…, sites?: "ask" | "any" | [sites]}`),
-  `sites.list|add|remove`, `sessions {identity?}` (windows, tabs with JPEG thumbnails, recent agent actions),
-  `view.frame|input|navigate|tab|fit|selection`, `cookies.list|value|set|delete|preview`, `site.clear`,
-  `storage.summary|items|value|clear`, `history.list|clear`, `downloads.list|get|clear`, `network.list|clear|har`,
+  `sites.list|add|remove`, `layout.set`, `identities.holds`, `window.current|front|memory|restart`,
+  `view.frame|input|navigate|tab|fit|selection|stop`, `cookies.list|value|set|delete|preview`, `site.clear`,
+  `storage.summary|items|value|clear`, `history.list|clear`, `downloads.list|get|clear`, `network.list|stop|clear|har`,
   `permissions.list|set`, `inspect.emulation`, `audio.devices`, `activity.list`,
-  `bookmarks.get|add|update|remove|move|search|export|import|sources|importBrowser`, `audit.list`, `recordings.list|get|delete`, `handoff.resume`, `portal.targets|open`,
+  `bookmarks.get|add|update|remove|move|search|export|import|sources|importBrowser`, `audit.list`, `recordings.list|get|delete`, `handoff.take|resume`, `portal.targets|open`,
   `cleanup.plan|purge`.
 - `pkm.cleanup` v1 (multi) — `plan` → `{ items: [{ id: engine|identities|recordings, bytes, count? }] }`,
   `purge { items }`; the marketplace's uninstall dialog offers these separately, with sizes.
 
 ## Portal
 
-On a machine without a desktop (Linux over Remote-SSH: no `DISPLAY`/`WAYLAND_DISPLAY`) the Browser view launches
-identities **inside PKM** (headless, shown and used in the live view, which reaches you wherever the view does: the
-VS Code window, the web UI). A headed `launch` there answers that it cannot show a window and names your
+On a machine without a desktop (Linux over Remote-SSH: no `DISPLAY`/`WAYLAND_DISPLAY`) Open shows the pages in PKM
+(headless, used in the live view, which reaches you wherever the view does: the VS Code window, the web UI). A headed `launch` there answers that it cannot show a window and names your
 Portal-connected Windows/macOS PKMs; **Open on …** opens the Browser view there (`pkm.portal vscode.run
 personalKnowledge.openEntry`), where you launch. Identities live on the machine that runs the browser.
 
@@ -237,10 +249,11 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 `PKM_PLUGIN_HOST`, `PKM_UI_SHELL`; default: this monorepo's builds) and the engine, downloaded once by the plugin's own
 code into `$PKM_REALBROWSER_ENGINE_CACHE` (default `~/.cache/pkm-realbrowser-test`; Linux x64): `install` (consent and
 cleanup), `browser` (an app that waits for a service, shared, dedicated and nested worker and a cross-site frame, with and
-without an emulation; no DevTools domain enabled for an unwatched window; proxy routing, emulation, cookies, MCP agent flow, new-site approvals, credential_fill), `audio` (tone capture; the live microphone: queued, live, text-to-speech through a fixture `pkm.speech` provider; no
+without an emulation; a hidden browser restarted for its memory; no DevTools domain enabled for an unwatched window; proxy routing, emulation, cookies, MCP agent flow, new-site approvals, credential_fill), `audio` (tone capture; the live microphone: queued, live, text-to-speech through a fixture `pkm.speech` provider; no
 fixed sleeps — every step waits for what the page or recording shows), `lifecycle` (one browser per identity, SIGKILL
 of the kernel leaves no browser, cleanup at the next start),
-`ui` (the view in the shell including the session list and the live view; `PKM_SCREENSHOTS=<dir>` saves screenshots;
+`ui` (My browser as its user meets it: nothing to set up with Edge, a name and one click, the own window in words, agents,
+turning a country off, every part at 340 px, delete, a paired device; a computer without a desktop or browser; uninstall; `PKM_SCREENSHOTS=<dir>` saves screenshots;
 needs Playwright), `inspector` (against local pages that set cookies, storage and an IndexedDB database: the fitted
 page wide / narrow / full panel, no blank frames, keys, IME text and Escape; tabs: +, Ctrl+T, target=_blank,
 Ctrl+1, drag, Ctrl+W, Ctrl+Shift+T; an MCP agent's call on a tab shown on it and in the timeline; bookmarks: Ctrl+D, bar,

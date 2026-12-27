@@ -158,19 +158,27 @@ export function remove(dataDir: string): number {
   return bytes;
 }
 
-/** Installed Chrome / Edge / Chromium builds the user may choose instead of the bundled engine. */
+/** What people call these browsers. */
+export const BROWSER_NAMES: Record<string, string> = { chrome: "Google Chrome", edge: "Microsoft Edge", chromium: "Chromium" };
+
+/** Installed Chrome / Edge / Chromium builds, the one to use first: the user's windows open with it; the downloaded engine
+ *  is for computers without any. Windows always has Edge, and company sign-ins expect it. */
 export function systemBrowsers(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): Array<{ kind: string; path: string }> {
   const candidates: Array<[string, string]> = [];
   if (platform === "linux") {
     for (const [kind, p] of [["chrome", "/opt/google/chrome/chrome"], ["chrome", "/usr/bin/google-chrome"], ["edge", "/opt/microsoft/msedge/msedge"],
       ["edge", "/usr/bin/microsoft-edge"], ["chromium", "/usr/bin/chromium"], ["chromium", "/usr/bin/chromium-browser"], ["chromium", "/snap/bin/chromium"]]) candidates.push([kind, p]);
+    // Elsewhere on the PATH (Nix, a user's own install).
+    for (const dir of (env.PATH ?? "").split(":").filter(d => path.isAbsolute(d)))
+      for (const [kind, name] of [["chrome", "google-chrome"], ["chrome", "google-chrome-stable"], ["edge", "microsoft-edge"], ["edge", "microsoft-edge-stable"], ["chromium", "chromium"], ["chromium", "chromium-browser"]]) candidates.push([kind, path.join(dir, name)]);
   } else if (platform === "darwin") {
     candidates.push(["chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"], ["edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"],
       ["chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium"]);
   } else if (platform === "win32") {
     for (const base of [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean) as string[]) {
-      candidates.push(["chrome", path.join(base, "Google/Chrome/Application/chrome.exe")], ["edge", path.join(base, "Microsoft/Edge/Application/msedge.exe")]);
+      candidates.push(["edge", path.join(base, "Microsoft/Edge/Application/msedge.exe")], ["chrome", path.join(base, "Google/Chrome/Application/chrome.exe")]);
     }
+    candidates.sort(([a], [b]) => Number(b === "edge") - Number(a === "edge"));
   }
   const seen = new Set<string>();
   return candidates.filter(([, p]) => { if (seen.has(p)) return false; seen.add(p); try { return fs.statSync(p).isFile(); } catch { return false; } })

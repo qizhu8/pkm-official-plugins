@@ -472,6 +472,35 @@ test("DevTools messages queued while one is being written go out together, in or
   assert.deepEqual(await Promise.all(answers), [{ id: 1 }, { id: 2 }, { id: 3 }]);
 });
 
+test("hidden browsers: restarted when large and idle, closed when nobody uses them; memory from tasklist", async () => {
+  const m = await load("memory");
+  const min = 60_000, now = 1e9, quiet = { bytes: 2e9, overSince: now - 4 * min, lastUse: now - 5 * min, lastRestart: 0, granted: true };
+  assert.equal(m.judge(quiet, now), "restart");
+  for (const [why, change] of Object.entries({ "not large any more": { overSince: null }, "only just": { overSince: now - min }, "used just now": { lastUse: now - min }, "restarted within the hour": { lastRestart: now - 30 * min } }))
+    assert.equal(m.judge({ ...quiet, ...change }, now), "keep", why);
+  assert.equal(m.judge({ ...quiet, overSince: null, lastUse: now - 61 * min }, now), "keep", "an agent may still use it");
+  assert.equal(m.judge({ ...quiet, overSince: null, lastUse: now - 61 * min, granted: false }, now), "close");
+  const csv = '"msedge.exe","100","Console","1","312,456 K"\r\n"msedge.exe","101","Console","1","98.304 K"\r\n"other.exe","102","Console","1","5 K"\r\n';
+  assert.deepEqual(m.parseTasklist(csv, new Set([100, 101])), [312456, 98304]);
+});
+
+test("installed browsers: Edge first on Windows, none twice", async t => {
+  const e = await load("engine"), dir = scratch(t), put = p => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), ""); };
+  put("Google/Chrome/Application/chrome.exe"); put("Microsoft/Edge/Application/msedge.exe");
+  assert.deepEqual(e.systemBrowsers("win32", { PROGRAMFILES: dir, "PROGRAMFILES(X86)": dir }).map(b => b.kind), ["edge", "chrome"]);
+});
+
+test("the texts: a browser is called a browser (en, zh-hans), and every language has the first steps", async () => {
+  const texts = f => { let out; new Function("PKM", fs.readFileSync(new URL(`../ui/locales/${f}`, import.meta.url), "utf8"))({ i18n: { register: (_l, c) => { out = c; } } }); return out; };
+  for (const [f, word] of [["en.js", /identit/i], ["zh-hans.js", /身份(?!登录)/]]) assert.deepEqual(Object.entries(texts(f)).filter(([, v]) => word.test(v)), [], f);
+  const en = texts("en.js");
+  for (const f of fs.readdirSync(new URL("../ui/locales/", import.meta.url))) for (const key of ["rb.new", "rb.empty", "rb.open", "rb.close", "rb.own.text", "rb.own.front", "rb.pretend.is", "rb.part.privacy", "rb.delete.title"]) {
+    const text = texts(f)[key];
+    assert.ok(text && (f === "en.js" || text !== en[key] || /^(Page|Privacy)$/.test(text)), `${f} ${key}`);
+    assert.deepEqual(text.match(/\{\w+\}/g), en[key].match(/\{\w+\}/g), `${f} ${key}`);
+  }
+});
+
 test("cookie values never leave for a paired browser or phone, only for the user at this computer", async () => {
   const { default: plugin } = await import(new URL("../dist/index.js", import.meta.url).href);
   const api = plugin.capabilities["pkm.realbrowser"];

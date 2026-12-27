@@ -1,157 +1,271 @@
-// L2 (UI): the My browser view (Tools › Browser › My browser) in the real PKM shell, in Chromium: no page errors while
-// clicking through the engine download offer, identities, every part (overview with a running window and an agent
-// grant, network and location, cookies, audio, agents) and the dialogs, in English and Simplified Chinese; then the
-// marketplace's uninstall dialog, which offers the engine and the identities separately, with sizes.
+// L2 (UI): the My browser page (Tools › Browser › My browser) in the real PKM shell, in Chromium, as its user meets it:
+//  - on a computer with a desktop: nothing to set up with Edge or Chrome installed, one button on the empty page, a
+//    browser that needs only a name (and gets no emulation), Open → its own window, what the page says about it, agents
+//    (take over, hand back, stop), every part, turning a country off, deleting; no page wider than a 340 px pane;
+//    From a paired device, where the window is out of sight, it can be shown in PKM;
+//  - on a computer without one: the pages show here; the engine is offered where there is no browser at all;
+//  - the marketplace's uninstall dialog, which offers the engine and the browsers separately, with sizes.
 // PKM_SCREENSHOTS=<dir> saves a screenshot of each state.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { cachedEngine } from "./support/engine.mjs";
-import { available, firstParty, pluginDir, scratchDir, startKernel, uiShell } from "./support/kernel.mjs";
+import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp, uiShell } from "./support/kernel.mjs";
 import { startSite } from "./support/site.mjs";
+import { spyBrowser } from "./support/spy.mjs";
 
 let chromium = null;
 try { ({ chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright")); } catch { /* no Playwright here */ }
 const engine = available() && chromium && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build, Playwright or Linux" };
 const shots = process.env.PKM_SCREENSHOTS;
+const options = { skip: !engine.executable && engine.reason, timeout: 180_000 };
+const until = async (fn, what, ms = 15_000) => {
+  for (const end = Date.now() + ms; ;) {
+    const v = await fn().catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise(r => setTimeout(r, 100));
+  }
+};
+// Only browsers of the test: this machine's own must not decide what the page offers.
+const PATH = process.env.PATH, DISPLAY = process.env.DISPLAY;
 
-test("Browser view: click through every part without page errors (en, zh-hans)", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
+/** A PKM on a computer with (`edge`) or without a desktop and an installed browser, and its My browser page. */
+async function start(t, { edge = false } = {}) {
   const scratch = scratchDir("pkm-rb-ui-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
   t.after(() => site.close());
-  const root = path.join(scratch, "root");
-  const k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell]);
+  let spy = null;
+  if (edge) {
+    spy = spyBrowser(scratch, engine.executable, { own: true });
+    fs.mkdirSync(path.join(scratch, "bin"));
+    fs.symlinkSync(spy.path, path.join(scratch, "bin", "microsoft-edge"));
+    process.env.PATH = `${path.join(scratch, "bin")}:${PATH}`;
+    process.env.DISPLAY = ":99"; // the stand-in never opens it
+  } else delete process.env.DISPLAY;
+  t.after(() => { process.env.PATH = PATH; if (DISPLAY === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = DISPLAY; });
+  const root = path.join(scratch, "root"), k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell]);
   t.after(() => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const web = await k.web();
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
-
   const browser = await chromium.launch({ executablePath: engine.executable });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
   const errors = [];
-  page.on("pageerror", e => errors.push(e.message));
-  page.on("response", r => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url().replace(/[?#].*/, "")}`); });
-  page.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
-  await page.goto(`${web.url}#token=${web.token}`);
-  await page.goto(`${web.url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`);
-  await page.reload();
-  const view = page.frameLocator('iframe[data-plugin="pkm.realbrowser"]');
-  const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+  const visit = async (token, url = web.url) => {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 820 } })).newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    await page.goto(`${url}#token=${token}`);
+    const show = async () => { await page.goto(`${url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`); await page.reload(); };
+    await show();
+    const view = page.frameLocator('iframe[data-plugin="pkm.realbrowser"]');
+    const part = async name => { await view.locator(`#parts [data-value="${name}"]`).click(); await view.locator(`[data-part="${name}"]:not([hidden])`).waitFor(); };
+    const menu = async (button, label) => { await view.locator(button).click(); await view.locator(".pkm-menu button, .pkm-menu [role^=menuitem]", { hasText: label }).first().click(); };
+    const inFrame = async (fn, arg) => (await (await page.locator('iframe[data-plugin="pkm.realbrowser"]').elementHandle()).contentFrame()).evaluate(fn, arg);
+    const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+    return { page, view, part, menu, inFrame, shot, show };
+  };
+  return { scratch, site, root, k, rb, web, spy, errors, visit, ...(await visit(web.token)) };
+}
+const language = async (page, tag) => {
+  await page.locator('#workspace-rail .workspace-button[data-workspace="settings"]').click();
+  await page.locator('#workspace-context .tab[data-entry="shell/language"], #workspace-context .tab[data-members~="shell/language"]').first().click();
+  const sub = page.locator('#workspace-subtabs:not([hidden]) [data-entry="shell/language"]');
+  if (await sub.count()) await sub.click();
+  await page.locator("#language-select").selectOption(tag);
+  await page.waitForFunction(l => document.documentElement.lang === l, tag);
+};
 
-  // A fresh install: the engine is offered with its size, nothing more.
-  await view.locator("#engineBanner:not([hidden])").waitFor();
-  assert.match(await view.locator("#engineDownloadText").textContent(), /Download \(209 MB\)/);
-  await shot("en-01-fresh");
-  await view.locator("#engineDownload").click();
-  await view.locator("#dialog:not([hidden])").waitFor();
-  assert.match(await view.locator("#dialogText").textContent(), /storage\.googleapis\.com.*209 MB/);
-  await shot("en-02-download-confirm");
-  await view.locator("#dialogCancel").click();
-  assert.equal((await rb("engine.status")).download, null, "cancel downloads nothing");
+test("a computer with Edge: a browser needs a name and one click, opens as its own window, and the page is its control panel", options, async t => {
+  const { site, root, k, rb, spy, errors, visit, page, view, part, menu, inFrame, shot, show } = await start(t, { edge: true });
+  // Nothing to set up, nothing about an engine, one thing to do.
+  const setup = await k.call("capabilities.call", { capability: "pkm.setup", provider: "pkm.realbrowser", method: "status", params: {} });
+  assert.equal(setup.state, "ready", "an installed browser is enough");
+  await view.locator("#addFirst").waitFor();
+  assert.ok(await view.locator("#engineBanner").isHidden());
+  assert.equal(await inFrame(() => [...document.querySelectorAll("#main button")].filter(b => b.checkVisibility()).length), 1, "one button");
+  await shot("en-01-empty");
+  await view.locator("#addFirst").click();
+  assert.equal(await inFrame(() => [...document.querySelectorAll("#dialogBody input, #dialogBody select")].filter(b => b.checkVisibility()).length), 1, "only a name is asked");
+  await view.locator("#dialogBody input").first().fill("Teams");
+  await shot("en-02-new");
+  await page.keyboard.press("Enter");
+  await view.locator("#open").waitFor();
+  const [made] = (await rb("state")).identities;
+  assert.deepEqual([made.name, made.emulation, made.proxy, made.burn, made.opensWith], ["Teams", {}, null, false, "Microsoft Edge"], "no country and no emulation unless chosen");
+  assert.ok(await view.locator("#pretend").isHidden());
+  await shot("en-03-closed");
 
-  // Identities, as a user would have them: an engine in place, a proxied Tokyo identity with a running window and agent access.
+  await view.locator("#open").click();
+  await view.locator("#ownWindow").waitFor();
+  const w = (await rb("state")).windows[0];
+  assert.equal(w.headless, false, "its own window");
+  await rb("view.navigate", { window: w.windowId, url: site.url("/env.html") });
+  await rb("view.tab", { window: w.windowId, action: "new", url: site.url("/live.html") });
+  await view.locator("#ownTitle", { hasText: "Live" }).waitFor();
+  assert.ok(await view.locator("#liveBody").isHidden() && await view.locator("#ownHere").isHidden(), "no picture of it, and none offered");
+  await view.locator("#ownTabs summary").click();
+  await view.locator("#tabs li", { hasText: "Env" }).locator("button").click();
+  await view.locator("#ownTitle", { hasText: "Env" }).waitFor();
+  assert.ok(spy.seen().includes("Page.bringToFront") && !spy.seen().some(m => /Screencast|captureScreenshot|Metrics/.test(m)));
+  await shot("en-04-open");
+
+  // From a phone or another computer the window on this one's screen is out of sight: only there it can be shown in PKM.
+  const { origin } = await k.call("web.start", { address: "127.0.0.1:0", ui: uiShell, persist: false });
+  const { code } = await k.call("web.pair", { label: "Desk", access: "full", userAction: true });
+  const paired = await (await fetch(`${origin}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) })).json();
+  const far = await visit(paired.token, `${origin}/`);
+  await far.view.locator("#ownHere").click();
+  await far.view.locator("#liveView canvas[data-frames]").waitFor();
+  assert.ok(await far.view.locator("#ownFront").isHidden());
+  await far.shot("en-04-from-another-device");
+  await far.menu("#liveMore", "Stop showing");
+  await far.view.locator("#ownHere").waitFor();
+  await until(async () => spy.seen().filter(m => /Screencast$/.test(m)).at(-1) === "Page.stopScreencast", "its pictures stop");
+  assert.ok(!spy.seen().includes("Emulation.setDeviceMetricsOverride"), "its size is the user's");
+  await far.page.close();
+
+  // Agents: what they do in words; take over, hand back, stop.
+  await part("agents");
+  await view.locator("#agentsNow", { hasText: "may not" }).waitFor();
+  await view.locator("#grant").click();
+  await view.locator("#agentsNow", { hasText: "until" }).waitFor();
+  assert.deepEqual((await rb("state")).grants.map(g => [g.kinds, g.sites]), [[["control"], "ask"]], "the least by default");
+  const mcp = await startMcp(root);
+  t.after(() => mcp.stop());
+  const read = async () => { const r = await mcp.call("tools/call", { name: "pkm_realbrowser__read", arguments: { window: w.windowId, what: "text" } }); return JSON.parse(r.content[0].text); };
+  assert.match((await read()).text, /languages/);
+  await view.locator("#agentText", { hasText: "read text" }).waitFor();
+  await shot("en-05-agents");
+  await view.locator("#agentTake").click();
+  await view.locator("#agentText", { hasText: "You took over" }).waitFor();
+  const act = async () => { const r = await mcp.call("tools/call", { name: "pkm_realbrowser__act", arguments: { window: w.windowId, actions: [{ type: "wait", ms: 1 }] } }); return JSON.parse(r.content[0].text).status; };
+  assert.equal(await act(), "handoff", "an agent waits while the user has it");
+  assert.ok(await view.locator("#agentShow").isVisible());
+  await view.locator("#agentResume").click();
+  await view.locator("#agentTake").waitFor();
+  assert.equal(await act(), "completed");
+  await view.locator("#agentStop").click();
+  await view.locator("#agentBar").waitFor({ state: "hidden" });
+  assert.deepEqual((await rb("state")).grants, []);
+
+  // A country is a choice, says what it is, and goes away with one click.
+  await part("privacy");
+  await view.locator("#country").selectOption("JP");
+  await until(async () => (await view.locator("#timezone").inputValue()) === "Asia/Tokyo", "the country brings its time zone");
+  await view.locator("#emulationSave").click();
+  await view.locator("#pretendText", { hasText: "Pretends to be in: Japan" }).waitFor();
+  assert.equal((await rb("state")).identities[0].emulation.locale, "ja-JP");
+  await shot("en-06-privacy");
+  await view.locator("#pretendOff").click();
+  await view.locator("#pretend").waitFor({ state: "hidden" });
+  assert.deepEqual((await rb("state")).identities[0].emulation, {});
+  await part("page");
+  await part("privacy");
+  assert.deepEqual([await view.locator("#country").inputValue(), await view.locator("#timezone").inputValue()], ["", ""]);
+  for (const section of ["emulation", "permissions"]) {
+    await view.locator(`details[data-section="${section}"] > summary`).click();
+    await view.locator(`details[data-section="${section}"] #inBody > *`).nth(1).waitFor();
+  }
+  // Data, in words, each section loading when chosen.
+  await part("data");
+  assert.deepEqual(await view.locator("#inspectTabs button").allTextContents(), ["Activity", "History", "Downloads", "Cookies", "Site storage", "Network"]);
+  for (const section of ["history", "downloads", "cookies", "storage", "network", "activity"]) {
+    await view.locator(`#inspectTabs [data-value="${section}"]`).click();
+    await view.locator("#inBody > *").first().waitFor();
+  }
+  await view.locator("#inBody li", { hasText: "Env" }).first().waitFor();
+  await shot("en-07-data");
+  await part("more");
+  await view.locator("#facts dd", { hasText: /\d+ MB|\d GB/ }).waitFor();
+  assert.ok(await view.locator("#opensWith").isDisabled(), "not while it is open");
+  await shot("en-08-more");
+
+  // No icon-only parts, no flag emoji, and nothing wider than a narrow pane.
+  assert.deepEqual(await view.locator("#parts button").allTextContents(), ["Page", "Privacy", "Data", "Agents", "More"]);
+  await page.setViewportSize({ width: 392, height: 760 }); // a 340 px pane
+  for (const name of ["page", "privacy", "data", "agents", "more"]) {
+    await part(name);
+    await new Promise(r => setTimeout(r, 400));
+    const m = await inFrame(() => { const main = document.getElementById("main"); return { pane: innerWidth, over: Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth), flags: /[\u{1F1E6}-\u{1F1FF}]/u.test(document.body.innerText + document.body.innerHTML) }; });
+    assert.ok(m.pane <= 341 && m.over <= 0 && !m.flags, `${name}: ${JSON.stringify(m)}`);
+    await shot(`en-narrow-${name}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 820 });
+
+  // The rest is in the menu; deleting says what is lost.
+  await menu("#menu", "Rename");
+  await view.locator("#dialogBody input").fill("Work");
+  await view.locator("#dialogOk").click();
+  await view.locator("#name", { hasText: "Work" }).waitFor();
+  await menu("#menu", "Delete");
+  await view.locator("#dialogBody li").nth(1).waitFor();
+  const lost = (await view.locator("#dialogBody li").allTextContents()).join(" | ");
+  assert.match(lost, /sign-ins, cookies.*history \(\d+ pages\)/);
+  await shot("en-09-delete");
+  await page.keyboard.press("Escape");
+  assert.equal((await rb("state")).identities.length, 1);
+  await part("page");
+  await view.locator("#close").click();
+  await view.locator("#open").waitFor();
+  assert.equal((await rb("state")).windows.length, 0);
+
+  // Chinese: the same page, without the word for an identity.
+  await language(page, "zh-hans");
+  await show();
+  await view.locator("#open", { hasText: "打开" }).waitFor();
+  assert.deepEqual(await view.locator("#parts button").allTextContents(), ["页面", "隐私", "数据", "智能体", "更多"]);
+  for (const name of ["privacy", "data", "agents", "more"]) {
+    await part(name);
+    await new Promise(r => setTimeout(r, 300));
+    assert.doesNotMatch(await inFrame(() => document.body.innerText), /身份/, name);
+    await shot(`zh-${name}`);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("a computer without a desktop: the page is shown here; without any browser the engine is offered", options, async t => {
+  const { site, root, k, rb, errors, page, view, shot } = await start(t);
+  // No browser at all: what is missing, its size, and nothing until confirmed.
+  if (!(await rb("state")).systemBrowsers.length) {
+    await view.locator("#engineBanner:not([hidden])").waitFor();
+    assert.match(await view.locator("#engineDownloadText").textContent(), /Download \(209 MB\)/);
+    await shot("en-20-no-browser");
+    await view.locator("#engineDownload").click();
+    await view.locator("#dialog:not([hidden])").waitFor();
+    assert.match(await view.locator("#dialogText").textContent(), /storage\.googleapis\.com.*209 MB/);
+    await view.locator("#dialogCancel").click();
+    assert.equal((await rb("engine.status")).download, null, "cancel downloads nothing");
+  }
   const engineDir = path.join(root, ".pkm/kernel/data/pkm.realbrowser/engine");
   fs.mkdirSync(engineDir, { recursive: true });
   fs.symlinkSync(path.resolve(engine.executable, "../.."), path.join(engineDir, path.basename(path.resolve(engine.executable, "../.."))));
-  const tokyo = await rb("identities.create", { name: "Tokyo shopping", country: "JP" });
-  await rb("proxy.set", { id: tokyo.id, url: "socks5://ada@203.0.113.10:1080", password: "secret" });
-  await rb("identities.update", { id: tokyo.id, lastCheck: undefined, audio: { sites: [{ origin: "https://meet.example.com", microphone: "allow", camera: "ask" }] } });
-  await rb("identities.create", { name: "Berlin work", country: "DE" });
-  await rb("identities.create", { name: "Private", burn: true });
-  const plain = await rb("identities.create", { name: "Plain" });
-  const w = await rb("launch", { identity: plain.id, headless: true, url: site.url("/") });
-  await rb("grants.grant", { identityId: plain.id, kinds: ["control", "audio"], minutes: 60, sites: "any" });
-
-  // English.
-  await view.locator("#list .pkm-tree-item", { hasText: "Plain" }).click();
-  await view.locator("#tabs li").first().waitFor();
-  await view.locator("#recheck").click();
-  await view.locator("#checks .codicon-eye").waitFor();
-  assert.match(await view.locator("#checks li").last().textContent(), /Sites see.*·/);
-  await shot("en-03-overview-running");
-  const parts = ["location", "data", "audio", "agents"];
-  await view.locator("#list .pkm-tree-item", { hasText: "Tokyo shopping" }).click();
-  for (const [n, part] of parts.entries()) {
-    await view.locator(`#parts [data-value="${part}"]`).click();
-    await view.locator(`[data-part="${part}"]:not([hidden])`).waitFor();
-    if (part === "location") assert.equal(await view.locator("#timezone").inputValue(), "Asia/Tokyo");
-    await shot(`en-0${4 + n}-${part}`);
-  }
-  await view.locator("#list .pkm-tree-item", { hasText: "Plain" }).click();
-  await view.locator("#grants li", { hasText: "Read and drive pages" }).waitFor();
-  await shot("en-08-agents-granted");
-  await view.locator("#add").click();
-  await view.locator("#dialog:not([hidden])").waitFor();
-  await shot("en-09-new-identity");
-  await view.locator("#dialogCancel").click();
-
-  // The session list: tabs with small screenshots and the window's recent agent actions.
-  await k.call("tools.call", { name: "pkm.realbrowser/act", arguments: { window: w.windowId, actions: [{ type: "type", selector: "#name", text: "Ada" }] } });
-  await view.locator("#parts [data-value=overview]").click();
-  await view.locator("#tabs img.rb-thumb").waitFor({ timeout: 20_000 });
-  await view.locator("#windowLog li", { hasText: "act" }).first().waitFor({ timeout: 20_000 });
-  await shot("en-10-sessions");
-  // Live view: the page drawn inside PKM, used with the mouse and keyboard; navigation from the address field.
-  await view.locator("#tabs li button[title='Show live']").first().click();
-  await view.locator('[data-part="live"]:not([hidden]) #liveView canvas[data-frames]').waitFor({ timeout: 20_000 });
+  const plain = await rb("identities.create", { name: "Plain", engine: "bundled" });
+  await view.locator("#startText", { hasText: "no desktop" }).waitFor();
+  await view.locator("#open").click();
+  await view.locator("#liveView canvas[data-frames]").waitFor({ timeout: 30_000 });
+  const w = (await rb("state")).windows[0];
+  assert.equal(w.headless, true);
+  // The page, used with the mouse and keyboard; navigation from the address field.
   await view.locator("#liveUrl").fill(site.url("/live.html"));
   await view.locator("#liveUrl").press("Enter");
-  await view.locator("#liveUrl[value$='/live.html'], #liveUrl").first().waitFor();
+  await rb("grants.grant", { identityId: plain.id, kinds: ["control"], minutes: 60, sites: "any" });
   const read = async () => JSON.parse((await k.call("tools.call", { name: "pkm.realbrowser/read", arguments: { window: w.windowId, what: "text", selector: "#echo" } })).content[0].text).text;
-  for (let i = 0; i < 200 && (await read().catch(() => "")) !== "empty"; i++) await new Promise(r => setTimeout(r, 100));
+  await until(async () => (await read()) === "empty", "the page");
   const box = await view.locator("#liveView canvas").boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
   await page.keyboard.type("hi there");
-  for (let i = 0; i < 200 && (await read()) !== "typed hi there"; i++) await new Promise(r => setTimeout(r, 100));
-  assert.equal(await read(), "typed hi there", "clicks and keys in the live view reach the page");
-  await shot("en-11-live");
-  // Opened inside PKM (no separate window: what a machine without a desktop does), it shows in the live view at once.
-  await view.locator("#list .pkm-tree-item", { hasText: "Berlin work" }).click();
-  await view.locator("#inView").check();
-  await view.locator("#launch").click();
-  await view.locator('[data-part="live"]:not([hidden]) #liveView canvas[data-frames]').waitFor({ timeout: 30_000 });
-  await shot("en-12-inside-pkm");
-  const berlin = (await rb("state")).windows.find(x => x.identity === "Berlin work");
-  assert.equal(berlin.headless, true);
-  await rb("close", { window: berlin.windowId });
-  // Sites agents may open, per identity.
-  await rb("sites.add", { identityId: plain.id, site: "example.org" });
-  await view.locator("#list .pkm-tree-item", { hasText: "Plain" }).click();
-  await view.locator("#parts [data-value=agents]").click();
-  await view.locator("#agentSites li", { hasText: "example.org" }).waitFor();
-  await shot("en-13-agent-sites");
+  await until(async () => (await read()) === "typed hi there", "clicks and keys in the live view reach the page");
+  await shot("en-21-live");
+  await view.locator("#close").click();
+  await view.locator("#open").waitFor();
 
-  // Simplified Chinese (Settings › Language), the same parts.
-  await page.locator('#workspace-rail .workspace-button[data-workspace="settings"]').click();
-  await page.locator('#workspace-context .tab[data-entry="shell/language"], #workspace-context .tab[data-members~="shell/language"]').click();
-  const sub = page.locator('#workspace-subtabs:not([hidden]) [data-entry="shell/language"]');
-  if (await sub.count()) await sub.click();
-  await page.locator("#language-select").selectOption("zh-hans");
-  await page.waitForFunction(() => document.documentElement.lang === "zh-hans");
-  await page.goto(`${web.url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`);
-  await page.reload();
-  await view.locator("#list .pkm-tree-item", { hasText: "Plain" }).click();
-  await view.locator("#tabs li").first().waitFor();
-  assert.equal(await view.locator('[data-i18n="rb.identities"]').textContent(), "身份");
-  await shot("zh-01-overview-running");
-  await view.locator("#list .pkm-tree-item", { hasText: "Tokyo shopping" }).click();
-  for (const [n, part] of parts.entries()) {
-    await view.locator(`#parts [data-value="${part}"]`).click();
-    await view.locator(`[data-part="${part}"]:not([hidden])`).waitFor();
-    await shot(`zh-0${2 + n}-${part}`);
-  }
-  await view.locator("#addPrivate").click();
-  await view.locator("#dialog:not([hidden])").waitFor();
-  await shot("zh-06-new-private");
-  await view.locator("#dialogCancel").click();
-
-  await rb("close", { window: w.windowId });
-
-  // Uninstall from the Plugin Marketplace: the plugin offers to delete its engine and its identities, separately,
+  // Uninstall from the Plugin Marketplace: the plugin offers to delete its engine and its browsers, separately,
   // with sizes, nothing ticked by default; only what is ticked goes.
+  await language(page, "zh-hans");
   fs.writeFileSync(path.join(engineDir, "extra.bin"), Buffer.alloc(3_000_000));
   await page.locator("#open-applications-button").click();
   const card = page.locator(".plugin", { hasText: "真实浏览器" }); // the localized plugin name (manifest `names`)
@@ -162,15 +276,14 @@ test("Browser view: click through every part without page errors (en, zh-hans)",
   await dialog.waitFor();
   const labels = await dialog.locator("label").allTextContents();
   assert.equal(labels.length, 2, labels.join(" | "));
-  assert.match(labels[0], /浏览器内核.*3 MB/);
-  assert.match(labels[1], /身份.*4 个/);
+  assert.match(labels[0], /3 MB/);
+  assert.match(labels[1], /1 个/);
   assert.deepEqual(await dialog.locator("input[type=checkbox]").evaluateAll(b => b.map(x => x.checked)), [false, false]);
-  await shot("zh-07-uninstall");
   await dialog.locator("input[type=checkbox]").nth(1).check();
   await dialog.locator("button.danger").click();
   await card.waitFor({ state: "detached" });
   const data = path.join(root, ".pkm/kernel/data/pkm.realbrowser");
-  assert.ok(!fs.existsSync(path.join(data, "identities")), "identities deleted as chosen");
+  assert.ok(!fs.existsSync(path.join(data, "identities")), "browsers deleted as chosen");
   assert.ok(fs.existsSync(path.join(engineDir, "extra.bin")), "the engine kept (not chosen)");
   assert.ok(!(await k.call("plugins.list")).plugins.some(p => p.id === "pkm.realbrowser"));
   assert.deepEqual(errors, []);

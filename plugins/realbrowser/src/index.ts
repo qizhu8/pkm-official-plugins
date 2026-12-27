@@ -7,25 +7,26 @@ import path from "node:path";
 import { AccessError, Audit, Grants, redact, type GrantKind } from "./agent.js";
 import { Capture, deleteRecording, listRecordings, parseWav, recordingFile, type RecordingMeta } from "./audio.js";
 import { forHost, parseCookies, toJson, toNetscape, type Cookie } from "./cookies.js";
-import { COUNTRIES, flag } from "./countries.js";
+import { COUNTRIES } from "./countries.js";
 import { withDeadline } from "./deadline.js";
 import { Driver, refSelector } from "./driver.js";
 import { consistency, presetFor } from "./emulation.js";
 import * as engine from "./engine.js";
 import { runProcessSync } from "@pkm/sdk/process";
-import { checkExtraArgs, hasDisplay, linuxSecretService } from "./flags.js";
+import { checkExtraArgs, hasDisplay, linuxSecretService, preferencesPatch } from "./flags.js";
 import { IdentityStore, dirSize } from "./identities.js";
 import { isEnter, navigable } from "./keys.js";
 import type { Identity } from "./model.js";
 import type { Classification } from "./page.js";
 import { checkExit, parseProxyUrl, proxyLabel, startBridge } from "./proxy.js";
 import { parseSite, SiteApprovals, siteOf } from "./sites.js";
+import { browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, occupied } from "./memory.js";
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
-import { BrowserWindow } from "./window.js";
+import { BrowserWindow, languagesFile } from "./window.js";
 import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
-import { browserSetup, engineChoice } from "./setup.js";
+import { browserSetup, engineFor } from "./setup.js";
 
 interface Settings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
 
@@ -48,6 +49,8 @@ const handoffs = new Map<string, { kind: string; reason: string; url: string; at
 const captures = new Map<string, { capture: Capture; windowId: string }>();
 const drivers = new Map<string, Driver>();
 let sweeper: NodeJS.Timeout | null = null;
+let tender: NodeJS.Timeout | null = null;
+let tending: Promise<void> | null = null;
 /** History and downloads per identity, and bookmarks per identity plus the shared set. */
 const logs = new Map<string, IdentityLog>();
 const marks = new Map<string, BookmarkStore>();
@@ -96,9 +99,9 @@ function windowSummary(w: BrowserWindow, full: boolean) {
     ...(full ? { tabs: w.listTabs().map(t => ({ ...t, handoff: handoffs.get(`${w.id}:${t.targetId}`) ?? null })) } : { tabs: w.listTabs().length }) };
 }
 
-function identitySummary(i: Identity) {
+function identitySummary(ctx: PluginContext, i: Identity) {
   const w = [...windows.values()].find(x => x.identity.id === i.id && x.alive);
-  return { ...i, flag: flag(i.emulation.country), proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
+  return { ...i, opensWith: openerName(ctx, i), note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
     checks: consistency(i.emulation, { exitCountry: i.lastCheck?.ok ? i.lastCheck.country : null, proxy: !!i.proxy }) };
 }
 
@@ -114,18 +117,32 @@ async function refreshIndicators() {
   }
 }
 
-function executable(ctx: PluginContext, identity: Identity): string {
-  if (identity.engine === "system") {
-    const choice = identity.systemBrowser || engine.systemBrowsers()[0]?.path;
-    if (!choice || !fs.existsSync(choice)) throw fail("no installed Chrome, Edge or Chromium was found; choose the bundled engine", "NO_SYSTEM_BROWSER");
-    return choice;
-  }
-  const s = engine.status(ctx.dataDir);
-  if (!s.installed) throw fail(`the browser engine is not installed; download it first (${s.downloadBytes} bytes)`, "ENGINE_MISSING", { bytes: s.downloadBytes });
-  return s.executable!;
-}
+function executable(ctx: PluginContext, identity: Identity): string { return opener(ctx, identity).path; }
 
-interface LaunchRequest { identity: string; headless?: boolean; url?: string; agentAudio?: boolean; extraArgs?: unknown; windowSize?: { width: number; height: number } }
+/** The browser that opens an identity's windows. */
+function opener(ctx: PluginContext, identity: Identity): { path: string; name: string } {
+  const installed = engine.systemBrowsers();
+  const system = () => {
+    const path = identity.systemBrowser && fs.existsSync(identity.systemBrowser) ? identity.systemBrowser : installed[0]?.path;
+    return path ? { path, name: engine.BROWSER_NAMES[installed.find(b => b.path === path)?.kind ?? ""] ?? path } : null;
+  };
+  const s = engine.status(ctx.dataDir);
+  if (identity.engine === "bundled") {
+    if (s.installed) return { path: s.executable!, name: `${s.name} ${s.version}` };
+    // Never downloaded and never opened: the installed browser will do. (A profile of the engine stays with the engine.)
+    const instead = fs.existsSync(path.join(store.profileDir(identity.id), "Local State")) ? null : system();
+    if (instead) return instead;
+    throw fail(`the browser engine is not installed; download it first (${s.downloadBytes} bytes)`, "ENGINE_MISSING", { bytes: s.downloadBytes });
+  }
+  const found = system();
+  if (!found) throw fail("no installed Chrome, Edge or Chromium was found; choose the downloaded engine", "NO_SYSTEM_BROWSER");
+  return found;
+}
+const openerName = (ctx: PluginContext, identity: Identity) => { try { return opener(ctx, identity).name; } catch { return null; } };
+
+interface LaunchRequest { identity: string; headless?: boolean; url?: string; agentAudio?: boolean; extraArgs?: unknown; windowSize?: { width: number; height: number };
+  /** A restarted browser keeps its window id (grants and agents name it) and gets its pages back. */
+  windowId?: string }
 
 async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise<BrowserWindow> {
   const identity = store.get(p.identity);
@@ -136,7 +153,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
   if (pending) return pending;
   if (!p.headless && !hasDisplay()) {
     const peers = await portalPeers(ctx);
-    throw fail("this PKM runs on a machine without a desktop (for example over Remote-SSH), so it cannot show a browser window here; open it inside PKM instead (headless, shown in the Browser view's live view). "
+    throw fail("this PKM runs on a machine without a desktop (for example over Remote-SSH), so it cannot show a browser window here; open it inside PKM instead (hidden, shown on the My browser page). "
       + (peers.length ? `Open it on your own computer through Portal: ${peers.map(x => x.alias).join(", ")}.` : "Connect your own computer's PKM through Portal (Tools › Portal Connections) to open windows there."),
     "NO_DISPLAY", { portal: { peers } });
   }
@@ -156,13 +173,16 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
     try {
       const w = await BrowserWindow.launch(ctx, identity, exe, store.profileDir(identity.id), {
         headless: !!p.headless, passwordStore: passwordStore(!!p.headless), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
-      }, bridge);
+      }, bridge, p.windowId);
       windows.set(w.id, w);
       w.activity = logOf(identity.id);
       w.onClosed(() => onWindowClosed(ctx, w));
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
       await refreshIndicators();
+      const again = reopen.get(identity.id);
+      reopen.delete(identity.id);
+      if (!p.url && again) await openPages(w, again);
       if (p.url && p.url !== "about:blank") {
         await driverOf(w).driver.navigate(p.url).catch(error => ctx.log.warn(`first page: ${(error as Error).message}`));
         w.release("Page", "driver");
@@ -177,11 +197,76 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
   try { return await started; } finally { starting.delete(identity.id); }
 }
 
+/** Pages of hidden browsers PKM closed or restarted itself, for the next time they open (in memory only). */
+const reopen = new Map<string, { urls: string[]; active: number }>();
+const pagesOf = (w: BrowserWindow) => {
+  const tabs = w.listTabs().filter(t => navigable(t.url) && t.url !== "about:blank");
+  return { urls: tabs.map(t => t.url), active: Math.max(0, tabs.findIndex(t => t.active)) };
+};
+async function openPages(w: BrowserWindow, { urls, active }: { urls: string[]; active: number }) {
+  for (const [n, url] of urls.entries()) {
+    if (n) await w.newTab(url);
+    else await w.cdp.send("Page.navigate", { url }, w.sessionOf().sessionId, 10_000).catch(() => undefined);
+  }
+  const front = w.listTabs()[active];
+  if (urls.length > 1 && front) await w.activate(front.targetId).catch(() => undefined);
+}
+
+/** What PKM did with a hidden browser on its own, for its Details. */
+const notes = new Map<string, { at: number; what: "restarted" | "closed"; bytes: number | null }>();
+const restarting = new Set<string>();
+const memory = new Map<string, { overSince: number | null; lastRestart: number }>();
+
+/** Close a hidden browser and open it again with the same profile, window id, grants and pages. */
+async function restartHidden(ctx: PluginContext, w: BrowserWindow, bytes: number | null) {
+  const identity = w.identity.id, pages = pagesOf(w), session = (await w.cookies()).filter(c => !(c.expires > 0));
+  restarting.add(w.id);
+  try { await w.close(); } finally { restarting.delete(w.id); }
+  reopen.delete(identity);
+  const next = await launch(ctx, { identity, headless: true, windowId: w.id, agentAudio: !!w.options.tabCapture }, "system");
+  // Sign-ins that last "until the browser closes" survive this: the user did not close it.
+  if (session.length) await next.setCookies(session).catch(() => undefined);
+  await openPages(next, pages);
+  next.lastUse = w.lastUse;
+  notes.set(identity, { at: Date.now(), what: "restarted", bytes });
+  audit.append({ actor: "system", op: "window.restarted", identity, window: w.id, outcome: "done", detail: { bytes } });
+}
+
+async function mayInterrupt(w: BrowserWindow): Promise<boolean> {
+  if (w.agentBusy.size || w.busyActor || [...captures.values()].some(c => c.windowId === w.id) || [...handoffs.keys()].some(k => k.startsWith(`${w.id}:`))
+    || [...views.keys()].some(k => k.startsWith(`${w.id}:`)) || [...w.downloads.values()].some(d => d.state === "inProgress")) return false;
+  const pages = await Promise.all([...w.tabs.keys()].map(tab => inPage(w, tab, occupied).catch(() => true)));
+  return !pages.some(Boolean);
+}
+
+/** Hidden browsers must not grow or stay for ever unseen (memory.ts). A private one is never closed for the user: it would be gone. */
+async function tendHidden(ctx: PluginContext) {
+  for (const w of [...windows.values()]) {
+    if (!w.alive || !w.options.headless || w.identity.burn) continue;
+    const bytes = await browserMemory(w.cdp).catch(() => null), now = Date.now(), m = memory.get(w.id) ?? { overSince: null, lastRestart: 0 };
+    m.overSince = bytes !== null && bytes > HIDDEN_LIMIT ? m.overSince ?? now : null;
+    memory.set(w.id, m);
+    const what = judge({ bytes, ...m, lastUse: w.lastUse, granted: grants.covers(w.identity.id, w.id).agent }, now);
+    if (what === "keep" || !await mayInterrupt(w)) continue;
+    if (what === "restart") {
+      m.lastRestart = now; m.overSince = null;
+      await restartHidden(ctx, w, bytes).catch(error => ctx.log.warn(`restart of a hidden browser: ${(error as Error).message}`));
+      memory.set(w.id, m);
+    } else {
+      reopen.set(w.identity.id, pagesOf(w));
+      notes.set(w.identity.id, { at: now, what: "closed", bytes });
+      await w.close();
+    }
+  }
+}
+
 function onWindowClosed(ctx: PluginContext, w: BrowserWindow) {
   windows.delete(w.id);
+  if (!restarting.has(w.id)) memory.delete(w.id);
   for (const key of [...handoffs.keys()]) if (key.startsWith(`${w.id}:`)) handoffs.delete(key);
   for (const key of [...drivers.keys()]) if (key.startsWith(`${w.id}:`)) drivers.delete(key);
   for (const [id, c] of captures) if (c.windowId === w.id) { captures.delete(id); void c.capture.stop().catch(() => undefined); }
+  if (restarting.has(w.id)) return;
   grants.revoke({ windowId: w.id });
   audit.append({ actor: "system", op: "window.closed", identity: w.identity.id, window: w.id, outcome: "done" });
   void ctx.publish("realbrowser.window.closed", { windowId: w.id, identityId: w.identity.id }, { durable: false }).catch(() => undefined);
@@ -495,8 +580,8 @@ const accessAsks = new Map<string, { approvalId: string; identityId: string; win
 const DEFAULT_GRANT_MINUTES = 30;
 const NO_AGAIN_MS = 10 * 60_000;
 const ACCESS_WORDS: Record<GrantKind, [string, string]> = {
-  control: ["use your browser identity", "使用你的浏览器身份"], audio: ["use the audio of your browser identity", "使用你的浏览器身份的音频"],
-  cookies: ["see the cookies of your browser identity", "查看你的浏览器身份的 Cookie"],
+  control: ["use your browser", "使用你的浏览器"], audio: ["use the sound of your browser", "使用声音：你的浏览器"],
+  cookies: ["see the cookies of your browser", "查看 Cookie：你的浏览器"],
 };
 async function askAccess(ctx: PluginContext, needs: { identityId: string; windowId: string | null; kind: GrantKind }, actor: string) {
   const key = `${needs.identityId}|${needs.windowId ?? ""}|${needs.kind}`;
@@ -550,9 +635,9 @@ function agentTools() {
       const listing = name === "windows" || name === "bookmarks" || (name === "tab" && (p.action ?? "list") === "list");
       const target: string | undefined = w && !listing ? (p.tab ?? (name === "tab" ? p.targetId : undefined) ?? w.activeTarget ?? undefined) : undefined;
       const identity = w?.identity.id ?? (typeof p.identity === "string" ? (() => { try { return store.get(p.identity).id; } catch { return undefined; } })() : undefined);
-      if (w && !listing) { w.busyActor = { actor, since: Date.now() }; if (target) w.agentBusy.set(target, actor); }
+      if (w && !listing) { w.lastUse = Date.now(); w.busyActor = { actor, since: Date.now() }; if (target) w.agentBusy.set(target, actor); }
       const done = (windowId?: string) => {
-        if (w && !listing) { w.busyActor = null; if (target) w.agentBusy.delete(target); }
+        if (w && !listing) { w.lastUse = Date.now(); w.busyActor = null; if (target) w.agentBusy.delete(target); }
         const x = w ?? (windowId ? windows.get(windowId) : undefined);
         const tab = target ?? x?.activeTarget ?? undefined;
         if (x && tab && !listing) x.agentTabs.set(tab, { actor, op: name, at: Date.now() });
@@ -580,7 +665,7 @@ function agentTools() {
       }
     });
   return {
-    identities: tool("identities", async () => ({ identities: store.list().map(i => ({ id: i.id, name: i.name, country: i.emulation.country ?? null, flag: flag(i.emulation.country),
+    identities: tool("identities", async () => ({ identities: store.list().map(i => ({ id: i.id, name: i.name, country: i.emulation.country ?? null,
       proxy: i.proxy ? `${i.proxy.scheme}://${i.proxy.host}:${i.proxy.port}` : null, burn: i.burn,
       access: grants.active().filter(g => g.identityId === i.id).map(g => ({ kinds: g.kinds, windowId: g.windowId, expiresAt: g.expiresAt })) })) })),
     bookmarks: tool("bookmarks", async p => {
@@ -823,23 +908,6 @@ function liveView(w: BrowserWindow, targetId: string | undefined, opts: ViewOpti
   return { ...entry, targetId: id, key };
 }
 
-/** Small screenshots of a window's tabs (without bringing any to the front), for the user's session list. */
-async function thumbnails(w: BrowserWindow) {
-  return Promise.all(w.listTabs().slice(0, 12).map(async tab => {
-    // The user's own window is on their screen: no pictures of it.
-    if (!tab.attached || !w.options.headless) return { ...tab, thumbnail: null };
-    try {
-      const { sessionId } = w.sessionOf(tab.targetId);
-      const m = await w.cdp.send("Page.getLayoutMetrics", {}, sessionId, 3000);
-      const v = m.cssVisualViewport ?? m.layoutViewport;
-      const scale = Math.min(1, 320 / Math.max(1, v.clientWidth));
-      const { data } = await w.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 50, optimizeForSpeed: true,
-        clip: { x: 0, y: 0, width: v.clientWidth, height: v.clientHeight, scale } }, sessionId, 4000);
-      return { ...tab, thumbnail: `data:image/jpeg;base64,${data}` };
-    } catch { return { ...tab, thumbnail: null }; }
-  }));
-}
-
 function cleanupPlan(ctx: PluginContext) {
   const list = store.list();
   return { items: [
@@ -1020,7 +1088,7 @@ function inspectorApi(u: UserFn) {
     "storage.clear": u("storage.clear", async (p, _ctx, call) => {
       const identity = identityOf(p);
       const w = runningOf(identity.id);
-      if (!w) throw fail("launch the identity first");
+      if (!w) throw fail("open this browser first");
       const origin = originOf(String(p.origin));
       if (!origin) throw fail("give a site (https://host)", "INVALID_ARGUMENT");
       const kinds: string[] = Array.isArray(p.kinds) && p.kinds.length ? p.kinds : ["local", "session", "indexeddb"];
@@ -1056,7 +1124,7 @@ function inspectorApi(u: UserFn) {
       const file = w && path.join(w.dir, "downloads", path.basename(String(p.guid)));
       if (!file || !fs.existsSync(file)) throw fail("this download is no longer kept (only while its window is open)");
       const bytes = fs.readFileSync(file);
-      if (bytes.length > 50 * 1024 * 1024) throw fail("the file is larger than 50 MB; open the identity in its own window to download it");
+      if (bytes.length > 50 * 1024 * 1024) throw fail("the file is larger than 50 MB; open this browser in its own window to download it");
       const d = logOf(w.identity.id).downloads.find(x => x.guid === p.guid);
       return { name: d?.name || "download", base64: bytes.toString("base64") };
     }),
@@ -1077,7 +1145,7 @@ function inspectorApi(u: UserFn) {
       if (p.secrets === true) secretsHere(call);
       const identity = identityOf(p);
       const w = runningOf(identity.id);
-      if (!w) throw fail("launch the identity first");
+      if (!w) throw fail("open this browser first");
       const list = w.network.list().filter(e => !p.tab || e.tab === p.tab);
       const pages = w.listTabs().filter(t => !p.tab || t.targetId === p.tab).map(t => ({ id: t.targetId, title: t.title || t.url, startedDateTime: new Date(w.startedAt).toISOString(), pageTimings: {} }));
       audit.append({ actor: actorOf(call), op: "network.export", identity: identity.id, outcome: "done", detail: { count: list.length, secrets: p.secrets === true } });
@@ -1254,14 +1322,16 @@ function userApi() {
     return withDeadline(call.deadline ?? null, () => fn(p ?? {}, ctx, call));
   };
   return {
-    state: u("state", async (_p, ctx) => {
+    state: u("state", async (_p, ctx, call) => {
       await syncWindows();
       return {
       engine: engine.status(ctx.dataDir), systemBrowsers: engine.systemBrowsers(), display: hasDisplay(), platform: `${process.platform}-${process.arch}`,
-      identities: store.list().map(identitySummary), windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, true)),
+      identities: store.list().map(i => identitySummary(ctx, i)), windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, true)),
       grants: grants.active(), accessRequests: [...accessAsks.values()].filter(a => a.state === "pending").map(a => ({ approvalId: a.approvalId, identityId: a.identityId, kind: a.kind })),
-      countries: COUNTRIES.map(c => ({ code: c.code, name: c.name, flag: flag(c.code), languages: c.languages, timezones: c.timezones })),
+      countries: COUNTRIES.map(c => ({ code: c.code, name: c.name, languages: c.languages, timezones: c.timezones })),
       recordings: listRecordings(recordingsDir(ctx), (await settingsOf(ctx)).recordingRetentionDays), layout: layoutOf(ctx),
+        // Seen from a phone or another computer: the windows on this one's screen are out of sight.
+        remote: !!(call as { device?: unknown }).device,
       };
     }),
     "layout.set": u("layout.set", async (p, ctx) => {
@@ -1288,20 +1358,28 @@ function userApi() {
       return { freed: engine.remove(ctx.dataDir) };
     }),
     // Without an engine of its own, a new identity uses the one chosen in Plugins › Set up.
-    "identities.create": u("identities.create", async (p, ctx) => identitySummary(store.create({ ...(p.engine ? {} : await engineChoice(ctx) ?? {}), ...p,
+    "identities.create": u("identities.create", async (p, ctx) => identitySummary(ctx, store.create({ ...(p.engine ? {} : await engineFor(ctx)), ...p,
       ...(p.country && !p.emulation ? { emulation: presetFor(p.country) } : {}) }))),
-    "identities.update": u("identities.update", async p => {
+    "identities.update": u("identities.update", async (p, ctx) => {
       const { id, ...patch } = p;
-      const next = store.update(id, patch);
+      const before = store.get(id), next = store.update(id, patch);
+      // Languages written into the profile by a version that did not note them go with the setting too.
+      const languages = (preferencesPatch(before) as any).intl.accept_languages, noted = languagesFile(store.profileDir(id));
+      if (languages && !fs.existsSync(noted)) fs.writeFileSync(noted, languages);
       for (const w of windows.values()) if (w.identity.id === id && w.alive) await w.reapply(next);
-      return identitySummary(next);
+      return identitySummary(ctx, next);
     }),
-    "identities.rename": u("identities.rename", async p => identitySummary(store.rename(p.id, p.name))),
+    "identities.rename": u("identities.rename", async (p, ctx) => identitySummary(ctx, store.rename(p.id, p.name))),
     "identities.clone": u("identities.clone", async (p, ctx) => {
       const copy = store.clone(p.id, p.name);
       const pw = await getPassword(ctx, p.id);
       if (pw) await ctx.call("pkm.secrets", "set", { key: secretKey(copy.id), value: pw });
-      return identitySummary(copy);
+      return identitySummary(ctx, copy);
+    }),
+    // What deleting it would lose.
+    "identities.holds": u("identities.holds", async p => {
+      const i = store.get(p.id);
+      return { bytes: dirSize(store.folder(i.id)), visits: logOf(i.id).visits.length, bookmarks: marksOf(i.id).size() };
     }),
     "identities.delete": u("identities.delete", async (p, ctx) => {
       for (const w of [...windows.values()]) if (w.identity.id === p.id) await w.close().catch(() => undefined);
@@ -1323,15 +1401,15 @@ function userApi() {
         else await ctx.call("pkm.secrets", "delete", { key: secretKey(p.id) }).catch(() => undefined);
       }
       const hasPassword = password !== undefined ? !!password : !!(await getPassword(ctx, p.id));
-      return identitySummary(store.update(p.id, { proxy: proxy ? { ...proxy, hasPassword } : null }));
+      return identitySummary(ctx, store.update(p.id, { proxy: proxy ? { ...proxy, hasPassword } : null }));
     }),
     "proxy.check": u("proxy.check", async (p, ctx) => {
       const identity = store.get(p.id);
-      if (!identity.proxy) throw fail("this identity has no proxy");
+      if (!identity.proxy) throw fail("this browser has no proxy");
       const settings = await settingsOf(ctx);
       const r = await checkExit(identity.proxy, await getPassword(ctx, identity.id), String(p.echoUrl ?? settings.ipEcho));
       const next = store.update(identity.id, { lastCheck: { ...r, at: Date.now() } });
-      return { ...r, identity: identitySummary(next) };
+      return { ...r, identity: identitySummary(ctx, next) };
     }),
     consistency: u("consistency", async p => {
       const identity = store.get(p.id);
@@ -1411,6 +1489,14 @@ function userApi() {
       return { blob: await ctx.blobs.create(fs.readFileSync(file)), mime: file.endsWith(".wav") ? "audio/wav" : "audio/webm" };
     }),
     "recordings.delete": u("recordings.delete", async (p, ctx) => ({ deleted: deleteRecording(recordingsDir(ctx), String(p.id)) })),
+    // The user takes a window from the agents until they hand it back: every agent call on it answers "handoff".
+    "handoff.take": u("handoff.take", async (p, ctx, call) => {
+      const w = windowOf(p.window), tab = await w.visibleTab();
+      if (!tab) throw fail("this window has no tab");
+      const h = await enterHandoff(ctx, w, `${w.id}:${tab}`, "user", "the user took over", driverOf(w, tab).driver);
+      audit.append({ actor: actorOf(call), op: "handoff", identity: w.identity.id, window: w.id, tab, outcome: "done" });
+      return h;
+    }),
     "handoff.resume": u("handoff.resume", async p => {
       const key = `${p.window}:${p.tab}`;
       const had = handoffs.delete(key);
@@ -1421,6 +1507,7 @@ function userApi() {
       const w = windowOf(p.window);
       // Without a tab: the window's active tab. Only that one streams; the others' screencasts stop at once.
       const opts = { quality: p.quality, maxWidth: p.maxWidth, maxHeight: p.maxHeight, scale: Number(p.scale) || 1 };
+      w.lastUse = Date.now();
       const { view, started, targetId } = liveView(w, p.tab, opts);
       void stopViews(w, `${w.id}:${targetId}`);
       await started;
@@ -1454,7 +1541,15 @@ function userApi() {
       const w = windowOf(p.window), tab = (await w.sync(), await w.visibleTab()), info = tab ? w.tabs.get(tab) : undefined;
       return { tab, title: info?.title ?? "", url: info?.url ?? "", tabs: w.tabs.size };
     }),
-    "window.front": u("window.front", async p => { await windowOf(p.window).front(); return { ok: true }; }),
+    "window.memory": u("window.memory", async p => ({ bytes: await browserMemory(windowOf(p.window).cdp).catch(() => null) })),
+    // Start a hidden browser afresh with the same profile and pages (PKM does this itself when it grew too large).
+    "window.restart": u("window.restart", async (p, ctx) => {
+      const w = windowOf(p.window);
+      if (!w.options.headless || w.identity.burn) throw fail("only a hidden browser that is kept can be restarted", "INVALID_ARGUMENT");
+      await restartHidden(ctx, w, await browserMemory(w.cdp).catch(() => null));
+      return windowSummary(windowOf(w.id), true);
+    }),
+    "window.front": u("window.front", async p => { await windowOf(p.window).front(typeof p.tab === "string" ? p.tab : undefined); return { ok: true }; }),
     "view.navigate": u("view.navigate", async p => {
       const w = windowOf(p.window);
       const { driver: d } = driverOf(w, p.tab);
@@ -1507,14 +1602,6 @@ function userApi() {
     }),
     ...inspectorApi(u),
     ...bookmarksApi(u),
-    // The session list: every open window with its tabs (small screenshots) and its recent agent activity.
-    sessions: u("sessions", async p => {
-      const log = audit.list(500);
-      return { sessions: await Promise.all([...windows.values()].filter(w => w.alive && (!p.identity || w.identity.id === p.identity)).map(async w => ({
-        ...windowSummary(w, true), tabs: (await thumbnails(w)).map(t => ({ ...t, handoff: handoffs.get(`${w.id}:${t.targetId}`) ?? null })),
-        log: log.filter(e => e.window === w.id).slice(0, 30),
-      }))) };
-    }),
     "portal.targets": u("portal.targets", async (_p, ctx) => ({ display: hasDisplay(), peers: await portalPeers(ctx) })),
     "portal.open": u("portal.open", async (p, ctx) => {
       // Opens the Browser view on the user's desktop PKM; the user picks the identity there and launches (consent stays local).
@@ -1559,6 +1646,8 @@ export default definePlugin({
     await sweepLeftovers(ctx).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshIndicators(); }, 5000);
     sweeper.unref?.();
+    tender = setInterval(() => { tending ??= tendHidden(ctx).catch(error => ctx.log.warn(`hidden browsers: ${(error as Error).message}`)).finally(() => { tending = null; }); }, CHECK_MS);
+    tender.unref?.();
   },
   events: {
     "pkm.approval.changed": async (event: PkmEvent<{ id?: string; owner?: string; state?: string; decidedBy?: string | null }>, ctx) => {
@@ -1567,6 +1656,7 @@ export default definePlugin({
   },
   async deactivate() {
     if (sweeper) clearInterval(sweeper);
+    if (tender) clearInterval(tender);
     if (viewSweeper) clearInterval(viewSweeper);
     for (const v of views.values()) void v.view.stop();
     views.clear();
