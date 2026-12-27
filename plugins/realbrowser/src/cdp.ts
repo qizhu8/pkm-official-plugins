@@ -4,6 +4,9 @@ import { budget } from "./deadline.js";
 
 export type CdpEvent = { method: string; params: any; sessionId?: string };
 
+/** One write carries at most this many characters (a single longer message goes alone). */
+const MAX_WRITE = 256 * 1024;
+
 export class CdpError extends Error {
   constructor(public readonly method: string, message: string) { super(`${method}: ${message}`); }
 }
@@ -13,7 +16,9 @@ export class Cdp {
   private pending = new Map<number, { resolve(v: any): void; reject(e: Error): void; method: string; timer?: NodeJS.Timeout }>();
   private buffer: Buffer = Buffer.alloc(0);
   private listeners = new Set<(event: CdpEvent) => void>();
-  private chain: Promise<unknown> = Promise.resolve();
+  /** Messages not written yet: everything queued while one write is on its way goes out with the next. */
+  private outbox: Array<{ id: number; text: string }> = [];
+  private writing = false;
   closed: Error | null = null;
   /**
    * Fault injection for tests: replies to these methods are dropped (count per method), as when Chromium fails to
@@ -21,7 +26,7 @@ export class Cdp {
    */
   dropReplies = new Map<string, number>();
 
-  /** `write` delivers one message (with its NUL terminator) to Chromium; writes are kept in order. */
+  /** `write` delivers one or more messages (each with its NUL terminator) to Chromium; writes are kept in order. */
   constructor(private readonly write: (text: string) => Promise<unknown>) {}
 
   feed(chunk: Uint8Array) {
@@ -59,11 +64,26 @@ export class Cdp {
       timer.unref?.();
       this.pending.set(id, { resolve, reject, method, timer });
     });
-    this.chain = this.chain.then(() => this.write(text)).catch(error => {
-      const waiter = this.pending.get(id);
-      if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(error as Error); }
-    });
+    this.outbox.push({ id, text });
+    if (!this.writing) void this.flush();
     return result;
+  }
+
+  private async flush() {
+    this.writing = true;
+    while (this.outbox.length) {
+      let n = 0;
+      for (let size = 0; n < this.outbox.length && (!n || size + this.outbox[n].text.length <= MAX_WRITE); n++) size += this.outbox[n].text.length;
+      const batch = this.outbox.splice(0, n);
+      try { await this.write(batch.map(m => m.text).join("")); }
+      catch (error) {
+        for (const { id } of batch) {
+          const waiter = this.pending.get(id);
+          if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(error as Error); }
+        }
+      }
+    }
+    this.writing = false;
   }
 
   on(listener: (event: CdpEvent) => void): () => void {

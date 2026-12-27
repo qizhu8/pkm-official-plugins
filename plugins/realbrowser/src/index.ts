@@ -20,9 +20,9 @@ import type { Identity } from "./model.js";
 import type { Classification } from "./page.js";
 import { checkExit, parseProxyUrl, proxyLabel, startBridge } from "./proxy.js";
 import { parseSite, SiteApprovals, siteOf } from "./sites.js";
-import { inputCommands, LiveView } from "./live.js";
+import { inputCommands, LiveView, type ViewOptions } from "./live.js";
 import { BrowserWindow } from "./window.js";
-import { IdentityLog, timeline, toHar } from "./activity.js";
+import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
 import { browserSetup, engineChoice } from "./setup.js";
@@ -85,6 +85,9 @@ function windowOf(id: unknown): BrowserWindow {
   if (!w || !w.alive) throw fail(`no open window ${String(id)}`, "NO_WINDOW");
   return w;
 }
+
+/** Addresses and titles of every window's tabs as the browser has them now. */
+const syncWindows = () => Promise.all([...windows.values()].filter(w => w.alive).map(w => w.sync()));
 
 function windowSummary(w: BrowserWindow, full: boolean) {
   const cover = grants.covers(w.identity.id, w.id);
@@ -160,7 +163,10 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
       await refreshIndicators();
-      if (p.url && p.url !== "about:blank") await new Driver(w.cdp, w.sessionOf().sessionId).navigate(p.url).catch(error => ctx.log.warn(`first page: ${(error as Error).message}`));
+      if (p.url && p.url !== "about:blank") {
+        await driverOf(w).driver.navigate(p.url).catch(error => ctx.log.warn(`first page: ${(error as Error).message}`));
+        w.release("Page", "driver");
+      }
       return w;
     } catch (error) {
       await bridge?.close();
@@ -231,11 +237,14 @@ function need(w: BrowserWindow, kind: GrantKind) {
   }
 }
 
+/** Longer than any single call of an agent or the user (at most 60 s). */
+const DRIVER_HOLD_MS = 90_000;
 function driverOf(w: BrowserWindow, targetId?: string) {
   const { targetId: id, sessionId } = w.sessionOf(targetId);
   const key = `${w.id}:${id}`;
   let d = drivers.get(key);
   if (!d || d.sessionId !== sessionId) { d = new Driver(w.cdp, sessionId); drivers.set(key, d); }
+  w.hold("Page", "driver", DRIVER_HOLD_MS); // it follows navigations
   return { driver: d, targetId: id, key };
 }
 
@@ -583,7 +592,7 @@ function agentTools() {
       const all = [...own, ...common].filter(b => !q || `${b.title} ${b.url} ${b.folder}`.toLowerCase().includes(q));
       return { identity: identity.id, bookmarks: all.slice(0, Math.min(Number(p.limit) || 200, 2000)), total: all.length };
     }),
-    windows: tool("windows", async () => ({ windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, !!grants.find(w.identity.id, w.id, "control"))) })),
+    windows: tool("windows", async () => (await syncWindows(), { windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, !!grants.find(w.identity.id, w.id, "control"))) })),
     open_window: tool("open_window", async (p, ctx, call) => {
       const identity = store.get(p.identity);
       if (!grants.find(identity.id, null, "control") || (p.audio && !grants.find(identity.id, null, "audio")))
@@ -644,7 +653,12 @@ function agentTools() {
       const { driver: d } = driverOf(w, p.tab);
       const timeout = Math.min(Number(p.timeoutMs) || 10_000, 60_000);
       if (p.navigation) return { navigated: await d.waitNavigation(timeout) };
-      if (p.networkIdle) return { idle: await d.networkIdle(Math.min(Number(p.idleMs) || 500, 10_000), timeout) };
+      if (p.networkIdle) {
+        // Requests that started before are not seen: the quiet time has to pass from now on.
+        const reason = `idle:${randomUUID()}`;
+        w.hold("Network", reason);
+        try { return { idle: await d.networkIdle(Math.min(Number(p.idleMs) || 500, 10_000), timeout) }; } finally { w.release("Network", reason); }
+      }
       if (!p.selector && !p.text) throw fail("wait for a selector, a text, navigation or networkIdle");
       return { found: await d.waitFor(p.selector ?? null, p.text ?? null, timeout) };
     }),
@@ -770,25 +784,37 @@ function agentTools() {
 
 // ---- the user's side (Browser view) ---------------------------------------------------------------------------------
 
-/** Live views by `<window>:<tab>`; one screencast per tab, stopped when the view stops asking for frames. */
+/** Live views by `<window>:<tab>`; one screencast per tab, stopped by `view.stop`, else when the view stops asking for frames. */
 const views = new Map<string, { view: LiveView; started: Promise<void> }>();
-const VIEW_IDLE_MS = 10_000;
+const NETWORK_HOLD_MS = 15_000;
+const VIEW_IDLE_MS = 5000;
+const INPUT_WAIT_MS = 50;
 let viewSweeper: NodeJS.Timeout | null = null;
 
-function liveView(w: BrowserWindow, targetId: string | undefined, opts: { quality?: number; maxWidth?: number; maxHeight?: number }) {
+/** End the live views of a window (all but `except`); with the last one everything it set in the browser goes too. */
+async function stopViews(w: BrowserWindow, except?: string) {
+  const work: Array<Promise<unknown>> = [];
+  for (const [k, v] of views) if (k.startsWith(`${w.id}:`) && k !== except) { views.delete(k); work.push(v.view.stop()); }
+  if (except === undefined) { w.show(false); work.push(w.setFit(null)); }
+  await Promise.all(work);
+}
+
+function liveView(w: BrowserWindow, targetId: string | undefined, opts: ViewOptions) {
   const { targetId: id, sessionId } = w.sessionOf(targetId);
   const key = `${w.id}:${id}`;
   let entry = views.get(key);
   if (entry && entry.view.sessionId !== sessionId) { void entry.view.stop(); entry = undefined; }
   if (!entry) {
+    w.show(true);
     const view = new LiveView(w.cdp, sessionId);
     entry = { view, started: view.start(opts) };
     views.set(key, entry);
     entry.started.catch(() => views.delete(key));
     viewSweeper ??= setInterval(() => {
       for (const [k, v] of views) {
-        const alive = windows.get(k.split(":")[0])?.alive;
-        if (!alive || Date.now() - v.view.lastPoll > VIEW_IDLE_MS) { views.delete(k); void v.view.stop(); }
+        const of = windows.get(k.split(":")[0]);
+        if (!of?.alive) { views.delete(k); void v.view.stop(); }
+        else if (Date.now() - v.view.lastPoll > VIEW_IDLE_MS) void stopViews(of);
       }
       if (!views.size && viewSweeper) { clearInterval(viewSweeper); viewSweeper = null; }
     }, 2000);
@@ -800,7 +826,8 @@ function liveView(w: BrowserWindow, targetId: string | undefined, opts: { qualit
 /** Small screenshots of a window's tabs (without bringing any to the front), for the user's session list. */
 async function thumbnails(w: BrowserWindow) {
   return Promise.all(w.listTabs().slice(0, 12).map(async tab => {
-    if (!tab.attached) return { ...tab, thumbnail: null };
+    // The user's own window is on their screen: no pictures of it.
+    if (!tab.attached || !w.options.headless) return { ...tab, thumbnail: null };
     try {
       const { sessionId } = w.sessionOf(tab.targetId);
       const m = await w.cdp.send("Page.getLayoutMetrics", {}, sessionId, 3000);
@@ -1008,7 +1035,7 @@ function inspectorApi(u: UserFn) {
       const log = logOf(identityOf(p).id);
       const q = String(p.q ?? "").trim().toLowerCase();
       const list = log.visits.filter(v => (!p.tab || v.tab === p.tab) && (!q || `${v.url} ${v.title}`.toLowerCase().includes(q)));
-      return { visits: list.slice(-Math.min(Number(p.limit) || 500, 2000)).reverse(), total: list.length };
+      return { visits: list.slice(-Math.min(Number(p.limit) || 500, 2000)).reverse().map(v => ({ ...v, url: keptUrl(v.url), title: pageName(v) })), total: list.length };
     }),
     "history.clear": u("history.clear", async (p, _ctx, call) => {
       const identity = identityOf(p);
@@ -1038,10 +1065,13 @@ function inspectorApi(u: UserFn) {
     "network.list": u("network.list", async p => {
       const w = runningOf(identityOf(p).id);
       if (!w) return { running: false, requests: [] };
+      // Recorded while somebody looks: from the first question until the view stops asking.
+      w.hold("Network", "inspector", NETWORK_HOLD_MS);
       const q = String(p.q ?? "").trim().toLowerCase();
       const list = w.network.list().filter(e => (!p.tab || e.tab === p.tab) && (!p.type || e.type === p.type) && (!q || e.url.toLowerCase().includes(q) || e.method.toLowerCase() === q || String(e.status) === q));
       return { running: true, total: list.length, requests: list.slice(-Math.min(Number(p.limit) || 300, 1000)).reverse().map(({ requestHeaders: _q, responseHeaders: _r, ...e }) => e) };
     }),
+    "network.stop": u("network.stop", async p => { runningOf(identityOf(p).id)?.release("Network", "inspector"); return { stopped: true }; }),
     "network.clear": u("network.clear", async p => { runningOf(identityOf(p).id)?.network.clear(p.tab); return { cleared: true }; }),
     "network.har": u("network.har", async (p, ctx, call) => {
       if (p.secrets === true) secretsHere(call);
@@ -1208,19 +1238,39 @@ function bookmarksApi(u: UserFn) {
   };
 }
 
+/** How the user arranged the view (a view has no storage of its own): `layout.json`. The Inspector is closed until opened. */
+interface Layout { inspector: boolean; inspectorWidth: number | null }
+const layoutFile = (ctx: PluginContext) => path.join(ctx.dataDir, "layout.json");
+function layoutOf(ctx: PluginContext): Layout {
+  let saved: any = null;
+  try { saved = JSON.parse(fs.readFileSync(layoutFile(ctx), "utf8")); } catch { /* never arranged */ }
+  const width = Math.round(Number(saved?.inspectorWidth));
+  return { inspector: saved?.inspector === true, inspectorWidth: width >= 200 && width <= 2000 ? width : null };
+}
+
 function userApi() {
   const u = (what: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => unknown) => async (p: any, ctx: PluginContext, call: CallInfo) => {
     userOnly(call, what);
     return withDeadline(call.deadline ?? null, () => fn(p ?? {}, ctx, call));
   };
   return {
-    state: u("state", async (_p, ctx) => ({
+    state: u("state", async (_p, ctx) => {
+      await syncWindows();
+      return {
       engine: engine.status(ctx.dataDir), systemBrowsers: engine.systemBrowsers(), display: hasDisplay(), platform: `${process.platform}-${process.arch}`,
       identities: store.list().map(identitySummary), windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, true)),
       grants: grants.active(), accessRequests: [...accessAsks.values()].filter(a => a.state === "pending").map(a => ({ approvalId: a.approvalId, identityId: a.identityId, kind: a.kind })),
       countries: COUNTRIES.map(c => ({ code: c.code, name: c.name, flag: flag(c.code), languages: c.languages, timezones: c.timezones })),
-      recordings: listRecordings(recordingsDir(ctx), (await settingsOf(ctx)).recordingRetentionDays),
-    })),
+      recordings: listRecordings(recordingsDir(ctx), (await settingsOf(ctx)).recordingRetentionDays), layout: layoutOf(ctx),
+      };
+    }),
+    "layout.set": u("layout.set", async (p, ctx) => {
+      const next = { ...layoutOf(ctx), ...(typeof p.inspector === "boolean" ? { inspector: p.inspector } : {}), ...(Number.isFinite(p.inspectorWidth) ? { inspectorWidth: Math.round(p.inspectorWidth) } : {}) };
+      const tmp = `${layoutFile(ctx)}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(next) + "\n", { mode: 0o600 });
+      fs.renameSync(tmp, layoutFile(ctx));
+      return layoutOf(ctx);
+    }),
     "engine.status": u("engine.status", async (_p, ctx) => engine.status(ctx.dataDir)),
     "engine.download": u("engine.download", async (p, ctx, call) => {
       engine.checkConfirmed(Number(p.confirmBytes));
@@ -1370,26 +1420,41 @@ function userApi() {
     "view.frame": u("view.frame", async p => {
       const w = windowOf(p.window);
       // Without a tab: the window's active tab. Only that one streams; the others' screencasts stop at once.
-      const opts = { quality: p.quality, maxWidth: p.maxWidth, maxHeight: p.maxHeight };
+      const opts = { quality: p.quality, maxWidth: p.maxWidth, maxHeight: p.maxHeight, scale: Number(p.scale) || 1 };
       const { view, started, targetId } = liveView(w, p.tab, opts);
-      for (const [k, v] of views) if (k.startsWith(`${w.id}:`) && k !== `${w.id}:${targetId}`) { views.delete(k); void v.view.stop(); }
+      void stopViews(w, `${w.id}:${targetId}`);
       await started;
       if (p.maxWidth && view.differs(opts)) await view.resize(opts).catch(() => undefined);
+      // Nothing new: no frame (the view keeps the one it has). Only a view that never got one asks for a still.
       let frame = await view.next(typeof p.since === "number" ? p.since : undefined, Math.min(Number(p.waitMs) || 1000, 5000));
-      // A screencast only sends frames when the page changes (and a background page of a headless window may send
-      // none): without a fresh frame for a while, take a still one so the view never stays on an old picture.
-      if (!frame || (frame.seq === p.since && Date.now() - frame.at > 1500)) { await view.still().catch(() => undefined); frame = view.frame; }
+      if (!view.frame && !view.stopped) { await view.still().catch(() => undefined); frame = view.frame; }
       const tab = w.tabs.get(targetId);
       return { window: w.id, tab: targetId, url: tab?.url ?? "", title: tab?.title ?? "", handoff: handoffs.get(`${w.id}:${targetId}`) ?? null,
         agent: grants.covers(w.identity.id, w.id).agent, frame, tabs: w.listTabs(), closed: w.closedTabs.length, fit: w.fit };
     }),
     "view.input": u("view.input", async p => {
       const w = windowOf(p.window);
-      const { sessionId } = w.sessionOf(p.tab);
+      const { targetId, sessionId } = w.sessionOf(p.tab);
       const commands = inputCommands(p.events);
-      for (const [method, params] of commands) await w.cdp.send(method, params, sessionId);
+      // Written at once, in order. The browser answers when the page has handled an event: a slow page must not hold the
+      // user's next keys back, so its answers are waited for only briefly.
+      const sent = Promise.allSettled(commands.map(([method, params]) => w.cdp.send(method, params, sessionId)));
+      await Promise.race([sent, new Promise(r => setTimeout(r, INPUT_WAIT_MS))]);
+      if (commands.some(([, params]) => params.type !== "mouseMoved" || params.buttons)) views.get(`${w.id}:${targetId}`)?.view.expect();
       return { dispatched: commands.length };
     }),
+    // The view shows this window no longer (another part, another page of PKM, the view was closed).
+    "view.stop": u("view.stop", async p => {
+      const w = windows.get(String(p.window));
+      if (w?.alive) await stopViews(w);
+      return { stopped: true };
+    }),
+    // The user's own window: what it shows, and to the front with it.
+    "window.current": u("window.current", async p => {
+      const w = windowOf(p.window), tab = (await w.sync(), await w.visibleTab()), info = tab ? w.tabs.get(tab) : undefined;
+      return { tab, title: info?.title ?? "", url: info?.url ?? "", tabs: w.tabs.size };
+    }),
+    "window.front": u("window.front", async p => { await windowOf(p.window).front(); return { ok: true }; }),
     "view.navigate": u("view.navigate", async p => {
       const w = windowOf(p.window);
       const { driver: d } = driverOf(w, p.tab);
@@ -1427,8 +1492,8 @@ function userApi() {
         default: throw fail("action is new, duplicate, activate, close, move or restore", "INVALID_ARGUMENT");
       }
     }),
-    // The live view's size: pages of the window are laid out at the pane's size and pixel ratio (fit), or keep the
-    // window's own size and are shown letterboxed (fit: false).
+    // The live view's size: pages of a window without a screen are laid out at the pane's size and pixel ratio (fit), or
+    // keep their own size and are shown letterboxed (fit: false). The user's own window keeps its size, always.
     "view.fit": u("view.fit", async p => {
       const w = windowOf(p.window);
       await w.setFit(p.fit === false ? null : { width: Number(p.width), height: Number(p.height), dpr: Number(p.dpr) || 1 });

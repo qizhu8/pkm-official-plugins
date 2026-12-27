@@ -1,98 +1,173 @@
 /**
  * The live view of a tab for the user's Browser view: a screencast (CDP `Page.startScreencast`, JPEG) whose latest
  * frame the view fetches with `view.frame` (long poll: it answers when a newer frame exists or after a short wait), and
- * the user's mouse and keyboard sent back with `view.input`. It works for headless windows on a machine without a
- * desktop (Remote-SSH, a server reached through Portal or the web UI): the page is drawn inside PKM. A screencast stops
- * when nobody fetched a frame for a while.
+ * the user's mouse and keyboard sent back with `view.input`. It is for windows without a screen (a machine without a
+ * desktop, a hidden window): the page is drawn inside PKM.
+ *
+ * What it costs is kept low: at most 20 pictures a second (the browser makes the next one only after we acknowledge the
+ * last), one picture pixel per CSS pixel while the page moves (a screencast has no more), one still at the full pixel
+ * ratio when it comes to rest (on a screen with a ratio above 1), nothing at all while nothing changes. It stops when the view says so (`view.stop`) or did not ask for a while.
  */
 import type { Cdp } from "./cdp.js";
 
 export interface Frame { seq: number; data: string; mime: "image/jpeg"; width: number; height: number; viewport: { width: number; height: number }; at: number }
+/** The picture size at full sharpness, and how many picture pixels that is per CSS pixel. */
+export interface ViewOptions { quality?: number; maxWidth?: number; maxHeight?: number; scale?: number }
+
+const FRAME_MS = 50;
+/** So long without a change is rest. */
+const REST_MS = 200;
+/** A change after so long a rest (a typed letter, a blinking caret) is shown sharp at once: text must not blur and clear. */
+const ALONE_MS = 400;
+/** Taking a still makes the browser paint, and the screencast then reports that as a change: the still's echo. */
+const ECHO_MS = 150;
 
 export class LiveView {
   frame: Frame | null = null;
   lastPoll = Date.now();
+  stopped = false;
   private seq = 0;
   private waiters = new Set<() => void>();
   private off: (() => void) | null = null;
-  opts: { quality?: number; maxWidth?: number; maxHeight?: number } = {};
+  private opts: ViewOptions = {};
+  private lastCast = 0;
+  private castData = "";
+  private stillData = "";
+  private capturing: "no" | "yes" | "again" = "no";
+  private ackAt = 0;
+  private echoUntil = 0;
+  private echoes = new Set<string>();
+  private unknownEchoes = 0;
+  private expectUntil = 0;
+  private timers = new Map<string, NodeJS.Timeout>();
 
   constructor(readonly cdp: Cdp, readonly sessionId: string) {}
 
+  private after(name: string, ms: number, fn: () => void) {
+    clearTimeout(this.timers.get(name));
+    const timer = setTimeout(() => { this.timers.delete(name); if (!this.stopped) fn(); }, ms);
+    timer.unref?.();
+    this.timers.set(name, timer);
+  }
+
   /** Whether the view now asks for a frame size that differs enough from the screencast's to restart it. */
-  differs(opts: { maxWidth?: number; maxHeight?: number }) {
+  differs(opts: ViewOptions) {
     const d = (a?: number, b?: number) => Math.abs((a ?? 1600) - (b ?? 1600)) > 8;
     return d(opts.maxWidth, this.opts.maxWidth) || d(opts.maxHeight, this.opts.maxHeight);
   }
 
   /** Restart the screencast with another size (the view was resized); the last frame stays until a new one comes. */
-  async resize(opts: { quality?: number; maxWidth?: number; maxHeight?: number }) {
+  async resize(opts: ViewOptions) {
     this.opts = opts;
-    await this.cdp.send("Page.stopScreencast", {}, this.sessionId, 5000).catch(() => undefined);
-    await this.cdp.send("Page.startScreencast", screencastParams(opts), this.sessionId, 10_000);
+    await this.cast();
   }
 
-  async start(opts: { quality?: number; maxWidth?: number; maxHeight?: number } = {}) {
+  private async cast() {
+    await this.cdp.send("Page.stopScreencast", {}, this.sessionId, 5000).catch(() => undefined);
+    if (!this.stopped) await this.cdp.send("Page.startScreencast", screencastParams(this.opts), this.sessionId, 10_000);
+  }
+
+  async start(opts: ViewOptions = {}) {
     this.opts = opts;
     this.off = this.cdp.on(e => {
       if (e.sessionId !== this.sessionId) return;
       // After a page changed, a screencast may wait for the next paint (or, in the background of a headless window,
       // never send one): a still frame shortly after makes sure the view shows the new page.
-      if (/^Page\.(loadEventFired|navigatedWithinDocument|frameStoppedLoading|domContentEventFired)$/.test(e.method)) { this.stillSoon(); return; }
+      if (/^Page\.(loadEventFired|navigatedWithinDocument|frameStoppedLoading|domContentEventFired)$/.test(e.method)) { this.check(250); return; }
       if (e.method !== "Page.screencastFrame") return;
       const { data, metadata, sessionId } = e.params;
-      void this.cdp.send("Page.screencastFrameAck", { sessionId }, this.sessionId, 5000).catch(() => undefined);
+      const now = Date.now();
+      this.ackAt = Math.max(now, this.ackAt + FRAME_MS);
+      const ack = () => void this.cdp.send("Page.screencastFrameAck", { sessionId }, this.sessionId, 5000).catch(() => undefined);
+      if (this.ackAt <= now) ack(); else setTimeout(ack, this.ackAt - now).unref?.();
+      if (data === this.castData) return;
+      if (now > this.expectUntil && (this.capturing !== "no" || now < this.echoUntil)) {
+        if (this.echoes.has(data)) return;
+        this.echoes.add(data);
+        // One picture may be the echo, or a change we would miss: look again at rest (the same still is no new frame,
+        // and its echo is known then). More than one is the page moving.
+        if (++this.unknownEchoes < 2) { this.after("rest", REST_MS, () => void this.still().catch(() => undefined)); return; }
+      }
+      this.echoes.clear();
+      const sharper = (this.opts.scale ?? 1) > 1, alone = sharper && now - this.lastCast > ALONE_MS && !!this.frame;
+      this.castData = data;
+      this.lastCast = now;
+      if (alone) { void this.still().catch(() => undefined); return; }
       this.push(data, { width: Math.round(metadata.deviceWidth), height: Math.round(metadata.deviceHeight) });
+      if (sharper) this.after("rest", REST_MS, () => void this.still().catch(() => undefined));
     });
     await this.cdp.send("Page.startScreencast", screencastParams(opts), this.sessionId, 10_000);
   }
 
-  private stillTimer: NodeJS.Timeout | null = null;
-  private stillSoon() {
-    if (this.stillTimer) return;
-    this.stillTimer = setTimeout(() => { this.stillTimer = null; const before = this.frame?.seq; if (Date.now() - (this.frame?.at ?? 0) > 150 || before === undefined) void this.still().catch(() => undefined); }, 250);
-    this.stillTimer.unref?.();
+  /** The user pressed or typed something: what comes next is the page's answer, not an echo. */
+  expect() {
+    this.expectUntil = Date.now() + ALONE_MS;
+    this.check(ALONE_MS);
   }
 
-  /** A still frame when the page draws nothing new (a screencast only sends frames on changes). */
-  async still() {
-    const metrics = await this.cdp.send("Page.getLayoutMetrics", {}, this.sessionId, 5000);
-    const v = metrics.cssVisualViewport ?? metrics.layoutViewport;
-    const { data } = await this.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 60, optimizeForSpeed: true }, this.sessionId, 8000);
-    this.push(data, { width: Math.round(v.clientWidth), height: Math.round(v.clientHeight) });
+  /** The page may have changed without a picture (it is not painted in the background): look once, `ms` from now. */
+  check(ms: number) { this.after("check", ms, () => { if (Date.now() - this.lastCast > ms) void this.still().catch(() => undefined); }); }
+
+  /** One picture of the page as it is, at its full pixel ratio; the same picture again is not a new frame. */
+  async still(): Promise<void> {
+    if (this.capturing !== "no") { this.capturing = "again"; return; }
+    this.capturing = "yes";
+    this.unknownEchoes = 0;
+    try {
+      const metrics = await this.cdp.send("Page.getLayoutMetrics", {}, this.sessionId, 5000);
+      const v = metrics.cssVisualViewport ?? metrics.layoutViewport;
+      const { data } = await this.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: clamp(this.opts.quality ?? 80, 10, 95), optimizeForSpeed: true }, this.sessionId, 8000);
+      if (this.stopped || (data === this.stillData && this.frame?.data === data)) return;
+      this.stillData = data;
+      this.push(data, { width: Math.round(v.clientWidth), height: Math.round(v.clientHeight) });
+    } finally {
+      const again = (this.capturing as string) === "again";
+      this.capturing = "no";
+      this.echoUntil = Date.now() + ECHO_MS;
+      if (again && !this.stopped) this.after("rest", REST_MS, () => void this.still().catch(() => undefined));
+    }
   }
 
   private push(data: string, viewport: { width: number; height: number }) {
-    const jpeg = Buffer.from(data, "base64");
-    this.frame = { seq: ++this.seq, data, mime: "image/jpeg", ...jpegSize(jpeg), viewport, at: Date.now() };
-    for (const wake of this.waiters) wake();
-    this.waiters.clear();
+    if (this.frame?.data === data) return;
+    this.frame = { seq: ++this.seq, data, mime: "image/jpeg", ...jpegSize(Buffer.from(data.slice(0, 4096), "base64")), viewport, at: Date.now() };
+    this.wake();
   }
 
-  /** The latest frame newer than `since`, waiting up to `waitMs` for one; else the latest (or null). */
+  private wake() {
+    const waiting = [...this.waiters];
+    this.waiters.clear();
+    for (const wake of waiting) wake();
+  }
+
+  /** The latest frame newer than `since`, waiting up to `waitMs` for one; null when nothing changed. */
   async next(since: number | undefined, waitMs: number): Promise<Frame | null> {
     this.lastPoll = Date.now();
-    if (this.frame && this.frame.seq !== since) return this.frame;
-    await new Promise<void>(resolve => {
+    if (!(this.frame && this.frame.seq !== since) && !this.stopped) await new Promise<void>(resolve => {
       const timer = setTimeout(() => { this.waiters.delete(done); resolve(); }, waitMs);
       const done = () => { clearTimeout(timer); resolve(); };
       this.waiters.add(done);
     });
-    return this.frame;
+    this.lastPoll = Date.now();
+    return this.frame && this.frame.seq !== since ? this.frame : null;
   }
 
   async stop() {
-    if (this.stillTimer) clearTimeout(this.stillTimer);
+    this.stopped = true;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
     this.off?.();
     this.off = null;
-    for (const wake of this.waiters) wake();
-    this.waiters.clear();
+    this.frame = null;
+    this.wake();
     await this.cdp.send("Page.stopScreencast", {}, this.sessionId, 5000).catch(() => undefined);
   }
 }
 
-const screencastParams = (opts: { quality?: number; maxWidth?: number; maxHeight?: number }) => ({ format: "jpeg", quality: clamp(opts.quality ?? 70, 10, 95),
-  maxWidth: clamp(opts.maxWidth ?? 1600, 160, 7680), maxHeight: clamp(opts.maxHeight ?? 1200, 120, 4320), everyNthFrame: 1 });
+const screencastParams = (opts: ViewOptions) => {
+  const by = Math.max(1, opts.scale ?? 1);
+  return { format: "jpeg", quality: by > 1 ? 55 : 70, maxWidth: clamp((opts.maxWidth ?? 1600) / by, 160, 7680), maxHeight: clamp((opts.maxHeight ?? 1200) / by, 120, 4320), everyNthFrame: 1 };
+};
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(n) || lo)));
 
 /** Width and height of a JPEG from its SOF marker (0, 0 when not found). */

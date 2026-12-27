@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.7.3
+
+- **Web apps that wait for a worker start again** (Teams stayed at its loading picture). Since 0.6.0 a page's own
+  workers, its service worker and its frames from other sites were paused by PKM's DevTools connection and never let go.
+  Now nothing is paused unless the identity has a language, time zone, location or User-Agent of its own (or agent audio)
+  that must apply first; then every frame and worker, also a worker's own, gets it and runs on.
+- **A window nobody looks at costs an attached pipe, nothing more.** PKM no longer listens to the pages' network, console
+  and page events all the time. The console part had no reader and made the pages keep every object they logged: the busy
+  test page grew the browser from 400 to 970 MB in 10 minutes, now it stays at 365 MB. No longer recorded in the
+  background: network requests (**recording starts when you open Network** and ends when you leave it), sound and loading
+  marks and page icons (only while the page is shown here). History, downloads and agents' actions are recorded as before.
+- **Your own window is not mirrored.** Browse says which page it shows, with **Show that window** and **Show it here
+  anyway** (for this window, until it closes). It never gets another page size from PKM any more (Fit had laid the page out in a corner of the window).
+- The live view of a window without a screen: at most 20 pictures a second, each one shown (many were replaced before
+  they were drawn), sharp when the page rests, none while nothing changes; keys no longer wait for the page. It stops at
+  once when another part or another page of PKM shows.
+- **Inspector**: closed until you open it; ✕ in its header, the toolbar button, the divider's button or (narrow) Escape
+  close it, and it stays closed. The divider's button had closed it for three seconds, a dragged one left its empty
+  space, and no choice was ever remembered, because the view has no storage; now the plugin keeps it. 320 px or the width you
+  drag, at most a third of the pane.
+- It no longer redraws while nothing happens; new entries come in place, keeping scroll position, selection and open rows.
+- **Activity**: a visit is one row; its redirects and sign-in steps are inside. Addresses of sign-in pages are kept without their parameters (one-time codes, account names).
+- History (2000 visits, 1 MB) and the network log (1000 requests, 4 MB) are also bounded by size.
+- PKM SDK 1.103.
+
 ## 0.7.2
 
 - Cookie values, stored site data and network exports with secrets can be shown, copied and exported only on the computer PKM runs on, not from a paired browser or phone.

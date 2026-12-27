@@ -430,6 +430,48 @@ test("activity: visits, network log, HAR without secrets, one timeline of agents
   assert.deepEqual(a.timeline({ audit: [], visits: log.visits, downloads: [] }, { tab: "T1" }).length, 1);
 });
 
+test("activity: redirects and sign-in steps are one visit; addresses of a sign-in are kept without their parameters", async t => {
+  const a = await load("activity");
+  const log = new a.IdentityLog(path.join(scratch(t), "activity.json"));
+  const s = n => n * 1000;
+  const teams = "https://teams.cloud.microsoft/", login = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=1&login_hint=ada%40example.com&code_challenge=x";
+  // Opening Teams with a sign-in, as a user saw it: eleven rows in three minutes.
+  for (const [at, url, title] of [[0, "https://teams.microsoft.com/v2/", "Microsoft Teams"], [5, login, "Sign in to your account"], [57, login, ""], [57.5, "https://teams.microsoft.com/v2/?code=abc&state=1", ""], [57.9, `${teams}?loginHint=ada%40example.com`, ""],
+    [58, teams, "Microsoft Teams"], [62, `${teams}?a=1`, ""], [105, login, "Sign in to your account"], [115, "https://login.microsoft.com/consumers/fido/get?x=1", ""], [127, login, ""], [127.5, teams, "Microsoft Teams"], [152, `${teams}#/chat`, ""]])
+    log.visit({ at: s(at), url, title, tab: "T1", by: "user", kind: "navigate" });
+  log.visit({ at: s(400), url: "https://news.example/today?ref=1", title: "", tab: "T1", by: "user", kind: "navigate" });
+  log.visit({ at: s(130), url: "https://other.example/", title: "Other", tab: "T2", by: "user", kind: "navigate" });
+  const items = a.timeline({ audit: [], visits: log.visits, downloads: [] });
+  assert.deepEqual(items.map(i => [i.what, i.steps?.length ?? 1, i.at]), [["news.example/today", 1, s(400)], ["Microsoft Teams", 12, s(152)], ["Other", 1, s(130)]]);
+  assert.doesNotMatch(JSON.stringify(log.visits), /code_challenge|login_hint|code=abc|fido\/get\?/, "one-time codes and accounts are not written down");
+  assert.ok(items.every(i => !/[?#]|https?:/.test(i.what) && (i.steps ?? []).every(x => !/[?#]|https?:/.test(x.what))), "no parameters in what is shown");
+  assert.equal(items[1].steps.filter(x => x.signIn).length, 5);
+  // The row keeps its key while the visit goes on.
+  log.visit({ at: s(200), url: `${teams}?b=2`, title: "", tab: "T1", by: "user", kind: "navigate" });
+  assert.ok(a.timeline({ audit: [], visits: log.visits.slice(0, 12), downloads: [] }).some(i => i.id === items[1].id));
+  // Both logs are bounded by size too.
+  for (let i = 0; i < 1000; i++) log.visit({ at: s(1000 + i * 10), url: `https://big.example/${i}/${"x".repeat(4000)}`, title: "", tab: "T1", by: "user", kind: "navigate" });
+  assert.ok(JSON.stringify(log.visits).length < 1.2 * 1024 * 1024);
+  const net = new a.NetworkLog();
+  for (let i = 0; i < 1000; i++) net.event("S", "T1", "Network.requestWillBeSent", { requestId: String(i), timestamp: i, type: "XHR", request: { method: "GET", url: "https://a.example/", headers: { big: "x".repeat(8000) } } }, "user");
+  assert.ok(net.bytes <= 4 * 1024 * 1024 && net.list().length < 600 && net.list().at(-1).id === "S:999", `${net.list().length} entries, ${net.bytes} bytes`);
+  net.clear();
+  assert.equal(net.bytes, 0);
+});
+
+test("DevTools messages queued while one is being written go out together, in order", async () => {
+  const { Cdp } = await load("cdp");
+  const writes = [];
+  let release;
+  const cdp = new Cdp(text => { writes.push(text.split("\0").filter(Boolean).map(m => JSON.parse(m).method)); return writes.length === 1 ? new Promise(r => { release = r; }) : Promise.resolve(); });
+  const answers = ["A", "B", "C"].map(m => cdp.send(m));
+  release();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(writes, [["A"], ["B", "C"]]);
+  cdp.feed(Buffer.from([1, 2, 3].map(id => JSON.stringify({ id, result: { id } }) + "\0").join("")));
+  assert.deepEqual(await Promise.all(answers), [{ id: 1 }, { id: 2 }, { id: 3 }]);
+});
+
 test("cookie values never leave for a paired browser or phone, only for the user at this computer", async () => {
   const { default: plugin } = await import(new URL("../dist/index.js", import.meta.url).href);
   const api = plugin.capabilities["pkm.realbrowser"];

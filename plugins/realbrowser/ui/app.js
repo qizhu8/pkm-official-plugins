@@ -57,12 +57,28 @@
     ...[...state.countries].sort((a, b) => countryName(a.code).localeCompare(countryName(b.code))).map(c => option(c.code, `${c.flag} ${countryName(c.code)}`, value)));
 
   // ---- data ----
+  // The view asks every few seconds; it draws only when the answer differs (a form the user was typing in is filled later).
+  let stateText = "", formsBehind = false;
   async function refresh() {
-    try { state = await call("state"); } catch (error) { return fail(error); }
+    let next;
+    try { next = await call("state"); } catch (error) { return fail(error); }
+    layout ??= next.layout;
+    delete next.layout;
+    const text = JSON.stringify(next);
+    if (text === stateText && !formsBehind) return tick();
+    state = next;
+    stateText = text;
     if (selected && !state.identities.some(i => i.id === selected)) selected = null;
     if (!selected && surface?.startsWith("launch:")) selected = state.identities.find(i => i.name === surface.slice(7))?.id ?? null;
     selected ??= state.identities[0]?.id ?? null;
     render();
+  }
+  /** What a part shows beyond the state, while it shows. */
+  function tick() {
+    const w = windowOf(current());
+    if (document.hidden || !w) return;
+    if (part === "overview" && Date.now() - sessions.at > 5000) loadSessions(w.identityId);
+    if (part === "live" && !looksHere(w)) ownWindow(w);
   }
   const current = () => state?.identities.find(i => i.id === selected) ?? null;
   const windowOf = identity => state.windows.find(w => w.identityId === identity?.id) ?? null;
@@ -80,6 +96,7 @@
   }
   function render() {
     if (!state) return;
+    formsBehind = false;
     renderAccess();
     renderList();
     renderEngine();
@@ -87,6 +104,7 @@
     $("empty").hidden = !!identity;
     $("detail").hidden = !identity;
     if (identity) renderDetail(identity);
+    tick();
   }
 
   function renderList() {
@@ -184,7 +202,6 @@
     $("tabsHead").hidden = !w;
     // The session list: each tab with a small screenshot (fetched while the overview shows), its state, watch, resume.
     const shot = w && sessions.identity === i.id ? sessions.list.find(x => x.windowId === w.windowId) : null;
-    if (w && part === "overview" && !document.hidden && Date.now() - sessions.at > 5000) loadSessions(i.id);
     $("tabs").replaceChildren(...(w?.tabs ?? []).map(tab => {
       const thumb = shot?.tabs.find(x => x.targetId === tab.targetId)?.thumbnail;
       return el("li", { className: "rb-line" },
@@ -200,7 +217,7 @@
   }
 
   function renderLocation(i) {
-    if (document.activeElement?.closest?.('[data-part="location"]')) return;
+    if (document.activeElement?.closest?.('[data-part="location"]')) { formsBehind = true; return; }
     const e = i.emulation;
     $("proxyUrl").value = i.proxyLabel ?? "";
     $("proxyPassword").value = "";
@@ -223,7 +240,7 @@
   }
 
   function renderAudio(i) {
-    if (document.activeElement?.closest?.('[data-part="audio"]')) return;
+    if (document.activeElement?.closest?.('[data-part="audio"]')) { formsBehind = true; return; }
     const a = i.audio;
     $("muteStart").checked = a.mute;
     $("outDevice").value = a.outputDevice ?? "";
@@ -278,55 +295,146 @@
 
   async function loadSessions(identity) {
     sessions.at = Date.now();
-    try { sessions = { at: Date.now(), identity, list: (await call("sessions", { identity })).sessions }; render(); } catch { /* the next refresh tries again */ }
+    try {
+      const { sessions: list } = await call("sessions", { identity });
+      const changed = JSON.stringify([sessions.identity, sessions.list]) !== JSON.stringify([identity, list]);
+      sessions = { at: Date.now(), identity, list };
+      if (changed) render();
+    } catch { /* the next refresh tries again */ }
   }
 
   // ---- Browse: tabs, address row, bookmarks bar, the page, and the inspector beside it ----
   const prefs = (() => { try { return JSON.parse(localStorage.getItem("pkm.realbrowser.prefs") || "{}"); } catch { return {}; } })();
   const savePrefs = () => { try { localStorage.setItem("pkm.realbrowser.prefs", JSON.stringify(prefs)); } catch { /* a sandboxed frame may have no storage */ } };
-  prefs.inspector ??= true;
   prefs.fit ??= {};
   let vp = null, strip = null, bar = null, star = null;
   let marks = null;
   const liveWindow = () => state?.windows.find(w => w.windowId === view.window) ?? null;
-  const fitOn = w => !!w && (prefs.fit[w.identityId] ?? w.headless);
+  /** How the user arranged the view, kept by the plugin (this frame has no storage): the Inspector is closed until opened. */
+  let layout = null;
+  /** The user's own windows shown here on request, until they close or the user has seen enough. */
+  const mirrored = new Set();
+  /** A window without a screen is shown here; the user's own window is not: it would be a slow copy of what they have. */
+  const looksHere = w => !!w && (w.headless || mirrored.has(w.windowId));
+  const watching = () => part === "live" && !document.hidden && looksHere(liveWindow());
+  const fitOn = w => !!w?.headless && (prefs.fit[w.identityId] ?? true);
+  const plainAddress = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host + (u.pathname === "/" ? "" : u.pathname) : url.slice(0, 200); } catch { return ""; } };
 
   function renderLive(i, w) {
+    const here = looksHere(w), browsing = part === "live" && !!w;
     $("liveEmpty").hidden = !!w;
-    $("liveBody").hidden = !w;
-    const browsing = part === "live" && !!w;
+    $("liveBody").hidden = !here;
+    $("ownWindow").hidden = !w || here;
     $("main").classList.toggle("rb-fill", browsing);
-    document.body.classList.toggle("rb-full", browsing && !!prefs.full);
+    document.body.classList.toggle("rb-full", browsing && here && !!prefs.full);
+    if (view.streaming && view.streaming !== w?.windowId) stopLive();
+    const handed = here ? null : w?.tabs.find(x => x.handoff);
+    if (!here) showHandoff(handed?.handoff, handed?.targetId);
     if (!w) { view.window = null; return; }
     if (view.window !== w.windowId) {
       Object.assign(view, { window: w.windowId, seq: undefined, tabs: w.tabs, tab: w.tabs.find(x => x.active)?.targetId ?? w.tabs[0]?.targetId ?? null, fitSent: null, closed: 0 });
       vp.clear();
     }
+    if (!here) { stopLive(); return; }
     $("fullExit").hidden = !prefs.full;
+    $("fitToggle").hidden = !w.headless;
+    $("ownBack").hidden = w.headless;
     $("fitToggle").setAttribute("aria-pressed", String(fitOn(w)));
     $("marksToggle").setAttribute("aria-pressed", String(marks?.showBar !== false));
-    $("inspectToggle").setAttribute("aria-pressed", String(!!prefs.inspector));
-    $("liveSplit").classList.toggle("collapsed", !prefs.inspector);
+    arrangeInspector();
     renderTabs();
     renderMarks();
-    if (part === "live") startLive();
+    if (watching()) startLive(); else stopLive();
   }
 
+  // The user's own window: what it shows, in words.
+  async function ownWindow(w) {
+    const r = await call("window.current", { window: w.windowId }).catch(() => null);
+    if (!r || windowOf(current())?.windowId !== w.windowId) return;
+    const address = plainAddress(r.url), title = r.title && r.title !== r.url ? r.title : address || t("bc.tab.blank");
+    setText($("ownTitle"), title);
+    setText($("ownAddress"), address === title ? "" : address);
+  }
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+  function showHandoff(handoff, tab) {
+    $("liveHandoff").hidden = !handoff;
+    view.handoffTab = tab;
+    if (handoff) setText($("liveHandoffText"), t("rb.handoff", { kind: t(`rb.handoff.${handoff.kind}`) }));
+  }
+
+  // The Inspector beside the page. The kit's divider button opens and closes the panel; every other way presses it, so
+  // its arrow, the panel and what is remembered cannot differ.
+  const split = $("liveSplit"), dividerButton = split.querySelector(":scope > .pkm-divider > button");
+  function arrangeInspector() {
+    if (split.classList.contains("collapsed") === layout.inspector) dividerButton.click();
+    if (layout.inspectorWidth) split.style.setProperty("--rb-side", `${layout.inspectorWidth}px`);
+    $("inspectToggle").setAttribute("aria-pressed", String(layout.inspector));
+  }
+  function setInspector(open) {
+    if (!layout || layout.inspector === open) return;
+    layout.inspector = open;
+    arrangeInspector();
+    renderInspector();
+    if (!open && (document.activeElement === document.body || split.querySelector(":scope > .pkm-side, :scope > .pkm-divider:focus-within")?.contains(document.activeElement))) $(prefs.full ? "fullExit" : "inspectToggle").focus();
+    call("layout.set", { inspector: open }).catch(() => {});
+  }
+  function wireInspectorPanel() {
+    const divider = dividerButton.parentElement;
+    $("inspectToggle").onclick = () => setInspector(!layout.inspector);
+    $("inspectClose").onclick = () => { setInspector(false); $(prefs.full ? "fullExit" : "inspectToggle").focus(); };
+    // On the divider, so it runs after the kit's own handler on the button (which draws a new arrow: the target is gone).
+    divider.addEventListener("click", e => { if (e.composedPath().includes(dividerButton)) setInspector(!split.classList.contains("collapsed")); });
+    // Dragging: at most a third of the pane, and remembered (the kit's own drag knows neither).
+    divider.addEventListener("pointerdown", e => {
+      if (dividerButton.contains(e.target) || split.classList.contains("overlay")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const from = $("inspectorSide").offsetWidth, start = e.clientX, sign = document.documentElement.dir === "rtl" ? 1 : -1;
+      const move = m => {
+        layout.inspectorWidth = Math.round(Math.max(240, Math.min(split.clientWidth / 3, from + sign * (m.clientX - start))));
+        split.style.setProperty("--rb-side", `${layout.inspectorWidth}px`);
+      };
+      const end = () => {
+        divider.removeEventListener("pointermove", move);
+        divider.removeEventListener("pointerup", end);
+        divider.removeEventListener("pointercancel", end);
+        if (layout.inspectorWidth) call("layout.set", { inspectorWidth: layout.inspectorWidth }).catch(() => {});
+      };
+      divider.setPointerCapture(e.pointerId);
+      divider.addEventListener("pointermove", move);
+      divider.addEventListener("pointerup", end);
+      divider.addEventListener("pointercancel", end);
+    }, true);
+    // In a narrow pane it floats over the page: Escape closes it (a menu, a dialog or a search text goes first).
+    document.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || e.defaultPrevented || !layout?.inspector || !split.classList.contains("overlay") || !split.clientWidth) return;
+      if (!$("dialog").hidden || document.querySelector(".pkm-menu, .pkm-dialog:not([hidden])") || (e.target.matches?.("#inBody input") && e.target.value)) return;
+      e.preventDefault();
+      setInspector(false);
+    });
+    new ResizeObserver(() => split.classList.toggle("overlay", split.clientWidth > 0 && split.clientWidth < 840)).observe(split);
+  }
+
+  let stripText = "";
   function renderTabs() {
     const w = liveWindow();
-    strip.set((view.tabs ?? []).map(x => ({ id: x.targetId, title: x.title, url: x.url, favicon: x.favicon, loading: x.loading, audible: x.audible, muted: !!w?.muted,
-      agent: x.agent ? { ...x.agent, actor: actorName(x.agent.actor) } : null, active: x.targetId === view.tab })));
+    const items = (view.tabs ?? []).map(x => ({ id: x.targetId, title: x.title, url: x.url, favicon: x.favicon, loading: x.loading, audible: x.audible, muted: !!w?.muted,
+      agent: x.agent ? { ...x.agent, actor: actorName(x.agent.actor) } : null, active: x.targetId === view.tab }));
+    const text = JSON.stringify([items, document.documentElement.lang]);
+    if (text !== stripText) { stripText = text; strip.set(items); }
     const tab = (view.tabs ?? []).find(x => x.targetId === view.tab);
-    if (document.activeElement !== $("liveUrl")) $("liveUrl").value = tab?.url && tab.url !== "about:blank" ? tab.url : "";
+    const address = tab?.url && tab.url !== "about:blank" ? tab.url : "";
+    if (document.activeElement !== $("liveUrl") && $("liveUrl").value !== address) $("liveUrl").value = address;
     star.set(!!tab && bookmarksOf(tab.url).length > 0);
     const agent = tab?.agent;
-    $("liveStatus").textContent = agent?.busy ? t("rb.live.agentDriving", { actor: actorName(agent.actor) }) : w?.agent?.agent ? t("rb.live.agent") : "";
+    setText($("liveStatus"), agent?.busy ? t("rb.live.agentDriving", { actor: actorName(agent.actor) }) : w?.agent?.agent ? t("rb.live.agent") : "");
   }
   const actorName = a => String(a ?? "").replace(/^agent:|^mcp:|^plugin:/, "") || t("rb.who.agent");
 
   async function sendFit(force) {
     const w = liveWindow();
-    if (!w || !vp) return;
+    if (!w?.headless || !vp || !watching()) return;
     const size = vp.size();
     if (!fitOn(w)) { if (view.fitSent !== "off") { view.fitSent = "off"; await call("view.fit", { window: w.windowId, fit: false }).catch(() => {}); } return; }
     if (size.width < 50 || size.height < 50) return;
@@ -340,30 +448,50 @@
     if (view.running) return;
     view.running = true;
     try {
-      while (part === "live" && view.window && !document.hidden) {
+      while (watching()) {
         await sendFit();
+        if (!watching()) break;
         const size = vp.size(), scale = Math.min(size.dpr || 1, 2);
+        view.streaming = view.window;
         let r;
-        try { r = await call("view.frame", { window: view.window, since: view.seq, waitMs: 1500, maxWidth: Math.round(Math.max(320, size.width) * scale), maxHeight: Math.round(Math.max(200, size.height) * scale) }); }
+        try { r = await call("view.frame", { window: view.window, since: view.seq, waitMs: 1500, scale, maxWidth: Math.round(Math.max(320, size.width) * scale), maxHeight: Math.round(Math.max(200, size.height) * scale) }); }
         catch (error) { $("liveStatus").textContent = t("rb.live.failed", { error: error?.message ?? String(error) }); await new Promise(res => setTimeout(res, 1500)); continue; }
-        if (r.window !== view.window) continue;
+        if (r.window !== view.window || !watching()) continue;
         // The user just picked another tab: frames of the one before may still be on their way.
         if (view.pending && Date.now() < view.pending.until && r.tab !== view.pending.id) continue;
         view.pending = null;
         if (r.tab !== view.tab) { view.tab = r.tab; view.seq = undefined; }
         view.tabs = r.tabs ?? view.tabs;
         view.closed = r.closed ?? 0;
-        if (r.frame && r.frame.seq !== view.seq) { view.seq = r.frame.seq; vp.setFrame({ data: r.frame.data, mime: r.frame.mime }, r.frame.viewport); }
         renderTabs();
-        $("liveHandoff").hidden = !r.handoff;
-        if (r.handoff) $("liveHandoffText").textContent = t("rb.handoff", { kind: t(`rb.handoff.${r.handoff.kind}`) });
+        showHandoff(r.handoff, r.tab);
+        if (r.frame && r.frame.seq !== view.seq) {
+          view.seq = r.frame.seq;
+          // The next picture is asked for when this one is on screen: one that arrives during decoding would replace it unseen.
+          if (await vp.setFrame({ data: r.frame.data, mime: r.frame.mime }, r.frame.viewport)) await Promise.race([new Promise(requestAnimationFrame), new Promise(res => setTimeout(res, 200))]);
+        }
       }
-    } finally { view.running = false; }
+    } finally { view.running = false; if (!watching()) stopLive(); }
+  }
+  /** Nobody looks any more: the browser makes no pictures, and its pages have their own size again. */
+  function stopLive() {
+    const id = view.streaming;
+    if (!id) return;
+    view.streaming = null;
+    view.seq = undefined;
+    view.fitSent = null;
+    call("view.stop", { window: id }).catch(() => {});
   }
 
   let queue = [], flushing = false;
   function send(events) {
-    queue.push(...events);
+    for (const e of events) {
+      // What waits is brought up to date instead of growing: one position, one wheel turn.
+      const last = queue.at(-1);
+      if (e.type === "mouse" && last?.type === "mouse" && e.action === last.action && e.modifiers === last.modifiers && (e.action === "wheel" || (e.action === "move" && e.buttons === last.buttons)))
+        queue[queue.length - 1] = e.action === "wheel" ? { ...e, dx: last.dx + e.dx, dy: last.dy + e.dy } : e;
+      else queue.push(e);
+    }
     if (flushing || !view.window) return;
     flushing = true;
     (async () => {
@@ -446,16 +574,17 @@
       else if (e.key === "Escape") { e.preventDefault(); renderTabs(); vp.focus(); }
     };
     $("liveUrl").onfocus = () => $("liveUrl").select();
-    $("liveResume").onclick = () => call("handoff.resume", { window: view.window, tab: view.tab }).then(refresh, fail);
+    $("liveResume").onclick = () => call("handoff.resume", { window: view.window, tab: view.handoffTab ?? view.tab }).then(refresh, fail);
     $("marksToggle").onclick = () => toggleBar();
     $("marksManage").onclick = () => manageBookmarks();
     $("fitToggle").onclick = () => { const w = liveWindow(); if (!w) return; prefs.fit[w.identityId] = !fitOn(w); savePrefs(); view.fitSent = null; render(); sendFit(true); };
-    $("inspectToggle").onclick = () => { prefs.inspector = !prefs.inspector; savePrefs(); render(); renderInspector(); };
-    $("liveSplit").querySelector(".pkm-divider > button")?.addEventListener("click", () => { prefs.inspector = !$("liveSplit").classList.contains("collapsed"); savePrefs(); renderInspector(); });
+    $("ownFront").onclick = () => call("window.front", { window: view.window }).catch(fail);
+    $("ownHere").onclick = () => { mirrored.add(view.window); render(); };
+    $("ownBack").onclick = () => { mirrored.delete(view.window); render(); };
     $("fullEnter").onclick = () => { prefs.full = true; savePrefs(); render(); vp.focus(); };
     $("fullExit").onclick = () => { prefs.full = false; savePrefs(); render(); };
-    // The side panel floats over the page when the pane is narrow.
-    new ResizeObserver(() => $("liveSplit").classList.toggle("overlay", $("liveSplit").clientWidth > 0 && $("liveSplit").clientWidth < 760)).observe($("liveSplit"));
+    wireInspectorPanel();
+    document.addEventListener("visibilitychange", () => { if (document.hidden) stopLive(); else render(); recordNetwork(); });
   }
 
   // ---- bookmarks ----
@@ -605,34 +734,45 @@
   }
 
   // ---- inspector: one panel per identity (beside the page while browsing, or the "Activity and data" part) ----
-  const inspect = { section: "activity", tab: "", data: {}, at: 0, busy: false, revealed: new Map(), manager: null, filter: { cookies: "", network: "", history: "", who: "all", type: "" } };
+  const inspect = { section: "activity", tab: "", data: {}, at: 0, busy: false, revealed: new Map(), opened: new Set(), manager: null, filter: { cookies: "", network: "", history: "", who: "all", type: "" } };
   const SECTIONS = ["activity", "cookies", "storage", "history", "downloads", "network", "permissions", "emulation", "devices"];
-  const inspectorVisible = () => !!current() && (part === "data" || (part === "live" && !!windowOf(current()) && prefs.inspector));
+  const inspectorVisible = () => !!current() && (part === "data" || (part === "live" && looksHere(windowOf(current())) && !!layout?.inspector));
+  /** Lists that grow while you look: asked for again this often. The rest is loaded when opened, and on Refresh. */
+  const LIVE_MS = { activity: 3000, history: 3000, downloads: 3000, network: 1000 };
 
   function placeInspector() {
     const slot = part === "live" ? $("inspectorSlot") : $("dataSlot");
     if ($("inspector").parentElement !== slot) slot.append($("inspector"));
   }
 
+  /** The browser reports its requests only while the Network part shows. */
+  function recordNetwork() {
+    const id = inspectorVisible() && inspect.section === "network" && !document.hidden ? selected : null;
+    if (inspect.recording && inspect.recording !== id) call("network.stop", { id: inspect.recording }).catch(() => {});
+    inspect.recording = id;
+  }
+
   function renderInspector(force) {
     placeInspector();
+    recordNetwork();
     if (!inspectorVisible()) return;
     const w = windowOf(current());
-    $("inTitle").textContent = t(`rb.in.${inspect.section}`);
+    setText($("inTitle"), t(`rb.in.${inspect.section}`));
     const tabs = w?.tabs ?? [];
-    const tabbed = ["activity", "history", "network"].includes(inspect.section);
-    $("inTab").hidden = !tabbed || !tabs.length;
-    $("inTab").replaceChildren(option("", t("rb.in.allTabs"), inspect.tab), ...tabs.map((x, n) => option(x.targetId, `${n + 1}. ${x.title || x.url || t("bc.tab.blank")}`, inspect.tab)));
-    if (force || Date.now() - inspect.at > 2500) loadSection();
+    $("inTab").hidden = !["activity", "history", "network"].includes(inspect.section) || !tabs.length;
+    const choices = [["", t("rb.in.allTabs")], ...tabs.map((x, n) => [x.targetId, `${n + 1}. ${x.title && x.title !== x.url ? x.title : plainAddress(x.url) || t("bc.tab.blank")}`])], text = JSON.stringify([choices, inspect.tab]);
+    if (text !== inspect.tabsText) { inspect.tabsText = text; $("inTab").replaceChildren(...choices.map(([id, label]) => option(id, label, inspect.tab))); }
+    // Something else is shown than what was loaded (another identity, its window opened or closed): load it.
+    const shown = JSON.stringify([selected, inspect.section, w?.windowId ?? null, document.documentElement.lang]);
+    if (force || shown !== inspect.shown) { inspect.shown = shown; loadSection(); }
     else paintSection();
   }
 
   async function loadSection() {
-    if (inspect.busy) return;
     const i = current();
     if (!i) return;
+    if (inspect.busy) { inspect.again = true; return; }
     inspect.busy = true;
-    inspect.at = Date.now();
     const s = inspect.section, tab = inspect.tab || undefined, id = i.id;
     const running = !!windowOf(i);
     try {
@@ -647,19 +787,65 @@
         : await call("audio.devices", { id });
       if (current()?.id === id && inspect.section === s) { inspect.data[s] = { id, ...data }; inspect.data.error = null; }
     } catch (error) { inspect.data.error = error?.message ?? String(error); }
-    finally { inspect.busy = false; }
-    paintSection();
+    finally { inspect.busy = false; inspect.at = Date.now(); }
+    if (inspect.again) { inspect.again = false; loadSection(); }
+    else if (inspectorVisible()) paintSection();
   }
 
+  /** Draw the section, only when something in it differs. Lists keep their rows and change the ones that differ. */
   function paintSection() {
-    const s = inspect.section, d = inspect.data[s];
-    const body = $("inBody");
+    const s = inspect.section, d = inspect.data[s], body = $("inBody"), lang = document.documentElement.lang;
+    const text = JSON.stringify([s, selected, lang, inspect.data.error, d, inspect.filter, [...inspect.revealed], s === "storage" ? inspect.data.items : 0, (windowOf(current())?.tabs ?? []).map(x => x.targetId)]);
+    if (text === inspect.painted) return;
+    inspect.painted = text;
+    const list = !inspect.data.error && d?.id === selected && { activity: activityList, history: historyList, downloads: downloadsList, network: networkList }[s];
+    const key = JSON.stringify([s, selected, lang, d?.running]);
+    if (!list || inspect.list?.key !== key) inspect.list = null;
+    if (list) {
+      if (!inspect.list) { inspect.list = { key, ...list(d) }; body.replaceChildren(...inspect.list.nodes); }
+      inspect.list.update?.(d);
+      return;
+    }
     const keepFocus = document.activeElement?.closest?.("#inBody") ? document.activeElement.dataset.key : null;
     if (inspect.data.error) { body.replaceChildren(el("p", { className: "pkm-error", textContent: inspect.data.error })); return; }
     if (!d || d.id !== selected) { body.replaceChildren(el("p", { className: "pkm-muted", textContent: t("rb.in.loading") })); return; }
-    PKM.keep(body, () => body.replaceChildren(...({ activity: paintActivity, cookies: paintCookies, storage: paintStorage, history: paintHistory, downloads: paintDownloads,
-      network: paintNetwork, permissions: paintPermissions, emulation: paintEmulation, devices: paintDevices })[s](d)));
+    PKM.keep(body, () => body.replaceChildren(...({ cookies: paintCookies, storage: paintStorage, permissions: paintPermissions, emulation: paintEmulation, devices: paintDevices })[s](d)));
     if (keepFocus) body.querySelector(`[data-key="${keepFocus}"]`)?.focus();
+  }
+
+  const rowText = new WeakMap();
+  /** Bring `parent`'s rows to `rows` ({ key, text: what it shows, make() }): the ones that stay are not touched. */
+  function syncRows(parent, rows) {
+    const wanted = new Set(rows.map(r => r.key)), known = new Map();
+    for (const node of [...parent.children]) if (wanted.has(node.dataset.key)) known.set(node.dataset.key, node); else node.remove();
+    let at = parent.firstElementChild;
+    for (const r of rows) {
+      let node = known.get(r.key);
+      if (!node || rowText.get(node) !== r.text) {
+        const next = r.make();
+        next.dataset.key = r.key;
+        rowText.set(next, r.text);
+        if (node) {
+          const focused = node.contains(document.activeElement);
+          if (at === node) at = next;
+          node.replaceWith(next);
+          if (focused) next.querySelector("button")?.focus();
+        }
+        node = next;
+      }
+      if (node === at) at = at.nextElementSibling; else parent.insertBefore(node, at);
+    }
+  }
+  /** A table that is filled row by row, or the words for an empty one. */
+  function rowTable(heads, empty) {
+    const body = el("tbody"), wrap = el("div", { className: "pkm-table-wrap" }, el("table", { className: "pkm-table rb-tight" }, el("thead", {}, el("tr", {}, ...heads.map(h => el("th", { textContent: h.label ?? h, className: h.num ? "num" : "" })))), body));
+    const none = el("p", { className: "pkm-empty", textContent: empty });
+    return { nodes: [wrap, none], sync(rows) { wrap.hidden = !rows.length; none.hidden = !!rows.length; syncRows(body, rows); } };
+  }
+  /** Keys for entries without an id: what they are, and which of the same it is (oldest first: they do not shift). */
+  function keysOf(list, name) {
+    const seen = new Map();
+    return [...list].reverse().map(x => { const k = name(x), n = seen.get(k) ?? 0; seen.set(k, n + 1); return `${k}|${n}`; }).reverse();
   }
 
   const timeOf = ms => new Date(ms).toLocaleTimeString(document.documentElement.lang || undefined);
@@ -680,11 +866,10 @@
   const button = (iconName, label, run, extra = "") => el("button", { type: "button", className: `pkm-btn ${extra}`.trim(), onclick: run }, el("span", { className: `codicon codicon-${iconName}` }), el("span", { textContent: label }));
   const noWindow = () => el("p", { className: "pkm-empty", textContent: t("rb.in.needsWindow") });
 
-  function paintActivity(d) {
+  function activityList() {
     const seg = el("div", { className: "pkm-seg", role: "tablist" }, ...["all", "agents", "me"].map(v => {
       const b = el("button", { type: "button", textContent: t(`rb.who.${v}`) });
       b.dataset.value = v;
-      b.setAttribute("aria-pressed", String(inspect.filter.who === v));
       return b;
     }));
     seg.onclick = e => { const v = e.target.closest("button")?.dataset.value; if (v) { inspect.filter.who = v; loadSection(); } };
@@ -692,13 +877,35 @@
       "audio_capture", "audio_inject", "audio_say", "credential_fill", "site", "cookies.reveal", "cookies.copy", "cookies.add", "cookies.edit", "cookies.delete", "cookies.export",
       "cookies.import", "site.clear", "storage.clear", "storage.reveal", "history.clear", "network.export", "permission", "bookmarks.export", "bookmarks.import", "grant", "revoke",
       "window.open", "window.closed", "identity.burned"];
-    const kind = it => it.kind === "visit" || it.kind === "visit.same" ? t("rb.act.visit") : it.kind === "download" ? t("rb.act.download") : OPS.includes(it.kind) ? t(`rb.op.${it.kind}`) : it.kind;
-    const rows = d.items.map(it => el("li", { className: "rb-line" },
-      el("span", { className: `codicon codicon-${it.agent ? "robot" : it.who === "system" ? "gear" : "person"}`, title: it.agent ? actorName(it.who) : t("rb.who.you") }),
-      el("span", { className: "pkm-title rb-grow rb-cell", textContent: `${it.agent ? actorName(it.who) : it.who === "system" ? t("rb.who.system") : t("rb.who.you")} · ${kind(it)}${it.what ? ` · ${it.what}` : ""}`, title: it.url ?? it.what ?? "" }),
+    const kind = it => it.kind === "visit" ? t("rb.act.visit") : it.kind === "download" ? t("rb.act.download") : OPS.includes(it.kind) ? t(`rb.op.${it.kind}`) : it.kind;
+    // The icon says it was you; a visited page needs no verb.
+    const words = it => [it.agent ? actorName(it.who) : it.who === "system" ? t("rb.who.system") : "", it.kind === "visit" && it.what ? "" : kind(it), it.what].filter(Boolean).join(" · ");
+    const place = it => ((windowOf(current())?.tabs.length ?? 0) > 1 ? tabLabel(it.tab) : "");
+    const who = it => it.agent ? actorName(it.who) : it.who === "system" ? t("rb.who.system") : t("rb.who.you");
+    const line = it => [
+      el("span", { className: `codicon codicon-${it.agent ? "robot" : it.who === "system" ? "gear" : "person"}`, title: who(it) }),
+      el("span", { className: "pkm-title rb-grow rb-cell", textContent: words(it), title: it.url ?? it.what ?? "" }),
       it.outcome && !/^(ok|done|completed)$/.test(it.outcome) ? el("span", { className: `pkm-chip ${/denied|failed|ACCESS/.test(it.outcome) ? "err" : "warn"}`, textContent: it.outcome }) : null,
-      el("span", { className: "pkm-meta", textContent: `${tabLabel(it.tab)} ${timeOf(it.at)}`.trim() })));
-    return [el("div", { className: "rb-in-bar" }, seg), rows.length ? el("ul", { className: "pkm-list" }, ...rows) : el("p", { className: "pkm-empty", textContent: t("rb.in.noActivity") })];
+      it.steps ? el("span", { className: "pkm-count", textContent: String(it.steps.length), title: t("rb.act.pages", { n: it.steps.length }) }) : null,
+      el("span", { className: "pkm-meta", textContent: `${place(it)} ${timeOf(it.at)}`.trim() })];
+    // A visit that went through several pages (redirects, signing in) is one row; the pages are inside.
+    const row = it => {
+      if (!it.steps) return el("li", { className: "rb-line" }, ...line(it));
+      const head = el("button", { type: "button" }, ...line(it));
+      const steps = el("ol", { className: "rb-steps" }, ...it.steps.map(x => el("li", {}, el("span", { className: "rb-grow", textContent: x.what, title: x.url }),
+        x.signIn ? el("span", { className: "pkm-chip", textContent: t("rb.act.signIn") }) : null, el("span", { className: "pkm-meta", textContent: timeOf(x.at) }))));
+      const show = () => { steps.hidden = !inspect.opened.has(it.id); head.setAttribute("aria-expanded", String(!steps.hidden)); };
+      head.onclick = () => { if (!inspect.opened.delete(it.id)) inspect.opened.add(it.id); show(); };
+      show();
+      return el("li", { className: "rb-fold" }, head, steps);
+    };
+    const list = el("ul", { className: "pkm-list" }), none = el("p", { className: "pkm-empty", textContent: t("rb.in.noActivity") });
+    return { nodes: [el("div", { className: "rb-in-bar" }, seg), list, none], update(d) {
+      for (const b of seg.children) b.setAttribute("aria-pressed", String(inspect.filter.who === b.dataset.value));
+      list.hidden = !d.items.length;
+      none.hidden = !!d.items.length;
+      syncRows(list, d.items.map(it => ({ key: it.id, text: JSON.stringify([it, place(it)]), make: () => row(it) })));
+    } };
   }
 
   function paintCookies(d) {
@@ -821,35 +1028,43 @@
     call("storage.clear", { id: selected, origin }).then(() => { inspect.data.items = null; loadSection(); }, fail);
   }
 
-  function paintHistory(d) {
-    const rows = d.visits.map(v => el("tr", {}, td(dateOf(v.at)), td(v.title || v.url, { className: "rb-cell", title: v.url }), td(v.url, { className: "rb-cell rb-mono", title: v.url }),
-      td(tabLabel(v.tab)), td(v.by === "user" ? t("rb.who.you") : actorName(v.by))));
-    return [el("div", { className: "rb-in-bar" }, search("history", t("rb.history.filter")), icon("trash", t("rb.history.clear"), async () => {
+  function historyList() {
+    const table = rowTable([t("rb.history.time"), t("rb.history.title"), t("rb.history.url"), t("rb.history.tab"), t("rb.history.by")], t("rb.history.none"));
+    const clear = icon("trash", t("rb.history.clear"), async () => {
       if (await PKM.confirm({ title: t("rb.history.clear"), message: t("rb.history.clearConfirm"), ok: t("rb.history.clear"), danger: true })) call("history.clear", { id: selected }).then(() => loadSection(), fail);
-    }, "danger")), table([t("rb.history.time"), t("rb.history.title"), t("rb.history.url"), t("rb.history.tab"), t("rb.history.by")], rows, t("rb.history.none"))];
+    }, "danger");
+    return { nodes: [el("div", { className: "rb-in-bar" }, search("history", t("rb.history.filter")), clear), ...table.nodes], update(d) {
+      const keys = keysOf(d.visits, v => `${v.at}|${v.tab}|${v.url}`);
+      table.sync(d.visits.map((v, n) => ({ key: keys[n], text: `${v.title}|${tabLabel(v.tab)}`, make: () => el("tr", {}, td(dateOf(v.at)), td(v.title, { className: "rb-cell", title: v.url }), td(v.url, { className: "rb-cell rb-mono", title: v.url }),
+        td(tabLabel(v.tab)), td(v.by === "user" ? t("rb.who.you") : actorName(v.by))) })));
+    } };
   }
 
-  function paintDownloads(d) {
-    const rows = d.downloads.map(x => el("tr", {}, td(x.name, { className: "rb-cell", title: x.url }), td(t(`rb.dl.${x.state}`)), td(x.total ? kb(x.total) : x.received ? kb(x.received) : "", { className: "num" }),
-      td(dateOf(x.at)), td(x.by === "user" ? t("rb.who.you") : actorName(x.by)),
-      el("td", {}, x.saved ? icon("save", t("rb.dl.save"), () => call("downloads.get", { id: selected, guid: x.guid }).then(r => downloadBytes(r.base64, r.name), fail)) : null)));
-    return [el("div", { className: "rb-in-bar" }, el("span", { className: "pkm-muted rb-grow", textContent: t("rb.dl.hint") }), icon("clear-all", t("rb.dl.clear"), () => call("downloads.clear", { id: selected }).then(() => loadSection(), fail))),
-      table([t("rb.dl.name"), t("rb.dl.state"), { label: t("rb.cookies.size"), num: true }, t("rb.history.time"), t("rb.history.by"), ""], rows, t("rb.dl.none"))];
+  function downloadsList() {
+    const table = rowTable([t("rb.dl.name"), t("rb.dl.state"), { label: t("rb.cookies.size"), num: true }, t("rb.history.time"), t("rb.history.by"), ""], t("rb.dl.none"));
+    return { nodes: [el("div", { className: "rb-in-bar" }, el("span", { className: "pkm-muted rb-grow", textContent: t("rb.dl.hint") }), icon("clear-all", t("rb.dl.clear"), () => call("downloads.clear", { id: selected }).then(() => loadSection(), fail))), ...table.nodes], update(d) {
+      table.sync(d.downloads.map(x => ({ key: x.guid, text: JSON.stringify(x), make: () => el("tr", {}, td(x.name, { className: "rb-cell", title: x.url }), td(t(`rb.dl.${x.state}`)), td(x.total ? kb(x.total) : x.received ? kb(x.received) : "", { className: "num" }),
+        td(dateOf(x.at)), td(x.by === "user" ? t("rb.who.you") : actorName(x.by)),
+        el("td", {}, x.saved ? icon("save", t("rb.dl.save"), () => call("downloads.get", { id: selected, guid: x.guid }).then(r => downloadBytes(r.base64, r.name), fail)) : null)) })));
+    } };
   }
 
-  function paintNetwork(d) {
-    if (!d.running) return [noWindow()];
+  function networkList(first) {
+    if (!first.running) return { nodes: [noWindow()] };
     const type = el("select", { className: "pkm-select" }, option("", t("rb.net.allTypes"), inspect.filter.type),
       ...["Document", "Script", "Stylesheet", "Image", "Font", "XHR", "Fetch", "Media", "WebSocket", "Other"].map(v => option(v, v, inspect.filter.type)));
     type.setAttribute("aria-label", t("rb.net.type"));
     type.onchange = () => { inspect.filter.type = type.value; loadSection(); };
-    const rows = d.requests.map(r => el("tr", {}, td(r.method), td(r.failed ? t("rb.net.failed") : r.status ?? "…", { className: r.failed || r.status >= 400 ? "rb-err" : "" }), td(r.type),
-      td(r.size ? kb(r.size) : r.fromCache ? t("rb.net.cache") : "", { className: "num" }), td(r.ms !== null ? `${r.ms} ms` : "", { className: "num" }),
-      td(r.by === "user" ? t("rb.who.you") : actorName(r.by)), td(r.url, { className: "rb-cell rb-mono", title: r.url })));
-    return [el("div", { className: "rb-in-bar" }, search("network", t("rb.net.filter")), type,
+    const count = el("p", { className: "pkm-meta" });
+    const table = rowTable([t("rb.net.method"), t("rb.net.status"), t("rb.net.type"), { label: t("rb.cookies.size"), num: true }, { label: t("rb.net.time"), num: true }, t("rb.history.by"), t("rb.history.url")], t("rb.net.none"));
+    return { nodes: [el("div", { className: "rb-in-bar" }, search("network", t("rb.net.filter")), type,
       icon("export", t("rb.net.har"), () => exportHar()), icon("clear-all", t("rb.net.clear"), () => call("network.clear", { id: selected, tab: inspect.tab || undefined }).then(() => loadSection(), fail))),
-      el("p", { className: "pkm-meta", textContent: t("rb.net.count", { n: d.requests.length, total: d.total }) }),
-      table([t("rb.net.method"), t("rb.net.status"), t("rb.net.type"), { label: t("rb.cookies.size"), num: true }, { label: t("rb.net.time"), num: true }, t("rb.history.by"), t("rb.history.url")], rows, t("rb.net.none"))];
+      el("p", { className: "pkm-muted", textContent: t("rb.net.starts") }), count, ...table.nodes], update(d) {
+      setText(count, t("rb.net.count", { n: d.requests.length, total: d.total }));
+      table.sync(d.requests.map(r => ({ key: r.id, text: JSON.stringify(r), make: () => el("tr", {}, td(r.method), td(r.failed ? t("rb.net.failed") : r.status ?? "…", { className: r.failed || r.status >= 400 ? "rb-err" : "" }), td(r.type),
+        td(r.size ? kb(r.size) : r.fromCache ? t("rb.net.cache") : "", { className: "num" }), td(r.ms !== null ? `${r.ms} ms` : "", { className: "num" }),
+        td(r.by === "user" ? t("rb.who.you") : actorName(r.by)), td(r.url, { className: "rb-cell rb-mono", title: r.url })) })));
+    } };
   }
   async function exportHar() {
     const secrets = el("input", { type: "checkbox" });
@@ -1071,14 +1286,15 @@
       call("grants.grant", { identityId: selected, kinds, minutes: Number($("minutes").value), sites: $("grantSites").value }).then(() => { PKM.toast(t("rb.granted")); return refresh(); }, fail);
       void w;
     };
-    addEventListener("pkm:locale", render);
+    addEventListener("pkm:locale", () => { stripText = ""; render(); });
     addEventListener("message", e => { if (e.data?.type === "pkm.surface" && String(e.data.surface ?? "").startsWith("launch:")) { const i = state?.identities.find(x => x.name === e.data.surface.slice(7)); if (i) { selected = i.id; render(); } } });
   }
 
   wire();
   wireLive();
   wireInspector();
-  PKM.onShow?.(() => { if (part === "live") startLive(); renderInspector(true); });
+  PKM.onShow?.(() => { refresh(); renderInspector(true); });
+  setInterval(() => { if (!document.hidden && inspectorVisible() && Date.now() - inspect.at >= (LIVE_MS[inspect.section] ?? Infinity)) loadSection(); }, 500);
   // An agent asked for access (or it was decided): the banner above shows it at once.
   PKM.events("realbrowser.access.changed", () => refresh());
   refresh();

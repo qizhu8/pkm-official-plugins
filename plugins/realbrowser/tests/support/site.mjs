@@ -33,6 +33,7 @@ const PAGES = {
       const req = indexedDB.open("shop", 2); req.onupgradeneeded = () => req.result.createObjectStore("orders");
       req.onsuccess = () => { document.getElementById("state").textContent = "stored"; fetch("/cookie?set=server%3Done"); };
     </script></body></html>`,
+  "/app-frame.html": page("Frame", "", `new Worker("/worker.js").onmessage = e => e.data.nested && parent.postMessage({ frame: e.data.nested }, "*");`),
   // Listens until stopped. Reads the microphone track frame by frame (insertable streams: no timers, no starving
   // ScriptProcessor) and shows the dominant tone of the latest 0.2 s that was not silence, and how much it heard.
   "/mic.html": page("Microphone", `<button id="rec" type="button">Record</button><div id="freq">none</div><div id="heard">0</div>`,
@@ -57,6 +58,28 @@ const PAGES = {
          }
        } catch (e) { out.textContent = "error " + e.name; }
      };`),
+};
+
+// "/app.html": an app that starts only once everything it depends on answered (as Teams web does): a service worker, a
+// shared worker, a dedicated worker with a worker of its own, and a cross-site iframe (localhost) that starts a worker.
+// Each part writes how long it took; `document.title` becomes "started" at the end.
+const APP = port => page("starting", `<pre id="parts"></pre>`, `
+  const t0 = performance.now(), parts = window.parts = {}, seen = window.seen = {};
+  const part = (name, start) => new Promise(done => start(v => { parts[name] = Math.round(performance.now() - t0); if (v?.lang) seen[name] = v; done(); }));
+  Promise.all([
+    part("dedicated", ok => { const w = new Worker("/worker.js"); w.onmessage = e => e.data.nested ? (parts.nested = Math.round(performance.now() - t0), seen.nested = e.data.nested) && dispatchEvent(new Event("nested")) : ok(e.data); }),
+    part("nestedDone", ok => addEventListener("nested", () => ok(), { once: true })),
+    part("shared", ok => { const w = new SharedWorker("/shared.js"); w.port.onmessage = e => ok(e.data); }),
+    part("service", async ok => { await navigator.serviceWorker.register("/sw.js"); const r = await navigator.serviceWorker.ready; const c = new MessageChannel(); c.port1.onmessage = e => ok(e.data); r.active.postMessage("hi", [c.port2]); }),
+    part("iframe", ok => { addEventListener("message", e => e.data.frame && ok(e.data.frame)); const f = document.createElement("iframe"); f.src = "http://localhost:${port}/app-frame.html"; document.body.append(f); }),
+  ]).then(() => { document.title = "started"; });
+  setInterval(() => { document.getElementById("parts").textContent = JSON.stringify({ parts, seen }); }, 100);`);
+const SEES = `({ lang: navigator.languages.join(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone })`;
+const SCRIPTS = {
+  "/worker.js": `postMessage(${SEES}); new Worker("/nested.js").onmessage = e => postMessage({ nested: e.data });`,
+  "/nested.js": `postMessage(${SEES});`,
+  "/shared.js": `onconnect = e => e.ports[0].postMessage(${SEES});`,
+  "/sw.js": `oninstall = () => skipWaiting(); onactivate = e => e.waitUntil(clients.claim()); onmessage = e => e.ports[0].postMessage(${SEES});`,
 };
 
 // A 1×1 red PNG.
@@ -84,7 +107,8 @@ export async function startSite() {
       });
       return;
     }
-    const body = PAGES[url.pathname];
+    if (SCRIPTS[url.pathname]) { res.setHeader("content-type", "text/javascript"); return res.end(SCRIPTS[url.pathname]); }
+    const body = url.pathname === "/app.html" ? APP(server.address().port) : PAGES[url.pathname];
     if (!body) { res.statusCode = 404; return res.end("not found"); }
     res.setHeader("content-type", "text/html; charset=utf-8");
     res.end(body);

@@ -155,6 +155,8 @@ test("Browser view: click through every part without page errors (en, zh-hans)",
   fs.writeFileSync(path.join(engineDir, "extra.bin"), Buffer.alloc(3_000_000));
   await page.locator("#open-applications-button").click();
   const card = page.locator(".plugin", { hasText: "真实浏览器" }); // the localized plugin name (manifest `names`)
+  // Since PKM 5.1.39 the card's actions are behind its details.
+  if (await card.locator(".plugin-more").isHidden()) await card.locator("button[aria-expanded]").first().click();
   await card.locator("button.danger").click();
   const dialog = page.locator("#shell-uninstall");
   await dialog.waitFor();

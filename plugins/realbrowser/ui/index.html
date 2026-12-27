@@ -44,10 +44,23 @@
     .rb-tabrow { display: flex; align-items: stretch; min-width: 0; background: var(--pkm-panel); }
     .rb-tabrow > #liveTabs { flex: 1; min-width: 0; }
     .rb-navbar { display: flex; align-items: center; gap: 2px; padding: 3px var(--pkm-gap-s); min-width: 0; background: var(--pkm-bg); }
+    .rb-navbar [aria-pressed="true"] { color: var(--pkm-accent); }
     .rb-address { flex: 1; min-width: 80px; display: flex; align-items: center; position: relative; }
     .rb-address > input { flex: 1; min-width: 0; padding-inline-end: 28px; }
     .rb-address > #star { position: absolute; inset-inline-end: 2px; }
+    /* The Inspector beside the page: 320 px or what the user chose, at most a third of the pane; floating in a narrow one. */
     .rb-live-split { flex: 1; min-height: 0; height: auto; }
+    #liveSplit:not(.collapsed):not(.overlay) { grid-template-columns: minmax(0, 1fr) 14px clamp(240px, var(--rb-side, 320px), 33.333%); }
+    #liveSplit.overlay > #inspectorSide { width: min(var(--rb-side, 320px), 92%); }
+    .rb-own { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-l); text-align: center; min-width: 0; }
+    .rb-own > * { max-width: min(46ch, 100%); margin: 0; overflow-wrap: anywhere; }
+    .rb-own > .codicon { font-size: var(--pkm-fs-xl); color: var(--pkm-muted); }
+    .rb-own .rb-row { justify-content: center; margin-top: var(--pkm-gap-s); }
+    .rb-steps { list-style: none; margin: 0; padding: 0 0 var(--pkm-gap-xs); padding-inline-start: 26px; width: 100%; }
+    .rb-steps > li { display: flex; gap: var(--pkm-gap-s); padding: 2px 0; }
+    .rb-steps .rb-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rb-fold { flex-wrap: wrap; }
+    .rb-fold > button { display: flex; align-items: center; gap: var(--pkm-gap-s); flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: start; cursor: pointer; }
     .rb-page { min-height: 120px; }
     .rb-side-body { overflow: auto; }
     .rb-status { margin: 0; padding: 2px var(--pkm-gap-s); min-height: 1.4em; }
@@ -58,6 +71,7 @@
     body.rb-full .rb-browser { border: 0; border-radius: 0; }
     body.rb-full #outerSplit { grid-template-columns: 0 0 minmax(0, 1fr) !important; }
     .rb-inspector { display: flex; flex-direction: column; gap: var(--pkm-gap-s); min-width: 0; padding: var(--pkm-gap-s); }
+    #inspectTabs { flex-wrap: wrap; }
     .rb-in-head { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
     .rb-in-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rb-in-head > select { max-width: 45%; }
@@ -142,6 +156,18 @@
 
           <section class="rb-part rb-live" data-part="live" hidden>
             <div class="pkm-empty" id="liveEmpty" data-i18n="rb.live.closed">Launch the identity to see and use its pages here.</div>
+            <div class="pkm-banner warn" id="liveHandoff" hidden><span class="codicon codicon-person"></span><span id="liveHandoffText"></span>
+              <button class="pkm-btn" id="liveResume" type="button"><span class="codicon codicon-debug-continue"></span><span data-i18n="rb.resume">Hand back to the agent</span></button></div>
+            <div class="rb-own" id="ownWindow" hidden>
+              <span class="codicon codicon-multiple-windows"></span>
+              <h3 id="ownTitle"></h3>
+              <p class="pkm-muted" id="ownAddress"></p>
+              <p data-i18n="rb.own.text">This browser is open in its own window.</p>
+              <div class="rb-row">
+                <button class="pkm-btn primary" id="ownFront" type="button"><span class="codicon codicon-link-external"></span><span data-i18n="rb.own.front">Show that window</span></button>
+                <button class="pkm-btn" id="ownHere" type="button" data-i18n="rb.own.here">Show it here anyway</button>
+              </div>
+            </div>
             <div class="rb-browser" id="liveBody" hidden>
               <div class="rb-tabrow">
                 <div id="liveTabs"></div>
@@ -159,16 +185,16 @@
                 <button class="pkm-btn icon" id="marksManage" type="button" data-i18n-title="rb.marks.manage" title="Bookmark manager"><span class="codicon codicon-library"></span></button>
                 <button class="pkm-btn icon" id="fitToggle" type="button" data-i18n-title="rb.fit" title="Lay the page out at this pane's size"><span class="codicon codicon-arrow-both"></span></button>
                 <button class="pkm-btn icon" id="inspectToggle" type="button" data-i18n-title="rb.inspect.toggle" title="Show or hide the inspector"><span class="codicon codicon-layout-sidebar-right"></span></button>
+                <button class="pkm-btn icon" id="ownBack" type="button" data-i18n-title="rb.own.stop" title="Stop showing it here"><span class="codicon codicon-eye-closed"></span></button>
                 <button class="pkm-btn icon" id="fullEnter" type="button" data-i18n-title="rb.full.enter" title="Use the whole panel for the page"><span class="codicon codicon-screen-full"></span></button>
               </div>
               <div id="marks"></div>
-              <div class="pkm-banner warn" id="liveHandoff" hidden><span class="codicon codicon-person"></span><span id="liveHandoffText"></span>
-                <button class="pkm-btn" id="liveResume" type="button"><span class="codicon codicon-debug-continue"></span><span data-i18n="rb.resume">Hand back to the agent</span></button></div>
               <div class="pkm-split end rb-live-split" id="liveSplit">
                 <div class="rb-page" id="liveView"></div>
                 <div class="pkm-divider"><button></button></div>
                 <aside class="pkm-side" id="inspectorSide">
-                  <div class="pkm-side-head"><span class="pkm-side-title" data-i18n="rb.inspect.title">Inspector</span></div>
+                  <div class="pkm-side-head"><span class="pkm-side-title" data-i18n="rb.inspect.title">Inspector</span>
+                    <button class="pkm-btn icon" id="inspectClose" type="button" data-i18n-title="rb.inspect.close" title="Close the inspector"><span class="codicon codicon-close"></span></button></div>
                   <div class="pkm-side-body rb-side-body" id="inspectorSlot"></div>
                 </aside>
               </div>

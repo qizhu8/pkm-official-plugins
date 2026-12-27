@@ -84,9 +84,13 @@ sites agents may open, agent audio, recordings, activity).
   folder; right-click: open, open in new tab, edit, add folder, delete), and the manager (search, edit, folders,
   import / export the HTML bookmark file every browser reads, import from Chrome / Edge / Chromium / Brave on this
   computer: PKM lists their profiles' `Bookmarks` files and reads only the one you pick, after saying how many it holds).
-- The **inspector** beside the page (resizable; floats over it in a narrow pane), also the **Activity and data** part:
+- The **inspector** beside the page, also the **Activity and data** part. Beside the page it is closed until you open it
+  (toolbar); ✕ in its header, the toolbar, the divider's button or, in a narrow pane where it floats over the page, Escape
+  close it. 320 px or the width you drag, at most a third of the pane; choice and width are kept (`layout.json`). Closed,
+  it loads nothing; open, only what changed is drawn:
   - **Activity**: one timeline per identity — agents' tool calls (who, what, which tab, outcome), your own
-    browsing, downloads and data actions — filtered by who (all / agents / me) and tab.
+    browsing (one row per visit; its redirects and sign-in steps open on a click), downloads and data actions —
+    filtered by who (all / agents / me) and tab.
   - **Cookies**: domain, name, value (masked; reveal shows one, copy goes through PKM's secret clipboard with a
     confirmation, both audited), path, expiry, HttpOnly / Secure / SameSite, size; filter; add, edit (keeping the
     value), delete; import (shows the count and sites first) / export JSON or `cookies.txt` (after a confirmation);
@@ -94,7 +98,7 @@ sites agents may open, agent audio, recordings, activity).
   - **Storage** of the open sites: localStorage / sessionStorage (count, size; keys listed, values masked until
     revealed), IndexedDB databases, space used per kind; clear.
   - **History** (per tab, who), **Downloads** (who; a window shown inside PKM keeps its files while open: save a
-    copy), **Network** (the latest 1000 requests of the window: method, status, type, size, time, who, address;
+    copy), **Network** (recorded only while it is open; the latest 1000 requests, at most 4 MB: method, status, type, size, time, who, address;
     filter; HAR export after a confirmation, without cookies and authorization headers unless ticked).
   - **Permissions** per site (location, notifications, camera, microphone, clipboard, MIDI, storage): your choice
     (ask / allow / block, applied at once and at every launch) and what the open pages see.
@@ -104,11 +108,24 @@ sites agents may open, agent audio, recordings, activity).
     each compared with the identity's settings.
   - **Audio devices**: the identity's devices and choices, this computer's speakers and microphones (PulseAudio /
     PipeWire), the devices a page sees.
+  Addresses of sign-in pages are kept without their parameters.
   Nothing leaves the machine: history, downloads and the network log stay in PKM; exports happen only on a click.
 **Inside PKM** launches the identity headless and shows it here: no separate window, so it works on a machine without
-a desktop (Remote-SSH) and through the web UI. The screencast stops 10 s after the view stops asking. The engine
+a desktop (Remote-SSH) and through the web UI. At most 20 pictures a second, a sharp one at rest, none while nothing
+changes; they stop at once when another part or page of PKM shows (`view.stop`), else 5 s after the view stops asking.
+**Your own window** is not mirrored: Browse says what it shows and brings it to the front (`window.front`); it is shown
+here only when you ask, and never gets another page size. The engine
 download is offered with its size; nothing starts without a click.
 11 locales; UI kit; `check-ui` clean.
+
+### What a window costs
+
+A window nobody looks at and no agent drives has its tabs attached over the pipe and nothing else: no DevTools domain is
+enabled, no frame or worker is attached or paused. `src/window.ts` gives more only while somebody needs it (`hold` /
+`release`): page events for the live view, agents and muting; network events for the open Network part and for agents that
+wait for network idle. An identity with an emulation has every frame and worker paused for the moment it takes to apply
+it. `node tests/perf/attach.mjs` (what each kind of attachment costs), `window.mjs` (CPU and memory through PKM) and
+`live.mjs` (the live view) measure it.
 
 ## Agents (MCP)
 
@@ -206,6 +223,7 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 <plugin data>/identities/<id>/profile/            Chromium profile
 <plugin data>/identities/<id>/bookmarks.json      the identity's bookmarks
 <plugin data>/identities/<id>/activity.json       pages visited and downloads (2000 / 200 newest)
+<plugin data>/layout.json                         the view: inspector open or closed, its width
 <plugin data>/bookmarks-shared.json               bookmarks shared by all identities
 <plugin data>/windows/<id>/{mic.wav,downloads,uploads}
 <plugin data>/recordings/<id>.{wav,webm,json}     agent recordings (retention)
@@ -218,11 +236,14 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 (`tests/unit.test.mjs`) need only Node and esbuild. End-to-end tests start a real kernel (`PKM_KERNEL_BIN`,
 `PKM_PLUGIN_HOST`, `PKM_UI_SHELL`; default: this monorepo's builds) and the engine, downloaded once by the plugin's own
 code into `$PKM_REALBROWSER_ENGINE_CACHE` (default `~/.cache/pkm-realbrowser-test`; Linux x64): `install` (consent and
-cleanup), `browser` (proxy routing, emulation, cookies, MCP agent flow, new-site approvals, credential_fill), `audio` (tone capture; the live microphone: queued, live, text-to-speech through a fixture `pkm.speech` provider; no
+cleanup), `browser` (an app that waits for a service, shared, dedicated and nested worker and a cross-site frame, with and
+without an emulation; no DevTools domain enabled for an unwatched window; proxy routing, emulation, cookies, MCP agent flow, new-site approvals, credential_fill), `audio` (tone capture; the live microphone: queued, live, text-to-speech through a fixture `pkm.speech` provider; no
 fixed sleeps — every step waits for what the page or recording shows), `lifecycle` (one browser per identity, SIGKILL
 of the kernel leaves no browser, cleanup at the next start),
 `ui` (the view in the shell including the session list and the live view; `PKM_SCREENSHOTS=<dir>` saves screenshots;
 needs Playwright), `inspector` (against local pages that set cookies, storage and an IndexedDB database: the fitted
 page wide / narrow / full panel, no blank frames, keys, IME text and Escape; tabs: +, Ctrl+T, target=_blank,
 Ctrl+1, drag, Ctrl+W, Ctrl+Shift+T; an MCP agent's call on a tab shown on it and in the timeline; bookmarks: Ctrl+D, bar,
-Ctrl+Shift+B, manager, HTML import / export, shared folder, the agent tool; every inspector part; en and zh-hans). `PKM_TEST_SCRATCH=<dir>` puts the tests' scratch folders there instead of the OS temp dir.
+Ctrl+Shift+B, manager, HTML import / export, shared folder, the agent tool; every inspector part; en and zh-hans; the inspector's panel: closed by default, each way to close it, remembered,
+narrow, no redraw while idle; the user's own window not mirrored, no pictures while nobody looks: `support/spy.mjs` logs
+what the browser is told). `PKM_TEST_SCRATCH=<dir>` puts the tests' scratch folders there instead of the OS temp dir.

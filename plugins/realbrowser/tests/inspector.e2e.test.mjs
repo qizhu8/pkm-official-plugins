@@ -6,6 +6,9 @@
 //    (Ctrl+W), reopen (Ctrl+Shift+T); an agent's tool call on a tab shows on that tab and in the activity timeline;
 //  - bookmarks: the star (Ctrl+D), the bar (Ctrl+Shift+B), the manager, HTML import / export, the shared folder,
 //    and the read-only agent tool;
+//  - the Inspector's panel: closed until opened, closed by each of its buttons (and staying closed), remembered, its width,
+//    narrow; it does not redraw while nothing happens; a sign-in is one row of the activity;
+//  - the user's own window is not mirrored until asked for, a hidden window's pictures stop when nobody looks;
 //  - the inspector: cookies (masked, reveal, add, edit, delete, filter), storage, history, downloads, network (HAR export
 //    with consent), permissions, what websites see, audio devices.
 // PKM_SCREENSHOTS=<dir> saves screenshots (en and zh-hans, wide and narrow).
@@ -16,6 +19,7 @@ import { test } from "node:test";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp, uiShell } from "./support/kernel.mjs";
 import { startSite } from "./support/site.mjs";
+import { spyBrowser } from "./support/spy.mjs";
 
 let chromium = null;
 try { ({ chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright")); } catch { /* no Playwright here */ }
@@ -103,12 +107,6 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   const paneShare = async () => { const p = await view.locator("#liveView").boundingBox(); return (p.width * p.height) / (1400 * 900); };
   await shot("en-wide-00-first");
   assert.ok(await paneShare() > 0.25, `the page takes most of the view (${await paneShare()})`);
-  // The inspector beside the page can be hidden: the page grows into its place.
-  const before = (await view.locator("#liveView").boundingBox()).width;
-  await view.locator("#inspectToggle").click();
-  await until(async () => (await view.locator("#liveView").boundingBox()).width > before + 200, "page grows without the inspector");
-  await fitted();
-  await shot("en-wide-01-browse");
   // No flicker: while frames arrive the canvas always shows a page (never blank between frames).
   const blank = await frame().evaluate(async () => {
     const c = document.querySelector("#liveView canvas"), g = c.getContext("2d");
@@ -219,7 +217,7 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   const exported = await rb("bookmarks.export", { id: us.id });
   assert.match(exported.text, /My store/);
 
-  // The inspector (beside the page).
+  // The inspector (beside the page): closed until now.
   await view.locator("#inspectToggle").click();
   const section = async name => { await view.locator(`#inspectTabs [data-value="${name}"]`).click(); await view.locator("#inBody").locator(":scope > *").first().waitFor(); };
   await section("activity");
@@ -250,7 +248,9 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await section("history");
   await view.locator("#inBody tr", { hasText: "/live.html" }).first().waitFor();
   await section("network");
-  await view.locator("#inBody tr", { hasText: "/icon.png" }).first().waitFor({ timeout: 20_000 }).catch(() => view.locator("#inBody tr", { hasText: "/store.html" }).first().waitFor());
+  await view.locator("#inBody", { hasText: "Recording starts now" }).waitFor();
+  await view.locator("#liveReload").click();
+  await view.locator("#inBody tr", { hasText: "/live.html" }).first().waitFor();
   await shot("en-wide-07-network");
   await view.locator('#inBody button[title="Export HAR"]').click();
   await view.locator("#dialog:not([hidden])").waitFor();
@@ -286,7 +286,7 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await fitted();
   // The inspector floats over the page in a narrow pane.
   await shot("en-narrow-01-inspector-over-page");
-  await view.locator("#inspectToggle").click();
+  await view.locator("#inspectClose").click();
   await shot("en-narrow-02-browse");
 
   // Simplified Chinese, wide and narrow.
@@ -302,7 +302,9 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await view.locator("#list .pkm-tree-item", { hasText: "US Chrome Test" }).click();
   await view.locator('#parts [data-value="live"]').click();
   await until(async () => Number(await canvas.getAttribute("data-frames")) > 0, "a frame (zh)");
+  await view.locator("#inspectToggle").click();
   assert.equal(await view.locator('[data-i18n="rb.inspect.title"]').textContent(), "检查器");
+  assert.equal(await view.locator("#inspectClose").getAttribute("title"), "关闭检查器");
   await section("cookies");
   await view.locator("#inBody tr", { hasText: "visitor" }).waitFor();
   await shot("zh-wide-01-browse-cookies");
@@ -318,5 +320,204 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await shot("zh-narrow-01-browse");
 
   await rb("close", { window: w.windowId });
+  assert.deepEqual(errors, []);
+});
+
+/** The shell with the My browser view, for the two tests below. */
+async function open(t, { own = false } = {}) {
+  const scratch = scratchDir("pkm-rb-view-");
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const site = await startSite();
+  t.after(() => site.close());
+  if (own) process.env.DISPLAY ??= ":99"; // the stand-in never opens it
+  const root = path.join(scratch, "root"), k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell]);
+  t.after(() => k.stop());
+  await (await firstParty(k, scratch))(pluginDir);
+  const web = await k.web();
+  const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
+  const browser = await chromium.launch({ executablePath: engine.executable });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto(`${web.url}#token=${web.token}`);
+  const view = page.frameLocator('iframe[data-plugin="pkm.realbrowser"]');
+  const live = async name => {
+    await page.goto(`${web.url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`);
+    await page.reload();
+    await view.locator("#list .pkm-tree-item", { hasText: name }).click();
+    await view.locator('#parts [data-value="live"]').click();
+  };
+  const inFrame = async (fn, arg) => (await (await page.locator('iframe[data-plugin="pkm.realbrowser"]').elementHandle()).contentFrame()).evaluate(fn, arg);
+  const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+  return { scratch, site, root, k, rb, page, view, live, inFrame, shot, errors };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+test("the Inspector stays closed until opened, closes with every button, is remembered, and does not redraw while nothing happens", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
+  const { scratch, site, rb, page, view, live, inFrame, shot, errors } = await open(t);
+  const { id } = await rb("identities.create", { name: "Panel", engine: "system", systemBrowser: spyBrowser(scratch, engine.executable).path });
+  const w = await rb("launch", { identity: id, headless: true, url: site.url("/store.html") });
+  const panel = () => view.locator("#liveSplit").evaluate(s => {
+    const [content, divider, side] = s.children, shown = n => getComputedStyle(n).visibility === "visible" && n.getBoundingClientRect().width > 1;
+    return { open: shown(side), divider: shown(divider), pane: s.clientWidth, page: content.getBoundingClientRect().width, side: side.getBoundingClientRect().width,
+      arrow: divider.querySelector(".codicon").className.includes("right") ? ">" : "<", pressed: document.getElementById("inspectToggle").getAttribute("aria-pressed") };
+  });
+  const closed = async what => { const p = await panel(); assert.ok(!p.open && !p.divider && p.page === p.pane && p.pressed === "false", `${what}: closed, the page has the whole width ${JSON.stringify(p)}`); };
+  const opened = async what => { const p = await panel(); assert.ok(p.open && p.pressed === "true" && p.arrow === ">", `${what}: open, the arrow points to its edge ${JSON.stringify(p)}`); return p; };
+
+  await live("Panel");
+  await view.locator("#liveView canvas[data-frames]").waitFor();
+  await closed("a first visit");
+  // While it is closed nothing of it is loaded.
+  await inFrame(() => { window.loads = 0; addEventListener("message", e => { if (Array.isArray(e.data?.result?.items)) window.loads++; }); });
+  await sleep(3500);
+  assert.equal(await inFrame(() => window.loads), 0, "nothing is loaded while it is closed");
+  await shot("panel-wide-closed");
+
+  await view.locator("#inspectToggle").click();
+  const first = await opened("toolbar");
+  assert.ok(first.side <= first.pane / 3 + 1 && Math.abs(first.side - 320) < 25, `about 320 px, at most a third: ${first.side} of ${first.pane}`);
+  await until(async () => { const b = await view.locator("#liveView").boundingBox(); return (await view.locator("#liveView canvas").getAttribute("data-size")) === `${Math.floor(b.width)}x${Math.floor(b.height)}`; }, "the page is laid out in what is left");
+  await shot("panel-wide-open");
+  // Every way to close it, and it stays closed while the view keeps refreshing and things happen in the window.
+  for (const [what, selector] of [["divider", "#liveSplit > .pkm-divider > button"], ["header", "#inspectClose"], ["toolbar", "#inspectToggle"]]) {
+    if (!(await panel()).open) await view.locator("#inspectToggle").click();
+    await opened(`before ${what}`);
+    await view.locator(selector).click();
+    await closed(what);
+    await rb("view.navigate", { window: w.windowId, url: site.url(`/env.html?${what}`) });
+    await sleep(3600);
+    await closed(`${what}, 3.6 s and a new page later`);
+  }
+  // The close button works with the keyboard, and the focus goes back to the toolbar.
+  await view.locator("#inspectToggle").click();
+  await view.locator("#inspectClose").focus();
+  await page.keyboard.press("Enter");
+  await closed("keyboard");
+  assert.equal(await inFrame(() => document.activeElement.id), "inspectToggle");
+
+  // The width: dragged, at most a third, remembered with the choice.
+  await view.locator("#inspectToggle").click();
+  const drag = async to => { const b = await view.locator("#liveSplit > .pkm-divider").boundingBox(); await page.mouse.move(b.x + 7, b.y + 30); await page.mouse.down(); await page.mouse.move(b.x + 7 + to, b.y + 30, { steps: 5 }); await page.mouse.up(); };
+  await drag(-400);
+  assert.ok((await panel()).side <= first.pane / 3 + 1, "not wider than a third");
+  await drag(60);
+  const narrower = (await panel()).side;
+  assert.ok(narrower < first.pane / 3 - 40);
+  await until(async () => Math.abs((await rb("state")).layout.inspectorWidth - narrower) < 2, "the width is kept");
+  await live("Panel");
+  await view.locator("#liveView canvas[data-frames]").waitFor();
+  assert.ok(Math.abs((await opened("after a reload")).side - narrower) < 2, "the width too");
+  await view.locator("#inspectClose").click();
+  await closed("after dragging");
+  await until(async () => (await rb("state")).layout.inspector === false, "the choice is kept");
+  await live("Panel");
+  await view.locator("#liveView canvas[data-frames]").waitFor();
+  await closed("after a reload");
+
+  // Narrow: it floats over the page, under the toolbar; Escape and the close button close it.
+  await page.setViewportSize({ width: 620, height: 900 });
+  await until(async () => (await panel()).pane < 600, "narrow pane");
+  await shot("panel-narrow-closed");
+  for (const close of [() => page.keyboard.press("Escape"), () => view.locator("#inspectClose").click()]) {
+    await view.locator("#inspectToggle").click();
+    const p = await panel();
+    assert.ok(p.open && !p.divider && p.page === p.pane && p.side < p.pane, `floating ${JSON.stringify(p)}`);
+    assert.ok((await view.locator("#inspectorSide").boundingBox()).y >= (await view.locator("#navbar").boundingBox()).y + (await view.locator("#navbar").boundingBox()).height - 1, "below the page's controls");
+    await shot("panel-narrow-open");
+    await close();
+    await closed("narrow");
+  }
+  await page.setViewportSize({ width: 1400, height: 900 });
+
+  // Idle: not one change in the panel. (The page is still, nothing is opened.)
+  await view.locator("#inspectToggle").click();
+  await view.locator("#inBody li").first().waitFor();
+  await sleep(1500);
+  await inFrame(() => { window.changes = []; new MutationObserver(l => window.changes.push(...l.map(m => `${m.type} ${m.target.id || m.target.className}`))).observe(document.getElementById("inspectorSide"), { subtree: true, childList: true, attributes: true, characterData: true }); });
+  await sleep(7000);
+  assert.deepEqual(await inFrame(() => window.changes), [], "an idle Inspector does not redraw");
+  // The visits above were one stay on one site: one row, its pages inside.
+  const visit = view.locator("#inBody li.rb-fold").first();
+  await visit.locator("button").click();
+  assert.ok(await visit.locator("ol li").count() >= 4);
+  // Something new comes in place: other rows are the same elements, what is open stays open, the selection stays.
+  await inFrame(() => { const rows = [...document.querySelectorAll("#inBody > ul > li")]; window.kept = rows.at(-1); const s = getSelection(); s.selectAllChildren(rows.at(-1).querySelector(".pkm-title")); window.changes.length = 0; });
+  const before = await visit.locator("ol li").count(), selection = await inFrame(() => String(getSelection()));
+  await rb("view.navigate", { window: w.windowId, url: site.url("/upload.html") });
+  await until(async () => (await visit.locator("ol li").count()) === before + 1, "the new page is in the open row");
+  assert.ok(await inFrame(() => window.kept.isConnected), "the other rows were not made again");
+  assert.equal(await inFrame(() => String(getSelection())), selection);
+  assert.ok(await visit.locator("ol").isVisible());
+  await shot("panel-activity-open-row");
+  await rb("close", { window: w.windowId });
+  assert.deepEqual(errors, []);
+});
+
+test("the user's own window is not mirrored until asked for; a hidden window's pictures stop when nobody looks", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
+  const { scratch, site, rb, page, view, live, shot, errors } = await open(t, { own: true });
+  const own = spyBrowser(scratch, engine.executable, { own: true }), hidden = spyBrowser(scratch, engine.executable);
+  const mine = await rb("identities.create", { name: "Mine", engine: "system", systemBrowser: own.path });
+  const w = await rb("launch", { identity: mine.id, url: site.url("/env.html?account=ada%40example.com") });
+  assert.equal(w.headless, false);
+  own.mark();
+  await live("Mine");
+  await view.locator("#ownWindow h3", { hasText: "Env" }).waitFor();
+  assert.equal(await view.locator("#ownAddress").textContent(), `${new URL(site.url("/")).host}/env.html`, "the address without its parameters");
+  assert.ok(await view.locator("#liveBody").isHidden());
+  await shot("own-window-card");
+  await sleep(4000);
+  // The overview neither: its list of tabs has no pictures of the user's window.
+  await view.locator('#parts [data-value="overview"]').click();
+  await view.locator("#tabs li").first().waitFor();
+  await sleep(1500);
+  const quiet = own.seen().filter(m => /^<?(Page|Network|Runtime|Emulation)\./.test(m) && m !== "Runtime.evaluate");
+  assert.deepEqual(quiet, [], "no pictures, no events, no other size");
+  await view.locator('#parts [data-value="live"]').click();
+  await view.locator("#ownFront").click();
+  await until(async () => own.seen().includes("Page.bringToFront"), "that window to the front");
+  // Never another size, whoever asks.
+  assert.equal((await rb("view.fit", { window: w.windowId, width: 500, height: 400, dpr: 1 })).fit, null);
+
+  await view.locator("#ownHere").click();
+  await view.locator("#liveView canvas[data-frames]").waitFor();
+  assert.ok(own.seen().includes("Page.startScreencast"));
+  assert.ok(await view.locator("#fitToggle").isHidden());
+  const stopped = async (spy, what) => {
+    await until(async () => spy.seen().filter(m => /ScreenCast$/i.test(m)).at(-1) === "Page.stopScreencast", what);
+    await sleep(600);
+    spy.mark();
+    await sleep(4000);
+    assert.deepEqual(spy.seen().filter(m => /^<?Page\.|Metrics/.test(m)), [], `${what}: no pictures, no page events`);
+  };
+  await view.locator("#ownBack").click();
+  await view.locator("#ownWindow").waitFor();
+  await stopped(own, "back to the card");
+  assert.ok(!own.seen().includes("Emulation.setDeviceMetricsOverride"));
+  await rb("close", { window: w.windowId });
+
+  // A window without a screen is shown here, while somebody looks.
+  const other = await rb("identities.create", { name: "Hidden", engine: "system", systemBrowser: hidden.path });
+  const h = await rb("launch", { identity: other.id, headless: true, url: site.url("/env.html") });
+  await live("Hidden");
+  await view.locator("#liveView canvas[data-frames]").waitFor();
+  await until(async () => hidden.seen().includes("Emulation.setDeviceMetricsOverride"), "laid out for the pane");
+  await sleep(1000);
+  hidden.mark();
+  await sleep(4000);
+  assert.deepEqual(hidden.seen().filter(m => /captureScreenshot|<Page\.screencastFrame/.test(m)), [], "a still page is not pictured again");
+  hidden.mark();
+  await view.locator('#parts [data-value="agents"]').click();
+  await stopped(hidden, "another part");
+  await view.locator('#parts [data-value="live"]').click();
+  await until(async () => hidden.seen().includes("Page.startScreencast"), "shown again");
+  await until(async () => hidden.seen().includes("Emulation.setDeviceMetricsOverride"), "laid out again");
+  hidden.mark();
+  // Another page of PKM: the view stays loaded but hidden.
+  await page.locator('#workspace-rail .workspace-button[data-workspace="settings"]').click();
+  await until(async () => hidden.seen().includes("Emulation.clearDeviceMetricsOverride"), "the page has its own size again");
+  await stopped(hidden, "another page of PKM");
+  await rb("close", { window: h.windowId });
   assert.deepEqual(errors, []);
 });

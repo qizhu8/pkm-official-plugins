@@ -11,6 +11,7 @@ import { cachedEngine } from "./support/engine.mjs";
 import { available, corePluginDir, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
 import { startProxy } from "./support/proxy.mjs";
 import { startSite } from "./support/site.mjs";
+import { spyBrowser } from "./support/spy.mjs";
 
 const engine = available() && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build or not Linux" };
 const json = r => { assert.ok(!r.isError, r.content?.[0]?.text); return JSON.parse(r.content[0].text); };
@@ -199,4 +200,52 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   await rb("close", { window: windowId });
   await rb("close", { window: pw.windowId });
   assert.deepEqual((await rb("state")).windows, []);
+});
+
+// Up to 0.7.2 a page's own workers, its service worker and its cross-site frames were paused by the DevTools connection
+// and never let go: an app that waits for them (Teams) showed its loading picture for ever.
+test("an app that waits for its workers and a cross-site frame starts, and an unwatched window costs only the pipe", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
+  const scratch = scratchDir("pkm-rb-app-");
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const site = await startSite();
+  t.after(() => site.close());
+  const k = await startKernel(path.join(scratch, "root"));
+  t.after(() => k.stop());
+  await (await firstParty(k, scratch))(pluginDir);
+  const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
+  const spy = spyBrowser(scratch, engine.executable);
+  for (const [name, country, sees] of [["Plain", undefined, null], ["Berlin", "DE", { lang: "de-DE,de,en", tz: "Europe/Berlin" }]]) {
+    const { id } = await rb("identities.create", { name, ...(country ? { country } : {}), engine: "system", systemBrowser: spy.path });
+    spy.mark();
+    const w = await rb("launch", { identity: id, headless: true, url: site.url("/app.html") });
+    const tab = async () => (await rb("state")).windows.find(x => x.windowId === w.windowId).tabs[0];
+    for (let i = 0; i < 100 && (await tab()).title !== "started"; i++) await new Promise(r => setTimeout(r, 100));
+    assert.equal((await tab()).title, "started", `${name}: every part of the app answered (and the tab has the page's title)`);
+    const sent = spy.seen();
+    for (const never of ["Runtime.enable", "Network.enable", "Page.startScreencast", "Page.captureScreenshot"]) assert.ok(!sent.includes(never), `${name}: no ${never}`);
+    if (!sees) assert.ok(!sent.includes("Runtime.runIfWaitingForDebugger"), "without an emulation nothing is paused");
+    // Opened by the user: its history is kept without following the page.
+    spy.mark();
+    assert.deepEqual((await rb("history.list", { id })).visits.map(v => [v.url, v.title]), [[site.url("/app.html"), "started"]]);
+
+    // The network is recorded from the first look until the view stops looking.
+    assert.deepEqual((await rb("network.list", { id })).requests, [], "nothing was recorded in the background");
+    await rb("view.navigate", { window: w.windowId, url: site.url("/env.html") });
+    await rb("network.stop", { id });
+    await rb("view.navigate", { window: w.windowId, url: site.url("/upload.html") });
+    const paths = (await rb("network.list", { id })).requests.map(r => new URL(r.url).pathname);
+    assert.ok(paths.includes("/env.html") && !paths.includes("/upload.html"), `recorded only while looked at: ${paths}`);
+    assert.ok(spy.seen().includes("Network.disable"));
+
+    // The emulation reaches every worker and frame, also after the Network domain was on and off.
+    if (sees) {
+      await rb("view.navigate", { window: w.windowId, url: site.url("/app.html") });
+      for (let i = 0; i < 100 && (await tab()).title !== "started"; i++) await new Promise(r => setTimeout(r, 100));
+      await rb("grants.grant", { identityId: id, kinds: ["control"], minutes: 5, sites: "any" });
+      let seen = {};
+      for (let i = 0; i < 50 && !seen.iframe; i++) { await new Promise(r => setTimeout(r, 100)); seen = JSON.parse(json(await k.call("tools.call", { name: "pkm.realbrowser/read", arguments: { window: w.windowId, what: "text", selector: "#parts" } })).text || "{}").seen ?? {}; }
+      assert.deepEqual(seen, { dedicated: sees, nested: sees, shared: sees, service: sees, iframe: sees });
+    }
+    await rb("close", { window: w.windowId });
+  }
 });
