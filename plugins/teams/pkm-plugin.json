@@ -6,7 +6,7 @@
     "zh-hans": "Teams"
   },
   "description": "Optional (Preview): write “pkm status” in your own Microsoft Teams chat, from your phone, and PKM answers there: your computers, what runs, what is wrong and what waits for you. View only, off by default. It reads and writes only that chat, in the Teams app you are signed in to on a Windows computer that is on, with Desktop Control. No bot, app registration or admin.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",

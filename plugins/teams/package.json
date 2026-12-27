@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-teams",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Your own Microsoft Teams chat as PKM's control room: write pkm status there from your phone, PKM answers there with the state of your computers.",
   "type": "module",
   "private": true,
@@ -16,9 +16,6 @@
     "minKernel": "0.3.0",
     "platforms": [
       "any"
-    ],
-    "dependencies": {
-      "pkm.desktop": "^0.5.0"
-    }
+    ]
   }
 }

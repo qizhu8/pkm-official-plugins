@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 29,
+  "sequence": 30,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -861,6 +861,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.1",
+          "minKernel": "0.3.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "e9d5ce91bcfbfcfff988e368f1e8e4fe4483533f786241f662b54e68c7dd7cb1",
+            "size": 132928,
+            "path": "artifacts/pkm.teams-0.3.1.tgz"
+          },
+          "manifestSha256": "fc33b3c9df598cb2da99e7dded3650d159a6ce0cfa988db78fa089b1e1215234",
+          "changelog": "- Teams can be installed on computers without Desktop Control again (Linux, macOS), so that they are in the answer with\n  their tasks and problems. The Windows computer that answers still needs Desktop Control 0.5.0 or later.",
+          "publishedAt": "2026-12-27T10:21:01.765Z"
+        },
+        {
           "version": "0.3.0",
           "minKernel": "0.3.0",
           "pluginApi": 3,
@@ -1176,30 +1193,6 @@
           "changelog": "pkm.phone-notify 0.4.1"
         },
         {
-          "version": "1.11.0",
-          "plugins": {
-            "pkm.phone-notify": "0.4.1",
-            "pkm.teams": "0.3.0"
-          },
-          "changelog": "pkm.phone-notify 0.4.1, pkm.teams 0.3.0"
-        },
-        {
-          "version": "1.10.0",
-          "plugins": {
-            "pkm.phone-notify": "0.4.0",
-            "pkm.teams": "0.2.0"
-          },
-          "changelog": "pkm.phone-notify 0.4.0, pkm.teams 0.2.0"
-        },
-        {
-          "version": "1.9.0",
-          "plugins": {
-            "pkm.phone-notify": "0.3.0",
-            "pkm.teams": "0.1.0"
-          },
-          "changelog": "pkm.phone-notify 0.3.0, pkm.teams 0.1.0"
-        },
-        {
           "version": "1.8.0",
           "plugins": {
             "pkm.phone-notify": "0.3.0"
@@ -1265,5 +1258,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T10:20:24.602Z"
+  "generatedAt": "2026-12-27T10:21:01.765Z"
 }

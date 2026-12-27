@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Teams can be installed on computers without Desktop Control again (Linux, macOS), so that they are in the answer with
+  their tasks and problems. The Windows computer that answers still needs Desktop Control 0.5.0 or later.
+
 ## 0.3.0
 
 - **Ask PKM in your own Teams chat.** Write `pkm status` there from your phone; PKM answers there how your computers are and what
