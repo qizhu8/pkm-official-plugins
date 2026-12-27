@@ -1,5 +1,8 @@
 //! A pretend Teams for tests, built from the element tree of a real one (`fixtures/teams-own-chat.txt`: ids masked with
 //! `#`, texts only as lengths). Time passes only when the code under test sleeps.
+//!
+//! The link that fills in a text behaves as the real one did (Teams 26351): from another page the text comes in once, about
+//! a second later; with the chat open it may not come in at all or come in twice; a draft is left alone.
 
 use super::teams::{Node, Teams};
 use serde_json::{json, Value};
@@ -43,6 +46,14 @@ pub struct Sim {
     then: Vec<(String, Value)>,
     /// The link does not fill the editor, or puts this in.
     fills: Option<String>,
+    /// How often a text comes in when the chat was open already: 0 or 2.
+    when_open: usize,
+    /// The own chat while another page is shown: its messages and its draft stay.
+    own: Option<Win>,
+    /// Buttons missing in the app bar.
+    missing: Vec<String>,
+    /// Texts on their way into the own chat's editor.
+    coming: Vec<(u64, String)>,
     quit: bool,
     pub log: Vec<Value>,
     locked: bool,
@@ -52,11 +63,14 @@ pub struct Sim {
     delivery_ms: u64,
     /// The link puts its text in once more after so long.
     again_ms: Option<u64>,
-    /// When that is, and the text.
-    again: Option<(u64, String)>,
 }
 
 const SECRET: &str = "what somebody else wrote";
+/// A page of Teams without a chat.
+const PAGE: &str = "page";
+/// The masked ids of two buttons in the app bar, and the real ones.
+const APPS: [(&str, &str, &str); 2] = [("#-#fc-#ef#-b#-#", "ef56c0de-36fc-4ef8-b417-3d82ba9d073c", "calendar"), ("#-c#e-#-#f#-#", "20c3440d-c67e-4420-9f80-0e50c39693df", "calls")];
+const FILL_MS: u64 = 1_100;
 const PLACE: &str = "Type a message";
 
 impl Sim {
@@ -64,8 +78,8 @@ impl Sim {
         Sim {
             windows: vec![Win { chat: "48:notes".into(), messages: vec![], draft: String::new(), sending: 0 }], front: 77, shown: vec![], looked: 0,
             now: 1_000_000, idle_from: 0, placeholder: PLACE.into(), hints_stay: false, broken: String::new(), then: vec![],
-            fills: None, quit: false, log: vec![],
-            locked: false, looks: (0, 0), delivery_ms: 300, again_ms: None, again: None,
+            fills: None, when_open: 2, own: None, missing: vec![], coming: vec![], quit: false, log: vec![],
+            locked: false, looks: (0, 0), delivery_ms: 300, again_ms: None,
         }
     }
 
@@ -80,11 +94,21 @@ impl Sim {
                     w.messages.push((p["at"].as_u64().ok_or("at")?, p["text"].as_str().unwrap_or("").into()));
                 }
             }
-            "show" => match self.windows.get_mut(at) {
-                Some(w) => *w = Win { chat: text("chat"), messages: vec![(5, SECRET.into())], draft: text("draft"), sending: 0 },
-                None => self.windows.push(Win { chat: text("chat"), messages: vec![], draft: text("draft"), sending: 0 }),
+            "show" => {
+                if at >= self.windows.len() {
+                    self.windows.push(Win { chat: PAGE.into(), messages: vec![], draft: String::new(), sending: 0 });
+                }
+                self.go(at, &text("chat"));
+                if !text("draft").is_empty() {
+                    self.windows[at].draft = text("draft");
+                }
+            }
+            "whenOpen" => self.when_open = p["times"].as_u64().unwrap_or(0) as usize,
+            "missing" => self.missing.push(text("app")),
+            "draft" => match self.windows.iter_mut().chain(self.own.as_mut()).find(|w| w.chat == "48:notes") {
+                Some(w) => w.draft = text("text"),
+                None => self.own = Some(Win { chat: "48:notes".into(), messages: vec![], draft: text("text"), sending: 0 }),
             },
-            "draft" => self.windows[at].draft = text("text"),
             "close" => self.windows.clear(),
             "touch" => self.idle_from = self.now,
             "idle" => { self.now += p["ms"].as_u64().unwrap_or(0) }
@@ -97,10 +121,28 @@ impl Sim {
             "delivery" => self.delivery_ms = p["ms"].as_u64().unwrap_or(0),
             "again" => self.again_ms = p["ms"].as_u64(),
             "quit" => { self.windows.clear(); self.quit = true }
-            "log" => return Ok(json!({ "log": self.log, "front": self.front, "looks": [self.looks.0, self.looks.1], "drafts": self.windows.iter().map(|w| &w.draft).collect::<Vec<_>>() })),
+            "log" => return Ok(json!({ "log": self.log, "front": self.front, "looks": [self.looks.0, self.looks.1], "drafts": self.windows.iter().map(|w| &w.draft).collect::<Vec<_>>(), "own": self.draft() })),
             _ => return Err(format!("unknown request: sim.{op}")),
         }
         Ok(json!({}))
+    }
+
+    /// A window goes to another chat or page. The own chat keeps what is in it.
+    fn go(&mut self, at: usize, chat: &str) {
+        if self.windows[at].chat == chat {
+            return;
+        }
+        let new = if chat == "48:notes" { self.own.take() } else { Some(Win { chat: chat.into(), messages: vec![(5, SECRET.into())], draft: String::new(), sending: 0 }) }
+            .unwrap_or(Win { chat: chat.into(), messages: vec![], draft: String::new(), sending: 0 });
+        let old = std::mem::replace(&mut self.windows[at], new);
+        if old.chat == "48:notes" {
+            self.own = Some(old);
+        }
+    }
+
+    /// What is in the editor of the own chat, shown or not.
+    fn draft(&self) -> &str {
+        self.windows.iter().chain(self.own.as_ref()).find(|w| w.chat == "48:notes").map_or("", |w| &w.draft)
     }
 
     fn happens(&mut self, when: &str) {
@@ -112,11 +154,29 @@ impl Sim {
         }
     }
 
-    fn tree(&self, w: &Win) -> Vec<Node> {
+    fn tree(&self, w: &Win, main: bool) -> Vec<Node> {
         if self.broken == "asleep" {
             return parse().into_iter().take(6).collect();
         }
         let mut nodes = parse();
+        for (masked, id, name) in APPS {
+            let button = nodes.iter().position(|n| n.id == masked).unwrap();
+            if !main || self.missing.iter().any(|m| m == name) { nodes.remove(button); } else { nodes[button].id = id.into(); }
+        }
+        if !main {
+            nodes.retain(|n| n.id != "ms-searchux-input");
+        }
+        if w.chat == PAGE {
+            let part = |nodes: &[Node], id: &str| {
+                let i = nodes.iter().position(|n| n.id.starts_with(id)).unwrap();
+                i..nodes[i + 1..].iter().position(|n| n.depth <= nodes[i].depth).map_or(nodes.len(), |e| i + 1 + e)
+            };
+            for id in ["message-pane-layout-", "chat-header-"] {
+                let gone = part(&nodes, id);
+                nodes.drain(gone);
+            }
+            return nodes;
+        }
         let mut number = 0;
         for n in nodes.iter_mut() {
             if n.id.starts_with("chat-header-") {
@@ -176,7 +236,7 @@ impl Teams for Sim {
     fn outline(&mut self, window: isize) -> Result<Vec<Node>, String> {
         self.looks.0 += 1;
         self.looked = window as usize - 1;
-        self.shown = self.tree(&self.windows[self.looked].clone());
+        self.shown = self.tree(&self.windows[self.looked].clone(), self.looked == 0);
         Ok(self.shown.iter().cloned().map(|n| Node { name: String::new(), ..n }).collect())
     }
     fn texts(&mut self, index: usize) -> Result<Vec<Node>, String> {
@@ -188,7 +248,7 @@ impl Teams for Sim {
             self.log.push(json!({ "leak": win.chat }));
         }
         let id = self.shown[index].id.clone();
-        self.shown = self.tree(&win);
+        self.shown = self.tree(&win, self.looked == 0);
         let index = self.shown.iter().position(|n| n.id == id).ok_or("gone")?;
         let end = self.shown[index + 1..].iter().position(|n| n.depth <= self.shown[index].depth).map_or(self.shown.len(), |i| index + 1 + i);
         let out = self.shown[index..end].to_vec();
@@ -218,6 +278,16 @@ impl Teams for Sim {
         self.happens("pressed");
         Ok(())
     }
+    fn click(&mut self, index: usize) -> Result<(), String> {
+        let id = &self.shown[index].id;
+        let (_, _, name) = APPS.iter().find(|(_, real, _)| real == id).ok_or("not a page")?;
+        self.log.push(json!({ "page": name }));
+        if self.broken != "stuck" {
+            self.go(self.looked, PAGE);
+        }
+        self.happens("away");
+        Ok(())
+    }
     fn open(&mut self, link: &str) -> Result<(), String> {
         self.log.push(json!({ "open": link }));
         if self.broken == "link" {
@@ -226,13 +296,12 @@ impl Teams for Sim {
         let to = link.strip_prefix("msteams:/l/chat/").and_then(|l| l.split_once('/')).map(|(chat, _)| chat.to_string()).ok_or("no chat")?;
         // Teams without a window opens one.
         if self.windows.is_empty() {
-            self.windows.push(Win { chat: to.clone(), messages: vec![], draft: String::new(), sending: 0 });
+            self.windows.push(Win { chat: PAGE.into(), messages: vec![], draft: String::new(), sending: 0 });
         }
-        // An own window of that chat comes forward; else the main window goes there.
-        let at = self.windows.iter().position(|w| w.chat == to).unwrap_or(0);
-        if self.windows[at].chat != to {
-            self.windows[at] = Win { chat: to, messages: vec![], draft: String::new(), sending: 0 };
-        }
+        // It acts in the main window.
+        let at = 0;
+        let was_open = self.windows[at].chat == to;
+        self.go(at, &to);
         self.front = at as isize + 1;
         if let Some((_, message)) = link.split_once("?message=") {
             let mut bytes = Vec::new();
@@ -240,11 +309,16 @@ impl Teams for Sim {
             while let Some(b) = rest.next() {
                 bytes.push(if b == b'%' { u8::from_str_radix(&String::from_utf8_lossy(&[rest.next().unwrap(), rest.next().unwrap()]), 16).unwrap() } else { b });
             }
-            // The real one leaves a draft alone.
-            if self.windows[at].draft.is_empty() {
+            if was_open {
+                self.log.push(json!({ "wrong": "the chat was open" }));
+            }
+            if self.draft().is_empty() {
                 let text = self.fills.clone().unwrap_or(String::from_utf8(bytes).unwrap());
-                self.windows[at].draft += &text;
-                self.again = self.again_ms.map(|ms| (self.now + ms, text));
+                let at = self.now + FILL_MS;
+                for _ in 0..if was_open { self.when_open } else { 1 } {
+                    self.coming.push((at, text.clone()));
+                }
+                self.coming.extend(self.again_ms.map(|ms| (at + ms, text)));
             }
             self.happens("filled");
         } else {
@@ -260,8 +334,15 @@ impl Teams for Sim {
     }
     fn sleep(&mut self, ms: u64) {
         self.now += ms;
-        if self.again.as_ref().is_some_and(|(at, _)| self.now >= *at) {
-            self.windows[0].draft += &self.again.take().unwrap().1;
+        let now = self.now;
+        let (due, later) = std::mem::take(&mut self.coming).into_iter().partition(|(at, _)| now >= *at);
+        self.coming = later;
+        let due: Vec<(u64, String)> = due;
+        for (_, text) in due {
+            // One draft: every window that shows the chat has it.
+            for w in self.windows.iter_mut().chain(self.own.as_mut()).filter(|w| w.chat == "48:notes") {
+                w.draft += &text;
+            }
         }
     }
     fn locked(&mut self) -> bool {
@@ -315,7 +396,18 @@ mod tests {
         s.log.iter().filter(|l| l.get("press").is_some()).count()
     }
     fn opened(s: &Sim) -> usize {
+        // With the chat open the link does the wrong thing: that never happens.
+        assert!(!s.log.iter().any(|l| l.get("wrong").is_some()), "{:?}", s.log);
         s.log.iter().filter(|l| l.get("open").is_some()).count()
+    }
+    fn pages(s: &Sim) -> Vec<&str> {
+        s.log.iter().filter_map(|l| l["page"].as_str()).collect()
+    }
+    /// A session that has read the chat before, as when a question came from it.
+    fn known(s: &mut Sim) -> Session {
+        let mut session = Session::new("48:notes");
+        assert_eq!(wait(s, &mut session, json!({ "after": 1_800_000_000_000u64 }))["state"], "ok");
+        session
     }
 
     #[test]
@@ -360,7 +452,7 @@ mod tests {
             set(&mut s, "break", json!({ "what": what }));
             assert_eq!(read(&mut s, 0)["state"], "different", "{what}");
             assert_eq!(send(&mut s), "different", "{what}");
-            assert_eq!((pressed(&s), opened(&s)), (0, (what != "two-messages") as usize), "{what}");
+            assert_eq!((pressed(&s), opened(&s), pages(&s).len()), (0, (what != "two-messages") as usize, 0), "{what}");
         }
         for what in ["no-send", "two-send", "no-menu"] {
             let mut s = Sim::new();
@@ -379,16 +471,75 @@ mod tests {
     }
 
     #[test]
-    fn writes_the_answer_and_puts_the_old_window_back() {
+    fn leaves_the_chat_writes_the_answer_and_puts_the_old_window_back() {
+        for times in [0, 2] {
+            let mut s = Sim::new();
+            set(&mut s, "whenOpen", json!({ "times": times }));
+            assert_eq!(send(&mut s), "sent");
+            assert_eq!(s.windows[0].messages.last().unwrap().1, TEXT);
+            assert_eq!((pressed(&s), opened(&s), pages(&s), s.front), (1, 1, vec!["calendar"], 77));
+            let link = s.log[1]["open"].as_str().unwrap();
+            assert!(link.starts_with("msteams:/l/chat/48:notes/conversations?message=PKM%3A%202%20computers%0ADESK") && link.is_ascii());
+            // The chat stays open for reading, and the next answer goes the same way.
+            assert_eq!(read(&mut s, 1_800_000_000_000)["state"], "ok");
+            assert_eq!((send_text(&mut s, "PKM: later").as_str(), pressed(&s), opened(&s)), ("sent", 2, 2));
+        }
+    }
+
+    #[test]
+    fn the_pretend_link_fails_with_the_chat_open_as_the_real_one() {
+        for (times, draft) in [(0, String::new()), (2, "PKM: xPKM: x".into())] {
+            let mut s = Sim::new();
+            set(&mut s, "whenOpen", json!({ "times": times }));
+            s.open("msteams:/l/chat/48:notes/conversations?message=PKM%3A%20x").unwrap();
+            s.sleep(2000);
+            assert_eq!(s.draft(), draft);
+        }
+    }
+
+    #[test]
+    fn from_another_page_or_chat_one_link_is_enough() {
+        for chat in ["page", "19:abc@thread.v2"] {
+            let mut s = Sim::new();
+            let mut session = known(&mut s);
+            set(&mut s, "show", json!({ "chat": chat }));
+            assert_eq!(words(&answer(&mut s, &mut session, TEXT)), "sent");
+            assert_eq!((pressed(&s), opened(&s), pages(&s).len()), (1, 1, 0));
+            // Without having seen the chat before: first the chat alone, then away and back with the text.
+            let mut s = Sim::new();
+            set(&mut s, "show", json!({ "chat": chat }));
+            assert_eq!(send(&mut s), "sent");
+            assert_eq!((pressed(&s), opened(&s), pages(&s)), (1, 2, vec!["calendar"]));
+            assert_eq!(s.log[0]["open"], "msteams:/l/chat/48:notes/conversations");
+            assert!(!s.log.iter().any(|l| l.get("leak").is_some()));
+        }
+    }
+
+    #[test]
+    fn no_way_out_of_the_chat_no_link() {
         let mut s = Sim::new();
-        set(&mut s, "show", json!({ "chat": "19:abc@thread.v2" }));
-        assert_eq!(send(&mut s), "sent");
-        assert_eq!(s.windows[0].messages.last().unwrap().1, TEXT);
-        assert_eq!((pressed(&s), opened(&s), s.front), (1, 2, 77));
-        assert_eq!(s.log[0]["open"], "msteams:/l/chat/48:notes/conversations");
-        let link = s.log[1]["open"].as_str().unwrap();
-        assert!(link.starts_with("msteams:/l/chat/48:notes/conversations?message=PKM%3A%202%20computers%0ADESK") && link.is_ascii());
-        assert!(!s.log.iter().any(|l| l.get("leak").is_some()));
+        set(&mut s, "missing", json!({ "app": "calendar" }));
+        assert_eq!((send(&mut s).as_str(), pages(&s)), ("sent", vec!["calls"]));
+        let mut s = Sim::new();
+        set(&mut s, "missing", json!({ "app": "calendar" }));
+        set(&mut s, "missing", json!({ "app": "calls" }));
+        assert_eq!((send(&mut s).as_str(), opened(&s), pages(&s).len(), s.draft()), ("cannot-leave", 0, 0, ""));
+        // The button does nothing.
+        let mut s = Sim::new();
+        set(&mut s, "break", json!({ "what": "stuck" }));
+        let start = s.now;
+        assert_eq!((send(&mut s).as_str(), opened(&s), pages(&s).len()), ("cannot-leave", 0, 1));
+        assert!(s.now - start < 7000);
+    }
+
+    #[test]
+    fn the_chat_in_two_windows() {
+        // Only in its own window: the main one shows another page, so there is nothing to leave.
+        let mut s = Sim::new();
+        set(&mut s, "show", json!({ "chat": "page" }));
+        set(&mut s, "show", json!({ "window": 1, "chat": "48:notes" }));
+        // Then both windows show it, with the same draft: not one box with our text, so not sent.
+        assert_eq!((send(&mut s).as_str(), pressed(&s), opened(&s), pages(&s).len()), ("twice, left", 0, 1, 0));
     }
 
     #[test]
@@ -414,6 +565,15 @@ mod tests {
         assert_eq!(send(&mut s3), "draft");
         assert_eq!((s.windows[0].draft.as_str(), s2.windows[0].draft.as_str()), ("buy milk", "buy milk"));
         assert_eq!((pressed(&s), opened(&s), opened(&s2), opened(&s3)), (0, 0, 1, 0));
+        // One in the chat while another page is open: seen after the link, which leaves it alone.
+        for (draft, state) in [("buy milk", "draft"), ("PKM: old", "text-differs, left")] {
+            let mut s = Sim::new();
+            let mut session = known(&mut s);
+            set(&mut s, "show", json!({ "chat": "page" }));
+            set(&mut s, "draft", json!({ "text": draft }));
+            assert_eq!(words(&answer(&mut s, &mut session, TEXT)), state);
+            assert_eq!((pressed(&s), opened(&s), s.draft()), (0, 1, draft));
+        }
     }
 
     #[test]
@@ -437,7 +597,7 @@ mod tests {
     fn the_chat_changes_between_check_and_send() {
         let mut s = Sim::new();
         set(&mut s, "then", json!({ "when": "filled", "do": { "op": "then", "when": "texts", "do": { "op": "show", "chat": "19:abc@thread.v2", "draft": TEXT } } }));
-        assert_eq!(send(&mut s), "not-filled");
+        assert_eq!(send(&mut s), "changed, left");
         assert_eq!(pressed(&s), 0);
         assert!(!s.log.iter().any(|l| l.get("leak").is_some()));
     }
@@ -452,7 +612,7 @@ mod tests {
         }
         let mut s = Sim::new();
         set(&mut s, "fills", json!({ "text": "" }));
-        assert_eq!(send(&mut s), "not-filled");
+        assert_eq!((send(&mut s).as_str(), s.draft()), ("not-filled", ""));
     }
 
     #[test]
@@ -462,7 +622,7 @@ mod tests {
         set(&mut s, "idle", json!({ "ms": 59_000 }));
         assert_eq!(send(&mut s), "in-use");
         assert!(s.log.is_empty());
-        for (when, state, links) in [("opened", "in-use", 1), ("filled", "in-use, left", 2)] {
+        for (when, state, links) in [("opened", "in-use", 1), ("away", "in-use", 1), ("filled", "in-use, left", 2)] {
             let mut s = Sim::new();
             set(&mut s, "show", json!({ "chat": "19:abc@thread.v2" }));
             set(&mut s, "then", json!({ "when": when, "do": { "op": "touch" } }));
@@ -559,6 +719,6 @@ mod tests {
         set(&mut s, "lock", json!({}));
         let r = answer(&mut s, &mut Session::new("48:notes"), TEXT);
         assert_eq!((words(&r).as_str(), opened(&s), r["locked"].as_bool()), ("sent", 1, Some(true)));
-        assert!(r["times"]["delivered"].as_u64().unwrap() < 3000, "{r}");
+        assert!(r["times"]["delivered"].as_u64().unwrap() < 4000, "{r}");
     }
 }

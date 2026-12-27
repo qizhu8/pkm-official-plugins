@@ -137,6 +137,17 @@ impl Teams for RealTeams {
         }
     }
 
+    fn click(&mut self, index: usize) -> Result<(), String> {
+        let button = self.shown.get(index).ok_or("no such element")?;
+        unsafe {
+            // Teams' app bar offers only Toggle in some versions. Never both: that could be two presses.
+            match button.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                Ok(p) => p.Invoke(),
+                Err(_) => button.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId).and_then(|p| p.Toggle()),
+            }.map_err(|e| e.message())
+        }
+    }
+
     fn open(&mut self, link: &str) -> Result<(), String> {
         let link: Vec<u16> = link.encode_utf16().chain([0]).collect();
         // The shell wants a single-threaded apartment; ours is not.

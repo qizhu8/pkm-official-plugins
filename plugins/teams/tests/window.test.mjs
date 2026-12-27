@@ -34,7 +34,7 @@ async function setup(t) {
   let n = 0;
   const ask = async (text = "pkm status") => { await sim("say", { at: Date.now() + ++n, text }); await room.round(); await room.round(); };
   return { host, room, sim, ask, pushes, links, last: async () => (await room.state()).last, noPhone: () => { phone = false; },
-    log: async () => { const r = await sim("log"); return { opened: r.log.filter(l => l.open).length, pressed: r.log.filter(l => l.press).length, leaks: r.log.filter(l => l.leak).length, drafts: r.drafts, front: r.front, links: r.log.filter(l => l.open).map(l => l.open) }; } };
+    log: async () => { const r = await sim("log"); return { opened: r.log.filter(l => l.open).length, pressed: r.log.filter(l => l.press).length, leaks: r.log.filter(l => l.leak).length, drafts: r.drafts, own: r.own, front: r.front, links: r.log.filter(l => l.open).map(l => l.open), pages: r.log.filter(l => l.page).map(l => l.page), wrong: r.log.filter(l => l.wrong).length }; } };
 }
 
 test("sent: put in by the link to the own chat, pressed once, seen with Teams' sign", { skip }, async t => {
@@ -42,6 +42,7 @@ test("sent: put in by the link to the own chat, pressed once, seen with Teams' s
   await w.ask();
   const l = await w.last(), g = await w.log();
   assert.deepEqual([l.end, g.opened, g.pressed, g.drafts, g.front, w.pushes.length], ["sent", 1, 1, [""], 77, 0]);
+  assert.deepEqual([g.pages, g.wrong], [["calendar"], 0], "never a link while the chat is open");
   assert.match(decodeURIComponent(g.links[0]), /^msteams:\/l\/chat\/48:notes\/conversations\?message=PKM: nothing waits for you\n.+: online, PKM/);
   assert.ok(l.times.filled >= 1500 && l.times.delivered < 5000, JSON.stringify(l.times));
   // Its own answer is not a question.
@@ -57,13 +58,14 @@ for (const [name, prepare, end, more] of [
   ["somebody is there", w => w.sim("touch"), "in-use", { pressed: 0, opened: 0 }],
   ["somebody comes", w => w.sim("then", { when: "filled", do: { op: "touch" } }), "in-use", { pressed: 0, opened: 1 }],
   ["no sure Send button", w => w.sim("break", { what: "no-send" }), "different", { pressed: 0, opened: 0 }],
+  ["no way out of the chat", async w => { await w.sim("missing", { app: "calendar" }); await w.sim("missing", { app: "calls" }); }, "cannot-leave", { pressed: 0, opened: 0, own: "" }],
   ["Send refuses", w => w.sim("break", { what: "press" }), "not-sent", { pressed: 1, opened: 1 }],
 ]) test(`${name}: nothing is sent, the phone gets it`, { skip }, async t => {
   const w = await setup(t);
   await prepare(w);
   await w.ask();
   const l = await w.last(), g = await w.log();
-  assert.deepEqual([l.end, l.why, w.pushes.length], ["phone", end, 1]);
+  assert.deepEqual([l.end, l.why, w.pushes.length, g.wrong], ["phone", end, 1, 0]);
   for (const [k, v] of Object.entries(more)) assert.deepEqual(g[k], v, k);
   // It stays so: no second try, and no link that adds to what is there.
   await w.room.round();
@@ -87,6 +89,15 @@ test("the user goes to another chat while it is being written: not sent", { skip
   await w.ask();
   const g = await w.log();
   assert.deepEqual([g.pressed, g.leaks], [0, 0]);
+});
+
+test("one answer after the other: each time away and back, and the chat stays open for reading", { skip }, async t => {
+  const w = await setup(t);
+  for (let i = 1; i <= 3; i++) {
+    await w.ask();
+    const g = await w.log();
+    assert.deepEqual([(await w.last()).end, g.pressed, g.opened, g.pages.length, g.wrong, (await w.room.state()).window], ["sent", i, i, i, 0, "ok"]);
+  }
 });
 
 test("nobody there after a while: the waiting question is answered then", { skip }, async t => {

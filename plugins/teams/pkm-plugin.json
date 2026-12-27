@@ -103,10 +103,10 @@
   },
   "files": {
     "dist/index.js": "80922c0eb1acf583ecae0daa9b88d4937d0a8006f6ef4728f1300d2b56adf688",
-    "ui/app.js": "9d1a27e10eb996bf6df0cea6a686bf1ab36cee7c2bf08bf80fae9e513a8a84b3",
+    "ui/app.js": "f5e0549c7293e6800dcad20ec324539ff9327ec02aa256d069b4ced3a2683bd6",
     "ui/index.html": "7d69248097d627ca3f6058ab2b9bcc38b7219d2514adf6cfc44e822f39bbf750",
-    "ui/locales/en.js": "25ce32d57ffaf5debd0add9a489086c206d4c5666c09124f5d0d3939288a32e9",
-    "ui/locales/zh-hans.js": "37c97dc6d9ea7c249049e5d412a4f4f23822b6fb4ec06640de3bfa5f86a6e712",
+    "ui/locales/en.js": "c0fef4920e41bb9723729a45b7f754c1f69ac08861a53cb4f9d9878ecb09e97f",
+    "ui/locales/zh-hans.js": "65451c6b876bc7d3e20b1e1af4cd9ba0f61eba8464418ffd4237f172720ebcde",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

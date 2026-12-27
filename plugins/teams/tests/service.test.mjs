@@ -59,7 +59,7 @@ test("without a phone it waits until nobody is there, at most ten minutes", asyn
 });
 
 test("something in the box: nothing is sent again; the phone gets it, settings say what blocks", async () => {
-  for (const [result, end, left] of [["draft", "draft"], ["leftover, left", "leftover", true], ["twice, left", "twice", true], ["text-differs, left", "text-differs", true], ["in-use, left", "in-use", true], ["different", "different"], ["not-sent, left", "not-sent", true]]) {
+  for (const [result, end, left] of [["draft", "draft"], ["leftover, left", "leftover", true], ["twice, left", "twice", true], ["text-differs, left", "text-differs", true], ["in-use, left", "in-use", true], ["different", "different"], ["cannot-leave", "cannot-leave"], ["not-sent, left", "not-sent", true]]) {
     for (const phone of ["delivered", "none"]) {
       const w = await world().on();
       w.phone = phone;

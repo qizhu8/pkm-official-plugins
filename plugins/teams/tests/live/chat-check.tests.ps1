@@ -6,13 +6,13 @@ $ErrorActionPreference = 'Stop'
 $tree = Get-Content "$PSScriptRoot/../../../desktop/helper/fixtures/teams-own-chat.txt" | ForEach-Object {
   if ($_ -match '^(\d+) (\w+) id=\[(.*?)\] text=(\d+) ?(.*)$') {
     $all, $depth, $kind, $id, $length, $patterns = $Matches[0..5]
-    $can = @(@{ Invoke = 'Invoke'; ExpandCollapse = 'Expand'; SelectionItem = 'Select' }.GetEnumerator() | Where-Object { $patterns -split '[, ]' -contains $_.Key } | ForEach-Object { $_.Value })
+    $can = @(@{ Invoke = 'Invoke'; ExpandCollapse = 'Expand'; SelectionItem = 'Select'; Toggle = 'Toggle' }.GetEnumerator() | Where-Object { $patterns -split '[, ]' -contains $_.Key } | ForEach-Object { $_.Value })
     @{ Depth = [int]$depth; Kind = $kind; Id = $id; Name = 'x' * [int]$length; Can = $can }
   }
 }
 function Reset([hashtable]$with = @{}) {
   $script:Report = @()
-  $script:Fake = @{ Chat = '48:notes'; Box = @(); Messages = @(); Menu = $false; Deleted = @(); Links = @(); Front = '1'; Unread = $false; Twice = $false; UserSends = $true; Answers = @{}; Swap = $false; Pressed = @(); Leaks = 0; MenuOpened = 0 }
+  $script:Fake = @{ Chat = '48:notes'; Box = @(); Messages = @(); Menu = $false; Deleted = @(); Links = @(); Front = '1'; Unread = $false; Twice = $false; UserSends = $true; Answers = @{}; Swap = $false; NoPage = $false; Pressed = @(); Leaks = 0; MenuOpened = 0 }
   foreach ($k in $with.Keys) { $Fake[$k] = $with[$k] }
 }
 function New-Node($depth, $kind, $id, $name, $can, $key) { [pscustomobject]@{ Depth = $depth; Kind = $kind; Id = $id; Name = $name; Can = @($can); Key = $key; Element = $null } }
@@ -20,10 +20,12 @@ function New-Node($depth, $kind, $id, $name, $can, $key) { [pscustomobject]@{ De
 function Start-Access { }
 function Get-TeamsWindows { 'main' }
 function Get-Nodes($window) {
+  if ($Fake.Chat -eq 'page') { return (New-Node 0 'Pane' '' '' @() 'p'), (New-Node 5 'Document' 'RootWebArea' '' @() 'd') }
   $out = New-Object System.Collections.ArrayList; $n = 0; $m = 0; $box = 0
   foreach ($x in $tree) {
     $n++; $id = $x.Id; $name = $x.Name
     if ($id -like 'timestamp-*') { $m++ }
+    if ($id -eq '#-#fc-#ef#-b#-#' -and -not $Fake.NoPage) { $id = 'ef56c0de-36fc-4ef8-b417-3d82ba9d073c' }
     if ($id -like 'chat-header-*') { $id = "chat-header-$($Fake.Chat)" } else { $id = $id.Replace('#', "$m") }
     if ($x.Kind -eq 'TreeItem' -and $n -eq 65) { $name = "Sam Lee (You)$(if ($Fake.Unread) { ', Unread' }), 9:41" }
     if ($x.Kind -eq 'Text' -and $x.Depth -eq 15 -and $n -eq 187) { $name = 'Sam Lee (You)' }
@@ -57,6 +59,7 @@ function Get-Name($node) {
 function Test-Selected($node) { $node.Key -eq 'k65' }
 function Use-Pattern($node, [string]$what) {
   $Fake.Pressed += "$what $($node.Kind) $(if ($node.Kind -eq 'MenuItem') { $node.Name })".Trim()
+  if ($what -eq 'Toggle') { $Fake.Chat = 'page' }
   if ($what -eq 'Select') { $Fake.Chat = '48:notes'; $Fake.Unread = $false }
   if ($what -eq 'Expand') { $Fake.Menu = $true }
   if ($what -eq 'Collapse') { $Fake.Menu = $false }
@@ -65,6 +68,8 @@ function Use-Pattern($node, [string]$what) {
 function Open-Link([string]$link) {
   $Fake.Links += $link
   $text = [uri]::UnescapeDataString(($link -split '[?]message=')[1])
+  if ($Fake.Chat -eq '48:notes') { throw 'a link while the chat is open' }
+  $Fake.Chat = '48:notes'
   if ($Fake.Box.Count) { return } # the real one leaves a draft alone
   $Fake.Box = @($text -split "`n") * $(if ($Fake.Twice) { 2 } else { 1 })
 }
@@ -101,8 +106,10 @@ Check 'one link, to the own chat' ($Fake.Links.Count -eq 1 -and $Fake.Links[0].S
 Check 'the box' (Has 'in the box once, 5 pieces') $true
 Check 'the message' (Has 'web address is a link: True, preview or card: False, stars still there: True, id is a time: True') $true
 Check 'its id' $test.Id '1700000000001'
-Check 'nothing was pressed' $Fake.Pressed.Count 0
+Check 'only Calendar was pressed' ($Fake.Pressed -join ', ') 'Toggle Button'
 
+Reset @{ NoPage = $true }; $stuck = Test-Text
+Check 'no Calendar: no link' "$($Fake.Links.Count) $(Has 'could not go to Calendar')" '0 True'
 Reset @{ Twice = $true }; $twice = Test-Text
 Check 'twice in the box: not used' ("$twice" + (Has 'text in the box 2 times; not used')) 'True'
 Reset @{ UserSends = $false }; $none = Test-Text

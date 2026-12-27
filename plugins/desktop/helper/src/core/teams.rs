@@ -6,8 +6,10 @@
 //!   missing, double or elsewhere than expected is `different`: nothing is done, nothing is guessed.
 //! - Texts are fetched only from a chat whose id is the allowed one, and given on only if it still is afterwards.
 //! - Teams' editor takes no text through UI Automation (the editor undoes `SetValue`). The answer comes in by Teams' own
-//!   link that opens a chat with a prefilled message, and only the Send button is pressed (`Invoke`). The link brings
-//!   Teams to the front, so all this happens only while nobody uses the computer, and ends when somebody does.
+//!   link that opens a chat with a prefilled message, and only the Send button is pressed (`Invoke`). That link is reliable
+//!   only from elsewhere: with the chat open the text comes in once, twice or not at all. So Teams goes to its Calendar page first.
+//! - The link brings Teams to the front, so all this happens only while nobody uses the computer, and ends when somebody
+//!   does.
 
 use serde_json::{json, Value};
 
@@ -33,6 +35,8 @@ pub trait Teams {
     /// The id an element has now; an error when it is gone.
     fn id(&mut self, index: usize) -> Result<String, String>;
     fn invoke(&mut self, index: usize) -> Result<(), String>;
+    /// Presses a button that may offer to be toggled instead of invoked.
+    fn click(&mut self, index: usize) -> Result<(), String>;
     /// Opens a link of Teams' own scheme.
     fn open(&mut self, link: &str) -> Result<(), String>;
     /// Since the last input of the user, on this computer as a whole.
@@ -61,6 +65,11 @@ const PANE: &str = "message-pane-layout-";
 const EDITOR: &str = "new-message-";
 const MENU: &str = "sendMessageCommands-popup-";
 const BODY: &str = "message-body-";
+/// Only the main window has the search box and the app bar.
+const SEARCH: &str = "ms-searchux-input";
+/// Pages of Teams without a chat, by the ids of these apps (their buttons in the app bar carry them): Calendar, Calls. Not
+/// Activity: it opens other people's messages.
+const PAGES: [&str; 2] = ["ef56c0de-36fc-4ef8-b417-3d82ba9d073c", "20c3440d-c67e-4420-9f80-0e50c39693df"];
 const SIGN: &str = "read-status-icon-";
 const CONTENT: &str = "content-";
 
@@ -247,6 +256,7 @@ fn link(chat: &str, message: Option<&str>) -> String {
 }
 
 const STEP_MS: u64 = 200;
+const LEAVE_MS: u64 = 5_000;
 const OPEN_MS: u64 = 15_000;
 const FILL_MS: u64 = 15_000;
 const SHOWN_MS: u64 = 15_000;
@@ -273,14 +283,6 @@ impl Pending {
     fn delivered(&self, all: &[Message]) -> bool {
         all.iter().any(|m| self.is(m) && m.id.is_some() && m.sent)
     }
-}
-
-/// The editors of the own chat, by window, each with the hints it shows when it is empty.
-#[derive(Debug, Clone, PartialEq, Default)]
-struct Editors {
-    hints: Vec<(isize, Vec<String>)>,
-    /// Exactly our text is in one already, left from an earlier try.
-    filled: bool,
 }
 
 /// One answer on its way.
@@ -336,6 +338,8 @@ pub struct Session {
     /// The only Teams window, with the parts of its last outline, and when that was.
     kept: Option<(isize, Chat, u64)>,
     pending: Option<Pending>,
+    /// What an empty editor of this chat shows, from the last time one was seen.
+    hints: Option<Vec<String>>,
     /// Looks at the chat made while waiting, and how long Teams took to answer them.
     reads: u64,
     read_ms: u64,
@@ -343,7 +347,7 @@ pub struct Session {
 
 impl Session {
     pub fn new(chat: &str) -> Self {
-        Session { allowed: chat.into(), kept: None, pending: None, reads: 0, read_ms: 0 }
+        Session { allowed: chat.into(), kept: None, pending: None, hints: None, reads: 0, read_ms: 0 }
     }
 
     /// The allowed chat in every window that shows it, or why there is none. Cheap while nothing changes: one request for
@@ -353,6 +357,7 @@ impl Session {
         if let Some((w, chat, at)) = self.kept.take() {
             if windows == [w] && ui.now_ms() < at + KEEP_MS {
                 if let Some(snap) = texts(ui, &chat, &self.allowed) {
+                    self.learn(&snap);
                     self.kept = Some((w, chat, at));
                     return Ok(vec![(w, snap)]);
                 }
@@ -368,6 +373,7 @@ impl Session {
                 View::Open(chat) => {
                     // The user went on in the middle of it: the next look will say where to.
                     let Some(snap) = texts(ui, &chat, &self.allowed) else { return Err("changed") };
+                    self.learn(&snap);
                     found.push((w, snap));
                     if only {
                         self.kept = Some((w, chat, ui.now_ms()));
@@ -379,6 +385,15 @@ impl Session {
             }
         }
         if found.is_empty() { Err(why) } else { Ok(found) }
+    }
+
+    fn learn(&mut self, snap: &Snap) {
+        if let Some(hints) = empty_editor(snap.editor()) {
+            // Right after opening an editor may show nothing yet.
+            if self.hints.is_none() || hints.iter().any(|h| !bare(h).is_empty()) {
+                self.hints = Some(hints);
+            }
+        }
     }
 
     /// The messages newer than `after`. A long one comes without its text: it is a note of the user, not for us.
@@ -441,9 +456,13 @@ impl Session {
         match Run::begin(ui, idle_ms) {
             Err(why) => json!({ "state": why, "left": false }),
             Ok(mut run) => {
-                let state = match self.open_chat(ui, "", &mut run) {
-                    Ok(_) | Err("draft" | "leftover") => "ok",
-                    Err(why) => why,
+                // The link is only for a window that shows something else.
+                let state = match self.snaps(ui) {
+                    Ok(_) => "ok",
+                    Err(_) => match self.open_chat(ui, "", &mut run) {
+                        Ok(_) | Err("draft" | "leftover") => "ok",
+                        Err(why) => why,
+                    },
                 };
                 run.left = false;
                 run.end(ui, state)
@@ -453,33 +472,37 @@ impl Session {
 
     fn write(&mut self, ui: &mut dyn Teams, text: &str, run: &mut Run) -> Result<&'static str, &'static str> {
         let ours = bare(text);
-        let editors = match self.editors(ui, &ours) {
-            Ok(editors) => editors,
-            Err("draft" | "leftover") => self.settled(ui, &ours, run)?,
+        // Is our text there already, left from an earlier try? Or a draft of the user, which ends it here?
+        let there = match self.boxes(ui, &ours) {
+            Ok(there) => there,
+            Err("draft" | "leftover" | "changed") => self.settled(ui, &ours, run)?,
+            // Another page is open. A draft in the chat will show after the link, which leaves it alone.
+            Err("not-open") if self.hints.is_some() => false,
+            // It cannot be said what is open, or how an empty box looks: first the chat alone, then the same as when it was open.
             Err(_) => {
-                let editors = self.open_chat(ui, &ours, run)?;
+                let there = self.open_chat(ui, &ours, run)?;
                 run.time(ui, "opened");
-                editors
+                there
             }
         };
-        let mut before = Vec::new();
-        for (_, snap) in self.snaps(ui)? {
-            before.extend(messages(&snap.nodes).ok_or("different")?.iter().filter_map(|m| m.id));
-        }
-        for (w, _) in &editors.hints {
-            if !matches!(look(ui, *w, &self.allowed), View::Open(chat) if chat.send.is_some()) {
-                return Err("different");
+        if let Ok(snaps) = self.snaps(ui) {
+            for (w, snap) in snaps {
+                messages(&snap.nodes).ok_or("different")?;
+                if !matches!(look(ui, w, &self.allowed), View::Open(chat) if chat.send.is_some()) {
+                    return Err("different");
+                }
             }
+            self.kept = None;
         }
-        self.kept = None;
-        run.check(ui)?;
-        // A text that is there already only needs to be sent; another link would add to it.
-        if !editors.filled {
-            self.fill(ui, text)?;
+        // A text that is there already only needs to be sent.
+        if !there {
+            self.leave(ui, run)?;
+            run.time(ui, "away");
+            self.fill(ui, text, run)?;
         }
-        let window = self.filled(ui, &editors, &ours, run)?;
+        let window = self.filled(ui, &ours, run)?;
         run.time(ui, "filled");
-        self.press(ui, window, &editors, &ours, run)?;
+        let before = self.press(ui, window, &ours, run)?;
         run.left = false;
         run.time(ui, "pressed");
         let sent = Pending { before, text: ours };
@@ -504,25 +527,58 @@ impl Session {
         }
     }
 
-    /// How a text gets into the empty editor. The one place to change when Teams changes this.
-    fn fill(&self, ui: &mut dyn Teams, text: &str) -> Result<(), &'static str> {
-        ui.open(&link(&self.allowed, Some(text))).map_err(|_| "not-opened")
+    /// How a text gets into the empty editor. The one place to change when Teams changes this. Only from another page (`leave`).
+    fn fill(&self, ui: &mut dyn Teams, text: &str, run: &mut Run) -> Result<(), &'static str> {
+        run.check(ui)?;
+        ui.open(&link(&self.allowed, Some(text))).map_err(|_| "not-opened")?;
+        // From now on it may come in, also when nobody looks any more.
+        run.left = true;
+        Ok(())
     }
 
-    /// Opens the chat alone, without a text: a draft may be in it, and the empty editor shows its hints.
-    fn open_chat(&mut self, ui: &mut dyn Teams, ours: &str, run: &mut Run) -> Result<Editors, &'static str> {
+    /// Teams' main window goes to a page without a chat, unless it shows something else than the own chat already.
+    fn leave(&mut self, ui: &mut dyn Teams, run: &mut Run) -> Result<(), &'static str> {
+        self.kept = None;
+        let until = ui.now_ms() + LEAVE_MS;
+        let mut pressed = false;
+        loop {
+            run.check(ui)?;
+            let windows: Vec<(isize, Vec<Node>)> = ui.windows().into_iter().filter_map(|w| Some((w, ui.outline(w).ok()?))).collect();
+            // The link acts in the main window. If none can be told from the others, none may show the chat.
+            let main = |nodes: &[Node]| nodes.iter().any(|n| n.id == SEARCH);
+            let any = windows.iter().any(|(_, nodes)| main(nodes));
+            let there = windows.iter().find(|(_, nodes)| (main(nodes) || !any) && matches!(view(nodes, &self.allowed), View::Open(_) | View::Different));
+            let Some((w, _)) = there else { return Ok(()) };
+            if !pressed {
+                let nodes = ui.outline(*w).map_err(|_| "changed")?;
+                let button = |id: &str| {
+                    let found: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].kind == "Button" && nodes[i].id == id).collect();
+                    match found[..] { [one] => Some(one), _ => None }
+                };
+                let page = PAGES.iter().find_map(|id| button(id)).ok_or("cannot-leave")?;
+                ui.click(page).map_err(|_| "cannot-leave")?;
+                pressed = true;
+            } else if ui.now_ms() >= until {
+                return Err("cannot-leave");
+            }
+            ui.sleep(STEP_MS);
+        }
+    }
+
+    /// Opens the chat alone, without a text.
+    fn open_chat(&mut self, ui: &mut dyn Teams, ours: &str, run: &mut Run) -> Result<bool, &'static str> {
         ui.open(&link(&self.allowed, None)).map_err(|_| "not-opened")?;
         ui.sleep(STEP_MS);
         self.settled(ui, ours, run)
     }
 
-    /// The editors of the chat, once nothing changes in them any more.
-    fn settled(&mut self, ui: &mut dyn Teams, ours: &str, run: &mut Run) -> Result<Editors, &'static str> {
+    /// `boxes`, once nothing changes in them any more.
+    fn settled(&mut self, ui: &mut dyn Teams, ours: &str, run: &mut Run) -> Result<bool, &'static str> {
         let until = ui.now_ms() + OPEN_MS;
-        let mut since: Option<(Result<Editors, &'static str>, u64)> = None;
+        let mut since: Option<(Result<bool, &'static str>, u64)> = None;
         loop {
             run.check(ui)?;
-            let now = self.editors(ui, ours);
+            let now = self.boxes(ui, ours);
             let at = match since.take() { Some((first, at)) if first == now => at, _ => ui.now_ms() };
             let settled = ui.now_ms() >= at + SETTLE_MS;
             match &now {
@@ -538,69 +594,78 @@ impl Session {
         }
     }
 
-    /// Waits until the editor holds our text, exactly and once, and nothing changes it any more.
-    fn filled(&mut self, ui: &mut dyn Teams, editors: &Editors, ours: &str, run: &mut Run) -> Result<isize, &'static str> {
+    /// Waits until our text is in exactly one editor, once, and nothing changes it any more.
+    fn filled(&mut self, ui: &mut dyn Teams, ours: &str, run: &mut Run) -> Result<isize, &'static str> {
         let until = ui.now_ms() + FILL_MS;
-        let mut since: Option<(isize, String, u64)> = None;
+        let mut since: Option<(Vec<(isize, String)>, u64)> = None;
         loop {
             ui.sleep(STEP_MS);
-            let now = self.snaps(ui).unwrap_or_default().into_iter().find_map(|(w, snap)| {
-                let (_, hints) = editors.hints.iter().find(|(e, _)| *e == w)?;
-                Some((w, snap.written(hints))).filter(|(_, text)| !text.is_empty())
-            });
-            run.left |= now.is_some();
+            let snaps = self.snaps(ui);
+            let hints = self.hints.clone().unwrap_or_default();
+            let open = snaps.is_ok();
+            let now: Vec<(isize, String)> = snaps.unwrap_or_default().iter().map(|(w, snap)| (*w, snap.written(&hints))).filter(|(_, text)| !text.is_empty()).collect();
             run.check(ui)?;
             let late = ui.now_ms() >= until;
-            let Some((w, text)) = now else {
+            if now.is_empty() {
                 since = None;
                 if late {
-                    return Err(if run.left { "changed" } else { "not-filled" });
+                    // The chat is there and its box is empty: nothing came in.
+                    run.left = !open;
+                    return Err(if open { "not-filled" } else { "changed" });
                 }
                 continue;
-            };
-            let at = match since.take() { Some((w0, first, at)) if w0 == w && first == text => at, _ => ui.now_ms() };
+            }
+            let at = match since.take() { Some((first, at)) if first == now => at, _ => ui.now_ms() };
             if ui.now_ms() >= at + STABLE_MS {
-                return if text == ours { Ok(w) } else { Err(other_text(&text, ours)) };
+                return match &now[..] {
+                    [(w, text)] if text == ours => Ok(*w),
+                    [(_, text)] => {
+                        let why = other_text(text, ours);
+                        // The link leaves a draft alone: then nothing of ours is there.
+                        run.left = why != "draft";
+                        Err(why)
+                    }
+                    // The same chat in two windows, and both got it.
+                    _ => Err("twice"),
+                };
             }
             if late {
                 return Err("changed");
             }
-            since = Some((w, text, at));
+            since = Some((now, at));
         }
     }
 
-    /// Send, right after a last look at the whole window: still this chat, still exactly our text in its editor.
-    fn press(&mut self, ui: &mut dyn Teams, w: isize, editors: &Editors, ours: &str, run: &Run) -> Result<(), &'static str> {
+    /// Send, right after a last look at the whole window: still this chat, still exactly our text in its editor. Gives the
+    /// messages there were before.
+    fn press(&mut self, ui: &mut dyn Teams, w: isize, ours: &str, run: &Run) -> Result<Vec<u64>, &'static str> {
         self.kept = None;
         let View::Open(chat) = look(ui, w, &self.allowed) else { return Err("changed") };
         let button = chat.send.ok_or("different")?;
         let snap = texts(ui, &chat, &self.allowed).ok_or("changed")?;
-        let text = editors.hints.iter().find(|(e, _)| *e == w).map(|(_, hints)| snap.written(hints)).unwrap_or_default();
+        let text = snap.written(self.hints.as_deref().unwrap_or_default());
         if text != ours {
             return Err(other_text(&text, ours));
         }
+        let before = messages(&snap.nodes).ok_or("different")?.iter().filter_map(|m| m.id).collect();
         run.check(ui)?;
-        ui.invoke(button).map_err(|_| "not-sent")
+        ui.invoke(button).map_err(|_| "not-sent")?;
+        Ok(before)
     }
 
-    /// The editors of the allowed chat, when nothing is in them but, perhaps, exactly our text.
-    fn editors(&mut self, ui: &mut dyn Teams, ours: &str) -> Result<Editors, &'static str> {
-        let mut out = Editors::default();
-        for (w, snap) in self.snaps(ui)? {
-            let hints = match empty_editor(snap.editor()) {
-                Some(hints) => hints,
-                None => {
-                    let text = snap.written(&[]);
-                    if text != ours {
-                        return Err(if text.starts_with(bare(MARK).as_str()) { "leftover" } else { "draft" });
-                    }
-                    out.filled = true;
-                    Vec::new()
+    /// Whether exactly our text is in the box of the allowed chat; an error when something else is, or it is not open.
+    fn boxes(&mut self, ui: &mut dyn Teams, ours: &str) -> Result<bool, &'static str> {
+        let mut there = false;
+        for (_, snap) in self.snaps(ui)? {
+            if empty_editor(snap.editor()).is_none() {
+                let text = snap.written(self.hints.as_deref().unwrap_or_default());
+                if text != ours {
+                    return Err(if text.starts_with(bare(MARK).as_str()) { "leftover" } else { "draft" });
                 }
-            };
-            out.hints.push((w, hints));
+                there = true;
+            }
         }
-        Ok(out)
+        Ok(there)
     }
 
     /// One request of the plugin.
@@ -620,7 +685,13 @@ fn idle_of(p: &Value) -> u64 {
     p["idleMs"].as_u64().unwrap_or(60_000).max(30_000)
 }
 
-/// Why a text is not ours: seen in the real Teams is the prefilled one twice in a row.
+/// Why a text is not ours: the prefilled one twice in a row, another one of PKM or with ours in it, or the user's own.
 fn other_text(text: &str, ours: &str) -> &'static str {
-    if text.len() == 2 * ours.len() && text.strip_prefix(ours) == Some(ours) { "twice" } else { "text-differs" }
+    if text.len() == 2 * ours.len() && text.strip_prefix(ours) == Some(ours) {
+        "twice"
+    } else if text.contains(bare(MARK).as_str()) || text.is_empty() {
+        "text-differs"
+    } else {
+        "draft"
+    }
 }

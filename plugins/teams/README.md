@@ -9,9 +9,11 @@ Windows computer of yours.
 ## What you should know
 
 - **It reads and writes only your own chat.** Of another open chat it sees only that it is not yours.
-- **The computer must be on, not asleep, and Teams signed in.** It worked shortly after locking; hours are not tested yet.
-- **To answer, Teams comes to the front**, only when nobody used the computer for a minute or it is locked. Then the old
-  window comes back, if Windows allows it. Touch the mouse and it stops.
+- **The computer must be on, not asleep, and Teams signed in.** Locked computers are not fully tested yet.
+- **To answer, Teams comes to the front**, only when nobody used the computer for a minute or it is locked. It goes to
+  Calendar and back to your own chat, which stays open. Then the old window comes back, if Windows allows it. Touch the
+  mouse and it stops.
+- ***Calendar* or *Calls* must be in Teams' left bar.** Teams takes PKM's text reliably only when it comes from another page.
 - **A Teams update can stop it** until Desktop Control is updated. PKM then does nothing and tells you in Needs You.
 - **Answers are stored in Microsoft 365**: names of computers and plugins, numbers, and of what waits a short title and who
   asks. No contents, paths, passwords or chat titles.
@@ -26,8 +28,7 @@ It is off until you turn it on.
 
 1. On your Windows computer, install **Desktop Control** and **Teams** (Settings › Plugins).
 2. Settings › Teams › **Turn on**. Allow it once on the card in Needs You.
-3. Best: open your own chat once in its own window (right-click it in the list). Otherwise PKM opens it in the main window when
-   nobody is there.
+3. Leave your own chat in the main window, not in its own one. If it is not open, PKM opens it when nobody is there.
 
 Then try it: write `pkm status` on your phone and leave the computer alone for a minute.
 
@@ -56,6 +57,7 @@ computer to be free. Settings › Teams says what was in the way:
 | A draft of yours is in the box | send or delete it |
 | An unsent text of PKM is in the box | delete it |
 | The answer is shown, but maybe not sent | nothing; PKM never sends an answer twice |
+| PKM could not leave your own chat | put *Calendar* or *Calls* back into Teams' left bar |
 | Teams looks different | update Desktop Control |
 
 *Details* shows how long the last answer took and what reading costs.

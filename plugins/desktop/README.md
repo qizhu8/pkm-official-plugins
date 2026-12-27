@@ -185,10 +185,12 @@ own chat** in Microsoft Teams. You allow it once, on PKM's approval card, until 
 - It knows Teams by its signed package and the parts of its window by their ids, never by words. A missing or double part is
   `different`: nothing is done.
 - `teams.open` and `teams.send` work only while nobody used the computer for a minute, or it is locked, and end when you touch it.
-- **An answer is sent only if the box holds exactly its text, once, for 1.5 s, and again right before Send.** A draft of yours is
+- Teams' link fills in a text reliably only from another page; with the chat open it comes in once, twice or not at all. So `teams.send` goes to
+  Teams' Calendar (or Calls) page first, by the button in the app bar. Without one: `cannot-leave`, and no link.
+- **An answer is sent only if exactly one box holds exactly its text, once, for 1.5 s, and again right before Send.** A draft of yours is
   left alone. States: `sent` (Teams shows its sign for a sent message), `pending` (shown without the sign), `unconfirmed` (not
   seen), `draft`, `leftover` (an old text of PKM is in the box), `twice`, `text-differs`, `not-filled`, `not-opened`, `in-use`,
-  `no-teams`, `different`, `changed`, `not-sent`, `refused`. `left`: PKM's text is still in the box.
+  `cannot-leave`, `no-teams`, `different`, `changed`, `not-sent`, `refused`. `left`: PKM's text is still in the box.
 - `cost` in `teams.read` counts the looks at the chat (every 2 s) and the time they took.
 - When Teams changed: the ids are at the top of `helper/src/core/teams.rs`; the tests use a copy of a real window
   (`helper/fixtures`, ids masked, texts only as lengths).

@@ -4,7 +4,8 @@
 
 - **The plugin Teams can read and answer your own Teams chat** ("Your Name (You)"), after you allowed it once on PKM's card.
   It cannot name another chat. No mouse, keyboard, clipboard or pictures: the text comes in by Teams' own link, and *Send* is
-  pressed through Windows' accessibility interface, only when the box holds exactly that text, once.
+  pressed through Windows' accessibility interface, only when the box holds exactly that text, once. Teams goes to Calendar
+  first, because its link is reliable only from another page.
 - It opens the chat and answers only while nobody uses the computer, and stops when you touch it. The emergency stop of a task
   and *stop every session now* end it too.
 - Desktop helper 0.5.0 (rebuilt and re-pinned).

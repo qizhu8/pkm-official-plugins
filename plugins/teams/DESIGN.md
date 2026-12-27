@@ -1,7 +1,7 @@
 # Teams for PKM: design
 
-Status: version 1 (control room, view only) is built, versions 2 to 7 are not. The 10 runs with the chat id link and the
-licence answer are still open.
+Status: version 1 (control room, view only) is built, versions 2 to 7 are not. The link was found out in live tests on
+27 December (*The link* below). The licence answer is still open.
 
 **What it is.** A local Teams interface for PKM users. A fixed program reads and writes in the Teams window you are signed in to.
 No Microsoft Graph, app registration, admin, flow or key. Its users: the **control room** (`pkm status` in your own chat), later
@@ -24,7 +24,7 @@ my reading, not legal advice.
 | `new`: a line in the chat list changed | likely | no | no | live check |
 | `read`: last messages of the open chat | yes, short lock proven | no | opening does | proven for the own chat |
 | `open` a chat | yes, short lock proven | Teams comes to the front | yes | by link; from the list: live check |
-| `send` plain text | yes, short lock proven | 3 to 6 s in front | yes | proven for the own chat |
+| `send` plain text | link and Send yes; leaving the chat first is not proven | 3 to 6 s in front | yes | proven for the own chat, unlocked |
 | `undo`: delete own message | open | a menu opens | no | live check |
 | `reply` to one message, `edit` | no | yes | yes | only by typing or pasting, see below |
 
@@ -41,19 +41,24 @@ or a rule you made for that chat covers it. An agent can neither make nor change
 
 ## Text (B)
 
-**The link.** Few runs each, Teams 26351, English:
+**The link.** Live, Teams 26351, English:
 
-| Form | Result |
+| Where Teams was | Result |
 | --- | --- |
-| `chat/0/0?users=<address>` | text twice in 2 of 5 runs |
-| the same with a draft in the box | draft untouched, nothing added |
-| host name form with `users=` | once in 1 run |
-| `chat/48:notes/conversations?message=` | once in 2 of 2 runs, also from another chat |
+| the own chat was open, any form of the link | not predictable: nothing in 18 of 18 runs in a row; at other times once or twice |
+| Calendar page, or another page or chat | once, in all runs; 10 of 10 sent in a row, 1.1 to 2.1 s after the link, box empty afterwards |
+| a draft in the box | draft untouched, nothing added |
 
-The **chat id form leads**: no address to enter, and it cannot reach a wrong person. It is not documented together with `message=`. If the
-10 runs with sending fail, the control room reads in Teams and answers by phone notification. PKM always sends only exactly its
-text, once, unchanged for 1.5 s. The 7 extra letters in one run are probably a hint: an empty box holds texts of 14
-(the placeholder), 7 and 1 letters. PKM learns these from the empty box and ignores exactly those; anything else means "do not send".
+So the link is reliable **only from elsewhere**, and the form does not matter. PKM uses the chat id form
+(`chat/48:notes/conversations?message=`): no address, no wrong person. Microsoft does not document it together with `message=`.
+
+1. The chat is open: look for a draft or an old text of PKM first. Then **leave**: press *Calendar* in Teams' app bar (by the fixed id
+   of that app), or *Calls* if it is not there. Not *Activity*, which opens other people's messages. Wait until the own chat is
+   gone from the main window, at most 5 s. No such button, or it does nothing: no link, phone notification.
+2. One link with the text. Never while the own chat is open in the main window.
+3. Send only exactly our text, once, in exactly one box, unchanged for 1.5 s. An empty box shows a placeholder and hints. PKM
+   knows them from its earlier reads and ignores exactly those. Anything else means "do not send".
+4. The own chat stays open for reading.
 
 | Tier | When | What |
 | --- | --- | --- |
@@ -82,7 +87,7 @@ it ever comes: off by default, last input over 60 s ago, focus and chat checked 
 - **Two chats with the same name**: PKM cannot tell them apart in the list. It says so when you add one, and then notices
   messages only when the chat is open.
 - **Reading the text** means opening the chat: it becomes read, and others may see "Seen". Default: PKM tells you, and opens it only
-  when you say `pkm read 4`. A chat in its own window may avoid this; not proven.
+  when you say `pkm read 4`. A chat in its own window may avoid this; not proven, and the link acts in the main window.
 - **Channels**: ids end in `@thread.tacv2`, and a reply belongs to its first message (`parentMessageId`). There is a link to a
   channel post, but I found no documented link that fills in a text. Not in the first versions; the window structure is unknown.
 
@@ -113,7 +118,7 @@ line of help. Everything else is ignored. Answers start with `PKM:`. Waiting ite
 An answer names what kind of thing waits and who asks; a phone notification only how many.
 
 A question goes: **seen** (noted first, at most 10 min old) → **prepared** (other computers get 2 s, else "no answer yet") → **waits
-until nobody is there** → **filled** → **sent**. A draft of yours in the box, a doubled or a returned old text: not sent, phone notification,
+until nobody is there** → **away** (to Calendar) → **filled** → **sent**. A draft of yours in the box, a doubled or a returned old text: not sent, phone notification,
 settings say what to delete. Shown without the "sent" sign: **pending**. Not shown: **unconfirmed**. Neither is ever sent again. After a
 restart a noted question is not answered twice. Two computers: the one turned on last answers.
 When nobody is there, PKM opens the own chat itself, at most every 5 min.
@@ -140,7 +145,7 @@ Automate and OneDrive: a flow and folder per user. Work IQ or agent user as the 
 
 | | What | Still needs |
 | --- | --- | --- |
-| 1 | Control room, view only | 10 runs with the chat id link; sent text does not come back; long lock, display off; minimized; licence reading |
+| 1 | Control room, view only | leaving to Calendar while locked; long lock, display off; minimized; licence reading |
 | 2 | `pkm 7 yes` for waiting items, `pkm undo` | menu check; Delete found safely |
 | 3 | Added chats: "something new from Anna" | list check; same names; a long list that scrolls |
 | 4 | Draft, I send: 1:1 and group chats, *Copy* button | chat id link in other chats; effect on "Seen" |
@@ -150,5 +155,5 @@ Automate and OneDrive: a flow and folder per user. Work IQ or agent user as the 
 
 ## Live checks
 
-1. The user's 10 runs. 2. `tests/live/chat-check.ps1`: list line read and unread, opening from the list, text variants, menu,
+1. *Calendar* while locked. 2. `tests/live/chat-check.ps1`: list line read and unread, opening from the list, text variants, menu,
 delete, draft with the chat id link. 3. Locked 30 minutes or more with the display off; minimized; own window. 4. Another language.

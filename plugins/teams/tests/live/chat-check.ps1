@@ -3,7 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File chat-check.ps1
 #
 # Part 1  the chat list: how the line of your own chat looks, read and unread, and whether it can be opened from there
-# Part 2  a test message with lines, a web address, stars and an emoji: put into the box by a link; YOU send it.
+# Part 2  a test message with lines, a web address, stars and an emoji: put into the box by a link; YOU send it. The link is
+#         reliable only from another page, so Teams goes to Calendar first
 # Part 3  the menu of exactly that test message, and deleting it after you typed the word delete
 # At the end: the same link while a draft of yours is in the box
 #
@@ -60,6 +61,7 @@ function Test-Selected($node) { try { $node.Element.GetCurrentPattern([System.Wi
 function Use-Pattern($node, [string]$what) {
   switch ($what) {
     'Invoke' { $node.Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    'Toggle' { $node.Element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
     'Expand' { $node.Element.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
     'Collapse' { $node.Element.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }
     'Select' { $node.Element.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
@@ -91,6 +93,18 @@ function Get-Own {
 }
 function Wait-Own([int]$ms = 15000) {
   for ($t = 0; $t -le $ms; $t += 250) { $own = Get-Own; if ($own) { return $own }; Wait 250 }
+}
+
+# To Teams' Calendar page (or Calls), by the fixed id of that app.
+function Leave-Chat {
+  $own = Get-Own
+  if (-not $own) { return $true }
+  $page = foreach ($id in 'ef56c0de-36fc-4ef8-b417-3d82ba9d073c', '20c3440d-c67e-4420-9f80-0e50c39693df') { $own.Nodes | Where-Object { $_.Id -eq $id } | Select-Object -First 1 }
+  $page = @($page)[0]
+  if (-not $page) { return $false }
+  Use-Pattern $page $(if ($page.Can -contains 'Invoke') { 'Invoke' } else { 'Toggle' })
+  for ($n = 0; $n -lt 25; $n++) { Wait 200; if (-not (Get-Own)) { return $true } }
+  $false
 }
 
 # Letters and digits masked; known texts as <name>, <last>.
@@ -175,6 +189,7 @@ function Test-Text {
   }
   $token = 'pkmtest' + (Get-Random -Minimum 1000 -Maximum 9999)
   $text = "$token one`ntwo https://learn.microsoft.com/microsoftteams/`n**bold** *slanted*`n- item`n" + [char]::ConvertFromUtf32(0x1F600)
+  if (-not (Leave-Chat)) { Note '2: could not go to Calendar or Calls; no link opened'; return }
   Open-Link ('msteams:/l/chat/48:notes/conversations?message=' + [uri]::EscapeDataString($text))
   $box = $null; $steady = 0; $before = ''
   for ($t = 0; $t -lt 15000 -and $steady -lt 10; $t += 250) {
@@ -206,6 +221,7 @@ function Test-Text {
 function Test-Draft {
   [void](Ask 'Type the word  mydraft  into the box of your own chat, do NOT send it, then press Enter')
   $token = 'pkmtest' + (Get-Random -Minimum 1000 -Maximum 9999)
+  if (-not (Leave-Chat)) { Note '2: draft: could not go to Calendar or Calls'; return }
   Open-Link "msteams:/l/chat/48:notes/conversations?message=$token"
   Wait 5000
   $own = Get-Own

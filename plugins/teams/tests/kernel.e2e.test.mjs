@@ -94,7 +94,7 @@ test("update from 0.2.0, turn on, ask, answer, turn off", { skip, timeout: 240_0
   assert.ok(answered.last.totalMs < 15_000 && answered.cost.reads > 0, JSON.stringify(answered));
   const { log } = await d.sim("log");
   assert.deepEqual([log.filter(l => l.open).length, log.filter(l => l.press).length], [1, 1]);
-  assert.match(decodeURIComponent(log[0].open), /\?message=PKM: .*wait.*\n.+: online, PKM /s);
+  assert.match(decodeURIComponent(log.find(l => l.open).open), /\?message=PKM: .*wait.*\n.+: online, PKM /s);
 
   assert.equal((await teams("turn", { on: false })).on, false);
   await k.call("commands.invoke", { plugin: "pkm.desktop", command: "stop-all", args: {} });

@@ -19,7 +19,7 @@
     const l = s.last;
     if (!s.on || !l) return "";
     const why = l.end === "phone" ? l.why : l.end;
-    const text = { "in-use": "in-use", dropped: "in-use", draft: "draft", leftover: "leftover", twice: "leftover", "text-differs": "leftover", unconfirmed: "unconfirmed", pending: "pending", lost: "lost" }[why] ?? (l.end === "sent" ? null : "not-written");
+    const text = { "in-use": "in-use", dropped: "in-use", draft: "draft", leftover: "leftover", twice: "leftover", "text-differs": "leftover", unconfirmed: "unconfirmed", pending: "pending", lost: "lost", "cannot-leave": "cannot-leave" }[why] ?? (l.end === "sent" ? null : "not-written");
     if (!text && !l.left) return "";
     // Somebody was there: that is no problem when the phone got it.
     if (l.end === "phone" && text === "in-use") return "";

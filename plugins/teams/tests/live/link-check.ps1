@@ -1,3 +1,5 @@
+# Answered on 27 December (Teams 26351): the link is reliable only while the own chat is not open. See DESIGN.md, "The link".
+#
 # Which Teams link puts a text into your own chat exactly once?
 #
 #   powershell -ExecutionPolicy Bypass -File link-check.ps1 -Address you@company.com
