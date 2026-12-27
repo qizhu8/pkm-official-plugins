@@ -5,203 +5,8 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 28,
+  "sequence": 29,
   "plugins": [
-    {
-      "id": "example.hello",
-      "name": "Hello",
-      "description": "Template plugin: one command, one MCP tool, one capability and one view.",
-      "optional": true,
-      "versions": [
-        {
-          "version": "1.3.3",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "ed2198b70ffef3c88266862adcb2e7b0d2642fb4bcb9bb0944305aeb1d883a5d",
-            "size": 108542,
-            "path": "artifacts/example.hello-1.3.3.tgz"
-          },
-          "manifestSha256": "c3d81dd6108457e813157e5938ca13ed12a72b5d1dfab5e65dfc39bfcf7976ed",
-          "changelog": "- UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for permissions; no change in behaviour).",
-          "publishedAt": "2026-12-24T05:06:58.263Z"
-        },
-        {
-          "version": "1.3.2",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "cbd87a5cd2e5f8d8755d3e675515db3c782061e8bef6a02cc3dfecbf7fe0d959",
-            "size": 103787,
-            "path": "artifacts/example.hello-1.3.2.tgz"
-          },
-          "manifestSha256": "cb5a24ad19b1326486ab0a5b1260b494f1f72ee1f4c0c3aad3e498055b560838",
-          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
-          "publishedAt": "2026-12-22T09:48:55.942Z"
-        },
-        {
-          "version": "1.3.1",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "96ce15f1690e96cab5c9f60263ad44caaa9aeaf9f74666554b0c3530c614a94e",
-            "size": 102634,
-            "path": "artifacts/example.hello-1.3.1.tgz"
-          },
-          "manifestSha256": "88203a6c740fc5f5bed599c3579f26753d3ba6d38abd4675cce052a2dc674da9",
-          "changelog": "- UI kit refreshed with SDK 1.76 (status dots and flow-node states; no change in behaviour).",
-          "publishedAt": "2026-12-22T05:15:39.520Z"
-        },
-        {
-          "version": "1.3.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "f055c3bbe5e699d134a0616079cc5eae253d5c2ef7fc15c041f69fa27356fe3c",
-            "size": 102372,
-            "path": "artifacts/example.hello-1.3.0.tgz"
-          },
-          "manifestSha256": "be0a0cabbe4538e25cfc340dd78b5393fb73de9f71bedec5d39a40fdebafd3df",
-          "changelog": "- Template: a `setup` section (what you get, what changes) for the install consent and the tour.",
-          "publishedAt": "2026-12-22T04:37:12.595Z"
-        },
-        {
-          "version": "1.2.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "a9630d62e5c463241a39c7c719944a61f4ab7ae9d89a0815b8f4bea3c66b4bdf",
-            "size": 83686,
-            "path": "artifacts/example.hello-1.2.0.tgz"
-          },
-          "manifestSha256": "31e9c15371c732a5f9951fc697f3302a946970c4fcb9b34857ccd68497873208",
-          "changelog": "- Current PKM UI kit; name, command and setting titles in all 11 PKM languages (passes `pkm-plugin check`).",
-          "publishedAt": "2026-12-20T23:39:12.652Z"
-        },
-        {
-          "version": "1.1.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "56c468a714892376fee6e2d38dcc1e99729d3844cd677a492cd53ed40670ed39",
-            "size": 68597,
-            "path": "artifacts/example.hello-1.1.0.tgz"
-          },
-          "manifestSha256": "892ed4466dd70b9251ee9e51680cdc6088c2360e0536d4bdbeb9567fdeed71b2",
-          "changelog": "- Pilot update: published from the plugin repository.",
-          "publishedAt": "2026-12-19T04:29:06.746Z"
-        },
-        {
-          "version": "1.0.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "d2dc52a24a576aa07870092a42b8bfdfd6af2c5173186fad72f94d47b6a0004c",
-            "size": 68597,
-            "path": "artifacts/example.hello-1.0.0.tgz"
-          },
-          "manifestSha256": "dedca72de523e4733c43b97b6ab7815042acba3d2783f3d2b96928a7a3551cc2",
-          "changelog": "- Template plugin: one command, one MCP tool, one capability and one view.",
-          "publishedAt": "2026-12-19T04:29:02.810Z"
-        }
-      ]
-    },
-    {
-      "id": "example.hello-greeter",
-      "name": "Hello Greeter",
-      "description": "Pilot suite member: greets twice through Hello's example.greeting capability.",
-      "optional": true,
-      "versions": [
-        {
-          "version": "1.0.2",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "dependencies": {
-            "example.hello": "^1.0.0"
-          },
-          "artifact": {
-            "sha256": "d2785265a865b28bbc40f8230e03da9474b886160606367c11bcdf6bb66a1f75",
-            "size": 1002,
-            "path": "artifacts/example.hello-greeter-1.0.2.tgz"
-          },
-          "manifestSha256": "44bfa8732fa85f6b71a6305ab719fad21046e60016c5580f347b61f5db205083",
-          "changelog": "- Rebuilt with PKM SDK 1.91 and re-pinned (no change in behaviour).",
-          "publishedAt": "2026-12-24T05:06:58.263Z"
-        },
-        {
-          "version": "1.0.1",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "dependencies": {
-            "example.hello": "^1.0.0"
-          },
-          "artifact": {
-            "sha256": "b44d5a3b4eecab477386b1f476cb22e3f602a45fc842758e359b5db8b77b5e6d",
-            "size": 935,
-            "path": "artifacts/example.hello-greeter-1.0.1.tgz"
-          },
-          "manifestSha256": "ad27a9d6bb0dfab6bbdac56de21c3e1ce28f674687c3c833e99c7fc2f75fb850",
-          "changelog": "- Rebuilt with SDK 1.74 (no change in behaviour).",
-          "publishedAt": "2026-12-22T04:37:12.595Z"
-        },
-        {
-          "version": "1.0.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.42.0",
-          "platforms": [
-            "any"
-          ],
-          "dependencies": {
-            "example.hello": "^1.0.0"
-          },
-          "artifact": {
-            "sha256": "b33676670ab2c92e4bfbdf72bdba66af509ca36a4a28a5626bb3af28f95d9f90",
-            "size": 625,
-            "path": "artifacts/example.hello-greeter-1.0.0.tgz"
-          },
-          "manifestSha256": "a42070e6edd0ed0af860d74f73c1d3335c23a897125138fc499262207829d9f7",
-          "changelog": "- First version: greet-twice.",
-          "publishedAt": "2026-12-19T04:29:02.810Z"
-        }
-      ]
-    },
     {
       "id": "pkm.realbrowser",
       "name": "Real Browser",
@@ -1114,69 +919,6 @@
   ],
   "suites": [
     {
-      "id": "hello",
-      "name": "Hello suite (pilot)",
-      "description": "Pilot: the template plugin and a plugin that depends on it.",
-      "versions": [
-        {
-          "version": "1.6.0",
-          "plugins": {
-            "example.hello": "1.3.3",
-            "example.hello-greeter": "1.0.2"
-          },
-          "changelog": "example.hello 1.3.3, example.hello-greeter 1.0.2"
-        },
-        {
-          "version": "1.5.0",
-          "plugins": {
-            "example.hello": "1.3.2",
-            "example.hello-greeter": "1.0.1"
-          },
-          "changelog": "example.hello 1.3.2, example.hello-greeter 1.0.1"
-        },
-        {
-          "version": "1.4.0",
-          "plugins": {
-            "example.hello": "1.3.1",
-            "example.hello-greeter": "1.0.1"
-          },
-          "changelog": "example.hello 1.3.1, example.hello-greeter 1.0.1"
-        },
-        {
-          "version": "1.3.0",
-          "plugins": {
-            "example.hello": "1.3.0",
-            "example.hello-greeter": "1.0.1"
-          },
-          "changelog": "example.hello 1.3.0, example.hello-greeter 1.0.1"
-        },
-        {
-          "version": "1.2.0",
-          "plugins": {
-            "example.hello": "1.2.0",
-            "example.hello-greeter": "1.0.0"
-          },
-          "changelog": "example.hello 1.2.0, example.hello-greeter 1.0.0"
-        },
-        {
-          "version": "1.1.0",
-          "plugins": {
-            "example.hello": "1.1.0",
-            "example.hello-greeter": "1.0.0"
-          },
-          "changelog": "example.hello 1.1.0, example.hello-greeter 1.0.0"
-        },
-        {
-          "version": "1.0.0",
-          "plugins": {
-            "example.hello": "1.0.0",
-            "example.hello-greeter": "1.0.0"
-          },
-          "changelog": "example.hello 1.0.0, example.hello-greeter 1.0.0"
-        }
-      ]
-    },
-    {
       "id": "browser",
       "name": "Browser",
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
@@ -1423,9 +1165,16 @@
     },
     {
       "id": "phone-notifications",
-      "name": "On your phone (Preview)",
-      "description": "What needs you reaches your phone. Phone notifications: a push through the Bark app (iPhone, iPad) for approvals waiting, GitHub Sync failing, a machine offline, and jobs and PKM Chat tasks that finished or need you; agents, programs and your other machines can notify you too, without seeing the app, servers or keys. Teams: write “pkm status” in your own Microsoft Teams chat and PKM answers there how your computers are and what waits; view only, off by default, on a Windows computer with Desktop Control.",
+      "name": "Phone notifications (Preview)",
+      "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys.",
       "versions": [
+        {
+          "version": "1.12.0",
+          "plugins": {
+            "pkm.phone-notify": "0.4.1"
+          },
+          "changelog": "pkm.phone-notify 0.4.1"
+        },
         {
           "version": "1.11.0",
           "plugins": {
@@ -1516,5 +1265,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T10:11:57.385Z"
+  "generatedAt": "2026-12-27T10:20:24.602Z"
 }
