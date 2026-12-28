@@ -1,0 +1,13 @@
+sensevoice         load   1.1s | zh err   4.3% | en err   6.2% | mixed err  18.1% | after-end p50 245 p90 323 ms (<6s clips p50 152) RTF 0.031 cpu-s/audio-s 0.12 peakRSS 407MB
+xasr               load   2.3s | zh err   4.1% | en err   6.7% | mixed err  12.5% | after-end p50 254 p90 348 ms (<6s clips p50 169) RTF 0.034 cpu-s/audio-s 0.13 peakRSS 547MB
+qwen3              load   4.5s | zh err   3.0% | en err   5.2% | mixed err  16.1% | after-end p50 1492 p90 2102 ms (<6s clips p50 938) RTF 0.196 cpu-s/audio-s 0.76 peakRSS 2231MB
+xasr-stream        load   3.8s | zh err   4.2% | en err   7.9% | mixed err  16.8% | after-end p50 131 p90 165 ms (<6s clips p50 139) RTF 0.163 cpu-s/audio-s 0.64 peakRSS 797MB
+paraformer-stream  load   1.6s | zh err   6.6% | en err  34.2% | mixed err  24.1% | after-end p50 60 p90 132 ms (<6s clips p50 74) RTF 0.119 cpu-s/audio-s 0.47 peakRSS 445MB
+wcpp-base-q5_1     load   1.9s | zh err  17.0% | en err   7.9% | mixed err  39.5% | after-end p50 1829 p90 1930 ms (<6s clips p50 1780) RTF 0.248 cpu-s/audio-s 0.99 peakRSS 262MB
+wcpp-small-q5_1    load   6.7s | zh err   9.5% | en err   5.1% | mixed err  27.6% | after-end p50 6754 p90 6942 ms (<6s clips p50 6602) RTF 0.901 cpu-s/audio-s 3.60 peakRSS 528MB
+[2 threads] xasr               load   2.1s | zh err   4.1% | en err   6.7% | mixed err  12.5% | after-end p50 268 p90 358 ms (<6s clips p50 183) RTF 0.035 cpu-s/audio-s 0.07 peakRSS 550MB
+kokoro         load  1.8s | first(short 1 sentence) zh 502 en 498 ms | normal zh 1274 en 1351 mix 1252 ms | RTF 0.303 cpu 1.22 | peakRSS 736MB | sr 24000
+kokoro-int8    load  1.7s | first(short 1 sentence) zh 2250 en 1833 ms | normal zh 5489 en 5465 mix 5278 ms | RTF 1.289 cpu 3.83 | peakRSS 584MB | sr 24000
+melo           load  3.0s | first(short 1 sentence) zh 317 en 376 ms | normal zh 745 en 918 mix 838 ms | RTF 0.220 cpu 0.88 | peakRSS 403MB | sr 44100
+melo-int8      load  1.9s | first(short 1 sentence) zh 3112 en 3295 ms | normal zh 7172 en 8719 mix 8048 ms | RTF 2.049 cpu 6.09 | peakRSS 304MB | sr 44100
+matcha         load  1.8s | first(short 1 sentence) zh 137 en 75 ms | normal zh 258 en 179 mix 221 ms | RTF 0.083 cpu 0.32 | peakRSS 228MB | sr 16000

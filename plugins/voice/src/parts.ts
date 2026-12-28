@@ -1,7 +1,7 @@
 /**
- * What the local voice needs besides the plugin: a runtime for this computer and the voice model with its word lists.
- * Fixed files (address, size, SHA-256) from the hosts in the manifest, fetched only by the user's click in Set up, checked, and removable. Nothing is
- * uploaded: the text is spoken on this computer.
+ * What the local voice and listening need besides the plugin: a runtime for this computer, the voice with its word lists,
+ * the recognizer and the voice detector. Fixed files (address, size, SHA-256) from the hosts in the manifest, fetched only
+ * by the user's click in Set up, checked, and removable. Nothing is uploaded: speaking and listening happen on this computer.
  */
 import type { PluginContext } from "@pkm/sdk";
 import { createHash } from "node:crypto";
@@ -10,7 +10,7 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
 export interface PartFile { name: string; url: string; bytes: number; sha256: string; /** A package (.tgz): these files are taken out of it, the package itself is not kept. */ unpack?: RegExp }
-export interface Part { id: "runtime" | "tts"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
+export interface Part { id: "runtime" | "tts" | "asr" | "vad"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
 
 const hf = (repo: string, revision: string) => (name: string, bytes: number, sha256: string, from = name): PartFile => ({ name, bytes, sha256, url: `https://huggingface.co/${repo}/resolve/${revision}/${from}` });
 const RUNTIME = "2.0.4";
@@ -22,6 +22,8 @@ const RUNTIMES: Record<string, [bytes: number, sha256: string]> = {
   "darwin-arm64": [10_822_267, "a282cf279c5e437dc66646508952131da7f98c791bdd7c73f7031dcc406c1be0"],
   "darwin-x64": [12_045_255, "59357df99ecbb1ce6a665fd6e848ef8c73336e7c934e8b0078b64dbe2f5df05f"],
 };
+const asr = hf("csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", "ce812cc05d858539a68dd42e86f4fd7a9ce1acf0");
+const silero = hf("onnx-community/silero-vad", "e71cae966052b992a7eca6b17738916ce0eca4ec");
 const matcha = hf("csukuangfj/matcha-icefall-zh-en", "fbe59d77057428c32111d5f3ea4ed67a7d440c61");
 const vocoder = hf("csukuangfj/sherpa-onnx-vocoders", "ba83e216a24b2b756cccd01291cbd9953ba46079");
 const words = hf("csukuangfj/kokoro-multi-lang-v1_1", "ab6064781289267ddf04cba00aeb701911449da0");
@@ -38,7 +40,25 @@ export function catalog(platform = platformOf()): Part[] {
       matcha("lexicon.txt", 1_400_278, "599efdcdaff4df2a123ce988c2cb90abcd59b919ef609ce36eb587d68b7ca2c0"),
       matcha("tokens.txt", 21_146, "77fee8e5e5dd96b3547119e6159292c648e99e065c54c97777722e3ce710b9a4"),
       words("lexicon-us-en.txt", 5_956_885, "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14")] },
+    { id: "asr", version: "x-asr-zh-en-2026-06-03", name: "X-ASR zh-en (int8)", licence: "Apache-2.0", source: "https://github.com/Gilgamesh-J/X-ASR", files: [
+      asr("encoder-epoch-99-avg-1.int8.onnx", 161_744_450, "fe0198b52626f2a1012ebb6d6a7259c5137c4c964f3a524135e353f4687b5d14"),
+      asr("decoder-epoch-99-avg-1.onnx", 11_309_084, "a9fe7c320337e6f510809c028a8accf074d45f42aab852e2d29830babc41a3f9"),
+      asr("joiner-epoch-99-avg-1.int8.onnx", 2_581_422, "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3"),
+      asr("tokens.txt", 58_806, "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c")] },
+    { id: "vad", version: "silero-5", name: "Silero VAD", licence: "MIT", source: "https://github.com/snakers4/silero-vad", files: [
+      silero("model.onnx", 2_243_022, "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808", "onnx/model.onnx")] },
   ];
+}
+export type Use = "voice" | "listen";
+const NEEDS: Record<Use, Part["id"][]> = { voice: ["runtime", "tts"], listen: ["runtime", "asr", "vad"] };
+/** The parts of one step of Set up. Both share the runtime. */
+export const partsFor = (use: Use, platform = platformOf()) => catalog(platform).filter(p => NEEDS[use].includes(p.id));
+/** Whether there is a runtime for this kind of computer at all. */
+export const possible = (platform = platformOf()) => catalog(platform).some(p => p.id === "runtime");
+/** Where the parts are, when all are there. */
+export function pathsFor(ctx: PluginContext, use: Use): Record<string, string> | null {
+  const parts = partsFor(use);
+  return possible() && parts.every(p => installed(ctx, p)) ? Object.fromEntries(parts.map(p => [p.id, folderOf(ctx, p)])) : null;
 }
 export const bytesOf = (parts: Part[]) => parts.reduce((n, p) => n + p.files.reduce((m, f) => m + f.bytes, 0), 0);
 export const mb = (bytes: number) => Math.round(bytes / 1e6);
@@ -105,14 +125,20 @@ export async function install(ctx: PluginContext, parts: Part[], { signal, repor
       await ctx.call("pkm.gc", "register", { path: path.relative(ctx.dataDir, target).split(path.sep).join("/"), kind: "cache", pinned: true, group: "voice" }).catch(() => undefined);
     } catch (error) { fs.rmSync(stage, { recursive: true, force: true }); throw error; }
   }
-  sweep(ctx, parts);
+  sweep(ctx);
 }
 /** Older versions of the parts, after a newer one is there. */
-function sweep(ctx: PluginContext, parts: Part[]) {
-  const keep = new Set(parts.map(p => path.basename(folderOf(ctx, p))));
+function sweep(ctx: PluginContext) {
+  const parts = catalog(), keep = new Set(parts.map(p => path.basename(folderOf(ctx, p))));
   for (const name of fs.readdirSync(home(ctx))) if (!keep.has(name) && parts.some(p => name.startsWith(`${p.id}-`))) fs.rmSync(path.join(home(ctx), name), { recursive: true, force: true });
 }
-export async function remove(ctx: PluginContext): Promise<void> {
-  for (const part of catalog()) await ctx.call("pkm.gc", "release", { path: `voice/${path.basename(folderOf(ctx, part))}` }).catch(() => undefined);
-  fs.rmSync(home(ctx), { recursive: true, force: true });
+/** Removes what only this use needs. */
+export async function remove(ctx: PluginContext, use: Use): Promise<void> {
+  const other = pathsFor(ctx, use === "voice" ? "listen" : "voice");
+  for (const part of partsFor(use)) {
+    if (other?.[part.id]) continue;
+    const folder = folderOf(ctx, part);
+    await ctx.call("pkm.gc", "release", { path: `voice/${path.basename(folder)}` }).catch(() => undefined);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 }

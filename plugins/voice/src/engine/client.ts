@@ -1,13 +1,16 @@
-/** The plugin's side of the engine process: starts it when a call or another plugin needs it, stops it when idle. */
+/** The plugin's side of an engine process (one for the voice, one for listening): starts it when needed, stops it when idle. */
 import type { ChildProcess } from "node:child_process";
 import { AsyncResource } from "node:async_hooks";
 import { spawnProcess } from "@pkm/sdk/process";
 import os from "node:os";
 import { Decoder, encode } from "./frames.js";
 import type { Paths } from "./main.js";
+import type { Heard } from "./listen.js";
 
 export interface Sound { pcm: Buffer; rate: number; ms: number; madeMs: number }
-/** The model takes about two seconds to load: worth keeping for the next sentence, not for the next hour. */
+export type EarEvent = { ev: "start" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
+export interface Ear { push(pcm16: Uint8Array): void; mode(mode: "free" | "hold"): void; hold(down: boolean): void; /** PKM's own voice is playing. */ speaking(on: boolean): void; drop(): void; close(): void }
+/** The models take about two seconds to load: worth keeping for the next sentence, not for the next hour. */
 const IDLE_MS = 90_000;
 const outside = new AsyncResource("pkm.voice.engine");
 export const threadsHere = (cores = os.availableParallelism?.() ?? os.cpus().length) => Math.min(4, Math.max(2, Math.floor(cores / 2)));
@@ -20,6 +23,7 @@ export class Engine {
   private ready: Promise<void> | null = null;
   private next = 1;
   private readonly waiting = new Map<string, { resolve(v: any): void; reject(e: Error): void; on?(sound: Sound): void }>();
+  private readonly ears = new Map<string, (event: EarEvent) => void>();
   private idle: NodeJS.Timeout | null = null;
   private last = "";
   constructor(private readonly script: string, private readonly paths: () => Paths | null, private readonly log: (line: string) => void = () => undefined, private readonly threads = threadsHere()) {}
@@ -30,7 +34,7 @@ export class Engine {
   }
   private async boot(): Promise<void> {
     const paths = this.paths();
-    if (!paths) { this.ready = null; throw Object.assign(new Error("The voice is not set up yet. Open Settings › Voice."), { reason: "needs-setup" }); }
+    if (!paths) { this.ready = null; throw Object.assign(new Error("This is not set up yet. Open Settings › Voice."), { reason: "needs-setup" }); }
     this.state = "starting"; this.problem = null; this.last = "";
     const child = this.child = spawnProcess(process.execPath, ["--max-old-space-size=384", this.script], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}) } });
     const input = new Decoder((m, bytes) => this.message(m, bytes));
@@ -54,8 +58,12 @@ export class Engine {
     const error = new Error(`The voice stopped: ${why}`);
     for (const w of this.waiting.values()) w.reject(error);
     this.waiting.clear();
+    const ears = [...this.ears.values()];
+    this.ears.clear();
+    if (!wanted) for (const ear of ears) ear({ ev: "final", text: "", audioMs: 0, pauseMs: 0, asrMs: 0 });
   }
   private message(m: any, bytes: Buffer) {
+    if (m.id !== undefined) return void this.ears.get(m.id)?.(m);
     const w = this.waiting.get(m.ev === "ready" || m.ev === "failed" ? "ready" : m.n);
     if (!w) return;
     if (m.ev === "sound") return w.on?.({ pcm: Buffer.from(bytes), rate: m.rate, ms: m.ms, madeMs: m.madeMs });
@@ -64,25 +72,34 @@ export class Engine {
     m.ev === "failed" || m.ev === "error" ? w.reject(new Error(m.message)) : w.resolve(m);
     this.touch();
   }
-  private send(message: object) { this.child?.stdin?.write(encode(message)); }
-  private ask(message: Record<string, unknown>, on?: (sound: Sound) => void): Promise<any> {
+  private send(message: object, bytes?: Uint8Array) { this.child?.stdin?.write(encode(message, bytes)); }
+  private ask(message: Record<string, unknown>, bytes?: Uint8Array, on?: (sound: Sound) => void): Promise<any> {
     const n = String(this.next++);
     return new Promise((resolve, reject) => {
       if (!this.child) return reject(new Error("The voice stopped."));
       this.waiting.set(n, { resolve, reject, on });
-      this.send({ ...message, n });
+      this.send({ ...message, n }, bytes);
     });
   }
-  /** Used now: stop only after a while without use, never while it speaks. */
+  /** Used now: stop only after a while without use, and never during a call. */
   private touch() {
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => { if (this.waiting.size) return this.touch(); this.stop(); }, IDLE_MS);
+    this.idle = setTimeout(() => { if (this.ears.size || this.waiting.size) return this.touch(); this.stop(); }, IDLE_MS);
     this.idle.unref?.();
   }
 
-  /** Speak: `on` gets the sound in parts. `group`: what `hush` stops together. */
-  async say(text: string, options: { group?: string; speed?: number; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed }, options.on); }
+  listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object): Ear {
+    const id = `ear-${this.next++}`;
+    this.ears.set(id, on);
+    this.send({ op: "open", id, mode, turn: options });
+    return {
+      push: pcm => this.send({ op: "sound", id }, pcm), mode: m => this.send({ op: "mode", id, mode: m }), hold: down => this.send({ op: "hold", id, down }),
+      speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), close: () => { this.ears.delete(id); this.send({ op: "close", id }); this.touch(); },
+    };
+  }
+  async say(text: string, options: { group?: string; speed?: number; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed }, undefined, options.on); }
   hush(group: string) { this.send({ op: "hush", group }); }
+  async read(pcm16: Uint8Array) { await this.start(); return this.ask({ op: "read" }, pcm16); }
   async memory(): Promise<number> { return (await this.ask({ op: "memory" })).rss; }
   stop() {
     if (this.idle) clearTimeout(this.idle);
