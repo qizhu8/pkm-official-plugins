@@ -1108,6 +1108,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     }
                     // What the user did until now does not count for what comes.
                     shared.begins(false);
+                    shared.look_like("waiting", "working");
                 }
                 "speed" => lock(&shared.session).speed = p["value"].as_str().and_then(Speed::parse),
                 other => return Some(Err(format!("unknown control {other}"))),

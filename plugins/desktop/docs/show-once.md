@@ -35,7 +35,7 @@ checks as data; no code), whose runner is Desktop Control. The job keeps the pan
 is admitted again. Started from: the finished task's card, Automation › Action Library, a Recipe step (`pkm.automation.step`), or
 an agent, which gives the table and cannot answer the reviews.
 
-**First, small.** 1. Jobs through Real Browser with steps once and a table of rows, stop at the first difference (0.6.0-beta.5).
+**First, small.** 1. Done in 0.6.0-beta.5: jobs in Real Browser with steps once and a table of rows, stop at the first difference.
 2. *Repeat this for a list…* from a finished task, kept in Desktop Control. 3. The Action kind. Not planned: recording the user's own
 mouse, loops and branches (that is a program: a Recipe).
 

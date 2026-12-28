@@ -29,7 +29,7 @@ no error but a `status` in the reply. Deadlines: the caller's; a call answers wi
 
 - **With kernel 0.4.0** (`pkm.permissions` `task.*`, branch work/phone-approve): take your own `asker` in `begin` (`task.asker {}`; the token belongs to the
   plugin that asked for it, so mine is of no use to you). Directly before a reviewed click call `pkm.authorize check {action: "realbrowser.submit",
-  resource: host, arguments: {url, actions: [{kind, label}], values: reviewed.shown}, asker}`: the kernel uses up the user's yes and counts it. Any other
+  resource: host, arguments: {url, actions: [{kind, label}], values: reviewed.shown}, asker, approval: reviewed.approval}`: the kernel uses up the user's yes and counts it. Any other
   answer than `allow` changes nothing for a click that comes with `reviewed` (the user allowed the job on Desktop Control's card, or the kernel is older).
 
 ## Holding it
@@ -78,7 +78,7 @@ Action = { type: "click", ref } | { type: "fill", ref, text }   // replaces what
 - **Review.** Before a `click` or `press` that Real Browser classes as submit / send / purchase / delete, without `reviewed`:
   `{status: "review", index, kind, label}`; what was before it in the batch is done, it and the rest are not. Real Browser asks nobody.
   Desktop Control asks the user and calls `do` again with that one action and
-  `reviewed: {id, by, at, label, values: [{ref, value}], shown: [{label, value}]}` (`shown`: the lines the user saw) (`value`: as `see` gave it: `value`, `checked` as `"true"`/`"false"`, or `files` joined by `", "`).
+  `reviewed: {id, approval?, by, at, label, values: [{ref, value}], shown: [{label, value}]}` (`shown`: the lines the user saw) (`value`: as `see` gave it: `value`, `checked` as `"true"`/`"false"`, or `files` joined by `", "`).
   **Directly before the click** Real Browser reads these elements and the button's name again; if one differs:
   `{status: "changed", index, now: [{ref, value}]}`, `sent: "no"`. `id` is used once: a second time → error `USED`.
 - A link, redirect or form to a site that is not allowed is stopped: `{status: "site", site}`.

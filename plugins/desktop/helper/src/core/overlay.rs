@@ -401,6 +401,18 @@ fn put(out: &mut Vec<Draw>, text: &str, rect: Rect, color: Color, bold: bool, st
     }
 }
 
+/// How much of `room` each column gets: what it wants, as long as that is no more than its share of what is left.
+fn shares(want: Vec<i32>, room: i32) -> Vec<i32> {
+    let mut order: Vec<usize> = (0..want.len()).collect();
+    order.sort_by_key(|i| want[*i]);
+    let (mut out, mut left) = (want.clone(), room);
+    for (n, i) in order.into_iter().enumerate() {
+        out[i] = want[i].min(left / (want.len() - n) as i32);
+        left -= out[i];
+    }
+    out
+}
+
 /// A text in as many lines as it needs, from `x` to the card's edge.
 fn lines_at(out: &mut Vec<Draw>, y: &mut i32, text: &str, x: i32, full: i32, color: Color, bold: bool) {
     for line in wrap(text, full - 18 - x, ALL) {
@@ -837,6 +849,14 @@ impl View {
         self.card_at = Some(match self.card_at.filter(|_| self.card_moved) {
             Some(r) => panel::keep_inside(Rect { width: on.px(width), height: on.px(height), ..r }, on.work),
             // The user works on the screen: the card goes beside it.
+            // Right at the floating list it belongs to.
+            None if self.card["with"] == "list" && self.floats() && self.beside().is_some() => {
+                let (list, gap) = (self.beside().unwrap_or_default(), on.px(GAP));
+                let (width, height) = (on.px(width), on.px(height));
+                let at = |y| panel::keep_inside(Rect { x: list.x + list.width - width, y, width, height }, on.work);
+                [at(list.y - gap - height), at(list.y + list.height + gap)].into_iter().find(|r| !overlap(*r, list, 0))
+                    .unwrap_or_else(|| panel::card(&on, on.units(width), on.units(height), Some(list), true))
+            }
             None => panel::card(&on, width, height, self.beside(), self.card["kind"] == "do" || self.card["with"] == "list" && self.floats()),
         });
         place(Win::Card, self.card_at)
@@ -992,13 +1012,11 @@ impl View {
                         let cells = |r: &Value| r.as_array().into_iter().flatten().map(plain).collect::<Vec<_>>();
                         let all: Vec<Vec<String>> = row["rows"].as_array().into_iter().flatten().map(cells).collect();
                         let head = cells(&row["columns"]);
-                        // A column is as wide as its longest cell; when that is too much, all give in the same way.
+                        // A column is as wide as its longest cell; when that is too much, only the long ones give in: an
+                        // id or a number is never cut.
                         let room = full - 40 - 34;
-                        let mut wide: Vec<i32> = (0..head.len()).map(|c| all.iter().chain([&head]).filter_map(|r| r.get(c)).map(|t| roomy(&panel::short_paths(t)) + 16).max().unwrap_or(0)).collect();
-                        let sum: i32 = wide.iter().sum::<i32>().max(1);
-                        if sum > room {
-                            wide.iter_mut().for_each(|w| *w = *w * room / sum);
-                        }
+                        let wide: Vec<i32> = (0..head.len()).map(|c| all.iter().chain([&head]).filter_map(|r| r.get(c)).map(|t| roomy(&panel::short_paths(t)) + 16).max().unwrap_or(0)).collect();
+                        let wide = shares(wide, room);
                         most = all.len().saturating_sub(task);
                         y += 4;
                         let shown = std::iter::once(&head).chain(all.iter().skip(self.scrolled.min(most)).take(task));
@@ -2183,6 +2201,36 @@ mod tests {
         v.apply(Cmd::Drop(Point { x: 206, y: 306 }), screen(1.0), 0);
         assert_eq!(v.panel_at.map(|r| (r.x, r.y)), Some((200, 300)));
         assert!(v.place_value()["place"]["float"].is_array());
+    }
+
+    #[test]
+    fn a_table_never_cuts_what_is_short_and_a_review_stands_at_the_list() {
+        assert_eq!(shares(vec![200, 900, 70, 60], 566), [200, 236, 70, 60]);
+        assert_eq!(shares(vec![100, 100], 566), [100, 100]);
+        let rows: Vec<Value> = (0..43).map(|i| json!([format!("SLAB-Headline_{i}"), format!("C:\\Users\\me\\Some folder\\SLAB-Headline_{i}.tsv"), "219747", "3"])).collect();
+        for scale in [1.0, 1.5] {
+            let mut v = View::default();
+            v.apply(Cmd::Card(json!({ "card": "grant", "title": "Let PKM do this?", "rows": [{ "style": "table", "columns": ["43 rows", "file", "group", "judges"], "rows": rows }], "buttons": [{ "id": "allow", "label": "Allow" }] })), screen(scale), 0);
+            let at = v.card_at.unwrap();
+            let seen = |v: &View| texts(&v.paint(Win::Card, at.width, at.height, 0)).into_iter().map(str::to_string).collect::<Vec<_>>();
+            assert!(["219747", "judges", "group", "3", "SLAB-Headline_0"].iter().all(|t| seen(&v).iter().any(|s| s == t)), "{:?}", seen(&v));
+            // All of it can be read.
+            for _ in 0..43 { v.apply(Cmd::Wheel(Win::Card, 1), screen(scale), 0); }
+            assert!(seen(&v).contains(&"SLAB-Headline_42".into()) && v.copy_text().contains("C:\\Users\\me\\Some folder\\SLAB-Headline_7.tsv\t219747"));
+            // What is about to be sent: at the list, not over it, and every value whole.
+            let mut v = floating(scale);
+            v.apply(Cmd::Card(json!({ "card": "c", "with": "list", "title": "Is this right?", "rows": [{ "style": "pair", "text": "Task group", "value": "Textual Asset EN - Default (219747)" }, { "style": "pair", "text": "Judges", "value": "3" }], "buttons": [{ "id": "proceed", "label": "OK, Submit" }] })), screen(scale), 0);
+            let (card, list) = (v.card_at.unwrap(), v.list_rect(Look::Float));
+            assert!(inside(card, screen(scale).work) && card.intersect(list).is_none() && card.x + card.width == list.x + list.width, "{card:?} {list:?}");
+            assert!(v.copy_text().contains("Task group: Textual Asset EN - Default (219747)\r\nJudges: 3"));
+            // With two screens it is on the list's.
+            let mut v = working(scale);
+            v.apply(Cmd::Card(json!({ "card": "c", "with": "list", "title": "?" })), Scene { eyes: 1, ..two(scale) }, 0);
+            assert_eq!(v.card_on.name, "a");
+        }
+        let mut v = floating(1.0);
+        let ops = v.apply(Cmd::Quiet(true), screen(1.0), 0);
+        assert!(ops.contains(&Op::Hide(Win::Edge(0))) && v.whereabouts()["edge"].is_null(), "in Real Browser the screen is the user's");
     }
 
     #[test]

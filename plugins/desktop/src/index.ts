@@ -160,7 +160,7 @@ export function createPlugin(options: Options = {}) {
     task.consent = consent;
     if (plan) {
       task.web = new Web(ctx, task.id, plan, state => task.tabIs(state));
-      try { await task.web.begin(goal.job?.title ?? goal.goal, consent?.asker); } catch (error) {
+      try { await task.web.begin(goal.job?.title ?? goal.goal); } catch (error) {
         await task.end("failed", `Real Browser: ${(error as Error).message}`);
         await link.close().catch(() => undefined);
         await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
@@ -198,6 +198,16 @@ export function createPlugin(options: Options = {}) {
       const { [layout]: _, ...others } = (await ctx.store.get<Record<string, unknown>>(PLACES))?.value ?? {};
       await ctx.store.commit({ changes: [{ key: PLACES, value: Object.fromEntries([...Object.entries(others), [layout, place]].slice(-12)) }] });
     }).catch(error => ctx.log.warn(`keeping the task list's place: ${(error as Error).message}`));
+  }
+
+  /** A page the task is about, when a window of Real Browser can show it: named by the caller, or an address in the goal whose
+   *  site such a window shows already. Without Real Browser everything is as before. */
+  async function pageFor(args: any, goal: string): Promise<WebPlan | undefined> {
+    const words = `${goal}\n${String(args?.context ?? "")}`, files = [...words.matchAll(/[A-Za-z]:\\[^"<>|*?\n]+?\.\w{1,5}\b/g)].map(m => m[0]);
+    if (args?.web?.url) return planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, [], files);
+    const url = /https:\/\/[^\s"'<>()，。；]+/.exec(words)?.[0].replace(/[.,;:]+$/, "");
+    if (!url) return undefined;
+    return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
   async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who) {
@@ -338,7 +348,7 @@ export function createPlugin(options: Options = {}) {
         if (a.decidedBy === `screen:${ctx.id}`) return;
         const task = [...tasks.values()].find(t => t.record.approvalId === a.id && t.state === "needs-grant");
         task?.decideGrant(a.state === "approved", `approval:${a.decidedBy ?? "user"}`);
-        for (const t of tasks.values()) if (t.record.confirm?.approvalId === a.id) t.decideSend(t.record.confirm.confirmId, a.state === "approved" ? "once" : "no", `approval:${a.decidedBy ?? "user"}`);
+        for (const t of tasks.values()) if (t.record.confirm?.approvalId === a.id) void t.decideSend(t.record.confirm.confirmId, a.state === "approved" ? "once" : "no", `approval:${a.decidedBy ?? "user"}`);
       },
       "realbrowser.job.changed": (event: PkmEvent<{ job?: string; tab?: string; state?: string }>) => {
         const e = event.payload, web = tasks.get(String(e?.job))?.web;
@@ -363,7 +373,7 @@ export function createPlugin(options: Options = {}) {
         const job = table ? readTable(args.job, await rowsOf(String(args.job.title ?? "").trim())) : readJob(args?.job, jobs.get(key));
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
-        const web = table ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), each("file")) : undefined;
+        const web = table ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), each("file")) : await pageFor(args, goal);
         const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) },
           isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), who);
         // An agent that starts the items one by one sees the whole progress, too.
@@ -454,11 +464,11 @@ export function createPlugin(options: Options = {}) {
           else throw new Error("op must be pause, resume, extend, stop or speed");
           return { task: task.view() };
         },
-        "user.confirm": (args: any, _c, info) => {
+        "user.confirm": async (args: any, _c, info) => {
           const by = needUser(info, args);
           const rest = args?.decision === "rest" ? find(args?.taskId) : null;
-          if (rest) { if (!rest.record.confirm?.rest || !rest.decideSend(String(args?.confirmId ?? ""), "rest", by)) throw new Error("this review is no longer open"); return { decided: true }; }
-          if (!find(args?.taskId).decideConfirm(String(args?.confirmId ?? ""), args?.decision === "proceed" ? "proceed" : "stop", by)) throw new Error("this review is no longer open");
+          if (rest) { if (!rest.record.confirm?.rest || !(await rest.decideSend(String(args?.confirmId ?? ""), "rest", by))) throw new Error("this review is no longer open"); return { decided: true }; }
+          if (!(await find(args?.taskId).decideConfirm(String(args?.confirmId ?? ""), args?.decision === "proceed" ? "proceed" : "stop", by))) throw new Error("this review is no longer open");
           return { decided: true };
         },
         "user.answer": (args: any, _c, info) => {
@@ -528,7 +538,7 @@ export function createPlugin(options: Options = {}) {
           else if (args?.op === "speed") await task.setSpeed(String(args?.value));
           return { state: task.waitsForUser ? "running" : task.state };
         },
-        "confirm.decide": (args: any, _c, info) => ({ decided: find(args?.sessionId).decideConfirm(String(args?.confirmId), args?.decision === "proceed" ? "proceed" : "stop", needUser(info, args)) }),
+        "confirm.decide": async (args: any, _c, info) => ({ decided: await find(args?.sessionId).decideConfirm(String(args?.confirmId), args?.decision === "proceed" ? "proceed" : "stop", needUser(info, args)) }),
         "session.close": async (args: any) => {
           const task = find(args?.sessionId);
           await task.end("done", "closed by the caller");

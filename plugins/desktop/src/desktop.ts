@@ -274,7 +274,7 @@ export interface Around {
 interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
 
 /** The user's word on what a page is about to send. */
-export interface Sent { answer: "once" | "rest" | "no" | "denied" | "timeout" | "changed" | "end"; by: string }
+export interface Sent { answer: "once" | "rest" | "no" | "denied" | "timeout" | "changed" | "end"; by: string; /** The kernel's review it was said to. */ approval?: string }
 
 /** A review of a step the model decided without a picture: it has to look first, then say it again. */
 export const NEEDS_PICTURE = "needs-picture";
@@ -427,7 +427,7 @@ export class DesktopTask {
     await this.link.request("card.hide", { card: "grant" }).catch(() => undefined);
     const approval = this.record.approvalId;
     this.record.approvalId = null;
-    if (approval && this.grantAsked && ["user:screen"].includes(d.by) && await this.consent!.answer(this.grantAsked, d.allow ? "once" : "deny")) return d;
+    if (approval && this.grantAsked && d.by === "user:screen" && await this.consent!.answer(this.grantAsked, d.allow ? "once" : "deny")) return d;
     if (approval && !d.by.startsWith("approval")) await this.ctx.call("pkm.approvals", "cancel", { id: approval }).catch(() => undefined);
     return d;
   }
@@ -1455,6 +1455,8 @@ export class DesktopTask {
   private grantAsked: Asked | null = null;
   /** The user decides about what a page is about to send. */
   private sendDecision: ((d: Sent) => void) | null = null;
+  private sendAsked: Asked | null = null;
+  private lastYes: string | undefined;
   /** What one yes of the user covers until the job ends: this button, on this site, with these lines. */
   private readonly rest = new Set<string>();
 
@@ -1516,16 +1518,13 @@ export class DesktopTask {
     };
     step.review = { level: "approve", kind: "submit" };
     const line = { action: "realbrowser.submit", resource: r.site, with: { kind: "submit", label: r.button } };
-    /** Uses up the yes, so that nobody else can press the same button with it. */
-    const use = async (a: Sent): Promise<Sent> => {
-      const d = await this.ctx.call<{ decision: string; reasons?: string[] }>("pkm.authorize", "check", { action: line.action, resource: r.site, readOnly: false, asker: this.consent!.asker, arguments: { values: r.lines, actions: [{ kind: "submit", label: r.button }] } }, { deadlineMs: 10_000 });
-      return d.decision === "allow" ? a : { answer: "denied", by: (d.reasons ?? []).join("; ") };
-    };
     let asked: Asked | null = null;
     if (this.consent) {
       const items = this.record.job?.items;
       asked = await this.consent.review(line, r.lines, { ...(now ? { title: now.name, index: this.item + 1, of: items!.length } : {}), timeoutMs: this.timing.waitMs ?? this.settings.waitMinutes * 60_000 }).catch(error => { this.ctx.log.warn(`asking for the review: ${(error as Error).message}`); return null; });
-      if (asked?.state === "allowed") { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; return use({ answer: "rest", by: "user:rest-of-job" }); }
+      // A yes to one submit that was not used up yet would cover this one, too: then it is no yes to this.
+      if (asked?.state === "allowed" && this.lastYes && !(await this.ctx.call<{ consumed?: boolean }>("pkm.approvals", "get", { id: this.lastYes }, { deadlineMs: 5000 }).then(a => a.consumed === true, () => false))) asked = null;
+      if (asked?.state === "allowed") { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; return { answer: "rest", by: "user:rest-of-job" }; }
     }
     if (this.rest.has(scope)) { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; if (asked?.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined); return said("rest", "user:rest-of-job", `“${words("en").web.rest}”, clicked by the user in this job`); }
     const lines = r.lines.map(l => `${l.label}: ${l.value}`).join("; ").slice(0, 900), title = (l: Lang) => fill(words(l).web.reviewTitle, { button: r.button, item: now ? ` (${now.name})` : "" }).slice(0, 300);
@@ -1539,6 +1538,7 @@ export class DesktopTask {
     }
     const confirmId = `c${randomUUID().slice(0, 8)}`, rest = !!this.record.job && this.record.job.items.some(i => i.state === "open");
     const answered = new Promise<Sent>(resolve => { this.sendDecision = resolve; });
+    this.sendAsked = asked;
     this.setState("confirm", { confirm: { confirmId, kind: "approve", sensitive: "submit", label: title(this.lang), lines: r.lines, rest, approvalId: asked.approval ?? null } }, true);
     await this.link.request("card", { card: confirmId, kind: "approve", with: "list", copy: w.copy, copied: w.copied, caption: this.record.job ? `${this.record.job.title}${now ? ` · ${now.name}` : ""}` : w.ask.feature, title: fill(all.reviewTitle, { button: r.button, item: "" }),
       rows: [...r.lines.map(l => ({ style: "pair", text: l.label, value: l.value })), { style: "note", text: fill(all.reviewFrom, { browser: this.record.web?.browser ?? "", site: r.site }) }],
@@ -1565,9 +1565,9 @@ export class DesktopTask {
     step.review.decided = a.answer === "once" || a.answer === "rest" ? "proceed" : a.answer === "timeout" ? "timeout" : "stop";
     step.review.by = a.by;
     if (a.answer !== "once" && a.answer !== "rest") return a;
-    // Decided as the kernel's own request, here or in Needs You.
-    if (asked.version && (passedOn || byApproval)) return use(a);
-    if (byApproval) {
+    // Decided as the kernel's own request, here or in Needs You. Real Browser uses it up when it presses the button.
+    if (asked.version && (passedOn || byApproval)) { this.lastYes = a.answer === "once" && passedOn ? asked.approval : undefined; return { ...a, approval: asked.approval }; }
+    if (byApproval && !asked.version) {
       const used = await check({ approval });
       return used.decision === "allow" ? a : { answer: "denied", by: (used.reasons ?? []).join("; ") };
     }
@@ -1576,9 +1576,11 @@ export class DesktopTask {
   }
 
   /** The user's answer to such a question, in PKM (`user:…`) or through the approval of the same question (`approval:…`). */
-  decideSend(confirmId: string, answer: "once" | "rest" | "no", by: string): boolean {
+  async decideSend(confirmId: string, answer: "once" | "rest" | "no", by: string): Promise<boolean> {
     if (!this.sendDecision || this.record.confirm?.confirmId !== confirmId) return false;
-    this.sendDecision({ answer, by });
+    // A click in PKM decides the kernel's own request, while it is served.
+    if (by.startsWith("user:") && this.sendAsked?.version && await this.consent!.clicked(this.sendAsked, answer === "no" ? "deny" : answer)) by = `approval:${by}`;
+    this.sendDecision?.({ answer, by });
     return true;
   }
 
@@ -1617,7 +1619,7 @@ export class DesktopTask {
   }
 
   /** The user's review decision (a click in PKM's UI). */
-  decideConfirm(confirmId: string, decision: "proceed" | "stop", by: string): boolean {
+  async decideConfirm(confirmId: string, decision: "proceed" | "stop", by: string): Promise<boolean> {
     if (this.sendDecision) return this.decideSend(confirmId, decision === "proceed" ? "once" : "no", by);
     if (!this.confirmDecision || this.record.confirm?.confirmId !== confirmId) return false;
     this.confirmDecision({ decision, by });

@@ -21,7 +21,7 @@ export type Did = { status: "ok" | "failed" | "review" | "changed" | "site"; res
 export type Uploaded = { status: "ok"; files: Array<{ name: string; size: number }> } | { status: "folder"; folder: string } | { status: "failed"; error: string };
 export const stopped = (r: { status: string }): r is Stop => ["hidden", "user", "handoff", "gone", "ended"].includes(r.status);
 export type WebAction = { type: "click"; ref: string } | { type: "fill"; ref: string; text: string } | { type: "choose"; ref: string; option: string } | { type: "check"; ref: string; on: boolean } | { type: "press"; keys: string[] } | { type: "scroll"; ref: string };
-export interface Reviewed { id: string; by: string; at: number; label: string; values: Array<{ ref: string; value: string }> }
+export interface Reviewed { id: string; approval?: string; by: string; at: number; label: string; values: Array<{ ref: string; value: string }>; shown: Array<{ label: string; value: string }> }
 
 const siteOf = (url: string) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ""; } catch { return ""; } };
 export const noProvider = (error: unknown) => /no enabled plugin provides|no provider/i.test((error as Error)?.message ?? "");
@@ -29,9 +29,9 @@ const folderOf = (file: string) => (/^[A-Za-z]:[\\/]|^\\\\/.test(file) ? path.wi
 
 /**
  * Where the job works. `browser`: a window's id or its browser's name; without one the window that shows the site, else the
- * only one. An error tells the agent which there are.
+ * only one (`shown`: only a window that shows it). An error tells the agent which there are.
  */
-export async function planWeb(ctx: PluginContext, asked: { url: string; browser?: string }, urls: string[], files: string[]): Promise<WebPlan> {
+export async function planWeb(ctx: PluginContext, asked: { url: string; browser?: string }, urls: string[], files: string[], shown = false): Promise<WebPlan> {
   const sites = [...new Set([asked.url, ...urls].map(siteOf))];
   if (sites.some(s => !s)) throw new Error("web.url and every open step need a whole address (https://…)");
   let windows: WebWindow[];
@@ -41,6 +41,7 @@ export async function planWeb(ctx: PluginContext, asked: { url: string; browser?
   const wanted = asked.browser?.trim().toLowerCase();
   const named = wanted ? windows.filter(w => w.window === asked.browser || w.browser.toLowerCase() === wanted) : windows;
   const there = named.filter(w => w.tabs.some(t => siteOf(t.url) === sites[0]));
+  if (shown && !there.length) throw new Error("no window shows this site");
   const w = there.length === 1 ? there[0] : named.length === 1 ? named[0] : there[0];
   if (!w) throw new Error(windows.length ? `name the browser in web.browser: ${windows.map(x => `“${x.browser}” (${x.window})`).join(", ")}` : "no window of Real Browser is open; open one with pkm.realbrowser open_window first");
   return { window: w.window, browser: w.browser, url: asked.url, sites, folders: [...new Set(files.map(folderOf))] };
@@ -56,7 +57,7 @@ export class Web {
   private call<T>(method: string, args: Record<string, unknown> = {}, deadlineMs = 15_000): Promise<T> { return this.ctx.call<T>(WEB, method, { job: this.job, ...args }, { deadlineMs }); }
 
   /** While the agent's own call is running: Real Browser takes from the kernel who asks. It gives no access yet. */
-  async begin(title: string, asker?: string) { await this.call("begin", { ...(asker ? { asker } : {}), title: title.slice(0, 200), windows: [this.plan.window], sites: this.plan.sites, folders: this.plan.folders }); }
+  async begin(title: string) { await this.call("begin", { title: title.slice(0, 200), windows: [this.plan.window], sites: this.plan.sites, folders: this.plan.folders }); }
 
   /** After the user's yes on the card. */
   async allow(by: string) {

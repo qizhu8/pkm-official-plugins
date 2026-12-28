@@ -32,6 +32,11 @@ export class Consent {
 
   review(line: Line, values: Array<{ label: string; value: string }>, more: { title?: string; index?: number; of?: number; timeoutMs?: number }) { return this.call<Asked>("task.review", { line, values, ...more }); }
 
+  /** The user's click in PKM, while it is served. */
+  async clicked(q: Asked, answer: "once" | "rest" | "deny"): Promise<boolean> {
+    return this.ctx.call(API, "task.answer", { approval: q.approval, version: q.version, answer }, { deadlineMs: 5000 }).then(() => true, (error: Error) => { this.ctx.log.warn(`passing on the user's click: ${error.message}`); return false; });
+  }
+
   /** The user's click on the card. False: this kernel or this installation cannot take it, and the request has to be withdrawn. */
   async answer(q: Asked, answer: "once" | "rest" | "deny"): Promise<boolean> {
     if (!this.screen || !q.approval) return false;
@@ -40,8 +45,9 @@ export class Consent {
       return true;
     } catch (error) {
       const e = error as Error & { reason?: string };
-      if (e.reason === "privilege-required" || /privilege/.test(e.message)) { this.screen = false; return false; }
-      this.ctx.log.warn(`passing on the user's answer: ${e.message}`);
+      if (e.reason === "privilege-required" || /privilege/.test(e.message)) this.screen = false;
+      // Some requests are answered in PKM only.
+      else if (e.reason !== "local-only") this.ctx.log.warn(`passing on the user's answer: ${e.message}`);
       return false;
     }
   }

@@ -93,6 +93,7 @@ const EN = {
     notOk: "you said: not this one", noAnswer: "nobody answered", noSee: "the page does not show {label}", isNot: "{label} is “{is}” and should be “{wanted}”",
     none: "“{name}” is not there", several: "“{name}” is there {n} times", disabled: "“{name}” cannot be used now", took: "“{name}” shows “{is}” and not “{wanted}”", expected: "“{what}” is not there", expectedGone: "“{what}” is still there", isValue: "“{what}” shows “{is}” and not “{wanted}”",
     site: "the page leads to {site}, which is not part of this job", changed: "the page changed three times while you were asked", refusedFile: "the page did not take the file ({why})",
+    sends: "“{name}” sends something, and the step does not say so (do: submit)",
     done: { open: "Open {what}", click: "Click “{name}”", fill: "Fill in “{name}”", choose: "Choose “{option}” in “{name}”", check: "Tick “{name}”", uncheck: "Untick “{name}”", upload: "Give the page {file}", press: "Press {key}", expect: "Check: “{what}”", submit: "Click “{name}”", at: "{step} ({in})" } as Record<string, string>,
   },
   /** What a task used (usage.ts). */
@@ -224,6 +225,7 @@ const ZH: typeof EN = {
     notOk: "你选择了不要这一个", noAnswer: "没有人回答", noSee: "页面上没有显示 {label}", isNot: "{label} 是“{is}”，应该是“{wanted}”",
     none: "没有找到“{name}”", several: "“{name}”有 {n} 个", disabled: "“{name}”现在不能用", took: "“{name}”显示的是“{is}”，不是“{wanted}”", expected: "没有出现“{what}”", expectedGone: "“{what}”还在", isValue: "“{what}”显示的是“{is}”，不是“{wanted}”",
     site: "页面要转到 {site}，它不属于这个任务", changed: "问你的时候页面变了三次", refusedFile: "页面没有接受这个文件（{why}）",
+    sends: "“{name}”会发送内容，但这个步骤没有说明（do: submit）",
     done: { open: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", at: "{step}（{in}）" } as Record<string, string>,
   },
   used: {

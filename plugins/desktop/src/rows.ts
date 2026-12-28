@@ -55,12 +55,28 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
   }
 }
 
+/** The steps a model chose, in the job's tab. What came of them, for the model. */
+export async function runSteps(task: DesktopTask, web: Web, lang: Lang, steps: Step[]): Promise<{ ok: boolean; text: string }> {
+  await task.way("browser");
+  const row = new Row(task, web, lang);
+  try {
+    if (!web.tab && steps[0]?.do !== "open") await web.open(web.plan.url);
+    await row.run(steps);
+    return { ok: true, text: "completed" };
+  } catch (error) {
+    if (task.final || error instanceof Over) return { ok: false, text: "the task ended" };
+    const e = error as Different;
+    return { ok: false, text: `${e.message}. Done: ${row.done} of ${steps.length} steps. ${e.sent ? "It MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status check" : e.refused ? "The user decided: do not do it and do not ask for it again" : "The step that failed was not done; look at the page and go on from there"}` };
+  }
+}
+
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 class Row {
   private readonly w;
   /** The page as it was after the last step, when nothing happened since. */
   private fresh: Page | null = null;
+  done = 0;
   constructor(private readonly task: DesktopTask, private readonly web: Web, private readonly lang: Lang) { this.w = words(lang).web; }
 
   async run(steps: Step[]) {
@@ -71,6 +87,7 @@ class Row {
       try {
         await this.step(step, record);
         this.task.stepEnds(record);
+        this.done++;
       } catch (error) {
         if (!this.task.final) this.task.stepEnds(record, (error as Error).message);
         throw error;
@@ -125,7 +142,7 @@ class Row {
     if (!r) return false;
     if (r.status === "site") throw new Different(fill(this.w.site, { site: r.site ?? "?" }));
     // A step that sends something has to say so: then the user sees it first.
-    if (r.status === "review") throw new Different(`“${r.label ?? ""}” ${r.kind ?? "submit"}`);
+    if (r.status === "review") throw new Different(fill(this.w.sends, { name: clean(r.label, 80) }));
     if (r.status !== "ok") throw new Different(clean(r.results?.[0]?.error ?? r.status, 200));
     return true;
   }
@@ -203,7 +220,7 @@ class Row {
       this.task.sending(true);
       let r: Awaited<ReturnType<Web["do"]>>;
       try {
-        r = await this.web.do([{ type: "click", ref: lines.ref }], { id: `${this.task.id}:${record.n}:${round}`, by: d.by, at, label: lines.button, values: lines.values });
+        r = await this.web.do([{ type: "click", ref: lines.ref }], { id: `${this.task.id}:${record.n}:${round}`, ...(d.approval ? { approval: d.approval } : {}), by: d.by, at, label: lines.button, values: lines.values, shown: lines.lines });
       } catch (error) {
         throw new Different(clean((error as Error).message, 200), true);
       }
