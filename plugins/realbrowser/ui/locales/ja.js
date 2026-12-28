@@ -106,7 +106,7 @@ PKM.i18n.register("ja", {
   "rb.browsers": "ブラウザー",
   "rb.new": "新しいブラウザー",
   "rb.more": "その他",
-  "rb.empty": "あなたとエージェント用の追加ブラウザー。サインインはそれぞれ別です。",
+  "rb.empty": "あなたとエージェント用の追加ブラウザー。普段のブラウザーとは別です。",
   "rb.open": "開く",
   "rb.opening": "開いています…",
   "rb.close": "閉じる",
@@ -140,5 +140,13 @@ PKM.i18n.register("ja", {
   "rb.stop": "エージェントを停止",
   "rb.grant": "エージェントを許可",
   "rb.details": "詳細",
-  "rb.fact.engine": "使用するブラウザー"
+  "rb.fact.engine": "使用するブラウザー",
+  "rb.program.change": "別のブラウザーで開く",
+  "rb.program.signsIn": "Edge は Windows アカウントで自動的にサインインします。会社のコンピューターでは会社のアカウントです。",
+  "rb.program.title": "「{name}」を {to} で開きますか？",
+  "rb.program.fresh": "サインインは引き継がれません。{to} はサインインなしで始まります。{from} のサインインは残り、戻せば使えます。",
+  "rb.program.switch": "切り替える",
+  "rb.program.reopen": "閉じて開き直す",
+  "rb.agents.mean": "許可すると、このブラウザーがサインインしているすべてのサイトを、エージェントがあなたとして使えます。",
+  "rb.agents.meanEdge": "Edge は Windows アカウントでサインインします。会社のコンピューターでは、会社のサイトとデータも使えるようになります。"
 });

@@ -6,6 +6,22 @@
   only that app and Microsoft's sign-in, and only that plugin can read its page. Agents and other plugins cannot use it. Open it
   as a window at any time: the hidden one makes room and comes back when you close it.
 
+## 0.8.1
+
+- **Which program opens a browser is where you open it**: "Microsoft Edge ▾" under Open, in the header of an open one, in
+  the list, and in New browser (chosen already). The menu has the installed ones by name and last the one PKM can
+  download; the path stays in More › Details.
+- **Each program has its own profile.** Programs encrypt cookies with a key of their own: in 0.8.0, "Opens with" let
+  Chrome open a profile of Edge, which deletes Edge's sign-ins for good. Now switching says that sign-ins do not come along; the
+  program before keeps its own, and switching back finds them. An open window is closed and opened again with its pages.
+  Browsers from before keep their folder as it is, with the program that used it last; nothing is converted or deleted.
+- **Edge on Windows signs in with your Windows account by itself**: New browser and Privacy say so. A browser that is meant to be
+  separate (deleted when it closes, a country, a proxy) is no longer given Edge on Windows unless you pick it.
+- Privacy shows the account the browser itself is signed in with, when it has one.
+- **Before agents may use a browser, PKM says what that means**: every site it is signed in to, as you; with Edge on a work
+  computer your company's sites and data too. On the Agents part, in the banner and in the approval.
+- A program that is gone is not silently replaced by another one, unless the browser was never opened.
+
 ## 0.8.0
 
 The page is a control panel now, made for somebody who opens it for the first time.

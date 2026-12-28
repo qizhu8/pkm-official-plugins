@@ -106,7 +106,7 @@ PKM.i18n.register("ko", {
   "rb.browsers": "브라우저",
   "rb.new": "새 브라우저",
   "rb.more": "더 보기",
-  "rb.empty": "나와 에이전트를 위한 추가 브라우저입니다. 로그인은 각각 따로입니다.",
+  "rb.empty": "나와 에이전트를 위한 추가 브라우저입니다. 평소 쓰는 브라우저와는 별개입니다.",
   "rb.open": "열기",
   "rb.opening": "여는 중…",
   "rb.close": "닫기",
@@ -140,5 +140,13 @@ PKM.i18n.register("ko", {
   "rb.stop": "에이전트 중지",
   "rb.grant": "에이전트 허용",
   "rb.details": "세부 정보",
-  "rb.fact.engine": "여는 브라우저"
+  "rb.fact.engine": "여는 브라우저",
+  "rb.program.change": "다른 브라우저로 열기",
+  "rb.program.signsIn": "Edge는 Windows 계정으로 자동 로그인합니다. 회사 컴퓨터에서는 회사 계정입니다.",
+  "rb.program.title": "“{name}”을(를) {to}(으)로 열까요?",
+  "rb.program.fresh": "로그인은 옮겨지지 않습니다. {to}은(는) 로그인 없이 시작합니다. {from}의 로그인은 남아 있어 되돌리면 쓸 수 있습니다.",
+  "rb.program.switch": "전환",
+  "rb.program.reopen": "닫고 다시 열기",
+  "rb.agents.mean": "허용하면 에이전트가 이 브라우저에 로그인된 모든 사이트를 내 이름으로 사용할 수 있습니다.",
+  "rb.agents.meanEdge": "Edge는 Windows 계정으로 로그인합니다. 회사 컴퓨터에서는 회사 사이트와 데이터도 사용할 수 있습니다."
 });

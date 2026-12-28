@@ -98,8 +98,7 @@ test("one site, one yes, reads only on the app's page", { skip: !engine.executab
 
   // No screen here: said in a way the plugin can tell from other failures, and the hidden one goes on.
   await assert.rejects(app("show"), error => error.data?.reason === "NO_DISPLAY");
-  await app("open");
-  await until(async () => (await app("state")).page === "app");
+  assert.deepEqual([(await app("state")).window, (await app("state")).page], ["hidden", "app"]);
 
   // Deleted by the user: the permission is gone with it.
   await rb("identities.delete", { id: own.id });

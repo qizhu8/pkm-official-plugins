@@ -13,6 +13,7 @@ import { type Localized, type PluginContext, type SetupCheck, SetupError, type S
 import fs from "node:fs";
 import * as engine from "./engine.js";
 import type { IdentityStore } from "./identities.js";
+import { programForNew, programOfPath, programs, signsInByItself, used } from "./programs.js";
 
 export interface EngineChoice { engine: "bundled" | "system"; systemBrowser?: string }
 const KEY = "setup.engine";
@@ -24,11 +25,13 @@ export async function engineChoice(ctx: PluginContext): Promise<EngineChoice | n
   return (await ctx.store.get<EngineChoice>(KEY)).value ?? null;
 }
 
-/** The engine of a new browser: what the user chose in the setup, else the installed browser, else the downloaded one. */
-export async function engineFor(ctx: PluginContext): Promise<EngineChoice> {
-  const chosen = await engineChoice(ctx);
-  if (chosen && (chosen.engine === "system" || engine.status(ctx.dataDir).installed)) return chosen;
-  return { engine: engine.systemBrowsers().length ? "system" : "bundled" };
+/** The program of a new browser: what the user chose in the setup, else the installed browser, else the downloaded engine; for one
+ *  that is meant to be separate (private, a country, a proxy) none that signs in by itself. */
+export async function engineFor(ctx: PluginContext, separate = false): Promise<EngineChoice & { program: string }> {
+  const chosen = await engineChoice(ctx), list = programs(ctx.dataDir);
+  const mine = !chosen ? null : chosen.engine === "bundled" ? "bundled" : chosen.systemBrowser ? programOfPath(chosen.systemBrowser) : null;
+  const program = mine && list.some(p => p.id === mine && p.path) && !(separate && signsInByItself(mine)) ? mine : programForNew(ctx.dataDir, separate);
+  return { engine: program === "bundled" ? "bundled" : "system", program };
 }
 
 export function browserSetup(deps: { store: () => IdentityStore; mirror: (ctx: PluginContext) => Promise<string | undefined> }) {
@@ -91,7 +94,7 @@ export function browserSetup(deps: { store: () => IdentityStore; mirror: (ctx: P
         await save({ engine: "system", systemBrowser: b.path });
         // Browsers that would wait for the missing engine use this browser instead.
         if (!engine.status(context.dataDir).installed)
-          for (const i of deps.store().list()) if (i.engine !== "system") deps.store().update(i.id, { engine: "system", systemBrowser: b.path });
+          for (const i of deps.store().list()) if (i.engine !== "system" && !used(deps.store().profileDir(i.id))) deps.store().update(i.id, { engine: "system", systemBrowser: b.path, program: b.kind });
       },
     },
     identity: {

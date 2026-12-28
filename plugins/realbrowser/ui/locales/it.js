@@ -106,7 +106,7 @@ PKM.i18n.register("it", {
   "rb.browsers": "Browser",
   "rb.new": "Nuovo browser",
   "rb.more": "Altro",
-  "rb.empty": "Browser in più per te e i tuoi agenti, ognuno con i propri accessi.",
+  "rb.empty": "Browser in più per te e i tuoi agenti, separati da quello abituale.",
   "rb.open": "Apri",
   "rb.opening": "Apertura…",
   "rb.close": "Chiudi",
@@ -140,5 +140,13 @@ PKM.i18n.register("it", {
   "rb.stop": "Ferma gli agenti",
   "rb.grant": "Consenti agli agenti",
   "rb.details": "Dettagli",
-  "rb.fact.engine": "Si apre con"
+  "rb.fact.engine": "Si apre con",
+  "rb.program.change": "Apri con un altro browser",
+  "rb.program.signsIn": "Edge accede da solo con il tuo account Windows. Su un computer di lavoro è il tuo account aziendale.",
+  "rb.program.title": "Aprire “{name}” con {to}?",
+  "rb.program.fresh": "Gli accessi non vengono trasferiti: {to} parte senza. {from} conserva i suoi se torni indietro.",
+  "rb.program.switch": "Cambia",
+  "rb.program.reopen": "Chiudi e riapri",
+  "rb.agents.mean": "Gli agenti potranno usare a tuo nome tutti i siti a cui questo browser ha effettuato l'accesso.",
+  "rb.agents.meanEdge": "Edge accede con il tuo account Windows: su un computer di lavoro raggiungono anche i siti e i dati della tua azienda."
 });

@@ -29,7 +29,7 @@ interface Browser {
  */
 export type Phase = "off" | "asked" | "starting" | "on" | "sign-in" | "window" | "refused" | "no-list" | "failed";
 
-export interface Options { now?: () => number; /** Tests: only `step` moves on. */ manual?: boolean }
+export interface Options { now?: () => number; /** Tests: only `step` moves on. */ manual?: boolean; platform?: string }
 export class TeamsError extends Error { constructor(readonly reason: string, message: string) { super(message); } }
 
 const FRESH = (): Kept => ({ on: false, since: 0, starts: [] });
@@ -230,7 +230,8 @@ export class Connection {
     const kept = await this.all();
     let browser: "ok" | "missing" = "ok", own: Array<{ id: string; name: string }> = [];
     if (!kept.on) {
-      if (await this.installed()) own = (await this.browser<{ browsers: typeof own }>("browsers", {}, 30_000)).browsers.filter(b => /teams/i.test(b.name)).slice(0, 3);
+      // On Linux a browser that had windows keeps its cookies in the desktop's key store, which a hidden one cannot use.
+      if (await this.installed()) own = (this.o.platform ?? process.platform) === "linux" ? [] : (await this.browser<{ browsers: typeof own }>("browsers", {}, 30_000)).browsers.filter(b => /teams/i.test(b.name)).slice(0, 3);
       else browser = "missing";
     }
     const last = kept.starts.filter(s => s.hidden && s.end === "list").at(-1);

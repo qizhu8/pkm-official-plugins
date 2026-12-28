@@ -14,7 +14,7 @@
     "ru": "Настоящий браузер",
     "ar": "متصفح حقيقي"
   },
-  "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own sign-ins, cookies and history. They open in their own window with the Edge or Chrome you have; on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
+  "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
   "version": "0.9.0",
   "apiVersion": 3,
   "runtime": "node",
@@ -813,25 +813,25 @@
     ]
   },
   "files": {
-    "dist/index.js": "f3849f7d8771e27b98c998e140a9e27ea583e6676312415ce7447c965164259a",
+    "dist/index.js": "c1176272867383605ee746fdbf393f7d9f81bb60c597dd22adf918cf7afd5600",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
-    "ui/app.js": "8e534d1363b97c0dbcc4dab9873958dde6715ded56cd61314cf6a30cf5a4a220",
+    "ui/app.js": "0ab2a6a69ca1192f1614fce6b7778497786481444b392e8390c72dbfc2637ba9",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
     "ui/bc-strip.js": "09f35d1d7b5cca8ec384554b811c1cbde74441d079a95361f9af5cb3c25a3b6f",
     "ui/bc-viewport.css": "bd7f2186d66566e038e982751bf25594269235a97fe4483f8167f3ca63484876",
     "ui/bc-viewport.js": "36bf3a38b9672e1f5eadf1b6aee90f2c34766e32c3acf5589cf892100bdd032a",
-    "ui/index.html": "ab3584ac0f785d7d738f9c6664cb49384ac4b1d901cbd7d88745236167c0576e",
-    "ui/locales/ar.js": "2e8a7d6d881d0515d4ee3684e1e8715c9153ae49190f221827c1f20e45170ffa",
-    "ui/locales/de.js": "31ac740ea7c057a45d459671fc4d05f62cbb9b67fdbe1e93661c82ac9d8ec95b",
-    "ui/locales/en.js": "b97011bceddc953bda1805cb03551464cfac799e49b56feff0a9626e1dfeafdf",
-    "ui/locales/es.js": "04f691ff6988fb632ae7777c3b18ab2c6245d0de883fd492293905fb8903bbbd",
-    "ui/locales/fr.js": "99803ad0d440881c3396683454c5f1af3c8dc8f2f888bcfaabfb257e67ed3719",
-    "ui/locales/it.js": "f03e92ebaca7c5a58fdaa628a1379a81b0a1be33635f50b432abbad886a1c518",
-    "ui/locales/ja.js": "5c7d9054e46894aaeb9457b1a91782bf1982d1d4c2953787940f32027b7e7e70",
-    "ui/locales/ko.js": "705d978cce68478fd7bd740fbafa729979c71ee210b7b2d995492fd30a5e9ff3",
-    "ui/locales/pt-br.js": "6e412d080899af5ade864dfe6c9160f49c7099c947665bfa666c4e1d0c81c9d0",
-    "ui/locales/ru.js": "21bae8be43e899cd18269d60eb4009493de8a22a20bf417a7d6dd77c5e6d9c0d",
-    "ui/locales/zh-hans.js": "bc9c8d1e6add44888c8b22fd62fa6249844db63ca3519b5e83ac9e726efb6516",
+    "ui/index.html": "ccfc64c1050c0542f4d3703712ef2e23f3ec6a5999f21edec5ceb411c0da4d68",
+    "ui/locales/ar.js": "2d37c39c6b3ca99472d58975d8fd4afbf07ad07c694cfd400e2aed91c2c0eda1",
+    "ui/locales/de.js": "31aa9a278f6bf3ab8ee977d8c31ba4150a0fe2363dd1cfc00ddfbb1aa9bd8895",
+    "ui/locales/en.js": "54ed904ffaac4befbaa761cd21094f8651b38743ef92ab8e0454d25bfbb0803e",
+    "ui/locales/es.js": "6a6b1e63f565206c6fff75487a2c037b6bbc402f45b2b4c31c68891acf86cfcd",
+    "ui/locales/fr.js": "19765f2236dc2b6c15729774af057558efc146d65a422861b0cbb009adc4bdd7",
+    "ui/locales/it.js": "43e2dd09fa5b8884fefd738d605a80f76775c4d347eaba491239f75da72eb61c",
+    "ui/locales/ja.js": "fc73a407164e614fb98ae416caeabfebb57a53a4b6c0b8df0486ccf964253c06",
+    "ui/locales/ko.js": "8f68e4cd2f38bfedd02346a0b1b4835dac569ad6e44aea23817af6cf21bb0fcf",
+    "ui/locales/pt-br.js": "da36708e2dfa423a482b573f394ef4ba453670bd9f0cd18bac4514d1d7d7e4e1",
+    "ui/locales/ru.js": "2fd3b8488b7b75d6d42ee5d80448b214772b7937983a2eed06ce023f1b8d092a",
+    "ui/locales/zh-hans.js": "74701b7fed6702538054cba76212aeb7b1f52dc12bccf3a927b4302a2a905cae",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
@@ -840,8 +840,8 @@
   "setup": {
     "gives": [
       {
-        "en": "Extra browsers for you and your agents, each with its own sign-ins, cookies and history. They open in their own window.",
-        "zh-hans": "给你和智能体用的额外浏览器，每个都有自己的登录、Cookie 和历史记录，并在自己的窗口中打开。"
+        "en": "Extra browsers for you and your agents, each with its own cookies and history, apart from your normal one. They open in their own window.",
+        "zh-hans": "给你和智能体用的额外浏览器，每个都有自己的 Cookie 和历史记录，与你平时用的分开，并在自己的窗口中打开。"
       },
       {
         "en": "Agents can use one only while you allow it, and ask you before opening a new site.",

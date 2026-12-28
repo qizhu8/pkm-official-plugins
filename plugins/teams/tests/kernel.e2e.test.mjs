@@ -56,7 +56,7 @@ async function setup(t, options) {
 test("connect, check, and nobody else gets in", { skip, timeout: 240_000 }, async t => {
   const { teams, rb, tm, own, allow, phase, kernel, restart } = await setup(t, { signIn: "redirect" });
   let s = await tm("state");
-  assert.deepEqual([s.phase, s.browser, s.own.map(b => b.name), s.canCheck], ["off", "ok", ["Teams"], false]);
+  assert.deepEqual([s.phase, s.browser, s.canCheck], ["off", "ok", false]);
   assert.equal((await tm("connect", { browser: own.id })).phase, "asked");
   assert.deepEqual(teams.log, [], "nothing is opened before the yes");
   const asked = await allow("deny");

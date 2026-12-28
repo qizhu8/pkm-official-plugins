@@ -20,6 +20,7 @@ import type { Identity } from "./model.js";
 import type { Classification } from "./page.js";
 import { checkExit, parseProxyUrl, proxyLabel, startBridge } from "./proxy.js";
 import { parseSite, SiteApprovals, siteOf } from "./sites.js";
+import { accountOf, adopt, type Program, programId, programOf, programs, signsInByItself, used } from "./programs.js";
 import { browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, occupied } from "./memory.js";
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
 import { BrowserWindow, languagesFile } from "./window.js";
@@ -64,7 +65,7 @@ const appHost: Host = {
   create: async (ctx, name) => {
     // Edge first: on Windows it signs in with the user's work account by itself.
     const edge = engine.systemBrowsers().find(b => b.kind === "edge");
-    return store.create({ name, ...(edge ? { engine: "system" as const, systemBrowser: edge.path } : await engineFor(ctx)) });
+    return store.create({ name, ...(edge ? { engine: "system" as const, program: "edge" } : await engineFor(ctx)) });
   },
   running: id => [...windows.values()].find(w => w.identity.id === id && w.alive),
   launch: (ctx, p, by) => launch(ctx, p, by),
@@ -119,7 +120,11 @@ function windowSummary(w: BrowserWindow, full: boolean) {
 
 function identitySummary(ctx: PluginContext, i: Identity) {
   const w = [...windows.values()].find(x => x.identity.id === i.id && x.alive);
-  return { ...i, usedBy: apps.ownerOf(i.id), opensWith: openerName(ctx, i), note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
+  const program = programOf(ctx.dataDir, i), usable = (() => { try { return opener(ctx, i); } catch { return null; } })(), shown = usable ?? program;
+  return { ...i, usedBy: apps.ownerOf(i.id), opensWith: usable?.name ?? null, note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
+    // The program (its path for the details), whether it signs in by itself, the account it is signed in with, and whether switching leaves sign-ins behind.
+    program: { id: shown.id, name: shown.name, path: shown.path, signsIn: signsInByItself(shown.id) }, account: accountOf(store.profileDir(i.id, shown.id)),
+    profiles: programs(ctx.dataDir).map(p => p.id).filter(p => used(store.profileDir(i.id, p)) && (i.profileOf || p === shown.id)),
     checks: consistency(i.emulation, { exitCountry: i.lastCheck?.ok ? i.lastCheck.country : null, proxy: !!i.proxy }) };
 }
 
@@ -135,41 +140,49 @@ async function refreshIndicators() {
   }
 }
 
-function executable(ctx: PluginContext, identity: Identity): string { return opener(ctx, identity).path; }
-
-/** The browser that opens an identity's windows. */
-function opener(ctx: PluginContext, identity: Identity): { path: string; name: string } {
-  const installed = engine.systemBrowsers();
-  const system = () => {
-    const path = identity.systemBrowser && fs.existsSync(identity.systemBrowser) ? identity.systemBrowser : installed[0]?.path;
-    return path ? { path, name: engine.BROWSER_NAMES[installed.find(b => b.path === path)?.kind ?? ""] ?? path } : null;
-  };
-  const s = engine.status(ctx.dataDir);
-  if (identity.engine === "bundled") {
-    if (s.installed) return { path: s.executable!, name: `${s.name} ${s.version}` };
-    // Never downloaded and never opened: the installed browser will do. (A profile of the engine stays with the engine.)
-    const instead = fs.existsSync(path.join(store.profileDir(identity.id), "Local State")) ? null : system();
+/** The program that opens an identity's windows, or what to do when it is not there. */
+function opener(ctx: PluginContext, identity: Identity): Program {
+  const p = programOf(ctx.dataDir, identity);
+  if (p.path) return p;
+  // Never opened: nothing is in it, so what there is will do. (A profile stays with its program.)
+  if (!store.profiles(identity.id).some(name => used(path.join(store.folder(identity.id), name)))) {
+    const instead = programs(ctx.dataDir).find(x => x.path && !(separate(identity) && signsInByItself(x.id))) ?? programs(ctx.dataDir).find(x => x.path);
     if (instead) return instead;
-    throw fail(`the browser engine is not installed; download it first (${s.downloadBytes} bytes)`, "ENGINE_MISSING", { bytes: s.downloadBytes });
   }
-  const found = system();
-  if (!found) throw fail("no installed Chrome, Edge or Chromium was found; choose the downloaded engine", "NO_SYSTEM_BROWSER");
-  return found;
+  const s = engine.status(ctx.dataDir);
+  if (p.id === "bundled") throw fail(`the browser engine is not installed; download it first (${s.downloadBytes} bytes)`, "ENGINE_MISSING", { bytes: s.downloadBytes });
+  throw fail(`${p.name} is not on this computer any more; choose another browser to open this one with`, "NO_SYSTEM_BROWSER");
 }
-const openerName = (ctx: PluginContext, identity: Identity) => { try { return opener(ctx, identity).name; } catch { return null; } };
+/** Meant to be apart from the user's own sign-ins. */
+const separate = (i: { burn?: boolean; proxy?: unknown; emulation?: { country?: string } }) => !!(i.burn || i.proxy || i.emulation?.country);
+
+/** The program and its own profile folder; from the first opening on the identity stays with that program until it is switched. */
+function prepared(ctx: PluginContext, id: string): { identity: Identity; path: string; profile: string } {
+  let identity = store.get(id);
+  const p = opener(ctx, identity);
+  if (identity.program !== p.id || !identity.profileOf)
+    identity = store.update(id, { program: p.id, profileOf: identity.profileOf ?? p.id, engine: p.id === "bundled" ? "bundled" : "system" });
+  const profile = store.profileDir(id, p.id);
+  fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+  return { identity, path: p.path!, profile };
+}
 
 interface LaunchRequest { identity: string; headless?: boolean; url?: string; agentAudio?: boolean; extraArgs?: unknown; windowSize?: { width: number; height: number };
   /** A restarted browser keeps its window id (grants and agents name it) and gets its pages back. */
   windowId?: string }
 
 async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise<BrowserWindow> {
-  const identity = store.get(p.identity);
+  let identity = store.get(p.identity);
   if (p.url !== undefined && !navigable(p.url)) throw fail("url must be http(s) or about:blank");
   const running = [...windows.values()].find(w => w.identity.id === identity.id && w.alive);
   if (running) {
-    const pages = pagesOf(running);
-    if (!await apps.yields(running, !!p.headless)) return running;
-    reopen.set(identity.id, pages);
+    // A plugin's hidden one goes for the user's window, unless there is no screen for it (said below).
+    const asked = running.options.headless && !p.headless && !!apps.ownerOf(identity.id), pages = pagesOf(running);
+    if (!asked) return running;
+    if (hasDisplay()) {
+      await apps.leave(running);
+      reopen.set(identity.id, pages);
+    }
   }
   const pending = starting.get(identity.id);
   if (pending) {
@@ -183,7 +196,8 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
       + (peers.length ? `Open it on your own computer through Portal: ${peers.map(x => x.alias).join(", ")}.` : "Connect your own computer's PKM through Portal (Tools › Portal Connections) to open windows there."),
     "NO_DISPLAY", { portal: { peers } });
   }
-  const exe = executable(ctx, identity);
+  const ready = prepared(ctx, identity.id);
+  identity = ready.identity;
   const extraArgs = checkExtraArgs(p.extraArgs);
   const started = (async () => {
     // The password is read once per window (a changed password applies to the next window).
@@ -197,7 +211,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
       fs.writeFileSync(micFile, toneWav(0, 0.1));
     }
     try {
-      const w = await BrowserWindow.launch(ctx, identity, exe, store.profileDir(identity.id), {
+      const w = await BrowserWindow.launch(ctx, identity, ready.path, ready.profile, {
         headless: !!p.headless, passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
       }, bridge, p.windowId);
       windows.set(w.id, w);
@@ -326,8 +340,8 @@ function passwordStore(headless: boolean): "basic" | undefined {
 async function withIdentity<T>(ctx: PluginContext, id: string, fn: (w: BrowserWindow) => Promise<T>): Promise<T> {
   const running = [...windows.values()].find(w => w.identity.id === id && w.alive);
   if (running) return fn(running);
-  const identity = store.get(id);
-  const w = await BrowserWindow.launch(ctx, { ...identity, proxy: null }, executable(ctx, identity), store.profileDir(id), { headless: true, passwordStore: passwordStore(true) }, null);
+  const ready = prepared(ctx, id);
+  const w = await BrowserWindow.launch(ctx, { ...ready.identity, proxy: null }, ready.path, ready.profile, { headless: true, passwordStore: passwordStore(true) }, null);
   try { return await fn(w); } finally { await w.close(); }
 }
 
@@ -620,12 +634,18 @@ async function askAccess(ctx: PluginContext, needs: { identityId: string; window
   const minutes = Math.min(DEFAULT_GRANT_MINUTES, (await settingsOf(ctx)).maxGrantMinutes || DEFAULT_GRANT_MINUTES);
   const who = actor.replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
   const [en, zh] = ACCESS_WORDS[needs.kind];
-  const title = `${who} wants to ${en} “${identity.name}” for ${minutes} min`.slice(0, 480);
+  const program = programOf(ctx.dataDir, identity), company = signsInByItself(program.id);
+  // The title is all a small notice shows: it says already that the sign-ins come with it.
+  const title = `${who} wants to ${en} “${identity.name}” for ${minutes} min, with your sign-ins${company ? " and your Windows account" : ""}`.slice(0, 480);
+  // What it means, before the user says yes.
+  const means = {
+    en: `${who} can then use every site this browser is signed in to, as you.${company ? ` ${program.name} signs in with your Windows account: on a work computer that includes your company's sites and data.` : ""}`,
+    "zh-hans": `${who} 将能以你的名义使用这个浏览器已登录的所有网站。${company ? `${program.name} 会用你的 Windows 账号登录：在公司电脑上，这包括公司的网站和数据。` : ""}` };
   const a = await ctx.call<{ id: string }>("pkm.approvals", "request", { title, action: "realbrowser.access", resource: identity.id,
     arguments: { identityId: identity.id, windowId: needs.windowId, kind: needs.kind, minutes }, timeoutMs: 60 * 60_000,
-    detail: { title: { en: title, "zh-hans": `${who} 想要${zh}“${identity.name}”${minutes} 分钟`.slice(0, 480) },
+    detail: { title: { en: title, "zh-hans": `${who} 想要${zh}“${identity.name}”${minutes} 分钟，并使用你的登录${company ? "和 Windows 账号" : ""}`.slice(0, 480) },
       feature: { en: "Real Browser", "zh-hans": "真实浏览器" },
-      action: { en: `Lets ${who} ${en} “${identity.name}” for ${minutes} min (sites it has not visited still ask)`, "zh-hans": `允许 ${who} ${zh}“${identity.name}”${minutes} 分钟（未访问过的网站仍会询问）` },
+      action: { en: `Lets ${who} ${en} “${identity.name}” for ${minutes} min (sites it has not visited still ask). ${means.en}`, "zh-hans": `允许 ${who} ${zh}“${identity.name}”${minutes} 分钟（未访问过的网站仍会询问）。${means["zh-hans"]}` },
       kind: needs.kind === "cookies" ? "read" : "command", grant: needs.kind === "cookies" ? "read" : "execute",
       askedBy: { kind: "agent", name: who, names: { en: who, "zh-hans": who } }, identityId: identity.id, windowId: needs.windowId, access: needs.kind, minutes } });
   accessAsks.set(key, { approvalId: a.id, identityId: identity.id, windowId: needs.windowId, kind: needs.kind, minutes, state: "pending", at: Date.now(), actor });
@@ -1354,9 +1374,9 @@ function userApi() {
     state: u("state", async (_p, ctx, call) => {
       await syncWindows();
       return {
-      engine: engine.status(ctx.dataDir), systemBrowsers: engine.systemBrowsers(), display: hasDisplay(), platform: `${process.platform}-${process.arch}`,
+      engine: engine.status(ctx.dataDir), systemBrowsers: engine.systemBrowsers(), programs: programs(ctx.dataDir).map(p => ({ ...p, signsIn: signsInByItself(p.id) })), display: hasDisplay(), platform: `${process.platform}-${process.arch}`,
       identities: store.list().map(i => identitySummary(ctx, i)), windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, true)),
-      grants: grants.active(), accessRequests: [...accessAsks.values()].filter(a => a.state === "pending").map(a => ({ approvalId: a.approvalId, identityId: a.identityId, kind: a.kind })),
+      grants: grants.active(), accessRequests: [...accessAsks.values()].filter(a => a.state === "pending").map(a => ({ approvalId: a.approvalId, identityId: a.identityId, kind: a.kind, minutes: a.minutes, actor: a.actor })),
       countries: COUNTRIES.map(c => ({ code: c.code, name: c.name, languages: c.languages, timezones: c.timezones })),
       recordings: listRecordings(recordingsDir(ctx), (await settingsOf(ctx)).recordingRetentionDays), layout: layoutOf(ctx),
         // Seen from a phone or another computer: the windows on this one's screen are out of sight.
@@ -1387,15 +1407,35 @@ function userApi() {
       return { freed: engine.remove(ctx.dataDir) };
     }),
     // Without an engine of its own, a new identity uses the one chosen in Plugins › Set up.
-    "identities.create": u("identities.create", async (p, ctx) => identitySummary(ctx, store.create({ ...(p.engine ? {} : await engineFor(ctx)), ...p,
+    "identities.create": u("identities.create", async (p, ctx) => identitySummary(ctx, store.create({ ...(p.program ? { engine: p.program === "bundled" ? "bundled" : "system" } : p.engine ? {} : await engineFor(ctx, separate({ ...p, emulation: p.emulation ?? { country: p.country } }))), ...p,
       ...(p.country && !p.emulation ? { emulation: presetFor(p.country) } : {}) }))),
     "identities.update": u("identities.update", async (p, ctx) => {
       const { id, ...patch } = p;
+      // Its program by the older names (engine, systemBrowser): the same as identities.program.
+      if (patch.program === undefined && (patch.engine !== undefined || patch.systemBrowser !== undefined)) patch.program = programId({ ...store.get(id), ...patch, program: undefined });
+      delete patch.profileOf;
       const before = store.get(id), next = store.update(id, patch);
       // Languages written into the profile by a version that did not note them go with the setting too.
-      const languages = (preferencesPatch(before) as any).intl.accept_languages, noted = languagesFile(store.profileDir(id));
+      const languages = (preferencesPatch(before) as any).intl.accept_languages, noted = languagesFile(path.join(store.folder(id), "profile"));
       if (languages && !fs.existsSync(noted)) fs.writeFileSync(noted, languages);
       for (const w of windows.values()) if (w.identity.id === id && w.alive) await w.reapply(next);
+      return identitySummary(ctx, next);
+    }),
+    // Another program opens it from now on, with its own profile: the one before keeps its sign-ins for when it is chosen again.
+    // An open window is closed for it (`reopen`: and opened again with its pages, in the new program).
+    "identities.program": u("identities.program", async (p, ctx) => {
+      const identity = store.get(p.id), to = programs(ctx.dataDir).find(x => x.id === p.program);
+      if (!to) throw fail(`no program ${String(p.program)} on this computer`, "INVALID_ARGUMENT");
+      const w = [...windows.values()].find(x => x.identity.id === identity.id && x.alive), pages = w ? pagesOf(w) : null, headless = !!w?.options.headless;
+      if (w && identity.burn) throw fail("closing this browser deletes it; it cannot be switched while it is open", "INVALID_ARGUMENT");
+      if (w && !p.reopen) throw fail("close the browser first, or ask to open it again", "WINDOW_OPEN");
+      if (w) await w.close();
+      reopen.delete(identity.id);
+      const next = store.update(identity.id, { program: to.id, engine: to.id === "bundled" ? "bundled" : "system", systemBrowser: "" });
+      if (w && to.path) {
+        if (pages?.urls.length) reopen.set(identity.id, pages);
+        await launch(ctx, { identity: identity.id, headless }, "user:local");
+      }
       return identitySummary(ctx, next);
     }),
     "identities.rename": u("identities.rename", async (p, ctx) => identitySummary(ctx, store.rename(p.id, p.name))),
@@ -1675,6 +1715,8 @@ export default definePlugin({
     store = new IdentityStore(ctx.dataDir);
     shared = new BookmarkStore(path.join(ctx.dataDir, "bookmarks-shared.json"), "s:");
     audit = new Audit(ctx.dataDir);
+    // Profiles from before 0.8.1 get their owner noted once; nothing in them is touched.
+    for (const i of store.list()) if (!i.profileOf && used(store.profileDir(i.id))) store.update(i.id, adopt(ctx.dataDir, i, store.profileDir(i.id)));
     await apps.load();
     await sweepLeftovers(ctx).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshIndicators(); }, 5000);

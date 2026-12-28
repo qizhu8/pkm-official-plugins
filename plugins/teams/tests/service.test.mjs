@@ -29,7 +29,7 @@ function world({ store = {}, installed = true } = {}) {
       commit: async ({ changes }) => { for (const { key, value } of changes) if (value === null) delete w.store[key]; else w.store[key] = structuredClone(value); },
     },
   };
-  w.fresh = () => { w.c = new Connection(ctx, { now: () => w.now, manual: true }); return w.c; };
+  w.fresh = () => { w.c = new Connection(ctx, { now: () => w.now, manual: true, platform: "win32" }); return w.c; };
   w.fresh();
   /** Seconds pass, with a look every second. */
   w.run = async seconds => { for (let i = 0; i < seconds; i++) { w.now += 1000; await w.c.step(); } return (await w.c.state()).phase; };

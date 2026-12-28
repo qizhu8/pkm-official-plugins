@@ -108,13 +108,8 @@ export class PluginApps {
     for (const [plugin, a] of Object.entries(apps)) if (a.browser === identity) { delete apps[plugin]; await this.save(); this.changed(plugin); }
   }
 
-  /** Before a browser is opened that already runs: true when the hidden one made room for the user's window. */
-  async yields(w: BrowserWindow, headless: boolean): Promise<boolean> {
-    if (!w.options.headless || headless || !this.ownerOf(w.identity.id)) return false;
-    await this.leave(w);
-    return true;
-  }
-  private async leave(w: BrowserWindow) {
+  /** Closed to open the same profile in another way. */
+  async leave(w: BrowserWindow) {
     const cookies = await w.cookies().then(all => all.filter(c => !(c.expires > 0)), () => [] as Cookies);
     if (cookies.length) this.carried.set(w.identity.id, cookies);
     this.stopped.add(w.id);

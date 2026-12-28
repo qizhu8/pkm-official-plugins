@@ -32,7 +32,7 @@ const until = async (fn, what, ms = 15_000) => {
 const PATH = process.env.PATH, DISPLAY = process.env.DISPLAY;
 
 /** A PKM on a computer with (`edge`) or without a desktop and an installed browser, and its My browser page. */
-async function start(t, { edge = false } = {}) {
+async function start(t, { edge = false, chrome = false } = {}) {
   const scratch = scratchDir("pkm-rb-ui-");
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
@@ -42,6 +42,7 @@ async function start(t, { edge = false } = {}) {
     spy = spyBrowser(scratch, engine.executable, { own: true });
     fs.mkdirSync(path.join(scratch, "bin"));
     fs.symlinkSync(spy.path, path.join(scratch, "bin", "microsoft-edge"));
+    if (chrome) fs.symlinkSync(spy.path, path.join(scratch, "bin", "google-chrome"));
     process.env.PATH = `${path.join(scratch, "bin")}:${PATH}`;
     process.env.DISPLAY = ":99"; // the stand-in never opens it
   } else delete process.env.DISPLAY;
@@ -54,10 +55,16 @@ async function start(t, { edge = false } = {}) {
   const browser = await chromium.launch({ executablePath: engine.executable });
   t.after(() => browser.close());
   const errors = [];
-  const visit = async (token, url = web.url) => {
+  const visit = async (token, url = web.url, { windows = false } = {}) => {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 820 } })).newPage();
     page.on("pageerror", e => errors.push(e.message));
     page.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    // As on Windows, where Edge signs in with the Windows account by itself: the one thing of it the page is told.
+    if (windows) await page.route(/pkm\.realbrowser.*app\.js/, async route => {
+      const answer = await route.fetch(), body = (await answer.text()).replace("layout ??= next.layout;", `$&
+        for (const p of [...next.programs, ...next.identities.map(i => i.program)]) p.signsIn = p.id === "edge";`);
+      await route.fulfill({ response: answer, body });
+    });
     await page.goto(`${url}#token=${token}`);
     const show = async () => { await page.goto(`${url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`); await page.reload(); };
     await show();
@@ -89,7 +96,8 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   assert.equal(await inFrame(() => [...document.querySelectorAll("#main button")].filter(b => b.checkVisibility()).length), 1, "one button");
   await shot("en-01-empty");
   await view.locator("#addFirst").click();
-  assert.equal(await inFrame(() => [...document.querySelectorAll("#dialogBody input, #dialogBody select")].filter(b => b.checkVisibility()).length), 1, "only a name is asked");
+  assert.equal(await inFrame(() => [...document.querySelectorAll("#dialogBody input")].filter(b => b.checkVisibility()).length), 1, "only a name is asked");
+  assert.equal(await view.locator("#dialogBody select").first().inputValue(), "edge", "the program is chosen already");
   await view.locator("#dialogBody input").first().fill("Teams");
   await shot("en-02-new");
   await page.keyboard.press("Enter");
@@ -181,7 +189,7 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await shot("en-07-data");
   await part("more");
   await view.locator("#facts dd", { hasText: /\d+ MB|\d GB/ }).waitFor();
-  assert.ok(await view.locator("#opensWith").isDisabled(), "not while it is open");
+  assert.match((await view.locator("#facts dd").allTextContents()).at(-1), /^Microsoft Edge · \/.*microsoft-edge$/, "the path is here");
   await shot("en-08-more");
 
   // No icon-only parts, no flag emoji, and nothing wider than a narrow pane.
@@ -286,5 +294,118 @@ test("a computer without a desktop: the page is shown here; without any browser 
   assert.ok(!fs.existsSync(path.join(data, "identities")), "browsers deleted as chosen");
   assert.ok(fs.existsSync(path.join(engineDir, "extra.bin")), "the engine kept (not chosen)");
   assert.ok(!(await k.call("plugins.list")).plugins.some(p => p.id === "pkm.realbrowser"));
+  assert.deepEqual(errors, []);
+});
+
+test("which program opens a browser: seen and switched at Open and in the header, sign-ins stay with their program, and what Edge does by itself is said", options, async t => {
+  const { scratch, site, root, k, rb, web, spy, errors, visit, page: first } = await start(t, { edge: true, chrome: true });
+  await first.close();
+  const { page, view, part, inFrame, shot } = await visit(web.token, web.url, { windows: true });
+  const menu = () => view.locator(".pkm-menu button, .pkm-menu [role^=menuitem]");
+  const text = () => inFrame(() => document.body.innerText);
+
+  // New browser: the program is there, chosen already, with what Edge does; one that is meant to be separate is not Edge.
+  await view.locator("#addFirst").click();
+  const program = view.locator("#dialogBody select").first();
+  assert.deepEqual((await program.locator("option").allTextContents()).map(x => x.replace(/ · .*/, "")), ["Google Chrome", "Microsoft Edge", "Chrome for Testing"]);
+  assert.ok(await program.isVisible());
+  await program.selectOption("edge");
+  await view.locator("#dialogBody", { hasText: "Edge signs in with your Windows account by itself" }).waitFor();
+  await shot("en-30-new-edge");
+  await view.locator("#dialogBody input").first().fill("Teams");
+  await view.locator("#dialogOk").click();
+  await view.locator("#startProgram", { hasText: "Microsoft Edge" }).waitFor();
+  assert.doesNotMatch(await text(), /\/bin\/|microsoft-edge/, "a name, not a path");
+  await view.locator("#list .pkm-tree-item", { hasText: "Microsoft Edge" }).waitFor();
+  // Not used yet: switched without a question.
+  await view.locator("#startProgram").click();
+  await menu().filter({ hasText: "Google Chrome" }).waitFor();
+  await shot("en-31-menu");
+  assert.equal(await inFrame(() => document.querySelectorAll(".pkm-menu [aria-checked=true], .pkm-menu .codicon-check").length) > 0, true, "the current one is marked");
+  await menu().filter({ hasText: "Google Chrome" }).click();
+  await view.locator("#startProgram", { hasText: "Google Chrome" }).waitFor();
+  await view.locator("#startProgram").click();
+  await menu().filter({ hasText: "Microsoft Edge" }).click();
+  await view.locator("#startProgram", { hasText: "Microsoft Edge" }).waitFor();
+
+  const { id } = (await rb("state")).identities[0];
+  await view.locator("#open").click();
+  await view.locator("#headProgram", { hasText: "Microsoft Edge" }).waitFor();
+  const w = (await rb("state")).windows[0];
+  await rb("view.navigate", { window: w.windowId, url: site.url("/env.html") });
+  await rb("cookies.set", { id, cookie: { name: "session", value: "edge", domain: "127.0.0.1", path: "/", expires: Math.floor(Date.now() / 1000) + 3600 } });
+  await shot("en-32-open");
+  // Before agents get in: what that means, on the page and in the question an agent's request asks.
+  await part("agents");
+  assert.match(await view.locator("#agentsMean").textContent(), /every site this browser is signed in to, as you\. .*company's sites and data/);
+  await shot("en-33-agents");
+  const mcp = await startMcp(root);
+  t.after(() => mcp.stop());
+  await mcp.call("tools/call", { name: "pkm_realbrowser__read", arguments: { window: w.windowId, what: "text" } });
+  await view.locator("#access", { hasText: /wants to use “Teams” for 30 minutes\..*as you\..*company's sites and data/ }).waitFor();
+  await shot("en-34-asked");
+  // The shell asks once more, in its own dialog, with the same meaning.
+  await view.locator('#access [data-decision="approve"]').click();
+  await page.locator("#shell-confirm", { hasText: /every site this browser is signed in to, as you/ }).waitFor();
+  await shot("en-34-confirm");
+  await page.locator("#shell-confirm button", { hasText: "Cancel" }).click();
+  await page.locator("#shell-confirm").waitFor({ state: "detached" });
+
+  // Switching while it is open says what happens to the sign-ins, and opens it again.
+  await view.locator("#headProgram").click();
+  await menu().filter({ hasText: "Google Chrome" }).click();
+  await view.locator("#dialogText", { hasText: "Sign-ins do not come along: Google Chrome starts with none of them. Microsoft Edge keeps its own" }).waitFor();
+  await shot("en-35-switch");
+  await view.locator("#dialogCancel").click();
+  assert.equal((await rb("state")).windows[0].windowId, w.windowId, "nothing without a yes");
+  await view.locator("#headProgram").click();
+  await menu().filter({ hasText: "Google Chrome" }).click();
+  await view.locator("#dialogOk").click();
+  await view.locator("#headProgram", { hasText: "Google Chrome" }).waitFor();
+  await until(async () => (await rb("state")).windows[0]?.tabs[0].url.endsWith("/env.html"), "open again with its page");
+  assert.ok(!(await rb("cookies.list", { id })).cookies.some(c => c.name === "session"));
+  await view.locator("#headProgram").click();
+  await menu().filter({ hasText: "Microsoft Edge" }).click();
+  await view.locator("#dialogText", { hasText: "Microsoft Edge still has its own sign-ins" }).waitFor();
+  await view.locator("#dialogOk").click();
+  await view.locator("#headProgram", { hasText: "Microsoft Edge" }).waitFor();
+  await until(async () => (await rb("cookies.list", { id })).cookies.some(c => c.name === "session"), "Edge's sign-in is back");
+  await part("page");
+  await page.setViewportSize({ width: 392, height: 760 });
+  await new Promise(r => setTimeout(r, 400));
+  assert.ok((await view.locator("#close").boundingBox()).height < 40 && (await view.locator("#name").evaluate(n => n.scrollWidth <= n.clientWidth)), "the header has room in a narrow pane");
+  await shot("en-36-narrow-open");
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await view.locator("#close").click();
+  await view.locator("#open").waitFor();
+
+  // The account the browser itself is signed in with, as Edge notes it in its profile.
+  const local = path.join(root, ".pkm/kernel/data/pkm.realbrowser/identities", id, "profile/Local State"), json = JSON.parse(fs.readFileSync(local, "utf8"));
+  json.profile.info_cache.Default.user_name = "ada@contoso.example";
+  fs.writeFileSync(local, JSON.stringify(json));
+  await part("privacy");
+  await view.locator("#account", { hasText: "Microsoft Edge is signed in as ada@contoso.example." }).waitFor();
+  await shot("en-36-account");
+  await part("agents");
+  await view.locator("#agentsMean", { hasText: "as you (ada@contoso.example)" }).waitFor();
+
+  // Separate: not Edge, unless the user picks it.
+  await view.locator("#add").click();
+  await program.waitFor();
+  await view.locator("#dialogBody summary").click();
+  for (const [what, on, off] of [["private", () => view.locator("#dialogBody input[type=checkbox]").check(), () => view.locator("#dialogBody input[type=checkbox]").uncheck()],
+    ["a country", () => view.locator("#dialogBody select").nth(1).selectOption("JP"), () => view.locator("#dialogBody select").nth(1).selectOption("")]]) {
+    await on();
+    assert.notEqual(await program.inputValue(), "edge", what);
+    await off();
+  }
+  await view.locator("#dialogCancel").click();
+  await page.setViewportSize({ width: 392, height: 760 });
+  await part("page");
+  await new Promise(r => setTimeout(r, 400));
+  assert.ok(await inFrame(() => { const m = document.getElementById("main"); return m.scrollWidth <= m.clientWidth; }));
+  await shot("en-37-narrow");
+  await page.setViewportSize({ width: 1280, height: 820 });
+  void [scratch, k, spy];
   assert.deepEqual(errors, []);
 });

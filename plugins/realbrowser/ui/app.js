@@ -90,11 +90,17 @@
   // Access an agent asked for: the global approval with Allow / Deny / Details (PKM.approvalBanner), above everything;
   // allowed, the plugin makes the grant for its time (the same as Allow agents below).
   const accessBanners = new Map();
+  const accessBanner = (box, a, more) => {
+    const i = state.identities.find(x => x.id === a.identityId);
+    return PKM.approvalBanner(box, { id: a.approvalId, ...more, ...(i ? { message: `${t(`rb.asks.${a.kind}`, { actor: actorName(a.actor), name: i.name, n: a.minutes })} ${agentsMean(i)}` } : {}) });
+  };
+  /** What allowing agents means, in the words of the permission itself. */
+  const agentsMean = i => [t(i.account ? "rb.agents.meanAs" : "rb.agents.mean", { account: i.account }), i.program.signsIn ? t("rb.agents.meanEdge") : ""].filter(Boolean).join(" ");
   function renderAccess() {
     const box = $("access");
     const pending = state?.accessRequests ?? [];
     for (const [id, b] of accessBanners) if (!pending.some(a => a.approvalId === id)) { b.destroy(); accessBanners.delete(id); }
-    for (const a of pending) if (!accessBanners.has(a.approvalId)) accessBanners.set(a.approvalId, PKM.approvalBanner(box, { id: a.approvalId, onDecided: () => setTimeout(refresh, 300) }));
+    for (const a of pending) if (!accessBanners.has(a.approvalId)) accessBanners.set(a.approvalId, accessBanner(box, a, { onDecided: () => setTimeout(refresh, 300) }));
     box.hidden = !pending.length;
   }
   function render() {
@@ -119,7 +125,8 @@
         el("span", { className: `pkm-dot ${w ? "ok" : "idle"}`, title: t(w ? "rb.state.open" : "rb.state.closed") }),
         el("span", { className: "pkm-title", textContent: i.name }),
         ...(i.burn || agentsOf(i).length ? [el("span", {}, i.burn ? el("span", { className: "codicon codicon-flame", title: t("rb.private") }) : null,
-          agentsOf(i).length ? el("span", { className: "codicon codicon-robot", title: t("rb.agentActive") }) : null)] : []));
+          agentsOf(i).length ? el("span", { className: "codicon codicon-robot", title: t("rb.agentActive") }) : null)] : []),
+        el("span", { className: "pkm-meta", textContent: i.program.name }));
       item.onclick = () => { if (selected !== i.id) { selected = i.id; live = null; draftSites = []; } render(); };
       item.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.onclick(); } };
       return item;
@@ -146,6 +153,17 @@
     setText($("name"), i.name);
     $("name").title = i.name;
     $("state").hidden = $("close").hidden = !w;
+    $("headProgram").hidden = !w;
+    for (const b of [$("headProgram"), $("startProgram")]) {
+      const text = JSON.stringify([i.program.name, i.account, document.documentElement.lang]);
+      if (b.dataset.shown === text) continue;
+      b.dataset.shown = text;
+      b.replaceChildren(el("span", { textContent: i.program.name }), el("span", { className: "codicon codicon-chevron-down" }));
+      b.title = [t("rb.program.change"), i.account ? t("rb.program.account", { name: i.program.name, account: i.account }) : ""].filter(Boolean).join("\n");
+      b.setAttribute("aria-label", `${i.program.name}. ${t("rb.program.change")}`);
+    }
+    // Whose sign-ins it starts with: the browser's own account when it has one, else what the program does by itself.
+    setText($("account"), i.account ? t("rb.program.account", { name: i.program.name, account: i.account }) : i.program.signsIn ? t("rb.program.signsIn") : "");
     const e = i.emulation, disguised = !!(e.country || e.locale || e.languages?.length || e.timezone || e.geolocation);
     $("pretend").hidden = !disguised;
     if (disguised) setText($("pretendText"), e.country ? t("rb.pretend.is", { country: countryName(e.country) }) : t("rb.pretend.other"));
@@ -166,7 +184,7 @@
     $("start").hidden = !!w;
     if (w) return;
     $("open").disabled = !i.opensWith || !!view.opening;
-    setText($("startText"), view.opening ? t("rb.opening") : state.display ? "" : t("rb.start.noDesktop"));
+    setText($("startText"), view.opening ? t("rb.opening") : [i.opensWith ? "" : t("rb.program.gone", { name: i.program.name }), state.display ? "" : t("rb.start.noDesktop")].filter(Boolean).join(" "));
     if (!state.display && !peers) {
       peers = [];
       call("portal.targets").then(r => { peers = r.peers; render(); }, () => {});
@@ -225,25 +243,32 @@
       ...(w ? [fact(t("rb.fact.memory"), about.bytes ? size(about.bytes) : "…")] : []),
       fact(t("rb.fact.kind"), i.burn ? t("rb.private") : t("rb.persistent")),
       ...(i.lastCheck?.ok ? [fact(t("rb.fact.exit"), `${i.lastCheck.ip} · ${i.lastCheck.country ? countryName(i.lastCheck.country) : "?"}`)] : []),
-      fact(t("rb.fact.created"), when(i.createdAt)));
+      fact(t("rb.fact.created"), when(i.createdAt)),
+      el("div", { className: "wide" }, el("dt", { textContent: t("rb.fact.engine") }), el("dd", { textContent: i.program.path ? `${i.program.name} · ${i.program.path}` : i.program.name })));
     $("note").hidden = !i.note;
     if (i.note) setText($("note"), t(`rb.note.${i.note.what}`, { time: when(i.note.at), size: i.note.bytes ? size(i.note.bytes) : "?" }));
-    const value = i.engine === "bundled" ? "bundled" : i.systemBrowser ? `system:${i.systemBrowser}` : "auto";
-    if (document.activeElement !== $("opensWith")) engineOptions($("opensWith"), value, i);
-    $("opensWith").disabled = !!w;
     $("engineRow").hidden = !state.engine.installed;
     setText($("engineText"), t("rb.engine.installed", { name: state.engine.name, version: state.engine.version, size: size(state.engine.onDiskBytes) }));
   }
-  const kindName = { chrome: "Google Chrome", edge: "Microsoft Edge", chromium: "Chromium" }; // i18n-ok: product names
-  /** Which browser opens the windows: the installed one by itself, a certain one, or the downloaded engine. */
-  function engineOptions(select, value) {
-    const known = state.systemBrowsers, first = known[0];
-    const more = value.startsWith("system:") && !known.some(b => `system:${b.path}` === value) ? [{ kind: "", path: value.slice(7) }] : [];
-    select.replaceChildren(...(first ? [option("auto", t("rb.engine.auto", { name: kindName[first.kind] }), value)] : []),
-      ...[...known, ...more].map(b => option(`system:${b.path}`, kindName[b.kind] ? `${kindName[b.kind]} (${b.path})` : b.path, value)),
-      ...(state.engine.supported ? [option("bundled", `${state.engine.name}${state.engine.installed ? "" : ` (${t("rb.engine.download", { size: size(state.engine.downloadBytes) })})`}`, value)] : []));
+  /** A program in words, with what choosing it costs. */
+  const programLabel = p => (p.path ? p.name : `${p.name} · ${t("rb.engine.download", { size: size(p.downloadBytes) })}`);
+  function programMenu(button) {
+    const i = current();
+    openMenu(button, state.programs.map(p => ({ label: programLabel(p), checked: p.id === i.program.id, run: () => switchProgram(i, p) })), true);
   }
-  const engineChoice = value => value === "bundled" ? { engine: "bundled" } : { engine: "system", systemBrowser: value.startsWith("system:") ? value.slice(7) : "" };
+  /** Another program from now on. Each keeps its own sign-ins; the user hears it before, and an open window is opened again. */
+  async function switchProgram(i, p) {
+    if (p.id === i.program.id) return;
+    const w = windowOf(i);
+    if (w && i.burn) return PKM.toast(t("rb.program.burn"), { icon: "info" });
+    if (!p.path && !await downloadEngine()) return;
+    const from = i.program.name, had = i.profiles.includes(i.program.id), back = i.profiles.includes(p.id);
+    if (had || w) {
+      const text = [w ? t("rb.program.reopens") : "", had ? t(back ? "rb.program.back" : "rb.program.fresh", { from, to: p.name }) : "", p.signsIn ? t("rb.program.signsIn") : ""].filter(Boolean).join(" ");
+      if (!await ask({ title: t("rb.program.title", { name: i.name, to: p.name }), text, ok: t(w ? "rb.program.reopen" : "rb.program.switch") })) return;
+    }
+    call("identities.program", { id: i.id, program: p.id, reopen: !!w }).then(refresh, fail);
+  }
 
   function renderLocation(i) {
     if (document.activeElement?.closest?.('[data-part="privacy"]')) { formsBehind = true; return; }
@@ -290,6 +315,7 @@
 
   function renderAgents(i, w) {
     const mine = agentsOf(i);
+    setText($("agentsMean"), agentsMean(i));
     setText($("agentsNow"), mine.length ? t("rb.agents.until", { time: clock(Math.max(...mine.map(g => g.expiresAt))) }) : t("rb.agents.none"));
     if (!$("minutes").options.length || $("minutes").lang !== document.documentElement.lang) {
       $("minutes").lang = document.documentElement.lang;
@@ -358,9 +384,9 @@
   async function ownWindow(w) {
     const r = await call("window.current", { window: w.windowId }).catch(() => null);
     if (!r || windowOf(current())?.windowId !== w.windowId) return;
-    const address = plainAddress(r.url), title = r.title && r.title !== r.url ? r.title : address || t("bc.tab.blank");
+    const address = plainAddress(r.url), title = r.title && r.title !== r.url ? r.title : (r.url !== "about:blank" && address) || t("bc.tab.blank");
     setText($("ownTitle"), title);
-    setText($("ownAddress"), address === title ? "" : address);
+    setText($("ownAddress"), address === title || r.url === "about:blank" ? "" : address);
     $("ownFront").hidden = state.remote;
     $("ownHere").hidden = !state.remote;
     $("ownTabs").hidden = w.tabs.length < 2;
@@ -1215,25 +1241,36 @@
   }
 
   /** A menu under its button. */
-  function openMenu(button, items) {
+  function openMenu(button, items, atStart = false) {
     const r = button.getBoundingClientRect();
-    PKM.menu.context(button, items.filter(Boolean), { x: document.documentElement.dir === "rtl" ? r.left : r.right, y: r.bottom });
+    PKM.menu.context(button, items.filter(Boolean), { x: (document.documentElement.dir === "rtl") !== atStart ? r.left : r.right, y: r.bottom });
   }
 
   // ---- actions ----
   // A name is all it takes. A country is a disguise, so it is never chosen for the user and says what it does.
   async function create() {
     const name = el("input", { className: "pkm-input", placeholder: t("rb.new.name"), maxLength: 80 });
-    const country = el("select", { className: "pkm-select" }), opens = el("select", { className: "pkm-select" }), proxy = el("input", { className: "pkm-input", placeholder: t("rb.proxy.url") }), burn = el("input", { type: "checkbox" });
+    const country = el("select", { className: "pkm-select" }), opens = el("select", { className: "pkm-select" }), says = el("p", { className: "pkm-muted" }), proxy = el("input", { className: "pkm-input", placeholder: t("rb.proxy.url") }), burn = el("input", { type: "checkbox" });
     countryOptions(country, "");
-    engineOptions(opens, state.systemBrowsers.length ? "auto" : "bundled");
+    // The first program there is. One that is meant to be separate gets none that signs in by itself, until the user picks.
+    let picked = "";
+    const suggest = () => {
+      const separate = burn.checked || !!country.value || !!proxy.value.trim(), first = state.programs[0], fits = separate ? state.programs.find(p => !p.signsIn) ?? first : first;
+      const id = picked || fits?.id || "bundled", p = state.programs.find(x => x.id === id);
+      opens.replaceChildren(...state.programs.map(x => option(x.id, programLabel(x), id)));
+      says.textContent = p?.signsIn ? t("rb.program.signsIn") : separate && first?.signsIn && !picked ? t("rb.program.separate") : "";
+      says.hidden = !says.textContent;
+    };
+    opens.onchange = () => { picked = opens.value; suggest(); };
+    burn.onchange = country.onchange = proxy.oninput = suggest;
+    suggest();
     const more = el("details", { className: "pkm-details" }, el("summary", { textContent: t("rb.new.more") }),
-      field(t("rb.pretend"), el("div", {}, country, el("p", { className: "pkm-muted", textContent: t("rb.pretend.hint") }))), field(t("rb.proxy"), proxy), field(t("rb.fact.engine"), opens),
+      field(t("rb.pretend"), el("div", {}, country, el("p", { className: "pkm-muted", textContent: t("rb.pretend.hint") }))), field(t("rb.proxy"), proxy),
       el("label", { className: "pkm-check" }, burn, el("span", { textContent: t("rb.new.private") })));
-    if (!await ask({ title: t("rb.new"), ok: t("rb.create"), body: [field(t("rb.name"), name), more] })) return;
+    if (!await ask({ title: t("rb.new"), ok: t("rb.create"), body: [field(t("rb.name"), name), field(t("rb.fact.engine"), el("div", {}, opens, says)), more] })) return;
     if (opens.value === "bundled" && !state.engine.installed && !await downloadEngine()) return;
     try {
-      const created = await call("identities.create", { name: name.value.trim() || t("rb.new.name"), burn: burn.checked, ...(country.value ? { country: country.value } : {}), ...(opens.value === "auto" ? {} : engineChoice(opens.value)) });
+      const created = await call("identities.create", { name: name.value.trim() || t("rb.new.name"), burn: burn.checked, ...(country.value ? { country: country.value } : {}), ...(opens.value ? { program: opens.value } : {}) });
       selected = created.id;
       if (proxy.value.trim()) await call("proxy.set", { id: created.id, url: proxy.value.trim() }).catch(fail);
       showPart("page");
@@ -1314,12 +1351,7 @@
     $("agentResume").onclick = () => call("handoff.resume", { window: windowOf(current()).windowId, tab: view.handoffTab }).then(refresh, fail);
     $("agentStop").onclick = () => Promise.all(agentsOf(current()).map(g => call("grants.revoke", { id: g.id }))).then(refresh, fail);
     $("about").addEventListener("toggle", () => { about.bytes = undefined; if (state) render(); });
-    $("opensWith").onchange = async () => {
-      const v = $("opensWith").value;
-      $("opensWith").blur();
-      if (v === "bundled" && !state.engine.installed && !await downloadEngine()) return render();
-      call("identities.update", { id: selected, ...engineChoice(v) }).then(refresh, fail);
-    };
+    for (const id of ["headProgram", "startProgram"]) $(id).onclick = () => programMenu($(id));
     $("engineDownload").onclick = () => downloadEngine();
     $("engineRemove").onclick = async () => {
       if (await ask({ title: t("rb.engine.remove"), text: t("rb.engine.removeConfirm", { size: size(state.engine.onDiskBytes) }), ok: t("rb.remove"), danger: true }))
