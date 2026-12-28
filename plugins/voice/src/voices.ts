@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Engine } from "./engine/client.js";
-import { catalog, folderOf, installed } from "./parts.js";
+import { pathsFor } from "./parts.js";
 import { fromWav, msOf, toWav, type Pcm } from "./wav.js";
 
 export interface VoiceInfo { id: string; name: string; langs: string[]; kind: "system" | "local" }
@@ -128,6 +128,8 @@ export class LocalVoice implements Voice {
   readonly kind = "local" as const;
   constructor(readonly engine: Engine) {}
   async voices() { return [{ id: "local", name: "Matcha", langs: ["zh-CN", "en-US"], kind: "local" as const }]; }
+  /** In parts, as they are made: the first is heard while the next is made. `hush(group)` stops it. */
+  stream(text: string, group: string, speed: number, on: (pcm: Buffer, rate: number) => void) { return this.engine.say(text, { group, speed, on: s => on(s.pcm, s.rate) }); }
   async speak(text: string, { speed }: { speed: number }) {
     const parts: Buffer[] = [];
     let rate = 16_000;
@@ -136,7 +138,5 @@ export class LocalVoice implements Voice {
   }
   stop() { this.engine.stop(); }
 }
-export function localPaths(ctx: PluginContext): { runtime: string; tts: string } | null {
-  const parts = catalog(), at = (id: string) => { const p = parts.find(x => x.id === id); return p && installed(ctx, p) ? folderOf(ctx, p) : null; }, runtime = at("runtime"), tts = at("tts");
-  return runtime && tts ? { runtime, tts } : null;
-}
+export const localPaths = (ctx: PluginContext) => pathsFor(ctx, "voice") as { runtime: string; tts: string } | null;
+export const earPaths = (ctx: PluginContext) => pathsFor(ctx, "listen") as { runtime: string; asr: string; vad: string } | null;

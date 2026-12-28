@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { PkmCallError } from "@pkm/sdk";
 import { createTestHost } from "@pkm/sdk/testing";
-import plugin, { catalog, fromWav, Here, install, pick, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
+import plugin, { catalog, fromWav, Here, install, partsFor, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
 import { loadPlugin } from "../../../test-support/pkm.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -82,7 +82,7 @@ test("other plugins and agents: the user's yes once, a limit a minute, no secret
   await w.call("set", on);
   await assert.rejects(w.call("announce", { text: "the password is hunter2hunter2" }), /key or a password/);
   assert.equal((await w.call("announce", { text: "I may." })).state, "queued", "the user needs no permission");
-  for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "test", "set", "stop", "silence", "take", "piece", "state"])
+  for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "test", "set", "stop", "silence", "take", "piece", "state", "call.partners", "call.open", "call.state", "call.end", "removeListening"])
     await assert.rejects(w.call(method, { text: "x" }, undefined, { actor }), /Only you/, `${method} by ${actor}`);
   const agent = (text, key) => w.call("announce", { text, key }, undefined, { actor: "mcp:external/session-1" });
   const asked = await agent("The build is green.");
@@ -147,6 +147,36 @@ test("sound for other plugins: WAV, the sentences in order; the voice fits the l
   await assert.rejects(poor.host.call("pkm.speech", "synthesize", { text: "你好" }), /no voice for Chinese/);
 });
 
+test("text from sound for other plugins, once or while it comes; nothing without the download", async t => {
+  const heard = [], ears = { start: async () => {}, stop() {}, memory: async () => 1, read: async pcm => { heard.push(pcm.length); return { text: "Hello.", ms: 5 }; },
+    listen: on => ({ push: pcm => { heard.push(pcm.length); if (pcm.length === 64_000) { on({ ev: "partial", text: "He" }); on({ ev: "final", text: "Hello there.", audioMs: 1, pauseMs: 1, asrMs: 1 }); } }, close() { heard.push("closed"); } }) };
+  const w = await world(t, { options: { ears } });
+  assert.equal((await w.host.call("pkm.speech", "status")).transcribe, true);
+  const wav = toWav({ pcm: Buffer.alloc(96_000), rate: 48_000 });
+  const once = await w.host.call("pkm.speech", "transcribe", { base64: wav.toString("base64") });
+  assert.deepEqual([once.text, once.ms, heard], ["Hello.", 1000, [32_000]], "any rate becomes 16 kHz");
+  await assert.rejects(w.host.call("pkm.speech", "transcribe", { base64: "bm8=" }), /WAV/);
+  // While it comes: an odd byte in the middle does no harm, a second of silence ends the last sentence.
+  heard.length = 0;
+  const d = w.host.callDuplex("pkm.speech", "transcribe", {}), lines = [];
+  await d.write(new Uint8Array(1001)); await d.write(new Uint8Array(999)); await d.end();
+  for await (const bytes of d.output) lines.push(...Buffer.from(bytes).toString().trim().split("\n").map(l => JSON.parse(l)));
+  assert.deepEqual([await d.output.result, lines.map(l => [l.ev, l.text]), heard], [{ text: "Hello there." }, [["partial", "He"], ["final", "Hello there."]], [1000, 1000, 64_000, "closed"]]);
+  const without = await world(t);
+  await assert.rejects(without.host.call("pkm.speech", "transcribe", { base64: wav.toString("base64") }), /not set up/);
+});
+
+test("whom to call: Chats and rooms with their members; only what is there can be called", async t => {
+  const w = await world(t, { chats: { c1: { chat: { title: "Diary" } } } });
+  assert.deepEqual(await w.call("call.partners"), { chats: [{ id: "c1", title: "Diary" }], rooms: [] });
+  await assert.rejects(w.call("call.open", { target: { kind: "room", id: "gone" } }), /not there any more/);
+  await assert.rejects(w.call("call.open", { target: { kind: "phone" } }), /a Chat or a room/);
+  const { url } = await w.call("call.open", { target: { kind: "chat" }, locale: "en" });
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/#c=[\w-]{32}$/);
+  const state = await w.call("call.state");
+  assert.deepEqual([state.active, state.listen.installed], [null, false]);
+});
+
 test("Pause stops in the sentence and starts it again; Stop is at once", async () => {
   const played = [];
   const player = { play: (s, signal) => new Promise((resolve, reject) => { played.push(s.n); const t = setTimeout(resolve, 150); signal.addEventListener("abort", () => { clearTimeout(t); reject(new Error("stopped")); }); }) };
@@ -202,5 +232,11 @@ test("the download: exact files only, all or nothing, out of the package, remova
   served["https://a/m"] = model;
   await install(ctx, parts, { signal: new AbortController().signal, report: (d, n) => seen.push([d, n]), fetch: get });
   assert.deepEqual([seen, fs.readdirSync(path.join(dir, "voice/runtime-1")).sort(), fs.readdirSync(path.join(dir, "voice")).sort()], [[[5, 5]], ["part.json", "sherpa-onnx.node"], ["runtime-1", "tts-1"]]);
-  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.equal(catalog(p).length, p === "win32-x64" ? 1 : 2, p);
+  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.deepEqual([partsFor("voice", p).length, partsFor("listen", p).length], p === "win32-x64" ? [1, 2] : [2, 3], p);
+  // Removing listening leaves the voice, and what both need.
+  const put = () => { for (const p of catalog()) { const f = path.join(dir, "voice", `${p.id}-${p.version}`); fs.mkdirSync(f, { recursive: true }); fs.writeFileSync(path.join(f, "part.json"), JSON.stringify({ version: p.version })); } }, left = () => fs.readdirSync(path.join(dir, "voice")).filter(n => !n.endsWith("-1")).map(n => n.split("-")[0]).sort();
+  put(); await remove(ctx, "listen");
+  assert.deepEqual(left(), ["runtime", "tts"]);
+  await remove(ctx, "voice");
+  assert.deepEqual(left(), []);
 });

@@ -8,7 +8,7 @@ import type { Paths } from "./main.js";
 import type { Heard } from "./listen.js";
 
 export interface Sound { pcm: Buffer; rate: number; ms: number; madeMs: number }
-export type EarEvent = { ev: "start" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
+export type EarEvent = { ev: "start" } | /** The process ended: no more from this one. */ { ev: "gone" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
 export interface Ear { push(pcm16: Uint8Array): void; mode(mode: "free" | "hold"): void; hold(down: boolean): void; /** PKM's own voice is playing. */ speaking(on: boolean): void; drop(): void; close(): void }
 /** The models take about two seconds to load: worth keeping for the next sentence, not for the next hour. */
 const IDLE_MS = 90_000;
@@ -60,7 +60,7 @@ export class Engine {
     this.waiting.clear();
     const ears = [...this.ears.values()];
     this.ears.clear();
-    if (!wanted) for (const ear of ears) ear({ ev: "final", text: "", audioMs: 0, pauseMs: 0, asrMs: 0 });
+    if (!wanted) for (const ear of ears) ear({ ev: "gone" });
   }
   private message(m: any, bytes: Buffer) {
     if (m.id !== undefined) return void this.ears.get(m.id)?.(m);

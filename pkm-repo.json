@@ -52,7 +52,7 @@
     {
       "id": "voice",
       "name": "Voice (Preview)",
-      "description": "PKM speaks: when something needs you, when a Chat or a job finished or failed, and it reads replies and notes aloud. With the voice of Windows or macOS, or a local voice you can download. No microphone, no cloud, no tokens. Off until you switch it on.",
+      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. With the voice of Windows or macOS, or a local voice; listening is a download. Everything runs on your own machines, no cloud.",
       "plugins": [
         "pkm.voice"
       ]

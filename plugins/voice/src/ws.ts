@@ -1,19 +1,15 @@
 /**
- * Minimal WebSocket (RFC 6455) client and server over plain sockets, so the plugin bundles no third-party code and
- * can open its connections through the kernel egress proxy. Speaks the same frames as the `ws` package legacy PKM
- * uses: text and binary messages, fragmentation, ping/pong, close codes and reasons, a payload limit.
- *
- * The same file is shipped by plugins/portal-network and plugins/chatroom (plugins never import each other).
+ * Minimal WebSocket server (RFC 6455) over plain sockets, so the plugin bundles no third-party code: text and binary
+ * messages, fragmentation, ping/pong, close codes and reasons, a payload limit. From PKM's plugins/chatroom, without the
+ * client half (plugins never import each other).
  */
 import { EventEmitter } from "node:events";
 import crypto from "node:crypto";
 import type http from "node:http";
 import type net from "node:net";
-import tls from "node:tls";
 
-export const CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
+const CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-const MAX_HEAD = 16 * 1024;
 
 const acceptKey = (key: string) => crypto.createHash("sha1").update(key + GUID).digest("base64");
 
@@ -184,76 +180,6 @@ export class WsConnection extends EventEmitter {
   }
 }
 
-export interface ConnectOptions {
-  /** Opens the TCP connection (through the kernel egress proxy in a sandbox). */
-  connect: (host: string, port: number) => Promise<net.Socket>;
-  maxPayload?: number;
-  handshakeTimeout?: number;
-  headers?: Record<string, string>;
-  /** Sees the server's upgrade response headers (lower-case names) before the connection opens; throwing refuses it. */
-  checkResponse?: (headers: Record<string, string>) => void;
-}
-
-/** Opens a client connection to a `ws://` or `wss://` URL; the connection emits `open`, or `error` and `close`. */
-export function connectWebSocket(url: string, options: ConnectOptions): WsConnection {
-  const target = new URL(url);
-  if (target.protocol !== "ws:" && target.protocol !== "wss:") throw new Error(`The URL's protocol must be one of "ws:" or "wss:"`);
-  const ws = new WsConnection(true, options.maxPayload);
-  const secure = target.protocol === "wss:";
-  const host = target.hostname.replace(/^\[|\]$/g, "");
-  const port = Number(target.port) || (secure ? 443 : 80);
-  let socket: net.Socket | undefined;
-  const timer = setTimeout(() => { socket?.destroy(); ws.abort(Object.assign(new Error("Opening handshake has timed out"), { code: "ETIMEDOUT" })); },
-    options.handshakeTimeout ?? 10_000);
-  timer.unref?.();
-  void (async () => {
-    let raw = await options.connect(host, port);
-    socket = raw;
-    if (secure) {
-      raw = await new Promise<net.Socket>((resolve, reject) => {
-        const secured = tls.connect({ socket: raw, servername: /^[\d.]+$|:/.test(host) ? undefined : host });
-        secured.once("secureConnect", () => { secured.off("error", reject); resolve(secured); });
-        secured.once("error", reject);
-      });
-      socket = raw;
-    }
-    if (ws.readyState !== CONNECTING) { raw.destroy(); return; }
-    const key = crypto.randomBytes(16).toString("base64");
-    const extra = Object.entries(options.headers ?? {}).map(([k, v]) => `${k}: ${v}\r\n`).join("");
-    raw.write(`GET ${target.pathname || "/"}${target.search} HTTP/1.1\r\nHost: ${target.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
-      + `Sec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n${extra}\r\n`);
-    const { status, headers, rest } = await readHead(raw);
-    if (status !== 101) throw new Error(`Unexpected server response: ${status}`);
-    if (headers["sec-websocket-accept"] !== acceptKey(key) || (headers.upgrade ?? "").toLowerCase() !== "websocket") throw new Error("Invalid Sec-WebSocket-Accept header");
-    options.checkResponse?.(headers);
-    clearTimeout(timer);
-    ws.attach(raw, rest);
-  })().catch((error: Error) => { clearTimeout(timer); socket?.destroy(); ws.abort(error); });
-  return ws;
-}
-
-function readHead(socket: net.Socket): Promise<{ status: number; headers: Record<string, string>; rest: Buffer }> {
-  return new Promise((resolve, reject) => {
-    let head = Buffer.alloc(0);
-    const cleanup = () => { socket.off("data", onData); socket.off("error", onError); socket.off("close", onClose); };
-    const onError = (error: Error) => { cleanup(); reject(error); };
-    const onClose = () => { cleanup(); reject(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" })); };
-    const onData = (chunk: Buffer) => {
-      head = Buffer.concat([head, chunk]);
-      const end = head.indexOf("\r\n\r\n");
-      if (end < 0) { if (head.length > MAX_HEAD) { cleanup(); reject(new Error("response head too large")); } return; }
-      cleanup();
-      socket.pause();
-      const lines = head.subarray(0, end).toString("latin1").split("\r\n");
-      const headers: Record<string, string> = {};
-      for (const line of lines.slice(1)) { const i = line.indexOf(":"); if (i > 0) headers[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim(); }
-      resolve({ status: Number(lines[0].split(" ")[1]), headers, rest: head.subarray(end + 4) });
-    };
-    socket.on("data", onData).once("error", onError).once("close", onClose);
-    socket.resume();   // a tunnel from the egress proxy arrives paused
-  });
-}
-
 /**
  * Accepts WebSocket upgrades on an HTTP server. `accept(request)` may refuse with an HTTP status. `onConnection` runs
  * before any frame is read (socket data arrives on later ticks), so its listeners see every message.
@@ -279,59 +205,6 @@ export function acceptWebSockets(server: http.Server, options: { maxPayload?: nu
   });
 }
 
-/** What the protocol code needs from a WebSocket: a WsConnection or one end of a `localPair`. */
-export interface WebSocketLike {
-  readyState: number;
-  readonly bufferedAmount: number;
-  send(data: string | Buffer, callback?: (error?: Error) => void): void;
-  ping(data?: Buffer): void;
-  close(code?: number, reason?: string): void;
-  terminate(): void;
-  on(event: string, listener: (...args: any[]) => void): this;
-  once(event: string, listener: (...args: any[]) => void): this;
-  off(event: string, listener: (...args: any[]) => void): this;
-}
-
-/** `ws`-style constants, so ported code can keep writing `WebSocket.OPEN`. */
-export const WebSocket = { CONNECTING, OPEN, CLOSING, CLOSED } as const;
-
-/** One end of an in-process WebSocket pair (same events and close semantics, no socket). */
-class LocalEnd extends EventEmitter implements WebSocketLike {
-  readyState = OPEN;
-  peer!: LocalEnd;
-  get bufferedAmount(): number { return 0; }
-  send(data: string | Buffer, callback?: (error?: Error) => void): void {
-    if (this.readyState !== OPEN) { callback?.(new Error("WebSocket is not open")); return; }
-    const payload = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
-    const binary = typeof data !== "string";
-    queueMicrotask(() => { if (this.peer.readyState === OPEN) this.peer.emit("message", payload, binary); callback?.(); });
-  }
-  ping(data: Buffer = Buffer.alloc(0)): void {
-    if (this.readyState !== OPEN) return;
-    queueMicrotask(() => { if (this.peer.readyState !== OPEN) return; this.peer.emit("ping", data); this.emit("pong", data); });
-  }
-  close(code = 1000, reason = ""): void {
-    if (this.readyState === CLOSED || this.readyState === CLOSING) return;
-    this.readyState = CLOSING;
-    this.peer.readyState = this.peer.readyState === OPEN ? CLOSING : this.peer.readyState;
-    queueMicrotask(() => { this.end(code, reason); this.peer.end(code, reason); });
-  }
-  terminate(): void { this.close(1006, ""); }
-  end(code: number, reason: string): void {
-    if (this.readyState === CLOSED) return;
-    this.readyState = CLOSED;
-    this.emit("close", code, Buffer.from(reason));
-  }
-}
-
-/** Two connected in-process WebSockets: `[client, server]`. The client emits `open` on the next tick. */
-export function localPair(): [WebSocketLike, WebSocketLike] {
-  const a = new LocalEnd(), b = new LocalEnd();
-  a.peer = b; b.peer = a;
-  queueMicrotask(() => a.emit("open"));
-  return [a, b];
-}
-
 /** A port the kernel listens on for the plugin (`context.network.listen`, SDK 1.18). */
 export interface IngressListener {
   readonly port: number;
@@ -339,7 +212,6 @@ export interface IngressListener {
   on(event: "connection", listener: (socket: net.Socket) => void): unknown;
   close(): Promise<void>;
 }
-export type Ingress = (port: number, bind: "loopback" | "lan") => Promise<IngressListener>;
 
 /** Feeds the connections of an ingress listener to an HTTP server; `close` ends the listener and its connections. */
 export function serveIngress(server: http.Server, listener: IngressListener): { close(): Promise<void> } {

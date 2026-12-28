@@ -31,3 +31,13 @@ export function louder({ pcm, rate }: Pcm, gain: number): Pcm {
   for (let i = 0; i + 1 < pcm.length; i += 2) out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(pcm.readInt16LE(i) * gain))), i);
   return { pcm: out, rate };
 }
+/** Another rate. Going down, each new sample is the mean of what falls into it, which also keeps high tones out. */
+export function resample({ pcm, rate }: Pcm, to: number): Buffer {
+  const length = pcm.length >> 1, step = rate / to, n = Math.floor(length / step), out = Buffer.alloc(n * 2), last = length - 1;
+  for (let i = 0; i < n; i++) {
+    const x = i * step, a = Math.min(last, Math.floor(x));
+    if (step > 1) { const end = Math.min(length, Math.max(a + 1, Math.floor(x + step))); let sum = 0; for (let j = a; j < end; j++) sum += pcm.readInt16LE(j * 2); out.writeInt16LE(Math.round(sum / (end - a)), i * 2); }
+    else { const f = x - a; out.writeInt16LE(Math.round(pcm.readInt16LE(a * 2) * (1 - f) + pcm.readInt16LE(Math.min(last, a + 1) * 2) * f), i * 2); }
+  }
+  return out;
+}

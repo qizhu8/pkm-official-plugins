@@ -59,6 +59,11 @@
     $("get").hidden = s.local.installed || !s.local.available;
     $("get").textContent = t("vo.local.get", { n: s.local.megabytes });
     $("removeVoice").hidden = !s.local.installed;
+    const l = s.call.listen;
+    $("listenState").textContent = l.installed ? t("vo.local.have", { n: l.megabytes }) : l.available ? "" : t("vo.local.none");
+    $("getListen").hidden = l.installed || !l.available;
+    $("getListen").textContent = t("vo.local.get", { n: l.megabytes });
+    $("removeListen").hidden = !l.installed;
   }
   const button = (text, work) => { const b = el("button", { className: "pkm-btn", textContent: text }); b.onclick = work; return b; };
   async function save(patch) { try { state = await call("set", patch); } catch (error) { fail(error); return refresh(); } render(); }
@@ -85,10 +90,15 @@
       said = r.ended === "done" ? t("vo.said", { where: place(r.where) }) : r.ended === "stopped" ? t("vo.said.stopped") : "";
     } catch (error) { fail(error); } finally { restore(); await refresh(); }
   };
-  $("get").onclick = () => parent.postMessage({ type: "pkm.open", route: "shell/setup", surface: "pkm.voice" }, "*");
+  $("getListen").onclick = $("get").onclick = () => parent.postMessage({ type: "pkm.open", route: "shell/setup", surface: "pkm.voice" }, "*");
   $("removeVoice").onclick = async () => {
     if (!await PKM.confirm({ title: t("vo.local.removeAsk"), message: t("vo.local.removeText", { n: state.local.megabytes }), ok: t("vo.local.remove"), cancel: t("vo.cancel"), danger: true })) return;
     try { state = await call("removeVoice"); } catch (error) { fail(error); }
+    render();
+  };
+  $("removeListen").onclick = async () => {
+    if (!await PKM.confirm({ title: t("vo.listen.removeAsk"), message: t("vo.local.removeText", { n: state.call.listen.megabytes }), ok: t("vo.local.remove"), cancel: t("vo.cancel"), danger: true })) return;
+    try { state = await call("removeListening"); } catch (error) { fail(error); }
     render();
   };
   addEventListener("pkm:locale", render);

@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "语音"
   },
-  "description": "Optional (Preview): PKM speaks. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. It uses the voices of Windows or macOS, or a local voice you can download. No microphone, no cloud, no tokens. Off until you switch it on.",
-  "version": "0.1.0-beta.1",
+  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. Voices of Windows or macOS, or a local voice; the speech model is a download.",
+  "version": "0.2.0-beta.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -43,6 +43,11 @@
       "pkm.portal": {
         "major": 1,
         "optional": true
+      },
+      "pkm.listen": 1,
+      "pkm.chatroom": {
+        "major": 1,
+        "optional": true
       }
     }
   },
@@ -59,6 +64,10 @@
         "huggingface.co",
         "*.huggingface.co",
         "*.hf.co"
+      ],
+      "listen": [
+        "47880-47884",
+        "ephemeral"
       ]
     }
   },
@@ -89,6 +98,9 @@
       {
         "topic": "agent.session.message",
         "wake": true
+      },
+      {
+        "topic": "pkm.chatroom.message"
       }
     ]
   },
@@ -101,15 +113,19 @@
       {
         "en": "It reads a reply or a text aloud, with Pause, Stop and speed.",
         "zh-hans": "朗读回复或文字，可以暂停、停止、调整速度。"
+      },
+      {
+        "en": "Talk with a Chat or a Chatroom room, as on the phone. The call page opens in your browser.",
+        "zh-hans": "像打电话一样和一个对话或聊天室说话。通话页面在你的浏览器里打开。"
       }
     ],
     "why": {
-      "en": "Everything is spoken on your computer. No microphone, no cloud, no tokens.",
-      "zh-hans": "所有声音都在你的电脑上生成。不用麦克风，不用云服务，不花 token。"
+      "en": "Everything is spoken and heard on your own machines. No cloud. The microphone is open only on the call page, during a call you started.",
+      "zh-hans": "听和说都在你自己的机器上完成，不用云服务。只有你自己发起的通话页面才会使用麦克风。"
     },
     "next": {
-      "en": "Switch it on in Settings › Voice and press Say something. Windows and macOS have voices already.",
-      "zh-hans": "在 设置 › 语音 里打开它，再按“说一句”。Windows 和 macOS 自带语音。"
+      "en": "Settings › Voice: switch it on and press Say something. Talk: choose a Chat and press Talk.",
+      "zh-hans": "在 设置 › 语音 里打开它，再按“说一句”。在“通话”里选一个对话，按“通话”。"
     },
     "steps": [
       {
@@ -128,6 +144,23 @@
         "diskBytes": 175000000,
         "seconds": 60,
         "cpu": "low"
+      },
+      {
+        "id": "listen",
+        "kind": "download",
+        "required": false,
+        "title": {
+          "en": "Listening (optional)",
+          "zh-hans": "语音识别（可选）"
+        },
+        "description": {
+          "en": "To talk instead of type in a call. One model for Chinese, English and both in one sentence, and a detector for the end of a sentence. From huggingface.co and registry.npmjs.org, checked against fixed checksums. On a server you also need the local voice above to hear answers.",
+          "zh-hans": "通话时用说的代替打字。一个模型听懂中文、英文和中英混合的句子，另一个判断一句话是否说完。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。在服务器上还需要上面的本地语音才能听到回答。"
+        },
+        "downloadBytes": 189894339,
+        "diskBytes": 215000000,
+        "seconds": 60,
+        "cpu": "low"
       }
     ],
     "changes": [
@@ -140,20 +173,28 @@
         }
       },
       {
+        "kind": "view",
+        "id": "talk",
+        "text": {
+          "en": "Talk: call a Chat or a room.",
+          "zh-hans": "通话：打给一个对话或聊天室。"
+        }
+      },
+      {
         "kind": "background",
         "text": {
-          "en": "Nothing runs until something is said. The voice ends about a minute later.",
-          "zh-hans": "没有要说的时候什么都不运行。说完约一分钟后语音进程结束。"
+          "en": "Nothing runs until something is said or you call. The voice and listening end about two minutes later.",
+          "zh-hans": "没有要说的、也没有通话时什么都不运行。之后约两分钟，语音进程结束。"
         }
       }
     ],
     "resources": {
-      "diskBytes": 175000000,
-      "memoryMb": 450,
-      "cpu": "low",
+      "diskBytes": 390000000,
+      "memoryMb": 1000,
+      "cpu": "medium",
       "text": {
-        "en": "Up to 450 MB while the local voice speaks; about 100 MB with the voice of Windows.",
-        "zh-hans": "本地语音说话时最多 450 MB；用 Windows 自带语音时约 100 MB。"
+        "en": "Up to 450 MB while the local voice speaks; about 550 MB more during a call.",
+        "zh-hans": "本地语音说话时最多 450 MB；通话时另需约 550 MB。"
       }
     },
     "keeps": [
@@ -175,6 +216,18 @@
         "group": "settings",
         "entry": "ui/index.html",
         "icon": "unmute",
+        "preview": true
+      },
+      {
+        "id": "talk",
+        "title": "Talk",
+        "titles": {
+          "zh-hans": "通话"
+        },
+        "location": "main",
+        "group": "agentify",
+        "entry": "ui/talk.html",
+        "icon": "mic",
         "preview": true
       }
     ],
@@ -219,16 +272,21 @@
     ]
   },
   "files": {
-    "dist/engine.js": "c0defdd63b9e22b24284f364b221a342c1390c38d68bb721cf605246746bca19",
-    "dist/index.js": "eae7c68c8fa0245d502db6c06ffd8bcf8df417dac215a4c450b421f987ba7242",
+    "dist/engine.js": "8c1893cd080f876617825fd0684b6416db5cde503782fd4f77ca7ddfb4a9970e",
+    "dist/index.js": "7ec337c85d452ced1f4aee4722f75d1dd1b33e1a08037c9d822feff1151530ce",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
-    "ui/app.js": "9b663d1e975a2af53786abeea3c5b6285356f2c007893f5534a75cd28d723c39",
-    "ui/index.html": "30b1fc98d16bdf511eaaee1d4b0508529c6bc5de0cf5f37f1f1c440348de68f1",
-    "ui/locales/en.js": "e1dcd7c703a88abab70f6090330978bc58bd631f431af311fb058600ca7db2a5",
-    "ui/locales/zh-hans.js": "1c5a0ef1b2633281c6a83f4b0a647322bb443216015255b18f2883d21484d8fa",
+    "ui/app.js": "bd9b02b2b424dce70828a00f27c27a796f67339e7df7c1f1f6d7112203988b49",
+    "ui/call-mic.js": "6462d12624a88a62033926202030e618030c57cca2657142ec38e4b388eeecbb",
+    "ui/call.html": "0577f78bb517dc61f1f2f165c7759ecaf796e82f56df636431e46ede4693d596",
+    "ui/call.js": "21dfb4967ce939a9eb90e43327467294c4532e0b5258f68b1bcc132791795aea",
+    "ui/index.html": "c3ad2031d76a8b85dcc4cb0c01e1f30caedea027ea61139ce88c33d01073d0c4",
+    "ui/locales/en.js": "dc2bb8888c71380c05c408833df7aa5e3e4d256ef3ff457df430be4c7dfa4fb9",
+    "ui/locales/zh-hans.js": "1e92620f465a6a573059f1c5af4ec4548a873041ca2a50b877338d1d8a6dd90e",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
-    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc"
+    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
+    "ui/talk.html": "6a477ce95ee8f090de24457569e17ab11bcbc28c8331e316594160748abd6764",
+    "ui/talk.js": "ca9a8c8b45d1a9b532689b09ab0f983dfb524d49d5d8647ee6cf43ed49bd7fca"
   }
 }

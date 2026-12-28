@@ -125,11 +125,11 @@ export async function install(ctx: PluginContext, parts: Part[], { signal, repor
       await ctx.call("pkm.gc", "register", { path: path.relative(ctx.dataDir, target).split(path.sep).join("/"), kind: "cache", pinned: true, group: "voice" }).catch(() => undefined);
     } catch (error) { fs.rmSync(stage, { recursive: true, force: true }); throw error; }
   }
-  sweep(ctx);
+  sweep(ctx, parts);
 }
 /** Older versions of the parts, after a newer one is there. */
-function sweep(ctx: PluginContext) {
-  const parts = catalog(), keep = new Set(parts.map(p => path.basename(folderOf(ctx, p))));
+function sweep(ctx: PluginContext, parts: Part[]) {
+  const keep = new Set(parts.map(p => path.basename(folderOf(ctx, p))));
   for (const name of fs.readdirSync(home(ctx))) if (!keep.has(name) && parts.some(p => name.startsWith(`${p.id}-`))) fs.rmSync(path.join(home(ctx), name), { recursive: true, force: true });
 }
 /** Removes what only this use needs. */

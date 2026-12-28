@@ -1,9 +1,10 @@
 # Voice (`pkm.voice`, Preview)
 
 PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
-reads a reply or a note aloud.
+reads a reply or a note aloud. And you can **call** a Chat or a Chatroom room and talk, as on the phone.
 
-It uses no microphone, no cloud and no tokens. Everything is spoken on your own machines.
+There is no cloud: speaking and listening run on your own machines and cost no tokens. The microphone is used only on the call page,
+during a call you started.
 
 ## Set up
 
@@ -20,6 +21,25 @@ A sentence is never said by two computers.
 
 **Local voice** (optional, about 150 MB): one voice for Chinese, English and both in one sentence. Get it if the computer has no voice
 for your language, or if you like it better.
+
+## Talk: a call
+
+1. **Talk** (or the microphone button in a Chat or a room, with a PKM version that has it). Choose a new Chat, a Chat or a room.
+2. **Talk** opens a page in your normal browser. VS Code gives no microphone to its own pages. With PKM on a server, VS Code forwards
+   the page to your computer.
+3. **Start talking.** The browser asks for the microphone once.
+4. Hold the button (or the space bar) and talk. Or switch on **Hands-free**: then PKM notices when you have finished.
+5. PKM answers aloud, in two or three sentences. The rest is on the screen. Talk over it and it stops at once.
+
+- **To be heard**, PKM needs a speech model: *Get it* in Talk (about 180 to 190 MB). Without it you type and hear the answers. PKM on a
+  server also needs the local voice.
+- **A Chat**: what you say becomes your message in it, marked with a microphone. It uses its tools as always.
+- **A room**: what you say is posted as your message. The answer of the member you chose, or whose name you say first, is read aloud.
+  Without the button you see for a moment what will be posted, and can take it back.
+- **A voice approves nothing.** What needs your click in a Chat needs it in a call too, and waits in Needs You. A Chat set to
+  *Allow All* cannot be called. What you allowed for good before ("do not ask again") stays allowed.
+- **Hands-free** is off at first: others in the room are heard too.
+- The page shows the length of the call and its tokens. Closing the page hangs up after 20 seconds.
 
 ## What PKM says
 
@@ -41,21 +61,23 @@ that button). Code, tables and formulas are named, not read. Links and markup ar
 
 ## What you should know
 
-- What is said is not stored. Sentences that look like they contain a key or a password are not said.
+- Sound is never stored. What you say in a call is stored as text, in the Chat or the room. Announcements are not stored. Sentences that look like they contain a key or a password are not said.
 - Anyone near your loudspeaker hears it.
-- Agents cannot make PKM read a text, switch the voice on, or lift the silence.
+- Agents and other plugins cannot start a call, open the microphone, make PKM read a text, switch the voice on, or lift the silence.
 - The voice runs only while it is needed and ends one to two minutes later.
-- Settings › Voice › **Remove it** deletes the local voice.
+- Settings › Voice › **Remove it** deletes the local voice, or listening.
+- The call page is served on this computer only (127.0.0.1). Its address works once.
 
 ## For developers
 
-`pkm.speech` v1, for any plugin: `synthesize { text, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms }`, `voices`, and
-`status` → `{ ready, languages, local, transcribe: false }`.
+`pkm.speech` v1, for any plugin: `synthesize { text, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms }`, `transcribe { blob | base64 }`
+(WAV, 16 bit) → `{ text, ms, tookMs }`, or as a duplex call: 16 kHz mono sound in, lines `{ ev: "start" | "partial" | "final", text? }` out;
+`voices`, and `status` → `{ ready, languages, local, transcribe }`.
 
 `pkm.voice` v1 `announce { text, kind?: "needs" | "failed" | "done" | "say", key? }` → `{ state }`: `queued`, `waiting-for-you` (the user is
 asked, once), `blocked`, `off`, `silent`, `quiet`, `limited`, or `known` (the same `key` within ten minutes). Everything else in
 `pkm.voice` is for the user and PKM's windows.
 
-What is downloaded, and its licence: sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); the voice Matcha-TTS zh-en by dengcunqin and its
-vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0). `node bench/measure.mjs <folder>` measures the whole way.
+What is downloaded, and its licence: sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); for listening X-ASR zh-en (Apache-2.0) and Silero VAD (MIT); the voice Matcha-TTS zh-en by dengcunqin and its
+vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0). `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call.
 [DESIGN.md](DESIGN.md) has the decisions.

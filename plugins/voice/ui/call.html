@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="tk.title">Talk</title>
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <style>
+    body { margin: 0; height: 100dvh; }
+    .ca-page { height: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; min-height: 0; }
+    .ca-head { display: flex; align-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-m); flex-wrap: wrap; }
+    .ca-head h1 { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--pkm-fs-l); overflow-wrap: anywhere; }
+    .ca-stage { display: grid; justify-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) var(--pkm-gap-m); text-align: center; }
+    .ca-stage p { margin: 0; max-width: 60ch; overflow-wrap: anywhere; }
+    .ca-ring { --loud: 0; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; border: 3px solid var(--pkm-border); color: var(--pkm-muted); box-shadow: 0 0 0 calc(var(--loud) * 18px) var(--pkm-accent-soft); transition: box-shadow .1s, border-color .2s; }
+    .ca-ring > span { transform: scale(2.2); }
+    .ca-ring[data-state="listening"], .ca-ring[data-state="hearing"] { border-color: var(--pkm-ok); color: var(--pkm-ok); }
+    .ca-ring[data-state="thinking"] { border-color: var(--pkm-accent); border-block-start-color: transparent; color: var(--pkm-accent); animation: ca-turn 1.2s linear infinite; }
+    .ca-ring[data-state="thinking"] > span { visibility: hidden; }
+    .ca-ring[data-state="speaking"] { border-color: var(--pkm-accent); color: var(--pkm-accent); }
+    @keyframes ca-turn { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .ca-ring { animation: none !important; } }
+    .ca-state { font-size: var(--pkm-fs-xl); min-height: 1.4em; }
+    .ca-partial { min-height: 1.45em; }
+    .ca-lines { flex: 1; min-height: 80px; overflow-y: auto; padding: var(--pkm-gap-s) var(--pkm-gap-m); }
+    .ca-text { white-space: pre-wrap; }
+    .ca-foot { padding: var(--pkm-gap-s) var(--pkm-gap-m) var(--pkm-gap-m); display: grid; gap: var(--pkm-gap-s); }
+    .ca-row { display: flex; gap: var(--pkm-gap-s); align-items: center; flex-wrap: wrap; justify-content: center; }
+    #hold { flex: 1 1 220px; min-height: 56px; font-size: var(--pkm-fs-l); touch-action: none; user-select: none; }
+    #hold[aria-pressed="true"] { background: var(--pkm-ok); border-color: var(--pkm-ok); color: var(--pkm-on-accent); }
+    .ca-type { display: flex; gap: var(--pkm-gap-s); }
+    .ca-type input { flex: 1; min-width: 0; }
+    .ca-note { display: flex; gap: var(--pkm-gap-s); align-items: center; justify-content: center; flex-wrap: wrap; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="ca-page">
+    <header class="ca-head">
+      <h1 id="title"></h1>
+      <span id="live" class="pkm-chip ok" hidden><span class="codicon codicon-mic" aria-hidden="true"></span><span data-i18n="ca.mic.on"></span></span>
+      <span id="cost" class="pkm-muted"></span>
+    </header>
+    <section class="ca-stage">
+      <div id="ring" class="ca-ring" data-state="off" aria-hidden="true"><span id="icon" class="codicon codicon-mic"></span></div>
+      <p id="state" class="ca-state" role="status"></p>
+      <p id="partial" class="ca-partial pkm-muted"></p>
+      <p id="needs" class="ca-note pkm-form-note warn" role="alert" hidden><span class="codicon codicon-shield" aria-hidden="true"></span><span data-i18n="ca.needs"></span></p>
+      <p id="problem" class="pkm-form-note warn" role="alert" hidden></p>
+    </section>
+    <section id="begin" class="ca-stage">
+      <button id="call" class="pkm-btn primary" disabled><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span id="callText"></span></button>
+      <p id="promise" class="pkm-muted" data-i18n="ca.promise"></p>
+    </section>
+    <div id="lines" class="ca-lines" role="log" data-i18n-aria-label="ca.lines"></div>
+    <footer id="foot" class="ca-foot" hidden>
+      <p id="pending" class="ca-note" hidden><span id="pendingText"></span><button id="takeBack" class="pkm-btn" data-i18n="ca.takeBack"></button></p>
+      <div class="ca-row"><button id="hold" class="pkm-btn primary" aria-pressed="false"><span class="codicon codicon-mic" aria-hidden="true"></span><span data-i18n="ca.hold"></span></button></div>
+      <div class="ca-row">
+        <label id="freeRow" class="pkm-check"><input id="free" type="checkbox" role="switch"><span data-i18n="ca.free"></span></label>
+        <button id="mute" class="pkm-btn" aria-pressed="false"></button>
+        <button id="stop" class="pkm-btn" data-i18n="ca.stop"></button>
+        <button id="end" class="pkm-btn danger"><span class="codicon codicon-call-incoming" aria-hidden="true"></span><span data-i18n="ca.end"></span></button>
+      </div>
+      <form id="type" class="ca-type"><input id="text" class="pkm-input" autocomplete="off" data-i18n-placeholder="ca.type" data-i18n-aria-label="ca.type"><button class="pkm-btn" data-i18n="ca.send"></button></form>
+    </footer>
+  </main>
+  <script src="call.js"></script>
+</body>
+</html>

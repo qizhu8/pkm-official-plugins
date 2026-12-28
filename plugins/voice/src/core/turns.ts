@@ -2,12 +2,13 @@
  * When somebody starts and stops talking, from a yes/no per audio frame. No audio and no clock in here: the caller says
  * how long each frame is, so tests are exact.
  *
- * A pause ends the sentence after about 700 ms: sooner when the words so far are a finished sentence, later when they
- * stop in the middle ("and", a comma). While PKM itself speaks, a voice must last longer before it counts as talking
+ * A pause ends the sentence after 700 ms when the words so far are a finished sentence, later when they may go on, and
+ * later still when they stop in the middle ("and", a comma). Measured (bench/pauses.mjs): of 120 recorded sentences this cuts
+ * 3; with 500 ms it would cut 12. While PKM itself speaks, a voice must last longer before it counts as talking
  * over it: what the echo cancellation leaves of PKM's own voice must not stop it.
  */
 export interface TurnOptions { startMs: number; bargeMs: number; shortMs: number; endMs: number; longMs: number; /** A first look at the words this long into a pause. */ peekMs: number }
-export const TURN: TurnOptions = { startMs: 90, bargeMs: 220, shortMs: 500, endMs: 700, longMs: 1200, peekMs: 220 };
+export const TURN: TurnOptions = { startMs: 90, bargeMs: 220, shortMs: 700, endMs: 1100, longMs: 1400, peekMs: 220 };
 export type TurnEvent = "start" | "peek" | "end";
 
 const OPEN_ZH = /(?:[，、：；]|和|跟|与|以及|还有|然后|因为|所以|但是|不过|如果|而且|或者|就是|那个|这个|的|呃|嗯)$/;

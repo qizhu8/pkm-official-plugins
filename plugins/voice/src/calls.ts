@@ -1,0 +1,186 @@
+/**
+ * The call page and who may open it. The page is served by this plugin on this computer only (127.0.0.1), because a
+ * browser gives the microphone to a page at localhost, but never to a view inside VS Code. Through Remote-SSH, VS Code
+ * forwards the port to the user's computer.
+ *
+ * A call begins with the user's click in PKM: that makes an address with a secret that works once and for two minutes. No
+ * agent, plugin or paired phone can make one. The browser then asks the user for the microphone itself.
+ */
+import { PkmCallError, type PluginContext } from "@pkm/sdk";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { Call, delays, type CallPage, type CallTools, type Mode } from "./call.js";
+import { encode } from "./engine/frames.js";
+import { KeepAlive } from "./keepalive.js";
+import { CallError, ChatCallee, RoomCallee, type Callee, type Target } from "./minds.js";
+import { acceptWebSockets, serveIngress, type WsConnection } from "./ws.js";
+
+/** Always the same port when it is free: a browser remembers the microphone's permission for one address. */
+export const PORTS = [47_880, 47_881, 47_882, 47_883, 47_884];
+const TICKET_MS = 2 * 60_000, AWAY_MS = 20_000, REST_MS = 60_000, LONGEST_MS = 2 * 3600_000;
+const FILES: Record<string, string> = { "/": "call.html", "/call.js": "call.js", "/call-mic.js": "call-mic.js", "/pkm-ui/pkm-ui.css": "pkm-ui/pkm-ui.css", "/pkm-ui/codicon.css": "pkm-ui/codicon.css", "/pkm-ui/codicon.ttf": "pkm-ui/codicon.ttf",
+  "/pkm-ui/pkm-ui.js": "pkm-ui/pkm-ui.js", "/locales/en.js": "locales/en.js", "/locales/zh-hans.js": "locales/zh-hans.js" };
+const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", ttf: "font/ttf" };
+const LOCAL = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
+
+/** The colors of PKM where the user clicked, for the page in the browser. */
+export interface Look { kind: string; vars: Record<string, string> }
+export function lookOf(raw: unknown): Look {
+  const r = (raw ?? {}) as { kind?: unknown; vars?: Record<string, unknown> }, vars: Record<string, string> = {};
+  for (const [k, v] of Object.entries(r.vars ?? {}).slice(0, 400)) if (/^--(?:vscode|pkm)-[\w-]{1,80}$/.test(k) && typeof v === "string" && /^[#\w(),.%"' /-]{1,160}$/.test(v) && !/url\(/i.test(v)) vars[k] = v;
+  return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
+}
+interface Ticket { code: string; session: string; target: Target; name: string; look: Look; locale: string; until: number; used: boolean }
+export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; takeBackMs?: number; holdMs?: number }
+
+export class Calls {
+  active: Call | null = null;
+  last: { name: string; seconds: number; usage: { input: number; output: number } | null; delays: ReturnType<typeof delays> } | null = null;
+  private ticket: Ticket | null = null;
+  private server: { port: number; close(): Promise<void> } | null = null;
+  private opening: Promise<{ port: number }> | null = null;
+  private socket: WsConnection | null = null;
+  private away: NodeJS.Timeout | null = null;
+  private rest: NodeJS.Timeout | null = null;
+  private starting = false;
+  /** Whose page the running call belongs to. */
+  private session = "";
+  private readonly keep: KeepAlive;
+  constructor(private readonly ctx: PluginContext, private readonly deps: CallsDeps) { this.keep = new KeepAlive(ctx, "voice.call"); }
+
+  /** The user's click: an address for one call. */
+  async open(target: Target, name: string, look: Look, locale: string): Promise<{ url: string }> {
+    const { port } = await this.listen();
+    const code = randomBytes(24).toString("base64url");
+    this.ticket = { code, session: randomBytes(24).toString("base64url"), target, name, look, locale, until: Date.now() + TICKET_MS, used: false };
+    this.restSoon(TICKET_MS + REST_MS);
+    return { url: `http://127.0.0.1:${port}/#c=${code}` };
+  }
+  state() {
+    const c = this.active;
+    return { active: c ? { name: c.callee.name, kind: c.callee.kind, link: c.callee.link, seconds: c.seconds, usage: c.usage, state: c.now, delays: delays(c.timings), turns: c.timings.length } : null, last: this.last };
+  }
+  async hangUp() { await this.active?.end(); }
+
+  // ---- the page ---------------------------------------------------------------------------------------------------
+  private listen() { return this.server ? Promise.resolve(this.server) : this.opening ??= this.boot().finally(() => { this.opening = null; }); }
+  private async boot() {
+    const server = http.createServer((q, s) => this.serve(q, s));
+    server.keepAliveTimeout = 5000;
+    acceptWebSockets(server, { maxPayload: 256 * 1024, accept: q => q.url === "/call" && LOCAL.test(q.headers.host ?? "") && q.headers.origin === `http://${q.headers.host}` ? undefined : 403 }, ws => this.connected(ws));
+    let listener;
+    for (const port of [...PORTS, 0]) try { listener = await this.ctx.network.listen({ port, bind: "loopback" }); break; } catch (error) { if (port === 0) throw error; }
+    const served = serveIngress(server, listener!);
+    await this.keep.hold();
+    return this.server = { port: listener!.port, close: async () => { await served.close(); server.close(); await this.keep.release(); } };
+  }
+  private serve(q: http.IncomingMessage, s: http.ServerResponse) {
+    const host = q.headers.host ?? "", file = FILES[(q.url ?? "/").split("?")[0]];
+    const headers = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin", "X-Frame-Options": "DENY", "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
+      "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ws://${LOCAL.test(host) ? host : "127.0.0.1"}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` };
+    // Another name for this address is a trick of a page elsewhere (DNS rebinding).
+    if (!LOCAL.test(host) || q.method !== "GET" || !file) { s.writeHead(LOCAL.test(host) ? 404 : 403, headers); return void s.end(); }
+    fs.readFile(path.join(this.ctx.pluginDir, "ui", file), (error, data) => {
+      if (error) { s.writeHead(404, headers); return void s.end(); }
+      s.writeHead(200, { ...headers, "Content-Type": TYPES[file.split(".").pop()!] }); s.end(data);
+    });
+  }
+
+  private connected(ws: WsConnection) {
+    let ticket: Ticket | null = null;
+    const page: CallPage = { send: (message, bytes) => { if (ws.readyState === 1) ws.send(bytes ? encode(message, bytes) : JSON.stringify(message)); } };
+    const late = setTimeout(() => ws.close(4001, "no hello"), 10_000);
+    ws.on("error", () => undefined);
+    ws.on("message", (data: Buffer, binary: boolean) => {
+      if (binary) { if (ticket) this.active?.sound(data); return; }
+      let m: Record<string, any>;
+      try { m = JSON.parse(data.toString("utf8")); } catch { return; }
+      if (!ticket) {
+        const t = this.ticket, fits = t && (typeof m.code === "string" && m.code === t.code && !t.used && Date.now() < t.until || typeof m.session === "string" && m.session === t.session && t.used);
+        if (m.t !== "hello" || !fits) { page.send({ t: "refused" }); return ws.close(4003, "refused"); }
+        clearTimeout(late);
+        t.used = true; ticket = t;
+        // The same call in another tab: the newest one has it.
+        const before = this.socket; this.socket = ws;
+        if (before && before !== ws) before.close(4002, "moved");
+        if (this.away) clearTimeout(this.away);
+        if (this.rest) clearTimeout(this.rest);
+        void this.hello(t, page);
+        return;
+      }
+      if (this.socket === ws) void this.message(ticket, page, m).catch(error => page.send({ t: "problem", text: (error as Error).message }));
+    });
+    ws.on("close", () => {
+      clearTimeout(late);
+      if (this.socket !== ws) return;
+      this.socket = null;
+      this.active?.detach(page);
+      // A page that is loaded again comes back at once; one that is closed hangs up.
+      this.away = setTimeout(() => { void this.hangUp(); this.ticket = null; this.restSoon(REST_MS); }, AWAY_MS);
+      this.away.unref?.();
+    });
+  }
+  private async hello(t: Ticket, page: CallPage) {
+    // The user calls somebody else: the call before is over.
+    if (this.active && this.session !== t.session) await this.hangUp();
+    this.deps.warm();
+    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target.kind, look: t.look, locale: t.locale, ear: !!this.deps.tools().ear, voice: await this.deps.voiceReady() });
+    if (this.active && !this.active.ended) this.active.attach(page);
+  }
+  private async message(t: Ticket, page: CallPage, m: Record<string, any>) {
+    const call = this.active;
+    switch (m.t) {
+      case "start": return this.begin(t, page, m.mode === "free" ? "free" : "hold");
+      case "mode": return call?.setMode(m.mode === "free" ? "free" : "hold");
+      case "mute": return call?.setMuted(m.on === true);
+      case "hold": return call?.hold(m.down === true);
+      case "text": return call?.typed(String(m.text ?? ""));
+      case "playing": return call?.playing(String(m.id), Math.min(5000, Math.max(0, Number(m.inMs) || 0)));
+      case "played": return call?.played(String(m.id));
+      case "stop": return call?.hush();
+      case "take-back": return call?.takeBack();
+      case "end": return this.hangUp();
+    }
+  }
+  private async begin(t: Ticket, page: CallPage, mode: Mode) {
+    if (this.starting) return;
+    this.starting = true;
+    try {
+      await this.active?.end();
+      const callee: Callee = t.target.kind === "chat" ? await ChatCallee.open(this.ctx, t.target.id, t.name) : await RoomCallee.open(this.ctx, t.target);
+      const call: Call = this.active = new Call(callee, this.deps.tools(), { takeBackMs: this.deps.takeBackMs, holdMs: this.deps.holdMs, onEnd: () => {
+        clearTimeout(longest);
+        if (this.active === call) this.active = null;
+        this.last = { name: callee.name, seconds: call.seconds, usage: call.usage, delays: delays(call.timings) };
+        this.changed(); this.restSoon(REST_MS);
+      } });
+      this.session = t.session;
+      const longest = setTimeout(() => void call.end(), LONGEST_MS);
+      longest.unref?.();
+      // A new Chat stays the one of this page, also when the user calls again.
+      if (callee instanceof ChatCallee) { t.target = { kind: "chat", id: callee.id }; t.name = callee.name; }
+      await call.start(mode);
+      if (!call.ended) call.attach(page);
+      this.changed();
+    } catch (error) {
+      page.send({ t: "refused-call", reason: error instanceof CallError ? error.reason : error instanceof PkmCallError ? error.reason ?? null : null, text: (error as Error).message.slice(0, 400) });
+    } finally { this.starting = false; }
+  }
+  private changed() { void this.ctx.publish("voice.call", { active: !!this.active }, { durable: false }).catch(() => undefined); }
+  /** Without a page nothing listens on the port. */
+  private restSoon(ms: number) {
+    if (this.rest) clearTimeout(this.rest);
+    this.rest = setTimeout(() => { if (this.socket || this.active || this.ticket && !this.ticket.used && Date.now() < this.ticket.until) return this.restSoon(REST_MS); void this.close(); }, ms);
+    this.rest.unref?.();
+  }
+  async close() {
+    for (const t of [this.away, this.rest]) if (t) clearTimeout(t);
+    await this.hangUp().catch(() => undefined);
+    this.ticket = null;
+    const server = this.server; this.server = null;
+    this.socket?.close(1001, "closed"); this.socket = null;
+    await server?.close().catch(() => undefined);
+  }
+}

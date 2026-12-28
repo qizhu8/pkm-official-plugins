@@ -41,6 +41,8 @@ async function load(p: Paths, n: number) {
 
 let reading: Promise<unknown> = Promise.resolve();
 function recognize(samples: Float32Array): Promise<string> {
+  // Too short for the model's first layers ("yes", a click): silence around it.
+  if (samples.length < RATE * 0.6) { const longer = new Float32Array(samples.length + RATE / 2); longer.set(samples, RATE / 4); samples = longer; }
   const work = reading.then(async () => {
     const stream = addon.createOfflineStream(recognizer);
     addon.acceptWaveformOffline(stream, { samples, sampleRate: RATE });

@@ -1,7 +1,7 @@
 {
   "name": "@pkm/plugin-voice",
-  "version": "0.1.0-beta.1",
-  "description": "PKM speaks: what needs you, what finished, a text read aloud, on the user's own computer.",
+  "version": "0.2.0-beta.1",
+  "description": "PKM speaks and listens: announcements, reading aloud, and voice calls with a Chat or a room, on the user's own computer.",
   "type": "module",
   "private": true,
   "scripts": {

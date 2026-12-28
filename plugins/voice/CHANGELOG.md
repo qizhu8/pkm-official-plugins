@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- **Talk**: a voice call with a Chat or a Chatroom room, on a page in your browser. Hold a button, or hands-free. PKM answers sentence by
+  sentence, and stops when you talk over it.
+- **Listening** for Chinese, English and both in one sentence, on your own machine: a download of about 180 MB.
+- A voice approves nothing: what needs your click waits in Needs You. The microphone is open only on the call page.
+- Announcements wait while you are in a call with PKM.
+- `pkm.speech` can also turn sound into text for other plugins.
+
 ## 0.1.0
 
 - **PKM speaks**: when something needs you, when a long Chat or a job finished or failed. Off until you switch it on; with quiet

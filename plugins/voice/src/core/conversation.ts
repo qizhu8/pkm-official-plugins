@@ -35,7 +35,7 @@ export type ConversationEvent =
   | { type: "line"; line: Line }
   | { type: "busy"; on: boolean; tools?: string[] }
   | { type: "needs-you" }
-  | { type: "problem"; text: string };
+  | { type: "problem"; text: string; /** A word for it, when there is one. */ reason?: string };
 
 const SAY = {
   zh: { hold: "我看一下。", rest: "其余的在屏幕上。", waits: "这一步需要你点一下。它在“需要你”里等着。", failed: "刚才没有成功。原因写在屏幕上。" },
@@ -47,6 +47,15 @@ const STOP = /^(?:停|停下|停一下|别说了|不用说了|安静|好了好�
 const bare = (text: string) => text.replace(/[\s。，！？、.!?,…]+/g, " ").trim();
 /** A sentence's length as the ear counts it: an English word is about two characters. */
 const weight = (text: string) => (text.match(/[\u4e00-\u9fff]/g) ?? []).length + (text.match(/[A-Za-z]+|\d+/g) ?? []).length * 2;
+
+/** Whether these words are (nearly) a piece of what PKM was saying: at least four of five letter pairs, and not only a word or two. */
+export function echo(heard: string, saying: string): boolean {
+  const letters = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), a = letters(heard), b = letters(saying);
+  if (a.length < (/[\u4e00-\u9fff]/.test(a) ? 5 : 12)) return false;
+  let same = 0;
+  for (let i = 0; i + 2 <= a.length; i++) if (b.includes(a.slice(i, i + 2))) same++;
+  return same / (a.length - 1) >= 0.8 && b.includes(a.slice(0, 3));
+}
 
 export interface ConversationOptions { holdMs?: number; setTimer?: (work: () => void, ms: number) => { cancel(): void } }
 
@@ -83,10 +92,13 @@ export class Conversation {
     const text = raw.trim(), words = bare(text);
     if (this.ended) return;
     if (spoken && (!words || FILLER.test(words))) return this.goOn();
+    // PKM's own voice, heard through the microphone: it did not interrupt itself.
+    if (spoken && this.cut.length && echo(words, this.cut.slice(0, 2).map(s => s.text).join(" "))) return this.goOn();
     const cut = this.cut.length > 0 || this.queue.length > 0;
     if (spoken && STOP.test(words) && (cut || this.busy)) { this.cut = []; this.silence(); this.mind.interrupted?.(); return; }
     this.cut = [];
-    if (cut) this.mind.interrupted?.();
+    // Also when it only thinks: what is said now belongs to it ("… and tomorrow?").
+    if (cut || this.busy) this.mind.interrupted?.();
     this.silence();
     this.lang = languageOf(text);
     this.show({ id: this.id("you"), who: "you", text, final: true, ...(spoken ? { spoken: true } : {}) });
@@ -107,7 +119,7 @@ export class Conversation {
     const line = this.id("them");
     this.show({ id: line, who, text, final: true });
     if (!aloud) return;
-    const sentences = new Sentences(), all = [...sentences.push(text), ...sentences.end()], lang = languageOf(text);
+    const sentences = new Sentences(), all = [...sentences.push(text.replace(/^(?:@\S+[\s,，:：]+)+/, "")), ...sentences.end()], lang = languageOf(text);
     const budget = { said: 0, count: 0, rest: false };
     if (who !== this.lastWho) { const name = who.replace(/[^\p{L}\p{N} .'-]/gu, " ").trim(); if (name) this.speak(lang === "zh" ? `${name}说，` : `${name} says:`, line); this.lastWho = who; }
     for (const s of all) this.say(s, line, budget);
@@ -155,7 +167,7 @@ export class Conversation {
         if (this.say(s, line.id, budget)) { said.add(s.text); spokeAny = true; this.marks.sentence ??= now(); this.hold?.cancel(); this.hold = null; }
       }
     };
-    let outcome = "ok", note = "", answered = false;
+    let outcome = "ok", note = "", reason: string | undefined, answered = false;
     try {
       for await (const e of this.mind.ask(text, abort.signal)) {
         if (turn !== this.turn) return;
@@ -173,12 +185,12 @@ export class Conversation {
         } else if (e.type === "waits") { if (!told) { told = true; this.hold?.cancel(); this.hold = null; this.emit({ type: "needs-you" }); if (!quiet()) this.speak(SAY[lang].waits, line.id); } }
         else { outcome = e.outcome; note = e.note ?? ""; }
       }
-    } catch (error) { if (turn !== this.turn || abort.signal.aborted) return; outcome = "failed"; note = (error as Error).message; answered = true; }
+    } catch (error) { if (turn !== this.turn || abort.signal.aborted) return; outcome = "failed"; note = (error as Error).message; reason = (error as { reason?: string }).reason; answered = true; }
     if (turn !== this.turn) return;
     this.hold?.cancel(); this.hold = null;
     if (answered) {
       speak(sentences.end());
-      if (outcome === "failed" || outcome === "paused") { this.emit({ type: "problem", text: note }); if (!quiet()) this.speak(SAY[lang].failed, line.id); }
+      if (outcome === "failed" || outcome === "paused") { this.emit({ type: "problem", text: note, ...(reason ? { reason } : {}) }); if (!quiet()) this.speak(SAY[lang].failed, line.id); }
       else if (!quiet()) this.close(budget, line.id, lang);
       line.text = line.text.trim(); line.final = true;
       if (line.text) this.show(line);
@@ -192,6 +204,8 @@ export class Conversation {
     this.roomWait?.cancel(); this.roomWait = wait;
   }
   private roomWait: { cancel(): void } | null = null;
+  /** What was asked for waits for the user's click, somewhere else than in the answer (a room member's message). */
+  needsClick(): void { if (this.ended || !this.roomWait) return; this.emit({ type: "needs-you" }); if (this.muted !== this.turn) this.speak(SAY[this.lang].waits, "waits"); }
   /** The one who was asked has answered. */
   answered(): void { this.roomWait?.cancel(); this.roomWait = null; if (!this.busy) this.emit({ type: "busy", on: false }); }
 }
