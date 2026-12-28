@@ -40,8 +40,17 @@ export class Frame {
   readonly own = new Set<string>();
 
   constructor(private readonly w: BrowserWindow, private readonly dir: string, keep: boolean) {
-    this.starting = this.start(keep).catch(error => { this.off = String((error as Error).message).slice(0, 200); });
+    this.starting = this.start(keep).catch(error => this.giveUp(error));
   }
+
+  /** From here on the page says it. An eye that is not told what is so must not stay either: it would say something. */
+  private giveUp(error: unknown) {
+    this.off = String((error as Error).message).slice(0, 200);
+    if (this.w.alive) void this.send("Extensions.uninstall", { id: EXTENSION_ID }).catch(() => undefined);
+  }
+
+  /** Runs, or will not. */
+  get ready() { return this.starting; }
 
   private send<T = any>(method: string, params: Record<string, unknown> = {}, session?: string, ms = WAIT_MS) { return this.w.cdp.send<T>(method, params, session, ms); }
 
@@ -59,6 +68,11 @@ export class Frame {
       if (worker) {
         const { sessionId } = await this.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true });
         await this.send("Runtime.addBinding", { name: "pkmSay" }, sessionId);
+        // The worker can be reached before its script ran.
+        while ((await this.send("Runtime.evaluate", { expression: "typeof pkmHello", returnByValue: true }, sessionId)).result?.value !== "function") {
+          if (Date.now() > end) throw new Error("the extension does not answer");
+          await sleep(20);
+        }
         this.session = sessionId;
         return;
       }
@@ -180,7 +194,7 @@ export class Frame {
       this.failures = 0;
     } catch (error) {
       // Gone for good (switched off, a policy): the page takes over.
-      if (this.w.alive && ++this.failures >= 3) { this.off = String((error as Error).message).slice(0, 200); return new Map(); }
+      if (this.w.alive && ++this.failures >= 3) { this.giveUp(error); return new Map(); }
       if (this.w.alive) for (const tab of ask) out.set(tab, { ok: false, why: (error as Error).message });
     }
     return out;

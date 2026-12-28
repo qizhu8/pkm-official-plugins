@@ -113,6 +113,8 @@ export class Label {
   }
 
   private async paint() {
+    // What is said below is true for a time from now, not from before the browser was ready for it.
+    await this.frame?.ready;
     const { w } = this, views = new Map([...w.tabs].filter(([, t]) => t.sessionId).map(([tab]) => [tab, this.view(tab)]));
     const stale = [...views].filter(([tab, v]) => { const x = this.shown.get(tab); return !x || x.key !== keyOf(v) || x.title !== (v?.title ?? "") || x.until < Date.now() + MARGIN_MS; }).map(([tab]) => tab);
     if (!stale.length) return;
@@ -205,6 +207,7 @@ export class Label {
     return !!x && v?.state === "controlled" && x.key === keyOf(v) && x.until > Date.now() + MARGIN_MS;
   }
   private async waitFor(tab: string) {
+    await this.frame?.ready;
     const start = performance.now();
     for (let n = 0; ; n++) {
       this.want++;
