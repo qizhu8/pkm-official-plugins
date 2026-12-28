@@ -17,6 +17,9 @@ export interface PanelContent {
 /** Whole, without what looks like a password or code: the list wraps and scrolls. */
 const line = (s: string) => clean(s, 500);
 
+/** Where a step is done, when it is not the screen. */
+const way = (s: { way?: string }, w: ReturnType<typeof words>) => s.way === "browser" ? w.web.way : "";
+
 /** What is meant and what came of it; never what is typed. Every step: the list shows all of them. */
 export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelContent {
   const w = words(lang);
@@ -25,15 +28,15 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelC
   const { job } = record, at = job?.items.findIndex(i => i.state === "working") ?? -1;
   const over: PanelContent["steps"] = (job?.items ?? []).flatMap((i): PanelContent["steps"] => i.state === "done" ? [{ state: "done" as const, text: line(i.name) }] : i.state === "check" || i.state === "failed" ? [{ state: "failed" as const, text: line(`${i.name}${w.panelResult}${i.state === "check" ? w.panelCheck : i.note ?? w.panelNotDone}`) }] : []);
   const steps: PanelContent["steps"] = record.steps.filter(s => !job || s.item === at).filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
-    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + (s.moved ? w.movedHere : ""),
+    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""),
   }));
   const running = [...record.steps].reverse().find(s => s.status === "running");
   const now = record.request ? `${w.panelYourTurn}${lang === "en" ? ": " : "："}${shortOf(record.request, lang)}`
-    : record.state === "confirm" ? w.panelDecision
-    : record.state === "paused" ? record.banner?.auto ? record.banner.text ?? w.waits : w.panelPaused
+    : record.state === "confirm" ? record.confirm?.lines ? w.web.waits : w.panelDecision
+    : record.state === "paused" ? record.banner?.auto || record.banner?.kind === "tab" || record.banner?.kind === "hidden" ? record.banner.text ?? w.waits : w.panelPaused
     // They said it is done: PKM looks whether it is.
     : record.state === "handoff" ? w.panelLooking
-    : record.state === "running" ? running && `${running.intent}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
+    : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
     : w.panelYourTurn;
   steps.push({ state: "now", text: line(now) || w.panelChoosing });
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next) });

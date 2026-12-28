@@ -1,0 +1,94 @@
+// A stand-in for Real Browser's `pkm.realbrowser.job` v1 (realbrowser-job-interface.md) with a real page in Chromium: what is
+// found, what is pressed and what the page then has is real; who may ask and what the user does in the tab is scripted.
+import fs from "node:fs";
+import { createRequire } from "node:module";
+
+const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(import.meta.url).resolve("playwright"));
+export const HTML = fs.readFileSync(new URL("./tool.html", import.meta.url), "utf8");
+export const SITE = "tool.example";
+
+/** Runs in the page. */
+function snapshot(limit) {
+  const flat = t => (t ?? "").replace(/\s+/g, " ").trim(), shown = e => e.getClientRects().length > 0;
+  const role = e => e.getAttribute("role") ?? ({ A: "link", BUTTON: "button", SELECT: "combobox", TEXTAREA: "textbox", H1: "heading", H2: "heading", DIALOG: "dialog" })[e.tagName] ?? ({ checkbox: "checkbox", radio: "radio", file: "file", number: "textbox" })[e.type] ?? "textbox";
+  const name = e => flat(e.getAttribute("aria-label") || [...e.labels ?? []].map(l => [...l.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ")).join(" ") || e.innerText || e.placeholder || "");
+  window.refs ??= 0;
+  const elements = [...document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, h1, h2, [role]")].filter(shown).slice(0, limit).map(e => {
+    e.dataset.ref ??= `r${++window.refs}`;
+    const around = [];
+    for (let p = e.parentElement; p; p = p.parentElement) { const r = p.getAttribute("role") ?? { TR: "row", DIALOG: "dialog", FORM: "form" }[p.tagName]; if (["dialog", "row", "menu", "form", "group"].includes(r)) around.push({ role: r, name: r === "row" ? flat([...p.cells ?? []].map(c => c.innerText).join(" ")) : flat(p.getAttribute("aria-label")) }); }
+    return { ref: e.dataset.ref, role: role(e), name: name(e), ...(e.type === "password" ? { type: "password" } : e.type === "checkbox" ? { checked: e.checked } : e.type === "file" ? { files: [...e.files].map(f => f.name) } : "value" in e && e.tagName !== "BUTTON" ? { value: e.value } : {}), ...(e.disabled ? { disabled: true } : {}), ...(around.length ? { in: around } : {}) };
+  });
+  return { url: location.href, title: document.title, elements, text: document.body.innerText.slice(0, 20000), truncated: false };
+}
+
+export async function fakeRealBrowser(t, { html = HTML } = {}) {
+  const browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1100, height: 760 } });
+  await context.route("**/*", r => r.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
+  // The user's own tab, in front.
+  const own = await context.newPage();
+  await own.goto(`https://${SITE}/`);
+  t.after(() => browser.close());
+  const calls = [], used = new Set(), jobs = new Map();
+  const fake = { calls, own, page: null, state: "ok", blind: null, before: {}, jobs, refuse: null,
+    /** As if the user clicked or typed in the job's tab, hid it or showed it again. */
+    async is(state, ctx = fake.context) { fake.state = state; await ctx.publish("realbrowser.job.changed", { job: [...jobs.keys()].at(-1), tab: "job-tab", state }, { durable: false }).catch(() => undefined); } };
+  const fail = (code, words) => { throw new Error(`${code}: ${words}`); };
+  const job = (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); const j = jobs.get(p.job); if (!j) fail("NO_JOB", p.job); return j; };
+  /** What is asked before anything is done. */
+  const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : fake.state === "login" ? { status: "handoff", kind: "login" } : { status: fake.state };
+  const method = (name, fn) => async (p = {}, ctx, info) => { fake.context = ctx; calls.push([name, p, info.origin ?? null]); await fake.before[name]?.(p); return fn(p, info); };
+  const read = values => Promise.all(values.map(async v => ({ ref: v.ref, value: await fake.page.evaluate(r => { const e = document.querySelector(`[data-ref="${r}"]`); return !e ? null : e.type === "checkbox" ? String(e.checked) : e.type === "file" ? [...e.files].map(f => f.name).join(", ") : e.value; }, v.ref) })));
+  const api = {
+    windows: method("windows", () => ({ windows: [{ window: "w-tool", browser: "TOOL", title: "Task groups", pid: 41, tabs: [{ tab: "own", url: `https://${SITE}/`, title: "Task groups", active: true, hidden: false }] }] })),
+    begin: method("begin", (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); jobs.set(p.job, { ...p, who: info.origin ?? info.actor }); return { who: { actor: info.origin ?? info.actor }, windows: [{ window: "w-tool", browser: "TOOL" }] }; }),
+    allow: method("allow", (p, info) => { job(p, info).allowed = p.by; return { until: Date.now() + 9e4 }; }),
+    renew: method("renew", (p, info) => { job(p, info); return { until: Date.now() + p.ms, tabs: fake.page ? [{ tab: "job-tab", window: "w-tool", state: fake.page.isClosed() ? "closed" : fake.state }] : [] }; }),
+    resume: method("resume", () => { fake.state = "ok"; return { state: "ok" }; }),
+    end: method("end", p => { jobs.delete(p.job); return { ended: true }; }),
+    open: method("open", async (p, info) => {
+      if (!job(p, info).sites.includes(new URL(p.url).host)) return { status: "site", site: new URL(p.url).host };
+      fake.page ??= await context.newPage();
+      await fake.page.goto(p.url);
+      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title() };
+    }),
+    see: method("see", async p => busy(p) ?? { status: "ok", ...await fake.page.evaluate(snapshot, p.limit) }),
+    wait: method("wait", async p => busy(p) ?? (await fake.page.waitForTimeout(Math.min(p.ms, 25)), { status: "ok", changed: true })),
+    upload: method("upload", async (p, info) => {
+      const b = busy(p);
+      if (b) return b;
+      const folder = p.files[0].slice(0, p.files[0].lastIndexOf("\\"));
+      if (!job(p, info).folders.includes(folder)) return { status: "folder", folder };
+      await fake.page.locator(`[data-ref="${p.ref}"]`).setInputFiles(p.files.map(f => ({ name: f.split("\\").pop(), mimeType: "text/plain", buffer: Buffer.from("a\tb\n") })));
+      return { status: "ok", files: p.files.map(f => ({ name: f.split("\\").pop(), size: 4 })) };
+    }),
+    do: method("do", async p => {
+      const b = busy(p);
+      if (b) return b;
+      const results = [];
+      for (const [index, a] of p.actions.entries()) {
+        const at = fake.page.locator(`[data-ref="${a.ref}"]`), label = a.ref ? await at.innerText({ timeout: 500 }).catch(() => "") : "";
+        if (a.type === "click" && /^(submit|send|pay|delete)\b/i.test(label)) {
+          if (!p.reviewed) return { status: "review", index, kind: "submit", label, results };
+          if (used.has(p.reviewed.id)) fail("USED", p.reviewed.id);
+          const now = await read(p.reviewed.values);
+          if (label !== p.reviewed.label || JSON.stringify(now) !== JSON.stringify(p.reviewed.values)) return { status: "changed", index, now, results: [{ status: "failed", sent: "no" }] };
+          used.add(p.reviewed.id);
+          if (fake.refuse) return fake.refuse(async () => at.click());
+        }
+        try {
+          const o = { timeout: 1000 };
+          if (a.type === "click") await at.click(o); else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
+          results.push({ status: "done", sent: "yes" });
+        } catch (error) { return { status: "failed", results: [...results, { status: "failed", sent: "no", error: error.message.split("\n")[0] }] }; }
+      }
+      return { status: "ok", results, url: fake.page.url() };
+    }),
+    blind: method("blind", () => { if (fake.blind === "silent") return new Promise(() => undefined); return { windows: fake.blind ?? [] }; }),
+  };
+  fake.plugin = { manifest: { schema: "pkm.plugin/v3", id: "pkm.realbrowser", name: "Real Browser", description: "stand-in", version: "0.9.2-beta.4", apiVersion: 3, runtime: "node", entry: "index.js", events: { publish: ["realbrowser.*"] }, provides: { capabilities: { "pkm.realbrowser.job": 1 } }, files: {} },
+    definition: { capabilities: { "pkm.realbrowser.job": api } } };
+  /** What the page's server got. */
+  fake.sent = () => fake.page.evaluate(() => window.sent);
+  return fake;
+}

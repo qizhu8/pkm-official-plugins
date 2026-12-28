@@ -23,7 +23,11 @@ import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
 import { OWN_CHAT, PRIVILEGE as TEAMS, TeamsAccess } from "./teams.js";
 import { systemLang, words, type Lang } from "./text.js";
-import { progress, readJob, type Job } from "./job.js";
+import { Consent } from "./consent.js";
+import { progress, readJob, readTable, type ItemState, type Job } from "./job.js";
+import { forRow, rowKey } from "./routine.js";
+import { runRows } from "./rows.js";
+import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
 
@@ -48,6 +52,10 @@ export interface Options {
 
 const LEASE_MS = 60_000;
 const PLACES = "list-places";
+/** What came of the rows of table jobs, by the job's title: a row that was submitted, or may have been, is never submitted
+ *  again because the job is started again. */
+const ROWS = "job-rows:";
+const ROWS_KEPT = 60 * 24 * 3600_000;
 
 export function createPlugin(options: Options = {}) {
   let ctx: PluginContext;
@@ -76,10 +84,25 @@ export function createPlugin(options: Options = {}) {
       void ctx.store.commit({ changes: [{ key: `task:${task.id}`, value: task.view() }] }).catch(e => ctx.log.warn(`saving task ${task.id}: ${(e as Error).message}`));
     };
     clearTimeout(saveTimers.get(task.id));
+    if (task.record.job?.steps && durable) keepRows(task.record.job);
     if (durable) write();
     else { const t = setTimeout(write, 400); t.unref?.(); saveTimers.set(task.id, t); }
     void ctx.publish("desktop.task.changed", { taskId: task.id, state: task.state, step: task.record.step }, { durable: false }).catch(() => undefined);
     if (task.final && durable) void ctx.publish("desktop.task.ended", { taskId: task.id, state: task.state, reason: task.record.reason ?? null }).catch(() => undefined);
+  }
+
+  const rowsOf = async (title: string) => (await ctx.store.get<{ at: number; rows: Record<string, ItemState> }>(`${ROWS}${title.toLowerCase()}`).catch(() => null))?.value?.rows ?? {};
+  let keeping: Promise<unknown> = Promise.resolve();
+  /** Before the button is pressed (`sending`), and when a row is over. */
+  function keepRows(job: Job) {
+    const now = Object.fromEntries(job.items.flatMap(i => i.sending || i.state === "check" ? [[rowKey(i.values!), "check"]] : i.state === "done" ? [[rowKey(i.values!), "done"]] : []));
+    if (!job.steps!.some(s => s.do === "submit") || !Object.keys(now).length) return;
+    keeping = keeping.then(async () => {
+      const before = await rowsOf(job.title), key = `${ROWS}${job.title.toLowerCase()}`;
+      // Not submitted after all: then it is open again.
+      const open = new Set(job.items.filter(i => i.state === "working" && !i.sending).map(i => rowKey(i.values!)));
+      await ctx.store.commit({ changes: [{ key, value: { at: Date.now(), rows: { ...Object.fromEntries(Object.entries(before).filter(([k]) => !open.has(k))), ...now } } }] });
+    }).catch(error => ctx.log.warn(`keeping the rows of a job: ${(error as Error).message}`));
   }
 
   async function startLink(executionId?: string): Promise<HelperLink> {
@@ -116,14 +139,17 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job }, s: Settings, model: string, who?: Who, fromChat = false): Promise<DesktopTask> {
-    const goal = { ...asked, apps: appLimit(asked.apps) };
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false): Promise<DesktopTask> {
+    const { web: plan, ...rest } = asked, web = plan ? { browser: plan.browser, sites: plan.sites, folders: plan.folders } : undefined;
+    const goal = { ...rest, apps: appLimit(asked.apps), ...(web ? { web } : {}) };
+    // Now, while the agent's own call is served: the kernel says who asks.
+    const consent = asked.kind === "session" ? null : await Consent.of(ctx);
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
     let link: HelperLink, displays: Display[];
     try {
-      ({ link, displays } = await readyLink(found => grantCard(lang, { kind: goal.kind ?? "task", goal: goal.goal, apps: goal.apps, who: goal.asker ? shownName(goal.asker) : who?.name, model, settings: s, displays: found }), execution.id));
+      ({ link, displays } = await readyLink(found => grantCard(lang, { kind: goal.kind ?? "task", goal: goal.goal, job: goal.job, web, apps: goal.apps, who: goal.asker ? shownName(goal.asker) : who?.name, model, settings: s, displays: found }), execution.id));
     } catch (error) {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
@@ -131,6 +157,16 @@ export function createPlugin(options: Options = {}) {
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
     const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
       allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
+    task.consent = consent;
+    if (plan) {
+      task.web = new Web(ctx, task.id, plan, state => task.tabIs(state));
+      try { await task.web.begin(goal.job?.title ?? goal.goal, consent?.asker); } catch (error) {
+        await task.end("failed", `Real Browser: ${(error as Error).message}`);
+        await link.close().catch(() => undefined);
+        await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
+        throw error;
+      }
+    }
     link.onEvent(e => { if (e.event === "stop") next.end(); });
     // The emergency stop means everything PKM does on this screen.
     link.onEvent(e => { if (e.event === "stop" && e.reason !== "overlay") void teams.endAll().catch(error => ctx.log.warn(`turning Teams access off: ${(error as Error).message}`)); });
@@ -164,10 +200,18 @@ export function createPlugin(options: Options = {}) {
     }).catch(error => ctx.log.warn(`keeping the task list's place: ${(error as Error).message}`));
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job }, fromChat: boolean, who?: Who) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
+    if (goal.job?.steps) {
+      // No model decides anything here.
+      const task = await open(goal, s, "", who, fromChat);
+      void (async () => {
+        try { if (await task.requestGrant("")) await runRows(task, task.web!, lang); } catch (error) { await task.end("failed", (error as Error).message); }
+      })();
+      return task;
+    }
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
     const task = await open(goal, s, choice.label, who, fromChat);
     void (async () => {
@@ -212,18 +256,18 @@ export function createPlugin(options: Options = {}) {
     const last = r.steps[r.steps.length - 1];
     const waiting = {
       "needs-grant": "Waiting for the user to allow it on their screen.",
-      paused: r.request?.type === "more" ? `Not finished: ${lineOf(r.request, "en")} It goes on only when the user clicks Keep going, on their screen or in PKM.` : r.banner?.auto ? "The user uses the mouse or keyboard just now; the task goes on by itself when they stop. Nothing for you to do." : r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
+      paused: r.banner?.kind === "tab" || r.banner?.kind === "hidden" ? `${r.banner.text} Do not work around it.` : r.request?.type === "more" ? `Not finished: ${lineOf(r.request, "en")} It goes on only when the user clicks Keep going, on their screen or in PKM.` : r.banner?.auto ? "The user uses the mouse or keyboard just now; the task goes on by itself when they stop. Nothing for you to do." : r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
         : r.request?.type === "answer" ? r.request.userOnly
           ? `Only the user may answer this, on their screen or in PKM › Needs You: “${r.request.question}” Tell them it waits; do not answer it for them.`
           : `The task asks: “${r.request.question}”${r.request.choices.length ? ` (${r.request.choices.join(" · ")})` : ""} The user can answer on their screen or in PKM › Needs You; if you know the answer, pass it with desktop_task_steer.` : `Paused (${r.reason ?? "paused"}); the user resumes it.`,
-      confirm: `Waiting for the user's review: ${r.confirm?.label ?? ""}.`,
+      confirm: `Waiting for the user's review: ${r.confirm?.label ?? ""}. Only the user can answer it.`,
       handoff: `The user must do a step themselves: ${r.banner?.text ?? ""}`,
     } as Record<string, string>;
     const q = r.request;
     return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}),
       ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : q.type === "more" ? { type: "keep-going", why: q.why, done: q.done, left: q.left } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
-      ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items } } : {}),
+      ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, ...i }) => i) } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
       ...(r.usage.calls ? { usage: { ...(r.time ? { seconds: Object.fromEntries(Object.entries(r.time).map(([k, v]) => [k, Math.round(v / 100) / 10])) } : {}), steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
         outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
@@ -290,8 +334,15 @@ export function createPlugin(options: Options = {}) {
       "pkm.approval.changed": (event: PkmEvent<{ id?: string; owner?: string; state?: string; decidedBy?: string | null }>) => {
         const a = event.payload;
         if (!a?.id || a.owner !== ctx?.id || !a.state || a.state === "pending" || a.state === "cancelled") return;
+        // Of this plugin's own card: it knows already.
+        if (a.decidedBy === `screen:${ctx.id}`) return;
         const task = [...tasks.values()].find(t => t.record.approvalId === a.id && t.state === "needs-grant");
         task?.decideGrant(a.state === "approved", `approval:${a.decidedBy ?? "user"}`);
+        for (const t of tasks.values()) if (t.record.confirm?.approvalId === a.id) t.decideSend(t.record.confirm.confirmId, a.state === "approved" ? "once" : "no", `approval:${a.decidedBy ?? "user"}`);
+      },
+      "realbrowser.job.changed": (event: PkmEvent<{ job?: string; tab?: string; state?: string }>) => {
+        const e = event.payload, web = tasks.get(String(e?.job))?.web;
+        if (e && web && web.tab === e.tab && ["ok", "hidden", "user", "closed"].includes(String(e.state))) web.is(e.state as TabState);
       },
     },
     commands: {
@@ -307,11 +358,16 @@ export function createPlugin(options: Options = {}) {
         const goal = String(args?.goal ?? "").trim();
         if (!goal) throw new Error("goal is required");
         const who = await whoAsks(ctx, info ?? {} as CallInfo, lang), key = `${who.key ?? who.name}|${String(args?.job?.title ?? "")}`;
-        const job = readJob(args?.job, jobs.get(key));
-        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}) },
+        const table = args?.job && (args.job.rows !== undefined || args.job.steps !== undefined);
+        if (table && !args.web?.url) throw new Error("a job with rows and steps works in Real Browser: give web.url, the page it starts at");
+        const job = table ? readTable(args.job, await rowsOf(String(args.job.title ?? "").trim())) : readJob(args?.job, jobs.get(key));
+        if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
+        const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
+        const web = table ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), each("file")) : undefined;
+        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) },
           isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), who);
         // An agent that starts the items one by one sees the whole progress, too.
-        if (task.record.job) { jobs.delete(key); jobs.set(key, task.record.job); if (jobs.size > 20) jobs.delete(jobs.keys().next().value!); }
+        if (task.record.job && !table) { jobs.delete(key); jobs.set(key, task.record.job); if (jobs.size > 20) jobs.delete(jobs.keys().next().value!); }
         return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };
       },
       desktop_task_status: async (args: any, _c, info) => {
@@ -400,6 +456,8 @@ export function createPlugin(options: Options = {}) {
         },
         "user.confirm": (args: any, _c, info) => {
           const by = needUser(info, args);
+          const rest = args?.decision === "rest" ? find(args?.taskId) : null;
+          if (rest) { if (!rest.record.confirm?.rest || !rest.decideSend(String(args?.confirmId ?? ""), "rest", by)) throw new Error("this review is no longer open"); return { decided: true }; }
           if (!find(args?.taskId).decideConfirm(String(args?.confirmId ?? ""), args?.decision === "proceed" ? "proceed" : "stop", by)) throw new Error("this review is no longer open");
           return { decided: true };
         },

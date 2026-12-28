@@ -54,6 +54,8 @@ pub trait Overlay: Send + Sync {
     fn opening(&self, on: bool);
     /// The user drags the task list or a card now.
     fn held(&self) -> bool;
+    /// PKM works in Real Browser: no frame around a screen, and no line that says it works here.
+    fn quiet(&self, on: bool);
     /// Where the user had the task list with which screens (`{<layout>: place}`).
     fn places(&self, kept: &Value);
     /// A card `{card, title, lines, buttons: [{id, label, primary?}], deadline?}` (grant, countdown, approval, handoff,
@@ -129,6 +131,9 @@ impl Overlay for Recorded {
     }
     fn opening(&self, on: bool) {
         self.apply(Cmd::Opening(on));
+    }
+    fn quiet(&self, on: bool) {
+        self.apply(Cmd::Quiet(on));
     }
     fn held(&self) -> bool {
         lock(&self.view).0.is_held()
@@ -225,6 +230,8 @@ struct Session {
     state: String,
     /// It goes on by itself when the user leaves the computer alone; else only after Resume.
     continues: bool,
+    /// The steps now are in a page of Real Browser: the mouse and the keyboard are the user's, and using them pauses nothing.
+    elsewhere: bool,
     /// The user was asked whether they want the window PKM uses.
     asked: bool,
     labels: Value,
@@ -362,7 +369,7 @@ impl Shared {
     /// The user does something: `did` tells `User`, `window` is where it goes. Until they stop, PKM does nothing.
     fn user_acts(&self, reason: &str, window: Option<isize>, own: bool, from: InputFrom, did: impl FnOnce(&mut User) -> Option<Change>) {
         self.last_physical.store(now_ms(), Ordering::SeqCst);
-        let (runs, continues, asked) = { let s = lock(&self.session); (s.active && !s.paused, s.continues, s.asked) };
+        let (runs, continues, asked) = { let s = lock(&self.session); (s.active && !s.paused && !s.elsewhere, s.continues, s.asked) };
         let change = did(&mut lock(&self.user));
         if !runs {
             return;
@@ -427,7 +434,7 @@ impl Shared {
 
     /// Again and again: whether the user left the computer alone. `own`: the pointer is on one of PKM's windows.
     fn watch(&self, own: bool) {
-        let runs = { let s = lock(&self.session); s.active && !s.paused };
+        let runs = { let s = lock(&self.session); s.active && !s.paused && !s.elsewhere };
         let change = if runs { lock(&self.user).look(own, now_ms()) } else { None };
         self.waits(change, "", InputFrom::Device);
     }
@@ -516,7 +523,8 @@ impl Shared {
 
     /// PKM gets the computer: at once, or (`answered`) when the hand that just clicked is still.
     fn begins(&self, answered: bool) {
-        let continues = lock(&self.session).continues;
+        // In Real Browser the hand on the mouse is in nobody's way.
+        let continues = { let s = lock(&self.session); s.continues && !s.elsewhere };
         let change = { let mut u = lock(&self.user); if answered && continues { u.begins(now_ms()) } else { u.fresh(); None } };
         if change.is_none() && self.told_busy.swap(false, Ordering::SeqCst) {
             self.emit(json!({ "event": "user", "busy": false }));
@@ -957,7 +965,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             {
                 let mut s = lock(&shared.session);
                 *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only,
-                    speed: p["speed"].as_str().and_then(Speed::parse), continues: p["continues"] != false, asked: false, state: String::new(), labels: p["labels"].clone(),
+                    speed: p["speed"].as_str().and_then(Speed::parse), continues: p["continues"] != false, elsewhere: false, asked: false, state: String::new(), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
             }
             if p["places"].is_object() {
@@ -967,6 +975,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 let desktop = lock(&shared.desktop);
                 begin_on(shared, desktop.as_ref(), p["screen"].as_u64().map(|n| n as u32));
             }
+            shared.overlay.quiet(false);
             shared.interrupt.clear();
             *lock(&shared.working) = None;
             *lock(&shared.hashes) = None;
@@ -1060,6 +1069,17 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     shared.begins(p["after"] == "answer");
                 }
                 "stop" => shared.interrupt.raise(Stop::Stop),
+                "way" => {
+                    let elsewhere = p["value"] == "browser";
+                    lock(&shared.session).elsewhere = elsewhere;
+                    shared.overlay.quiet(elsewhere);
+                    if elsewhere {
+                        shared.overlay.point(None);
+                        shared.overlay.target(None);
+                    }
+                    // What the user did until now does not count for what comes.
+                    shared.begins(false);
+                }
                 "speed" => lock(&shared.session).speed = p["value"].as_str().and_then(Speed::parse),
                 other => return Some(Err(format!("unknown control {other}"))),
             }

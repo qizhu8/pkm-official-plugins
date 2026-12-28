@@ -28,6 +28,9 @@ import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
 import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
+import type { Review as Lines } from "./routine.js";
+import type { Asked, Consent } from "./consent.js";
+import { stopped, type Stop, type TabState, type Web } from "./web.js";
 
 export type TaskState = "needs-grant" | "running" | "paused" | "confirm" | "handoff" | "done" | "failed" | "stopped" | "denied";
 export const FINAL: TaskState[] = ["done", "failed", "stopped", "denied"];
@@ -47,10 +50,14 @@ export interface StepRecord {
   moved?: boolean;
   /** Which item of the job it was for. */
   item?: number;
+  /** Done in a page of Real Browser, without the mouse. */
+  way?: "browser";
 }
 
-export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop" | "limit"; text?: string; /** It goes on by itself when the user leaves the computer alone. */ auto?: boolean }
-export interface ConfirmView { confirmId: string; kind: ConfirmKind; sensitive: SensitiveKind; label: string; why?: string; deadline?: number }
+export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop" | "limit" | "tab" | "hidden"; text?: string; /** It goes on by itself when the user leaves the computer alone. */ auto?: boolean }
+export interface ConfirmView { confirmId: string; kind: ConfirmKind; sensitive: SensitiveKind; label: string; why?: string; deadline?: number;
+  /** What is about to be sent, read back from the page; and whether one yes can cover the rest of the job. */
+  lines?: Array<{ label: string; value: string }>; rest?: boolean; approvalId?: string | null }
 
 /** A screen of the user's, as the helper lists it. */
 export interface Display { id: string; number: number; place: string; x: number; y: number; width: number; height: number; scale: number; primary: boolean; current?: boolean; windows?: string[] }
@@ -65,6 +72,8 @@ export interface TaskRecord {
   goal: string;
   /** The items the goal is for, with what came of them. */
   job?: Job;
+  /** The window of Real Browser this task may work in. */
+  web?: { browser: string; sites: string[]; folders: string[] };
   context?: string;
   /** The app limit: programs (executable names), as shown on the card and enforced by the helper. */
   apps?: string[];
@@ -149,6 +158,8 @@ export interface Timing {
   noticeMs?: number;
   /** How long PKM Chat has to ask for a step of a task it started, before this plugin does. */
   chatMs?: number;
+  /** How often it looks whether the user is done in a tab of the job, and whether a page still shows what they are asked about. */
+  tabMs?: number;
 }
 
 /** So many actions refused by the app limit since the user last let the task go on: it is their turn. */
@@ -189,6 +200,7 @@ const summarize = (a: Action): string => {
 export interface GrantAsk {
   kind: "task" | "session";
   goal: string;
+  web?: TaskRecord["web"];
   job?: Job;
   apps?: string[];
   who?: string;
@@ -227,8 +239,16 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       text(fill(w.sessionFor, { goal: ask.goal })), { style: "choice", id: "minutes", text: w.sessionUntil, value: String(settings.grantMinutes), items: sessionTimes(settings.grantMinutes).map(m => ({ id: String(m), label: clock(now + m * minute, lang) })) },
       apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
   }
+  const web = ask.web ? [text(fill(w.web.where, { browser: ask.web.browser, sites: ask.web.sites.join(", ") })), ...(ask.web.folders.length ? [text(fill(w.web.files, { folders: ask.web.folders.join("; ") }))] : [])] : [];
+  if (ask.job?.steps) {
+    // The same steps for a table: all of it can be read, and no model looks at anything.
+    const { items, steps } = ask.job, columns = Object.keys(items[0]?.values ?? {}).filter(k => k !== "name"), before = items.filter(i => i.earlier).length;
+    return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [text(ask.goal.slice(0, 600)),
+      { style: "table", columns: [fill(w.web.rows, { n: items.length }), ...columns], rows: items.map(i => [i.name, ...columns.map(c => i.values![c])]) }, ...(before ? [note(fill(w.web.earlier, { n: before }))] : []),
+      ...web, note(w.web.noModel), ...(steps.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
+  }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
-    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
+    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
     note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w))] };
 }
@@ -251,6 +271,9 @@ export interface Around {
 }
 
 interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
+
+/** The user's word on what a page is about to send. */
+export interface Sent { answer: "once" | "rest" | "no" | "denied" | "timeout" | "changed" | "end"; by: string }
 
 /** A review of a step the model decided without a picture: it has to look first, then say it again. */
 export const NEEDS_PICTURE = "needs-picture";
@@ -295,7 +318,7 @@ export class DesktopTask {
   constructor(
     private readonly ctx: PluginContext,
     readonly link: HelperLink,
-    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job },
+    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"] },
     private readonly settings: Settings,
     private readonly lang: Lang,
     private readonly timing: Timing,
@@ -305,7 +328,7 @@ export class DesktopTask {
     private readonly around: Around = {},
   ) {
     this.minute = timing.minuteMs ?? 60_000;
-    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.job ? { job: goal.job } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -363,7 +386,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, job: this.record.job, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
+    const d = task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
@@ -376,6 +399,7 @@ export class DesktopTask {
       await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
       return false;
     }
+    if (this.web) await this.web.allow(d.by);
     const allowed = { at: Date.now(), by: d.by, ...(this.around.until ? { until: this.around.until } : {}) };
     let grant: TaskRecord["grant"];
     if (!task) {
@@ -392,7 +416,7 @@ export class DesktopTask {
     await this.link.request("card", grantCard(this.lang, ask));
     // The same request as one global approval: decided on the screen, in PKM Chat's card, in Activity › Approvals or in
     // the VS Code notice — whichever comes first (the others are withdrawn).
-    this.record.approvalId = await this.askApproval(ask).catch(error => { this.ctx.log.warn(`grant approval: ${(error as Error).message}`); return null; });
+    this.record.approvalId = await this.askJob(ask).catch(error => { this.ctx.log.warn(`grant approval: ${(error as Error).message}`); return null; });
     this.onChange(this, true);
     const timeout = new Promise<Decision>(resolve => setTimeout(() => resolve({ allow: false, by: "timeout" }), this.timing.grantTimeoutMs).unref?.());
     const stopped = this.waitFinal().then(() => ({ allow: false, by: "stopped" }));
@@ -401,6 +425,7 @@ export class DesktopTask {
     await this.link.request("card.hide", { card: "grant" }).catch(() => undefined);
     const approval = this.record.approvalId;
     this.record.approvalId = null;
+    if (approval && this.grantAsked && ["user:screen"].includes(d.by) && await this.consent!.answer(this.grantAsked, d.allow ? "once" : "deny")) return d;
     if (approval && !d.by.startsWith("approval")) await this.ctx.call("pkm.approvals", "cancel", { id: approval }).catch(() => undefined);
     return d;
   }
@@ -432,6 +457,24 @@ export class DesktopTask {
     return true;
   }
 
+  /** A job on web pages is asked with its lines, so that the kernel knows what it covers: these sites, folders and submits. */
+  private async askJob(ask: GrantAsk): Promise<string | null> {
+    const job = this.record.job, web = this.record.web;
+    if (!this.consent || !job?.steps || !web) return this.askApproval(ask);
+    const n = job.items.filter(i => i.state === "open").length, submits = job.steps.filter(s => s.do === "submit");
+    try {
+      this.grantAsked = await this.consent.job(whole(this.record.goal, job, this.lang), [
+        ...web.sites.map(site => ({ action: "realbrowser.navigate", resource: site })), ...web.sites.flatMap(site => web.folders.map(folder => ({ action: "realbrowser.upload", resource: site, with: { folder } }))),
+        ...submits.map(s => ({ action: "realbrowser.submit", resource: web.sites[0], with: { kind: "submit", label: s.name }, times: n, askEach: true }))]);
+    } catch (error) {
+      this.ctx.log.warn(`asking for the whole job: ${(error as Error).message}`);
+      return this.askApproval(ask);
+    }
+    // The user said yes to exactly this before: not a second question.
+    if (this.grantAsked.state === "allowed") this.decideGrant(true, "permission");
+    return this.grantAsked.approval ?? null;
+  }
+
   /** The permission as a pending approval: what will happen, in plain words, for this task (pkm.approvals). */
   private async askApproval(ask: GrantAsk): Promise<string | null> {
     const [en, zh] = [words("en"), words("zh-hans")];
@@ -440,7 +483,8 @@ export class DesktopTask {
     const until = (lang: Lang) => clock(Date.now() + minutes * this.minute, lang);
     const title = (w: typeof en, lang: Lang) => (task ? `${w.grantTitle} ${goal}` : fill(w.sessionTitle, { who: who ?? "PKM", time: until(lang) })).slice(0, 480);
     const lines = (w: typeof en, lang: Lang) => [...(who && task ? [fill(w.grantFrom, { who })] : []), ...(task ? [] : [fill(w.sessionFor, { goal })]), this.record.apps?.length ? fill(w.grantAppsOnly, { apps: this.record.apps.join(", ") }) : w.grantApps,
-      fill(w.grantModel, { model: ask.model }), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
+      ...(this.record.web ? [fill(w.web.where, { browser: this.record.web.browser, sites: this.record.web.sites.join(", ") }), ...(this.record.web.folders.length ? [fill(w.web.files, { folders: this.record.web.folders.join("; ") })] : [])] : []),
+      ...(this.record.job?.steps ? [w.web.noModel, w.web.reviews] : [fill(w.grantModel, { model: ask.model })]), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
     const by = this.record.asker ? "plugin" : kind === "machine" ? "remote" : "agent", name = who ?? ask.model;
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
       title: title(en, "en"), action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, ...(task ? {} : { minutes }) }, operationId: `grant:${this.record.id}`,
@@ -554,7 +598,8 @@ export class DesktopTask {
         } else if (this.open?.request.id === card) {
           this.answer(card, button, undefined, "user:screen", { place: "computer" });
         } else if (this.record.confirm?.confirmId === card) {
-          this.confirmDecision?.({ decision: button === "proceed" ? "proceed" : "stop", by: "user:screen" });
+          if (this.sendDecision) this.sendDecision({ answer: button === "proceed" ? "once" : button === "rest" ? "rest" : "no", by: "user:screen" });
+          else this.confirmDecision?.({ decision: button === "proceed" ? "proceed" : "stop", by: "user:screen" });
         }
         break;
       }
@@ -589,6 +634,7 @@ export class DesktopTask {
     if (this.record.state !== "paused" && this.record.state !== "handoff") return false;
     if (this.record.grant && Date.now() >= this.record.grant.expiresAt) return false;
     if (!by.startsWith("agent:")) this.outside = this.blocked = 0;
+    if (this.record.banner?.kind === "tab") await this.web?.resume().catch(() => undefined);
     await this.link.request("control", { action: "resume" }).catch(() => undefined);
     await this.link.request("card.hide", { card: "*" }).catch(() => undefined);
     this.goOn(`resumed by ${by}`);
@@ -622,11 +668,12 @@ export class DesktopTask {
     const job = this.record.job, now = job?.items[this.item];
     if (job && now?.state === "working") {
       // In the middle of an item: what was done of it nobody knows here.
-      Object.assign(now, { state: state === "done" ? "done" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
+      Object.assign(now, { state: state === "done" ? "done" : job.steps ? now.sending ? "check" : "open" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
       if (job.only === undefined) summary = `${summary ?? reason} ${jobOutcome(job, this.lang)}`;
     }
     this.expiryTimers.forEach(clearTimeout);
     this.confirmDecision?.({ decision: "stop", by: "end" });
+    this.sendDecision?.({ answer: "end", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
       result: state === "denied" ? undefined : { status: state === "done" ? "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
@@ -634,6 +681,7 @@ export class DesktopTask {
     // The user's own windows that PKM moved go back, when the task is over and not when somebody stopped it.
     const back = !this.emergency && (state !== "stopped" || reason.startsWith("not finished;"));
     this.wentBack = await this.link.request<{ putBack?: number }>("session.end", back ? { putBack: true } : {}, 8000).then(r => (r?.putBack ?? 0) > 0, () => false);
+    await this.web?.end();
     await this.releaseFrame();
     if (this.looks.n) this.ctx.log.info?.(`desktop task ${this.id}: ${this.looks.n} looks at the screen, ${Math.round(this.looks.ms / this.looks.n)} ms each`);
     if (this.record.startedAt !== undefined) this.notice = this.sayResult();
@@ -687,8 +735,9 @@ export class DesktopTask {
     const job = this.record.job;
     if (!job || this.item < 0 || job.only !== undefined) return false;
     // What the user allowed was sent, or may have been: whatever the model says, that is no plain failure to be done again.
-    if (state === "failed" && this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? "")))) state = "check";
+    if (state === "failed" && (this.current?.sending || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))))) state = "check";
     Object.assign(job.items[this.item], { state, ...(note ? { note: clean(note, 200) } : {}) });
+    delete job.items[this.item].sending;
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);
     if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
@@ -1358,8 +1407,178 @@ export class DesktopTask {
     return d;
   }
 
+  // ---- in Real Browser ----------------------------------------------------------------------------------------------
+
+  web?: Web;
+  /** The kernel's permission for the whole task (0.4.0). */
+  consent?: Consent | null;
+  private grantAsked: Asked | null = null;
+  /** The user decides about what a page is about to send. */
+  private sendDecision: ((d: Sent) => void) | null = null;
+  /** What one yes of the user covers until the job ends: this button, on this site, with these lines. */
+  private readonly rest = new Set<string>();
+
+  /** `browser`: the next steps are in a page of Real Browser. The mouse is the user's: moving it pauses nothing. */
+  async way(way: "browser" | "screen") {
+    if (this.wayNow === way) return;
+    this.wayNow = way;
+    await this.link.request("control", { action: "way", value: way }).catch(() => undefined);
+  }
+  private wayNow: "browser" | "screen" = "screen";
+
+  /** A call to Real Browser when it is PKM's turn. Null: something was in the way, and is over; look at the page again. */
+  async inPage<T extends { status: string }>(call: (web: Web) => Promise<T | Stop>): Promise<T | null> {
+    if (!(await this.myTurn())) return null;
+    const r = await call(this.web!);
+    if (!stopped(r)) return r;
+    if (r.status === "gone" || r.status === "ended") throw new Error(r.status === "gone" ? words("en").web.gone : `${words("en").web.ended}${r.why ? ` (${r.why})` : ""}`);
+    await this.tabWaits(r);
+    return null;
+  }
+
+  /** The tab is the user's now: until Resume, until it is shown again, or until the page is another. */
+  private async tabWaits(r: Stop) {
+    const w = words(this.lang).web, { browser } = this.record.web!;
+    const text = fill(r.status === "user" ? w.using : r.status === "hidden" ? w.hidden : w.handoff[(r as { kind?: string }).kind ?? ""] ?? w.handoff.login, { browser });
+    if (this.record.state !== "running") return;
+    await this.link.request("control", { action: "pause" }).catch(() => undefined);
+    this.setState("paused", { banner: { kind: r.status === "user" ? "tab" : "hidden", text }, reason: r.status === "user" ? "tab" : r.status }, true);
+    await this.link.request("overlay", { state: "paused", text }).catch(() => undefined);
+    const mine = this.record.banner;
+    while (!this.final && (this.record.state as TaskState) === "paused" && this.record.banner === mine) {
+      await this.waitChange(this.timing.tabMs ?? 2000);
+      if (r.status === "user" || this.final || this.record.banner !== mine) continue;
+      const state = r.status === "hidden" ? await this.web!.look().catch(() => "hidden" as TabState) : (await this.web!.see().then(p => p.status, () => "handoff"));
+      if (state === r.status || state === "handoff") continue;
+      await this.link.request("control", { action: "resume" }).catch(() => undefined);
+      this.goOn("the tab is PKM's again");
+    }
+  }
+
+  /** What Real Browser tells between two calls: the list shows it at once. */
+  tabIs(state: TabState) {
+    if ((state === "user" || state === "hidden") && this.wayNow === "browser" && this.record.state === "running") void this.tabWaits({ status: state });
+    else this.changed();
+  }
+
+  /**
+   * What is about to be sent, as short lines read from the page, and the user's word on it. One question, on the screen and in
+   * Needs You; the first answer counts. `same`: whether the page still shows these lines; when it does not, the question is over.
+   */
+  async mayISend(r: Lines, step: StepRecord, same: () => Promise<boolean>): Promise<Sent> {
+    const w = words(this.lang), all = w.web, now = this.record.job?.items[this.item], scope = JSON.stringify([r.site, r.button, r.lines.map(l => l.label)]);
+    const operation = { action: "desktop.submit", resource: r.site, readOnly: false, arguments: { job: this.record.job?.title ?? this.record.goal.slice(0, 200), ...(now ? { item: now.name } : {}), button: r.button, lines: r.lines }, task: `desktop:${this.id}` };
+    const check = (more: Record<string, unknown>) => this.ctx.call<{ decision: string; reasons?: string[]; approval?: { id: string } }>("pkm.authorize", "check", { ...operation, ...more }, { deadlineMs: 10_000 });
+    /** Written down by the kernel; its rules may still forbid it. */
+    const said = async (answer: "once" | "rest", by: string, summary: string): Promise<Sent> => {
+      const d = await check({ userGrant: { summary } });
+      return d.decision === "allow" ? { answer, by } : { answer: "denied", by: (d.reasons ?? []).join("; ") };
+    };
+    step.review = { level: "approve", kind: "submit" };
+    const line = { action: "realbrowser.submit", resource: r.site, with: { kind: "submit", label: r.button } };
+    /** Uses up the yes, so that nobody else can press the same button with it. */
+    const use = async (a: Sent): Promise<Sent> => {
+      const d = await this.ctx.call<{ decision: string; reasons?: string[] }>("pkm.authorize", "check", { action: line.action, resource: r.site, readOnly: false, asker: this.consent!.asker, arguments: { values: r.lines, actions: [{ kind: "submit", label: r.button }] } }, { deadlineMs: 10_000 });
+      return d.decision === "allow" ? a : { answer: "denied", by: (d.reasons ?? []).join("; ") };
+    };
+    let asked: Asked | null = null;
+    if (this.consent) {
+      const items = this.record.job?.items;
+      asked = await this.consent.review(line, r.lines, { ...(now ? { title: now.name, index: this.item + 1, of: items!.length } : {}), timeoutMs: this.timing.waitMs ?? this.settings.waitMinutes * 60_000 }).catch(error => { this.ctx.log.warn(`asking for the review: ${(error as Error).message}`); return null; });
+      if (asked?.state === "allowed") { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; return use({ answer: "rest", by: "user:rest-of-job" }); }
+    }
+    if (this.rest.has(scope)) { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; if (asked?.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined); return said("rest", "user:rest-of-job", `“${words("en").web.rest}”, clicked by the user in this job`); }
+    const lines = r.lines.map(l => `${l.label}: ${l.value}`).join("; ").slice(0, 900), title = (l: Lang) => fill(words(l).web.reviewTitle, { button: r.button, item: now ? ` (${now.name})` : "" }).slice(0, 300);
+    if (!asked) {
+      const d = await check({ request: { title: title("en"), timeoutMs: this.timing.waitMs ?? this.settings.waitMinutes * 60_000,
+        detail: { title: { en: title("en"), "zh-hans": title("zh-hans") }, feature: { en: "Desktop Control", "zh-hans": "桌面操控" }, action: { en: lines, "zh-hans": lines }, summary: lines, lines: r.lines, kind: "command", grant: "execute",
+          target: { en: r.site, "zh-hans": r.site }, task: operation.task, askedBy: { kind: this.record.asker ? "plugin" : "agent", name: this.who ?? "PKM", names: { en: this.who ?? "PKM", "zh-hans": this.who ?? "PKM" } } } } });
+      // The user's rule covers it, or forbids it.
+      if (d.decision !== "approval-required") return d.decision === "allow" ? { answer: "once", by: "rule" } : { answer: "denied", by: (d.reasons ?? []).join("; ") };
+      asked = { state: "asked", approval: d.approval?.id };
+    }
+    const confirmId = `c${randomUUID().slice(0, 8)}`, rest = !!this.record.job && this.record.job.items.some(i => i.state === "open");
+    const answered = new Promise<Sent>(resolve => { this.sendDecision = resolve; });
+    this.setState("confirm", { confirm: { confirmId, kind: "approve", sensitive: "submit", label: title(this.lang), lines: r.lines, rest, approvalId: asked.approval ?? null } }, true);
+    await this.link.request("card", { card: confirmId, kind: "approve", with: "list", copy: w.copy, copied: w.copied, caption: this.record.job ? `${this.record.job.title}${now ? ` · ${now.name}` : ""}` : w.ask.feature, title: fill(all.reviewTitle, { button: r.button, item: "" }),
+      rows: [...r.lines.map(l => ({ style: "pair", text: l.label, value: l.value })), { style: "note", text: fill(all.reviewFrom, { browser: this.record.web?.browser ?? "", site: r.site }) }],
+      buttons: [{ id: "proceed", label: fill(all.ok, { button: r.button }), primary: true }, { id: "no", label: all.notThis }, ...(rest ? [{ id: "rest", label: all.rest }] : [])] }).catch(error => this.ctx.log.warn(`the review card: ${(error as Error).message}`));
+    await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
+    const over = Date.now() + (this.timing.waitMs ?? this.settings.waitMinutes * 60_000);
+    let a: Sent | null = null;
+    while (!a) {
+      a = await Promise.race([answered, new Promise<null>(r => { setTimeout(() => r(null), this.timing.tabMs ?? 2000).unref?.(); })]);
+      if (!a && Date.now() > over) a = { answer: "timeout", by: "timeout" };
+      // Somebody changed a value: what they would say yes to is gone.
+      if (!a && !(await same().catch(() => true))) a = { answer: "changed", by: "page" };
+    }
+    this.sendDecision = null;
+    const approval = this.record.confirm?.approvalId, byApproval = a.by.startsWith("approval:");
+    await this.link.request("card.hide", { card: confirmId }).catch(() => undefined);
+    this.record.confirm = null;
+    // Decided here: the same question in Needs You is over.
+    const passedOn = !!asked.version && !byApproval && ["once", "rest", "no"].includes(a.answer) && a.by === "user:screen" && await this.consent!.answer(asked, a.answer === "no" ? "deny" : a.answer as "once" | "rest");
+    if (approval && !byApproval && !passedOn) await this.ctx.call("pkm.approvals", "cancel", { id: approval }).catch(() => undefined);
+    if (a.answer === "end" || this.final) return a;
+    await this.link.request("overlay", { state: "working" }).catch(() => undefined);
+    this.goOn("");
+    step.review.decided = a.answer === "once" || a.answer === "rest" ? "proceed" : a.answer === "timeout" ? "timeout" : "stop";
+    step.review.by = a.by;
+    if (a.answer !== "once" && a.answer !== "rest") return a;
+    // Decided as the kernel's own request, here or in Needs You.
+    if (asked.version && (passedOn || byApproval)) return use(a);
+    if (byApproval) {
+      const used = await check({ approval });
+      return used.decision === "allow" ? a : { answer: "denied", by: (used.reasons ?? []).join("; ") };
+    }
+    if (a.answer === "rest") this.rest.add(scope);
+    return said(a.answer, a.by, a.answer === "rest" ? `“${words("en").web.rest}”, clicked by the user on the screen` : `“${fill(words("en").web.ok, { button: r.button })}”, clicked by the user on the screen for exactly these values`);
+  }
+
+  /** The user's answer to such a question, in PKM (`user:…`) or through the approval of the same question (`approval:…`). */
+  decideSend(confirmId: string, answer: "once" | "rest" | "no", by: string): boolean {
+    if (!this.sendDecision || this.record.confirm?.confirmId !== confirmId) return false;
+    this.sendDecision({ answer, by });
+    return true;
+  }
+
+  /** A question of the job itself (not of a model), only for the user; the index of the answer, or null when the task ended. */
+  async askRow(question: string, seen: string | undefined, choices: string[]): Promise<number | null> {
+    const spec: AnswerSpec = { type: "answer", question: clean(question, 300), ...(seen ? { seen: clean(seen, 200) } : {}), choices, userOnly: true, own: true };
+    const a = await this.ask(spec, 1);
+    if (a.action !== "text" && a.action !== "none") { await this.ended(a, spec); return null; }
+    await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
+    if (this.final) return null;
+    this.goOn(`answered by ${a.by}`);
+    const i = choices.indexOf(a.text ?? "");
+    return i < 0 ? choices.length - 1 : i;
+  }
+
+  /** The item it works on now, and that its submit is about to be pressed. */
+  get current() { return this.record.job?.items[this.item]; }
+  sending(on: boolean) {
+    const item = this.current;
+    if (!item) return;
+    if (on) item.sending = true; else delete item.sending;
+    this.changed(true);
+  }
+  /** Makes a step's record from outside of `act`. */
+  begins(intent: string, action: string): StepRecord {
+    const step = this.newStep(intent, [action]);
+    step.way = "browser";
+    delete step.app;
+    this.changed();
+    return step;
+  }
+  stepEnds(step: StepRecord, error?: string) {
+    step.status = error ? "failed" : "completed";
+    if (error) step.error = clean(error, 400);
+    this.changed(true);
+  }
+
   /** The user's review decision (a click in PKM's UI). */
   decideConfirm(confirmId: string, decision: "proceed" | "stop", by: string): boolean {
+    if (this.sendDecision) return this.decideSend(confirmId, decision === "proceed" ? "once" : "no", by);
     if (!this.confirmDecision || this.record.confirm?.confirmId !== confirmId) return false;
     this.confirmDecision({ decision, by });
     return true;

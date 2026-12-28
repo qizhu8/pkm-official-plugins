@@ -33,6 +33,8 @@ export interface AnswerSpec {
   userOnly: boolean;
   /** What is asked is a permission: only at the computer, with the screen in view. */
   permission?: boolean;
+  /** PKM's own question, not one a model wrote. */
+  own?: boolean;
 }
 /** The working time, the tokens or the steps the task may use are used up. */
 export interface MoreSpec {
@@ -168,7 +170,7 @@ export function requestCard(r: UserRequest, lang: Lang, inNeedsYou = true): Reco
   }
   if (r.type === "answer") {
     const open = !r.choices.length;
-    return { ...base, kind: "answer", caption: `${still}${w.fromAgent}`, title: r.question, rows: [
+    return { ...base, kind: "answer", caption: `${still}${r.own ? w.feature : w.fromAgent}`, title: r.question, rows: [
       ...(r.seen ? [note(w.seen), { style: "value", text: r.seen }] : []),
       ...(open && !inNeedsYou ? [note(w.noPlace)] : [note(open ? w.answerInPkm : w.otherInPkm)]), until,
     ], buttons: [...r.choices.map((label, i) => ({ id: `choice-${i}`, label })), { id: "stop", label: t.stop }] };

@@ -8,15 +8,48 @@
  * With `item` an agent starts the tasks itself, one for each item: each is asked, and the progress is shown all the same.
  */
 import { clean } from "./request.js";
+import { readSteps, rowKey, type Step, type Values } from "./routine.js";
 import { fill, words, type Lang } from "./text.js";
 
 export type ItemState = "open" | "working" | "done" | "check" | "failed";
-export interface Item { name: string; state: ItemState; note?: string }
-export interface Job { title: string; items: Item[]; /** Only this one now, by its place. */ only?: number }
+export interface Item {
+  name: string; state: ItemState; note?: string;
+  /** Of a table: the columns of this row. */
+  values?: Values;
+  /** Its submit is being pressed: written down before it is, so that it is never pressed again when PKM ends in between. */
+  sending?: boolean;
+  /** It was done in an earlier run of this job. */
+  earlier?: boolean;
+}
+export interface Job {
+  title: string; items: Item[];
+  /** Only this one now, by its place. */
+  only?: number;
+  /** The same steps for each row, done without a model (rows.ts). */
+  steps?: Step[];
+}
 
 const MOST = 200;
 /** After so many that failed one after the other something is wrong with all of them. */
 export const IN_A_ROW = 3;
+
+/** `{title, rows, steps}`: a table. `earlier`: what came of rows with the same values in runs before. */
+export function readTable(value: unknown, earlier: Record<string, ItemState> = {}): Job {
+  const v = value as { title?: unknown; rows?: unknown; steps?: unknown }, title = clean(v.title, 80);
+  if (!title) throw new Error("job.title is required: what the user calls this job");
+  if (!Array.isArray(v.rows) || !v.rows.length || v.rows.length > MOST) throw new Error(`job.rows: 1 to ${MOST} rows`);
+  const columns = Object.keys((v.rows[0] ?? {}) as object).filter(k => k !== "name");
+  const items = v.rows.map((raw, i): Item => {
+    const row = Object.fromEntries(Object.entries((raw ?? {}) as Record<string, unknown>).map(([k, x]) => [k, typeof x === "string" || typeof x === "number" ? String(x).slice(0, 500) : ""])), name = clean(row.name, 160);
+    if (!name) throw new Error(`job.rows[${i}]: name is required`);
+    const odd = columns.find(c => !row[c]) ?? Object.keys(row).find(k => k !== "name" && !columns.includes(k));
+    if (odd) throw new Error(`job.rows[${i}]: every row needs the same columns with a value (${odd})`);
+    const values = { ...row, name }, was = earlier[rowKey(values)];
+    return { name, values, ...(was === "done" || was === "check" ? { state: was, earlier: true } : { state: "open" }) };
+  });
+  if (new Set(items.map(i => i.name)).size !== items.length || new Set(items.map(i => rowKey(i.values!))).size !== items.length) throw new Error("job.rows: each name once");
+  return { title, items, steps: readSteps(v.steps, columns) };
+}
 
 /** `{title, items, item?}` of a call. `before`: the same job of the same asker, with what is done already. */
 export function readJob(value: unknown, before?: Job): Job | undefined {

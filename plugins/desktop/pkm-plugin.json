@@ -48,6 +48,14 @@
       "pkm.portal": {
         "major": 1,
         "optional": true
+      },
+      "pkm.realbrowser.job": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.permissions": {
+        "major": 1,
+        "optional": true
       }
     }
   },
@@ -71,6 +79,9 @@
     "subscribe": [
       {
         "topic": "pkm.approval.changed"
+      },
+      {
+        "topic": "realbrowser.job.changed"
       }
     ]
   },
@@ -411,6 +422,6 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "5fec29377d53f3f715c3108955410d2b2c23a777142ec9f5d358edef3a5bd4db",
-    "dist/index.js": "36c15684f481f2ebc85ef851bce0fe4a0420e3ffbbfe18f6d71a6f242fdef081"
+    "dist/index.js": "1866709cf96e00d50d95c5bc72ea6af38c35271f16b813dcc2e4833ab13ed8ac"
   }
 }

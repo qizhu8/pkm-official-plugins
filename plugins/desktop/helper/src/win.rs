@@ -877,6 +877,9 @@ impl Overlay for WinOverlay {
     fn opening(&self, on: bool) {
         let _ = self.push(Job::Do(Cmd::Opening(on)));
     }
+    fn quiet(&self, on: bool) {
+        let _ = self.push(Job::Do(Cmd::Quiet(on)));
+    }
     fn held(&self) -> bool {
         HELD.load(Ordering::SeqCst)
     }
