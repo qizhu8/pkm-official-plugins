@@ -23,6 +23,7 @@ import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
 import { OWN_CHAT, PRIVILEGE as TEAMS, TeamsAccess } from "./teams.js";
 import { systemLang, words, type Lang } from "./text.js";
+import { progress, readJob, type Job } from "./job.js";
 import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
 
@@ -55,6 +56,8 @@ export function createPlugin(options: Options = {}) {
   const sessions = new Map<string, DesktopTask>();
   const timing: Timing = { grantTimeoutMs: 5 * 60_000, approveTimeoutMs: 2 * 60_000, ...options.timing };
   const lang = options.lang ?? systemLang();
+  /** Jobs whose items an agent starts one by one, by asker and title. */
+  const jobs = new Map<string, Job>();
   const next = new NextTasks(), refused = new Refused();
   const saveTimers = new Map<string, NodeJS.Timeout>();
 
@@ -113,7 +116,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session" }, s: Settings, model: string, who?: Who, fromChat = false): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job }, s: Settings, model: string, who?: Who, fromChat = false): Promise<DesktopTask> {
     const goal = { ...asked, apps: appLimit(asked.apps) };
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
@@ -161,7 +164,7 @@ export function createPlugin(options: Options = {}) {
     }).catch(error => ctx.log.warn(`keeping the task list's place: ${(error as Error).message}`));
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker }, fromChat: boolean, who?: Who) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job }, fromChat: boolean, who?: Who) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -220,6 +223,7 @@ export function createPlugin(options: Options = {}) {
     return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}),
       ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : q.type === "more" ? { type: "keep-going", why: q.why, done: q.done, left: q.left } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
+      ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
       ...(r.usage.calls ? { usage: { steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
         outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
@@ -302,8 +306,12 @@ export function createPlugin(options: Options = {}) {
       desktop_task: async (args: any, _c, info) => {
         const goal = String(args?.goal ?? "").trim();
         if (!goal) throw new Error("goal is required");
-        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps },
-          isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), await whoAsks(ctx, info ?? {} as CallInfo, lang));
+        const who = await whoAsks(ctx, info ?? {} as CallInfo, lang), key = `${who.key ?? who.name}|${String(args?.job?.title ?? "")}`;
+        const job = readJob(args?.job, jobs.get(key));
+        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}) },
+          isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), who);
+        // An agent that starts the items one by one sees the whole progress, too.
+        if (task.record.job) { jobs.delete(key); jobs.set(key, task.record.job); if (jobs.size > 20) jobs.delete(jobs.keys().next().value!); }
         return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };
       },
       desktop_task_status: async (args: any, _c, info) => {

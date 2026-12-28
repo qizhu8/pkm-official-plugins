@@ -1,5 +1,6 @@
 import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
+import { progress } from "./job.js";
 import { words, type Lang } from "./text.js";
 import { used } from "./usage.js";
 
@@ -20,7 +21,10 @@ const line = (s: string) => clean(s, 500);
 export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelContent {
   const w = words(lang);
   // A step handed to the user is not over: it is what waits now.
-  const steps: PanelContent["steps"] = record.steps.filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
+  // Of a job: what came of the items so far, then the steps of the one it works on.
+  const { job } = record, at = job?.items.findIndex(i => i.state === "working") ?? -1;
+  const over: PanelContent["steps"] = (job?.items ?? []).flatMap((i): PanelContent["steps"] => i.state === "done" ? [{ state: "done" as const, text: line(i.name) }] : i.state === "check" || i.state === "failed" ? [{ state: "failed" as const, text: line(`${i.name}${w.panelResult}${i.state === "check" ? w.panelCheck : i.note ?? w.panelNotDone}`) }] : []);
+  const steps: PanelContent["steps"] = record.steps.filter(s => !job || s.item === at).filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
     state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + (s.moved ? w.movedHere : ""),
   }));
   const running = [...record.steps].reverse().find(s => s.status === "running");
@@ -33,7 +37,8 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelC
     : w.panelYourTurn;
   steps.push({ state: "now", text: line(now) || w.panelChoosing });
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next) });
-  return { op: "panel", stop: w.panelStop, title: clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps };
+  else if (job && job.only === undefined && job.items[at + 1]?.state === "open") steps.push({ state: "next", text: line(job.items[at + 1].name) });
+  return { op: "panel", stop: w.panelStop, title: job ? `${job.title}: ${progress(job, lang)}${at >= 0 ? ` · ${job.items[at].name}` : ""}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
 }
 
 /** Latest-value throttle: panel failures and slow replies never hold up desktop work. */

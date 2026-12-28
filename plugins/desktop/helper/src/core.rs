@@ -24,6 +24,7 @@ pub mod sim;
 pub mod teams;
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
+pub mod tree;
 pub mod unseen;
 pub mod user;
 
@@ -177,6 +178,9 @@ pub trait Desktop: Send + open::Shell {
     fn raise(&mut self, window: isize) -> Result<(), String>;
     /// Let Windows start a program or open a file or address (`open::decide` said yes).
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String>;
+    /// Brings the tab with this page to the front in one of these browser windows: the one that shows it, or the one with
+    /// that `title` (empty: not known). Which window; none has it.
+    fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize>;
     /// The scripted fake desktop behind this one, if it is that (test scenes).
     fn as_sim(&mut self) -> Option<&mut sim::SimDesktop> {
         None

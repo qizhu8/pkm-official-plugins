@@ -12,7 +12,7 @@ const EN = {
   panelPaused: "Paused. Click Resume to go on",
   panelYourTurn: "Your turn",
   /** Between a step and what came of it. */
-  panelResult: ": ",
+  panelResult: ": ", panelCheck: "please check", panelNotDone: "not done",
   working: "PKM is working",
   paused: "PKM is paused",
   confirm: "PKM waits for you",
@@ -67,6 +67,13 @@ const EN = {
   waiting: "PKM waits",
   wentBack: "Your windows are back where they were.",
   screenGone: "The screen PKM worked on is gone. PKM paused",
+  /** A task for each item of a list (job.ts). */
+  job: {
+    of: "{done} of {all}", check: "{n} to check", failed: "{n} not done", comma: ", ", each: "[each item]", items: "{n} items, one after the other:", more: "and {n} more",
+    done: "{done} of {all} done.", toCheck: "Please check: {names}.", notDone: "Not done: {names}.", left: "{n} not begun.",
+    ends: "It ends when all items are done. If one item needs more than {minutes} minutes or {tokens} tokens, PKM asks you before it goes on.",
+    row: "Stopped: {n} items in a row did not work.",
+  },
   /** What a task used (usage.ts). */
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "At least {n} credits", atLeastOne: "At least 1 credit", notTold: "Credits not reported", tokens: "{about}{n} tokens", comma: ", ",
@@ -123,7 +130,7 @@ const ZH: typeof EN = {
   panelDecision: "等待你决定",
   panelPaused: "已暂停，点“继续”接着做",
   panelYourTurn: "该你了",
-  panelResult: "：",
+  panelResult: "：", panelCheck: "请检查", panelNotDone: "没有完成",
   working: "PKM 正在操作",
   paused: "PKM 已暂停",
   confirm: "PKM 在等你",
@@ -171,6 +178,12 @@ const ZH: typeof EN = {
   waiting: "PKM 在等",
   wentBack: "你的窗口已回到原来的位置。",
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
+  job: {
+    of: "{done} / {all}", check: "{n} 项待检查", failed: "{n} 项没有完成", comma: "，", each: "［每一项］", items: "共 {n} 项，逐一进行：", more: "还有 {n} 项",
+    done: "{all} 项中完成了 {done} 项。", toCheck: "请检查：{names}。", notDone: "没有完成：{names}。", left: "还有 {n} 项没有开始。",
+    ends: "全部完成就结束。某一项操作超过 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
+    row: "已停止：连续 {n} 项没有成功。",
+  },
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", tokens: "{about}{n} 个 token", comma: "，",
     byAuto: "{model}（由 Auto 选择）", autoUnknown: "Auto：由 Copilot 选择模型，它没有说明用了哪一个。",

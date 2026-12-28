@@ -13,8 +13,9 @@ const LIMIT = { turns: 14, bytes: 16_000 };
 const size = (m: ChatMessage) => (typeof m.content === "string" ? m.content.length : m.content.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0)) + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
 
 export interface Look {
-  /** The window in front, in words; the same words mean the same window. */
+  /** The window in front, in words; the same words mean the same window. `app`: its program. */
   window: string;
+  app?: string;
   /** Said once when it changes: the screens. */
   screens?: string;
   /** All elements, and what changed since the lines given. */
@@ -29,7 +30,7 @@ export interface Look {
 
 export class Talk {
   private messages: ChatMessage[] = [];
-  private before: { window: string; screens?: string; lines: Line[] } | null = null;
+  private before: { window: string; app?: string; screens?: string; lines: Line[] } | null = null;
   private turns = 0;
   private last = "";
 
@@ -39,7 +40,8 @@ export class Talk {
   look(l: Look): ChatMessage[] {
     if (this.turns >= LIMIT.turns || this.messages.reduce((n, m) => n + size(m), 0) > LIMIT.bytes) this.restart();
     const fresh = !this.before, same = this.before?.window === l.window;
-    const elements = same ? l.since(this.before!.lines) : null;
+    // A page changes its title as it goes: what is new in it is still less than all of it.
+    const elements = same || this.before && l.app && this.before.app === l.app ? l.since(this.before!.lines) : null;
     const text = [
       ...(fresh ? [this.goal, this.sofar(), this.last ? `Last step: ${this.last}` : ""] : []),
       ...l.notes,
@@ -48,7 +50,7 @@ export class Talk {
       elements !== null ? `Changes:\n${elements}` : `Elements:\n${l.full()}`,
       l.shows ?? "",
     ].filter(Boolean).join("\n\n");
-    this.before = { window: l.window, screens: l.screens, lines: l.lines };
+    this.before = { window: l.window, app: l.app, screens: l.screens, lines: l.lines };
     this.turns++;
     const message: ChatMessage = { role: "user", content: text };
     this.messages.push(message);

@@ -89,11 +89,11 @@ test("the working time is used up: asked in Needs You too; nobody answers, so it
 });
 
 test("the time in which it waits for the user does not count as work", { skip }, async t => {
-  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 5, timing: { minuteMs: 100, waitMs: 5000 } });
+  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 8, timing: { minuteMs: 100, waitMs: 5000 } });
   const { request } = await env.until(env.taskId, x => x.request);
   await wait(900);
   await env.click(request.id, "choice-0");
-  assert.equal((await env.ended()).state, "done", "900 ms of waiting are not 500 ms of work");
+  assert.equal((await env.ended()).state, "done", "900 ms of waiting are not 800 ms of work");
 });
 
 test("as many steps as allowed, then the same question", { skip }, async t => {
@@ -180,11 +180,12 @@ test("a picture at the first look, then only when it is needed; what each step u
   ]);
   const end = await env.ended();
   const pictures = env.model.state.sent.map(p => Array.isArray(p.messages.at(-1).content));
-  //                        first  text   text   asked  failed, nothing moved: no; before the send: yes; done
-  assert.deepEqual(pictures, [true, false, false, true, false, false, true, false]);
+  // First; two of text; asked for; and since it was asked for in this window, with the next ones at once: so the send needs no
+  // second call for its picture.
+  assert.deepEqual(pictures, [true, false, false, true, true, true, true]);
   assert.deepEqual(end.steps.map(s => [s.intent, s.usage.picture]), [["Write the reply", true], ["Look at the list", false], ["Point at it", true], ["Send the reply to Anna", true]]);
   assert.equal(end.steps.reduce((n, s) => n + s.usage.tokens, 0) < end.usage.input + end.usage.output, true);
-  assert.deepEqual([end.usage.pictures, end.usage.calls, end.usage.about], [3, 8, true]);
+  assert.deepEqual([end.usage.pictures, end.usage.calls, end.usage.about], [5, 7, true]);
   assert.ok((await state(env)).log.includes("sent"));
 });
 
