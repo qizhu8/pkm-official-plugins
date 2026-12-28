@@ -145,7 +145,7 @@ export async function inspect(words: string[]): Promise<Report> {
     try {
       for (const store of [...db.objectStoreNames].slice(0, 12)) {
         const s = db.transaction(store, "readonly").objectStore(store), key = Array.isArray(s.keyPath) ? s.keyPath.map(mask).join(" + ") : s.keyPath ? mask(String(s.keyPath)) : "none";
-        const list = /^conversations$/i.test(store) ? chats : /^folders$/i.test(store) ? folders : /profiles|people|contacts/i.test(name) && people.length < 200 ? people : /^replychains(-v?\d+)?$/i.test(store) ? chains : null;
+        const list = /^conversations$/i.test(store) ? chats : /^folders/i.test(store) ? folders : /profiles|people|contacts/i.test(name) && people.length < 200 ? people : /^replychains(-v?\d+)?$/i.test(store) ? chains : null;
         const { count, records } = await read(db, store, list === chats ? MOST : list === people ? 60 : list ? 400 : 0);
         out.stores.push(`${mask(name)} › ${mask(store)}: ${count} records, key ${key}, ${s.indexNames.length} indexes`);
         if (list === people && records[0]) out.stores.push(`  its keys are ${kindOf(s.keyPath && !Array.isArray(s.keyPath) ? records[0][s.keyPath] : null)}`);

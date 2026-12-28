@@ -46,10 +46,12 @@ export async function ready(pages: string[]): Promise<Ready> {
 }
 
 export type Kind = "person" | "group" | "meeting" | "channel";
-export interface Chat { id: string; kind: Kind; /** Empty: Teams has no name for it here. */ name: string; /** Last activity, 0: none known. */ at: number; unread: boolean }
+export interface Chat { id: string; kind: Kind; /** Empty: Teams has no name for it here. */ name: string; /** Last activity, 0: none known. */ at: number; unread: boolean; /** A channel the user shows or follows in their list. */ near?: boolean; /** How many are unread; missing: at least one, or not known. */ count?: number }
+/** Part of Teams' own left side: what is pinned, and the user's groups. `cut`: Teams has stored only the first ones here. */
+export interface Group { id: string; name: string; pinned: boolean; ids: string[]; cut?: boolean }
 /** `marked`: the user marked it as unread (Teams keeps a mark of its own for that). */
 export interface Look { id: string; at: number; read: number; mine: boolean; from: string; marked?: string }
-export type Reading = { ok: false; why: string } | { ok: true; total: number; chats: Chat[]; looks: Look[]; names: Record<string, number> };
+export type Reading = { ok: false; why: string } | { ok: true; total: number; chats: Chat[]; looks: Look[]; names: Record<string, number>; groups?: Group[]; /** For the check: how many records were left out or lost something, and why. */ left?: Record<string, number> };
 
 /**
  * The chats. Without `ids`: all of them, for the page where the user chooses. With `ids`: only these are read, for new
@@ -104,6 +106,26 @@ export async function chats(ids: string[] | null): Promise<Reading> {
   const mine = (c: Raw) => c.lastMessage?.isSentByCurrentUser === true || me.has(by(c));
   if (ids) return { ok: true, total, chats: [], names: {}, looks: [...known.values()].map(c => ({ id: c.id, at: last(c), read: horizon(c), mine: mine(c), from: called(c), ...(text(c.properties?.consumptionHorizonBookmark) ? { marked: text(c.properties.consumptionHorizonBookmark) } : {}) })) };
 
+  // ---- pinned ones and the user's groups. Kinds that Teams makes by itself (recent, meetings, muted) only repeat others.
+  const folders = new Map<string, Raw>();
+  for (const n of all.filter(n => /:conversation-folder-manager:/.test(n))) {
+    const db = await open(n);
+    if (!db) continue;
+    try {
+      for (const store of [...db.objectStoreNames].filter(s => /^folders/.test(s))) for (const f of await wait(db.transaction(store, "readonly").objectStore(store).getAll()) as Raw[]) {
+        if (typeof f?.id !== "string" || !Array.isArray(f.conversations)) continue;
+        // The same one in two stores or languages: the one that names more.
+        const had = folders.get(f.id);
+        if (!had || f.conversations.length > had.conversations.length) folders.set(f.id, { ...had, ...f });
+      }
+    } catch { /* built otherwise */ } finally { db.close(); }
+  }
+  const order = (f: Raw) => { for (const k of Object.keys(f)) if (/^(order|sortorder|index|position|rank)$/i.test(k) && Number.isFinite(Number(f[k]))) return Number(f[k]); return Number(f.createdTime) || 0; };
+  const groups: Group[] = [...folders.values()].filter(f => f.isDeleted !== true && !/^(RecentChats|MeetingChats|MutedChats|QuickViews|TeamsAndChannels|Chats|Channels|Communities)$/i.test(String(f.folderType))).sort((a, b) => order(a) - order(b)).map(f => {
+    const ids = [...new Set((f.conversations as Raw[]).map(c => text(c?.id)).filter(id => /^19:/.test(id)))];
+    return { id: f.id, name: text(f.name).slice(0, 60), pinned: /^favou?rites$/i.test(String(f.folderType)), ids, ...((f.conversations as Raw[]).length >= 10 ? { cut: true } : {}) };
+  }).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
   // ---- names: Teams' own title; for people without one the last sender, the people it knows, or the line in the list
   const people = new Map<string, string>(), names: Record<string, number> = { title: 0, topic: 0, person: 0, line: 0, none: 0 };
   for (const c of known.values()) if (by(c) && called(c) && !me.has(by(c))) people.set(by(c), called(c));
@@ -112,6 +134,7 @@ export async function chats(ids: string[] | null): Promise<Reading> {
     const pair = /^19:([0-9a-f-]{36})_([0-9a-f-]{36})@unq/i.exec(c.id);
     return [...new Set([...list, ...(pair ? [`8:orgid:${pair[1]}`, `8:orgid:${pair[2]}`] : [])])].filter(id => /^8:orgid:/.test(id) && !me.has(id));
   };
+  const left: Record<string, number> = { "records": known.size + odd, "left out: no id or no thread data": odd, "left out: Teams' own entries, not chats": [...known.keys()].filter(id => !/^19:/.test(id)).length, "left out: deleted": [...known.values()].filter(c => /^19:/.test(c.id) && String(c.threadProperties?.isdeleted ?? c.threadProperties?.isDeleted) === "true").length };
   const real = [...known.values()].filter(c => /^19:/.test(c.id) && String(c.threadProperties?.isdeleted ?? c.threadProperties?.isDeleted) !== "true");
   const missing = new Set(real.filter(c => c.threadProperties.threadType === "chat" && !name(c.chatTitle?.shortTitle) && !name(c.threadProperties.topic)).flatMap(c => others(c).slice(0, 4)).filter(id => !people.has(id)));
   if (missing.size) for (const n of all.filter(n => /:(profiles|people-[^:]*|[^:]*contacts-manager|[^:]*users?-manager)(:|$)/.test(n)).slice(0, 8)) {
@@ -152,8 +175,13 @@ export async function chats(ids: string[] | null): Promise<Reading> {
       say("person", left.map(id => people.get(id) ?? "").filter(Boolean).slice(0, 3).join(", "));
     }
     names[how]++;
-    out.push({ id: c.id, kind, name: called, at: last(c), unread: horizon(c) > 0 && last(c) > horizon(c) && !mine(c) });
+    out.push({ id: c.id, kind, name: called, at: last(c), unread: horizon(c) > 0 && last(c) > horizon(c) && !mine(c), ...(channel && (String(c.properties?.favorite) === "true" || String(c.properties?.isfollowed) === "true" || String(c.properties?.ispinned) === "true") ? { near: true } : {}) });
   }
+  const meetings = out.filter(c => c.kind === "meeting"), raw = (id: string) => known.get(id)?.threadProperties ?? {};
+  Object.assign(left, { "meeting chats": meetings.length, "meeting chats without a name": meetings.filter(c => !c.name).length, "meeting chats without a time": meetings.filter(c => !c.at).length, "meeting chats marked hidden": meetings.filter(c => String(raw(c.id).hidden) === "true").length, "chats marked hidden, shown all the same": out.filter(c => String(raw(c.id).hidden) === "true").length,
+    "in a group, without a record here": new Set(groups.flatMap(g => g.ids).filter(id => !known.has(id))).size, "left out: more than 2500": Math.max(0, out.length - 2500) });
+  // In a group, but Teams has no record of it here: shown without a name, never dropped.
+  for (const id of new Set(groups.flatMap(g => g.ids))) if (!out.some(c => c.id === id)) out.push({ id, kind: /@thread\.(tacv2|skype)$/.test(id) ? "channel" : /^19:meeting_/.test(id) ? "meeting" : /@unq\./.test(id) ? "person" : "group", name: "", at: 0, unread: false });
   out.sort((a, b) => b.at - a.at);
-  return { ok: true, total, chats: out.slice(0, 2500), looks: [], names };
+  return { ok: true, total, chats: [...out.filter(c => groups.some(g => g.ids.includes(c.id))), ...out.filter(c => !groups.some(g => g.ids.includes(c.id)))].slice(0, 2500).sort((a, b) => b.at - a.at), looks: [], names, groups, left };
 }

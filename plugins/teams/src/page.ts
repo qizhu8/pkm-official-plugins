@@ -102,7 +102,7 @@ export interface Message {
 /** `ref`: Teams' own id of the stored object, `name`: a file's name or a picture's description, `at`: the place in the text. */
 export interface Attachment { kind: "picture" | "sticker" | "video" | "voice" | "file" | "card"; at: number; ref?: string; name?: string; size?: number; type?: string }
 export interface Thread { root: number; title: string; at: number; count: number; /** The user wrote in it or is mentioned in it. */ mine: boolean }
-export type Messages = { ok: false; why: string } | { ok: true; /** The newest one of the chat, whatever was asked. */ newest: { id: number; mine: boolean } | null; stored: number; list: Message[]; threads?: Thread[]; /** The oldest one Teams has here. */ oldest: number; /** More than could be given. */ cut?: boolean; tenant?: string; group?: string;
+export type Messages = { ok: false; why: string } | { ok: true; /** The newest one of the chat, whatever was asked. */ newest: { id: number; mine: boolean } | null; stored: number; list: Message[]; threads?: Thread[]; /** The oldest one Teams has here. */ oldest: number; /** More than could be given. */ cut?: boolean; tenant?: string; group?: string; /** The user's own id. */ me?: string;
   /** What Teams has stored of it, apart from the last message that stands in the list: how many, from when to when. */ kept: { n: number; newest: number; oldest: number }; /** When the chat began, 0: not known. */ created: number };
 
 /**
@@ -190,7 +190,7 @@ export async function messages(q: { id: string; mode: "commands" | "last" | "wri
     const t = threads.get(m.root!) ?? { root: m.root!, title: "", at: 0, count: 0, mine: false };
     threads.set(m.root!, { ...t, title: t.title || (q.mode === "threads" ? m.text.replace(/\s+/g, " ").slice(0, 90) : ""), at: m.id, count: t.count + 1, mine: t.mine || m.mine || m.me === true });
   }
-  if (q.mode === "threads" || q.mode === "new") return { ok: true, newest, stored, oldest, kept, created, threads: [...threads.values()].sort((a, b) => b.at - a.at).slice(0, 300), list: q.mode === "threads" ? [] : list.slice(-300).map(({ html: _, text: _t, parts: _p, ...m }) => ({ ...m, text: "" })) };
+  if (q.mode === "threads" || q.mode === "new") return { ok: true, newest, stored, oldest, kept, created, tenant, group, me: [...me][0], threads: [...threads.values()].sort((a, b) => b.at - a.at).slice(0, 300), list: q.mode === "threads" ? [] : list.slice(-300).map(({ html: _, text: _t, parts: _p, ...m }) => ({ ...m, text: "" })) };
   if (q.mode === "all") {
     // The newest ones when it is too much for one look.
     const out: Message[] = [];
@@ -204,7 +204,7 @@ export async function messages(q: { id: string; mode: "commands" | "last" | "wri
 }
 
 /** The first words of threads that Teams has stored, in any channel: for the search. The newest ones that have all the words. */
-export async function findThreads(q: { words: string[]; most: number }): Promise<Array<{ id: string; title: string; at: number }>> {
+export async function findThreads(q: { words: string[]; most: number; /** Only those the user wrote in or is mentioned in. */ mine?: string }): Promise<Array<{ id: string; title: string; at: number }>> {
   const wait = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
   type Raw = Record<string, any>;
   const out = new Map<string, { id: string; title: string; at: number }>(), plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&(quot|#34);/g, '"').replace(/&(apos|#39);/g, "'").replace(/\s+/g, " ").trim();
@@ -222,6 +222,7 @@ export async function findThreads(q: { words: string[]; most: number }): Promise
           if (!/@thread\.(tacv2|skype)$/.test(String(c.conversationId))) continue;
           const root = String(c.replyChainId ?? "").slice(0, 13), all = Object.values(c.messageMap ?? {}) as Raw[], first = all.find(m => String(m.id) === root) ?? all.find(m => String(m.parentMessageId) === String(m.id));
           if (!first || typeof first.content !== "string" || !/^\d{13}$/.test(String(first.id))) continue;
+          if (q.mine && !all.some(m => m.isSentByCurrentUser === true || JSON.stringify(m.properties?.mentions ?? "").toLowerCase().includes(q.mine!))) continue;
           const title = plain(`${first.properties?.subject ?? first.properties?.title ?? ""} ${first.content}`).slice(0, 400), low = title.toLowerCase();
           if (q.words.every(w => low.includes(w))) out.set(`${c.conversationId};messageid=${first.id}`, { id: `${c.conversationId};messageid=${first.id}`, title: title.slice(0, 90), at: Number(c.latestDeliveryTime) || Number(first.id) });
         }

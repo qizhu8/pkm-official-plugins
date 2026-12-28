@@ -285,7 +285,7 @@ export class Drafts {
 
   async state() {
     const k = await this.all(), now = this.now(), words = (w?: Why) => w ? WHY[w] : null;
-    return { drafts: k.drafts.map(({ chat: _, asked, due, part, ...d }) => ({ ...d, part: partIn(part), asked: words(asked), left: due ? Math.max(0, Math.ceil((due - now) / 1000)) : null })), drafting: this.making, draftFailed: k.failed && now - k.failed.at < KEEP_MS ? { ...k.failed, part: partIn(k.failed.part) } : null,
+    return { drafts: k.drafts.map(({ chat: _, asked, due, part, ...d }) => ({ ...d, part: partIn(part), asked: words(asked), due: due ?? null })), drafting: this.making, draftFailed: k.failed && now - k.failed.at < KEEP_MS ? { ...k.failed, part: partIn(k.failed.part) } : null,
       sent: (k.sent ?? []).filter(s => now - s.at < SENT_MS).slice(0, 100).map(({ chat, message, ...s }) => ({ ...s, by: s.by ?? "auto", link: linkOf(chat, message) })), missed: (k.missed ?? []).map(({ chat, part, ...m }) => ({ ...m, why: m.why in WHY ? WHY[m.why as Why] : m.why, part: partIn(part), link: linkOf(chat, m.basis) })), tell: k.tell ?? "now", agreed: k.agreed === true, stopped: k.stopped === true, quiet: k.quiet ?? QUIET };
   }
 

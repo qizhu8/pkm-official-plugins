@@ -83,6 +83,7 @@ export default definePlugin({
       listen: user(async (c, p) => { await c.listen(String(p.id ?? "").slice(0, 300), p); return c.state(); }),
       /** For all automatic answers: stopped or not, quiet hours, the list of what was sent. */
       auto: user(async (c, p) => { if (typeof p.stop === "boolean") await c.drafts.stop(p.stop); if (typeof p.from === "string") await c.drafts.quiet(p.from, String(p.to)); if (p.forget === true) await c.drafts.forget(); if (["now", "hour", "day", "off"].includes(p.tell as string)) await c.drafts.tellBy(p.tell as "now"); return c.state(); }),
+      group: user(async (c, p) => { await c.listenAll(Array.isArray(p.ids) ? p.ids.map(String) : [], p.mode === "tell" ? "tell" : "off"); return c.state(); }),
       /** The search for something to add: words of a thread, or a pasted link. `load`: opens it in the hidden page when Teams has not stored it. */
       find: user((c, p) => c.find(String(p.text ?? "").slice(0, 2000), p.load === true)),
       try: user((c, p) => c.tryIt(String(p.id ?? "").slice(0, 300), String(p.text ?? ""), p.me === true)),
@@ -97,9 +98,12 @@ export default definePlugin({
         return { since, sent: a.sent.map(s => ({ chat: s.name, at: s.at, by: s.by ?? "auto", link: linkOf(s.chat, s.message) })), notAnswered: a.missed.map(m => ({ chat: m.name, at: m.at, state: m.state, link: linkOf(m.chat, m.basis) })) };
       },
       /** Stays open (0), or opens every so many minutes. */
-      runs: user(async (c, p) => { await c.runs(Number(p.every)); return c.state(); }),
+      runs: user(async (c, p) => { if (typeof p.rare === "boolean") await c.lookLess(p.rare); if (typeof p.every === "number") await c.runs(p.every); return c.state(); }),
+      measure: user(async c => { await c.measureMemory(); return c.state(); }),
+      /** A chat set to "Answer by PKM" with a version that could not send. */
+      begin: user(async (c, p) => { await c.begin(String(p.id ?? "").slice(0, 300), p.yes === true); return c.state(); }),
       folders: user(async (_c, _p, ctx) => ({ folders: await noteFolders(ctx) })),
-      summarize: user(async (c, p) => { await c.summarize(String(p.id ?? "").slice(0, 300), typeof p.span === "number" ? p.span : p.span === "today" || p.span === "week" ? p.span : "read", p.older === true); return c.state(); }),
+      summarize: user(async (c, p) => { await c.summarize(String(p.id ?? "").slice(0, 300), typeof p.span === "number" ? p.span : p.span === "today" || p.span === "week" || p.span === "new" ? p.span : "read", p.older === true); return c.state(); }),
       summaries: user(async (c, p) => { if (typeof p.daily === "string") await c.summaries.setDaily(p.daily); if (typeof p.drop === "string") await c.summaries.drop(p.drop); return c.state(); }),
       /** The own chat; `there`: other computers of the user may pass on answers for this one. */
       own: user(async (c, p) => { if (typeof p.there === "boolean") await c.own.allowThere(p.there); else await c.switchOwn(p.on === true); return c.state(); }),

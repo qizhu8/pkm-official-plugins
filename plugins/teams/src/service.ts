@@ -35,7 +35,7 @@ const CHANGED_MS = 3 * 60_000;
 const LOAD_MS = 45_000;
 /** `missing`: messages that are needed could not be had. */
 export interface Loaded { missing: boolean; why?: string; part?: Part; details?: string }
-const CHANGED = "pkm.teams/changed", BETA = /-/.test(pkg.version);
+const CHANGED = "pkm.teams/changed";
 /** Minutes after a start at which memory is noted for the check, and when Teams is ended for a minute to see what that saves. */
 const DIARY = [1, 4, 10, 30, 60], REST_AT = 11, REST_MS = 60_000;
 /** "Saves memory": how often it looks, in minutes; how long the page stays for Teams to fetch what is new, and after something was done. */
@@ -52,7 +52,11 @@ interface Kept { on: boolean; since: number; account?: string; starts: Start[]; 
   /** The first minutes with everything that lean.ts of Real Browser leaves out: only a beta measures that, once. */
   full?: Note[];
   /** Open only for a look every so many minutes. */
-  every?: number }
+  every?: number;
+  /** The user lets PKM measure memory, for the check. */
+  measure?: boolean;
+  /** Looks less often. */
+  rare?: boolean }
 interface Browser {
   access: "off" | "asked" | "allowed" | "denied"; browser: { id: string; name: string } | null; window: "closed" | "hidden" | "yours"; page: "app" | "sign-in" | "other" | "loading" | null;
   since?: number; forSignIn?: boolean; blocked?: boolean; readMarksStopped?: number; allowedAt?: number; stopped?: { at: number; bytes: number | null }; memory?: Memory | null; write?: "off" | "asked" | "allowed" | "denied"; writeSince?: number; sendsStopped?: number; skipped?: number; bytes?: number; cpuSeconds?: number | null;
@@ -131,6 +135,7 @@ export class Connection {
     this.summaries = new Summaries(ctx, this.now, {
       read: async (chat, after, deeper) => { const loaded = await this.load(chat, { from: after, deeper }); return { m: await this.run<Messages>(messages, [{ id: chat, mode: "all", after }], 60_000), loaded }; },
       places: async () => { const { looks } = await this.read(await this.listener.ids()); return (await this.listener.state()).chosen.map(c => { const l = looks.find(l => l.id === baseOf(c.id)); return { id: c.id, name: c.name, kind: c.kind, thread: c.thread, read: l?.read ?? 0, at: l?.at ?? 0 }; }); },
+      newSince: (id, read) => this.newSince(id, read),
     }, this.model, () => this.changed());
     this.writer.ids = async id => { const m = await this.run<Messages>(messages, [{ id: baseOf(id), mode: "new", after: Number.MAX_SAFE_INTEGER }], 15_000); return m.ok ? { tenant: m.tenant, group: m.group } : {}; };
     this.own = new OwnChat(ctx, this.now, text => this.alone(() => this.writer.send(OWN, text)), () => this.changed(), async since => {
@@ -270,7 +275,20 @@ export class Connection {
   }
   private readonly sleep = (ms: number) => this.o.sleep ? this.o.sleep(ms) : new Promise<void>(resolve => { setTimeout(resolve, ms); });
   /** `full`: with pictures and all, for the comparison. */
-  private openIt = (kept: Kept) => this.browser("open", BETA ? { full: !kept.full && !kept.every, measure: true } : { full: false });
+  private openIt = (kept: Kept) => this.browser("open", kept.measure ? { full: !kept.full, measure: true } : { full: false });
+  /** For the check: ten minutes with everything loaded, a minute with an empty page, an hour as usual. Only when the user asks. */
+  async measureMemory() {
+    const kept = await this.all();
+    Object.assign(kept, { measure: true, every: undefined, full: undefined, rest: undefined, diary: undefined });
+    await this.save();
+    await this.awake();
+    await this.browser("rest");
+    this.reopened = { browser: this.seen?.since ?? 0, at: this.now() };
+    this.go("starting");
+    await this.openIt(kept);
+    this.changed();
+    this.soon();
+  }
   /** Tests: until nothing is under way. */
   async settled() { await this.work; await this.using; }
 
@@ -280,7 +298,20 @@ export class Connection {
   }
   private async all(): Promise<Kept> { return this.kept ??= (await this.ctx.store.get<Kept>("connection")).value ?? FRESH(); }
   private save = () => this.ctx.store.commit({ changes: [{ key: "connection", value: this.kept }] });
-  private changed() { void this.ctx.publish("teams.changed", {}, { durable: false }).catch(() => undefined); }
+  /** Tells the page, once for several changes, and only when it would show something else. */
+  private changed() {
+    if (this.o.manual) return;
+    this.telling ??= setTimeout(() => { this.telling = null; void this.tell(); }, 150);
+  }
+  private telling: ReturnType<typeof setTimeout> | null = null;
+  private shows = "";
+  private async tell() {
+    if (this.stopped) return;
+    const now = JSON.stringify({ ...await this.state(), memory: null, listMs: null });
+    if (now === this.shows) return;
+    this.shows = now;
+    await this.ctx.publish("teams.changed", {}, { durable: false }).catch(() => undefined);
+  }
   private go(phase: Phase, why = "") {
     if (this.phase === phase && this.why === why) return;
     this.phase = phase;
@@ -310,6 +341,8 @@ export class Connection {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.telling) clearTimeout(this.telling);
+    this.telling = null;
   }
   private soon(ms = SOON_MS) {
     if (this.stopped || this.o.manual) return;
@@ -395,7 +428,7 @@ export class Connection {
     if (this.at.key !== key) this.at = { key, since: now };
     const here = now - this.at.since, start = this.startOf(b), whole = now - (start || now);
     if (b.stopped) return this.go("stopped");
-    if (b.window === "hidden" && b.memory) await this.note(kept, b, now);
+    if (b.window === "hidden" && b.memory && kept.measure) await this.note(kept, b, now);
     if (this.resting) return this.rested(kept, b, now);
     if (this.asleep && b.window === "hidden" && b.page !== "app") {
       if (now < this.asleep && now >= this.awakeUntil) { this.go("asleep"); return this.soon(Math.min(this.asleep - now, LOOK_MS)); }
@@ -454,6 +487,7 @@ export class Connection {
         this.go("on");
         // Read since then, by the user.
         for (const l of read.looks) if ((this.unrestored.get(l.id) ?? Infinity) < l.read) this.unrestored.delete(l.id);
+        await this.countNew(read.looks);
         for (const h of news) this.drafts.want(h);
         const places = await this.drafts.places(), { make, fire } = await this.drafts.follow(await this.looksAt(places, read.looks));
         if (fire) this.later(() => this.drafts.fire(fire));
@@ -469,10 +503,10 @@ export class Connection {
           return this.soon(Math.max(SOON_MS, Math.min(this.asleep - now, LOOK_MS)));
         }
         // Not while the user is busy on the page.
-        if (BETA && whole > REST_AT * 60_000 && !kept.rest && kept.diary?.notes.length && now - this.usedAt > 2 * 60_000) return this.takeRest(kept, b, now);
-        if (own) return this.soon(whole < START_MS ? SOON_MS * 2 : OWN_MS);
+        if (kept.measure && whole > REST_AT * 60_000 && !kept.rest && kept.diary?.notes.length && now - this.usedAt > 2 * 60_000) return this.takeRest(kept, b, now);
+        if (own) return this.soon(whole < START_MS ? SOON_MS * 2 : kept.rare ? OWN_MS * 4 : OWN_MS);
         // At first often: a chat may open, or the account be known, a little later than the list.
-        return this.soon(whole < START_MS ? SOON_MS * 2 : ids.length ? make ? SOON_MS * 2 : LISTEN_MS : LOOK_MS);
+        return this.soon(whole < START_MS ? SOON_MS * 2 : ids.length ? make ? SOON_MS * 2 : kept.rare ? LOOK_MS : LISTEN_MS : LOOK_MS);
       }
       if (whole > NO_LIST_MS) { await this.count(kept, b, "no list", whole); return this.go("no-list"); }
     } else if (b.page === "sign-in" && here >= SIGN_IN_MS) {
@@ -536,13 +570,13 @@ export class Connection {
   private minutes = (b: Browser, now: number) => (now - (this.startOf(b) || now)) / 60_000;
   private due(kept: Kept, now: number) {
     const b = this.seen, d = kept.diary, minute = b?.window === "hidden" ? this.minutes(b, now) : 0;
-    return !kept.every && DIARY.some(m => minute >= m && !(d?.start === this.startOf(b!) && d!.notes.some(n => n.minute >= m)));
+    return !!kept.measure && DIARY.some(m => minute >= m && !(d?.start === this.startOf(b!) && d!.notes.some(n => n.minute >= m)));
   }
   private async note(kept: Kept, b: Browser, now: number) {
     const minute = this.minutes(b, now), m = b.memory!, start = this.startOf(b), same = kept.diary?.start === start;
     // A new start begins a new page, but the full hour of an earlier one is not thrown away for it.
     if (!same && kept.diary?.notes.some(n => n.minute >= 60) || same && kept.diary!.notes.length && !DIARY.some(x => minute >= x && kept.diary!.notes.at(-1)!.minute < x)) return;
-    if (minute < 1 || kept.every) return;
+    if (minute < 1 || !kept.measure) return;
     const d = same ? kept.diary! : kept.diary = { start, notes: [], cpu: this.reopened?.browser === b.since ? this.cpuThen : 0, at: start };
     const kinds = new Map<string, number[]>();
     for (const p of m.processes) kinds.set(p.type, [...kinds.get(p.type) ?? [], Math.round(p.bytes / 1e6)]);
@@ -602,11 +636,11 @@ export class Connection {
     }
     const last = kept.starts.filter(s => s.hidden && s.end === "list").at(-1), b = this.seen, asleep = this.phase === "asleep", ready = asleep || b?.window === "hidden" && b.page === "app";
     return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, open: b?.window === "yours", uses: b?.browser?.name ?? "",
-      canCheck: BETA && kept.on && ready && !this.resting, canList: (this.phase === "on" || asleep) && !this.resting, every: kept.every ?? 0, nextLook: asleep ? this.asleep : null, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
+      canCheck: kept.on && ready && !this.resting, canList: (this.phase === "on" || asleep) && !this.resting, every: kept.every ?? 0, nextLook: asleep ? this.asleep : null, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
-      others: await this.others(), canWrite: BETA && (this.phase === "on" || asleep) && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test ? { at: this.test.at, result: this.test.result.state === "sent" ? { state: "sent" } : { ...this.test.result, part: partIn(this.test.result.part), details: this.details() } } : null, loading: this.loading,
-      wait: BETA && kept.on && !kept.every && !(kept.rest && kept.diary?.notes.some(n => n.minute >= 60)) ? Math.max(1, Math.ceil((kept.rest ? 61 : REST_AT + 64) - (b ? this.minutes(b, this.now()) : 0))) : 0, unrestored: [...this.unrestored.keys()], ...await this.listener.state(), ...await this.own.state(), ...await this.drafts.state(), ...await this.summaries.state(), ...await this.model.state() };
+      others: await this.others(), canWrite: (this.phase === "on" || asleep) && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test ? { at: this.test.at, result: this.test.result.state === "sent" ? { state: "sent" } : { ...this.test.result, part: partIn(this.test.result.part), details: this.details() } } : null, loading: this.loading,
+      measured: !!kept.rest && !!kept.diary?.notes.some(n => n.minute >= 60), rare: kept.rare === true, wait: kept.measure && !(kept.rest && kept.diary?.notes.some(n => n.minute >= 60)) ? Math.max(1, Math.ceil((kept.rest ? 61 : REST_AT + 64) - (b ? this.minutes(b, this.now()) : 0))) : 0, unrestored: [...this.unrestored.keys()], ...await this.listener.state().then(l => ({ ...l, chosen: l.chosen.map(c => ({ ...c, fresh: this.fresh.get(c.id)?.n ?? null, unloaded: this.fresh.get(c.id)?.missing ?? false })) })), ...await this.own.state(), ...await this.drafts.state(), ...await this.summaries.state(), ...await this.model.state() };
   }
 
   /** The last thing that did not work, to copy: no name, no text. */
@@ -624,7 +658,12 @@ export class Connection {
   async chats() {
     const read = await this.read(null);
     await this.listener.rename(read.chats);
-    return { chats: read.chats, total: read.total };
+    const own = await this.since(OWN, Number.MAX_SAFE_INTEGER), names = new Map(read.chats.map(c => [c.id, c.name]));
+    const threads = own.ok && own.me ? await this.run<Array<{ id: string; title: string; at: number }>>(findThreads, [{ words: [], most: 30, mine: own.me }], 60_000).catch(() => []) : [];
+    // Of pinned and grouped ones also how many are unread, as far as Teams has stored them.
+    const near = new Set((read.groups ?? []).flatMap(g => g.ids)), unread = read.chats.filter(c => near.has(c.id) && c.unread).slice(0, 60), looks = unread.length ? await this.looks(unread.map(c => c.id)) : null;
+    for (const c of unread) { const l = looks?.ok && looks.looks.find(l => l.id === c.id), m = l ? await this.since(c.id, l.read) : null; if (l && m?.ok && m.kept.newest >= l.at - 2000) c.count = m.list.filter(x => !x.mine).length || undefined; }
+    return { chats: read.chats, total: read.total, groups: read.groups ?? [], threads: threads.map(t => ({ ...t, name: `${names.get(baseOf(t.id)) || "?"} › ${t.title}` })) };
   }
   private async read(ids: string[] | null) {
     await this.ready();
@@ -685,6 +724,14 @@ export class Connection {
     await this.listener.put(id, chat, how);
     this.soon(0);
   }
+  /** Off or "only tell me" for all of one group. Never more than that for several at once. */
+  async listenAll(ids: string[], mode: "off" | "tell") {
+    const { chats } = await this.read(null), chosen = new Map((await this.listener.state()).chosen.map(c => [c.id, c]));
+    for (const id of ids.slice(0, 100)) {
+      const c = chats.find(c => c.id === id);
+      if (mode === "off" ? chosen.has(id) : c && !chosen.has(id)) await this.listen(id, { mode });
+    }
+  }
   private async autoOf(v: unknown, before?: Auto): Promise<Auto> {
     const a = (v ?? {}) as Record<string, unknown>, text = (x: unknown, most: number, or: string) => typeof x === "string" ? x.replace(/[\p{Cc}]+/gu, " ").trim().slice(0, most) : or, num = (x: unknown, min: number, max: number, or: number) => typeof x === "number" && Number.isFinite(x) ? Math.min(Math.max(Math.round(x), min), max) : or;
     const o = before ?? { ...AUTO, sign: await this.chinese() ? SIGN["zh-hans"] : SIGN.en };
@@ -692,6 +739,9 @@ export class Connection {
     return { instruction: text(a.instruction, 600, o.instruction), sign: text(a.sign, 80, o.sign), waitSec: num(a.waitSec, 10, 1800, o.waitSec), perHour: num(a.perHour, 1, 20, o.perHour), folders: folders ? folders.filter(f => known.includes(f)).slice(0, 5) : o.folders };
   }
   private chinese = async () => /^zh/i.test(String((await this.ctx.call<{ value?: unknown }>("pkm.settings", "get", { key: "pkm.settings/uiLanguage", default: "auto" }, { deadlineMs: 5000 }).catch(() => ({ value: "en" }))).value));
+  async lookLess(yes: boolean) { (await this.all()).rare = yes || undefined; await this.save(); this.changed(); }
+  /** A paused chat: PKM may answer there from now on, or not. */
+  async begin(id: string, yes: boolean) { await this.drafts.clear(id); await this.listener.begin(id, yes); this.changed(); this.soon(0); }
   /** Stay open, or open only for a look every so many minutes (0: stay open). */
   async runs(every: number) {
     const kept = await this.all();
@@ -703,9 +753,33 @@ export class Connection {
   }
   private async ready() { await this.awake(); if (this.phase !== "on" || this.resting) throw new TeamsError("not-open", "Teams is not ready in PKM now"); }
 
+  /** New is what came after the user's read mark. A thread has none of its own: then after the last summary, or their own last message in it; else a week. */
+  private async newSince(id: string, read: number): Promise<number> {
+    if (id === baseOf(id) && read) return read;
+    const m = await this.since(id, 0), own = m.ok ? m.list.filter(x => x.mine).at(-1)?.id ?? 0 : 0;
+    return Math.max(await this.summaries.lastOf(id), own) || this.now() - 7 * 86_400_000;
+  }
+  /** How many are new on each chosen line, from what is stored. `missing`: more came than Teams has stored here. */
+  private fresh = new Map<string, { key: string; n: number; missing: boolean }>();
+  private async countNew(looks: Look[]) {
+    let some = false;
+    for (const c of (await this.listener.state()).chosen) {
+      const l = looks.find(l => l.id === baseOf(c.id));
+      if (!l) continue;
+      const key = `${l.at} ${l.read} ${await this.summaries.lastOf(c.id)}`, before = this.fresh.get(c.id);
+      if (before?.key === key) continue;
+      const from = await this.newSince(c.id, l.read), m = await this.since(c.id, from);
+      if (!m.ok) continue;
+      const n = m.list.filter(x => !x.mine).length, missing = c.id === baseOf(c.id) ? l.at > from && !l.mine && m.kept.newest < l.at - 2000 : !m.kept.n;
+      this.fresh.set(c.id, { key, n, missing });
+      some ||= before?.n !== n || before?.missing !== missing;
+    }
+    if (some) this.changed();
+  }
   /** `deeper`: also what is older than Teams has stored here. */
   async summarize(id: string, span: Span, deeper = false) {
     await this.ready();
+    this.summaries.waits(id);
     this.later(() => this.summaries.make(id, span, false, deeper));
   }
   /** "Try it": what somebody might write in this chat, through the same rules and the same model call. Nothing is sent or kept. */
@@ -761,6 +835,9 @@ export class Connection {
     if (list.ok) {
       for (const [how, n] of Object.entries(list.names)) report.facts[`names from ${how}`] = n;
       for (const kind of ["person", "group", "meeting", "channel"]) report.facts[`${kind}: chats, without a name, unread`] = [list.chats, list.chats.filter(c => !c.name), list.chats.filter(c => c.unread)].map(l => l.filter(c => c.kind === kind).length).join(", ");
+      for (const [why, n] of Object.entries(list.left ?? {})) report.facts[`list: ${why}`] = n;
+      for (const [i, g] of (list.groups ?? []).entries()) report.facts[`list, ${g.pinned ? "pinned" : `group ${i}`}: entries, without a name, without a time${g.cut ? ", maybe cut by Teams" : ""}`] = [g.ids, g.ids.filter(id => !list.chats.find(c => c.id === id)?.name), g.ids.filter(id => !list.chats.find(c => c.id === id)?.at)].map(l => l.length).join(", ");
+      report.facts["channels the user shows, others"] = [true, false].map(n => list.chats.filter(c => c.kind === "channel" && (c.near === true) === n).length).join(", ");
       report.facts["without a name, active within a year"] = list.chats.filter(c => !c.name && c.at > this.now() - 365 * 86_400_000).length;
     }
     Object.assign(report.facts, places);
@@ -808,7 +885,7 @@ function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number,
     ...part("Starts", kept.starts.map(s => `${s.hidden ? "without a window" : "as a window"}${s.afterSignIn ? ", after signing in" : ""}: ${s.end}, ${(s.ms / 1000).toFixed(1)} s, ${Math.round((now - s.at) / 60_000)} minutes ago`)),
     ...part("Memory and processor", [
       `now, ${Math.round((now - (b.since ?? now)) / 60_000)} minutes after the start: ${mb(b.memory)}; left out since the page was opened: ${b.skipped ?? 0} requests (pictures, sound, fonts, reports)`,
-      ...DIARY.map(m => { const n = kept.diary?.notes.find(n => n.minute >= m), f = kept.full?.find(n => n.minute >= m); return `after ${m} minutes: ${n ? `${mb(n)}, processor ${n.cpu === null ? "unknown" : `${(n.cpu * 100).toFixed(1)} % of one core since the line before`}, loaded ${some(n.loaded)}; ${n.processes}` : "not yet"}${f ? ` | with everything loaded: ${mb(f)}, processor ${f.cpu === null ? "unknown" : `${(f.cpu * 100).toFixed(1)} %`}, loaded ${some(f.loaded)}` : ""}`; })]),
+      ...DIARY.map(m => { const n = kept.diary?.notes.find(n => n.minute >= m), f = kept.full?.find(n => n.minute >= m); return `after ${m} minutes: ${!kept.measure ? "not measured" : n ? `${mb(n)}, processor ${n.cpu === null ? "unknown" : `${(n.cpu * 100).toFixed(1)} % of one core since the line before`}, loaded ${some(n.loaded)}; ${n.processes}` : "not yet"}${f ? ` | with everything loaded: ${mb(f)}, processor ${f.cpu === null ? "unknown" : `${(f.cpu * 100).toFixed(1)} %`}, loaded ${some(f.loaded)}` : ""}`; })]),
     ...part("Two ways to run", ways(kept)),
     ...part("Left bar and page", r.bar ?? []),
     ...part("What PKM opened and wrote", [`permission: ${b.write ?? "unknown"}, requests to send that were stopped outside of a write: ${b.sendsStopped ?? 0}`,

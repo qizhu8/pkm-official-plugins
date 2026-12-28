@@ -22,7 +22,7 @@ export type Mode = "tell" | "draft" | "auto";
 /** What the user may set for one of them. `mention`: only what mentions the user; `all`: or the channel, the team, everybody. `scope`: of a channel all threads, or the user's. */
 export interface How { mode: Mode; mention: boolean; all: boolean; scope: "mine" | "all"; auto?: Auto }
 /** Before 0.5.0-beta.2 there was only "tell": then all of it is missing. */
-export interface Chosen extends Partial<How> { name: string; kind: Kind; since: number; /** Time of the last message that is dealt with. */ last?: number; /** A new one was seen at. */ fresh?: number; /** The last notice, and its message. */ told?: { at: number; message: number } }
+export interface Chosen extends Partial<How> { name: string; kind: Kind; since: number; /** "Answer by PKM" from a version that could not send: waits for the user to start it. */ paused?: boolean; /** Time of the last message that is dealt with. */ last?: number; /** A new one was seen at. */ fresh?: number; /** The last notice, and its message. */ told?: { at: number; message: number } }
 /** `chat`: the chosen one. `to`: where an answer goes, in a channel its thread. */
 export interface Heard { chat: string; to?: string; name: string; kind: Kind; from: string; at: number }
 export const THREAD = ";messageid=";
@@ -38,10 +38,26 @@ const SAY = {
 };
 
 export class Listener {
-  private kept: { chosen: Record<string, Chosen>; heard: Heard[]; seen: number } | null = null;
+  private kept: { chosen: Record<string, Chosen>; heard: Heard[]; seen: number; /** Chosen with a version that can send. */ sends?: boolean } | null = null;
   constructor(private readonly ctx: PluginContext, private readonly now: () => number, private readonly changed: () => void) {}
 
-  private async all() { return this.kept ??= (await this.ctx.store.get<NonNullable<Listener["kept"]>>("listen")).value ?? { chosen: {}, heard: [], seen: 0 }; }
+  private async all() {
+    if (!this.kept) {
+      const k = (await this.ctx.store.get<NonNullable<Listener["kept"]>>("listen")).value ?? { chosen: {}, heard: [], seen: 0, sends: true };
+      // Until 0.5.0-beta.2 nothing could be sent: it must not begin to answer people with an update.
+      if (!k.sends) { for (const c of Object.values(k.chosen)) if (c.mode === "auto") c.paused = true; k.sends = true; await this.ctx.store.commit({ changes: [{ key: "listen", value: k }] }); }
+      this.kept ??= k;
+    }
+    return this.kept;
+  }
+  /** The user lets PKM answer in a paused chat, from now on. */
+  async begin(id: string, yes: boolean) {
+    const k = await this.all(), c = k.chosen[id];
+    if (!c?.paused) return;
+    delete c.paused;
+    if (yes) { c.last = Math.max(c.last ?? 0, this.now()); delete c.fresh; } else c.mode = "tell";
+    await this.save();
+  }
   private save = () => this.ctx.store.commit({ changes: [{ key: "listen", value: this.kept }] });
   /** Of the chats and channels to look at. */
   async ids() { return [...new Set(Object.keys((await this.all()).chosen).map(baseOf))]; }
@@ -62,6 +78,7 @@ export class Listener {
     } else {
       if (!k.chosen[id] && Object.keys(k.chosen).length >= MOST_CHOSEN) throw new Error(`at most ${MOST_CHOSEN} chats`);
       k.chosen[id] = { ...(k.chosen[id] ?? { ...chat, since: this.now(), ...usual(chat.kind, id.includes(THREAD)) }), ...how };
+      if (how.mode) delete k.chosen[id].paused;
     }
     await this.save();
     await this.notice();
@@ -74,7 +91,7 @@ export class Listener {
     if (some) await this.save();
   }
   /** Everything about chats goes. */
-  async clear() { this.kept = { chosen: {}, heard: [], seen: 0 }; await this.save(); await this.notice(); }
+  async clear() { this.kept = { chosen: {}, heard: [], seen: 0, sends: true }; await this.save(); await this.notice(); }
   async forget() { const k = await this.all(); k.heard = []; await this.save(); await this.notice(); }
   /** The user looks at the page. */
   async seen() { const k = await this.all(); if (k.heard.some(h => h.at > k.seen)) { k.seen = this.now(); await this.save(); } await this.notice(); }
@@ -145,7 +162,7 @@ export class Listener {
 
   async state() {
     const k = await this.all();
-    return { chosen: Object.entries(k.chosen).map(([id, c]) => ({ id, name: c.name, kind: c.kind, thread: id.includes(THREAD), ...howOf(c) })), heard: k.heard.slice(0, 50).map(({ chat: _, to: _t, ...h }) => h) };
+    return { chosen: Object.entries(k.chosen).map(([id, c]) => ({ id, name: c.name, kind: c.kind, thread: id.includes(THREAD), ...howOf(c), ...(c.paused ? { mode: "auto" as const, paused: true } : {}) })), heard: k.heard.slice(0, 50).map(({ chat: _, to: _t, ...h }) => h) };
   }
 }
-const howOf = (c: Chosen): How => ({ mode: c.mode ?? "tell", mention: c.mention === true, all: c.all === true, scope: c.scope ?? "all", ...(c.auto ? { auto: c.auto } : {}) });
+const howOf = (c: Chosen): How => ({ mode: c.paused ? "tell" : c.mode ?? "tell", mention: c.mention === true, all: c.all === true, scope: c.scope ?? "all", ...(c.auto ? { auto: c.auto } : {}) });
