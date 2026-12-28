@@ -24,7 +24,7 @@ test("a granted task replies by mail; the send waits for the countdown; frames a
   // The grant card is on the screen; only the user's click there (or in PKM) lets it start.
   const shown = await env.helper().request("sim.state");
   assert.equal(shown.overlay.card.card, "grant");
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const confirm = await env.until(started.taskId, t => t.state === "confirm");
   assert.equal(confirm.confirm.kind, "countdown");
   assert.equal(confirm.confirm.sensitive, "send");
@@ -38,7 +38,7 @@ test("a granted task replies by mail; the send waits for the countdown; frames a
   const record = JSON.stringify(done);
   assert.ok(!/base64|\/9j\//.test(record) && !record.includes("€1,240"), record);
   assert.equal(done.steps.find(s => s.intent === "Send the reply to Anna").review.decided, "proceed");
-  assert.ok(env.model.state.images.length >= 3 && env.model.state.memoryOnly, "every frame the model saw was a memory-only blob");
+  assert.ok(env.model.state.images.length === 2 && env.model.state.memoryOnly, "two pictures, at the first look and before the send, both memory-only blobs");
 });
 
 test("the grant is one global approval: allowed in Activity › Approvals the task starts; decided on the screen it is withdrawn", { skip }, async t => {
@@ -47,12 +47,14 @@ test("the grant is one global approval: allowed in Activity › Approvals the ta
   let approval;
   for (let i = 0; i < 100 && !(approval = env.host.approvals("pending")[0]); i++) await new Promise(r => setTimeout(r, 30));
   assert.ok(approval, "the grant is in Activity › Approvals too");
-  assert.match(approval.title, /^Desktop Control wants to control this computer for 30 min: Tidy the desktop/);
+  assert.match(approval.title, /^Let PKM do this on your computer\? Tidy the desktop/);
   assert.deepEqual([approval.action, approval.resource, approval.detail.kind, approval.detail.feature.en], ["desktop.grant", started.taskId, "command", "Desktop Control"]);
   assert.equal((await env.task(started.taskId)).approvalId, approval.id);
   await env.host.decideApproval(approval.id, "approve");
   const done = await env.until(started.taskId, t => t.state === "done");
-  assert.match(done.grant.by, /^approval:/);
+  assert.match(done.allowed.by, /^approval:/);
+  assert.equal(done.grant, undefined, "a task has no time");
+  assert.deepEqual([approval.detail.lasts, approval.arguments?.minutes], ["until-ended", undefined]);
   assert.equal(done.approvalId, null);
   assert.equal((await env.helper().request("sim.state")).overlay.card, null, "the screen card went away");
 
@@ -70,7 +72,7 @@ test("moving the mouse during the countdown pauses the task; only the user resum
     m => act("Send the draft", [{ type: "click", element: elementId(m, "Send") }]),
   ], { countdownMs: 3000 });
   const { taskId } = await env.start("Send the draft");
-  await env.click("grant", "allow:15");
+  await env.click("grant", "allow");
   await env.until(taskId, t => t.state === "confirm");
   await env.helper().request("sim.physical", { kind: "mouse" });
   const paused = await env.until(taskId, t => t.state === "paused" && t.steps.at(-1)?.review?.by);
@@ -93,7 +95,7 @@ test("a sensitive click the intent does not explain needs an approval and never 
     m => act("Look at the toolbar", [{ type: "click", element: elementId(m, "Send") }]),
   ]);
   const { taskId } = await env.start("Check the toolbar");
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const confirm = await env.until(taskId, t => t.state === "confirm");
   assert.equal(confirm.confirm.kind, "approve");
   const paused = await env.until(taskId, t => (t.state === "paused" || t.state === "stopped") && t.steps.at(-1)?.review?.decided);
@@ -107,7 +109,7 @@ test("an approval decided by the user in PKM runs the batch once", { skip }, asy
     m => act("Look at the toolbar", [{ type: "click", element: elementId(m, "Send") }]),
   ], { approveTimeoutMs: 8000 });
   const { taskId } = await env.start("Check the toolbar");
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const confirm = await env.until(taskId, t => t.state === "confirm");
   await assert.rejects(env.host.call("pkm.desktop", "user.confirm", { taskId, confirmId: confirm.confirm.confirmId, decision: "proceed" }, "test.model"),
     /only you can do this/, "the agent's model cannot approve");
@@ -123,7 +125,7 @@ test("password fields go to the user; Esc twice stops; denying the grant does no
   ]);
   const { taskId } = await env.start("Sign in to Contoso");
   await env.helper().request("sim.scene", { show: "password" });
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const handed = await env.until(taskId, t => t.state === "handoff" && t.steps.at(-1)?.status === "handoff");
   assert.equal(handed.steps.at(-1).status, "handoff");
   assert.match(handed.banner.text, /password/);
@@ -197,7 +199,7 @@ async function limited(t, apps, script, scene = null, until = s => s.state === "
   const env = await setup(t, script);
   const { taskId } = await env.start("Write a note", { apps });
   if (scene) await env.helper().request("sim.scene", scene);
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const task = await env.until(taskId, until);
   const log = (await env.helper().request("sim.state")).log;
   return { env, task, log, steps: task.steps.map(s => s.status), received: log.filter(l => /^(press|release|key|text|wheel .*) in /.test(l)).map(l => l.split(" in ")[1]) };
@@ -241,7 +243,7 @@ test("app limit: another app that comes to the front between the check and the a
   ]) {
     const env = await setup(t, [focusNotepad, () => act("Write", actions)]);
     const { taskId } = await env.start("Write a note", { apps: ["notepad.exe"] });
-    await env.click("grant", "allow:30");
+    await env.click("grant", "allow");
     await env.until(taskId, s => s.steps[0]?.status === "completed");
     await env.helper().request("sim.scene", { show, after });
     const task = await env.until(taskId, s => s.state === "done");
@@ -275,22 +277,22 @@ test("app limit: the block list wins over it, and without a limit every app that
   assert.deepEqual(free.steps, ["completed", "completed", "completed"]);
   const env = await setup(t, [() => act("Write", [{ type: "click", ...inEditor }])], { blockedApps: ["notepad.exe"] });
   const { taskId } = await env.start("Write", { apps: ["notepad.exe"] });
-  await env.click("grant", "allow:30");
-  const task = await env.until(taskId, s => s.state === "handoff");
-  assert.match(task.banner.text, /may not use this app \(Notepad\)/);
+  await env.click("grant", "allow");
+  const task = await env.until(taskId, s => s.state === "done");
+  assert.deepEqual([task.steps[0].status, /notepad\.exe.*focus_app or open/.test(task.steps[0].error)], ["denied", true], "refused; the user is not asked for anything");
 });
 
 test("app limit: the third refusal hands the task to the user, who resumes it; the card names programs and says what is not limited", { skip }, async t => {
   const outside = () => act("Look at the mail", [{ type: "click", ...inMail }]);
   const env = await setup(t, [outside, outside, outside, outside]);
   const { taskId } = await env.start("Write a note", { apps: ["Word", "notepad.exe"] });
-  const lines = (await env.helper().request("sim.state")).overlay.card.lines.join("\n");
+  const lines = (await env.helper().request("sim.state")).overlay.card.rows.map(r => r.text).join("\n");
   assert.match(lines, /only winword\.exe, notepad\.exe/);
-  assert.match(lines, /still sees the whole screen; these may open other apps/);
-  await env.click("grant", "allow:30");
+  assert.match(lines, /These may open others/);
+  await env.click("grant", "allow");
   const handed = await env.until(taskId, s => s.state === "handoff");
   assert.deepEqual(handed.steps.map(s => s.status), ["denied", "denied", "handoff"]);
-  assert.match(handed.banner.text, /Outside the apps you allowed \(Outlook\)/);
+  assert.match(handed.banner.text, /^Bring an app of this task to the front, or close Outlook\.$/);
   await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
   const done = await env.until(taskId, s => s.state === "done");
   assert.equal(done.steps[3].status, "denied", "resuming does not lift the limit");
@@ -300,7 +302,7 @@ test("app limit: pkm.computer v2 sessions are limited by apps.allow; a limit tha
   const env = await setup(t, []);
   const opening = env.host.call("pkm.computer", "session.open", { environment: "local-desktop", executionId: "x", title: "Note", apps: { allow: ["notepad.exe"] } });
   while (!(await env.helper()?.request("sim.state"))?.overlay?.card) await new Promise(r => setTimeout(r, 20));
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const { sessionId } = await opening;
   await env.host.call("pkm.computer", "observe", { sessionId });
   const r = await env.host.call("pkm.computer", "act", { sessionId, intent: "Read", actions: [{ type: "click", ...inMail }] });
@@ -315,7 +317,7 @@ test("app limit: a helper that does not confirm the limit never runs the task", 
   const wrap = l => { const { request } = l; l.request = (op, { only: _, ...params } = {}, ms) => request(op, params, ms); return l; };
   const env = await setup(t, [focusNotepad], { wrap });
   const { taskId } = await env.start("Write a note", { apps: ["notepad.exe"] });
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const task = await env.until(taskId, s => s.state === "failed");
   assert.match(task.reason, /does not enforce the app limit/);
   assert.equal(task.steps.length, 0);
@@ -348,7 +350,7 @@ test("a helper that ends before the first answer: the call says how, where and w
 test("a helper that ends while the grant card is shown ends the task with the reason", async t => {
   const env = await broken(t, "waiting");
   const { taskId } = await env.start();
-  assert.equal((await env.ended(taskId)).reason, `the desktop helper exited while it waited (after overlay): ${DIED}`);
+  assert.equal((await env.ended(taskId)).reason, `the desktop helper exited while it waited (after card): ${DIED}`);
 });
 
 test("a helper that ends while acting: what it held down is released by a fresh one", async t => {
@@ -421,10 +423,10 @@ for (const refuses of [false, true]) test(`panel session: ${refuses ? "older hel
   } });
   const { taskId } = await env.start("Reply in Outlook");
   assert.equal(panels.length, 0);
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   await env.until(taskId, t => t.state === "paused");
   await new Promise(r => setTimeout(r, 250));
-  assert.equal(panels[0].stop, "Press Esc twice to stop at once");
+  assert.equal(panels[0].stop, "Press Esc twice to stop");
   assert.ok(panels.at(-1).steps.some(s => s.state === "next" && s.text === "Write the reply"));
   await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
   await env.until(taskId, t => t.steps.length === 2 && t.state === "paused");

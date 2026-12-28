@@ -42,21 +42,22 @@ export function stdioLink(bin, args = []) {
   };
 }
 
-/** Element id by name from the tree text of the newest user message the model got. */
+const textOf = m => typeof m.content === "string" ? m.content : m.content.filter(p => p.type === "text").map(p => p.text).join("\n");
+
+/** Element id by name, from the newest line about it the model got (`e3 btn "Send"`, `+ e3 …`, `~ e3 …`). */
 export function elementId(messages, name) {
-  const last = [...messages].reverse().find(m => m.role === "user" && Array.isArray(m.content));
-  const text = last.content.find(p => p.type === "text").text;
-  const line = text.split("\n").find(l => l.includes(`"${name}"`));
-  if (!line) throw new Error(`no element "${name}" in:\n${text}`);
-  return line.split(" ")[0];
+  const lines = messages.filter(m => m.role === "user").map(textOf).join("\n").split("\n").reverse();
+  const line = lines.find(l => /^([+~] )?e\d+ /.test(l) && l.includes(`"${name}"`));
+  if (!line) throw new Error(`no element "${name}" in:\n${lines.reverse().join("\n")}`);
+  return /e\d+/.exec(line)[0];
 }
 
 /**
  * A pkm.model provider that answers with the next tool call of `script` (each entry: (messages) => {name, arguments}).
- * Records what it was sent: `seen` (texts) and `images` (the image blob refs, checked memory-only).
+ * Records what it was sent: `seen` (texts), `calls` as they were, and `images` (the image blob refs, checked memory-only).
  */
-export function fakeModel(script) {
-  const state = { seen: [], images: [], memoryOnly: true, calls: 0 };
+export function fakeModel(script, usage = () => undefined) {
+  const state = { seen: [], images: [], sent: [], memoryOnly: true, calls: 0 };
   const manifest = { schema: "pkm.plugin/v3", id: "test.model", name: "Fake model", description: "scripted", version: "1.0.0", apiVersion: 3,
     runtime: "node", entry: "index.js", provides: { capabilities: { "pkm.model": { major: 1, multi: true } } },
     requires: { capabilities: { "pkm.desktop": 1 } }, files: {} };
@@ -66,18 +67,27 @@ export function fakeModel(script) {
       capabilities: { tools: true, vision: true, reasoning: null }, pricing: { tier: "included" } }] }),
     chat: async (params, context) => {
       const last = params.messages[params.messages.length - 1];
+      state.sent.push(JSON.parse(JSON.stringify(params)));
+      // What is new for the model: everything after its own last words.
+      state.seen.push(params.messages.slice(params.messages.map(m => m.role).lastIndexOf("assistant") + 1).map(textOf).join("\n"));
       for (const part of Array.isArray(last.content) ? last.content : []) {
         if (part.type === "image") {
           state.images.push(part.image);
           const stat = await context.blobs.stat(part.image);
           if (!stat.memory) state.memoryOnly = false;
         }
-        if (part.type === "text") state.seen.push(part.text);
       }
+      const answer = call => ({ model: "fake-vision", text: "", toolCalls: [{ id: `c${params.messages.length}`, name: call.name, arguments: JSON.stringify(call.arguments) }], finishReason: "tool_calls", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) });
+      // As any model would: told to look at the picture first, it says the same step again; to point somewhere by
+      // coordinates (here: of the whole screen) it asks for that picture.
+      const said = params.messages.findLast(m => m.role === "tool")?.content ?? "", shows = Array.isArray(last.content) ? textOf(last) : "";
+      if (/^not done: (this step is one the user reviews|x and y)/.test(said) && !state.again) { state.again = true; state.calls--; } else state.again = false;
+      const planned = script[state.calls]?.(params.messages), points = (planned?.arguments?.actions ?? []).some(a => typeof a.x === "number" || a.path);
+      if (points && !/: the screen$/m.test(shows)) { state.again = false; return answer({ name: "look", arguments: { what: "screen" } }); }
       const step = script[state.calls++];
-      if (!step) return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: "done", arguments: JSON.stringify({ status: "done", summary: "finished" }) }], finishReason: "tool_calls" };
+      if (!step) return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: "done", arguments: JSON.stringify({ status: "done", summary: "finished" }) }], finishReason: "tool_calls", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) };
       const call = step(params.messages);
-      return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: call.name, arguments: JSON.stringify(call.arguments) }], finishReason: "tool_calls" };
+      return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: call.name, arguments: JSON.stringify(call.arguments) }], finishReason: "tool_calls", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) };
     },
   } } };
   return { plugin: { manifest, definition }, state };

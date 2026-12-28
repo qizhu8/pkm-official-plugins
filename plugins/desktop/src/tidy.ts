@@ -30,6 +30,11 @@ function one(a: Raw): Raw[] {
       const { element: _element, x: _x, y: _y, ...rest } = a;
       return [{ ...rest, ...at, ...(a.type === "scroll" ? { dx: Number(a.dx) || 0, dy: Number(a.dy) || 0 } : {}) }];
     }
+    case "open": {
+      const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : undefined;
+      const app = text(a.app), target = text(a.target ?? a.url ?? a.path);
+      return [{ type: "open", ...(app ? { app } : {}), ...(target ? { target } : {}), ...(a.newWindow === true ? { newWindow: true } : {}) }];
+    }
     case "wait": return [{ type: "wait", ms: Math.min(10_000, Math.max(0, Math.round(Number(a.ms ?? 500)) || 0)) }];
     default: return [a];
   }

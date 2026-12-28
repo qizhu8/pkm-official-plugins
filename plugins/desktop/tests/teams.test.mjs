@@ -86,7 +86,7 @@ test("every stop ends it: turned off, stop-all, the emergency keys of a task", {
   await host.callTool("pkm.desktop", "desktop_task", { goal: "Wait" });
   // While a task has the screen, Teams is not brought to the front.
   assert.deepEqual(await call("teams.send", { text: "PKM: hi" }), { state: "in-use", left: false });
-  await desks[0].request("sim.physical", { kind: "card", card: "grant", button: "allow:15" });
+  await desks[0].request("sim.physical", { kind: "card", card: "grant", button: "allow" });
   for (let i = 0; i < 100 && (await host.call("pkm.desktop", "tasks.list")).tasks[0].state !== "running"; i++) await new Promise(r => setTimeout(r, 20));
   await desks[0].request("sim.physical", { kind: "esc" });
   for (let i = 0; i < 100 && (await call("teams.state")).access !== "off"; i++) await new Promise(r => setTimeout(r, 20));

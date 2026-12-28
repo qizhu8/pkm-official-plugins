@@ -19,7 +19,7 @@ async function begin(t, script, { scene, ...options } = {}) {
   const env = await setup(t, script, { needs, ...options });
   const { taskId } = await env.start("Collect the invoices");
   if (scene) await env.helper().request("sim.scene", { show: scene });
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const state = () => env.helper().request("sim.state");
   // Asked, and shown on the screen and in Needs You.
   const open = async (attempt = 1) => {
@@ -38,7 +38,7 @@ test("a password field: the user types, nobody looks, and it goes on when the fi
   const env = await begin(t, [fillPassword, finish], { scene: "password" });
   const { request, card, item } = await env.open();
   assert.deepEqual([request.type, request.kind], ["do", "password"]);
-  assert.match(texts(card), /Your turn · Microsoft Edge\nPlease type your password\n.*“Sign in to Contoso Billing”[\s\S]*Done, continue\nStop/);
+  assert.match(texts(card), /Your turn · Microsoft Edge\nType your password in the window “Sign in to Contoso Billing” and press Enter\.\nThen click “Done, continue”\. PKM looks at the screen and goes on with the task\.[\s\S]*Done, continue\nStop/);
   assert.match(item.ask.essence.en, /^Do this at the computer\. .*Microsoft Edge/);
   assert.ok(!JSON.stringify(item).includes("Contoso"), "the window's title does not leave the screen");
   assert.deepEqual(item.ask.actions.map(a => [a.id, a.remote]), [["done", "computer"], ["stop", "tap"]]);
@@ -82,7 +82,7 @@ test("a step the agent leaves to the user: its words are marked as the agent's; 
   const handoff = call("handoff", { kind: "captcha", app: "contoso.com", steps: ["Solve the picture puzzle", "Click Verify"] });
   const env = await begin(t, [handoff, handoff, finish]);
   const first = await env.open();
-  assert.match(texts(first.card), /Your turn · contoso\.com\nPlease solve the captcha\nThe agent wrote:\nSolve the picture puzzle\nClick Verify\n/);
+  assert.match(texts(first.card), /Your turn · contoso\.com\nSolve the captcha in contoso\.com\.\nThe agent wrote:\nSolve the picture puzzle\nClick Verify\n/);
   await env.click(first.request.id, "done");
   const second = await env.open(2);
   assert.match(texts(second.card), /Not done yet, says the agent/);
@@ -95,7 +95,7 @@ test("Windows' secure screen is handed over instead of ending the task", { skip 
   const env = await begin(t, [finish], { scene: "secure" });
   const { request, card } = await env.open();
   assert.equal(request.kind, "secure-screen");
-  assert.match(texts(card), /Windows shows a secure screen/);
+  assert.match(texts(card), /Answer the Windows prompt, or sign in to Windows\./);
   await env.click(request.id, "done");
   assert.equal((await env.open(2)).request.missing, "secure");
   await env.helper().request("sim.scene", { show: "done" });
@@ -108,7 +108,7 @@ const account = call("ask_user", { question: "Which account should I use?", seen
 test("a question about an account: answered in Needs You it closes the card; no agent may answer it", { skip }, async t => {
   const env = await begin(t, [account, finish]);
   const { card, item } = await env.open();
-  assert.match(texts(card), /A question from the agent\nWhich account should I use\?\n.*\nsomeone@example\.com[\s\S]*Another answer\? Write it in PKM/);
+  assert.match(texts(card), /A question from PKM\nWhich account should I use\?\n.*\nsomeone@example\.com[\s\S]*Another answer\? Write it in PKM/);
   assert.ok(card.buttons.every(b => !b.primary), "no answer is suggested");
   assert.deepEqual(item.ask.actions.map(a => a.id), ["choice-0", "choice-1", "text", "stop"]);
 
@@ -171,7 +171,7 @@ test("a task PKM Chat started: Chat asks for the user's step in Needs You, so it
     const needs = fakeNeeds(), env = await setup(t, [fillPassword], { needs, timing: { chatMs: 300 } });
     const { taskId } = await env.definition.tools.desktop_task({ goal: "Sign in" }, null, { caller: null, actor: "plugin:pkm.chat" });
     await env.helper().request("sim.scene", { show: "password" });
-    await env.click("grant", "allow:30");
+    await env.click("grant", "allow");
     if (asks) needs.items.set(`pkm.chat/desktop:${taskId}`, { key: `pkm.chat/desktop:${taskId}` });
     await env.until(taskId, x => x.request);
     await wait(150);
@@ -197,7 +197,7 @@ test("a session of another agent: its act ends with handoff, and it neither sees
   const opening = env.host.call("pkm.computer", "session.open", { environment: "local-desktop", executionId: "x", title: "Sign in" });
   while (!(await env.helper()?.request("sim.state"))?.overlay?.card) await wait(20);
   await env.helper().request("sim.scene", { show: "password" });
-  await env.click("grant", "allow:30");
+  await env.click("grant", "allow");
   const { sessionId } = await opening;
   const { uiTree } = await env.host.call("pkm.computer", "observe", { sessionId });
   const field = uiTree.nodes.find(n => n.name === "Password").id;
