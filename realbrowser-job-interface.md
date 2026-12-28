@@ -92,5 +92,5 @@ every reply; a lost event only makes it later.
 - `title`: the window's title as Windows shows it, for browsers with several windows in one process (empty when `hidden`: then Desktop Control treats every
   window of that `pid` as hidden). It must answer within 500 ms from memory, without asking the browser.
 - Asked before and after each picture or element tree that may contain such a window. No answer, an error, or a `pid` missing here whose command line has
-  a `--user-data-dir` below `…/identities/<id>/profile`: **blind**. Real Browser must keep that path.
+  a `--user-data-dir` `…/identities/<id>/profile` or `…/profile-<program>`: **blind**. Real Browser must keep that path.
 - `realbrowser.blind.changed` (durable: false) `{}` whenever an answer of `blind` would differ.
