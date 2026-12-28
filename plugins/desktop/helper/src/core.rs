@@ -10,6 +10,7 @@ pub mod held;
 pub mod ink;
 pub mod keys;
 pub mod motion;
+pub mod open;
 // Only the Windows backend draws.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod overlay;
@@ -142,7 +143,7 @@ pub struct Front {
 }
 
 /// The desktop: what the engine needs from a platform. Coordinates are screen pixels (physical, virtual-screen space).
-pub trait Desktop: Send {
+pub trait Desktop: Send + open::Shell {
     /// The screens there are now (`screens::numbered`); none while all are off.
     fn monitors(&self) -> Vec<screens::Monitor>;
     /// A part of the virtual desktop as top-down BGRA; the agent's screen is the only one ever asked for.
@@ -167,8 +168,10 @@ pub trait Desktop: Send {
     fn text(&mut self, text: &str);
     /// The open windows of `app` (exe name or title words), front to back, each with a handle for `raise`.
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)>;
-    /// Bring a window of `find_windows` to the front.
+    /// Bring a window of `find_windows` or `windows` to the front.
     fn raise(&mut self, window: isize) -> Result<(), String>;
+    /// Let Windows start a program or open a file or address (`open::decide` said yes).
+    fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String>;
     /// The scripted fake desktop behind this one, if it is that (test scenes).
     fn as_sim(&mut self) -> Option<&mut sim::SimDesktop> {
         None

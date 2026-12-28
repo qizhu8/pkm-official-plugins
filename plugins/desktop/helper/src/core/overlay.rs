@@ -3,7 +3,7 @@
 //! send messages to our own window procedure before they return, so nothing here may hold a handle or call Windows.
 
 use super::ink::{self, Icon, Ink};
-use super::panel::{self, near, overlap, Content, Dock, Look, Mark, Place, Screen, BUTTONS, FOOT, GAP, HEAD, NEAR, ROW};
+use super::panel::{self, near, overlap, Content, Dock, Look, Mark, Place, Screen, BUTTONS, GAP, HEAD, NEAR, ROW};
 use super::screens::{self, Monitor};
 use super::{Point, Rect};
 use serde_json::Value;
@@ -16,7 +16,6 @@ pub const AMBER: Color = 0x0041_B3E0; // #e0b341
 pub const PINK: Color = 0x00B6_7AFF; // #ff7ab6
 pub const DARK: Color = 0x0026_1A1D; // #1d1a26
 const LIGHT: Color = 0x00EE_EEEE;
-const MUTED: Color = 0x0093_9D8B;
 const NOTE: Color = 0x00C0_B4B8; // #b8b4c0
 const ON_ACCENT: Color = 0x001F_1306;
 const PRIMARY: Color = 0x00FF_A14E;
@@ -199,7 +198,6 @@ pub enum Style {
     Center,
     /// One line, vertically centred, cut with an ellipsis.
     Line,
-    Wrap,
 }
 
 /// One drawing step inside a window (client coordinates). A text is never empty.
@@ -977,6 +975,7 @@ impl View {
         };
         add(None, 16, &self.text, true, accent, false);
         add(None, 16, self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title), false, WHITE, false);
+        add(None, 16, self.panel.as_ref().map_or("", |p| p.usage.as_str()), false, DIM, false);
         for (mark, text) in self.panel.iter().flat_map(|p| &p.steps) {
             let (icon, icon_color, color) = match mark {
                 Mark::Done => (Icon::Check, DIM, DIM),
@@ -1753,7 +1752,7 @@ mod tests {
         v.apply(Cmd::Card(grant("Tidy")), screen(1.5), 0);
         assert_eq!(v.options(), json!({ "screen": "auto", "next": false }));
         let press = |v: &mut View, id: &str| {
-            let (at, b) = (v.card_at.unwrap(), v.request().unwrap().buttons.into_iter().find(|b| b.id == id).unwrap());
+            let (_, b) = (v.card_at.unwrap(), v.request().unwrap().buttons.into_iter().find(|b| b.id == id).unwrap());
             let (_, hit) = v.click(Win::Card, scaled(b.rect, &v.card_on.screen).center()).unwrap();
             assert_eq!(hit, id);
             v.apply(Cmd::Pick(hit), screen(1.5), 0)

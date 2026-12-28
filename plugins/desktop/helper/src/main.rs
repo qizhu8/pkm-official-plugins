@@ -22,6 +22,7 @@ use crate::core::frame;
 use crate::core::guard::{EscEsc, InputFrom, Interrupt, MouseMotion, Stop};
 use crate::core::held::{self, Held};
 use crate::core::motion::Speed;
+use crate::core::open::{self, Shell, Verdict};
 use crate::core::overlay::{Cmd, Scene, View, Win};
 use crate::core::report::{self, lock};
 use crate::core::screens::{self, Ahead, Monitor, Step, Workplace};
@@ -238,6 +239,9 @@ pub struct Shared {
     watch: Mutex<(EscEsc, MouseMotion)>,
     /// The last picture's mapping (its px ↔ screen px).
     mapping: Mutex<Mapping>,
+    /// The window the agent worked in when the user was asked something: it comes back if they answered in PKM, which is then
+    /// in front.
+    working: Mutex<Option<isize>>,
     /// The screen the agent works on, and the screens when it last looked.
     workplace: Mutex<(Workplace, Vec<Monitor>)>,
     backend: &'static str,
@@ -412,6 +416,26 @@ impl Shared {
         self.taken_over("keyboard", from);
     }
 
+    /// Whether the task may work in this window.
+    fn may(&self, w: &WindowInfo) -> bool {
+        let s = lock(&self.session);
+        !w.own && !policy::everywhere(w) && policy::refusal(w, &s.blocked, &s.allowed).is_none() && policy::outside(w, &s.only).is_none()
+    }
+
+    /// PKM asks the user something (`true`), or goes on.
+    fn asking(&self, begins: bool) {
+        // In use only while the agent acts, and then nobody is asked.
+        let Ok(mut desktop) = self.desktop.try_lock() else { return };
+        let front = desktop.front().map(|f| f.id);
+        let usable = self.may(&desktop.foreground());
+        let mut working = lock(&self.working);
+        if begins {
+            *working = front.filter(|_| usable).or(*working);
+        } else if let Some(id) = working.take().filter(|id| !usable && Some(*id) != front && desktop.windows().iter().any(|(w, ..)| w == id)) {
+            let _ = desktop.raise(id);
+        }
+    }
+
     /// Tell the overlay where the screens are and which one is the agent's.
     fn arrange(&self, desktop: &dyn Desktop) {
         let monitors = desktop.monitors();
@@ -512,6 +536,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     let what = image["what"].as_str().unwrap_or("screen");
     let max_edge = image["maxEdge"].as_u64().or(p["maxEdge"].as_u64()).unwrap_or(1366).clamp(320, 2560) as usize;
     let quality = p["quality"].as_u64().unwrap_or(70) as u8;
+    let began = std::time::Instant::now();
     let mut desktop = lock(&shared.desktop);
     if let Some(number) = p["screen"].as_u64() {
         let (monitors, info) = (desktop.monitors(), desktop.foreground());
@@ -546,6 +571,12 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     *lock(&shared.hashes) = Some(hashes);
     let foreground = desktop.foreground();
     let front = desktop.front();
+    let (blocked, allowed, only) = {
+        let s = lock(&shared.session);
+        (s.blocked.clone(), s.allowed.clone(), s.only.clone())
+    };
+    // A window PKM never touches: what is in it is not read, and no picture is made of it alone.
+    let refused = policy::refusal(&foreground, &blocked, &allowed).or_else(|| policy::outside(&foreground, &only));
     let here = front.is_none_or(|f| screens::of_window(&monitors, f.rect).is_none_or(|m| m.name == screen.name));
     // The part of the screen the picture shows.
     let before = *lock(&shared.mapping);
@@ -560,7 +591,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }.and_then(|r| screen.bounds.intersect(r)).filter(|r| r.width >= 16 && r.height >= 16).unwrap_or(screen.bounds);
     let mut map = before;
     let mut picture = None;
-    if what != "none" {
+    if what != "none" && !(what == "window" && refused.is_some()) {
         let part = shot.crop(Rect { x: region.x - screen.bounds.x, y: region.y - screen.bounds.y, ..region }).ok_or("the picture would be empty")?;
         // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
         let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
@@ -583,16 +614,15 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     drop(shot);
     let cursor = map.to_frame(desktop.cursor());
-    let (blocked, allowed, only) = {
-        let s = lock(&shared.session);
-        (s.blocked.clone(), s.allowed.clone(), s.only.clone())
-    };
     let mut out = json!({
         "seq": shared.seq.fetch_add(1, Ordering::SeqCst) + 1, "width": map.width, "height": map.height, "scale": map.scale(),
         "screen": { "number": screen.number, "width": screen.bounds.width, "height": screen.bounds.height }, "cursor": { "x": cursor.x, "y": cursor.y },
         "foreground": foreground, "changed": changed, "mime": "image/jpeg",
-        "idleMs": now_ms().saturating_sub(shared.last_physical.load(Ordering::SeqCst)),
+        "tookMs": began.elapsed().as_millis() as u64, "idleMs": now_ms().saturating_sub(shared.last_physical.load(Ordering::SeqCst)),
     });
+    if let Some(why) = &refused {
+        out["foreground"]["refused"] = json!(why);
+    }
     if let Some(jpeg) = picture {
         out["image"] = json!(base64::engine::general_purpose::STANDARD.encode(&jpeg));
     }
@@ -614,7 +644,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 30) as usize;
         let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
         let window = front.map(|f| f.area);
-        let nodes: Vec<Value> = if here { desktop.ui_tree(max, depth) } else { Vec::new() }.iter().enumerate().map(|(i, n)| {
+        let nodes: Vec<Value> = if here && refused.is_none() { desktop.ui_tree(max, depth) } else { Vec::new() }.iter().enumerate().map(|(i, n)| {
             let mut v = element_json(&map, &n.element);
             v["id"] = json!(format!("e{i}@s{snapshot}"));
             v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
@@ -742,6 +772,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 begin_on(shared, desktop.as_ref(), p["screen"].as_u64().map(|n| n as u32));
             }
             shared.interrupt.clear();
+            *lock(&shared.working) = None;
             *lock(&shared.hashes) = None;
             shared.last_physical.store(now_ms(), Ordering::SeqCst);
             shared.grace_until.store(now_ms() + GRACE_MS, Ordering::SeqCst);
@@ -762,7 +793,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "steps": p["steps"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"] })).map(|()| json!({ "shown": true })),
         "card" => {
             // Where the user's pointer is now. The desktop is in use only while the agent acts, and then nobody is asked.
             if let Ok(desktop) = shared.desktop.try_lock() {
@@ -783,6 +814,14 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             observe(shared, p)
         }
         "probe" => Ok(probe(shared, p)),
+        // What an `open` would start, before the user is asked or it is done.
+        "open.check" => {
+            let desktop = lock(&shared.desktop);
+            let s = lock(&shared.session);
+            let what = open::decide(p, desktop.as_ref(), &s.blocked, &s.allowed, &s.only);
+            let (level, why) = match what.verdict { Verdict::Yes => ("ok", None), Verdict::Review(why) => ("review", Some(why)), Verdict::No(why) => ("refused", Some(why)) };
+            Ok(json!({ "level": level, "why": why, "app": what.app, "shown": what.shown }))
+        }
         "act" => {
             act(shared.clone(), id.clone(), p.clone());
             return None;
@@ -790,11 +829,13 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "control" => {
             match p["action"].as_str().unwrap_or("") {
                 "pause" => {
+                    shared.asking(true);
                     shared.pause(json!({ "event": "paused", "by": "pkm" }));
                     shared.interrupt.raise(Stop::Pause);
                 }
                 // Before the user is asked to do or answer something. No event: PKM asked for it.
                 "handoff" => {
+                    shared.asking(true);
                     {
                         let mut s = lock(&shared.session);
                         (s.paused, s.handed) = (true, true);
@@ -811,6 +852,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     }
                     shared.grace_until.store(now_ms() + GRACE_MS, Ordering::SeqCst);
                     shared.interrupt.clear();
+                    shared.asking(false);
                     shared.status_text("working");
                 }
                 "stop" => shared.interrupt.raise(Stop::Stop),
@@ -913,7 +955,15 @@ impl Desktop for SimBox {
     fn text(&mut self, t: &str) { self.0.text(t) }
     fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
     fn raise(&mut self, window: isize) -> Result<(), String> { self.0.raise(window) }
+    fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> { self.0.start(file, argument) }
     fn as_sim(&mut self) -> Option<&mut crate::core::sim::SimDesktop> { Some(&mut self.0) }
+}
+
+impl Shell for SimBox {
+    fn program(&self, exe: &str) -> Option<String> { self.0.program(exe) }
+    fn handler(&self, kind: &str) -> Option<String> { self.0.handler(kind) }
+    fn is_folder(&self, path: &str) -> Option<bool> { self.0.is_folder(path) }
+    fn installed(&self, path: &str) -> bool { self.0.installed(path) }
 }
 
 /// Where a task starts to work: the screen the user chose; else the one with a window it may use, the active one first.
@@ -946,6 +996,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "taskbar" => sim.show_taskbar(),
         "password" => sim.show_password_dialog(),
         "uac" => sim.show_uac(),
+        "vscode" => sim.show_vscode(),
         "secure" => sim.secure = true,
         // Screens as `[{name, x, y, width, height, scale}]`; a window or the pointer somewhere; a screen unplugged.
         "screens" => {
@@ -1089,7 +1140,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), moved_at: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
-        mapping: Mutex::new(Mapping::default()), workplace: Mutex::default(), backend, unwatched: None,
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {

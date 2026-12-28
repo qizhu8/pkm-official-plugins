@@ -6,8 +6,11 @@ use super::keys::Key;
 use super::screens::{self, Monitor};
 use super::{Button, Desktop, Element, Front, Node, Point, Rect, WindowInfo};
 
+static NEXT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(1);
+
 #[derive(Debug, Clone)]
 pub struct SimWindow {
+    pub id: isize,
     pub app: String,
     pub title: String,
     pub rect: Rect,
@@ -48,7 +51,7 @@ fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
 }
 
 fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
-    SimWindow { app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None, shown: None }
+    SimWindow { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst), app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None, shown: None }
 }
 
 impl SimDesktop {
@@ -138,6 +141,11 @@ impl SimDesktop {
         gone.into_iter().for_each(|i| self.put(i, 100, 100));
     }
 
+    fn handler_of(&self, file: &str) -> String {
+        let kind = if file.starts_with("https://") { "https".into() } else { format!(".{}", file.rsplit('.').next().unwrap_or("")) };
+        super::open::Shell::handler(self, &kind).and_then(|p| p.rsplit('\\').next().map(str::to_string)).unwrap_or_else(|| "msedge.exe".into())
+    }
+
     pub fn show_taskbar(&mut self) {
         let mut bar = win("explorer.exe", "", Rect { x: 0, y: 760, width: 1280, height: 40 }, [20, 20, 20], vec![el("button", "Start", 600, 765, 40, 30)]);
         bar.class = "Shell_TrayWnd".into();
@@ -155,6 +163,11 @@ impl SimDesktop {
             Some((n, w)) => self.popup = Some((n - 1, w)),
             None => {}
         }
+    }
+
+    /// The user clicked Allow in PKM, which runs in VS Code.
+    pub fn show_vscode(&mut self) {
+        self.windows.insert(0, win("Code.exe", "PKM - notes - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 760 }, [30, 30, 30], vec![el("edit", "Terminal", 10, 600, 900, 150)]));
     }
 
     pub fn show_password_dialog(&mut self) {
@@ -223,15 +236,15 @@ impl Desktop for SimDesktop {
     }
 
     fn front(&self) -> Option<Front> {
-        self.windows.first().map(|w| Front { id: w.title.len() as isize, rect: w.rect, area: w.rect })
+        self.windows.first().map(|w| Front { id: w.id, rect: w.rect, area: w.rect })
     }
 
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {
-        self.windows.iter().map(|w| (w.title.len() as isize, Self::info(w), w.rect)).collect()
+        self.windows.iter().map(|w| (w.id, Self::info(w), w.rect)).collect()
     }
 
     fn bring(&mut self, window: isize, to: Rect) -> Result<(), String> {
-        let i = self.windows.iter().position(|w| w.title.len() as isize == window).ok_or("no such window")?;
+        let i = self.windows.iter().position(|w| w.id == window).ok_or("no such window")?;
         if self.fixed.contains(&self.windows[i].app) {
             return Err("Windows does not let this window be moved".into());
         }
@@ -379,13 +392,48 @@ impl Desktop for SimDesktop {
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)> {
         let needle = app.to_lowercase();
         self.windows.iter().enumerate().filter(|(_, w)| w.app.to_lowercase().trim_end_matches(".exe") == needle.trim_end_matches(".exe")
-            || w.title.to_lowercase().contains(&needle)).map(|(i, w)| (i as isize, Self::info(w))).collect()
+            || w.title.to_lowercase().contains(&needle)).map(|(_, w)| (w.id, Self::info(w))).collect()
+    }
+
+    /// A new window opens, not in front (Windows often leaves that to the user), on the first screen.
+    fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
+        let name = |p: &str| p.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_string();
+        self.log.push(format!("start {} {}", name(file), argument.unwrap_or("")).trim_end().into());
+        let is_app = file.to_lowercase().ends_with(".exe");
+        let app = if is_app { name(file) } else { self.handler_of(file) };
+        let page = argument.map(|a| name(a.split("window ").last().unwrap_or(a))).unwrap_or_else(|| if is_app { "New".into() } else { name(file) });
+        let mut w = win(&app, &format!("{page} - {}", app.trim_end_matches(".exe")), Rect { x: 120, y: 90, width: 900, height: 560 }, [255, 255, 255], vec![el("edit", "Address", 130, 100, 700, 28), el("button", "Continue", 140, 300, 120, 30), el("edit", "Name", 140, 240, 300, 28), el("check box", "Remember me", 140, 340, 200, 24)]);
+        w.elements[0].value = Some(argument.unwrap_or(file).into());
+        self.windows.insert(1.min(self.windows.len()), w);
+        Ok(())
     }
 
     fn raise(&mut self, window: isize) -> Result<(), String> {
-        let w = self.windows.remove(window as usize);
+        let i = self.windows.iter().position(|w| w.id == window).ok_or("no such window")?;
+        let w = self.windows.remove(i);
         self.log.push(format!("focus {}", w.title));
         self.windows.insert(0, w);
         Ok(())
+    }
+}
+
+impl super::open::Shell for SimDesktop {
+    fn program(&self, exe: &str) -> Option<String> {
+        Some(match exe {
+            "msedge.exe" => r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".into(),
+            "notepad.exe" => r"C:\Windows\System32\notepad.exe".into(),
+            "explorer.exe" => r"C:\Windows\explorer.exe".into(),
+            "code.exe" => r"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe".into(),
+            _ => return None,
+        })
+    }
+    fn handler(&self, kind: &str) -> Option<String> {
+        self.program(match kind { "https" | ".html" => "msedge.exe", ".txt" => "notepad.exe", _ => "" })
+    }
+    fn is_folder(&self, path: &str) -> Option<bool> {
+        (!path.contains("missing")).then(|| path.ends_with("Documents"))
+    }
+    fn installed(&self, path: &str) -> bool {
+        path.starts_with(r"C:\Windows\") || path.starts_with(r"C:\Program Files") || path.contains(r"\AppData\Local\Programs\")
     }
 }

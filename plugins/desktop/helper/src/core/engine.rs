@@ -6,6 +6,7 @@
 use super::guard::{Interrupt, Stop};
 use super::keys::{self, Key};
 use super::motion::{self, Speed};
+use super::open::{self, Verdict};
 use super::screens::{self, Monitor};
 use super::{policy, Button, Desktop, Point, Rect, WindowInfo};
 use serde_json::{json, Value};
@@ -72,11 +73,11 @@ pub struct Context<'a> {
 #[derive(Debug)]
 pub struct Outcome {
     /// `completed`, `failed`, `interrupted` (the user took over), `paused` (pause or stop), `handoff`, `denied` (outside
-    /// the task's app limit).
+    /// the task's app limit), `blocked` (a window PKM never touches is there; the agent goes to another one).
     pub status: &'static str,
     pub results: Vec<Value>,
     pub reason: Option<String>,
-    /// `(kind, reason)`: `password`, `elevated`, `blocked-app`, `secure-desktop`, `agent`.
+    /// `(kind, reason)`: `password`, `elevated` (a prompt of Windows), `agent`.
     /// With the window it is about, when there is one.
     pub handoff: Option<(String, String, Option<WindowInfo>)>,
 }
@@ -86,6 +87,8 @@ enum Halt {
     Handoff(String, String, Option<WindowInfo>),
     /// Outside the task's app limit: refused, the model may try something else.
     Outside(String),
+    /// Not to be touched, but nothing the user has to do either: the right window can be brought up.
+    Blocked(String, WindowInfo),
     Failed(String),
 }
 
@@ -126,7 +129,7 @@ impl Run<'_, '_> {
     /// The window that gets the input may be used: not blocked (asked first, it wins), and inside the app limit.
     fn window_ok(&self, w: &WindowInfo) -> Result<(), Halt> {
         if let Some(reason) = policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
-            return Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason, Some(w.clone())));
+            return Err(if policy::prompt(w) { Halt::Handoff("elevated".into(), reason, Some(w.clone())) } else { Halt::Blocked(reason, w.clone()) });
         }
         policy::outside(w, self.ctx.only).map_or(Ok(()), |reason| Err(Halt::Outside(reason)))
     }
@@ -349,9 +352,13 @@ impl Run<'_, '_> {
                 // Together with what key_down still holds.
                 self.chord_ok(&self.held_keys.iter().chain(&chord).copied().collect::<Vec<_>>())?;
                 let typing = chord.iter().all(|k| !keys::is_modifier(*k)) && chord.len() == 1 && !matches!(chord[0], Key::Vk(keys::VK_RETURN | keys::VK_TAB | keys::VK_ESCAPE));
-                let mut seen = self.keyboard_ok(typing)?;
+                // Start opens over any window; PKM does nothing in the one below it.
+                let start = keys::opens_start(&chord) && self.held_keys.is_empty();
+                let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
                 for k in &chord {
-                    self.focus_ok(&mut seen, typing)?;
+                    if !start {
+                        self.focus_ok(&mut seen, typing)?;
+                    }
                     self.desktop.key(*k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(*k);
                 }
@@ -387,18 +394,46 @@ impl Run<'_, '_> {
                 let Some((window, info)) = inside.or(found.first()) else {
                     return Err(Halt::Failed(format!("no open window of {app}")));
                 };
-                if let Err(halt) = self.window_ok(info) {
-                    return Err(if matches!(halt, Halt::Outside(_)) { halt } else { Halt::Failed(format!("{} is blocked", info.title)) });
-                }
+                self.window_ok(info)?;
                 self.desktop.raise(*window).map_err(Halt::Failed)?;
                 self.wait(150)?;
                 (self.ctx.arrived)(self.desktop);
                 Ok(())
             }
+            "open" => self.open(a),
             "annotate" | "annotate_clear" => Ok(()),
             "handoff" => Err(Halt::Handoff("agent".into(), a["reason"].as_str().unwrap_or("the agent needs you").into(), None)),
             other => Err(Halt::Failed(format!("unknown action {other}"))),
         }
+    }
+
+    /// Starts a program, a document or an address, and brings its window to the front on the agent's screen.
+    fn open(&mut self, a: &Value) -> Result<(), Halt> {
+        let what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
+        match what.verdict {
+            Verdict::Yes => {}
+            Verdict::Review(_) if a["reviewed"] == true => {}
+            Verdict::Review(why) => return Err(Halt::Failed(format!("needs the user's review: {why}"))),
+            Verdict::No(why) => return Err(if policy::outside(&WindowInfo { app: what.app.clone(), ..Default::default() }, self.ctx.only).is_some() { Halt::Outside(why) } else { Halt::Failed(why) }),
+        }
+        let (before, front) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
+        self.desktop.start(&what.file, what.argument.as_deref()).map_err(Halt::Failed)?;
+        // A new window, or one of the same program that came to the front (a new tab): whichever program shows it.
+        for round in 0..100u32 {
+            self.wait(100)?;
+            let (now, active) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
+            let may = |w: &WindowInfo| self.window_ok(w).is_ok() && !policy::everywhere(w);
+            let new = now.iter().find(|(id, w, _)| may(w) && !before.iter().any(|(old, ..)| old == id));
+            let same = |w: &WindowInfo| !what.app.is_empty() && w.app.eq_ignore_ascii_case(&what.app);
+            let known = now.iter().find(|(id, w, _)| may(w) && same(w) && (Some(*id) == active && active != front || round >= 10));
+            if let Some((id, ..)) = new.or(known) {
+                self.desktop.raise(*id).map_err(Halt::Failed)?;
+                self.wait(150)?;
+                (self.ctx.arrived)(self.desktop);
+                return Ok(());
+            }
+        }
+        Err(Halt::Failed(format!("{} was opened, but no window of it came up within 10 s", what.shown)))
     }
 
     /// Release whatever this batch still holds (a takeover in the middle of a chord or a drag).
@@ -436,6 +471,10 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     Halt::Interrupted(_) => ("paused", Some("paused".to_string()), None, "paused".to_string()),
                     Halt::Handoff(kind, reason, window) => ("handoff", Some(reason.clone()), Some((kind, reason.clone(), window)), reason),
                     Halt::Outside(reason) => ("denied", Some(reason.clone()), None, reason),
+                    Halt::Blocked(reason, w) => {
+                        let reason = format!("{reason}. PKM does nothing in this window ({}); bring the one you need to the front with focus_app or open", if w.app.is_empty() { "unknown program" } else { &w.app });
+                        ("blocked", Some(reason.clone()), None, reason)
+                    }
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
                 results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error }));
@@ -517,7 +556,47 @@ mod tests {
         let notepad = d.element_center("Text editor");
         let blocked = vec!["notepad.exe".to_string()];
         let out = run(&mut d, &[json!({ "type": "click", "x": notepad.x, "y": notepad.y })], &ctx(&i, &blocked));
-        assert_eq!(out.handoff.unwrap().0, "blocked-app");
+        assert_eq!((out.status, out.handoff.is_none()), ("blocked", true));
+    }
+
+    /// The second test on the real PC: the user had allowed the task in PKM, so VS Code (blocked) was in front.
+    #[test]
+    fn a_blocked_window_in_front_does_not_stop_the_task() {
+        let i = Interrupt::default();
+        let blocked = vec!["code.exe".to_string()];
+        let page = r"C:\Users\someone\Local\pkm-desktop-test.html";
+        let mut d = SimDesktop::scene();
+        d.show_vscode();
+        let c = ctx(&i, &blocked);
+        let typed = run(&mut d, &[json!({ "type": "type", "text": "msedge" })], &c);
+        assert_eq!((typed.status, typed.handoff.is_none()), ("blocked", true));
+        assert!(typed.reason.unwrap().contains("focus_app or open"));
+        let out = run(&mut d, &[json!({ "type": "open", "app": "Microsoft Edge", "target": page, "newWindow": true })], &c);
+        assert_eq!((out.status, d.foreground().app.as_str()), ("completed", "msedge.exe"), "{out:?}");
+        assert!(d.foreground().title.contains("pkm-desktop-test.html") && d.log.iter().all(|l| !l.contains("in Code.exe")), "{:?}", d.log);
+        // Another window of the task, or Start, from the same situation.
+        for a in [json!({ "type": "focus_app", "app": "notepad" }), json!({ "type": "keypress", "keys": ["WIN"] })] {
+            let mut d = SimDesktop::scene();
+            d.show_vscode();
+            assert_eq!(run(&mut d, &[a], &c).status, "completed");
+        }
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "code" })], &c).status, "failed", "a blocked program is not opened either");
+    }
+
+    #[test]
+    fn open_starts_only_what_the_rules_and_the_user_allow() {
+        let i = Interrupt::default();
+        let mut d = SimDesktop::scene();
+        let setup = json!({ "type": "open", "target": r"C:\Users\me\Downloads\setup.exe" });
+        let out = run(&mut d, &[setup.clone()], &ctx(&i, &[]));
+        assert!(out.status == "failed" && out.reason.unwrap().contains("needs the user's review") && !d.log.iter().any(|l| l.starts_with("start")));
+        let mut reviewed = setup;
+        reviewed["reviewed"] = json!(true);
+        assert_eq!(run(&mut d, &[reviewed], &ctx(&i, &[])).status, "completed");
+        let only = vec!["notepad.exe".to_string()];
+        let c = Context { only: &only, ..ctx(&i, &[]) };
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "target": "https://example.com" })], &c).status, "denied");
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "notepad", "target": r"C:\a\b.txt" })], &c).status, "completed");
     }
 
     #[test]
@@ -608,7 +687,7 @@ mod tests {
         let click = |p: Point| json!({ "type": "click", "x": p.x, "y": p.y, "space": "screen" });
         assert_eq!(run(&mut d, &[click(send)], &c).status, "denied");
         let blocked = vec!["outlook.exe".to_string()];
-        assert_eq!(run(&mut d, &[click(send)], &Context { screens: &monitors, ..ctx(&i, &blocked) }).handoff.unwrap().0, "blocked-app");
+        assert_eq!(run(&mut d, &[click(send)], &Context { screens: &monitors, ..ctx(&i, &blocked) }).status, "blocked");
         d.show_password_dialog();
         d.place("msedge.exe", -900, 100);
         let field = d.element_center("Password");

@@ -92,6 +92,7 @@ pub fn fit(r: Rect, from: &Monitor, to: &Monitor, resizable: bool) -> Rect {
 }
 
 /// The rectangle around all screens.
+#[cfg(test)]
 pub fn desk(monitors: &[Monitor]) -> Rect {
     monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(b)).unwrap_or_default()
 }

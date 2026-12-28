@@ -103,6 +103,11 @@ pub fn forbidden(chord: &[Key]) -> Option<&'static str> {
     None
 }
 
+/// The Windows key alone goes to Windows (it opens Start), whatever window is in front.
+pub fn opens_start(chord: &[Key]) -> bool {
+    chord == [Key::Vk(VK_LWIN)]
+}
+
 /// Why a task limited to some apps never sends this chord (None: it may): Windows itself takes these, whatever window is
 /// in front, to switch to or start other apps.
 pub fn leaves_the_app(chord: &[Key]) -> Option<&'static str> {

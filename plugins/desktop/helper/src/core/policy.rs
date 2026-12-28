@@ -21,6 +21,11 @@ pub fn matches(pattern: &str, w: &WindowInfo) -> bool {
     app.trim_end_matches(".exe") == p || w.title.to_lowercase().contains(&p)
 }
 
+/// A sign-in, administrator or lock prompt of Windows: only the user can answer it, and nothing goes on before.
+pub fn prompt(w: &WindowInfo) -> bool {
+    ALWAYS.iter().take(4).any(|a| w.app.eq_ignore_ascii_case(a))
+}
+
 /// Why the agent may not act on this window (None: it may).
 pub fn refusal(w: &WindowInfo, blocked: &[String], allowed: &[String]) -> Option<String> {
     if w.own {

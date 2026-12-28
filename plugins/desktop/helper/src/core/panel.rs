@@ -64,6 +64,8 @@ pub enum Mark {
 pub struct Content {
     pub stop: String,
     pub title: String,
+    /// What it cost so far.
+    pub usage: String,
     pub steps: Vec<(Mark, String)>,
 }
 
@@ -80,7 +82,7 @@ impl Content {
             let mark = match s["state"].as_str()? { "done" => Mark::Done, "failed" => Mark::Failed, "now" => Mark::Now, "next" => Mark::Next, _ => return None };
             Some((mark, one_line(&s["text"], 600))).filter(|(_, text)| !text.is_empty())
         }).take(400).collect();
-        Content { stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), steps }
+        Content { stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), steps }
     }
     pub fn now(&self) -> Option<&str> {
         self.steps.iter().rev().find(|(m, _)| *m == Mark::Now).map(|(_, t)| t.as_str())
