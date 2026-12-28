@@ -99,7 +99,7 @@ export async function inspect(words: string[]): Promise<Report> {
       const usual = [...keys].some(([k, n]) => k !== "*" && n > total / 2);
       const names = [...keys].filter(([k, n]) => k === "*" || n >= need || total < 3 && known.has(k.toLowerCase()));
       // Ids beside words, very many keys, or none that most records have: the keys are data, such as people.
-      const data = keys.has("*") || keys.size > 120 || keys.size > 15 && !usual || names.length < keys.size / 3;
+      const data = path === "" ? keys.size > 200 : keys.has("*") || keys.size > 120 || keys.size > 15 && !usual || names.length < keys.size / 3;
       const told = data ? names.filter(([k, n]) => k === "*" || n > total * 0.5 || known.has(k.toLowerCase())) : names;
       for (const [k] of told) {
         const at = `${path}.${k}`, f = fields.get(at)!, shown = label ? `${label}.${k}` : k;
@@ -137,27 +137,28 @@ export async function inspect(words: string[]): Promise<Report> {
     const s = db.transaction(store, "readonly").objectStore(store);
     return { count: await wait(s.count()), records: await wait(s.getAll(undefined, most)) as Array<Record<string, any>> };
   };
-  let chats: Array<Record<string, any>> = [], folders: Array<Record<string, any>> = [], chains: Array<Record<string, any>> = [];
-  const wanted = names.filter(n => /conversation|folder|replychain/i.test(n)).slice(0, 24);
+  let chats: Array<Record<string, any>> = [], folders: Array<Record<string, any>> = [], chains: Array<Record<string, any>> = [], people: Array<Record<string, any>> = [];
+  const wanted = names.filter(n => /conversation|folder|:replychain-manager|profiles|people|contacts/i.test(n)).slice(0, 24);
   for (const name of wanted) {
     const db = await open(name);
     if (!db) { out.stores.push(`${mask(name)}: cannot be opened`); continue; }
     try {
       for (const store of [...db.objectStoreNames].slice(0, 12)) {
         const s = db.transaction(store, "readonly").objectStore(store), key = Array.isArray(s.keyPath) ? s.keyPath.map(mask).join(" + ") : s.keyPath ? mask(String(s.keyPath)) : "none";
-        const list = /^conversations$/i.test(store) ? chats : /^folders$/i.test(store) ? folders : /^replychains$/i.test(store) ? chains : null;
-        const { count, records } = await read(db, store, list === chats ? MOST : list ? 400 : 0);
+        const list = /^conversations$/i.test(store) ? chats : /^folders$/i.test(store) ? folders : /profiles|people|contacts/i.test(name) && people.length < 200 ? people : /^replychains(-v?\d+)?$/i.test(store) ? chains : null;
+        const { count, records } = await read(db, store, list === chats ? MOST : list === people ? 60 : list ? 400 : 0);
         out.stores.push(`${mask(name)} › ${mask(store)}: ${count} records, key ${key}, ${s.indexNames.length} indexes`);
+        if (list === people && records[0]) out.stores.push(`  its keys are ${kindOf(s.keyPath && !Array.isArray(s.keyPath) ? records[0][s.keyPath] : null)}`);
         if (list) for (const r of records) list.push(r);
       }
     } catch (error) { out.stores.push(`${mask(name)}: ${(error as Error).name}`); } finally { db.close(); }
   }
   // The same chat may be in several databases (one per language): the newest counts.
-  const at = (c: Record<string, any>) => Number(c.lastMessageTimeUtc) || Date.parse(c.lastMessageTimeUtc) || Number(c.lastMessage?.id) || Date.parse(c.lastMessage?.composetime ?? c.lastMessage?.composeTime) || 0;
+  const at = (c: Record<string, any>) => (Number(c.lastMessageTimeUtc) > 1.2e12 ? Number(c.lastMessageTimeUtc) : 0) || Number(c.lastMessage?.id) || Date.parse(c.lastMessage?.composetime ?? c.lastMessage?.composeTime) || 0;
   const byId = new Map<string, Record<string, any>>();
   for (const c of chats) { const id = String(c.id ?? ""); if (!byId.has(id) || at(c) > at(byId.get(id)!)) byId.set(id, c); }
   chats = [...byId.values()];
-  out.shapes = { conversations: shape(chats), folders: shape(folders), replychains: shape(chains) };
+  out.shapes = { conversations: shape(chats), folders: shape(folders), replychains: shape(chains), people: shape(people) };
 
   // ---- can the list be made of it?
   const count = (label: string, n: number | string) => { out.facts[label] = n; };
@@ -208,31 +209,6 @@ export async function inspect(words: string[]): Promise<Report> {
   out.marks = [...marks].filter(([t]) => /[a-z]{2}/i.test(t.replace(/\?/g, ""))).sort((a, b) => b[1] - a[1]).slice(0, 80).map(([t, n]) => `${t} ×${n}`);
   out.page["milliseconds this took"] = Math.round(performance.now() - began);
   return out;
-}
-
-/**
- * Whether the page shows the chat list, and who is signed in as Teams says it (shown to the user in PKM's settings only).
- * Runs in the page.
- */
-export async function ready(): Promise<{ lines: number; chats: number; account: string }> {
-  const lines = document.querySelectorAll("[role=treeitem]").length;
-  const wait = <T>(r: IDBRequest<T>) => new Promise<T | null>(resolve => { r.onsuccess = () => resolve(r.result); r.onerror = () => resolve(null); });
-  let name = "", chats = 0;
-  for (const { name: db } of await indexedDB.databases()) {
-    if ( !db || !/conversation-manager/.test(db)) continue;
-    const r = indexedDB.open(db);
-    r.onupgradeneeded = () => r.transaction?.abort();
-    const d = await wait(r);
-    if (!d) continue;
-    try {
-      const store = d.transaction("conversations", "readonly").objectStore("conversations"), count = wait(store.count()), own = wait(store.get("48:notes"));
-      chats += await count ?? 0;
-      name ||= String((await own as any)?.chatTitle?.shortTitle ?? "");
-    } catch { /* built otherwise */ } finally { d.close(); }
-  }
-  const label = document.getElementById("idna-me-control-avatar-trigger")?.getAttribute("aria-label") ?? "";
-  const address = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(label)?.[0] ?? "";
-  return { lines, chats, account: [name, address].filter(Boolean).join(" · ").slice(0, 120) || label.slice(0, 120) };
 }
 
 /** What in a finished report does not look like structure. Anything found: the report is not shown. */

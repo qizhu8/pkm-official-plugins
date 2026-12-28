@@ -1,15 +1,17 @@
 /**
  * pkm.teams: Microsoft Teams for PKM, through a hidden browser of PKM's own. The user's Teams window is never touched.
- * This version connects and checks what can be read. DESIGN.md has the whole; README.md is for the user.
+ * The user chooses chats; PKM tells them when something new is in one. DESIGN.md has the whole; README.md is for the user.
  *
- * - `service.ts`: the connection; `check.ts`: what runs in the Teams page (reads only).
+ * - `service.ts`: the connection; `listen.ts`: the chosen chats; `read.ts` and `check.ts`: what runs in the Teams page.
  */
 import { definePlugin, PkmCallError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { Connection, TeamsError, type Options } from "./service.js";
 
 /** For tests. */
 export { Connection } from "./service.js";
-export { inspect, leaks, ready, WORDS } from "./check.js";
+export { inspect, leaks, WORDS } from "./check.js";
+export { Listener } from "./listen.js";
+export { chats, ready } from "./read.js";
 
 let options: Options = {};
 export const useOptions = (o: Options) => { options = o; };
@@ -46,6 +48,12 @@ export default definePlugin({
       connect: user(async (c, p) => { await c.connect(typeof p.browser === "string" ? p.browser : undefined); return c.state(); }),
       disconnect: user(async c => { await c.disconnect(); return c.state(); }),
       show: user(async (c, p) => { await c.show(p.account === true); return c.state(); }),
+      reopen: user(async c => { await c.reopen(); return c.state(); }),
+      /** Names of all chats: only for the user's own page, on this computer. */
+      chats: user(c => c.chats()),
+      listen: user(async (c, p) => { await c.listen(String(p.id ?? "").slice(0, 300), p.on === true); return c.state(); }),
+      forget: user(async c => { await c.listener.forget(); return c.state(); }),
+      seen: user(async c => { await c.listener.seen(); return {}; }),
       check: user(c => c.check()),
     },
   },

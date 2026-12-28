@@ -481,7 +481,17 @@ test("hidden browsers: restarted when large and idle, closed when nobody uses th
   assert.equal(m.judge({ ...quiet, overSince: null, lastUse: now - 61 * min }, now), "keep", "an agent may still use it");
   assert.equal(m.judge({ ...quiet, overSince: null, lastUse: now - 61 * min, granted: false }, now), "close");
   const csv = '"msedge.exe","100","Console","1","312,456 K"\r\n"msedge.exe","101","Console","1","98.304 K"\r\n"other.exe","102","Console","1","5 K"\r\n';
-  assert.deepEqual(m.parseTasklist(csv, new Set([100, 101])), [312456, 98304]);
+  assert.deepEqual([...m.parseTasklist(csv, new Set([100, 101]))], [[100, 312456 * 1024], [101, 98304 * 1024]]);
+  // Windows' own counters: private memory, and what was asked for.
+  assert.match(m.privateQuery([100, 101]), /-Filter "IDProcess=100 or IDProcess=101"/);
+  assert.deepEqual(m.parsePrivate("100 50000000 90000000\r\n101 1000 2000\r\n102 7 7\r\nGet-CimInstance : Access denied\r\n", new Set([100, 101])), { bytes: new Map([[100, 50000000], [101, 1000]]), commit: 90002000 });
+});
+
+test("the browser of a plugin: its limit follows what it needs, and it is not restarted over and over", async () => {
+  const m = await load("memory"), min = 60_000, hour = 60 * min, now = 100 * hour;
+  assert.deepEqual([null, 0.6e9, 1.4e9, 2.9e9].map(m.appLimit), [3e9, 1.5e9, 1.4 * 1.4e9, 3e9]);
+  const over = { overSince: now - 4 * min, lastRestart: 0 };
+  assert.deepEqual([{ ...over, overSince: null }, { ...over, overSince: now - min }, over, { ...over, lastRestart: now - 5 * hour }, { ...over, lastRestart: now - 7 * hour }].map(s => m.judgeApp(s, now)), ["keep", "keep", "restart", "stop", "restart"]);
 });
 
 test("installed browsers: Edge first on Windows, none twice", async t => {

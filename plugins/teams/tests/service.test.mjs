@@ -4,18 +4,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Connection, leaks } from "../dist/index.js";
 
-const MINUTE = 60_000;
+const MINUTE = 60_000, LIST = () => ({ page: true, lines: 3, chats: 3, account: "Sam", open: 0, left: "" });
 
 function world({ store = {}, installed = true } = {}) {
-  const w = { now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { lines: 0, chats: 0, account: "" }, report: null };
+  const w = { now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { page: false, lines: 0, chats: 0, account: "", open: 0, left: "" }, looks: [], chats: [], report: null, memory: 0.7e9, cpu: 0 };
   const browser = {
-    state: () => ({ ...w.b, ...(w.b.window === "closed" ? {} : { since: w.since }) }),
+    state: ({ memory } = {}) => ({ ...w.b, ...(memory && w.b.window !== "closed" ? { memory: { bytes: w.memory, commit: null, rough: false, processes: [{ type: "renderer", bytes: w.memory }] }, cpuSeconds: w.cpu } : {}), ...(w.b.window === "closed" ? {} : { since: w.since }) }),
     browsers: () => ({ browsers: [{ id: "a", name: "Work" }, { id: "t", name: "My Teams" }] }),
     ask: () => { w.b.access = "asked"; return { access: "asked" }; },
     open: () => { if (w.b.window !== "hidden") { w.since = w.now; Object.assign(w.b, { window: w.broken ? "closed" : "hidden", page: w.lands ?? "app", forSignIn: false }); } },
     show: () => { if (w.noDisplay) throw Object.assign(new Error("no display"), { reason: "NO_DISPLAY" }); w.since = w.now; Object.assign(w.b, { window: "yours", page: "sign-in", forSignIn: true }); },
     end: () => { w.b = { access: "off", browser: null, window: "closed", page: null }; },
-    run: ({ args }) => ({ result: args.length ? w.report : w.list }),
+    rest: () => { w.b.page = "loading"; },
+    run: ({ script, args }) => ({ result: /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /consumptionHorizonBookmark|with a read mark/.test(script) ? w.report
+      : w.odd ? { ok: false, why: w.odd } : { ok: true, total: 5, names: {}, chats: args[0] ? [] : w.chats, looks: w.looks.filter(l => args[0]?.includes(l.id)) } }),
   };
   const ctx = {
     id: "pkm.teams", dataDir: "/", log: { warn: m => w.calls.push(`log ${m}`) },
@@ -51,14 +53,14 @@ test("without the browser plugin it says so", async () => {
   assert.equal((await world({ installed: false }).c.state()).browser, "missing");
 });
 
-test("no chats within 90 seconds is said, and the check works then too", async () => {
+test("no chats within three minutes is said, and the check works then too", async () => {
   const w = await world().connected();
-  assert.equal(await w.run(80), "starting");
+  assert.equal(await w.run(170), "starting");
   assert.equal(await w.run(15), "no-list");
   assert.equal((await w.c.state()).canCheck, true);
   assert.equal(w.store.connection.starts.at(-1).end, "no list");
   assert.equal(w.count("show"), 0, "no window for that");
-  w.list = { lines: 12, chats: 40, account: "Sam" };
+  w.list = LIST();
   assert.equal(await w.run(1), "on");
   assert.equal((await w.c.state()).account, "Sam");
 });
@@ -81,7 +83,7 @@ test("a sign-in page that passes by itself opens no window; one that stays opens
   await w.run(5);
   w.b.page = "app";
   w.lands = "app";
-  w.list = { lines: 3, chats: 3, account: "Sam" };
+  w.list = LIST();
   assert.equal(await w.run(5), "sign-in");
   assert.equal(await w.run(8), "on");
   assert.equal(w.b.window, "hidden");
@@ -89,7 +91,7 @@ test("a sign-in page that passes by itself opens no window; one that stays opens
 
 test("later sign-outs wait for the user, without a window from nowhere", async () => {
   const w = world();
-  w.list = { lines: 3, chats: 3, account: "Sam" };
+  w.list = LIST();
   await w.connected();
   assert.equal(await w.run(5), "on");
   await w.run(20 * 60);
@@ -100,7 +102,7 @@ test("later sign-outs wait for the user, without a window from nowhere", async (
 
 test("changing the account: the window stays until the user closes it", async () => {
   const w = world();
-  w.list = { lines: 3, chats: 3, account: "Sam" };
+  w.list = LIST();
   await w.connected();
   await w.run(3);
   await w.c.show(true);
@@ -129,14 +131,14 @@ test("a browser that keeps closing is not started all the time, and a restart of
   await w.run(10 * 60);
   assert.ok(w.count("open") >= 3 && w.count("open") <= 5, `${w.count("open")} starts in ten minutes`);
   w.broken = false;
-  w.list = { lines: 3, chats: 3, account: "Sam" };
+  w.list = LIST();
   await w.fresh().start();
   assert.equal(await w.run(3), "on");
 });
 
 test("the permission taken back: it ends", async () => {
   const w = world();
-  w.list = { lines: 3, chats: 3, account: "Sam" };
+  w.list = LIST();
   await w.connected();
   await w.run(3);
   w.b.access = "off";
@@ -149,7 +151,7 @@ test("a result that holds something private is not shown", async () => {
   assert.deepEqual(leaks(plain()), []);
   for (const bad of ["sam@contoso.com", "https://contoso.com", "19:abc123def4567890@thread.v2", "张伟", "eyJhbGci", "1700000000000", "8:orgid:0f5cc6f1-1111-4222-8333-000000000001x0f5cc6f111114222"]) assert.equal(leaks({ ...plain(), marks: [bad] }).length, 1, bad);
   const w = world();
-  w.list = { lines: 3, chats: 3, account: "Sam" };
+  w.list = LIST();
   await w.connected();
   await w.run(3);
   w.report = { ...plain(), marks: ["sam@contoso.com"] };

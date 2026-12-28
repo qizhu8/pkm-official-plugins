@@ -10,6 +10,8 @@ export interface LaunchOptions {
   headless?: boolean;
   /** Port of this window's proxy bridge on 127.0.0.1 (set when the identity has a proxy). */
   bridgePort?: number;
+  /** A hidden browser of another plugin (apps.ts): without the pages Edge's own extensions keep open (7 processes, about 50 MB). */
+  plain?: boolean;
   /** Agent audio (only with the user's audio grant): auto-accept "share this tab" for tab audio capture. */
   tabCapture?: boolean;
   /** Agent microphone: the page's microphone is this WAV file (Chromium's fake capture device). */
@@ -43,6 +45,7 @@ export function launchArgs(identity: Identity, userDataDir: string, o: LaunchOpt
     "--disable-sync", "--disable-features=ChromeWhatsNewUI,ChromeLabs,MediaRouter,DialMediaRouteProvider",
   ];
   if (o.headless) args.push("--headless=new", "--hide-scrollbars");
+  if (o.plain) args.push("--disable-component-extensions-with-background-pages");
   if (o.passwordStore) args.push(`--password-store=${o.passwordStore}`);
   if (e.locale) args.push(`--lang=${e.locale}`);
   if (e.userAgent) args.push(`--user-agent=${e.userAgent}`);

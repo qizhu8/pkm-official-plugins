@@ -456,6 +456,7 @@ PKM.i18n.register("zh-hans", {
   "rb.fact.memory": "内存",
   "rb.note.restarted": "PKM 于 {time} 重启了它以释放内存（{size}）。页面和登录都已恢复。",
   "rb.note.closed": "PKM 于 {time} 关闭了它：一小时无人使用。下次打开时页面会恢复。",
+  "rb.note.too-large": "PKM 在 {time} 关闭了它：占用内存过多（{size}）。",
   "rb.handoff.user": "由你接管",
   "rb.op.window.restarted": "为释放内存而重启",
   "rb.op.handoff": "接管了",

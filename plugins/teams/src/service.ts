@@ -6,28 +6,41 @@
  */
 import type { PluginContext } from "@pkm/sdk";
 import pkg from "../package.json" with { type: "json" };
-import { inspect, leaks, ready, WORDS, type Report } from "./check.js";
+import { inspect, leaks, WORDS, type Report } from "./check.js";
+import { Listener } from "./listen.js";
+import { attentionOf } from "@pkm/sdk/contracts/attention";
+import { chats, QUIET_PAGES, ready, type Chat, type Reading, type Ready } from "./read.js";
 
-const TIMER = "look", LOOK_MS = 60_000, SOON_MS = 1000;
+const TIMER = "look", LOOK_MS = 60_000, LISTEN_MS = 15_000, SOON_MS = 1000;
 /** On a sign-in page for this long: Teams wants something of the user. Single sign-on passes through in seconds. */
 const SIGN_IN_MS = 15_000;
 /** In Teams for this long: the user is done in the window PKM opened, and it goes away. */
 const DONE_MS = 8_000;
-const NO_LIST_MS = 90_000, CONNECTING_MS = 15 * 60_000, OPEN_AGAIN_MS = [5_000, 30_000, 5 * 60_000], MEMORY_MS = 5 * 60_000;
+const START_MS = 90_000, NO_LIST_MS = 3 * 60_000, CONNECTING_MS = 15 * 60_000, OPEN_AGAIN_MS = [5_000, 30_000, 5 * 60_000], MEMORY_MS = 10 * 60_000;
+/** Teams stores its data in another way than PKM knows, for this long: not just a start. */
+const CHANGED_MS = 3 * 60_000;
+const CHANGED = "pkm.teams/changed", BETA = /-/.test(pkg.version);
+/** Minutes after a start at which memory is noted for the check, and when Teams is ended for a minute to see what that saves. */
+const DIARY = [1, 4, 10, 30, 60], REST_AT = 63, REST_MS = 60_000;
 
 /** How one start went, for the check: hidden before and after signing in, or as a window. */
-export interface Start { at: number; hidden: boolean; end: "list" | "sign-in" | "no list" | "other page"; ms: number; afterSignIn: boolean }
-interface Kept { on: boolean; since: number; account?: string; starts: Start[]; most?: number }
+export interface Start { at: number; hidden: boolean; end: "list" | "sign-in" | "no list" | "other page"; ms: number; afterSignIn: boolean; cpu?: number }
+interface Memory { bytes: number; commit: number | null; rough: boolean; processes: Array<{ type: string; bytes: number }> }
+/** Memory at some minutes after a start, and the processor's part since the note before. */
+interface Note { minute: number; bytes: number; commit: number | null; rough: boolean; cpu: number | null; processes: string }
+interface Kept { on: boolean; since: number; account?: string; starts: Start[]; diary?: { start: number; notes: Note[]; cpu: number; at: number };
+  /** Teams ended for a minute: what the browser alone needs, and what coming back costs. */
+  rest?: { bytes: number; ms: number; cpu: number } | "failed"; quiet?: string }
 interface Browser {
   access: "off" | "asked" | "allowed" | "denied"; browser: { id: string; name: string } | null; window: "closed" | "hidden" | "yours"; page: "app" | "sign-in" | "other" | "loading" | null;
-  since?: number; forSignIn?: boolean; blocked?: boolean; memory?: number | null; cpuSeconds?: number | null;
+  since?: number; forSignIn?: boolean; blocked?: boolean; readMarksStopped?: number; allowedAt?: number; stopped?: { at: number; bytes: number | null }; memory?: Memory | null; cpuSeconds?: number | null;
 }
 /**
  * `off`; `asked`: waits for the user's yes; `starting`; `on`: Teams shows its chats; `sign-in`: Teams wants the user;
  * `window`: the user has it open; `refused`: signed in with a window but not without one; `no-list`: Teams is open without
- * chats; `failed`.
+ * chats; `changed`: its data looks different than PKM knows; `stopped`: PKM closed it, it needed too much memory; `failed`.
  */
-export type Phase = "off" | "asked" | "starting" | "on" | "sign-in" | "window" | "refused" | "no-list" | "failed";
+export type Phase = "off" | "asked" | "starting" | "on" | "sign-in" | "window" | "refused" | "no-list" | "changed" | "stopped" | "failed";
 
 export interface Options { now?: () => number; /** Tests: only `step` moves on. */ manual?: boolean; platform?: string }
 export class TeamsError extends Error { constructor(readonly reason: string, message: string) { super(message); } }
@@ -50,11 +63,20 @@ export class Connection {
   private failures = 0;
   private nextOpen = 0;
   private measured = 0;
+  private memory: number | null = null;
+  /** A chat was open in the page and could not be left. */
+  private stuck = 0;
+  private oddSince = 0;
+  private resting: { since: number; bytes: number; cpu: number; back?: number } | null = null;
+  readonly listener: Listener;
   private stepping: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
 
-  constructor(readonly ctx: PluginContext, private readonly o: Options = {}) { this.now = o.now ?? Date.now; }
+  constructor(readonly ctx: PluginContext, private readonly o: Options = {}) {
+    this.now = o.now ?? Date.now;
+    this.listener = new Listener(ctx, this.now, () => this.changed());
+  }
 
   private browser = <T>(method: string, params: Record<string, unknown> = {}, deadlineMs = 90_000) => this.ctx.call<T>("pkm.realbrowser.app", method, params, { deadlineMs });
   private async run<T>(fn: (...args: any[]) => Promise<T>, args: unknown[], timeoutMs: number): Promise<T> {
@@ -114,12 +136,16 @@ export class Connection {
     this.go(access === "allowed" ? "starting" : "asked");
     this.soon(0);
   }
-  /** Gives the browser back. It stays the user's, with its sign-in. */
+  /** After PKM closed it. */
+  async reopen() { this.nextOpen = this.failures = 0; this.go("starting"); await this.browser("open"); this.soon(0); }
+  /** Gives the browser back. It stays the user's, with its sign-in. What was chosen and heard goes. */
   async disconnect() {
     await this.browser("end").catch(async error => { if (await this.installed()) throw error; });
     await this.off();
   }
   private async off() {
+    await this.listener.clear();
+    this.resting = null;
     this.kept = FRESH();
     await this.save();
     await this.ctx.timers.cancel(TIMER);
@@ -158,11 +184,8 @@ export class Connection {
   private async next(): Promise<void> {
     const kept = await this.all();
     if (!kept.on) return;
-    const now = this.now(), b = this.seen = await this.browser<Browser>("state", now - this.measured > MEMORY_MS ? { memory: true } : {}, 20_000);
-    if (b.memory !== undefined) {
-      this.measured = now;
-      if ((b.memory ?? 0) > (kept.most ?? 0)) { kept.most = b.memory!; await this.save(); }
-    }
+    const now = this.now(), b = this.seen = await this.browser<Browser>("state", now - this.measured > MEMORY_MS || this.due(kept, now) ? { memory: true } : {}, 40_000);
+    if (b.memory) { this.measured = now; this.memory = b.memory.bytes; }
     if (b.access === "asked") return this.go("asked");
     if (b.access !== "allowed") {
       this.denied = b.access === "denied";
@@ -171,6 +194,9 @@ export class Connection {
     const key = `${b.window}:${b.since ?? ""}:${b.page}`;
     if (this.at.key !== key) this.at = { key, since: now };
     const here = now - this.at.since, whole = now - (b.since ?? now);
+    if (b.stopped) return this.go("stopped");
+    if (b.window === "hidden" && b.memory) await this.note(kept, b, now);
+    if (this.resting) return this.rested(kept, b, now);
     if (b.window === "closed") {
       if (now < this.nextOpen) return this.soon();
       this.go("starting");
@@ -191,14 +217,33 @@ export class Connection {
     }
     this.switching = false;
     if (b.page === "app") {
-      const r = await this.run(ready, [], 15_000).catch(() => null);
-      if (r && (r.lines > 0 || r.chats > 0)) {
+      const r = await this.run<Ready>(ready, [QUIET_PAGES], 15_000).catch(() => null);
+      if (r?.page && r.chats > 0) {
         await this.count(kept, b, "list", whole);
         this.failures = 0;
         if (r.account && r.account !== kept.account) { kept.account = String(r.account).slice(0, 120); await this.save(); this.changed(); }
+        // Teams opens the last chat by itself: it is left before anything else, and again when it comes back.
+        const quiet = r.open ? r.left ? "left" : "no way out" : kept.quiet ?? "none was open";
+        if (quiet !== kept.quiet) { kept.quiet = quiet; await this.save(); }
+        if (r.open && ++this.stuck < 10) return this.soon();
+        if (!r.open) this.stuck = 0;
+        const ids = await this.listener.ids(), read = await this.run<Reading>(chats, [ids], 15_000).catch((error): Reading => ({ ok: false, why: String((error as Error).message).slice(0, 100) }));
+        if (!read.ok) {
+          this.oddSince ||= now;
+          if (now - this.oddSince < CHANGED_MS) return this.soon(LISTEN_MS);
+          if (this.phase !== "changed") {
+            this.ctx.log.warn(`Teams stores its data differently: ${read.why}`);
+            await attentionOf(this.ctx).raise({ key: CHANGED, view: "pkm.teams/teams", severity: "warn", requiresAction: ids.length > 0, reason: { en: "Teams changed. PKM cannot read your chats until an update.", "zh-hans": "Teams 变了。更新之前，PKM 无法读取你的聊天。" } });
+          }
+          this.go("changed", read.why);
+          return this.soon(LOOK_MS);
+        }
+        if (this.oddSince) { this.oddSince = 0; await attentionOf(this.ctx).clear(CHANGED); }
+        await this.listener.hear(read.looks);
         this.go("on");
-        // The name may come a little later than the list.
-        return whole < 60_000 && !kept.account ? this.soon() : undefined;
+        if (BETA && whole > REST_AT * 60_000 && !kept.rest && kept.diary?.notes.length) return this.takeRest(b, now);
+        // At first often: a chat may open, or the account be known, a little later than the list.
+        return this.soon(whole < START_MS ? SOON_MS * 2 : ids.length ? LISTEN_MS : LOOK_MS);
       }
       if (whole > NO_LIST_MS) { await this.count(kept, b, "no list", whole); return this.go("no-list"); }
     } else if (b.page === "sign-in" && here >= SIGN_IN_MS) {
@@ -211,6 +256,50 @@ export class Connection {
     } else if (whole > NO_LIST_MS && b.page !== "sign-in") { await this.count(kept, b, "other page", whole); return this.go("no-list"); }
     if (this.phase !== "on" || b.page !== "app") this.go("starting");
     this.soon();
+  }
+
+  // ---- what it costs, for the check ---------------------------------------------------------------------------------------------
+
+  private minutes = (b: Browser, now: number) => (now - (b.since ?? now)) / 60_000;
+  private due(kept: Kept, now: number) {
+    const b = this.seen, d = kept.diary, minute = b?.window === "hidden" ? this.minutes(b, now) : 0;
+    return DIARY.some(m => minute >= m && !(d?.start === b?.since && d!.notes.some(n => n.minute >= m)));
+  }
+  private async note(kept: Kept, b: Browser, now: number) {
+    const minute = this.minutes(b, now), m = b.memory!, same = kept.diary?.start === b.since;
+    // A new start begins a new page, but the full hour of an earlier one is not thrown away for it.
+    if (!same && kept.diary?.notes.some(n => n.minute >= 60) || same && kept.diary!.notes.length && !DIARY.some(x => minute >= x && kept.diary!.notes.at(-1)!.minute < x)) return;
+    if (minute < 1) return;
+    const d = same ? kept.diary! : kept.diary = { start: b.since!, notes: [], cpu: 0, at: b.since! };
+    const kinds = new Map<string, number[]>();
+    for (const p of m.processes) kinds.set(p.type, [...kinds.get(p.type) ?? [], Math.round(p.bytes / 1e6)]);
+    const cpu = typeof b.cpuSeconds === "number" ? Math.max(0, b.cpuSeconds - d.cpu) / Math.max(1, (now - d.at) / 1000) : null;
+    d.notes.push({ minute: Math.round(minute * 10) / 10, bytes: m.bytes, commit: m.commit, rough: m.rough, cpu, processes: [...kinds].map(([k, list]) => `${k} ${list.join("+")}`).join(", ") });
+    d.cpu = b.cpuSeconds ?? d.cpu;
+    d.at = now;
+    await this.save();
+  }
+  private async takeRest(b: Browser, now: number) {
+    this.resting = { since: now, bytes: 0, cpu: b.cpuSeconds ?? 0 };
+    await this.browser("rest");
+    this.soon();
+  }
+  private async rested(kept: Kept, b: Browser, now: number): Promise<void> {
+    const r = this.resting!;
+    const end = async (rest: Kept["rest"]) => { kept.rest = rest; this.resting = null; await this.save(); this.changed(); this.soon(); };
+    if (b.window !== "hidden" || now - r.since > REST_MS * 5) { await this.browser("open").catch(() => undefined); return end("failed"); }
+    if (!r.back) {
+      if (now - r.since < REST_MS) return this.soon();
+      const m = await this.browser<Browser>("state", { memory: true }, 40_000);
+      Object.assign(r, { bytes: m.memory?.bytes ?? 0, cpu: m.cpuSeconds ?? 0, back: this.now() });
+      await this.browser("open");
+      return this.soon();
+    }
+    const list = b.page === "app" ? await this.run<Ready>(ready, [QUIET_PAGES], 15_000).catch(() => null) : null;
+    // The page itself is back: what is stored was there all the time.
+    if (!list?.page) return this.soon();
+    const m = await this.browser<Browser>("state", { memory: true }, 40_000);
+    return end({ bytes: r.bytes, ms: this.now() - r.back, cpu: Math.max(0, (m.cpuSeconds ?? 0) - r.cpu) });
   }
 
   /** Each start of the browser counts once. */
@@ -234,9 +323,35 @@ export class Connection {
       if (await this.installed()) own = (this.o.platform ?? process.platform) === "linux" ? [] : (await this.browser<{ browsers: typeof own }>("browsers", {}, 30_000)).browsers.filter(b => /teams/i.test(b.name)).slice(0, 3);
       else browser = "missing";
     }
-    const last = kept.starts.filter(s => s.hidden && s.end === "list").at(-1);
-    return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, open: this.seen?.window === "yours", uses: this.seen?.browser?.name ?? "",
-      canCheck: kept.on && this.seen?.window === "hidden" && this.seen.page === "app", listMs: last?.ms ?? null, memory: this.seen?.memory ?? kept.most ?? null };
+    const last = kept.starts.filter(s => s.hidden && s.end === "list").at(-1), b = this.seen, ready = b?.window === "hidden" && b.page === "app";
+    return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, open: b?.window === "yours", uses: b?.browser?.name ?? "",
+      canCheck: BETA && kept.on && ready && !this.resting, canList: this.phase === "on" && !this.resting, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
+      memory: this.memory, needed: b?.stopped?.bytes ?? null,
+      /** Until the check has all its figures, in minutes. */
+      wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, ...await this.listener.state() };
+  }
+
+  // ---- the chats ----------------------------------------------------------------------------------------------------------------
+
+  /** Every chat, for the page where the user chooses. Read now, given to that page, and not kept. */
+  async chats() {
+    const read = await this.read(null);
+    await this.listener.rename(read.chats);
+    return { chats: read.chats, total: read.total };
+  }
+  private async read(ids: string[] | null) {
+    if (this.phase !== "on" || this.resting) throw new TeamsError("not-open", "Teams is not ready in PKM now");
+    const read = await this.run<Reading>(chats, [ids], 60_000);
+    if (!read.ok) throw new TeamsError("changed", `Teams stores its chats differently: ${read.why}`);
+    return read;
+  }
+  async listen(id: string, on: boolean) {
+    if (!on) return this.listener.put(id, null);
+    // The name comes from Teams, not from the page that asks.
+    const chat = (await this.read(null)).chats.find((c: Chat) => c.id === id);
+    if (!chat) throw new TeamsError("no-chat", "Teams does not have this chat any more");
+    await this.listener.put(id, { ...chat, name: chat.name || "?" });
+    this.soon(0);
   }
 
   /** The check: a text to copy. It holds no name, text, id or address; what looks like one stops it. */
@@ -244,7 +359,14 @@ export class Connection {
     const kept = await this.all();
     const b = this.seen = await this.browser<Browser>("state", { memory: true }, 30_000);
     if (b.window !== "hidden" || b.page !== "app") throw new TeamsError("not-open", "Teams is not open in PKM now");
-    const report = tidy(await this.run(inspect, [WORDS], 60_000)), bad = leaks(report);
+    const report = tidy(await this.run(inspect, [WORDS], 60_000)), list = await this.run<Reading>(chats, [null], 60_000).catch((error): Reading => ({ ok: false, why: String((error as Error).message) }));
+    report.facts["the list as PKM makes it"] = list.ok ? "ok" : list.why;
+    if (list.ok) {
+      for (const [how, n] of Object.entries(list.names)) report.facts[`names from ${how}`] = n;
+      for (const kind of ["person", "group", "meeting", "channel"]) report.facts[`${kind}: chats, without a name, unread`] = [list.chats, list.chats.filter(c => !c.name), list.chats.filter(c => c.unread)].map(l => l.filter(c => c.kind === kind).length).join(", ");
+      report.facts["without a name, active within a year"] = list.chats.filter(c => !c.name && c.at > this.now() - 365 * 86_400_000).length;
+    }
+    const bad = leaks(report);
     if (bad.length) {
       this.ctx.log.warn(`Teams check: ${bad.length} lines did not look like structure`);
       throw new TeamsError("not-plain", `The result is not shown: ${bad.length} lines did not look like plain structure. Tell PKM's developers this number.`);
@@ -258,18 +380,21 @@ function tidy(r: Report): Report {
   const list = (v: unknown) => Array.isArray(v) ? v.slice(0, 200).map(String) : [];
   const flat = (v: unknown) => Object.fromEntries(Object.entries((v ?? {}) as object).slice(0, 80).map(([k, x]) => [k, typeof x === "number" || typeof x === "boolean" ? x : String(x)]));
   return { page: flat(r?.page), databases: list(r?.databases), stores: list(r?.stores), marks: list(r?.marks), facts: flat(r?.facts) as Report["facts"],
-    shapes: Object.fromEntries(["conversations", "folders", "replychains"].map(k => [k, list(r?.shapes?.[k])])) };
+    shapes: Object.fromEntries(["conversations", "folders", "replychains", "people"].map(k => [k, list(r?.shapes?.[k])])) };
 }
 
-const mb = (n: number | null | undefined) => n ? `${Math.round(n / 1e6)} MB` : "unknown";
+const mb = (m: { bytes: number; commit?: number | null; rough?: boolean } | null | undefined) => m ? `${Math.round(m.bytes / 1e6)} MB${m.rough ? " (too high: shared memory counted in every process)" : " private"}${m.commit ? `, ${Math.round(m.commit / 1e6)} MB asked for` : ""}` : "unknown";
 function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number): string {
   const part = (title: string, lines: string[]) => [`## ${title}`, ...(lines.length ? lines : ["nothing found"]), ""];
   const flat = (o: Record<string, unknown>) => Object.entries(o).map(([k, v]) => `${k}: ${v}`);
   return [
     `PKM Teams check ${version}, ${process.platform}. Counts, field names and kinds of values only.`, "",
     ...part("Starts", kept.starts.map(s => `${s.hidden ? "without a window" : "as a window"}${s.afterSignIn ? ", after signing in" : ""}: ${s.end}, ${(s.ms / 1000).toFixed(1)} s, ${Math.round((now - s.at) / 60_000)} minutes ago`)),
-    ...part("Browser", [`memory now: ${mb(b.memory)}, most seen: ${mb(Math.max(kept.most ?? 0, b.memory ?? 0))}`,
-      `open for: ${Math.round((now - (b.since ?? now)) / 60_000)} minutes, processor time: ${typeof b.cpuSeconds === "number" ? `${Math.round(b.cpuSeconds)} s` : "unknown"}`, `another site was stopped: ${b.blocked ? "yes" : "no"}`]),
+    ...part("Memory and processor", [
+      `now, ${Math.round((now - (b.since ?? now)) / 60_000)} minutes after the start: ${mb(b.memory)}`,
+      ...DIARY.map(m => { const n = kept.diary?.notes.find(n => n.minute >= m); return `memory after ${m} minutes: ${n ? `${mb(n)}, processor ${n.cpu === null ? "unknown" : `${(n.cpu * 100).toFixed(1)} % of one core since the line before`}; ${n.processes}` : "not yet"}`; }),
+      `Teams ended for a minute: ${!kept.rest ? "not yet" : kept.rest === "failed" ? "did not work" : `the browser alone ${mb({ bytes: kept.rest.bytes })}, back after ${(kept.rest.ms / 1000).toFixed(1)} s and ${Math.round(kept.rest.cpu)} s of processor time`}`]),
+    ...part("Not seen by others", [`a chat that Teams opened by itself: ${kept.quiet ?? "unknown"}`, `read marks Teams wanted to send, stopped by PKM: ${b.readMarksStopped ?? 0}`, `another site was stopped: ${b.blocked ? "yes" : "no"}`]),
     ...part("Page", flat(r.page)), ...part("Can the list be made", flat(r.facts)), ...part("Databases", r.databases), ...part("Stores", r.stores),
     ...Object.entries(r.shapes).flatMap(([name, lines]) => part(`Fields of ${name}`, lines)), ...part("Parts of the page", r.marks),
   ].join("\n");

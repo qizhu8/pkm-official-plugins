@@ -21,7 +21,7 @@ import type { Classification } from "./page.js";
 import { checkExit, parseProxyUrl, proxyLabel, startBridge } from "./proxy.js";
 import { parseSite, SiteApprovals, siteOf } from "./sites.js";
 import { accountOf, adopt, type Program, programId, programOf, programs, signsInByItself, used } from "./programs.js";
-import { browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, occupied } from "./memory.js";
+import { appLimit, browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, judgeApp, measure, occupied, SETTLED_MS } from "./memory.js";
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
 import { BrowserWindow, languagesFile } from "./window.js";
 import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
@@ -70,7 +70,7 @@ const appHost: Host = {
   running: id => [...windows.values()].find(w => w.identity.id === id && w.alive),
   launch: (ctx, p, by) => launch(ctx, p, by),
   revoke: id => { grants.revoke({ identityId: id }); siteApprovals.remove(id); void refreshIndicators(); },
-  memory: w => browserMemory(w.cdp),
+  memory: w => measure(w.cdp),
   audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
 };
 const apps = new PluginApps(appHost);
@@ -212,7 +212,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
     }
     try {
       const w = await BrowserWindow.launch(ctx, identity, ready.path, ready.profile, {
-        headless: !!p.headless, passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
+        headless: !!p.headless, plain: !!p.headless && !!apps.ownerOf(identity.id), passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
       }, bridge, p.windowId);
       windows.set(w.id, w);
       w.activity = logOf(identity.id);
@@ -254,9 +254,9 @@ async function openPages(w: BrowserWindow, { urls, active }: { urls: string[]; a
 }
 
 /** What PKM did with a hidden browser on its own, for its Details. */
-const notes = new Map<string, { at: number; what: "restarted" | "closed"; bytes: number | null }>();
+const notes = new Map<string, { at: number; what: "restarted" | "closed" | "too-large"; bytes: number | null }>();
 const restarting = new Set<string>();
-const memory = new Map<string, { overSince: number | null; lastRestart: number }>();
+const memory = new Map<string, { overSince: number | null; lastRestart: number; settled?: number | null; since?: number }>();
 
 /** Close a hidden browser and open it again with the same profile, window id, grants and pages. */
 async function restartHidden(ctx: PluginContext, w: BrowserWindow, bytes: number | null) {
@@ -284,10 +284,11 @@ async function mayInterrupt(w: BrowserWindow): Promise<boolean> {
 async function tendHidden(ctx: PluginContext) {
   for (const w of [...windows.values()]) {
     if (!w.alive || !w.options.headless || w.identity.burn) continue;
-    const bytes = await browserMemory(w.cdp).catch(() => null), now = Date.now(), m = memory.get(w.id) ?? { overSince: null, lastRestart: 0 };
+    if (apps.keeps(w.identity.id)) { await tendApp(ctx, w); continue; }
+    const bytes = await browserMemory(w.cdp, HIDDEN_LIMIT).catch(() => null), now = Date.now(), m = memory.get(w.id) ?? { overSince: null, lastRestart: 0 };
     m.overSince = bytes !== null && bytes > HIDDEN_LIMIT ? m.overSince ?? now : null;
     memory.set(w.id, m);
-    const what = judge({ bytes, ...m, lastUse: w.lastUse, granted: grants.covers(w.identity.id, w.id).agent || apps.keeps(w.identity.id) }, now);
+    const what = judge({ bytes, ...m, lastUse: w.lastUse, granted: grants.covers(w.identity.id, w.id).agent }, now);
     if (what === "keep" || !await mayInterrupt(w)) continue;
     if (what === "restart") {
       m.lastRestart = now; m.overSince = null;
@@ -299,6 +300,25 @@ async function tendHidden(ctx: PluginContext) {
       await w.close();
     }
   }
+}
+
+/** The hidden browser of another plugin: see `judgeApp`. */
+async function tendApp(ctx: PluginContext, w: BrowserWindow) {
+  const now = Date.now(), m = memory.get(w.id) ?? { overSince: null, lastRestart: 0 };
+  memory.set(w.id, m);
+  if (m.since !== w.startedAt) { m.since = w.startedAt; m.settled = undefined; m.overSince = null; }
+  await apps.tend(w);
+  const settle = m.settled === undefined && now - w.startedAt >= SETTLED_MS;
+  const bytes = await browserMemory(w.cdp, settle ? 0 : appLimit(m.settled ?? null)).catch(() => null);
+  if (settle) m.settled = bytes;
+  m.overSince = bytes !== null && bytes > appLimit(m.settled ?? null) ? m.overSince ?? now : null;
+  const what = judgeApp(m, now);
+  if (what === "keep" || !await mayInterrupt(w)) return;
+  notes.set(w.identity.id, { at: now, what: what === "stop" ? "too-large" : "restarted", bytes });
+  if (what === "stop") return apps.stop(w, bytes);
+  m.lastRestart = now;
+  await restartHidden(ctx, w, bytes).catch(error => ctx.log.warn(`restart of a hidden browser: ${(error as Error).message}`));
+  memory.set(w.id, m);
 }
 
 function onWindowClosed(ctx: PluginContext, w: BrowserWindow) {
@@ -414,7 +434,7 @@ function knownSite(w: BrowserWindow, site: string): boolean {
 async function authorizeSite(ctx: PluginContext, w: BrowserWindow, call: CallInfo, site: string, url: string, approval?: string) {
   const decision = await ctx.call<AuthorizeResult>("pkm.authorize", "check", {
     action: "realbrowser.navigate", resource: site, readOnly: false, arguments: { site }, ...(approval ? { approval } : {}),
-    request: { title: `Open ${site} in "${w.identity.name}"`, detail: { windowId: w.id, identity: w.identity.name, actor: actorOf(call), site, url } },
+    request: { title: `Open ${site} in "${w.identity.name}"`, detail: { windowId: w.id, identity: w.identity.name, actor: actorOf(call), site, url, lasts: "until-ended", endIn: { en: "My browser › Agents", "zh-hans": "我的浏览器 › 智能体" } } },
     details: { windowId: w.id, actor: actorOf(call) },
   });
   if (decision.decision === "allow") siteApprovals.approve(w.identity.id, site);
@@ -647,7 +667,7 @@ async function askAccess(ctx: PluginContext, needs: { identityId: string; window
       feature: { en: "Real Browser", "zh-hans": "真实浏览器" },
       action: { en: `Lets ${who} ${en} “${identity.name}” for ${minutes} min (sites it has not visited still ask). ${means.en}`, "zh-hans": `允许 ${who} ${zh}“${identity.name}”${minutes} 分钟（未访问过的网站仍会询问）。${means["zh-hans"]}` },
       kind: needs.kind === "cookies" ? "read" : "command", grant: needs.kind === "cookies" ? "read" : "execute",
-      askedBy: { kind: "agent", name: who, names: { en: who, "zh-hans": who } }, identityId: identity.id, windowId: needs.windowId, access: needs.kind, minutes } });
+      askedBy: { kind: "agent", name: who, names: { en: who, "zh-hans": who } }, identityId: identity.id, windowId: needs.windowId, access: needs.kind, minutes, lasts: "minutes", lastsMinutes: minutes } });
   accessAsks.set(key, { approvalId: a.id, identityId: identity.id, windowId: needs.windowId, kind: needs.kind, minutes, state: "pending", at: Date.now(), actor });
   void ctx.publish("realbrowser.access.changed", { identityId: identity.id }, { durable: false }).catch(() => undefined);
   return { approvalId: a.id, denied: false };

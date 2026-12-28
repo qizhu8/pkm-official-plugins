@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "Teams"
   },
-  "description": "Optional (Preview): Microsoft Teams for PKM. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. This version connects and checks what PKM can read; choosing the chats PKM listens to comes next. Off by default; needs Real Browser. No bot, app registration or admin.",
-  "version": "0.4.0",
+  "description": "Optional (Preview): choose Microsoft Teams chats, and PKM tells you when something new is in them, also on your phone with Phone notifications. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. It opens no chat, marks nothing as read and writes nothing. Off by default, every chat off; needs Real Browser. No bot, app registration or admin.",
+  "version": "0.5.0-beta.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -19,6 +19,18 @@
     "capabilities": {
       "pkm.kernel": 1,
       "pkm.realbrowser.app": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.attention": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.notify.phone": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.settings": {
         "major": 1,
         "optional": true
       }
@@ -55,7 +67,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "680cb845d713abc4c2177f2a2a2946d045c5da4ee7947b0edcc23146c582a1ad",
+    "dist/index.js": "41ecfaea6b563ba311742759eb0d1d48ebea70ee342cd9a40328ba2608f9c3fd",
     "ui/app.js": "5c4ca3c8c6ca17d4ead535456764d993660408992ec6bdf0b49f90839c364720",
     "ui/index.html": "62c62c0fae5c83672e6baa874fb9aedad4608dc6890e5d19fa6012662da188fc",
     "ui/locales/en.js": "ba130b19ddfa2ab5ad13a2cde031d2768ee657e5e59cc3d3268d543364cf4995",

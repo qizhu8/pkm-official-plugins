@@ -73,10 +73,12 @@ test("connect, check, and nobody else gets in", { skip, timeout: 240_000 }, asyn
   const { text } = await tm("check");
   if (process.env.PKM_SHOW_CHECK) console.log(text);
   for (const secret of SECRETS) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `"${secret}" is in the check:\n${text}`);
-  for (const fact of [/without a window: list, /, /memory now: \d+ MB/, /^chats without system ones and deleted ones: 60$/m, /^with a ready title \(chatTitle\.shortTitle\): 5\d$/m, /^whose last message has text: 59$/m,
-    /^lines that carry a chat id: 20$/m, /^visible: true$/m, /Teams:conversation-manager:react-web-client:\?/, /conversations: 64 records, key id, 1 indexes/, /^chatTitle\.shortTitle: in \d+ of/m,
-    /^messageMap\.\*\.content: in 12 of 12: text 12/m, /^lastMessage\.imdisplayname: in \d+ of \d+: text/m, /^chats: chat id 19:…@thread\.tacv2 \/ /m, /^chat-list-item ×20$/m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
-  assert.equal(teams.log.some(l => l.includes("/opened")), false, "no chat was opened");
+  for (const fact of [/without a window: list, /, /^chats without system ones and deleted ones: 64$/m, /^with a ready title \(chatTitle\.shortTitle\): 5\d$/m, /^whose last message has text: 59$/m, /^the list as PKM makes it: ok$/m, /^names from person: 1$/m, /^names from none: 1$/m, /^person: chats, without a name, unread: \d+, 0, \d+$/m,
+    /^visible: false$/m, /^chat headers: 0$/m, /^a chat that Teams opened by itself: left$/m, /^read marks Teams wanted to send, stopped by PKM: 3$/m, /^now, 0 minutes after the start: \d+ MB private/m, /Teams:conversation-manager:react-web-client:\?/, /conversations: 68 records, key id, 1 indexes/, /replychains-#: 12 records/, /^displayName: in 4 of 4: text 4/m, /its keys are person id 8:orgid/, /^chatTitle\.shortTitle: in \d+ of/m,
+    /^messageMap\.\*\.content: in 12 of 12: text 12/m, /^lastMessage\.imdisplayname: in \d+ of \d+: text/m, /^chats: chat id 19:…@thread\.tacv2 \/ /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
+  // Teams opened a chat by itself: on a hidden page, left at once for the page Calls; and nobody was told that it was read.
+  assert.deepEqual(teams.log.filter(l => /\/(opened|quiet|clicked)/.test(l)), ["POST teams.cloud.microsoft/opened?visible=hidden", "POST teams.cloud.microsoft/quiet?20c3"]);
+  assert.deepEqual(teams.log.filter(l => /consumptionhorizon/.test(l)), []);
 
   // Agents and the user's older grants do not reach it; the user can.
   await assert.rejects(rb("grants.grant", { identityId: own.id, kinds: ["control"], minutes: 5 }), /only for the plugin pkm\.teams/);
@@ -100,6 +102,54 @@ test("connect, check, and nobody else gets in", { skip, timeout: 240_000 }, asyn
   assert.deepEqual([s.phase, s.account], ["off", ""]);
   assert.deepEqual((await rb("state")).windows, []);
   assert.equal((await rb("state")).identities.find(i => i.id === own.id).usedBy, null);
+});
+
+test("choose chats, and be told what is new in them", { skip, timeout: 240_000 }, async t => {
+  const { teams, tm, own, allow, phase, kernel, restart, scratch } = await setup(t, {});
+  await tm("connect", { browser: own.id });
+  await allow();
+  await phase("on");
+  const { chats } = await tm("chats"), by = name => chats.find(c => c.name === name);
+  assert.equal(chats.length, 63, "all but the system's and the deleted one");
+  assert.deepEqual(chats.map(c => c.at), chats.map(c => c.at).toSorted((a, b) => b - a), "recent first");
+  assert.deepEqual([by("Orion › General").kind, by("Orion › Launch").kind, by("Kim Falcon").kind, by("Alice Zhang 5").kind, by("Contoso merger 7").kind], ["channel", "channel", "person", "meeting", "channel"]);
+  assert.deepEqual([by("Orion › General").at, chats.filter(c => !c.name).map(c => c.id)], [0, ["19:nameless@thread.v2"]]);
+  let s = await tm("state");
+  assert.deepEqual([s.chosen, s.heard], [[], []], "all off");
+  const group = by("Alice Zhang 3") ?? chats.find(c => c.id.startsWith("19:a1b2c33@")), person = by("Alice Zhang 1"), other = by("Alice Zhang 2");
+  await tm("listen", { id: group.id, on: true });
+  s = await tm("listen", { id: person.id, on: true });
+  assert.deepEqual(s.chosen.map(c => c.name).sort(), [group.name, person.name].sort());
+  await assert.rejects(tm("listen", { id: "19:invented@thread.v2", on: true }), /does not have this chat/);
+  await new Promise(r => setTimeout(r, 4000));
+  // In a chosen one; in one that is off; one's own; one that was read elsewhere at once.
+  teams.happens({ id: group.id, from: "Wei Zhang" });
+  teams.happens({ id: other.id, from: "Wei Zhang" });
+  teams.happens({ id: person.id, from: "Alice Zhang", mine: true });
+  s = await until("the news", async () => { const x = await tm("state"); return x.heard.length && x; }, 60_000);
+  assert.deepEqual(s.heard.map(({ at, ...h }) => h), [{ name: group.name, kind: group.kind, from: "Wei Zhang" }]);
+  teams.happens({ id: person.id, from: "Alice Zhang", read: true });
+  const items = async () => (await kernel().call("capabilities.call", { capability: "pkm.attention", method: "list", params: {} })).items.filter(i => i.key.startsWith("pkm.teams/"));
+  assert.deepEqual((await items()).map(i => [i.key, i.count]), [["pkm.teams/new", 1]]);
+  assert.doesNotMatch(JSON.stringify(await items()), /Zhang|merger/, "others see a number, no names");
+  // Kept: the chosen ones and who wrote when. No text, and nothing of the chats that are off, anywhere in PKM.
+  const files = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? e.name === "profile" || e.name === "profile-edge" ? [] : files(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []);
+  const kept = files(path.join(scratch, "root")).filter(f => !/identities\//.test(f)).map(f => fs.readFileSync(f, "latin1")).join("\n");
+  assert.ok(kept.includes(group.name));
+  for (const name of [other.name, "Kim Falcon", "Orion", "salary"]) assert.ok(!kept.includes(name), `“${name}” is stored`);
+  // Agents and other callers: nothing.
+  await assert.rejects(kernel().call("capabilities.call", { capability: "pkm.teams", method: "chats", params: {}, actor: "mcp:external/x" }).then(r => { throw new Error(`answered ${Object.keys(r)}`); }), e => !/answered/.test(e.message));
+
+  await restart();
+  s = await phase("on");
+  assert.deepEqual([s.chosen.length, s.heard.length], [2, 1], "after a restart too, and told once");
+  // Teams changes how it stores things: said, not guessed.
+  teams.happens({ id: group.id, from: "Wei", break: true });
+  await until("a refusal to guess", () => tm("chats").then(() => false, e => /stores its chats differently/.test(e.message)));
+  s = await tm("forget");
+  assert.deepEqual(s.heard, []);
+  s = await tm("disconnect");
+  assert.deepEqual([s.chosen, s.heard], [[], []]);
 });
 
 test("a sign-in opens a window once, which goes by itself; a refusal without a window is said", { skip, timeout: 240_000 }, async t => {

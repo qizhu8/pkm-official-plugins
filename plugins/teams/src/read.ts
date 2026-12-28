@@ -1,0 +1,158 @@
+/**
+ * What runs in the Teams page (Teams on the web, 2026-12). Each function runs there on its own: it must not use anything
+ * from outside itself. They read the page and what Teams stored in the browser. The only thing one of them does to the
+ * page is to leave a chat that Teams opened by itself (`ready`).
+ *
+ * Teams keeps a database for each kind of data, person and language: `Teams:conversation-manager:react-web-client:
+ * <tenant>:<person>:<language>` with the store `conversations`. Store names may get a number (`replychains-3`), so they are
+ * looked for by pattern, and every reader says `why` when it does not find what it knows, instead of guessing.
+ */
+
+export interface Ready { /** Teams' own page is there: its left bar, or the list. */ page: boolean; lines: number; chats: number; account: string; /** Chats open in the page now, and whether one was left just now. */ open: number; left: string }
+
+/** Fixed ids of Teams' own apps in its left bar. Calls first: it is part of Teams, Calendar brings Outlook with it. */
+export const QUIET_PAGES = ["20c3440d-c67e-4420-9f80-0e50c39693df", "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"];
+
+/** Is the list there, who is signed in, and is a chat open? Then the page goes elsewhere: an open chat may count as read. */
+export async function ready(pages: string[]): Promise<Ready> {
+  const lines = document.querySelectorAll("[role=treeitem]").length;
+  const wait = <T>(r: IDBRequest<T>) => new Promise<T | null>(resolve => { r.onsuccess = () => resolve(r.result); r.onerror = () => resolve(null); });
+  let name = "", chats = 0;
+  for (const { name: db } of await indexedDB.databases()) {
+    if (!db || !/:conversation-manager:/.test(db)) continue;
+    const r = indexedDB.open(db);
+    r.onupgradeneeded = () => r.transaction?.abort();
+    const d = await wait(r);
+    if (!d) continue;
+    try {
+      const kept = [...d.objectStoreNames].find(s => /^conversations(-v?\d+)?$/.test(s)) ?? "", store = d.transaction(kept, "readonly").objectStore(kept), count = wait(store.count()), own = wait(store.get("48:notes"));
+      chats += await count ?? 0;
+      name ||= String((await own as any)?.chatTitle?.shortTitle ?? "");
+    } catch { /* built otherwise */ } finally { d.close(); }
+  }
+  const label = document.getElementById("idna-me-control-avatar-trigger")?.getAttribute("aria-label") ?? "";
+  const address = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(label)?.[0] ?? "";
+  const button = (id: string) => document.getElementById(id) ?? document.querySelector<HTMLElement>(`[data-tid$="${id}"]`);
+  const open = document.querySelectorAll("[id^=chat-header-], [id^=message-pane-layout-], [id^=new-message-]").length;
+  let left = "";
+  if (open) for (const id of pages) {
+    const e = button(id);
+    if (!e) continue;
+    e.click();
+    left = id;
+    break;
+  }
+  return { page: lines > 0 || pages.some(button), lines, chats, account: [name, address].filter(Boolean).join(" · ").slice(0, 120) || label.slice(0, 120), open, left };
+}
+
+export type Kind = "person" | "group" | "meeting" | "channel";
+export interface Chat { id: string; kind: Kind; /** Empty: Teams has no name for it here. */ name: string; /** Last activity, 0: none known. */ at: number; unread: boolean }
+export interface Look { id: string; at: number; read: number; mine: boolean; from: string }
+export type Reading = { ok: false; why: string } | { ok: true; total: number; chats: Chat[]; looks: Look[]; names: Record<string, number> };
+
+/**
+ * The chats. Without `ids`: all of them, for the page where the user chooses. With `ids`: only these are read, for new
+ * messages. `why`: Teams stores them otherwise than PKM knows.
+ */
+export async function chats(ids: string[] | null): Promise<Reading> {
+  const wait = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+  const open = (name: string) => new Promise<IDBDatabase | null>(resolve => {
+    const r = indexedDB.open(name);
+    r.onupgradeneeded = () => r.transaction?.abort();
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); resolve(r.result); };
+    r.onerror = r.onblocked = () => resolve(null);
+  });
+  const all = (await indexedDB.databases()).map(d => d.name ?? ""), own = all.filter(n => /:conversation-manager:/.test(n));
+  if (!own.length) return { ok: false, why: "no database of chats" };
+  type Raw = Record<string, any>;
+  const text = (v: unknown) => typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+  /** A name: not JSON, not an id. */
+  const name = (v: unknown) => { const t = text(v); return /^[[{<]/.test(t) || /^(19|8|48|28):/.test(t) ? "" : t.slice(0, 80); };
+  const time = (v: unknown) => { const n = typeof v === "number" ? v : /^\d{13}$/.test(text(v)) ? Number(v) : /^\d{4}-/.test(text(v)) ? Date.parse(text(v)) : 0; return n > 1.2e12 && n < 4e12 ? n : 0; };
+  const last = (c: Raw) => Math.max(time(c.lastMessageTimeUtc), time(c.lastMessage?.id), time(c.lastMessage?.originalArrivalTime), time(c.lastMessage?.composeTime ?? c.lastMessage?.composetime));
+  const known = new Map<string, Raw>(), me = new Set<string>();
+  let total = 0, stores = 0, odd = 0;
+  for (const n of own) {
+    const db = await open(n);
+    if (!db) continue;
+    try {
+      // The name, or the name with a number when a new version of Teams moved it.
+      const names = [...db.objectStoreNames], store = names.find(s => s === "conversations") ?? names.find(s => /^conversations-v?\d+$/.test(s));
+      if (!store) continue;
+      stores++;
+      const s = db.transaction(store, "readonly").objectStore(store);
+      const [count, records] = await Promise.all([wait(s.count()), ids ? Promise.all(ids.map(id => wait(s.get(id)))) : wait(s.getAll())]);
+      total = Math.max(total, count);
+      const person = /:([0-9a-f]{8}-[0-9a-f-]{27}):[a-z-]+$/i.exec(n)?.[1];
+      if (person) me.add(`8:orgid:${person}`);
+      for (const c of records as Raw[]) {
+        if (!c) continue;
+        if (typeof c.id !== "string" || typeof c.threadProperties !== "object") { odd++; continue; }
+        // The same chat in another language's database: the newer one.
+        if (!known.has(c.id) || last(c) > last(known.get(c.id)!)) known.set(c.id, c);
+      }
+    } finally { db.close(); }
+  }
+  if (!stores) return { ok: false, why: "no store of chats" };
+  if (!total) return { ok: false, why: "no chats stored" };
+  if (odd > known.size || (!ids && ![...known.values()].some(c => last(c)))) return { ok: false, why: "chats are stored differently" };
+
+  const horizon = (c: Raw) => time(text(c.properties?.consumptionhorizon).split(";")[0]);
+  const by = (c: Raw) => { const m = c.lastMessage ?? {}; for (const k of ["creator", "from", "fromUserId", "imdisplaynameId"]) { const id = /8:orgid:[0-9a-f-]{36}/i.exec(text(m[k]))?.[0]; if (id) return id; } return ""; };
+  const called = (c: Raw) => { for (const [k, v] of Object.entries(c.lastMessage ?? {})) if (/^(im|from)?display_?name(intoken)?$/i.test(k) && name(v)) return name(v); return ""; };
+  const mine = (c: Raw) => c.lastMessage?.isSentByCurrentUser === true || me.has(by(c));
+  if (ids) return { ok: true, total, chats: [], names: {}, looks: [...known.values()].map(c => ({ id: c.id, at: last(c), read: horizon(c), mine: mine(c), from: called(c) })) };
+
+  // ---- names: Teams' own title; for people without one the last sender, the people it knows, or the line in the list
+  const people = new Map<string, string>(), names: Record<string, number> = { title: 0, topic: 0, person: 0, line: 0, none: 0 };
+  for (const c of known.values()) if (by(c) && called(c) && !me.has(by(c))) people.set(by(c), called(c));
+  const others = (c: Raw): string[] => {
+    const list = Array.isArray(c.members) ? c.members.map((m: Raw) => text(m?.id)) : [];
+    const pair = /^19:([0-9a-f-]{36})_([0-9a-f-]{36})@unq/i.exec(c.id);
+    return [...new Set([...list, ...(pair ? [`8:orgid:${pair[1]}`, `8:orgid:${pair[2]}`] : [])])].filter(id => /^8:orgid:/.test(id) && !me.has(id));
+  };
+  const real = [...known.values()].filter(c => /^19:/.test(c.id) && String(c.threadProperties?.isdeleted ?? c.threadProperties?.isDeleted) !== "true");
+  const missing = new Set(real.filter(c => c.threadProperties.threadType === "chat" && !name(c.chatTitle?.shortTitle) && !name(c.threadProperties.topic)).flatMap(c => others(c).slice(0, 4)).filter(id => !people.has(id)));
+  if (missing.size) for (const n of all.filter(n => /:(profiles|people-[^:]*|[^:]*contacts-manager|[^:]*users?-manager)(:|$)/.test(n)).slice(0, 8)) {
+    const db = await open(n);
+    if (!db) continue;
+    try {
+      for (const store of [...db.objectStoreNames].slice(0, 6)) {
+        const s = db.transaction(store, "readonly").objectStore(store), first = await wait(s.openCursor());
+        const key = text(first?.primaryKey), form = /^8:orgid:/.test(key) ? (id: string) => id : /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(key) ? (id: string) => id.slice(8) : null;
+        if (!form || !first || !Object.keys(first.value ?? {}).some(k => /^displayname$/i.test(k))) continue;
+        const list = [...missing].filter(id => !people.has(id)).slice(0, 600);
+        const found = await Promise.all(list.map(id => wait(s.get(form(id)))));
+        list.forEach((id, i) => { const v = found[i] as Raw, k = Object.keys(v ?? {}).find(k => /^displayname$/i.test(k)); if (k && name(v[k])) people.set(id, name(v[k])); });
+      }
+    } catch { /* built otherwise */ } finally { db.close(); }
+  }
+  const lines = new Map<string, string>();
+  for (const line of document.querySelectorAll<HTMLElement>("[role=treeitem]")) {
+    const id = /19:[\w-]+@[\w.]+/.exec([line, ...line.querySelectorAll("*")].flatMap(e => [...e.attributes].map(a => a.value)).join("\n"))?.[0];
+    const title = line.querySelector("[id*=title], [data-tid*=title]")?.textContent;
+    if (id && name(title)) lines.set(id, name(title));
+  }
+  const out: Chat[] = [];
+  for (const c of real) {
+    const p = c.threadProperties, type = p.threadType, channel = type === "space" || type === "topic" || /@thread\.(tacv2|skype)$/.test(c.id), left = others(c);
+    const kind: Kind = channel ? "channel" : type === "meeting" || /^19:meeting_/.test(c.id) ? "meeting" : /@unq\./.test(c.id) || (Array.isArray(c.members) && c.members.length <= 2 && !name(p.topic)) ? "person" : "group";
+    let called = "", how = "none";
+    const say = (h: string, v: string) => { if (!called && v) { called = v; how = h; } };
+    if (channel) {
+      // A team is its first channel; a channel belongs to a team.
+      const team = name(p.spaceThreadTopic) || name(known.get(text(p.spaceId) || text(c.parentId))?.threadProperties?.spaceThreadTopic), topic = name(p.topic) || (type === "space" ? "General" : "");
+      say("topic", team && topic ? `${team} › ${topic}` : team || topic);
+    } else {
+      if (kind === "meeting") say("topic", name(p.topic));
+      say("title", name(c.chatTitle?.shortTitle));
+      say("topic", name(p.topic));
+      say("line", lines.get(c.id) ?? "");
+      say("person", left.map(id => people.get(id) ?? "").filter(Boolean).slice(0, 3).join(", "));
+    }
+    names[how]++;
+    out.push({ id: c.id, kind, name: called, at: last(c), unread: horizon(c) > 0 && last(c) > horizon(c) && !mine(c) });
+  }
+  out.sort((a, b) => b.at - a.at);
+  return { ok: true, total, chats: out.slice(0, 2500), looks: [], names };
+}

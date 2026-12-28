@@ -190,11 +190,15 @@ export class BrowserWindow {
   /** Whether the identity changes what pages, frames and workers see: then each is set up before its first script. */
   private get emulated() { return targetCommands(this.identity.emulation, this.engineUserAgent, "page").length > 0; }
 
-  /** Attach to the tabs, and to service and shared workers only when they need the emulation. */
+  /** Set up service and shared workers before they run (apps.ts): they send on their own, not through a page. */
+  private guardWorker: ((sessionId: string) => Promise<unknown>) | null = null;
+  async guardWorkers(guard: (sessionId: string) => Promise<unknown>) { this.guardWorker = guard; await this.autoAttach(); }
+
+  /** Attach to the tabs, and to service and shared workers only when they need the emulation or a guard. */
   private async autoAttach() {
-    const wait = this.emulated || this.muted || !!this.options.tabCapture || this.indicator.agent || this.indicator.recording;
+    const wait = !!this.guardWorker || this.emulated || this.muted || !!this.options.tabCapture || this.indicator.agent || this.indicator.recording;
     await this.cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: wait, flatten: true,
-      filter: [{ type: "page" }, ...(this.emulated ? [{ type: "service_worker" }, { type: "shared_worker" }] : []), { exclude: true }] });
+      filter: [{ type: "page" }, ...(this.emulated || this.guardWorker ? [{ type: "service_worker" }, { type: "shared_worker" }] : []), { exclude: true }] });
   }
 
   /**
@@ -242,10 +246,19 @@ export class BrowserWindow {
     if (!left && this.holdTimer) { clearInterval(this.holdTimer); this.holdTimer = null; }
   }
 
+  /** Set for a hidden window that is minimized while nobody looks: its page counts as hidden, so it draws nothing. */
+  sleeps = false;
+  async minimize(on: boolean) {
+    const targetId = this.activeTarget ?? [...this.tabs.keys()][0];
+    const { windowId } = await this.cdp.send("Browser.getWindowForTarget", { targetId }, undefined, 5000);
+    await this.cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: on ? "minimized" : "normal" } }, undefined, 5000);
+  }
+
   /** A live view shows this window: loading, icons and sound of its tabs are followed while it does. */
   show(on: boolean) {
     if (this.showing === on) return;
     this.showing = on;
+    if (this.sleeps) void this.minimize(!on).catch(() => undefined);
     if (on) {
       this.hold("Page", "view");
       for (const s of this.pageSessions()) this.listen(s);
@@ -475,6 +488,7 @@ export class BrowserWindow {
         for (const domain of ["Page", "Network"] as const) if (this.held(domain)) work.push(send(`${domain}.enable`));
         if (this.fit) work.push(this.fitSession(sessionId));
       } else if (type === "iframe" && this.options.tabCapture) work.push(send("Page.enable"));
+      if (this.guardWorker && (type === "service_worker" || type === "shared_worker")) work.push(this.guardWorker(sessionId));
       const children = this.childAttach(type);
       if (children) work.push(send("Target.setAutoAttach", children));
       const kind = type === "page" ? "page" : type === "iframe" ? "iframe" : "worker";

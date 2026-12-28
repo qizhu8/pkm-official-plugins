@@ -456,6 +456,7 @@ PKM.i18n.register("en", {
   "rb.fact.memory": "Memory",
   "rb.note.restarted": "PKM restarted it at {time} to free memory ({size}). Its pages and sign-ins came back.",
   "rb.note.closed": "PKM closed it at {time}: nobody had used it for an hour. Its pages open again next time.",
+  "rb.note.too-large": "PKM closed it at {time}: it needed too much memory ({size}).",
   "rb.handoff.user": "you took over",
   "rb.op.window.restarted": "restarted to free memory",
   "rb.op.handoff": "took over",

@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
-  "version": "0.9.0",
+  "version": "0.9.1-beta.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -813,7 +813,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "c1176272867383605ee746fdbf393f7d9f81bb60c597dd22adf918cf7afd5600",
+    "dist/index.js": "9d24f64bc83a4e5ffef452c4043cb5d09d0e2df71e0c62f712efd8b1e06b6943",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "ui/app.js": "0ab2a6a69ca1192f1614fce6b7778497786481444b392e8390c72dbfc2637ba9",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
@@ -823,7 +823,7 @@
     "ui/index.html": "ccfc64c1050c0542f4d3703712ef2e23f3ec6a5999f21edec5ceb411c0da4d68",
     "ui/locales/ar.js": "2d37c39c6b3ca99472d58975d8fd4afbf07ad07c694cfd400e2aed91c2c0eda1",
     "ui/locales/de.js": "31aa9a278f6bf3ab8ee977d8c31ba4150a0fe2363dd1cfc00ddfbb1aa9bd8895",
-    "ui/locales/en.js": "54ed904ffaac4befbaa761cd21094f8651b38743ef92ab8e0454d25bfbb0803e",
+    "ui/locales/en.js": "ce67a0acd519e829c141da07ad119aad63ce1a7d0fab25b7edc12f38fc68f413",
     "ui/locales/es.js": "6a6b1e63f565206c6fff75487a2c037b6bbc402f45b2b4c31c68891acf86cfcd",
     "ui/locales/fr.js": "19765f2236dc2b6c15729774af057558efc146d65a422861b0cbb009adc4bdd7",
     "ui/locales/it.js": "43e2dd09fa5b8884fefd738d605a80f76775c4d347eaba491239f75da72eb61c",
@@ -831,7 +831,7 @@
     "ui/locales/ko.js": "8f68e4cd2f38bfedd02346a0b1b4835dac569ad6e44aea23817af6cf21bb0fcf",
     "ui/locales/pt-br.js": "da36708e2dfa423a482b573f394ef4ba453670bd9f0cd18bac4514d1d7d7e4e1",
     "ui/locales/ru.js": "2fd3b8488b7b75d6d42ee5d80448b214772b7937983a2eed06ce023f1b8d092a",
-    "ui/locales/zh-hans.js": "74701b7fed6702538054cba76212aeb7b1f52dc12bccf3a927b4302a2a905cae",
+    "ui/locales/zh-hans.js": "01910d5d2fd7014cfaa9a9e1a46944e4667cd90b22d787155501d591452fcd63",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

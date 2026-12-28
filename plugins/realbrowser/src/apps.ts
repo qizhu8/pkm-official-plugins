@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import type { CdpEvent } from "./cdp.js";
+import type { Memory } from "./memory.js";
 import type { Identity } from "./model.js";
 import type { BrowserWindow } from "./window.js";
 
@@ -23,10 +24,15 @@ export interface Site {
   hosts: string[];
   /** Hosts (with everything below them) where one signs in. */
   signIn: string[];
+  /** Requests that would tell others that the user read something: never sent from the hidden page. */
+  readMarks: string[];
+  /** Where the user ends it. */
+  place: { en: string; "zh-hans": string };
 }
 const START_TEAMS = "https://teams.cloud.microsoft/";
 export const SITES: Record<string, Site> = {
-  teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"] },
+  teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"],
+    readMarks: ["*consumptionhorizon*"], place: { en: "Settings › Teams", "zh-hans": "设置 › Teams" } },
 };
 export type PageKind = "app" | "sign-in" | "other" | "loading";
 export function kindOf(site: Site, url: string): PageKind {
@@ -42,7 +48,7 @@ export function kindOf(site: Site, url: string): PageKind {
 const TOKEN = /eyJ[\w-]{8,}\.[\w-]{8,}|[\w+/-]{200,}/;
 const MAX_SCRIPT = 200_000, MAX_RESULT = 400_000, MAX_RUN_MS = 60_000, ASK_MS = 15 * 60_000;
 
-export interface App { site: string; /** None yet: it is made when the user allowed it. */ browser: string | null; approval?: string; allowedAt?: number; /** To be kept open. */ wanted?: boolean }
+export interface App { site: string; /** None yet: it is made when the user allowed it. */ browser: string | null; approval?: string; allowedAt?: number; /** To be kept open. */ wanted?: boolean; /** PKM closed it: it needed too much memory. */ stopped?: { at: number; bytes: number | null } }
 /** By plugin. `made`: the browser made for it, used again when it asks again. */
 interface Kept { apps: Record<string, App>; made: Record<string, string> }
 
@@ -55,7 +61,7 @@ export interface Host {
   launch(ctx: PluginContext, p: { identity: string; headless: boolean }, by: string): Promise<BrowserWindow>;
   /** Ends what agents may do with this browser. */
   revoke(identity: string): void;
-  memory(w: BrowserWindow): Promise<number | null>;
+  memory(w: BrowserWindow): Promise<Memory | null>;
   audit(entry: { actor: string; op: string; identity?: string; window?: string; outcome: string; detail?: unknown }): void;
 }
 
@@ -121,10 +127,16 @@ export class PluginApps {
     if (!plugin) return;
     // A restarted one keeps its id.
     this.blocked.delete(w.id);
+    this.unread.delete(w.id);
     const cookies = this.carried.get(identity);
     this.carried.delete(identity);
     if (cookies) await w.setCookies(cookies).catch(() => undefined);
-    if (w.options.headless) await this.guard(w, SITES[this.kept!.apps[plugin].site]);
+    if (w.options.headless) {
+      await this.guard(w, SITES[this.kept!.apps[plugin].site]);
+      // Minimized before Teams is in it: a hidden page draws nothing, and an app does not take its messages for read.
+      w.sleeps = true;
+      await w.minimize(true).catch(error => this.host.ctx().log.warn(`browser of ${plugin}: ${(error as Error).message}`));
+    }
     w.onClosed(() => {
       this.forSignIn.delete(w.id);
       this.changed(plugin);
@@ -137,11 +149,21 @@ export class PluginApps {
 
   /** Hidden pages go nowhere but to the app and its sign-in; a page they open in a new tab is closed. */
   private async guard(w: BrowserWindow, site: Site) {
-    const patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }];
+    const marks = site.readMarks.map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks];
+    const isMark = site.readMarks.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*"), "i"));
+
     const send = (method: string, params: Record<string, unknown>, session?: string) => w.cdp.send(method, params, session, 10_000).catch(() => undefined);
     w.cdp.on((e: CdpEvent) => {
       if (e.method === "Fetch.requestPaused") {
         const { requestId, request, frameId } = e.params;
+        if (isMark.some(r => r.test(String(request?.url ?? "")))) {
+          this.unread.set(w.id, (this.unread.get(w.id) ?? 0) + 1);
+          // Answered here as if it had worked, so that the app does not try again and again.
+          const origin = String(request.headers?.Origin ?? request.headers?.origin ?? "");
+          void send("Fetch.fulfillRequest", { requestId, responseCode: 200, body: Buffer.from("{}").toString("base64"), responseHeaders: [{ name: "content-type", value: "application/json" },
+            ...(origin ? [{ name: "access-control-allow-origin", value: origin }, { name: "access-control-allow-credentials", value: "true" }] : [])] }, e.sessionId);
+          return;
+        }
         const main = w.tabs.has(frameId), kind = kindOf(site, String(request?.url ?? ""));
         if (!main || kind === "app" || kind === "sign-in") void send("Fetch.continueRequest", { requestId }, e.sessionId);
         else {
@@ -154,6 +176,32 @@ export class PluginApps {
       }
     });
     await Promise.all(w.pageSessions().map(s => send("Fetch.enable", { patterns }, s)));
+    // A page's own workers send through the page; service and shared workers on their own.
+    await w.guardWorkers(session => send("Fetch.enable", { patterns: marks }, session));
+  }
+  /** Read marks that were not sent, by window. */
+  private unread = new Map<string, number>();
+  private collected = new Set<string>();
+
+  /** Once a minute, for a hidden one: the start's garbage goes, and an Edge that put its page to sleep goes on. */
+  async tend(w: BrowserWindow) {
+    const session = w.pageSessions()[0], start = `${w.id}:${w.startedAt}`;
+    if (!session) return;
+    await w.cdp.send("Page.setWebLifecycleState", { state: "active" }, session, 5000).catch(() => undefined);
+    if (this.collected.has(start) || Date.now() - w.startedAt < 3 * 60_000) return;
+    this.collected.add(start);
+    await w.cdp.send("HeapProfiler.collectGarbage", {}, session, 30_000).catch(() => undefined);
+  }
+  /** It needs too much memory: closed until the user opens it again. */
+  async stop(w: BrowserWindow, bytes: number | null) {
+    const plugin = this.ownerOf(w.identity.id);
+    if (!plugin) return;
+    const app = (await this.all())[plugin];
+    app.wanted = false;
+    app.stopped = { at: Date.now(), bytes };
+    await this.save();
+    this.stopped.add(w.id);
+    await w.close();
   }
   private blocked = new Set<string>();
 
@@ -211,8 +259,8 @@ export class PluginApps {
     if (!app || !browser) return { access, browser: null, window: "closed", page: null };
     if (w) await w.sync().catch(() => undefined);
     const page = w ? kindOf(SITES[app.site], w.listTabs().find(t => t.active)?.url ?? "") : null;
-    return { access, browser: { id: browser.id, name: browser.name }, window: !w ? "closed" : w.options.headless ? "hidden" : "yours", page,
-      ...(w ? { since: w.startedAt, forSignIn: this.forSignIn.has(w.id), blocked: this.blocked.has(w.id) } : {}), ...(w && memory ? { memory: await this.host.memory(w).catch(() => null), cpuSeconds: await cpuSeconds(w) } : {}) };
+    return { access, ...(app.allowedAt ? { allowedAt: app.allowedAt } : {}), ...(app.stopped ? { stopped: app.stopped } : {}), browser: { id: browser.id, name: browser.name }, window: !w ? "closed" : w.options.headless ? "hidden" : "yours", page,
+      ...(w ? { since: w.startedAt, forSignIn: this.forSignIn.has(w.id), blocked: this.blocked.has(w.id), readMarksStopped: this.unread.get(w.id) ?? 0 } : {}), ...(w && memory ? { memory: await this.host.memory(w).catch(() => null), cpuSeconds: await cpuSeconds(w) } : {}) };
   }
 
   /** Ask the user. `browser`: one of theirs; without it one is made for this app once they allowed it. */
@@ -231,10 +279,10 @@ export class PluginApps {
     const approval = await ctx.call<{ id: string }>("pkm.approvals", "request", {
       title: title.en, action: "realbrowser.app", resource: wanted?.id ?? key, arguments: { plugin, site: key, browser: wanted?.id ?? null }, operationId: `app:${plugin}:${Date.now()}`, timeoutMs: ASK_MS,
       detail: {
-        title, feature: { en: "Real Browser", "zh-hans": "真实浏览器" }, kind: "read", grant: "read",
+        title, feature: { en: "Real Browser", "zh-hans": "真实浏览器" }, kind: "read", grant: "read", lasts: "until-ended", endIn: site.place,
         action: {
-          en: `Keeps ${site.name} open in the browser “${browser}”, without a window, signed in as you. ${name} can read what ${site.name} shows you there. Nothing but ${site.name} and Microsoft's sign-in opens in it. Agents and other plugins cannot use it, and nobody gets its passwords or cookies. Until you end it.`,
-          "zh-hans": `在浏览器“${browser}”里保持打开 ${site.name}，不显示窗口，用你的账号登录。${name} 可以读取 ${site.name} 在那里显示给你的内容。它只会打开 ${site.name} 和 Microsoft 登录页。智能体和其他插件不能使用它，也没有人能得到其中的密码和 Cookie。直到你结束为止。`,
+          en: `Keeps ${site.name} open in the browser “${browser}”, without a window, signed in as you. ${name} can read what ${site.name} shows you there. Nothing but ${site.name} and Microsoft's sign-in opens in it. Agents and other plugins cannot use it, and nobody gets its passwords or cookies. Until you end it in ${site.place.en}.`,
+          "zh-hans": `在浏览器“${browser}”里保持打开 ${site.name}，不显示窗口，用你的账号登录。${name} 可以读取 ${site.name} 在那里显示给你的内容。它只会打开 ${site.name} 和 Microsoft 登录页。智能体和其他插件不能使用它，也没有人能得到其中的密码和 Cookie。直到你在“${site.place["zh-hans"]}”中结束为止。`,
         },
         target: { en: `The browser “${browser}”`, "zh-hans": `浏览器“${browser}”` },
         askedBy: { kind: "plugin", name: by, names: { en: by, "zh-hans": by } }, task: { kind: "adhoc" },
@@ -248,7 +296,7 @@ export class PluginApps {
   open(plugin: string) {
     return this.inTurn(plugin, async () => {
       const app = await this.allowed(plugin), site = SITES[app.site], ctx = this.host.ctx();
-      if (!app.wanted) { app.wanted = true; await this.save(); }
+      if (!app.wanted || app.stopped) { app.wanted = true; delete app.stopped; await this.save(); }
       let w = this.host.running(app.browser);
       if (w && !w.options.headless) {
         if (!this.forSignIn.has(w.id)) return;
@@ -263,6 +311,14 @@ export class PluginApps {
       await w.sync();
       const kind = kindOf(site, w.listTabs()[0]?.url ?? "");
       if (kind === "loading" || kind === "other") await w.cdp.send("Page.navigate", { url: site.start }, w.sessionOf().sessionId, 30_000);
+    });
+  }
+
+  /** Hidden with an empty page: Teams ends, the browser stays. `open` brings it back. */
+  rest(plugin: string) {
+    return this.inTurn(plugin, async () => {
+      const app = await this.allowed(plugin), w = this.host.running(app.browser);
+      if (w?.options.headless) await w.cdp.send("Page.navigate", { url: "about:blank" }, w.sessionOf().sessionId, 30_000);
     });
   }
 
@@ -346,6 +402,7 @@ export function appApi(apps: PluginApps, host: Host) {
     browsers: m(async plugin => ({ browsers: host.identities().filter(i => !i.burn && [null, plugin].includes(apps.ownerOf(i.id))).map(i => ({ id: i.id, name: i.name })) })),
     ask: m(async (plugin, p, name) => apps.ask(plugin, await name(), p)),
     open: m(async plugin => { await apps.open(plugin); return after(plugin); }),
+    rest: m(async plugin => { await apps.rest(plugin); return after(plugin); }),
     show: m(async plugin => { await apps.show(plugin); return after(plugin); }),
     close: m(async plugin => { await apps.close(plugin); return after(plugin); }),
     end: m(async plugin => { await apps.end(plugin); return after(plugin); }),
