@@ -173,6 +173,7 @@
     $("pretend").hidden = !disguised;
     if (disguised) setText($("pretendText"), e.country ? t("rb.pretend.is", { country: countryName(e.country) }) : t("rb.pretend.other"));
     for (const s of document.querySelectorAll(".rb-part")) s.hidden = s.dataset.part !== part;
+    renderLabel(i, w);
     renderAgentBar(i, w);
     renderStart(i, w);
     renderLive(i, w);
@@ -200,6 +201,24 @@
 
   const opText = op => (OPS.includes(op) ? t(`rb.op.${op}`) : op);
   const clock = ms => new Date(ms).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+  // The same words as in the browser itself, from the same place; shown while agents have to do with it.
+  function renderLabel(i, w) {
+    const l = w?.label, on = !!l && (agentsOf(i).length > 0 || l.state === "controlled");
+    $("label").hidden = !on;
+    if (!on) return;
+    setText($("label"), t(`rb.label.${l.state}`) + (w.recording ? ` · ${t("rb.label.recording")}` : ""));
+    $("label").classList.toggle("err", l.state === "controlled");
+    $("label").title = l.who.map(actorName).join(", ");
+  }
+  /** The eye: hide a tab from agents, or let them see it again. */
+  function setEye(button, hidden, words) {
+    button.setAttribute("aria-pressed", String(!!hidden));
+    button.firstElementChild.className = `codicon codicon-${hidden ? "eye-closed" : "eye"}`;
+    const text = t(hidden ? "rb.eye.show" : "rb.eye.hide");
+    button.title = hidden ? `${t("rb.eye.hidden")} ${text}` : text;
+    button.setAttribute("aria-label", text);
+    if (words) setText(button.lastElementChild, text);
+  }
   // Agents in this browser: who does what now, and the user's ways in: look, take over, hand back, stop.
   function renderAgentBar(i, w) {
     const grants = agentsOf(i), waiting = w?.tabs.find(x => x.handoff), kind = waiting?.handoff.kind;
@@ -392,12 +411,17 @@
     const address = plainAddress(r.url), title = r.title && r.title !== r.url ? r.title : (r.url !== "about:blank" && address) || t("bc.tab.blank");
     setText($("ownTitle"), title);
     setText($("ownAddress"), address === title || r.url === "about:blank" ? "" : address);
+    view.ownTab = r.tab;
+    view.ownHidden = r.hidden;
+    $("ownEye").hidden = !r.tab;
+    setEye($("ownEye"), r.hidden, true);
     $("ownFront").hidden = state.remote;
     $("ownHere").hidden = !state.remote;
     $("ownTabs").hidden = w.tabs.length < 2;
     setText($("ownTabsText"), t("rb.own.tabs", { n: w.tabs.length }));
-    syncRows($("tabs"), w.tabs.map(tab => ({ key: tab.targetId, text: JSON.stringify([tab.title, tab.url, tab.handoff, document.documentElement.lang]), make: () => el("li", { className: "rb-line" },
+    syncRows($("tabs"), w.tabs.map(tab => ({ key: tab.targetId, text: JSON.stringify([tab.title, tab.url, tab.handoff, tab.hidden, document.documentElement.lang]), make: () => el("li", { className: "rb-line" },
       el("span", { className: "pkm-title rb-grow", textContent: tab.title && tab.title !== tab.url ? tab.title : plainAddress(tab.url) || t("bc.tab.blank"), title: tab.url }),
+      tab.hidden ? el("span", { className: "codicon codicon-eye-closed", title: t("bc.tab.hidden") }) : null,
       tab.handoff ? el("span", { className: "pkm-chip warn", textContent: t("rb.waits") }) : null,
       state.remote ? null : el("button", { type: "button", className: "pkm-btn", textContent: t("rb.own.tab"), onclick: () => call("window.front", { window: w.windowId, tab: tab.targetId }).catch(fail) })) })));
   }
@@ -459,13 +483,15 @@
   function renderTabs() {
     const w = liveWindow();
     const items = (view.tabs ?? []).map(x => ({ id: x.targetId, title: x.title, url: x.url, favicon: x.favicon, loading: x.loading, audible: x.audible, muted: !!w?.muted,
-      agent: x.agent ? { ...x.agent, actor: actorName(x.agent.actor) } : null, active: x.targetId === view.tab }));
+      agent: x.agent ? { ...x.agent, actor: actorName(x.agent.actor) } : null, hidden: !!x.hidden, active: x.targetId === view.tab }));
     const text = JSON.stringify([items, document.documentElement.lang]);
     if (text !== stripText) { stripText = text; strip.set(items); }
     const tab = (view.tabs ?? []).find(x => x.targetId === view.tab);
     const address = tab?.url && tab.url !== "about:blank" ? tab.url : "";
     if (document.activeElement !== $("liveUrl") && $("liveUrl").value !== address) $("liveUrl").value = address;
     star.set(!!tab && bookmarksOf(tab.url).length > 0);
+    $("liveEye").disabled = !tab;
+    setEye($("liveEye"), tab?.hidden);
     setText($("liveStatus"), "");
   }
   const actorName = a => String(a ?? "").replace(/^(agent|mcp|plugin):/, "").replace(/^external$/, "") || t("rb.who.agent");
@@ -608,6 +634,9 @@
     $("liveBack").onclick = () => nav({ action: "back" });
     $("liveForward").onclick = () => nav({ action: "forward" });
     $("liveReload").onclick = () => nav({ action: "reload" });
+    const hide = (tab, on) => call("tab.hide", { window: view.window, tab, on });
+    $("liveEye").onclick = () => hide(view.tab, !(view.tabs ?? []).find(x => x.targetId === view.tab)?.hidden).then(r => { view.tabs = r.tabs; renderTabs(); return refresh(); }, fail);
+    $("ownEye").onclick = () => hide(view.ownTab, !view.ownHidden).then(refresh, fail);
     $("liveUrl").onkeydown = e => {
       if (e.key === "Enter" && $("liveUrl").value.trim()) { e.preventDefault(); nav({ url: $("liveUrl").value.trim() }); vp.focus(); }
       else if (e.key === "Escape") { e.preventDefault(); renderTabs(); vp.focus(); }
@@ -1417,6 +1446,7 @@
   setInterval(() => { if (!document.hidden && inspectorVisible() && Date.now() - inspect.at >= (LIVE_MS[inspect.section] ?? Infinity)) loadSection(); }, 500);
   // An agent asked for access (or it was decided): the banner above shows it at once.
   PKM.events("realbrowser.access.changed", () => refresh());
+  PKM.events("realbrowser.hidden.changed", () => refresh());
   refresh();
   setInterval(() => { if (!document.hidden && $("dialog").hidden) refresh(); }, 3000);
 })();

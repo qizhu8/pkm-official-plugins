@@ -1,0 +1,186 @@
+/**
+ * Who drives a window, and which tabs the user hides from agents: the one place that knows. Everything that shows it
+ * (the browser's frame, the badge in a page, the tab list, the Browser view) asks here, and everything an agent sends to a
+ * browser passes `acting.ts`, which asks here first. Pure: no browser, no timers.
+ *
+ * - A lease is one call of an agent. It counts from the first thing it sends to the browser (`touch`) until it ends, and for
+ *   `shownMs` after that: an agent thinks between its calls.
+ * - A job is something longer (Desktop Control on this window): it counts until it is detached or no longer renewed.
+ * - A recording counts until it stops.
+ * - Hiding a tab, or taking the access back, ends the calls it concerns at once: they send nothing more and get nothing.
+ */
+export const AGENT_SHOWN_MS = Number(process.env.PKM_REALBROWSER_SHOWN_MS) || 60_000;
+export const MAX_JOB_MS = 120_000;
+
+export type State = "controlled" | "none" | "hidden";
+export const WORDS: Record<State, string> = { controlled: "Agent Controlled", none: "No Agent Attached", hidden: "Agent Blind" };
+
+const fail = (message: string, code: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), { code }, extra);
+export const tabHidden = () => fail("the user hides this tab; do not ask or work around it; use another tab or wait", "TAB_HIDDEN");
+const accessEnded = () => fail("the user ended the access to this window", "ACCESS_ENDED");
+
+export interface Agent { actor: string; op: string; at: number; busy: boolean }
+
+export class Lease {
+  /** Tabs it was used on. */
+  readonly tabs = new Set<string>();
+  touched = false;
+  private error: Error | null = null;
+  private reject!: (e: Error) => void;
+  /** Rejects when the call must stop. */
+  readonly ended = new Promise<never>((_, reject) => { this.reject = reject; });
+  constructor(private readonly control: Control, readonly window: string, readonly tab: string | null, readonly actor: string, readonly op: string, readonly since: number) {
+    this.ended.catch(() => undefined);
+  }
+  /** From now on this call drives `tab` (null: the window). Before anything is sent. */
+  touch(tab: string | null) {
+    this.check();
+    const news = !this.touched || (tab !== null && !this.tabs.has(tab));
+    this.touched = true;
+    if (tab) this.tabs.add(tab);
+    if (news) this.control.changed(this.window);
+  }
+  check() { if (this.error) throw this.error; }
+  concerns(tab: string) { return this.tab === tab || this.tabs.has(tab) || this.tab === null; }
+  /** Not for `Lease.end`: the call is stopped. */
+  stop(error: Error) { this.error ??= error; this.reject(this.error); }
+  end() { this.control.end(this); }
+}
+
+/** `by`: the plugin that holds it. `actor`: for whom, the agent whose task it is. */
+export interface Job { by: string; actor: string; until: number; tab: string | null }
+interface Entry {
+  leases: Set<Lease>;
+  last: Map<string, { actor: string; op: string; at: number }>;
+  lastAny: { actor: string; at: number } | null;
+  jobs: Map<string, Job>;
+  recordings: Map<string, { by: string; tab: string }>;
+  hidden: Set<string>;
+}
+
+export interface WindowState {
+  controlled: boolean; recording: boolean;
+  /** Who: agents and jobs, each once. */
+  who: string[];
+  /** Tabs driven now or a moment ago. */
+  tabs: Map<string, Agent>;
+  hidden: ReadonlySet<string>;
+  /** When this changes by itself, if nothing happens. */
+  until: number | null;
+}
+
+export class Control {
+  private entries = new Map<string, Entry>();
+  private listeners = new Set<(window: string) => void>();
+  constructor(private readonly now: () => number = Date.now, private readonly shownMs = AGENT_SHOWN_MS) {}
+
+  onChange(fn: (window: string) => void) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  changed(window: string) { for (const fn of this.listeners) fn(window); }
+  private entry(window: string): Entry {
+    let e = this.entries.get(window);
+    if (!e) { e = { leases: new Set(), last: new Map(), lastAny: null, jobs: new Map(), recordings: new Map(), hidden: new Set() }; this.entries.set(window, e); }
+    return e;
+  }
+
+  /** A call of an agent begins. It counts once it touches the window. */
+  lease(window: string, tab: string | null, actor: string, op: string): Lease {
+    const lease = new Lease(this, window, tab, actor, op, this.now());
+    this.entry(window).leases.add(lease);
+    return lease;
+  }
+  end(lease: Lease) {
+    const e = this.entries.get(lease.window);
+    if (!e?.leases.delete(lease)) return;
+    // One that was stopped leaves nothing behind: the user ended it.
+    if (lease.touched) {
+      const at = this.now();
+      e.lastAny = { actor: lease.actor, at };
+      for (const tab of lease.tabs) if (!e.hidden.has(tab)) e.last.set(tab, { actor: lease.actor, op: lease.op, at });
+      this.changed(lease.window);
+    }
+  }
+
+  /** Something longer holds the window, for `ms` unless attached again. */
+  attach(window: string, job: string, p: { by: string; actor?: string; ms: number; tab?: string | null }) {
+    if (!job || job.length > 100) throw fail("job must be a short name", "INVALID_ARGUMENT");
+    const jobs = this.entry(window).jobs, key = `${p.by} ${job}`, before = jobs.get(key);
+    const until = this.now() + Math.min(MAX_JOB_MS, Math.max(1000, Number(p.ms) || 0));
+    jobs.set(key, { by: p.by, actor: p.actor ?? before?.actor ?? p.by, until, tab: p.tab ?? before?.tab ?? null });
+    this.changed(window);
+    return until;
+  }
+  job(window: string, job: string, by: string): Job | null { const j = this.entries.get(window)?.jobs.get(`${by} ${job}`); return j && j.until > this.now() ? j : null; }
+  detach(window: string, job: string, by: string) {
+    const gone = !!this.entries.get(window)?.jobs.delete(`${by} ${job}`);
+    if (gone) this.changed(window);
+    return gone;
+  }
+  record(window: string, id: string, by: string, tab: string) { this.entry(window).recordings.set(id, { by, tab }); this.changed(window); }
+  recorded(window: string, id: string) {
+    const e = this.entries.get(window), r = e?.recordings.get(id);
+    if (!e || !r) return;
+    e.recordings.delete(id);
+    e.lastAny = { actor: r.by, at: this.now() };
+    if (!e.hidden.has(r.tab)) e.last.set(r.tab, { actor: r.by, op: "audio_capture", at: this.now() });
+    this.changed(window);
+  }
+
+  /** The access ended: calls stop, and nobody drives the window any more. */
+  release(window: string) {
+    const e = this.entries.get(window);
+    if (!e || !(e.leases.size || e.last.size || e.lastAny || e.jobs.size || e.recordings.size)) return;
+    for (const lease of e.leases) lease.stop(accessEnded());
+    e.leases.clear(); e.last.clear(); e.lastAny = null; e.jobs.clear(); e.recordings.clear();
+    this.changed(window);
+  }
+
+  /** Only for the user (and to be on the safe side when it is not known): calls on this tab stop at once. */
+  hide(window: string, tab: string, on: boolean): boolean {
+    const e = this.entry(window);
+    if (e.hidden.has(tab) === on) return false;
+    if (on) {
+      e.hidden.add(tab);
+      e.last.delete(tab);
+      for (const lease of e.leases) if (lease.concerns(tab)) { lease.stop(tabHidden()); e.leases.delete(lease); }
+      for (const [id, r] of e.recordings) if (r.tab === tab) e.recordings.delete(id);
+      for (const [id, j] of e.jobs) if (j.tab === tab) e.jobs.delete(id);
+      if (!e.leases.size && !e.last.size) e.lastAny = null;
+    } else e.hidden.delete(tab);
+    this.changed(window);
+    return true;
+  }
+  isHidden(window: string, tab: string) { return !!this.entries.get(window)?.hidden.has(tab); }
+  hiddenTabs(window: string): string[] { return [...this.entries.get(window)?.hidden ?? []]; }
+
+  /** The tab, or the window, is gone. */
+  forget(window: string, tab?: string) {
+    if (tab === undefined) { for (const l of this.entries.get(window)?.leases ?? []) l.stop(fail("the window was closed", "NO_WINDOW")); this.entries.delete(window); return; }
+    const e = this.entries.get(window);
+    e?.hidden.delete(tab);
+    e?.last.delete(tab);
+  }
+
+  /** Calls running now that reached the window. */
+  busy(window: string): Lease[] { return [...this.entries.get(window)?.leases ?? []].filter(l => l.touched); }
+
+  state(window: string): WindowState {
+    const e = this.entries.get(window), now = this.now(), tabs = new Map<string, Agent>(), who = new Set<string>();
+    if (!e) return { controlled: false, recording: false, who: [], tabs, hidden: new Set(), until: null };
+    let until = Infinity;
+    const recent = (at: number) => { const end = at + this.shownMs; if (end <= now) return false; until = Math.min(until, end); return true; };
+    if (e.lastAny && recent(e.lastAny.at)) who.add(e.lastAny.actor); else e.lastAny = null;
+    for (const [tab, a] of e.last) if (recent(a.at)) { tabs.set(tab, { ...a, busy: false }); who.add(a.actor); } else e.last.delete(tab);
+    for (const [id, j] of e.jobs) {
+      if (j.until <= now) { e.jobs.delete(id); continue; }
+      until = Math.min(until, j.until);
+      who.add(j.actor);
+      if (j.tab && !e.hidden.has(j.tab)) tabs.set(j.tab, { actor: j.actor, op: "job", at: now, busy: true });
+    }
+    for (const r of e.recordings.values()) { who.add(r.by); tabs.set(r.tab, { actor: r.by, op: "audio_capture", at: now, busy: true }); }
+    for (const l of e.leases) if (l.touched) { who.add(l.actor); for (const tab of l.tabs) if (!e.hidden.has(tab)) tabs.set(tab, { actor: l.actor, op: l.op, at: l.since, busy: true }); }
+    return { controlled: who.size > 0, recording: e.recordings.size > 0, who: [...who], tabs, hidden: e.hidden, until: until === Infinity ? null : until };
+  }
+}
+
+/** Of this plugin. */
+export const control = new Control();

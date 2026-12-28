@@ -70,6 +70,10 @@ export interface Host {
   /** Ends what agents may do with this browser. */
   revoke(identity: string): void;
   memory(w: BrowserWindow): Promise<Memory | null>;
+  /** Reading or typing in its page, as every other use by something that is not the user: refused, and ended, when the user hides the tab. */
+  drive<T>(w: BrowserWindow, plugin: string, op: string, fn: () => Promise<T>): Promise<T>;
+  /** The user hides its page from everyone. */
+  hides(w: BrowserWindow): boolean;
   audit(entry: { actor: string; op: string; identity?: string; window?: string; outcome: string; detail?: unknown }): void;
 }
 
@@ -369,7 +373,7 @@ export class PluginApps {
     const w = app?.browser ? this.host.running(app.browser) : undefined;
     if (!app || !browser) return { access, browser: null, window: "closed", page: null };
     if (w) await w.sync().catch(() => undefined);
-    const page = w ? kindOf(SITES[app.site], w.listTabs().find(t => t.active)?.url ?? "") : null;
+    const page = w && !this.host.hides(w) ? kindOf(SITES[app.site], w.listTabs().find(t => t.active)?.url ?? "") : null;
     return { access, ...(app.allowedAt ? { allowedAt: app.allowedAt } : {}), ...(app.stopped ? { stopped: app.stopped } : {}), write: await this.writeAccess(app), ...(app.write?.allowedAt ? { writeSince: app.write.allowedAt } : {}), browser: { id: browser.id, name: browser.name }, window: !w ? "closed" : w.options.headless ? "hidden" : "yours", page,
       ...(w ? { since: w.startedAt, forSignIn: this.forSignIn.has(w.id), blocked: this.blocked.has(w.id), readMarksStopped: this.unread.get(w.id) ?? 0, sendsStopped: this.sendsStopped.get(w.id) ?? 0, ...(this.counts.get(w.id) ?? {}) } : {}), ...(w && memory ? { memory: await this.host.memory(w).catch(() => null), cpuSeconds: await cpuSeconds(w) } : {}) };
   }
@@ -454,7 +458,11 @@ export class PluginApps {
   }
   /** Types the text into what the plugin gave the focus in the page. A line break is Shift+Enter: Enter alone would send. */
   async typeWrite(plugin: string, id: unknown) {
-    const { w, write } = await this.write(plugin, id), { sessionId } = w.sessionOf();
+    const { w, write } = await this.write(plugin, id);
+    return this.host.drive(w, plugin, "app.write", () => this.typeInto(w, write));
+  }
+  private async typeInto(w: BrowserWindow, write: Write) {
+    const { sessionId } = w.sessionOf();
     const enter = (type: string, more = {}) => w.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 8, ...more }, sessionId, 5000);
     for (const [n, line] of write.text.split("\n").entries()) {
       if (n) { await enter("rawKeyDown"); await enter("char", { text: "\r" }); await enter("keyUp"); }
@@ -463,7 +471,11 @@ export class PluginApps {
   }
   /** Empties what has the focus: for the plugin to take its own text back. */
   async clearWrite(plugin: string, id: unknown) {
-    const { w } = await this.write(plugin, id), { sessionId } = w.sessionOf();
+    const { w } = await this.write(plugin, id);
+    return this.host.drive(w, plugin, "app.write", () => this.clearIn(w));
+  }
+  private async clearIn(w: BrowserWindow) {
+    const { sessionId } = w.sessionOf();
     const key = (type: string, key: string, code: string, vk: number, more = {}) => w.cdp.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, ...more }, sessionId, 5000);
     await key("rawKeyDown", "a", "KeyA", 65, { modifiers: 2, commands: ["selectAll"] });
     await key("keyUp", "a", "KeyA", 65, { modifiers: 2 });
@@ -515,10 +527,12 @@ export class PluginApps {
       const kind = kindOf(site, w.listTabs()[0]?.url ?? "");
       if (kind !== "loading" && kind !== "other") return;
       this.counts.delete(w.id);
-      const { sessionId } = w.sessionOf();
-      // Nothing of what was loaded is kept for this.
-      await w.cdp.send(how.measure ? "Network.enable" : "Network.disable", how.measure ? { maxTotalBufferSize: 0, maxResourceBufferSize: 0 } : {}, sessionId, 10_000).catch(() => undefined);
-      await w.cdp.send("Page.navigate", { url: site.start }, sessionId, 30_000);
+      const { sessionId } = w.sessionOf(), shown = w;
+      await this.host.drive(shown, plugin, "app.open", async () => {
+        // Nothing of what was loaded is kept for this.
+        await shown.cdp.send(how.measure ? "Network.enable" : "Network.disable", how.measure ? { maxTotalBufferSize: 0, maxResourceBufferSize: 0 } : {}, sessionId, 10_000).catch(() => undefined);
+        await shown.cdp.send("Page.navigate", { url: site.start }, sessionId, 30_000);
+      });
     });
   }
 
@@ -526,7 +540,7 @@ export class PluginApps {
   rest(plugin: string) {
     return this.inTurn(plugin, async () => {
       const app = await this.allowed(plugin), w = this.host.running(app.browser);
-      if (w?.options.headless) await w.cdp.send("Page.navigate", { url: "about:blank" }, w.sessionOf().sessionId, 30_000);
+      if (w?.options.headless) await this.host.drive(w, plugin, "app.rest", () => w.cdp.send("Page.navigate", { url: "about:blank" }, w.sessionOf().sessionId, 30_000));
     });
   }
 
@@ -583,9 +597,12 @@ export class PluginApps {
       this.told.add(first);
       this.host.audit({ actor: `plugin:${plugin}`, op: "app.run", identity: app.browser, window: w.id, outcome: "ok", detail: { script: hash } });
     }
-    const ms = Math.min(Math.max(Number(p.timeoutMs) || 20_000, 1000), MAX_RUN_MS);
+    return this.host.drive(w, plugin, "app.run", () => this.read(w, targetId, sessionId, p.script as string, args, p.timeoutMs));
+  }
+  private async read(w: BrowserWindow, targetId: string, sessionId: string, script: string, args: string, timeoutMs: unknown): Promise<unknown> {
+    const ms = Math.min(Math.max(Number(timeoutMs) || 20_000, 1000), MAX_RUN_MS);
     const { executionContextId } = await w.cdp.send("Page.createIsolatedWorld", { frameId: targetId, worldName: "pkm-app" }, sessionId, 10_000);
-    const r = await w.cdp.send("Runtime.evaluate", { contextId: executionContextId, expression: `(${p.script})(...${args})`, returnByValue: true, awaitPromise: true, timeout: ms }, sessionId, ms);
+    const r = await w.cdp.send("Runtime.evaluate", { contextId: executionContextId, expression: `(${script})(...${args})`, returnByValue: true, awaitPromise: true, timeout: ms }, sessionId, ms);
     if (r.exceptionDetails) throw refuse("FAILED", `the read failed: ${String(r.exceptionDetails.exception?.className ?? "error").slice(0, 60)}`);
     const text = JSON.stringify(r.result?.value ?? null);
     if (text.length > MAX_RESULT) throw refuse("FAILED", "the read gave too much");

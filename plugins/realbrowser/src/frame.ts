@@ -1,0 +1,196 @@
+/**
+ * The label in the browser's own frame, through a small extension of PKM (../extension) in the windows of this plugin: an eye
+ * in the toolbar and a tab group with the words. The extension is loaded over the DevTools pipe for this one run; it may see
+ * and group tabs, not read pages, and pages cannot find it. A click on the eye comes from the browser's frame, where neither a
+ * page nor DevTools input of an agent can click. When it cannot run (a policy, an old browser), badge.ts takes its place.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import type { View } from "./label.js";
+import type { BrowserWindow } from "./window.js";
+
+export const EXTENSION_ID = "mjoigfknmhmkhllfkkfloimonokbgdbb";
+const WAIT_MS = 5000;
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** Preferences for a profile whose windows get the eye. `pinned`: this profile had it beside the address bar once already (the user may have taken it away). */
+export function framePreferences(prefs: any, pinned: boolean): Record<string, unknown> {
+  const list: unknown[] = Array.isArray(prefs?.extensions?.pinned_extensions) ? prefs.extensions.pinned_extensions : [];
+  return {
+    // (Edge empties the list of a new profile once, unless that was done.)
+    ...(pinned || list.includes(EXTENSION_ID) ? {} : { extensions: { pinned_extensions: [...list, EXTENSION_ID], pinned_extension_migration: true } }),
+    // Chrome keeps a group that was open when the window closed in the bookmarks bar: "Agent Controlled" would stay there.
+    ...(prefs?.auto_pin_new_tab_groups === undefined ? { auto_pin_new_tab_groups: false } : {}),
+  };
+}
+
+interface ChromeTab { id: number; index: number; window: number; opener: number | null; active: boolean; kind: string }
+interface Look { title: string; group: string | null; collapsed: boolean; free: boolean }
+export interface Painted { ok: boolean; why?: string }
+
+export class Frame {
+  /** Why it does not run; null while it does (or starts). */
+  off: string | null = null;
+  private session: string | null = null;
+  private starting: Promise<void>;
+  /** The browser's own number of each tab. */
+  private ids = new Map<string, number>();
+  private pageOf = new Map<string, string>();
+  /** Sessions opened here for a moment: what they say about pages is not news. */
+  readonly own = new Set<string>();
+
+  constructor(private readonly w: BrowserWindow, private readonly dir: string, keep: boolean) {
+    this.starting = this.start(keep).catch(error => { this.off = String((error as Error).message).slice(0, 200); });
+  }
+
+  private send<T = any>(method: string, params: Record<string, unknown> = {}, session?: string, ms = WAIT_MS) { return this.w.cdp.send<T>(method, params, session, ms); }
+
+  private async start(keep: boolean) {
+    const { id } = await this.send<{ id: string }>("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000);
+    if (id !== EXTENSION_ID) throw new Error("another extension answered");
+    await this.connect();
+    await this.ask(`pkmHello(${keep})`);
+  }
+
+  private async connect() {
+    for (const end = Date.now() + WAIT_MS; ;) {
+      const { targetInfos } = await this.send("Target.getTargets", { filter: [{ type: "service_worker" }] });
+      const worker = targetInfos.find((t: any) => String(t.url).startsWith(`chrome-extension://${EXTENSION_ID}/`));
+      if (worker) {
+        const { sessionId } = await this.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true });
+        await this.send("Runtime.addBinding", { name: "pkmSay" }, sessionId);
+        this.session = sessionId;
+        return;
+      }
+      if (Date.now() > end) throw new Error("the extension does not run");
+      await sleep(50);
+    }
+  }
+
+  private async ask<T>(expression: string): Promise<T> {
+    if (!this.session) await this.connect();
+    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, this.session!);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "the extension failed");
+    return r.result?.value as T;
+  }
+
+  /** An event of the connection: true when it is about the extension or a look at a tab, and nobody else's business. */
+  event(e: { method: string; params: any; sessionId?: string }): boolean {
+    if (e.sessionId && e.sessionId === this.session) {
+      if (e.method === "Runtime.bindingCalled" && e.params.name === "pkmSay") {
+        let m: any; try { m = JSON.parse(e.params.payload); } catch { return true; }
+        if (typeof m.click === "number") void this.click(m.click, m.want === "show" ? "show" : "hide");
+        else this.w.label.moved();
+      }
+      return true;
+    }
+    if (e.method === "Target.attachedToTarget") {
+      const { targetInfo, sessionId } = e.params;
+      if (e.sessionId && this.own.has(e.sessionId)) { this.own.add(sessionId); return true; }
+      if (targetInfo.type === "tab" || (String(targetInfo.url).startsWith(`chrome-extension://${EXTENSION_ID}/`) && !e.params.waitingForDebugger)) { this.own.add(sessionId); return true; }
+    }
+    if (e.method === "Target.detachedFromTarget") {
+      if (e.params.sessionId === this.session) { this.session = null; this.w.label.moved(); }
+      return this.own.delete(e.params.sessionId);
+    }
+    return !!e.sessionId && this.own.has(e.sessionId);
+  }
+
+  private async click(id: number, want: "hide" | "show") {
+    const tab = () => [...this.ids].find(([, n]) => n === id)?.[0];
+    if (!tab()) await this.locate().catch(() => undefined);
+    const known = tab() ?? await this.inFront();
+    // Not known which one: all of them, to be on the safe side.
+    if (known) this.w.onEye?.(known, want); else if (want === "hide") for (const t of this.w.tabs.keys()) this.w.onEye?.(t, "hide");
+  }
+
+  /** The only tab that is in sight, when there is one: a click on the eye is for that. */
+  private async inFront(): Promise<string | null> {
+    const seen = await Promise.all([...this.w.tabs].map(async ([id, t]) => t.sessionId && (await this.send("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true }, t.sessionId, 1000).catch(() => null))?.result?.value === "visible" ? id : null));
+    const found = seen.filter((x): x is string => !!x);
+    return found.length === 1 ? found[0] : null;
+  }
+
+  /** Which of the browser's tabs each of ours is: by window and place, read before and after to be sure nothing moved. */
+  private async locate(): Promise<Map<string, ChromeTab>> {
+    for (let n = 0; ; n++) {
+      const before = await this.ask<ChromeTab[]>("pkmTabs()");
+      const { targetInfos } = await this.send<{ targetInfos: any[] }>("Target.getTargets", { filter: [{ type: "tab" }] });
+      const strip = targetInfos.filter(t => Number.isInteger(t.embedderData?.tabStripIndex));
+      for (const t of strip) if (!this.w.tabs.has(this.pageOf.get(t.targetId) ?? "")) await this.link(t.targetId);
+      const found = new Map<string, ChromeTab>(), pages = [...this.w.tabs.keys()];
+      const windows = await Promise.all(pages.map(targetId => this.send("Browser.getWindowForTarget", { targetId }).then(r => r.windowId as number, () => null)));
+      for (const [i, page] of pages.entries()) {
+        const at = strip.find(t => this.pageOf.get(t.targetId) === page), windowId = windows[i];
+        const here = before.filter(t => t.window === windowId), one = at ? here.find(t => t.index === at.embedderData.tabStripIndex) : !strip.length && here.length === 1 ? here[0] : undefined;
+        if (one) found.set(page, one);
+      }
+      const after = await this.ask<ChromeTab[]>("pkmTabs()"), places = (l: ChromeTab[]) => l.map(t => [t.id, t.index, t.window]).join(" ");
+      if (places(before) !== places(after) && n < 5) continue;
+      const old = new Map([...this.ids].map(([page, id]) => [id, page]));
+      for (const [page, t] of found) {
+        if (this.ids.get(page) === t.id) continue;
+        // A page made ready beforehand took its tab's place: what the user hid is the tab.
+        const was = old.get(t.id), opener = t.opener === null ? undefined : [...found].find(([, o]) => o.id === t.opener)?.[0] ?? old.get(t.opener);
+        this.ids.set(page, t.id);
+        this.w.cameFrom(page, was && was !== page ? was : opener ?? null);
+      }
+      for (const page of this.ids.keys()) if (!found.has(page)) this.ids.delete(page);
+      return found;
+    }
+  }
+  private async link(tabTarget: string) {
+    const { sessionId } = await this.send("Target.attachToTarget", { targetId: tabTarget, flatten: true });
+    this.own.add(sessionId);
+    const pages: string[] = [], off = this.w.cdp.on(e => { if (e.sessionId === sessionId && e.method === "Target.attachedToTarget" && this.w.tabs.has(e.params.targetInfo.targetId)) pages.push(e.params.targetInfo.targetId); });
+    try { await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: "page" }] }, sessionId); }
+    finally { off(); void this.send("Target.detachFromTarget", { sessionId }).catch(() => undefined); }
+    if (pages[0]) this.pageOf.set(tabTarget, pages[0]);
+  }
+  private kinds = new Map<string, string>();
+  private failures = 0;
+
+  /**
+   * Show `views` (every tab), and read back what stands at `ask`. A tab missing in the answer has no place in the frame
+   * (a private window, a popup without a toolbar, or no extension): the page itself has to say it.
+   */
+  async show(views: Map<string, View>, all: { state: string; title: string }, until: number | null, ask: string[], fresh: boolean): Promise<Map<string, Painted>> {
+    const out = new Map<string, Painted>();
+    await this.starting;
+    if (this.off) return out;
+    try {
+      if (fresh || [...views.keys()].some(t => !this.ids.has(t))) this.kinds = new Map([...await this.locate()].map(([page, t]) => [page, t.kind]));
+      const hidden: Record<number, 1> = {}, groups: Record<number, string> = {}, words: Record<string, string> = {};
+      let hiddenTitle = "";
+      for (const [tab, v] of views) {
+        const id = this.ids.get(tab);
+        if (id === undefined) continue;
+        if (v.state === "hidden") { hidden[id] = 1; hiddenTitle = v.title; }
+        if (v.group && v.state !== "none") { groups[id] = v.state; words[v.state] = v.words; }
+      }
+      const known = ask.filter(t => this.ids.has(t) && this.kinds.get(t) === "normal");
+      const r = await this.ask<{ tabs: Record<number, Look | null>; why: string | null }>(`pkmShow(${JSON.stringify({ until, all, hidden, hiddenTitle, groups, words })}, ${JSON.stringify(known.map(t => this.ids.get(t)))})`);
+      for (const tab of known) {
+        const v = views.get(tab)!, l = r.tabs[this.ids.get(tab)!];
+        const words = v.group && v.state !== "none" ? v.words : null;
+        // A pinned tab, or one in a group of the user's, keeps its place: there the eye alone says it.
+        const ok = !!l && l.title === v.title && (l.free ? l.group === words && !l.collapsed : true);
+        out.set(tab, ok ? { ok } : { ok, why: r.why ?? "the browser shows something else" });
+      }
+      this.failures = 0;
+    } catch (error) {
+      // Gone for good (switched off, a policy): the page takes over.
+      if (this.w.alive && ++this.failures >= 3) { this.off = String((error as Error).message).slice(0, 200); return new Map(); }
+      if (this.w.alive) for (const tab of ask) out.set(tab, { ok: false, why: (error as Error).message });
+    }
+    return out;
+  }
+}
+
+/** Whether the browser opens its pages of last time again by itself. Not known: yes. */
+export function opensPagesAgain(profileDir: string): boolean {
+  for (const name of ["Secure Preferences", "Preferences"]) {
+    try { const v = JSON.parse(fs.readFileSync(path.join(profileDir, "Default", name), "utf8")).session?.restore_on_startup; if (v !== undefined) return v === 1; } catch { /* the next */ }
+  }
+  return !fs.existsSync(path.join(profileDir, "Default", "Preferences"));
+}

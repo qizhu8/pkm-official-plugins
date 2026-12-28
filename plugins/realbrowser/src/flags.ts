@@ -12,6 +12,8 @@ export interface LaunchOptions {
   bridgePort?: number;
   /** A hidden browser of another plugin (apps.ts): without the pages Edge's own extensions keep open (7 processes, about 50 MB). */
   plain?: boolean;
+  /** The eye of PKM in the browser's frame (frame.ts). */
+  eye?: boolean;
   /** Agent audio (only with the user's audio grant): auto-accept "share this tab" for tab audio capture. */
   tabCapture?: boolean;
   /** Agent microphone: the page's microphone is this WAV file (Chromium's fake capture device). */
@@ -49,6 +51,7 @@ export function launchArgs(identity: Identity, userDataDir: string, o: LaunchOpt
   if (o.headless) args.push("--headless=new", "--hide-scrollbars");
   // Nobody sees or hears it: no moving pictures either.
   if (o.plain) args.push("--disable-component-extensions-with-background-pages", "--force-prefers-reduced-motion");
+  if (o.eye) args.push("--enable-unsafe-extension-debugging"); // lets the DevTools pipe, and only it, load our own extension
   if (o.passwordStore) args.push(`--password-store=${o.passwordStore}`);
   if (e.locale) args.push(`--lang=${e.locale}`);
   if (e.userAgent) args.push(`--user-agent=${e.userAgent}`);

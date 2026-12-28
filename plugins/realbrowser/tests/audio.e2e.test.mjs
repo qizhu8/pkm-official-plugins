@@ -116,6 +116,16 @@ test("agent audio: tab capture of a tone, live microphone and text-to-speech, gr
   assert.deepEqual([said.listening, said.seconds], [true, 1.1]);
   await until(() => text("#freq"), v => v === "freq 880");
 
+  // Hiding the tab ends a recording of it.
+  const last = json(await tool("audio_capture", { action: "start" })), hide = on => rb("tab.hide", { window: w.windowId, tab: w.tabs[0].targetId, on });
+  await hide(true);
+  assert.equal((await rb("state")).windows[0].recording, false);
+  for (const [name, args] of [["audio_capture", { action: "stop", captureId: last.captureId }], ["audio_inject", { base64: audio.toneWav(440, 1).toString("base64") }]])
+    assert.equal(JSON.parse((await tool(name, args)).content[0].text).code, "TAB_HIDDEN");
+  await hide(false);
+  assert.match((await tool("audio_capture", { action: "read", captureId: last.captureId })).content[0].text, /no capture/);
+  await rb("recordings.delete", { id: last.captureId });
+
   // Revoking audio stops it.
   await rb("grants.grant", { identityId: id, kinds: ["control"], minutes: 10 });
   assert.equal(JSON.parse((await tool("audio_capture", { action: "start" })).content[0].text).code, "ACCESS_REQUIRED");

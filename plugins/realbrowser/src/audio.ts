@@ -13,6 +13,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { asPkm } from "./acting.js";
 import type { Cdp } from "./cdp.js";
 
 export interface RecordingMeta { id: string; identityId: string; windowId: string; url: string; format: "wav" | "webm"; startedAt: number; stoppedAt?: number;
@@ -131,30 +132,31 @@ function drainCapture(stop: boolean, key: string) {
 }
 
 export class Capture {
-  readonly id = randomUUID();
   readonly file: string;
   readonly meta: RecordingMeta;
   private timer: NodeJS.Timeout | null = null;
   private bytes = 0;
+  private dropping = false;
   private draining: Promise<void> = Promise.resolve();
   /** Bytes not yet handed out by `read` (chunked streaming). */
   private unread: Buffer[] = [];
 
   private readonly key = `__pkm_${randomUUID().replace(/-/g, "")}`;
-  private constructor(readonly cdp: Cdp, readonly sessionId: string, dir: string, meta: Omit<RecordingMeta, "id" | "bytes">) {
+  private constructor(readonly cdp: Cdp, readonly sessionId: string, dir: string, meta: Omit<RecordingMeta, "id" | "bytes">, readonly id: string) {
     this.meta = { ...meta, id: this.id, bytes: 0 };
     this.file = path.join(dir, `${this.id}.${meta.format}${meta.format === "wav" ? ".part" : ""}`);
   }
 
-  static async start(cdp: Cdp, sessionId: string, dir: string, meta: Omit<RecordingMeta, "id" | "bytes">): Promise<Capture> {
+  static async start(cdp: Cdp, sessionId: string, dir: string, meta: Omit<RecordingMeta, "id" | "bytes">, id: string = randomUUID()): Promise<Capture> {
     fs.mkdirSync(dir, { recursive: true });
-    const c = new Capture(cdp, sessionId, dir, meta);
+    const c = new Capture(cdp, sessionId, dir, meta, id);
     const r = await cdp.send("Runtime.evaluate", { expression: `(${startCapture.toString()})(${JSON.stringify(meta.format)}, ${JSON.stringify(c.key)})`,
       awaitPromise: true, returnByValue: true, userGesture: true }, sessionId, 15_000);
     if (r.exceptionDetails) throw new Error(`tab audio capture failed: ${r.exceptionDetails.exception?.description?.split("\n")[0] ?? r.exceptionDetails.text}`);
     c.meta.sampleRate = r.result?.value?.sampleRate || undefined;
     fs.writeFileSync(c.file, "");
-    c.timer = setInterval(() => { c.draining = c.draining.then(() => c.drain(false)).catch(() => undefined); }, 1000);
+    // It goes on after the call that began it (control.ts knows of it).
+    c.timer = asPkm(() => setInterval(() => { c.draining = c.draining.then(() => c.drain(false)).catch(() => undefined); }, 1000));
     c.timer.unref?.();
     return c;
   }
@@ -166,7 +168,7 @@ export class Capture {
     if (!v) return;
     if (v.sampleRate) this.meta.sampleRate = v.sampleRate;
     const bytes = Buffer.from(v.base64, "base64");
-    if (bytes.length) { fs.appendFileSync(this.file, bytes); this.bytes += bytes.length; this.unread.push(bytes); }
+    if (bytes.length && !this.dropping) { fs.appendFileSync(this.file, bytes); this.bytes += bytes.length; this.unread.push(bytes); }
   }
 
   /** What was recorded since the last read: WAV (with its own header) or raw WebM bytes. */
@@ -177,8 +179,10 @@ export class Capture {
   }
 
   /** Stop; the finished file (WAV with header, or WebM) and its metadata are kept as a recording. */
-  async stop(): Promise<{ file: string; meta: RecordingMeta }> {
+  async stop(drop = false): Promise<{ file: string; meta: RecordingMeta }> {
     if (this.timer) clearInterval(this.timer);
+    // `drop`: the user hid the tab. What came since the last look is not kept.
+    this.dropping = drop;
     await this.draining;
     await this.drain(true).catch(() => undefined);
     let file = this.file;

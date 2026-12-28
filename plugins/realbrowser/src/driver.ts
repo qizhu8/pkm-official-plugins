@@ -3,6 +3,7 @@
  * mouse and keyboard through `Input.dispatch*`, navigation with load waits, screenshots, waits and file inputs.
  * The page functions come from page.ts (the same rules as pkm.browser: password values are never returned).
  */
+import { orElse } from "./acting.js";
 import { budget } from "./deadline.js";
 import type { Cdp } from "./cdp.js";
 import { armNavigation, classifyTarget, detectPage, focusField, locate, present, probeNavigation, snapshot, type Classification } from "./page.js";
@@ -92,7 +93,7 @@ export class Driver {
   }
 
   classify(target: { x?: number; y?: number; selector?: string; focus?: boolean }): Promise<Classification> { return this.evaluate(classifyTarget, target); }
-  detect(): Promise<{ kind: string; evidence: string } | null> { return this.evaluate(detectPage).catch(() => null); }
+  detect(): Promise<{ kind: string; evidence: string } | null> { return this.evaluate(detectPage).catch(orElse(null)); }
 
   async locate(selector: string) {
     const point = await this.evaluate(locate, selector);
@@ -151,7 +152,7 @@ export class Driver {
   async waitFor(selector: string | null, text: string | null, timeoutMs: number): Promise<boolean> {
     const end = Date.now() + timeoutMs;
     for (;;) {
-      if (await this.evaluate(present, selector, text).catch(() => false)) return true;
+      if (await this.evaluate(present, selector, text).catch(orElse(false))) return true;
       if (Date.now() >= end || this.cdp.closed) return false;
       await new Promise(r => setTimeout(r, 100));
     }
@@ -184,10 +185,10 @@ export class Driver {
   /** Run an input action that may navigate, and wait for that navigation to load. */
   async withNavigation<T>(run: () => Promise<T>): Promise<T> {
     const watch = new NavigationWatch(this.cdp, this.sessionId);
-    const token = await this.evaluate(armNavigation).catch(() => null);
+    const token = await this.evaluate(armNavigation).catch(orElse(null));
     let out: T;
     try { out = await run(); } catch (error) { watch.dispose(); throw error; }
-    const probe = token === null ? null : await this.evaluate(probeNavigation, token).catch(() => null);
+    const probe = token === null ? null : await this.evaluate(probeNavigation, token).catch(orElse(null));
     if (probe === null || !probe.same || probe.navigations > 0 || watch.started) await watch.loaded();
     else await watch.settle(50);
     return out;

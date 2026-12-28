@@ -135,6 +135,7 @@
           <div class="rb-head">
             <h2 id="name"></h2>
             <span class="pkm-chip ok" id="state" data-i18n="rb.state.open">Open</span>
+            <span class="pkm-chip" id="label" hidden></span>
             <button class="pkm-btn icon rb-program" id="headProgram" type="button" aria-haspopup="menu" hidden></button>
             <span class="rb-grow"></span>
             <button class="pkm-btn" id="close" type="button" data-i18n="rb.close" hidden>Close</button>
@@ -170,6 +171,7 @@
               <p data-i18n="rb.own.text">Open in its own window.</p>
               <button class="pkm-btn primary" id="ownFront" type="button"><span class="codicon codicon-link-external"></span><span data-i18n="rb.own.front">Show window</span></button>
               <button class="pkm-btn primary" id="ownHere" type="button" data-i18n="rb.own.here" hidden>Show it here</button>
+              <button class="pkm-btn" id="ownEye" type="button"><span class="codicon codicon-eye"></span><span></span></button>
               <details class="pkm-details" id="ownTabs" hidden><summary><span id="ownTabsText"></span></summary><ul class="pkm-list" id="tabs"></ul></details>
             </div>
             <div class="rb-browser" id="liveBody" hidden>
@@ -185,6 +187,7 @@
                   <input class="pkm-input" id="liveUrl" spellcheck="false" autocomplete="off" data-i18n-aria-label="rb.live.address" aria-label="Address">
                   <button id="star" type="button"></button>
                 </div>
+                <button class="pkm-btn icon" id="liveEye" type="button"><span class="codicon codicon-eye"></span></button>
                 <button class="pkm-btn icon" id="inspectToggle" type="button" data-i18n-title="rb.inspect.toggle" title="Show or hide the inspector"><span class="codicon codicon-layout-sidebar-right"></span></button>
                 <button class="pkm-btn icon" id="fullEnter" type="button" data-i18n-title="rb.full.enter" title="Use the whole panel for the page"><span class="codicon codicon-screen-full"></span></button>
                 <button class="pkm-btn icon" id="liveMore" type="button" data-i18n-title="rb.more" title="More" aria-haspopup="menu"><span class="codicon codicon-ellipsis"></span></button>

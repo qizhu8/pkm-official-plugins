@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
-  "version": "0.9.2-beta.1",
+  "version": "0.9.2-beta.3",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -23,6 +23,7 @@
     "capabilities": {
       "pkm.realbrowser": 1,
       "pkm.realbrowser.app": 1,
+      "pkm.realbrowser.control": 1,
       "pkm.computer": {
         "major": 1,
         "multi": true
@@ -128,7 +129,7 @@
       },
       {
         "name": "windows",
-        "description": "List open windows; tabs (tabId/targetId, url, title, index, active, loading, audible, the agent driving each) only for windows the user let agents use.",
+        "description": "List open windows; tabs (tabId/targetId, url, title, index, active, loading, audible, the agent driving each) only for windows the user let agents use. A tab the user hides from agents is listed only as \"hidden by the user\"; every use of it answers TAB_HIDDEN: do not ask or work around it, use another tab or wait.",
         "readOnly": true,
         "inputSchema": {
           "type": "object",
@@ -488,7 +489,7 @@
       {
         "name": "downloads",
         "description": "Downloads of a window since agents got access; with guid, the finished file as a blob.",
-        "readOnly": true,
+        "readOnly": false,
         "inputSchema": {
           "type": "object",
           "required": [
@@ -508,7 +509,7 @@
       {
         "name": "cookies_get",
         "description": "Cookies of a window (url or domain to filter). Values only with includeValues and the user's cookies grant.",
-        "readOnly": true,
+        "readOnly": false,
         "inputSchema": {
           "type": "object",
           "required": [
@@ -816,17 +817,21 @@
     ]
   },
   "files": {
-    "dist/index.js": "a4784de4419c92650ef6d84bc460e0590e7683790a9affa262836cfa0d684550",
+    "dist/index.js": "8dd00886f46ba9fc1d10c4dabaa0d7247ad123cae9e178069832e7d2c00690e3",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
-    "ui/app.js": "dde7fa08954bdec2de8c0905963779d5e1c85ded69618fa435ea3ebc61955822",
+    "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
+    "extension/eye48.png": "1a893bae3fc9263a9e4a9c875346c06755eaeacd236e269bab8134677d090ac7",
+    "extension/manifest.json": "5fa072487f07c98ee6d439afd412d4d2eb1c7ef55cfdf6e706c8e47f48c742e2",
+    "extension/worker.js": "2d0a50910d3ab021727befcd342f2b925015a2d0ac413b879119c75e855182a5",
+    "ui/app.js": "267573b892cf0856388a2cfb74695c8e5ad4a79004ed973ec27c90919d46d475",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
-    "ui/bc-strip.js": "09f35d1d7b5cca8ec384554b811c1cbde74441d079a95361f9af5cb3c25a3b6f",
+    "ui/bc-strip.js": "ca728be7c4ee19b89d068968e4a2b233bdef713a41cedba419c39fdda46f0890",
     "ui/bc-viewport.css": "bd7f2186d66566e038e982751bf25594269235a97fe4483f8167f3ca63484876",
     "ui/bc-viewport.js": "36bf3a38b9672e1f5eadf1b6aee90f2c34766e32c3acf5589cf892100bdd032a",
-    "ui/index.html": "a1e02b0e16aa968198d121f9f40a84c4bceb7f39a1d718dc7783484e37048a11",
+    "ui/index.html": "98e53bfdbe1a51d07a846480278d06392377fb45eaee67289a2b508051c5797a",
     "ui/locales/ar.js": "2d37c39c6b3ca99472d58975d8fd4afbf07ad07c694cfd400e2aed91c2c0eda1",
     "ui/locales/de.js": "31aa9a278f6bf3ab8ee977d8c31ba4150a0fe2363dd1cfc00ddfbb1aa9bd8895",
-    "ui/locales/en.js": "5598474cc1d6404815945f6c01900f20858f956d4151c9f53c684d2de47d604b",
+    "ui/locales/en.js": "ba13ffded10d4d0ae122f31c4c676072e335a56fdeb0a83b54452b3a3772500d",
     "ui/locales/es.js": "6a6b1e63f565206c6fff75487a2c037b6bbc402f45b2b4c31c68891acf86cfcd",
     "ui/locales/fr.js": "19765f2236dc2b6c15729774af057558efc146d65a422861b0cbb009adc4bdd7",
     "ui/locales/it.js": "43e2dd09fa5b8884fefd738d605a80f76775c4d347eaba491239f75da72eb61c",
@@ -834,7 +839,7 @@
     "ui/locales/ko.js": "8f68e4cd2f38bfedd02346a0b1b4835dac569ad6e44aea23817af6cf21bb0fcf",
     "ui/locales/pt-br.js": "da36708e2dfa423a482b573f394ef4ba453670bd9f0cd18bac4514d1d7d7e4e1",
     "ui/locales/ru.js": "2fd3b8488b7b75d6d42ee5d80448b214772b7937983a2eed06ce023f1b8d092a",
-    "ui/locales/zh-hans.js": "6e70aa9b8cc717b52ce8aa2be6e5c9880b65c34c1d658342ff6b8486c8a48e4d",
+    "ui/locales/zh-hans.js": "22a3fbab0e31d023e62d9b069c7c4d3f54b8075e66d53cd316bd293a73e84419",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

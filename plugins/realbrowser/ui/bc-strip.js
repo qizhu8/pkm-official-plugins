@@ -16,7 +16,7 @@
   // ---- tab strip ----------------------------------------------------------------------------------------------------
   /**
    * tabStrip(el, { t, onActivate(id), onClose(id), onNew(), onMove(id, index), onRestore(), onDuplicate(id), onCloseOthers(id), canRestore() })
-   * set(items): items [{ id, title, url, favicon, loading, audible, muted, agent: { actor, op, busy } | null, active }]
+   * set(items): items [{ id, title, url, favicon, loading, audible, muted, agent: { actor, op, busy } | null, hidden (from agents), active }]
    */
   function tabStrip(root, opts) {
     const t = opts.t;
@@ -41,6 +41,7 @@
         : safeIcon(item.favicon) ? el("img", { className: "bc-tab-icon", src: safeIcon(item.favicon), alt: "" }) : codicon("globe", "bc-tab-icon");
       const label = el("span", { className: "bc-tab-title", textContent: title(item) });
       const badges = el("span", { className: "bc-tab-badges" },
+        item.hidden ? el("span", { className: "codicon codicon-eye-closed bc-badge", title: t("bc.tab.hidden") }) : null,
         item.agent ? el("span", { className: `codicon codicon-robot bc-badge${item.agent.busy ? " bc-busy" : ""}`, title: t(item.agent.busy ? "bc.tab.agentBusy" : "bc.tab.agentRecent", { actor: item.agent.actor }) }) : null,
         item.audible ? el("span", { className: `codicon codicon-${item.muted ? "mute" : "unmute"} bc-badge`, title: t(item.muted ? "bc.tab.muted" : "bc.tab.audible") }) : null);
       const close = el("button", { type: "button", className: "bc-tab-close", tabIndex: -1, title: t("bc.tab.close") }, codicon("close"));

@@ -20,6 +20,8 @@ export class Cdp {
   private outbox: Array<{ id: number; text: string }> = [];
   private writing = false;
   closed: Error | null = null;
+  /** Asked before every command: null lets it pass; for an agent's call see acting.ts. */
+  gate: ((method: string, params: Record<string, unknown>, sessionId?: string) => { before: Promise<void> | null; after(): void } | null) | null = null;
   /**
    * Fault injection for tests: replies to these methods are dropped (count per method), as when Chromium fails to
    * write a message into the pipe ("Could not write into pipe") and the caller never hears back.
@@ -56,6 +58,14 @@ export class Cdp {
 
   /** `timeoutMs` defaults to what the current request has left (at most 30 s; see deadline.ts). */
   send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = budget()): Promise<T> {
+    let pass: ReturnType<NonNullable<Cdp["gate"]>>;
+    try { pass = this.gate?.(method, params, sessionId) ?? null; } catch (error) { return Promise.reject(error); }
+    if (!pass) return this.put<T>(method, params, sessionId, timeoutMs);
+    const go = () => this.put<T>(method, params, sessionId, timeoutMs).then(r => { pass.after(); return r; }, error => { pass.after(); throw error; });
+    return pass.before ? pass.before.then(go) : go();
+  }
+
+  private put<T>(method: string, params: Record<string, unknown>, sessionId: string | undefined, timeoutMs: number): Promise<T> {
     if (this.closed) return Promise.reject(this.closed);
     const id = this.next++;
     const text = JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }) + "\0";

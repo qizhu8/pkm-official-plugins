@@ -154,8 +154,7 @@ it. `node tests/perf/attach.mjs` (what each kind of attachment costs), `window.m
 
 Every tool is exposed by the kernel MCP gateway as `pkm_realbrowser__<tool>`. **Nothing works until the user grants
 access** in the view: per identity or per window, 1–240 min (`maxGrantMinutes`), kinds `control` (always),
-`audio`, `cookies`. While granted, every page shows a red badge ("A PKM agent may control this window"; "recording"
-while audio is captured) and the view shows a robot icon; one click revokes. Without a grant a tool answers
+`audio`, `cookies`. While granted, the window says "Agent Controlled" or "No Agent Attached" (below) and the view shows a robot icon; one click revokes. Without a grant a tool answers
 `{ code: "ACCESS_REQUIRED", needs }` and the view gets `realbrowser.access.requested`. Every call is audited
 (`audit.jsonl`, typed text and cookie values redacted).
 
@@ -179,6 +178,17 @@ while audio is captured) and the view shows a robot icon; one click revokes. Wit
 | `audio_capture` | `window, tabId?, action: start\|read\|stop, format: wav\|webm, captureId` | `audio` grant + window opened with audio; `read` = chunk since last read; `stop` = recording (blob + MCP audio) |
 | `audio_inject` | `window, tabId?, base64 \| blob` (PCM WAV) | the agent microphone is live: heard at once while the page listens, otherwise when it opens the microphone; several calls play back to back; returns `listening`, `queuedSeconds` |
 | `audio_say` | `window, tabId?, text, voice?, lang?` | text-to-speech through an installed `pkm.speech` provider (`synthesize {text, format: "wav", voice?, lang?}` → `{blob \| base64}`), queued like `audio_inject`; `NO_SPEECH_PROVIDER` without one |
+
+**Who drives it, and hidden tabs.** `src/control.ts` is the only place that knows: a call of an agent counts from its start until a
+minute after its end, a job of another PKM plugin while it renews, a recording while it runs. `src/acting.ts` stands before every DevTools
+command of an agent: access, tab not hidden, "Agent Controlled" shown and read back; else nothing is sent (`LABEL_NOT_SHOWN`).
+The label is in the browser's frame, by our extension (`extension/`: may group tabs, cannot read pages; loaded for each run over the
+DevTools pipe), or in the page where that cannot run. It is renewed every 10 s and runs out after 30 s without PKM. A page can draw a
+false label or cover the one in the page: *My browser* shows the same state from the same source, and counts.
+The eye hides a tab: every agent call on it answers `TAB_HIDDEN`, one under way gives nothing, lists say "hidden by the user". Only the
+user ends it. Tabs opened from it start hidden. Pages of the browser itself (`chrome://…`) are not for agents either (`BROWSER_PAGE`).
+Other PKM plugins: `pkm.realbrowser.control` v1 `attach {window, job, ms}` / `detach {window, job}`, `hidden` (process and place of
+windows that show a hidden tab).
 
 **New sites need the user.** An agent may stay on the sites the window shows and on sites approved for the identity
 (per identity, in memory like grants). `navigate`, `tab new`, `open_window url` to another site, and links, redirects

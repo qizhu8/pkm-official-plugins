@@ -26,7 +26,7 @@ test("a browser that needs too much memory stays closed until the user opens it"
   const ctx = { store: { get: async () => ({ value: stored }), commit: async () => undefined }, publish: async () => undefined, log: { warn() {} } };
   const window = { id: "w", identity: { id: "b" }, options: { headless: true }, tabs: new Map(), close: async () => { running = null; }, sync: async () => undefined, listTabs: () => [{ url: "https://teams.cloud.microsoft/", active: true }] };
   let running = window;
-  const apps = new PluginApps({ ctx: () => ctx, identities: () => [{ id: "b", name: "B" }], running: () => running, launch: async () => { launched.push(1); return running = window; }, memory: async () => null, revoke() {}, audit() {} });
+  const apps = new PluginApps({ ctx: () => ctx, identities: () => [{ id: "b", name: "B" }], running: () => running, launch: async () => { launched.push(1); return running = window; }, memory: async () => null, drive: (_w, _p, _op, fn) => fn(), hides: () => false, revoke() {}, audit() {} });
   await apps.load();
   await apps.stop(window, 3.2e9);
   const s = await apps.state("pkm.x", false);

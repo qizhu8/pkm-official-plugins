@@ -612,3 +612,66 @@ test("what leaves a plugin's browser: one message, to that chat, with exactly th
   assert.deepEqual([of(null, "GET", url(chat), null), of(null, "POST", url(chat), '{"messagetype":"Control/Typing"}'), of(null, "POST", url("48:drafts"), body()), of(null, "POST", url("48:notes"), body())], ["read", "quiet", "quiet", "no write under way"]);
   assert.equal(plainOf("<p>a&#39;b &#x41;</p><p>c</p>"), "a'b A c");
 });
+
+test("who drives a window: calls, a moment after, jobs, recordings; hiding and ending stop calls at once", async () => {
+  const { Control } = await load("control");
+  let now = 1000;
+  const c = new Control(() => now, 100), is = () => c.state("w").controlled;
+  const a = c.lease("w", "t1", "agent:a", "act");
+  assert.equal(is(), false, "nothing reached the window yet");
+  a.touch("t1");
+  const b = c.lease("w", "t2", "agent:b", "read");
+  b.touch("t2"); b.end();
+  now += 101;
+  assert.deepEqual([is(), c.state("w").who, [...c.state("w").tabs.keys()]], [true, ["agent:a"], ["t1"]], "two at once: the one that runs still counts");
+  a.end();
+  now += 99; assert.equal(is(), true);
+  now += 1; assert.equal(is(), false);
+  // A job counts while it is renewed, for the agent it works for.
+  c.attach("w", "j", { by: "plugin:pkm.desktop", actor: "agent:a", ms: 5000 });
+  now += 4000; c.attach("w", "j", { by: "plugin:pkm.desktop", ms: 5000 });
+  now += 4000; assert.deepEqual(c.state("w").who, ["agent:a"]);
+  now += 1000; assert.equal(is(), false);
+  // Hidden: the call on that tab ends, the other goes on; a new job, call or permission does not show it again.
+  const x = c.lease("w", "t1", "agent:a", "read"), y = c.lease("w", "t2", "agent:a", "read");
+  x.touch("t1"); y.touch("t2");
+  c.hide("w", "t1", true);
+  await assert.rejects(x.ended, { code: "TAB_HIDDEN" });
+  assert.throws(() => x.touch("t1"), { code: "TAB_HIDDEN" });
+  y.check();
+  x.end();
+  assert.deepEqual([[...c.state("w").tabs.keys()], c.hiddenTabs("w")], [["t2"], ["t1"]]);
+  c.release("w");
+  await assert.rejects(y.ended, { code: "ACCESS_ENDED" });
+  assert.deepEqual([is(), c.isHidden("w", "t1")], [false, true]);
+});
+
+test("the label: a call that begins while \"No Agent Attached\" is being painted waits for the next painting", async () => {
+  const { Label, control } = await load("label", "control");
+  const shown = [], w = { id: "race", alive: true, labelled: true, options: {}, tabs: new Map([["t", { sessionId: "s" }]]), access: () => Date.now() + 60_000, hold() {}, release() {}, labelMoved: async () => {} };
+  const label = new Label(w);
+  let answer = null, held = null, reads = "right";
+  label.frame = { off: null, show: async (views, all, until, ask) => {
+    shown.push(views.get("t").words);
+    if (held) await held;
+    return new Map(ask.map(t => [t, reads === "right" ? { ok: true } : { ok: false, why: "covered" }]));
+  } };
+  held = new Promise(r => { answer = r; });
+  const none = label.changed();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(shown, ["No Agent Attached"], "on its way");
+  const call = control.lease("race", "t", "agent:a", "act");
+  call.touch("t");
+  let ready = false;
+  const sure = label.confirm("t").then(() => { ready = true; });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(ready, false, "not before it is read back");
+  held = null; answer();
+  await Promise.all([none, sure]);
+  assert.equal(shown.at(-1), "Agent Controlled");
+  assert.equal(label.confirm("t"), null, "known now: nothing to wait for");
+  // Cannot be shown: the call does not go on.
+  reads = "wrong"; label.moved();
+  await assert.rejects(label.confirm("t"), { code: "LABEL_NOT_SHOWN" });
+  label.stop(); call.end(); control.forget("race");
+});

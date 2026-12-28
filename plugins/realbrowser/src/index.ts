@@ -30,6 +30,10 @@ import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
 import { browserSetup, engineFor } from "./setup.js";
 import { checkUpload, UploadFolders } from "./uploads.js";
 import { appApi, PluginApps, type Host } from "./apps.js";
+import { asAgent, asPkm, currentCall, orElse, refused, type Call } from "./acting.js";
+import { control, tabHidden, WORDS } from "./control.js";
+import { hiddenWindows, type HiddenHost } from "./hidden.js";
+import type { Place } from "./badge.js";
 
 interface Settings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
 
@@ -51,7 +55,7 @@ const windows = new Map<string, BrowserWindow>();
 const starting = new Map<string, Promise<BrowserWindow>>();
 /** Tabs the user has (login, MFA, captcha, payment, or an agent's handoff): agents wait until the user resumes. */
 const handoffs = new Map<string, { kind: string; reason: string; url: string; at: number }>();
-const captures = new Map<string, { capture: Capture; windowId: string }>();
+const captures = new Map<string, { capture: Capture; windowId: string; tab: string }>();
 const drivers = new Map<string, Driver>();
 let sweeper: NodeJS.Timeout | null = null;
 let tender: NodeJS.Timeout | null = null;
@@ -72,8 +76,10 @@ const appHost: Host = {
   },
   running: id => [...windows.values()].find(w => w.identity.id === id && w.alive),
   launch: (ctx, p, by) => launch(ctx, p, by),
-  revoke: id => { grants.revoke({ identityId: id }); siteApprovals.remove(id); uploadFolders.forget(id); void refreshIndicators(); },
+  revoke: id => { grants.revoke({ identityId: id }); siteApprovals.remove(id); uploadFolders.forget(id); void refreshAccess(); },
   memory: w => measure(w.cdp),
+  drive: (w, plugin, op, fn) => driving(`plugin:${plugin}`, op, w, w.sessionOf().targetId, fn),
+  hides: w => control.hiddenTabs(w.id).length > 0,
   audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
 };
 const apps = new PluginApps(appHost);
@@ -114,11 +120,17 @@ function windowOf(id: unknown): BrowserWindow {
 /** Addresses and titles of every window's tabs as the browser has them now. */
 const syncWindows = () => Promise.all([...windows.values()].filter(w => w.alive).map(w => w.sync()));
 
-function windowSummary(w: BrowserWindow, full: boolean) {
-  const cover = grants.covers(w.identity.id, w.id);
+/** A window's tabs as an agent may know them: of one the user hides, only that it is there. */
+const tabsFor = (w: BrowserWindow, agent: boolean) => w.listTabs().map(t => agent && t.hidden
+  ? { targetId: t.targetId, index: t.index, active: t.active, hidden: true, title: "hidden by the user" } : t);
+
+function windowSummary(w: BrowserWindow, full: boolean, agent = !!currentCall()) {
+  const cover = grants.covers(w.identity.id, w.id), now = control.state(w.id), state = now.controlled ? "controlled" as const : "none" as const;
   return { windowId: w.id, identityId: w.identity.id, identity: w.identity.name, startedAt: w.startedAt, headless: !!w.options.headless, muted: w.muted,
-    agentAudio: !!w.options.tabCapture, agentMic: !!w.options.fakeMicFile, agent: cover, recording: [...captures.values()].some(c => c.windowId === w.id),
-    ...(full ? { tabs: w.listTabs().map(t => ({ ...t, handoff: handoffs.get(`${w.id}:${t.targetId}`) ?? null })) } : { tabs: w.listTabs().length }) };
+    agentAudio: !!w.options.tabCapture, agentMic: !!w.options.fakeMicFile, agent: cover, recording: now.recording,
+    // What the window itself shows, from the same place, and where.
+    label: { state, words: WORDS[state] + (now.recording ? " · Recording" : ""), who: now.who, ...(agent ? {} : { shown: w.label.where() }) },
+    ...(full ? { tabs: tabsFor(w, agent).map(t => ({ ...t, handoff: handoffs.get(`${w.id}:${t.targetId}`) ?? null })) } : { tabs: w.listTabs().length }) };
 }
 
 function identitySummary(ctx: PluginContext, i: Identity) {
@@ -131,17 +143,51 @@ function identitySummary(ctx: PluginContext, i: Identity) {
     checks: consistency(i.emulation, { exitCountry: i.lastCheck?.ok ? i.lastCheck.country : null, proxy: !!i.proxy }) };
 }
 
-async function refreshIndicators() {
-  for (const w of windows.values()) {
-    if (!w.alive) continue;
-    const cover = grants.covers(w.identity.id, w.id);
-    const recording = [...captures.values()].some(c => c.windowId === w.id);
-    if (cover.agent !== w.indicator.agent || recording !== w.indicator.recording) {
-      await w.setIndicator({ agent: cover.agent, recording, label: recording ? "PKM agent is recording this tab" : "A PKM agent may control this window" }).catch(() => undefined);
-      await w.agentDownloads(cover.agent).catch(() => undefined);
-    }
-  }
+/** Agents' access began, changed or ended: a window without it is left at once, and every window shows what is so. */
+async function refreshAccess() {
+  await Promise.all([...windows.values()].filter(w => w.alive).map(async w => {
+    const on = grants.covers(w.identity.id, w.id).agent;
+    if (!on) for (const [id, c] of captures) if (c.windowId === w.id) void stopCapture(id);
+    if (!on) control.release(w.id);
+    if (on !== !!w.downloadsForAgents) { w.downloadsForAgents = on; await w.agentDownloads(on).catch(() => undefined); }
+    await w.labelMoved();
+    await w.label.changed();
+  }));
 }
+
+/** End a recording. `now`: what was not fetched from the page yet stays there. */
+async function stopCapture(id: string, now = false) {
+  const entry = captures.get(id);
+  if (!entry) return null;
+  captures.delete(id);
+  try { return await asPkm(() => entry.capture.stop(now)); } catch { return null; } finally { control.recorded(entry.windowId, id); }
+}
+
+// ---- tabs the user hides from agents --------------------------------------------------------------------------------
+
+/** Kept in the browser's folder while a tab is hidden: the browser may open that tab again by itself the next time. */
+const hiddenFile = (identity: string) => path.join(store.folder(identity), "hidden.json");
+function noteHidden(w: BrowserWindow) {
+  try {
+    if (control.hiddenTabs(w.id).length) fs.writeFileSync(hiddenFile(w.identity.id), JSON.stringify({ tabs: control.hiddenTabs(w.id).length }), { mode: 0o600 });
+    else if (Date.now() - w.startedAt > 15_000 || !w.hiddenBefore) {
+      // The last hidden tab is gone: closed by itself, or with its window, which may come back with it.
+      setTimeout(() => { if (w.alive && !control.hiddenTabs(w.id).length) try { fs.rmSync(hiddenFile(w.identity.id), { force: true }); } catch { /* deleted meanwhile */ } }, 3000).unref?.();
+    }
+  } catch { /* deleted meanwhile */ }
+}
+/** Only the user comes here: the eye in the browser, or PKM's own page. */
+function hideTab(w: BrowserWindow, tab: string, on: boolean, by = "user:local") {
+  if (!w.tabs.has(tab)) throw fail(`no tab ${tab} in this window`);
+  if (control.isHidden(w.id, tab) === on) return;
+  w.hide(tab, on);
+  if (!on && !control.hiddenTabs(w.id).length) fs.rmSync(hiddenFile(w.identity.id), { force: true });
+  if (on) for (const [id, c] of captures) if (c.windowId === w.id && c.tab === tab) void stopCapture(id, true);
+  audit.append({ actor: by, op: on ? "tab.hide" : "tab.show", identity: w.identity.id, window: w.id, tab, outcome: "done" });
+  void w.ctx.publish("realbrowser.hidden.changed", { windowId: w.id }, { durable: false }).catch(() => undefined);
+}
+const placeFile = (ctx: PluginContext) => path.join(ctx.dataDir, "badge.json");
+const placeOf = (ctx: PluginContext): Place | null => { try { return JSON.parse(fs.readFileSync(placeFile(ctx), "utf8")); } catch { return null; } };
 
 /** The program that opens an identity's windows, or what to do when it is not there. */
 function opener(ctx: PluginContext, identity: Identity): Program {
@@ -215,15 +261,22 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
     }
     try {
       const w = await BrowserWindow.launch(ctx, identity, ready.path, ready.profile, {
-        headless: !!p.headless, plain: !!p.headless && !!apps.ownerOf(identity.id), passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
-      }, bridge, p.windowId);
+        headless: !!p.headless, eye: !p.headless, plain: !!p.headless && !!apps.ownerOf(identity.id), passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
+      }, bridge, p.windowId, { labelled: true, hiddenBefore: fs.existsSync(hiddenFile(identity.id)) });
       windows.set(w.id, w);
+      w.access = () => grants.covers(w.identity.id, w.id).expiresAt;
+      w.onAccessOver = () => void refreshAccess();
+      w.onEye = (tab, want) => { try { hideTab(w, tab, want === "hide"); } catch { /* the tab is gone */ } };
+      w.onHidden = () => noteHidden(w);
+      w.label.place = placeOf(ctx) ?? w.label.place;
+      w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
+      if (w.hiddenBefore) setTimeout(() => { if (w.alive) noteHidden(w); }, 16_000).unref?.();
       w.activity = logOf(identity.id);
       w.onClosed(() => onWindowClosed(ctx, w));
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
       await apps.launched(w);
-      await refreshIndicators();
+      await refreshAccess();
       const again = reopen.get(identity.id);
       reopen.delete(identity.id);
       if (!p.url && again) await openPages(w, again);
@@ -242,15 +295,17 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
 }
 
 /** Pages of hidden browsers PKM closed or restarted itself, for the next time they open (in memory only). */
-const reopen = new Map<string, { urls: string[]; active: number }>();
-const pagesOf = (w: BrowserWindow) => {
+interface Pages { urls: string[]; active: number; hidden: boolean[] }
+const reopen = new Map<string, Pages>();
+const pagesOf = (w: BrowserWindow): Pages => {
   const tabs = w.listTabs().filter(t => navigable(t.url) && t.url !== "about:blank");
-  return { urls: tabs.map(t => t.url), active: Math.max(0, tabs.findIndex(t => t.active)) };
+  return { urls: tabs.map(t => t.url), active: Math.max(0, tabs.findIndex(t => t.active)), hidden: tabs.map(t => t.hidden) };
 };
-async function openPages(w: BrowserWindow, { urls, active }: { urls: string[]; active: number }) {
+async function openPages(w: BrowserWindow, { urls, active, hidden }: Pages) {
   for (const [n, url] of urls.entries()) {
-    if (n) await w.newTab(url);
-    else await w.cdp.send("Page.navigate", { url }, w.sessionOf().sessionId, 10_000).catch(() => undefined);
+    if (n) { await w.newTab(url, { hidden: hidden[n] }); continue; }
+    if (hidden[0]) w.hide(w.sessionOf().targetId, true);
+    await w.cdp.send("Page.navigate", { url }, w.sessionOf().sessionId, 10_000).catch(() => undefined);
   }
   const front = w.listTabs()[active];
   if (urls.length > 1 && front) await w.activate(front.targetId).catch(() => undefined);
@@ -277,7 +332,8 @@ async function restartHidden(ctx: PluginContext, w: BrowserWindow, bytes: number
 }
 
 async function mayInterrupt(w: BrowserWindow): Promise<boolean> {
-  if (w.agentBusy.size || w.busyActor || [...captures.values()].some(c => c.windowId === w.id) || [...handoffs.keys()].some(k => k.startsWith(`${w.id}:`))
+  const now = control.state(w.id);
+  if (control.busy(w.id).length || now.recording || [...now.tabs.values()].some(a => a.busy) || [...handoffs.keys()].some(k => k.startsWith(`${w.id}:`))
     || [...views.keys()].some(k => k.startsWith(`${w.id}:`)) || [...w.downloads.values()].some(d => d.state === "inProgress")) return false;
   const pages = await Promise.all([...w.tabs.keys()].map(tab => inPage(w, tab, occupied).catch(() => true)));
   return !pages.some(Boolean);
@@ -329,7 +385,7 @@ function onWindowClosed(ctx: PluginContext, w: BrowserWindow) {
   if (!restarting.has(w.id)) memory.delete(w.id);
   for (const key of [...handoffs.keys()]) if (key.startsWith(`${w.id}:`)) handoffs.delete(key);
   for (const key of [...drivers.keys()]) if (key.startsWith(`${w.id}:`)) drivers.delete(key);
-  for (const [id, c] of captures) if (c.windowId === w.id) { captures.delete(id); void c.capture.stop().catch(() => undefined); }
+  for (const [id, c] of captures) if (c.windowId === w.id) void stopCapture(id);
   if (restarting.has(w.id)) return;
   grants.revoke({ windowId: w.id });
   audit.append({ actor: "system", op: "window.closed", identity: w.identity.id, window: w.id, outcome: "done" });
@@ -430,7 +486,8 @@ const modifiers = (list: unknown) => Array.isArray(list) ? list.reduce((m: numbe
 /** Sites an agent may open in this window without asking: any (grant), approved for the identity, or already shown. */
 function knownSite(w: BrowserWindow, site: string): boolean {
   if (grants.anySite(w.identity.id, w.id) || siteApprovals.has(w.identity.id, site)) return true;
-  return w.listTabs().some(t => siteOf(t.url) === site);
+  // A hidden tab does not count: that would tell what is open in it.
+  return w.listTabs().some(t => !t.hidden && siteOf(t.url) === site);
 }
 
 /** Ask the decision point whether an agent may open `site` (approval bound to the site, not the path). */
@@ -482,7 +539,8 @@ async function armSiteGate(w: BrowserWindow, d: Driver, targetId: string) {
   await d.send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }] });
   return {
     blocked,
-    async disarm() {
+    // Also when the call was stopped: a page must not wait for an answer that never comes.
+    disarm: () => asPkm(async () => {
       off();
       await d.send("Fetch.disable", {}, 5000).catch(() => undefined);
       for (const [id, tab] of w.tabs) {
@@ -491,7 +549,7 @@ async function armSiteGate(w: BrowserWindow, d: Driver, targetId: string) {
         blocked.push({ site, url: tab.url });
         await w.closeTab(id).catch(() => undefined);
       }
-    },
+    }),
   };
 }
 
@@ -527,8 +585,8 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
     let c: Classification | null = null;
     if (/^(click|double_click|right_click)$/.test(a.type)) {
       const t = a.ref !== undefined || a.selector ? { selector: a.ref !== undefined ? refSelector(a.ref) : a.selector } : { x: a.x, y: a.y };
-      c = await d.classify(t).catch(() => null);
-    } else if ((a.type === "keypress" && isEnter(a.keys ?? [])) || (a.type === "type" && String(a.text ?? "").includes("\n"))) c = await d.classify({ focus: true }).catch(() => null);
+      c = await d.classify(t).catch(orElse(null));
+    } else if ((a.type === "keypress" && isEnter(a.keys ?? [])) || (a.type === "type" && String(a.text ?? "").includes("\n"))) c = await d.classify({ focus: true }).catch(orElse(null));
     if (c?.risky && c.kind && settings.confirm.includes(c.kind)) risky.push({ index, c });
   }
   if (risky.length) {
@@ -597,9 +655,11 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
         return { status: "approval-required", code: "APPROVAL_REQUIRED", reason: "the user has not yet allowed this credential for this agent", approvalId: consent.id,
           hint: "once the user approved, send the same actions again", results };
       }
+      const code = refused(error) ? (error as { code: string }).code : undefined;
       results[index] = { ...results[index], status: "failed", error: (error as Error).message };
       audit.append({ actor: actorOf(call), op: "act", identity: w.identity.id, window: w.id, tab: targetId, outcome: "failed", detail: redact({ actions }) });
-      return { status: "failed", results };
+      if (code && !results.some(r => r.status === "done")) throw error;
+      return { status: "failed", ...(code ? { code } : {}), results };
     }
   }
   audit.append({ actor: actorOf(call), op: "act", identity: w.identity.id, window: w.id, tab: targetId, outcome: "completed", detail: redact({ actions }) });
@@ -686,7 +746,7 @@ async function accessDecided(ctx: PluginContext, approval: { id?: string; state?
     const g = grants.grant({ identityId: ask.identityId, windowId: ask.windowId, kinds: [ask.kind], minutes: ask.minutes, sites: "ask" }, approval.decidedBy ?? "user:local", settings.maxGrantMinutes);
     audit.append({ actor: approval.decidedBy ?? "user:local", op: "grant", identity: ask.identityId, window: g.windowId ?? undefined, outcome: "done",
       detail: { kinds: g.kinds, expiresAt: g.expiresAt, approval: approval.id } });
-    await refreshIndicators();
+    await refreshAccess();
   } else if (approval.state === "denied") accessAsks.set(key, { ...ask, state: "denied", at: Date.now() });
   else accessAsks.delete(key);
   await ctx.publish("realbrowser.access.changed", { identityId: ask.identityId }, { durable: false }).catch(() => undefined);
@@ -723,6 +783,41 @@ async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo
   return { status: "completed", uploaded: got.map(f => f.name), files: got };
 }
 
+/** Tools that concern the window, not one tab. */
+const OF_WINDOW = new Set(["open_window", "close_window", "downloads", "cookies_get", "cookies_set"]);
+
+/**
+ * One call of an agent, on `w` or a window it opens (`begin`). Everything it sends to a browser passes acting.ts. It ends at once
+ * when the user hides the tab or takes the access back, and then gives nothing, whatever it had found by then.
+ */
+async function driving<T>(actor: string, op: string, w: BrowserWindow | undefined, tab: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const call: Call & { actor: string; op: string } = { lease: null, actor, op };
+  if (w) {
+    w.lastUse = Date.now();
+    if (tab && control.isHidden(w.id, tab)) throw tabHidden();
+    call.lease = control.lease(w.id, tab ?? null, actor, op);
+  }
+  try {
+    // The task runs from here on, also while it only waits: shown first, whatever it is going to do.
+    const work = asAgent(call, async () => {
+      if (w && call.lease && (w.access() || actor.startsWith("plugin:"))) { const at = tab ?? w.shownTab(); call.lease.touch(at); await w.label.confirm(at); call.lease.check(); }
+      return fn();
+    });
+    work.catch(() => undefined);
+    const out = await (call.lease ? Promise.race([work, call.lease.ended]) : work);
+    call.lease?.check();
+    return out;
+  } finally {
+    call.lease?.end();
+    if (w) w.lastUse = Date.now();
+  }
+}
+/** The call goes on with a window that was not there when it began. */
+function begin(w: BrowserWindow, actor: string, op: string) {
+  const call = currentCall();
+  if (call && !call.lease) call.lease = control.lease(w.id, null, actor, op);
+}
+
 /** Agent tools (MCP through the kernel gateway). Each one checks the grant and is audited. */
 function agentTools() {
   const tool = (name: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => Promise<any>) =>
@@ -735,23 +830,15 @@ function agentTools() {
       // the identity's activity timeline (who, what, when).
       const w = typeof p.window === "string" ? windows.get(p.window) : undefined;
       const listing = name === "windows" || name === "bookmarks" || (name === "tab" && (p.action ?? "list") === "list");
-      const target: string | undefined = w && !listing ? (p.tab ?? (name === "tab" ? p.targetId : undefined) ?? w.activeTarget ?? undefined) : undefined;
+      const whole = OF_WINDOW.has(name) || (name === "tab" && p.action === "new");
+      const target: string | undefined = w && !listing && !whole ? (p.tab ?? (name === "tab" ? p.targetId : undefined) ?? w.activeTarget ?? undefined) : undefined;
       const identity = w?.identity.id ?? (typeof p.identity === "string" ? (() => { try { return store.get(p.identity).id; } catch { return undefined; } })() : undefined);
-      if (w && !listing) { w.lastUse = Date.now(); w.busyActor = { actor, since: Date.now() }; if (target) w.agentBusy.set(target, actor); }
-      const done = (windowId?: string) => {
-        if (w && !listing) { w.lastUse = Date.now(); w.busyActor = null; if (target) w.agentBusy.delete(target); }
-        const x = w ?? (windowId ? windows.get(windowId) : undefined);
-        const tab = target ?? x?.activeTarget ?? undefined;
-        if (x && tab && !listing) x.agentTabs.set(tab, { actor, op: name, at: Date.now() });
-      };
       try {
         apps.refuseAgents(identity);
-        const out = await fn(p, ctx, call);
-        done(out?.windowId);
+        const out = await driving(actor, name, listing ? undefined : w, target, () => fn(p, ctx, call));
         if (!["identities", "windows"].includes(name)) audit.append({ actor, op: name, identity: identity ?? (out?.identityId as string | undefined), window: p.window ?? out?.windowId, tab: target, outcome: "ok", detail: redact(raw ?? {}) });
         return out && Array.isArray(out.content) ? out : text(out);
       } catch (error) {
-        done();
         const e = error as Error & { code?: string; needs?: unknown };
         // Access the user has not given: one global approval (Needs You, the notice, the Browser view's banner);
         // allowed, the grant is made for the default time and the agent's next call goes through.
@@ -780,33 +867,34 @@ function agentTools() {
       const all = [...own, ...common].filter(b => !q || `${b.title} ${b.url} ${b.folder}`.toLowerCase().includes(q));
       return { identity: identity.id, bookmarks: all.slice(0, Math.min(Number(p.limit) || 200, 2000)), total: all.length };
     }),
-    windows: tool("windows", async () => (await syncWindows(), { windows: [...windows.values()].filter(w => w.alive && !apps.ownerOf(w.identity.id)).map(w => windowSummary(w, !!grants.find(w.identity.id, w.id, "control"))) })),
+    windows: tool("windows", async () => (await syncWindows(), { windows: [...windows.values()].filter(w => w.alive && !apps.ownerOf(w.identity.id)).map(w => windowSummary(w, !!grants.find(w.identity.id, w.id, "control"), true)) })),
     open_window: tool("open_window", async (p, ctx, call) => {
       const identity = store.get(p.identity);
       if (!grants.find(identity.id, null, "control") || (p.audio && !grants.find(identity.id, null, "audio")))
         throw new AccessError(`the user has not let agents open windows of identity "${identity.name}"${p.audio ? " with audio" : ""}; PKM asks them`,
           { identityId: identity.id, windowId: null, kind: p.audio ? "audio" : "control" });
       if (p.url !== undefined && (typeof p.url !== "string" || !navigable(p.url))) throw fail("url must be http(s) or about:blank", "INVALID_ARGUMENT");
-      const w = await launch(ctx, { identity: identity.id, headless: p.headless === true, agentAudio: p.audio === true, ...(isUser(call) ? { extraArgs: p.extraArgs } : {}) }, actorOf(call));
+      const w = await asPkm(() => launch(ctx, { identity: identity.id, headless: p.headless === true, agentAudio: p.audio === true, ...(isUser(call) ? { extraArgs: p.extraArgs } : {}) }, actorOf(call)));
+      begin(w, actorOf(call), "open_window");
       // The first page goes through the same rules as any navigation (a new site asks the user).
       const first = p.url && p.url !== "about:blank" ? await act(ctx, w, call, { actions: [{ type: "navigate", url: p.url }], approval: p.approval }) : null;
       return { ...windowSummary(w, true), ...(first ? { navigation: first } : {}) };
     }),
-    close_window: tool("close_window", async p => { const w = windowOf(p.window); need(w, "control"); await w.close(); return { closed: true }; }),
+    close_window: tool("close_window", async p => { const w = windowOf(p.window); need(w, "control"); if (control.hiddenTabs(w.id).length) throw tabHidden(); await w.close(); return { closed: true }; }),
     tab: tool("tab", async (p, ctx, call) => {
       const w = windowOf(p.window);
       need(w, "control");
       switch (p.action ?? "list") {
-        case "list": return { tabs: w.listTabs() };
+        case "list": return { tabs: tabsFor(w, true) };
         case "new": {
           if (p.url !== undefined && !navigable(p.url)) throw fail("url must be http(s) or about:blank", "INVALID_ARGUMENT");
           const ask = p.url ? await siteCheck(ctx, w, call, p.url, p.approval) : null;
           if (ask) return ask;
-          return { targetId: await w.newTab(p.url), tabs: w.listTabs() };
+          return { targetId: await w.newTab(p.url), tabs: tabsFor(w, true) };
         }
-        case "activate": await w.activate(p.targetId); return { tabs: w.listTabs() };
-        case "close": await w.closeTab(p.targetId); return { closed: true, tabs: w.listTabs() };
-        case "move": w.moveTab(p.targetId, Number(p.index)); return { tabs: w.listTabs() };
+        case "activate": await w.activate(p.targetId); return { tabs: tabsFor(w, true) };
+        case "close": await w.closeTab(p.targetId); return { closed: true, tabs: tabsFor(w, true) };
+        case "move": w.moveTab(p.targetId, Number(p.index)); return { tabs: tabsFor(w, true) };
         default: throw fail("action is list, new, activate, close or move");
       }
     }),
@@ -881,8 +969,11 @@ function agentTools() {
     downloads: tool("downloads", async (p, ctx) => {
       const w = windowOf(p.window);
       need(w, "control");
-      if (!p.guid) return { downloads: [...w.downloads.values()].map(({ path: _p, ...d }) => d) };
+      // Of a hidden tab, or not known of which while one is hidden: not for agents.
+      const hidden = control.hiddenTabs(w.id), kept = (d: { tab?: string; hidden?: boolean }) => d.hidden || (d.tab ? hidden.includes(d.tab) : hidden.length > 0);
+      if (!p.guid) return { downloads: [...w.downloads.values()].filter(d => !kept(d)).map(({ path: _p, hidden: _h, ...d }) => d) };
       const d = w.downloads.get(p.guid);
+      if (d && kept(d)) throw tabHidden();
       if (!d) throw fail(`no download ${p.guid}`);
       if (d.state !== "completed") return { ...d, path: undefined };
       const file = path.join(w.dir, "downloads", d.guid);
@@ -897,7 +988,11 @@ function agentTools() {
       else if (typeof p.domain === "string") list = forHost(list, p.domain);
       const values = p.includeValues === true;
       if (values) need(w, "cookies");
-      return { cookies: list.slice(0, 2000).map(c => values ? c : { ...c, value: `<${c.value.length} characters>` }) };
+      // Cookies of a site that is open in a hidden tab would tell what is open there.
+      const secret = w.listTabs().filter(t => t.hidden).map(t => { try { return new URL(t.url).hostname; } catch { return ""; } }).filter(Boolean), theirs = new Set(secret.flatMap(h => forHost(list, h)));
+      const site = new Set(secret.map(h => siteOf(`https://${h}/`)));
+      list = list.filter(c => !theirs.has(c) && !site.has(siteOf(`https://${c.domain.replace(/^\./, "")}/`)));
+      return { ...(secret.length ? { note: "cookies of sites in tabs the user hides are left out" } : {}), cookies: list.slice(0, 2000).map(c => values ? c : { ...c, value: `<${c.value.length} characters>` }) };
     }),
     cookies_set: tool("cookies_set", async p => {
       const w = windowOf(p.window);
@@ -912,11 +1007,13 @@ function agentTools() {
       if (!w.options.tabCapture) throw fail("this window was opened without agent audio; open it again with audio (open_window audio: true) or ask the user to", "AUDIO_NOT_ENABLED");
       const settings = await settingsOf(ctx);
       if (p.action === "start") {
-        const { driver: d } = driverOf(w, p.tab);
+        const { driver: d, targetId } = driverOf(w, p.tab), id = randomUUID();
         const info = await d.info();
-        const c = await Capture.start(w.cdp, d.sessionId, recordingsDir(ctx), { identityId: w.identity.id, windowId: w.id, url: info.url, format: p.format === "webm" ? "webm" : "wav", startedAt: Date.now(), by: actorOf(call) });
-        captures.set(c.id, { capture: c, windowId: w.id });
-        await refreshIndicators();
+        // First it is shown, then it begins.
+        control.record(w.id, id, actorOf(call), targetId);
+        const c = await Capture.start(w.cdp, d.sessionId, recordingsDir(ctx), { identityId: w.identity.id, windowId: w.id, url: info.url, format: p.format === "webm" ? "webm" : "wav", startedAt: Date.now(), by: actorOf(call) }, id).catch(error => { control.recorded(w.id, id); throw error; });
+        captures.set(c.id, { capture: c, windowId: w.id, tab: targetId });
+        if (control.isHidden(w.id, targetId) || !w.access()) { await stopCapture(id, true); throw tabHidden(); }
         listRecordings(recordingsDir(ctx), settings.recordingRetentionDays);
         return { captureId: c.id, format: c.meta.format };
       }
@@ -930,9 +1027,7 @@ function agentTools() {
         return text({ captureId: entry.capture.id, bytes: bytes.length, blob: { ...blob, mime } }, bytes.length <= 2 * 1024 * 1024 ? [{ type: "audio", data: bytes.toString("base64"), mimeType: mime }] : []);
       }
       if (p.action === "stop") {
-        captures.delete(entry.capture.id);
-        const { file, meta } = await entry.capture.stop();
-        await refreshIndicators();
+        const { file, meta } = await stopCapture(entry.capture.id) ?? (() => { throw fail("the recording could not be saved"); })();
         const bytes = fs.readFileSync(file);
         const blob = await ctx.blobs.create(bytes);
         const mime = meta.format === "wav" ? "audio/wav" : "audio/webm";
@@ -1587,16 +1682,16 @@ function userApi() {
       const g = grants.grant({ identityId: identity.id, windowId: p.windowId ?? null, kinds: p.kinds, minutes: Number(p.minutes), sites: p.sites === "any" ? "any" : "ask" }, actorOf(call), settings.maxGrantMinutes);
       for (const site of preset) siteApprovals.approve(identity.id, site);
       audit.append({ actor: actorOf(call), op: "grant", identity: identity.id, window: g.windowId ?? undefined, outcome: "done", detail: { kinds: g.kinds, expiresAt: g.expiresAt } });
-      await refreshIndicators();
+      await refreshAccess();
       await ctx.publish("realbrowser.access.changed", { identityId: identity.id }, { durable: false }).catch(() => undefined);
       return g;
     }),
     "grants.revoke": u("grants.revoke", async (p, ctx, call) => {
       const n = grants.revoke({ id: p.id, identityId: p.identityId, windowId: p.windowId });
       if (p.identityId) { siteApprovals.remove(p.identityId); uploadFolders.forget(p.identityId); }
-      for (const [id, c] of captures) if (!grants.find(windows.get(c.windowId)?.identity.id ?? "", c.windowId, "audio")) { captures.delete(id); await c.capture.stop().catch(() => undefined); }
+      for (const [id, c] of captures) if (!grants.find(windows.get(c.windowId)?.identity.id ?? "", c.windowId, "audio")) await stopCapture(id);
       audit.append({ actor: actorOf(call), op: "revoke", identity: p.identityId, window: p.windowId, outcome: "done", detail: { revoked: n } });
-      await refreshIndicators();
+      await refreshAccess();
       return { revoked: n };
     }),
     "sites.list": u("sites.list", async p => ({ identityId: store.get(p.identityId).id, sites: siteApprovals.list(p.identityId) })),
@@ -1628,6 +1723,8 @@ function userApi() {
       const had = handoffs.delete(key);
       return { resumed: had };
     }),
+    // The user hides a tab from agents, or lets them see it again. Nothing else ends it.
+    "tab.hide": u("tab.hide", async (p, _ctx, call) => { const w = windowOf(p.window); hideTab(w, String(p.tab), p.on !== false, actorOf(call)); await w.label.changed(); return { tabs: w.listTabs() }; }),
     // Live view: the latest screencast frame of a tab (long poll with `since`), the user's input, navigation.
     "view.frame": u("view.frame", async p => {
       const w = windowOf(p.window);
@@ -1665,7 +1762,7 @@ function userApi() {
     // The user's own window: what it shows, and to the front with it.
     "window.current": u("window.current", async p => {
       const w = windowOf(p.window), tab = (await w.sync(), await w.visibleTab()), info = tab ? w.tabs.get(tab) : undefined;
-      return { tab, title: info?.title ?? "", url: info?.url ?? "", tabs: w.tabs.size };
+      return { tab, title: info?.title ?? "", url: info?.url ?? "", tabs: w.tabs.size, hidden: !!tab && control.isHidden(w.id, tab) };
     }),
     "window.memory": u("window.memory", async p => ({ bytes: await browserMemory(windowOf(p.window).cdp).catch(() => null) })),
     // Start a hidden browser afresh with the same profile and pages (PKM does this itself when it grew too large).
@@ -1704,7 +1801,7 @@ function userApi() {
           const from = w.tabs.get(String(p.targetId));
           if (!from) throw fail(`no tab ${p.targetId}`);
           const index = w.order.indexOf(String(p.targetId)) + 1;
-          return { targetId: await w.newTab(navigable(from.url) ? from.url : undefined, { index }), tabs: w.listTabs() };
+          return { targetId: await w.newTab(navigable(from.url) ? from.url : undefined, { index, hidden: control.isHidden(w.id, String(p.targetId)) }), tabs: w.listTabs() };
         }
         case "activate": await w.activate(String(p.targetId)); return { tabs: w.listTabs() };
         case "close": await w.closeTab(String(p.targetId)); return { tabs: w.listTabs() };
@@ -1764,6 +1861,28 @@ async function sweepLeftovers(ctx: PluginContext) {
     if (name.endsWith(".wav.part")) fs.rmSync(path.join(recordingsDir(ctx), name), { force: true });
 }
 
+/** `pkm.realbrowser.control` v1, for PKM's own plugins that drive a window of this browser by other ways (Desktop Control). */
+function controlApi() {
+  const m = <T>(fn: (plugin: string, p: any, call: CallInfo) => Promise<T>) => async (p: any, _ctx: PluginContext, call: CallInfo) => {
+    if (!call.caller || !/^pkm\.[a-z0-9-]+$/.test(call.caller)) throw fail("this is for PKM's own plugins", "PLUGINS_ONLY");
+    return fn(call.caller, p ?? {}, call);
+  };
+  const hiddenHost: HiddenHost = { windows: () => [...windows.values()].filter(w => w.alive) };
+  return {
+    /** "Agent Controlled" while a job holds the window; attach again before `until`. Refused when the tab in front is hidden, or when it cannot be shown. */
+    attach: m(async (plugin, p) => {
+      const w = windowOf(p.window), tab = await w.visibleTab(), job = String(p.job ?? ""), by = `plugin:${plugin}`;
+      if (tab && control.isHidden(w.id, tab)) throw tabHidden();
+      const until = control.attach(w.id, job, { by, ms: Number(p.ms) || 60_000, tab });
+      try { await w.label.confirm(tab); } catch (error) { control.detach(w.id, job, by); throw error; }
+      return { until };
+    }),
+    detach: m(async (plugin, p) => ({ detached: control.detach(String(p.window), String(p.job ?? ""), `plugin:${plugin}`) })),
+    /** The browser windows that show a hidden tab: process and place on the screen, no titles. */
+    hidden: m(async () => ({ windows: await hiddenWindows(hiddenHost) })),
+  };
+}
+
 export default definePlugin({
   async activate(ctx) {
     current = ctx;
@@ -1774,7 +1893,7 @@ export default definePlugin({
     for (const i of store.list()) if (!i.profileOf && used(store.profileDir(i.id))) store.update(i.id, adopt(ctx.dataDir, i, store.profileDir(i.id)));
     await apps.load();
     await sweepLeftovers(ctx).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
-    sweeper = setInterval(() => { void refreshIndicators(); }, 5000);
+    sweeper = setInterval(() => { void refreshAccess(); }, 5000);
     sweeper.unref?.();
     tender = setInterval(() => { tending ??= tendHidden(ctx).catch(error => ctx.log.warn(`hidden browsers: ${(error as Error).message}`)).finally(() => { tending = null; }); }, CHECK_MS);
     tender.unref?.();
@@ -1804,7 +1923,7 @@ export default definePlugin({
       let n = 0;
       for (const g of grants.active()) n += grants.revoke({ id: g.id });
       for (const i of store.list()) siteApprovals.remove(i.id);
-      await refreshIndicators();
+      await refreshAccess();
       return { revoked: n };
     },
   },
@@ -1812,6 +1931,7 @@ export default definePlugin({
   capabilities: {
     "pkm.realbrowser": userApi(),
     "pkm.realbrowser.app": appApi(apps, appHost),
+    "pkm.realbrowser.control": controlApi(),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {
       plan: async (_p: unknown, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return cleanupPlan(ctx); },
@@ -1825,39 +1945,47 @@ export default definePlugin({
         const identity = store.get(p.profile);
         apps.refuseAgents(identity.id);
         const running = [...windows.values()].find(w => w.identity.id === identity.id && w.alive);
+        if (!running && !grants.find(identity.id, null, "control")) throw new AccessError(`the user has not let agents open "${identity.name}"`, { identityId: identity.id, windowId: null, kind: "control" });
         const w = running ?? await launch(ctx, { identity: identity.id }, actorOf(call));
         need(w, "control");
-        const targetId = await w.newTab();
-        const { width, height } = await new Driver(w.cdp, w.sessionOf(targetId).sessionId).viewport();
-        return { sessionId: `${w.id}:${targetId}`, display: { width, height } };
+        return driving(actorOf(call), "session.open", w, undefined, async () => {
+          const targetId = await w.newTab();
+          const { width, height } = await new Driver(w.cdp, w.sessionOf(targetId).sessionId).viewport();
+          return { sessionId: `${w.id}:${targetId}`, display: { width, height } };
+        });
       },
-      observe: async (p: any, ctx: PluginContext) => {
+      observe: async (p: any, ctx: PluginContext, call: CallInfo) => {
         const { w, targetId } = computerSession(p?.sessionId);
         need(w, "control");
-        const { driver: d } = driverOf(w, targetId);
-        const [{ blob }, info, vp] = await Promise.all([screenshotBlob(ctx, d), d.info(), d.viewport()]);
-        return { screenshot: blob, width: vp.width, height: vp.height, cursor: d.cursor, url: info.url, focus: info.title };
+        return driving(actorOf(call), "observe", w, targetId, async () => {
+          const { driver: d } = driverOf(w, targetId);
+          const [{ blob }, info, vp] = await Promise.all([screenshotBlob(ctx, d), d.info(), d.viewport()]);
+          return { screenshot: blob, width: vp.width, height: vp.height, cursor: d.cursor, url: info.url, focus: info.title };
+        });
       },
       act: async (p: any, ctx: PluginContext, call: CallInfo) => {
         const { w, targetId } = computerSession(p?.sessionId);
         need(w, "control");
-        const vp = await driverOf(w, targetId).driver.viewport();
-        const problems = checkParams("act", p, vp);
-        if (problems.length) throw fail(problems.join("; "));
-        const actions = (p.actions as ComputerAction[]).map(a => toPixels(a, vp, p.coordinateSpace ?? "pixel"));
-        const handoff = actions.find(a => a.type === "handoff") as { reason: string } | undefined;
-        if (handoff) {
-          const { driver: d, key } = driverOf(w, targetId);
-          return { status: "handoff", handoff: await enterHandoff(ctx, w, key, "requested", handoff.reason, d), results: actions.map((a, index) => ({ index, type: a.type, status: "done" })) };
-        }
-        const shots = actions.filter(a => a.type === "screenshot").length;
-        const r: any = await act(ctx, w, call, { tab: targetId, actions: actions.filter(a => a.type !== "screenshot") as AgentAction[], approval: p.approval });
-        if (shots && r.status === "completed") r.screenshot = (await screenshotBlob(ctx, driverOf(w, targetId).driver)).blob;
-        return r;
+        return driving(actorOf(call), "act", w, targetId, async () => {
+          const vp = await driverOf(w, targetId).driver.viewport();
+          const problems = checkParams("act", p, vp);
+          if (problems.length) throw fail(problems.join("; "));
+          const actions = (p.actions as ComputerAction[]).map(a => toPixels(a, vp, p.coordinateSpace ?? "pixel"));
+          const handoff = actions.find(a => a.type === "handoff") as { reason: string } | undefined;
+          if (handoff) {
+            const { driver: d, key } = driverOf(w, targetId);
+            return { status: "handoff", handoff: await enterHandoff(ctx, w, key, "requested", handoff.reason, d), results: actions.map((a, index) => ({ index, type: a.type, status: "done" })) };
+          }
+          const shots = actions.filter(a => a.type === "screenshot").length;
+          const r: any = await act(ctx, w, call, { tab: targetId, actions: actions.filter(a => a.type !== "screenshot") as AgentAction[], approval: p.approval });
+          if (shots && r.status === "completed") r.screenshot = (await screenshotBlob(ctx, driverOf(w, targetId).driver)).blob;
+          return r;
+        });
       },
-      "session.close": async (p: any) => {
+      "session.close": async (p: any, _ctx: PluginContext, call: CallInfo) => {
         const { w, targetId } = computerSession(p?.sessionId);
-        await w.closeTab(targetId).catch(() => undefined);
+        need(w, "control");
+        await driving(actorOf(call), "session.close", w, targetId, () => w.closeTab(targetId)).catch(error => { if (["TAB_HIDDEN", "ACCESS_ENDED"].includes(error.code)) throw error; });
         return { closed: true };
       },
     },

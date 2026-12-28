@@ -8,6 +8,6 @@
   "runtime": "node",
   "entry": "index.mjs",
   "provides": { "capabilities": { "pkm.app-user": 1 } },
-  "requires": { "capabilities": { "pkm.realbrowser.app": 1, "pkm.realbrowser": 1 } },
+  "requires": { "capabilities": { "pkm.realbrowser.app": 1, "pkm.realbrowser.control": 1, "pkm.realbrowser": 1 } },
   "files": {}
 }

@@ -15,6 +15,8 @@ const PAGES = {
     `document.getElementById("box").oninput = e => { document.getElementById("echo").textContent = "typed " + e.target.value; };`),
   "/env.html": page("Env", `<pre id="env">…</pre>`,
     `document.getElementById("env").textContent = JSON.stringify({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, locale: Intl.DateTimeFormat().resolvedOptions().locale, languages: navigator.languages });`),
+  // What a page's first script finds.
+  "/early.html": `<!doctype html><html><head><script>document.title = "badge " + !!document.querySelector("pkm-badge")</script></head><body></body></html>`,
   "/submit.html": page("Send", `<form action="/sent" method="post"><textarea name="msg"></textarea><button id="send" type="submit">Send</button></form>`),
   "/login.html": page("Sign in", `<form action="/sent" method="post"><input name="user"><input id="password" name="password" type="password"><button type="submit">Sign in</button></form>`),
   "/upload.html": page("Upload", `<input id="f" type="file"><div id="out">none</div>`,

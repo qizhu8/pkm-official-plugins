@@ -119,7 +119,12 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await view.locator("#tabs li", { hasText: "Env" }).locator("button").click();
   await view.locator("#ownTitle", { hasText: "Env" }).waitFor();
   assert.ok(spy.seen().includes("Page.bringToFront") && !spy.seen().some(m => /Screencast|captureScreenshot|Metrics/.test(m)));
+  await view.locator("#ownEye", { hasText: "Hide this tab from agents" }).click();
+  await view.locator("#ownEye", { hasText: "Let agents see this tab" }).waitFor();
+  assert.equal((await rb("state")).windows[0].tabs.filter(x => x.hidden).length, 1);
   await shot("en-04-open");
+  await view.locator("#ownEye").click();
+  await view.locator("#ownEye", { hasText: "Hide this tab from agents" }).waitFor();
 
   // From a phone or another computer the window on this one's screen is out of sight: only there it can be shown in PKM.
   const { origin } = await k.call("web.start", { address: "127.0.0.1:0", ui: uiShell, persist: false });
@@ -267,7 +272,16 @@ test("a computer without a desktop: the page is shown here; without any browser 
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
   await page.keyboard.type("hi there");
   await until(async () => (await read()) === "typed hi there", "clicks and keys in the live view reach the page");
+  await view.locator("#label", { hasText: "Agent Controlled" }).waitFor();
   await shot("en-21-live");
+  // The eye: this tab is not for agents until the user says so.
+  await view.locator("#liveEye").click();
+  await view.locator('#liveEye[aria-pressed="true"]').waitFor();
+  assert.equal((await rb("state")).windows[0].tabs[0].hidden, true);
+  assert.match((await k.call("tools.call", { name: "pkm.realbrowser/read", arguments: { window: w.windowId } })).content[0].text, /TAB_HIDDEN/);
+  await shot("en-22-hidden");
+  await view.locator("#liveEye").click();
+  await view.locator('#liveEye[aria-pressed="false"]').waitFor();
   await view.locator("#close").click();
   await view.locator("#open").waitFor();
 

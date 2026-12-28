@@ -2,7 +2,7 @@
 // is meant to live in its own repository). PKM_KERNEL_BIN / PKM_PLUGIN_HOST point at a kernel and plugin host;
 // inside the PKM monorepo they default to the framework's debug build.
 import { spawn } from "node:child_process";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -113,4 +113,14 @@ export async function startMcp(root) {
   await client.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "realbrowser-e2e", version: "1" } });
   client.notify("notifications/initialized", {});
   return { ...client, stop: () => new Promise(r => { child.once("exit", r); child.kill(); }) };
+}
+
+/** Install a fixture plugin (tests/fixtures/<name>) as one of PKM's own. */
+export async function fixture(kernel, scratch, name) {
+  const dir = path.join(scratch, name), manifest = path.join(dir, "pkm-plugin.json");
+  fs.cpSync(path.join(pluginDir, "tests/fixtures", name), dir, { recursive: true });
+  const m = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  m.files = { "index.mjs": createHash("sha256").update(fs.readFileSync(path.join(dir, "index.mjs"))).digest("hex") };
+  fs.writeFileSync(manifest, JSON.stringify(m));
+  await kernel.call("plugins.install", { path: dir, bundled: true });
 }

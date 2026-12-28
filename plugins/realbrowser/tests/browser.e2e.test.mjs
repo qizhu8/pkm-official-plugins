@@ -296,11 +296,13 @@ test("a hidden browser restarted for its memory is the same one afterwards: wind
   await rb("cookies.set", { id, cookie: { name: "until-closed", value: "signed-in", domain: "127.0.0.1", path: "/" } });
   await rb("grants.grant", { identityId: id, windowId: w.windowId, kinds: ["control"], minutes: 5 });
   assert.ok((await rb("window.memory", { window: w.windowId })).bytes > 50e6, "the memory of its whole process tree");
+  await rb("tab.hide", { window: w.windowId, tab: (await rb("state")).windows[0].tabs[1].targetId });
   const again = await rb("window.restart", { window: w.windowId });
   assert.equal(again.windowId, w.windowId);
   const urls = async () => (await rb("state")).windows[0].tabs.map(x => new URL(x.url).pathname);
   for (let i = 0; i < 50 && (await urls()).join() !== "/env.html,/upload.html"; i++) await new Promise(r => setTimeout(r, 100));
   assert.deepEqual(await urls(), ["/env.html", "/upload.html"]);
+  assert.deepEqual((await rb("state")).windows[0].tabs.map(x => x.hidden), [false, true], "what the user hid stays hidden");
   assert.equal((await rb("cookies.value", { id, name: "until-closed", domain: "127.0.0.1", path: "/" })).value, "signed-in", "a sign-in that lasts until the browser closes");
   const s = await rb("state");
   assert.deepEqual([s.grants.length, s.identities[0].note.what], [1, "restarted"]);
