@@ -172,7 +172,7 @@ while audio is captured) and the view shows a robot icon; one click revokes. Wit
 | `act` | `window, tabId?, actions[], approval?` | `click`, `double_click`, `right_click`, `move` (x,y \| ref \| selector, `modifiers`), `drag` (path \| from/to), `scroll`/`wheel` (dx, dy), `type` (text, ref/selector, clear), `keypress` (keys, e.g. `["CTRL","L"]`), `wait` (ms), `navigate` (url) — CDP `Input.dispatchMouseEvent` / `dispatchKeyEvent` |
 | `wait` | `window, tabId?, selector? \| text? \| navigation? \| networkIdle?, timeoutMs` | |
 | `read` | `window, tabId?, what: text\|links, selector?` | |
-| `upload` | `window, tabId?, ref\|selector, files: [{name, base64 \| blob}]` | `DOM.setFileInputFiles` |
+| `upload` | `window, tabId?, ref\|selector, files: [{path}]` or `[{name, base64 \| blob}]`, `approval?` | `DOM.setFileInputFiles`; `path`: a file of the user's, its folder allowed for that site for an hour (`uploads.ts`) |
 | `downloads` | `window, guid?` | while granted, downloads land in the window folder; `guid` → blob |
 | `cookies_get` | `window, url?\|domain?, includeValues?` | values only with the `cookies` grant |
 | `cookies_set` | `window, cookies[]` | `cookies` grant |

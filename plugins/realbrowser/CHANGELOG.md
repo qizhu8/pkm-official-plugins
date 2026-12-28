@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+
+- **Agents can upload your files by their path.** The browser reads the file itself, as when you choose it: what is in it does not pass through
+  PKM or the model. You allow a folder for one site, for an hour. Never from network paths, system folders, or folders for keys and programs' data.
+
 ## 0.9.1
 
 - **The memory shown is what the browser uses itself.** The number on Windows counted memory its processes share again for each

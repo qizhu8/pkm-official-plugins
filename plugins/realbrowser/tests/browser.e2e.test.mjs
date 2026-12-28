@@ -126,6 +126,23 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   await tool("navigate", { url: "http://site.test/upload.html" });
   json(await tool("upload", { selector: "#f", files: [{ name: "note.txt", base64: Buffer.from("from the agent").toString("base64") }] }));
   assert.ok(await json(await tool("wait", { text: "note.txt:from the agent", timeoutMs: 5000 })).found);
+  // The user's own files by path: the folder needs a yes for this site, once; the browser reads the file, not PKM.
+  const mine = path.join(scratch, "my files");
+  fs.mkdirSync(path.join(mine, "in"), { recursive: true });
+  for (const [name, body] of [["a.tsv", "first of the user"], ["b.tsv", "second of the user"], ["empty.tsv", ""], ["in/c.tsv", "deeper"]]) fs.writeFileSync(path.join(mine, name), body);
+  const byPath = async (name, more = {}) => json(await tool("upload", { selector: "#f", files: [{ path: path.join(mine, name) }], ...more }));
+  const folderAsk = await byPath("a.tsv");
+  assert.deepEqual([folderAsk.status, folderAsk.code], ["approval-required", "APPROVAL_REQUIRED"], JSON.stringify(folderAsk));
+  assert.equal(json(await tool("read", { what: "text" })).text.includes("a.tsv"), false, "nothing is given to the page before the yes");
+  const shown = (await k.call("approvals.list", { state: "pending" })).approvals.find(x => x.id === folderAsk.approvalId);
+  assert.ok(shown.title.includes(mine) && shown.title.includes("site.test") && shown.title.includes("60 min"), shown.title);
+  await k.call("approvals.decide", { id: folderAsk.approvalId, decision: "approve" });
+  assert.deepEqual((await byPath("a.tsv", { approval: folderAsk.approvalId })).files, [{ name: "a.tsv", size: 17 }]);
+  assert.ok(await json(await tool("wait", { text: "a.tsv:first of the user", timeoutMs: 5000 })).found);
+  assert.deepEqual((await byPath("b.tsv")).uploaded, ["b.tsv"], "the next file of the folder needs no question");
+  assert.equal((await byPath("in/c.tsv")).status, "approval-required", "a folder in it does");
+  await assert.rejects(async () => byPath("empty.tsv"), /could not read|JSON|not valid/);
+  assert.match(JSON.stringify(await tool("upload", { selector: "#f", files: [{ path: "/etc/passwd" }] }).catch(e => String(e.message))), /never uploads from this folder/);
 
   // Confirmation: sending a form needs the user's approval, bound to what is sent.
   await tool("navigate", { url: "http://site.test/submit.html" });
