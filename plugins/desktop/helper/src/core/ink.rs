@@ -34,6 +34,8 @@ pub enum Icon {
     Ring,
     Up,
     Down,
+    /// How much is seen through the list.
+    Half,
 }
 
 /// One step of a picture, in units of 1/96 inch.
@@ -194,6 +196,11 @@ impl Canvas {
             Icon::Cross => line(x, y, (0.18, 0.18), (0.82, 0.82)).min(line(x, y, (0.82, 0.18), (0.18, 0.82))) - half,
             Icon::Ring => ((x - s / 2.0).hypot(y - s / 2.0) - s * 0.36).abs() - half * 0.8,
             Icon::Play => (s * 0.2 - x).max((x - s * 0.9) * 0.55 + (y - s / 2.0).abs() * 0.84),
+            // A ring, its left half filled.
+            Icon::Half => {
+                let r = (x - s / 2.0).hypot(y - s / 2.0) - s * 0.36;
+                (r.abs() - half * 0.8).min(r.max(x - s / 2.0))
+            }
             Icon::Up => line(x, y, (0.2, 0.65), (0.5, 0.35)).min(line(x, y, (0.5, 0.35), (0.8, 0.65))) - half,
             Icon::Down => line(x, y, (0.2, 0.35), (0.5, 0.65)).min(line(x, y, (0.5, 0.65), (0.8, 0.35))) - half,
         };

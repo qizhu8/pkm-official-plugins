@@ -15,7 +15,7 @@ model, anywhere in this plugin; `pkm.realbrowser.app` has no way to take a pictu
 
 **Open: licence.** Microsoft calls a program that answers by itself through the user interface an
 [unattended bot](https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License), which needs its own licence. Listening by
-itself may count too; "Answer by itself" is that case, so the note is in its confirmation. The hidden browser does not change that question. The note stays visible before connecting.
+itself may count too; "Answer by PKM" is that case, so the note is in its confirmation. The hidden browser does not change that question. The note stays visible before connecting.
 
 ## Who owns what
 
@@ -76,7 +76,7 @@ stay: the list is measured with them. Calls and meetings: not cut out, because t
 page for calls later.
 
 **Two ways to run.** Quick stays open. Saves memory: open, wait until Teams has fetched what is new (20 s after its page is quiet), look, leave
-an empty page; it stays open while something is under way or the user needs it (90 s). A beta measures both in one run: ten minutes with
+an empty page; it stays open while something is under way or the user needs it (90 s). "Measure memory too" compares them, only when the user starts it: ten minutes with
 everything, a minute with an empty page, then an hour as usual.
 
 ## Not seen by others
@@ -120,7 +120,24 @@ looks like an address, an id, a long number or a name in another script.
 
 ## Writing
 
-A permission of its own (`ask.write`), not part of the reading one. `write.ts`: open the chat by its id in the list, find exactly one box and one Send
+**The way to a chat.** On the user's account the first version found no Chat button: where chats and channels are one list, Teams' app Chat has another id
+(`3b64df9d-…` instead of `86fcd49b-…`; several open-source programs name both). The hidden page was also only 780 × 493, where Teams moves buttons into a
+menu; it is 1600 × 1200 now. `Writer.open` tries, the way that worked last first:
+
+1. `address`: Teams' own route inside the open page, `location.hash = "#/l/chat/<id>/conversations"` (`channel`, `message` alike). Nothing is loaded again. Measured by
+   others in hidden pages; never without the `#`: that page starts the installed Teams, and Real Browser stops it.
+2. `button`: Chat in the left bar, by either id; then the chat's line, then the address again.
+3. `label`: by its name in the bar, in 20 languages. 4. `more`: the bar's own menu.
+5. `reload`: the whole page at that address. Takes as long as a start.
+
+Whose chat is open is read from the ids in its header and at the Send button (`data-track-thread-id`). Without any id only the address counts, and Real
+Browser compares the recipient of the message in any case.
+
+**Messages that are not stored.** Teams keeps those of chats that were opened here (?). `load` compares the last message in the list with what is stored, opens the
+chat, and goes up until the time or number that is needed. What cannot be had is `missing`: then no "nothing new". (The check of 0.5.0-beta.2 said "1 of the 20
+newest chats has messages stored"; it had looked at 400 of 11,204 records.)
+
+A permission of its own (`ask.write`), not part of the reading one. `write.ts`: open the chat, find exactly one box and one Send
 button, compare what is in the box, let Real Browser type (`Input.insertText`), compare again, press, then look for the message in Teams' data. Any
 part missing or twice: "Teams changed". Real Browser's gate lets out one message with exactly that text to exactly that chat or thread; typing and
 synced drafts are answered in the browser. Not certain means `unknown`, and nothing is ever sent again by itself.
@@ -132,7 +149,7 @@ corrects what it reads there until the mark changes again.
 
 ## Answers
 
-One draft for each place, when it is quiet for 30 s. By itself = the same draft with a clock. The order matters: (1) `asks`: stopped, no instruction, quiet
+One draft for each place, when it is quiet for 30 s. "Answer by PKM" = the same draft with a clock. `decide` is the one place where this is decided, also for "Try it". The order matters: (1) `asks`: stopped, no instruction, quiet
 hours, count, two in a row, words in the messages; (2) the model: `{do, text, why}`; (3) `mayNotSend`: fixed rules on its text; (4) after the wait everything again,
 and nothing newer. Each step can only turn "send" into "ask". Messages are quoted JSON in the user's part of the prompt; the instruction is in the
 system part. The gate would stop anything but plain text to that chat, whatever happens before it.
@@ -143,6 +160,17 @@ The word rules are a net with holes, in two languages. What limits the damage is
 
 Messages are numbered; the model gives points with numbers; PKM makes name, time and link of them. A number that does not exist drops the point.
 12,000 characters a part, 8 parts, then one call that joins them.
+
+## The page
+
+Tabs; each is a function that says what should be there, and `dom.js` changes only what is different. No background update moves the focus or the scroll position, no
+status changes for a look, lists keep their order under the pointer. `teams.changed` is published only when the page would show something else. The names of all
+chats stay in the page's memory until ten minutes after it was left, and nowhere else. While Teams is away nothing disappears; what is asked for waits and is done then.
+
+## What is no text
+
+Pictures, files, cards, recordings stand in the text as `[picture]`, `[file: name]` …, and as `parts` with their kind and Teams' id. A message with one is never answered
+without the user. Looking at pictures comes next.
 
 ## Next
 

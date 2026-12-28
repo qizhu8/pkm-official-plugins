@@ -25,7 +25,7 @@ export interface Report {
   stores: string[];
   shapes: Record<string, string[]>;
   facts: Record<string, string | number>;
-  marks: string[];
+  marks: string[]; /** The left bar; made by page.ts. */ bar?: string[];
 }
 
 export async function inspect(words: string[]): Promise<Report> {
@@ -145,7 +145,7 @@ export async function inspect(words: string[]): Promise<Report> {
     try {
       for (const store of [...db.objectStoreNames].slice(0, 12)) {
         const s = db.transaction(store, "readonly").objectStore(store), key = Array.isArray(s.keyPath) ? s.keyPath.map(mask).join(" + ") : s.keyPath ? mask(String(s.keyPath)) : "none";
-        const list = /^conversations$/i.test(store) ? chats : /^folders$/i.test(store) ? folders : /profiles|people|contacts/i.test(name) && people.length < 200 ? people : /^replychains(-v?\d+)?$/i.test(store) ? chains : null;
+        const list = /^conversations$/i.test(store) ? chats : /^folders/i.test(store) ? folders : /profiles|people|contacts/i.test(name) && people.length < 200 ? people : /^replychains(-v?\d+)?$/i.test(store) ? chains : null;
         const { count, records } = await read(db, store, list === chats ? MOST : list === people ? 60 : list ? 400 : 0);
         out.stores.push(`${mask(name)} › ${mask(store)}: ${count} records, key ${key}, ${s.indexNames.length} indexes`);
         if (list === people && records[0]) out.stores.push(`  its keys are ${kindOf(s.keyPath && !Array.isArray(s.keyPath) ? records[0][s.keyPath] : null)}`);
@@ -183,9 +183,6 @@ export async function inspect(words: string[]): Promise<Report> {
   const readTo = (c: Record<string, any>) => { const h = horizon(c); return typeof h === "string" ? Number(h.split(";")[0]) : Number(h?.originalArrivalTime ?? h?.messageId) || 0; };
   count("with a read mark (consumptionhorizon)", real.filter(c => horizon(c) !== undefined).length);
   count("unread by that mark", real.filter(c => readTo(c) > 0 && (Number(c.lastMessage?.id) || at(c)) > readTo(c)).length);
-  // Are new messages of chats nobody opened in the message store?
-  const chained = new Set(chains.map(c => String(c.conversationId ?? c.conversationid ?? "")));
-  count("of the 20 newest chats, with messages stored", real.sort((a, b) => at(b) - at(a)).slice(0, 20).filter(c => chained.has(String(c.id))).length);
   count("message chains looked at", chains.length);
 
   // ---- what the page shows
@@ -218,6 +215,6 @@ export function leaks(report: Report): string[] {
     if (/@|https?:|eyJ|\d{8,}|[0-9a-f]{12,}|[^\x20-\x7e…–×›]/i.test(rest) || s.length > 400) found.push(s.slice(0, 12));
   };
   for (const [k, v] of [...Object.entries(report.page), ...Object.entries(report.facts)]) { look(k); look(String(v)); }
-  for (const s of [...report.databases, ...report.stores, ...report.marks, ...Object.values(report.shapes).flat()]) look(s);
+  for (const s of [...report.databases, ...report.stores, ...report.marks, ...(report.bar ?? []), ...Object.values(report.shapes).flat()]) look(s);
   return found;
 }

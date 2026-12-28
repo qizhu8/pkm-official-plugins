@@ -280,39 +280,50 @@ fn tree(max_nodes: usize, depth: usize) -> Vec<Node> {
                 }
             }
             let Ok(cached) = root.BuildUpdatedCache(&request) else { return Vec::new() };
-            let mut nodes: Vec<Node> = Vec::new();
-            let mut texts = 0;
-            // Breadth-first so the top of the window comes first when the tree is cut.
-            let mut queue: VecDeque<(IUIAutomationElement, Option<usize>, usize)> = VecDeque::from([(cached, None, 0)]);
-            while let Some((e, parent, level)) = queue.pop_front() {
-                if nodes.len() >= max_nodes {
-                    break;
-                }
-                let mut element = cached_element(&e);
+            let texts = std::cell::Cell::new(0);
+            crate::core::tree::pick(cached, max_nodes, depth, |e| {
+                let Ok(children) = e.GetCachedChildren() else { return Vec::new() };
+                (0..children.Length().unwrap_or(0)).filter_map(|i| children.GetElement(i).ok()).collect()
+            }, |e| {
+                let mut element = cached_element(e);
                 // Without a picture the text of a field is only known from here. Each costs a call to the other program.
-                if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts < 25 {
-                    texts += 1;
-                    element.value = text_of(&e);
+                if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts.get() < 40 {
+                    texts.set(texts.get() + 1);
+                    element.value = text_of(e);
                 }
-                let container = matches!(element.role.as_str(), "pane" | "group" | "custom") && element.name.is_empty();
-                let index = if container && parent.is_some() { parent } else {
-                    nodes.push(Node { element, parent });
-                    Some(nodes.len() - 1)
-                };
-                if level >= depth {
-                    continue;
-                }
-                if let Ok(children) = e.GetCachedChildren() {
-                    for i in 0..children.Length().unwrap_or(0) {
-                        if let Ok(child) = children.GetElement(i) {
-                            queue.push_back((child, index, level + 1));
-                        }
-                    }
-                }
-            }
-            nodes
+                element
+            })
         }
     })
+}
+
+/// The address bar and the tabs of a browser window, never anything of its pages.
+fn browser_parts(uia: &IUIAutomation, hwnd: HWND) -> Option<(Vec<IUIAutomationElement>, Vec<IUIAutomationElement>)> {
+    let (mut edits, mut tabs) = (Vec::new(), Vec::new());
+    unsafe {
+        let walker = uia.ControlViewWalker().ok()?;
+        let mut todo = vec![(uia.ElementFromHandle(hwnd).ok()?, 0)];
+        let mut seen = 0;
+        while let Some((e, level)) = todo.pop() {
+            seen += 1;
+            if seen > 600 || level > 24 {
+                continue;
+            }
+            let role = role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0));
+            match role {
+                "document" => continue,
+                "edit" => edits.push(e.clone()),
+                "tab item" => { tabs.push(e.clone()); continue }
+                _ => {}
+            }
+            let mut child = walker.GetFirstChildElement(&e).ok();
+            while let Some(c) = child {
+                child = walker.GetNextSiblingElement(&c).ok();
+                todo.push((c, level + 1));
+            }
+        }
+    }
+    Some((edits, tabs))
 }
 
 // ---- input ------------------------------------------------------------------------------------------------------------
@@ -749,6 +760,35 @@ impl Desktop for WinDesktop {
             let _ = EnumWindows(Some(each), LPARAM(&mut search as *mut Search as isize));
         }
         search.found
+    }
+
+    fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> {
+        UIA.with(|uia| {
+            let uia = uia.as_ref()?;
+            windows.iter().copied().find(|w| {
+                let shows = |found: &(Vec<IUIAutomationElement>, Vec<IUIAutomationElement>)| found.0.iter().any(|e| text_of(e).is_some_and(|v| crate::core::open::same_page(&v, page)));
+                let Some(parts) = browser_parts(uia, HWND(*w as _)) else { return false };
+                if shows(&parts) {
+                    return true;
+                }
+                // Which address another tab has is not known without going there; its name is, if PKM opened it before.
+                let selection = |e: &IUIAutomationElement| unsafe { e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) }.ok();
+                let named: Vec<&IUIAutomationElement> = parts.1.iter().filter(|e| !title.is_empty() && unsafe { e.CurrentName() }.is_ok_and(|n| n.to_string().starts_with(title))).collect();
+                let (&[tab], Some(before)) = (named.as_slice(), parts.1.iter().find(|e| selection(e).is_some_and(|s| unsafe { s.CurrentIsSelected() }.is_ok_and(|b| b.as_bool())))) else { return false };
+                if selection(tab).is_none_or(|s| unsafe { s.Select() }.is_err()) {
+                    return false;
+                }
+                for _ in 0..10 {
+                    std::thread::sleep(Duration::from_millis(80));
+                    if shows(&parts) {
+                        return true;
+                    }
+                }
+                // Another page by now: back to the tab that was there.
+                let _ = selection(before).map(|s| unsafe { s.Select() });
+                false
+            })
+        })
     }
 
     fn raise(&mut self, window: isize) -> Result<(), String> {
@@ -1407,6 +1447,10 @@ fn clicked(hwnd: HWND, at: Point) {
         "drag" | "list" => {}
         "fold" => {
             tell(apply(Cmd::Fold));
+            list_used(true);
+        }
+        "veil" => {
+            tell(apply(Cmd::Veil));
             list_used(true);
         }
         "list:up" | "list:down" => {

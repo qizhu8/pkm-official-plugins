@@ -35,7 +35,7 @@ const RANK: SensitiveKind[] = ["delete-permanent", "payment", "install", "securi
 const MESSAGING = /outlook|olk|teams|ms-teams|slack|discord|telegram|whatsapp|signal|wechat|weixin|qq|dingtalk|lark|feishu|thunderbird|zoom|skype|mail/i;
 const COMPOSE = /message|reply|compose|comment|chat|type a|write|消息|回复|评论|输入/i;
 
-function kindOf(text: string): SensitiveKind | null {
+export function kindOf(text: string): SensitiveKind | null {
   for (const [kind, re] of WORDS) if (re.test(text)) return kind;
   return null;
 }
@@ -51,16 +51,26 @@ const POINTER_CLICK = new Set(["click", "double_click", "triple_click"]);
 /** What the helper says about an `open`: whether it needs the user, and what would be started. */
 export interface Opening { level: "ok" | "review" | "refused"; why?: string | null; app?: string; shown?: string }
 
+/** A button whose name does not say what it does: then the intent does. */
+const GENERAL = /^(ok|okay|yes|continue|confirm|next|done|finish|go|apply|save|是|好|确定|继续|确认|下一步|完成|应用|保存)\W*$/i;
+/** “Upload file” in a menu: it opens a dialog or asks for the file; what uploads comes after it. */
+const opensUpload = (e: Probe["element"]) => e?.role === "menu item" && /upload|上传/i.test(e.name ?? "") && kindOf((e.name ?? "").replace(/upload|上传/gi, "")) === null;
+
 /**
  * Review one batch. `probes[i]` is what is under pointer action `i` (window and element); `focused` is the element
- * that receives typing and keys; `foreground` the active window.
+ * that receives typing and keys; `foreground` the active window. `middle`: more parts of the same step follow. Then the
+ * intent, which is about all of them, counts only where the thing itself does not say what it does.
  */
-export function review(actions: ActionV2[], intent: string, probes: Array<Probe | null>, focused: Probe["element"], foreground: Probe["window"], openings: Opening[] = []): Review {
+export function review(actions: ActionV2[], intent: string, probes: Array<Probe | null>, focused: Probe["element"], foreground: Probe["window"], openings: Opening[] = [], middle = false): Review {
   const seen: SensitiveKind[] = [];
   const why: string[] = [];
+  let opens = false, plain = true;
   actions.forEach((a, i) => {
     const p = probes[i];
-    if (POINTER_CLICK.has(a.type) && p?.element?.name) {
+    if (POINTER_CLICK.has(a.type)) plain &&= !!p?.element?.name?.trim() && !GENERAL.test(p.element.name.trim());
+    else if (a.type === "keypress") plain &&= !a.keys.some(k => /^(enter|return)$/i.test(k));
+    if (POINTER_CLICK.has(a.type) && opensUpload(p?.element)) opens = true;
+    else if (POINTER_CLICK.has(a.type) && p?.element?.name) {
       const k = kindOf(p.element.name);
       // A "Delete" button in a file manager goes to the Recycle Bin; elsewhere a delete may be final.
       if (k) { seen.push(k); why.push(`${a.type} on “${p.element.name}”`); }
@@ -85,7 +95,7 @@ export function review(actions: ActionV2[], intent: string, probes: Array<Probe 
   const found = strongest(seen);
   if (!found) {
     // The agent says it sends/pays/deletes: review it as it says, even if the screen did not show the words.
-    if (declared && declared !== "submit" && declared !== "delete") return { level: LEVEL[declared], kind: declared, label: intent, why: "the intent says so" };
+    if (declared && declared !== "submit" && declared !== "delete" && !((middle || opens && declared === "post") && plain)) return { level: LEVEL[declared], kind: declared, label: intent, why: "the intent says so" };
     return { level: "ok" };
   }
   // Words on the screen look sensitive but the intent does not say anything like it: ask, never auto-continue.

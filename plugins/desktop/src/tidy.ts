@@ -9,7 +9,8 @@ type Raw = Record<string, unknown>;
 const list = (v: unknown): string[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).map(String);
 /** "CTRL+L" is two keys, "+" is one. */
 const split = (name: string) => name.length > 1 && name.includes("+") ? name.split("+").map(k => k.trim() || "+") : [name];
-const target = (a: Raw): Raw | null => typeof a.element === "string" && a.element ? { element: a.element } : typeof a.x === "number" && typeof a.y === "number" ? { x: a.x, y: a.y } : null;
+const target = (a: Raw): Raw | null => typeof a.element === "string" && a.element ? { element: a.element } : typeof a.x === "number" && typeof a.y === "number" ? { x: a.x, y: a.y }
+  : typeof a.name === "string" && a.name.trim() ? { name: a.name.trim(), ...(typeof a.role === "string" && a.role ? { role: a.role } : {}), ...(Number(a.seconds) > 0 ? { seconds: Number(a.seconds) } : {}) } : null;
 const same = (a: Raw | null, b: Raw | null) => JSON.stringify(a) === JSON.stringify(b);
 
 function one(a: Raw): Raw[] {
@@ -27,13 +28,19 @@ function one(a: Raw): Raw[] {
     }
     case "click": case "double_click": case "triple_click": case "move": case "scroll": case "annotate": {
       // An element id says more than coordinates; both together are refused.
-      const { element: _element, x: _x, y: _y, ...rest } = a;
+      const { element: _element, x: _x, y: _y, name: _name, role: _role, seconds: _seconds, ...rest } = a;
       return [{ ...rest, ...at, ...(a.type === "scroll" ? { dx: Number(a.dx) || 0, dy: Number(a.dy) || 0 } : {}) }];
     }
     case "open": {
       const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : undefined;
       const app = text(a.app), target = text(a.target ?? a.url ?? a.path);
       return [{ type: "open", ...(app ? { app } : {}), ...(target ? { target } : {}), ...(a.newWindow === true ? { newWindow: true } : {}) }];
+    }
+    // Until something is there, or gone.
+    case "wait_for": {
+      const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : undefined;
+      const name = text(a.name ?? a.text), window = text(a.window), role = text(a.role);
+      return name || window ? [{ type: "wait_for", ...(name ? { name } : {}), ...(role ? { role } : {}), ...(window ? { window } : {}), ...(a.gone === true ? { gone: true } : {}), ...(Number(a.seconds) > 0 ? { seconds: Number(a.seconds) } : {}) }] : [];
     }
     case "wait": return [{ type: "wait", ms: Math.min(10_000, Math.max(0, Math.round(Number(a.ms ?? 500)) || 0)) }];
     default: return [a];

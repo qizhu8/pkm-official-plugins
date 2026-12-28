@@ -37,6 +37,8 @@ pub struct SimDesktop {
     pub opens_at: Option<Point>,
     /// Windows change their size themselves when they come to a screen with another scale, as most programs do.
     pub own_size: bool,
+    /// The tabs of the browser: address, name, whether it shows.
+    pub pages: Vec<(String, String, bool)>,
     /// What was captured: only ever the agent's screen.
     pub captured: Vec<Rect>,
     /// Top-level windows, the first is in front (foreground).
@@ -85,7 +87,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, looks: Default::default() }
     }
 
@@ -95,8 +97,10 @@ impl SimDesktop {
             vec![el("edit", "Search the web", 705, 440, 510, 280)])
     }
 
-    pub fn show_browser(&mut self) {
-        self.windows.insert(0, Self::browser());
+    pub fn show_browser(&mut self, app: Option<&str>) {
+        let mut w = Self::browser();
+        w.app = app.map_or(w.app, str::to_string);
+        self.windows.insert(0, w);
     }
 
     /// The browser covers Notepad after `events` more input events (cursor steps, buttons, characters, keys).
@@ -454,6 +458,15 @@ impl Desktop for SimDesktop {
             self.put(1.min(self.windows.len() - 1), p.x, p.y);
         }
         Ok(())
+    }
+
+    fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> {
+        let i = self.pages.iter().position(|(at, name, shows)| super::open::same_page(at, page) && (*shows || !title.is_empty() && name == title))?;
+        let window = windows.first().copied()?;
+        self.pages.iter_mut().for_each(|p| p.2 = false);
+        self.pages[i].2 = true;
+        self.log.push(format!("tab {}", self.pages[i].1));
+        Some(window)
     }
 
     fn raise(&mut self, window: isize) -> Result<(), String> {

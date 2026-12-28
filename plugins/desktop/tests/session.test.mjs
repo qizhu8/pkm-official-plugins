@@ -296,7 +296,7 @@ test("app limit: a helper that does not confirm the limit never runs the task", 
 // ---- the helper ends, or cannot start ----------------------------------------------------------------------------
 
 /** The plugin with its real process link (pkm.process) and a helper that fails in a chosen way. */
-async function broken(t, how, { models = [fakeModel([() => act("Open the menu", [{ type: "wait", ms: 1 }])]).plugin] } = {}) {
+async function broken(t, how, { models = [fakeModel([() => act("Open the menu", [{ type: "keypress", keys: ["ALT"] }])]).plugin] } = {}) {
   const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-stub-")), "marker");
   const stub = fileURLToPath(new URL("./support/stub-helper.mjs", import.meta.url));
   const definition = createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000 }, helper: [process.execPath, stub, how, marker] });

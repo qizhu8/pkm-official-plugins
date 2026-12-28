@@ -23,7 +23,10 @@ import { panel, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
 import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js";
-import { add, NOTHING, total, used, type Source, type Usage, type Used } from "./usage.js";
+import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
+import type { TreeView } from "./tree.js";
+import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
+import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
 
 export type TaskState = "needs-grant" | "running" | "paused" | "confirm" | "handoff" | "done" | "failed" | "stopped" | "denied";
@@ -42,6 +45,8 @@ export interface StepRecord {
   usage?: { tokens: number; picture: boolean; about: boolean };
   /** PKM brought its window from another screen. */
   moved?: boolean;
+  /** Which item of the job it was for. */
+  item?: number;
 }
 
 export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop" | "limit"; text?: string; /** It goes on by itself when the user leaves the computer alone. */ auto?: boolean }
@@ -58,6 +63,8 @@ export interface TaskRecord {
   /** The plugin that asked for it (`tasks.start`); the goal and context are its words. */
   asker?: Asker;
   goal: string;
+  /** The items the goal is for, with what came of them. */
+  job?: Job;
   context?: string;
   /** The app limit: programs (executable names), as shown on the card and enforced by the helper. */
   apps?: string[];
@@ -74,6 +81,8 @@ export interface TaskRecord {
   continues?: boolean;
   /** What the model used, and how much it may before PKM asks. */
   usage: Usage;
+  /** Where the time at work went (ms). What the user needed for their part is not in it. */
+  time?: Spent;
   /** Where the model comes from, and which ones really answered as far as that is known. */
   source?: Source;
   answered?: string[];
@@ -180,6 +189,7 @@ const summarize = (a: Action): string => {
 export interface GrantAsk {
   kind: "task" | "session";
   goal: string;
+  job?: Job;
   apps?: string[];
   who?: string;
   model: string;
@@ -218,8 +228,8 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
-    { style: "task", text: ask.goal }, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
-    note(fill(w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
+    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
+    note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w))] };
 }
 
@@ -285,7 +295,7 @@ export class DesktopTask {
   constructor(
     private readonly ctx: PluginContext,
     readonly link: HelperLink,
-    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session" },
+    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job },
     private readonly settings: Settings,
     private readonly lang: Lang,
     private readonly timing: Timing,
@@ -295,7 +305,7 @@ export class DesktopTask {
     private readonly around: Around = {},
   ) {
     this.minute = timing.minuteMs ?? 60_000;
-    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.job ? { job: goal.job } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -353,7 +363,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
+    const d = task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, job: this.record.job, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
@@ -425,7 +435,7 @@ export class DesktopTask {
   /** The permission as a pending approval: what will happen, in plain words, for this task (pkm.approvals). */
   private async askApproval(ask: GrantAsk): Promise<string | null> {
     const [en, zh] = [words("en"), words("zh-hans")];
-    const goal = this.record.goal.slice(0, 300), task = ask.kind === "task", minutes = this.settings.grantMinutes;
+    const goal = (this.record.job && this.record.job.only === undefined ? whole(this.record.goal, this.record.job, "en") : this.record.goal).slice(0, 300), task = ask.kind === "task", minutes = this.settings.grantMinutes;
     const who = this.who, kind = this.around.who?.kind;
     const until = (lang: Lang) => clock(Date.now() + minutes * this.minute, lang);
     const title = (w: typeof en, lang: Lang) => (task ? `${w.grantTitle} ${goal}` : fill(w.sessionTitle, { who: who ?? "PKM", time: until(lang) })).slice(0, 480);
@@ -609,6 +619,12 @@ export class DesktopTask {
 
   async end(state: "done" | "failed" | "stopped" | "denied", reason: string, summary?: string) {
     if (this.final) return;
+    const job = this.record.job, now = job?.items[this.item];
+    if (job && now?.state === "working") {
+      // In the middle of an item: what was done of it nobody knows here.
+      Object.assign(now, { state: state === "done" ? "done" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
+      if (job.only === undefined) summary = `${summary ?? reason} ${jobOutcome(job, this.lang)}`;
+    }
     this.expiryTimers.forEach(clearTimeout);
     this.confirmDecision?.({ decision: "stop", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
@@ -637,6 +653,49 @@ export class DesktopTask {
   }
   /** Resolves when the screen has said the result: the helper may end then. */
   said(): Promise<void> { return this.notice; }
+
+  // ---- a job --------------------------------------------------------------------------------------------------------
+
+  /** The item it works on; -1: no job. */
+  private item = -1;
+  /** The steps of the item it works on; all of them without a job. */
+  get stepsNow(): StepRecord[] { return this.item < 0 ? this.record.steps : this.record.steps.filter(s => s.item === this.item); }
+  private inARow = 0;
+
+  /** The next item, with what the model is told about it; null when there is none (any more). */
+  nextItem(): { goal: string; note: string } | null {
+    const job = this.record.job;
+    if (!job) return null;
+    const i = job.only !== undefined ? this.item < 0 ? job.only : -1 : job.items.findIndex(x => x.state === "open");
+    if (i < 0) return null;
+    // How it went the last time it worked, in the words the user sees.
+    const last = job.items.findLastIndex((x, k) => x.state === "done" && k !== i), steps = this.record.steps.filter(s => s.item === last && s.status === "completed").map(s => clean(s.intent, 120)).slice(-15);
+    this.item = i;
+    job.items[i].state = "working";
+    // The limits are for one item.
+    this.tokensBefore = total(this.record.usage);
+    this.limits = { tokens: this.tokensBefore + this.settings.maxTokens, ms: this.workedMs + this.settings.workMinutes * this.minute, steps: this.record.step + this.settings.maxSteps };
+    this.warned = false;
+    this.record.next = undefined;
+    this.changed(true);
+    return { goal: job.only !== undefined ? this.record.goal : forItem(this.record.goal, job.items[i].name),
+      note: `This is item ${i + 1} of ${job.items.length} of the job “${job.title}”. Do only this one.${steps.length ? `\nHow it went for the item before (names and places differ):\n${steps.map(s => `- ${s}`).join("\n")}` : ""}` };
+  }
+
+  /** What came of the item. Whether the job goes on. */
+  async itemEnds(state: ItemState, note: string): Promise<boolean> {
+    const job = this.record.job;
+    if (!job || this.item < 0 || job.only !== undefined) return false;
+    // What the user allowed was sent, or may have been: whatever the model says, that is no plain failure to be done again.
+    if (state === "failed" && this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? "")))) state = "check";
+    Object.assign(job.items[this.item], { state, ...(note ? { note: clean(note, 200) } : {}) });
+    this.inARow = state === "failed" ? this.inARow + 1 : 0;
+    this.changed(true);
+    if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
+    const stopped = this.inARow >= IN_A_ROW ? `${fill(words(this.lang).job.row, { n: IN_A_ROW })} ` : "";
+    await this.end(stopped ? "failed" : "done", stopped ? "several items in a row did not work" : "done", `${stopped}${jobOutcome(job, this.lang)}`);
+    return false;
+  }
 
   // ---- what it may use --------------------------------------------------------------------------------------------
 
@@ -682,6 +741,15 @@ export class DesktopTask {
     return this.warned = true;
   }
   private tokensBefore = 0;
+  /** Does `work` and counts its time as `what`. */
+  async timed<T>(what: keyof Spent, work: Promise<T>): Promise<T> {
+    const from = this.workedMs;
+    try { return await work; } finally {
+      const time = this.record.time ??= { model: 0, look: 0, act: 0 };
+      time[what] += Math.max(0, this.workedMs - from);
+    }
+  }
+
   private get workedMs() { return this.worked + (this.working === null ? 0 : Date.now() - this.working); }
 
   /** The first limit that is reached, with what was done and what is left. */
@@ -737,7 +805,7 @@ export class DesktopTask {
     // What comes in between from now on is after this look.
     this.disturbed = this.userBusy !== null;
     const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0, ...(options.image ? { image: options.image } : {}), ...(options.screen ? { screen: options.screen } : {}),
-      uiTree: options.uiTree === false ? null : { maxNodes: 150, depth: 12 } }, 20_000);
+      uiTree: options.uiTree === false ? null : { maxNodes: 700, depth: 25 } }, 20_000);
     await this.releaseFrame();
     let ref: BlobRef | undefined;
     if (r.image) {
@@ -750,6 +818,16 @@ export class DesktopTask {
       changed: r.changed, idleMs: r.idleMs ?? 0, cursor: r.cursor, uiTree: r.uiTree };
     if (r.uiTree) this.tree = r.uiTree;
     return this.frame;
+  }
+
+  /** Only the window in front and its elements: quick, to see whether something is there now. */
+  private async peek(view: TreeView): Promise<void> {
+    this.disturbed = this.userBusy !== null;
+    const r = await this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 700, depth: 25 } }, 20_000);
+    this.pictured = false;
+    this.frame = { ...this.frame!, ref: undefined, foreground: r.foreground, uiTree: r.uiTree };
+    this.tree = r.uiTree;
+    view.update(r.uiTree, r.foreground?.app);
   }
 
   /** Whether the user counts as present: active in the last `idleMinutes`, or the grant is that young. */
@@ -792,8 +870,123 @@ export class DesktopTask {
     return JSON.stringify([f?.app, f?.title, this.telling().map(n => [n.role, time(n.name), time(n.value), (n as { state?: string }).state, n.enabled])]);
   }
 
+  /**
+   * A step of PKM's own loop: actions with the ids of the list (`view`), with names of things that only appear on the way, and
+   * with conditions between them (plan.ts). One step for the user; what of it was done is told when it stops early.
+   */
+  async plan(actions: Raw[], intent: string, view: TreeView, expect?: Expectation[], next?: string): Promise<ActV2Result> {
+    if (actions.length > MOST_ACTIONS) return { status: "failed", results: [], reason: `at most ${MOST_ACTIONS} actions in one step` };
+    const real = (list: Raw[]): { actions: Action[]; error?: string } => {
+      let error: string | undefined;
+      const out = list.map(a => {
+        if (typeof a.element !== "string" || !a.element) return a;
+        const node = view.find(a.element.split("@")[0]);
+        if (!node) error ??= `stale-target: ${a.element} is not on the screen now; use an id of the elements that are there`;
+        return node ? { ...a, element: node.id } : a;
+      });
+      return { actions: out as unknown as Action[], ...(error ? { error } : {}) };
+    };
+    if (!needsPlan(actions)) {
+      const r = real(actions);
+      return r.error ? { status: "failed", results: [], reason: r.error } : this.act(r.actions, intent, expect, next, true);
+    }
+    this.record.next = next?.trim() || undefined;
+    const known = view.all, all = parts(actions), said = (a: Raw) => a.name !== undefined || a.type === "wait_for" || a.type === "wait" ? describe(a) : this.inWords(a as unknown as Action, view);
+    let step: StepRecord | undefined, done = 0;
+    /** It ends early: what was done, what was not and why. */
+    const stop = (r: ActV2Result): ActV2Result => {
+      const began = actions.slice(0, done).map(said), rest = actions.slice(done).map(said);
+      if (!began.length || !r.reason) return r;
+      if (step) {
+        step.status = r.status;
+        step.error = r.reason;
+        // The part that is left is a step of its own, which the user reviews.
+        if (r.reason.startsWith(NEEDS_PICTURE)) { step.status = "completed"; delete step.error; }
+        this.changed(true);
+      }
+      return { ...r, reason: `${r.reason}\nOf this step is done: ${began.join("; ")}. Not done: ${rest.join("; ")}. Go on from there` };
+    };
+    for (const [i, part] of all.entries()) {
+      const first = part[0], last = i === all.length - 1;
+      if (first.type === "wait_for" || first.type === "wait") {
+        if (step) step.actions.push(describe(first)); else step = this.newStep(intent, [describe(first)]);
+        const before = this.print(), ok = await this.until(view, first.type === "wait" ? Math.min(3, Number(first.ms) / 1000 || 1) : patience(first),
+          () => first.type === "wait" ? this.print() !== before : holds(first, this.tree?.nodes ?? [], this.frame?.foreground.title ?? ""));
+        if (this.record.state !== "running") return stop({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
+        if (!ok && first.type === "wait_for") return stop({ status: "failed", results: [], reason: `waited ${patience(first)} s: not true: ${describe(first).replace("wait until ", "")}` });
+        done++;
+        if (last && expect?.length) { const failed = await this.check(expect); if (failed) return stop({ status: "failed", results: [], reason: `expectation: ${failed}` }); }
+        continue;
+      }
+      const named = typeof first.name === "string";
+      let made: ActV2Result;
+      for (let tries = 0; ; tries++) {
+        let target: string | null = null;
+        if (named || i) {
+          // After what was just done everything may be new.
+          let found: ReturnType<typeof byName> = null;
+          const look = () => { found = named ? byName(this.tree?.nodes ?? [], first.name, first.role, n => known.has(view.idOf(n) ?? "")) : { id: "" } as UiTree["nodes"][number]; return !!found && typeof found !== "string"; };
+          const ok = !i && look() || await this.until(view, named ? patience(first) : 1, look);
+          if (this.record.state !== "running") return stop({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
+          if (!ok) {
+            const off = (this.tree?.nodes ?? []).some(n => n.enabled === false && n.name.toLowerCase().includes(String(first.name).toLowerCase()));
+            return stop({ status: "failed", results: [], reason: typeof found === "string" ? found : `“${String(first.name)}” did not appear within ${patience(first)} s${off ? " as something that can be used: it is disabled" : ""}` });
+          }
+          target = (found as unknown as { id: string }).id || null;
+        }
+        const { name: _name, role: _role, seconds: _seconds, ...rest } = first;
+        const r = real([target ? rest : first, ...part.slice(1)]);
+        if (r.error) return stop({ status: "failed", results: [], reason: r.error });
+        if (target) (r.actions[0] as { element?: string }).element = target;
+        made = await this.act(r.actions, intent, last ? expect : undefined, next, true, { step, more: !last, said: part.map(said) });
+        step ??= made.status === "failed" && made.reason?.startsWith(NEEDS_PICTURE) ? undefined : this.record.steps.at(-1);
+        // A menu that still slides into its place: once more where it is now.
+        if (!(tries === 0 && named && made.status === "failed" && /^stale-target/.test(made.reason ?? ""))) break;
+      }
+      if (made.status !== "completed") return stop(made);
+      done += part.length;
+    }
+    if (step) { step.status = "completed"; this.changed(true); }
+    return { status: "completed", results: [] };
+  }
+
+  /** For the user and in the record: the element by its name instead of its id. */
+  private inWords(a: Action, view?: TreeView): string {
+    const id = (a as { element?: string }).element, name = clean((view?.find(id?.split("@")[0] ?? "") ?? this.tree?.nodes.find(n => n.id === id))?.name, 60);
+    return id && name ? `${a.type} “${name}”` : summarize(a);
+  }
+
+  private newStep(intent: string, actions: string[]): StepRecord {
+    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent, actions, status: "running", ...(this.item >= 0 ? { item: this.item } : {}), app: this.frame?.foreground.app,
+      ...(this.spent.calls ? { usage: { tokens: total(this.spent), picture: this.pictured, about: this.spent.about } } : {}) };
+    this.spent = { ...NOTHING };
+    this.record.steps.push(step);
+    if (this.record.steps.length > 400) this.record.steps.splice(0, this.record.steps.length - 400);
+    this.changed();
+    return step;
+  }
+
+  /** Looks again and again until it is so; the time in which the user has the computer does not count. */
+  private async until(view: TreeView, seconds: number, so: () => boolean): Promise<boolean> {
+    let left = seconds * 1000;
+    for (;;) {
+      if (!(await this.myTurn())) return false;
+      const from = Date.now();
+      try { await this.peek(view); } catch (error) {
+        // Windows' secure screen is the user's; the screen that is gone, or a pause, too.
+        if (isSecure(error)) this.handOver({ type: "do", kind: "secure-screen" });
+        else if (this.record.state === "running") throw error;
+        continue;
+      }
+      if (so()) return true;
+      if (left <= 0) return false;
+      await new Promise(r => setTimeout(r, Math.min(120, left)));
+      left -= Date.now() - from;
+    }
+  }
+
   /** `ownAgent`: PKM's own loop, which may use `open` and works without pictures; then a review waits for one. */
-  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false): Promise<ActV2Result> {
+  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[] } = {}): Promise<ActV2Result> {
     this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
@@ -808,13 +1001,13 @@ export class DesktopTask {
     if (resolved.error) return { status: "failed", results: [], reason: resolved.error };
     const pointed = resolved.actions.some(a => (typeof a.x === "number" || Array.isArray(a.path)) && a.space !== "screen");
     if (ownAgent && pointed && !this.pictured) return { status: "failed", results: [], reason: `${NEEDS_PICTURE}: x and y are pixels of a picture, and you have none of the screen as it is now; the next message has one` };
-    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent: withoutTyped(intent, actions), actions: actions.map(summarize), status: "running", app: frame.foreground.app,
-      ...(this.spent.calls ? { usage: { tokens: total(this.spent), picture: this.pictured, about: this.spent.about } } : {}) };
-    this.record.steps.push(step);
-    if (this.record.steps.length > 400) this.record.steps.splice(0, this.record.steps.length - 400);
+    const said = of.said ?? actions.map(a => this.inWords(a));
+    // A part of a longer step belongs to it.
+    const step = of.step ?? this.newStep(withoutTyped(intent, actions), said);
+    if (of.step) step.actions = [...step.actions, ...said].slice(-30);
     this.changed();
     const finish = (r: ActV2Result) => {
-      step.status = r.status;
+      step.status = of.more && r.status === "completed" ? "running" : r.status;
       if (r.reason && r.status !== "completed") step.error = r.reason;
       this.changed(true);
       return r;
@@ -846,11 +1039,10 @@ export class DesktopTask {
       { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space })) }).catch(() => ({ targets: [], focused: null, foreground: null }));
     const probes: Array<Probe | null> = resolved.actions.map((_, i) => { const k = pointerIndex.indexOf(i); return k >= 0 ? probe.targets[k] ?? null : null; });
     const openings = await Promise.all(actions.flatMap(a => a.type === "open" ? [this.link.request<Opening>("open.check", { app: a.app, target: a.target }).catch((e: Error): Opening => ({ level: "refused", why: e.message }))] : []));
-    const verdict = review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings);
+    const verdict = review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings, of.more);
     if (verdict.level !== "ok" && ownAgent && !this.pictured && !verdict.open) {
       // Whoever sends, deletes or pays has seen the screen as it is now.
-      this.record.steps.pop();
-      this.record.step--;
+      if (!of.step) { this.record.steps.pop(); this.record.step--; } else step.actions = step.actions.slice(0, -actions.length);
       this.changed();
       return { status: "failed", results: [], reason: `${NEEDS_PICTURE}: this step is one the user reviews, so look at the picture in the next message first; if it is still right, say the same step again` };
     }

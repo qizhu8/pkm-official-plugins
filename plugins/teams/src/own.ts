@@ -8,7 +8,7 @@
 import type { PluginContext } from "@pkm/sdk";
 import type { Message } from "./page.js";
 import { answer, answerThere, numbersFor, otherComputers, thisComputer, type Outcome, type Reply, type Turn } from "./status.js";
-import { commandOf, computerText, helpText, itemText, MARK, nameOf, outcomeText, short, statusText, unknownText, type Command, type Computer, type Lang, type Waiting } from "./text.js";
+import { commandOf, answeredLine, answeredText, computerText, helpText, itemText, MARK, nameOf, outcomeText, short, statusText, unknownText, type Answered, type Command, type Computer, type Lang, type Waiting } from "./text.js";
 import type { Written } from "./write.js";
 
 export const OWN = "48:notes";
@@ -16,7 +16,7 @@ export const OWN = "48:notes";
 const LIFE_MS = 10 * 60_000, MOST = 15, OFFER_MS = 60 * 60_000;
 
 /** `there`: other computers of the user may pass on answers for what waits here. */
-interface Kept { on: boolean; since: number; /** The newest message seen. */ cursor: number; asking?: boolean; other?: string; there?: boolean; last?: { at: number; end: string; why?: string; ms: number };
+interface Kept { on: boolean; since: number; /** The newest message seen. */ cursor: number; asking?: boolean; other?: string; there?: boolean; /** Asked last what was answered. */ toldAt?: number; last?: { at: number; end: string; why?: string; ms: number };
   /** What the last list offered, by number. `shown`: the user saw all of it. */
   offers?: { at: number; items: Record<string, { host: string; key: string; shown: boolean }> } }
 
@@ -24,7 +24,7 @@ export class OwnChat {
   private kept: Kept | null = null;
   private names: string[] = [];
   private answered: number[] = [];
-  constructor(private readonly ctx: PluginContext, private readonly now: () => number, private readonly send: (text: string) => Promise<Written>, private readonly changed: () => void) {}
+  constructor(private readonly ctx: PluginContext, private readonly now: () => number, private readonly send: (text: string) => Promise<Written>, private readonly changed: () => void, private readonly answers: (since: number) => Promise<Answered> = async () => ({ sent: [], missed: [] })) {}
 
   private async all(): Promise<Kept> { return this.kept ??= (await this.ctx.store.get<Kept>("own")).value ?? { on: false, since: 0, cursor: 0 }; }
   private async save() { await this.ctx.store.commit({ changes: [{ key: "own", value: this.kept }] }); this.changed(); }
@@ -110,6 +110,14 @@ export class OwnChat {
       await this.collect();
       return unknownText(lang);
     }
+    const midnight = new Date(this.now()).setHours(0, 0, 0, 0);
+    if (c.kind === "sent") {
+      // Since the last time, or today: nothing is left out in between.
+      const k = await this.all(), since = Math.min(midnight, k.toldAt ?? midnight), a = await this.answers(since);
+      k.toldAt = this.now();
+      await this.save();
+      return answeredText(a, since, lang, this.now());
+    }
     const found = await this.collect();
     if (!found) return "";
     const { all, hosts } = found, now = this.now();
@@ -117,7 +125,7 @@ export class OwnChat {
     const one = c.kind === "computer" ? all.find(x => nameOf(x) === c.name) : undefined, listed = one ? [one] : all;
     const numbers = await numbersFor(this.ctx, all, now), k = await this.all();
     k.offers = { at: now, items: Object.fromEntries(listed.flatMap(x => x.state === "online" ? x.here.waiting.map(w => [numbers.get(w.key)!, { host: hosts.get(x) ?? "", key: w.key, shown: short(w) }]) : [])) };
-    const text = one ? computerText(one, numbers, lang, now) : statusText(all, numbers, lang, now);
+    const text = one ? computerText(one, numbers, lang, now) : statusText(all, numbers, lang, now, await this.answers(midnight).then(a => answeredLine(a.sent.length, a.missed.length, lang)));
     // What did not fit into the message was not offered with all it says.
     for (const [n, o] of Object.entries(k.offers.items)) if (!new RegExp(`^${n} `, "m").test(text)) o.shown = false;
     await this.save();

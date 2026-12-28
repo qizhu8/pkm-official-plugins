@@ -362,7 +362,7 @@ test("which program opens a browser: seen and switched at Open and in the header
   await view.locator('#access [data-decision="approve"]').click();
   await page.locator("#shell-confirm", { hasText: /every site this browser is signed in to, as you/ }).waitFor();
   await shot("en-34-confirm");
-  await page.locator("#shell-confirm button", { hasText: "Cancel" }).click();
+  await page.locator("#shell-confirm button", { hasText: /Cancel|Decide later/ }).click();
   await page.locator("#shell-confirm").waitFor({ state: "detached" });
 
   // Switching while it is open says what happens to the sign-ins, and opens it again.

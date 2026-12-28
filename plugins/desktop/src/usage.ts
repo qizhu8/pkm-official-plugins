@@ -22,6 +22,7 @@ export interface Usage {
 }
 /** The model as the user knows it. `copilot`: billed through GitHub Copilot. `routed`: the service picks one for each call. */
 export interface Source { copilot: boolean; name: string; model: string; routed: boolean }
+export interface Spent { model: number; look: number; act: number }
 export interface Used { line: string; details: string[] }
 export const NOTHING: Usage = { calls: 0, pictures: 0, input: 0, cached: 0, output: 0, about: false };
 export const total = (u: Pick<Usage, "input" | "output">) => u.input + u.output;
@@ -55,7 +56,7 @@ export const credits = (nano: number, lang: Lang) => new Intl.NumberFormat(lang 
  * "1.24 credits · GitHub Copilot, Auto" for the user, and everything behind it. `answered`: the models that really answered,
  * as far as the source says them; `limit`: the tokens one task may use.
  */
-export function used(r: { usage: Usage; steps: Array<{ usage?: { picture?: boolean } }>; source?: Source; answered?: string[]; model?: string; limits?: { tokens: number } }, lang: Lang): Used {
+export function used(r: { usage: Usage; steps: Array<{ usage?: { picture?: boolean } }>; source?: Source; answered?: string[]; model?: string; limits?: { tokens: number }; time?: Spent }, lang: Lang): Used {
   const w = words(lang).used, u = r.usage, tokens = total(u), n = (v: number) => number(v, lang), answered = r.answered?.join(", ") ?? "";
   const source = r.source ?? { copilot: false, name: "", model: r.model ?? "", routed: false };
   const known = source.routed ? answered : answered || source.model;
@@ -69,6 +70,7 @@ export function used(r: { usage: Usage; steps: Array<{ usage?: { picture?: boole
     ...(told ? [fill(told >= u.calls ? w.toldAll : w.toldSome, { n: told, calls: u.calls })] : source.copilot ? [w.toldNone] : []),
     fill(w.calls, { steps: r.steps.length, calls: u.calls, pictures: u.pictures }),
     fill(w.counts, { about, input: n(u.input), cached: n(u.cached), output: n(u.output) }),
+    ...(r.time ? [fill(w.time, { model: n(Math.round(r.time.model / 1000)), look: n(Math.round(r.time.look / 1000)), act: n(Math.round(r.time.act / 1000)) })] : []),
     ...(share && share <= 100 ? [fill(w.share, { share, limit: n(r.limits!.tokens) })] : []),
   ] };
 }

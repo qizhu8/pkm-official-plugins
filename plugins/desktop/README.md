@@ -76,26 +76,45 @@ covers more apps than the card named. After *Don't allow*, another machine canno
   other screens, a page gets a new window instead. New windows stay when the task ends.
 - A window that cannot be moved, or goes back by itself twice: PKM goes along to its screen; not when you chose a screen.
 - **You put a window of the task on another screen**: PKM goes on there, and never moves that window again.
-- **Cards appear on the screen where your mouse is.** On each other screen a small line says *PKM is working on screen 2 · Press Esc
-  twice to stop*, and while a program starts, that its window will be brought away from there; clicks go through it. The numbers
+- **Cards appear on the screen where your mouse is**, the task list on another screen than the one PKM works on. Each screen without
+  the list has a small line, *PKM is working here* or *PKM is working on screen 2 · Press Esc twice to stop*, and while a program
+  starts, that its window will be brought away from there; clicks go through it. The numbers
   follow Windows' display names; they are meant to be the ones of Settings › Display › Identify.
 - When a screen is plugged in or out or the laptop is closed, nothing is clicked at an old place: PKM looks again. If the chosen screen
   is gone, it pauses and says so.
 
 ## Task list
 
-- It is docked to an edge: one line (what PKM does now, *Press Esc twice to stop*, Pause, Stop, ⌄), or opened with ⌄ the whole
-  task, every step so far (✓, or ✗ when it failed), the current one and the next. Nothing is cut with "…" there: texts wrap,
-  long lists scroll with the wheel, at most half of the screen's height. In the line a long path shows its end.
-- **Drag it by its head** to the top, bottom, left or right edge of any screen; a frame shows where it will be. It stays where
-  you put it, for the next task too, separately for each arrangement of screens. If it lies on the point PKM has to click, it
-  folds to a thin strip with the stop key for that moment. Until you move it for the first time, PKM may change its edge.
+- It shows the task, every step so far (✓, or ✗ when it failed), the current one and the next, and *Press Esc twice to stop*, Pause
+  and Stop. Nothing is cut with "…": texts wrap, long lists scroll with the wheel. ⌄ shows less or more.
+- **With more than one screen it is on another screen than the one PKM works on**, so you follow the steps there and see the work
+  here. Drag it by its head to any edge of any screen; a frame shows where it will be. If it lies on the point PKM has to click,
+  it folds to a thin strip with the stop key for that moment.
+- **With one screen it floats, half transparent**: a small handle with the buttons, and under it the task and the current step,
+  which let every click through. It goes aside when PKM has to press something there or your mouse rests on it, and comes back.
+  Drag it by the handle; ◐ makes it more or less transparent.
+- Where you put it, open or closed and how transparent stays, for the next task too, separately for each arrangement of screens.
+  When a screen is plugged in or out during a task it changes over.
 - It never takes the focus, and lets clicks through beside its own parts.
 - It shows the agent's intents only: never what it types, action parameters or screen contents; what looks like a password
   or code is hidden.
 - **Your own screenshots, screen sharing and recordings show it, and the cards.** They are left out only of PKM's own
   pictures, for the moment one is taken; where Windows cannot do that (before Windows 10 version 2004), they are hidden for it.
 - Cards can be dragged too. ⧉ copies a card's title and text; the clipboard is not used otherwise.
+
+## Jobs: the same for a list
+
+"Upload these 43 files, each to its row": one task with a list of items (`job`). **One permission for all of them**, with every name
+on the card; one Pause and one Stop. The list shows *Upload the files: 5 of 43, 2 to check · Callout_German.tsv*, what came of the
+items so far, and the steps of the current one. PKM Chat and `desktop_task_status` have the same.
+
+- One item after the other, each once. The model starts afresh for each and hears in a few lines how the last good one went, so
+  the last item costs what the first did. The limits (minutes, tokens, steps) are for one item.
+- *Done*, *not done* or **to check**: it was sent, or may have been, and PKM cannot tell whether it worked. Such an item is never
+  done again by itself; you look. After three in a row that were not done the job stops.
+- What sends, submits, pays or deletes is reviewed for each item, as in a single task.
+- An agent that rather starts one task for each item names the job and the item (`job.item`): you are asked for each, and still see
+  the progress of the whole.
 
 ## When it needs you
 
@@ -135,6 +154,8 @@ in the window that happens to be in front. The helper decides, before anything s
 - The block list and the app limit apply to the program that would open it.
 - Files: whole paths on this computer, documents only (text, office, pdf, pictures, web pages, …). Scripts, installers, shortcuts,
   office files with macros, disk images and programs outside the installed ones need *Allow this time*, which names them.
+- **A page that is open already is used**, not opened again: if a browser window on the task's screen has this address, its tab comes to
+  the front. PKM reads the address bar and the tabs' names for that, nothing of other pages. `newWindow: true` opens it again.
 - No network paths, no addresses but https, none with a user name in them.
 
 ## App limit
@@ -180,14 +201,34 @@ GitHub Copilot reported for the calls, and the model (*1.24 credits · GitHub Co
 the task's limit are in the details of PKM Chat's card and in `desktop_task_status`. Nothing is guessed: if Copilot reports credits for only
 some calls it says *at least*, for none *Credits not reported*. Models that are not billed through Copilot show their tokens. With *Auto*
 the model is named only if Copilot says which one answered; through VS Code it does not. The limit is 200,000 tokens per task; the
-model is told at 80 %. Three tasks, replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
+model is told at 80 %. Tasks replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
 width × height / 750; `tests/cost.test.mjs`; the windows are modelled after real ones):
 
 | Task | 0.5.0 | 0.6.0 | Pictures | Not repeated from the call before |
 |---|---|---|---|---|
-| A text in Notepad (6 steps) | 21,144 | 12,791 | 6 → 1 | 13,893 → 3,695 |
-| A web form, a question about the account, a password by the user (9 steps) | 33,236 | 19,210 | 9 → 2 | 22,079 → 4,814 |
-| A remote desktop without elements (9 steps) | 28,281 | 20,559 | 9 → 9, smaller | 17,119 → 9,551 |
+| A text in Notepad (6 calls) | 21,144 | 14,012 | 6 → 1 | 13,893 → 3,851 |
+| A web form, a question about the account, a password by the user (9 calls) | 33,236 | 21,273 | 9 → 3 | 22,079 → 5,355 |
+| A remote desktop without elements (9 calls) | 28,281 | 22,476 | 9 → 9, smaller | 17,119 → 9,764 |
+
+An upload in a web tool (row menu, submenu, dialog, Windows' file dialog, two fields, a check box, a question, Submit):
+
+| | Calls | Pictures | Tokens |
+|---|---|---|---|
+| 0.6.0-beta.3 | 18 | 8 | 47,665 |
+| now, one action after the other | 11 | 2 | 36,972 |
+| now, planned in one step | 4 | 3 | 14,342 |
+
+A call takes a few seconds, so fewer calls are what makes it faster:
+
+- **Several actions in one step, also on things that are not there yet.** The model names what will appear (*Upload file*, *File name*)
+  and PKM waits for it, or for a condition (`wait_for`: a text is there, is gone, a window has this title). A name that fits two elements,
+  something disabled or something that does not come ends the step there; the model hears what was done. Before each
+  part PKM looks again and checks as for a single step; what you review is never done on the way.
+- **Deep web pages are read whole**: menus and dialogs of web apps used to lie below what was read, so each step began with a call
+  that only asked for a picture. Pictures come with the call that needs them.
+- No fixed waits: PKM goes on when what it waits for is there.
+
+`desktop_task_status` says where the time went (`usage.seconds`: model, look, act).
 
 What is repeated comes first and unchanged, so most providers charge less for it. Without a choice in Settings the plugin
 takes the cheapest good model of your source that can see pictures. PKM's own usage figures count only PKM Chat's messages;
@@ -207,7 +248,7 @@ file of `desktop.helpers` for this platform, re-checking its SHA-256 at every st
 the plugin or PKM).
 
 Helper protocol: one JSON message per line on stdin/stdout — `hello` (with the screens), `check` (draws a card unseen),
-`session.begin` (`screen`: only this one, else the one with the pointer; `places`: where the user had the task list), `observe` (`image {what: none|window|screen|area}`,
+`session.begin` (`screen`: only this one, else the one with the pointer; `places`: where the user had the task list), `observe` (`image {what: none|window|screen|area}`, `quick`: only the elements, with `uiTree`,
 `screen`: look at this one), `probe`, `open.check` (what `open` would start and whether it may), `act`, `panel` (`{stop, title, steps: [{state: done|failed|now|next, text}]}`), `card`, `card.hide`,
 `overlay`, `control` (`handoff`: the user is at work, look at nothing until `resume`), `session.end` (`putBack`: the user's windows
 where they were), `exit`; events `ready`, `takeover`,
@@ -250,8 +291,8 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 
 | Tool | |
 |---|---|
-| `desktop_task {goal, context?, apps?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. |
-| `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, result, `usage` (`text` in one line, `details`, steps, pictures, tokens, `copilotCredits`, `answeredBy`); waits up to 100 s for a change. |
+| `desktop_task {goal, context?, apps?, job?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. `job {title, items, item?}`: the same for a list. For web pages try Real Browser first: it needs no mouse and no pictures, and uploads files by path. |
+| `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, `job` (progress and the state of each item), result, `usage` (`text` in one line, `details`, steps, pictures, tokens, `copilotCredits`, `answeredBy`); waits up to 100 s for a change. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it also answers a question the task asked, when the status says `youMayAnswer`. |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
 
@@ -355,6 +396,11 @@ screens with other rotation, a screen unplugged; a touchpad; leaving the overlay
 
 **To watch on the first real run**: Windows must keep PKM's mark on the agent's own input. If it does not, the agent
 pauses itself at its first step; the log then says "paused by … input without a device, … ms after its own input".
+
+## Next: Real Browser as a way to act
+
+A task will work in a page of a Real Browser window through that plugin (no mouse, no pictures) and use the mouse for the rest, in one
+list of steps. What it does the same way for a list of rows then needs no model: [Show once, repeat](docs/show-once.md).
 
 ## Next: 0.7.0
 

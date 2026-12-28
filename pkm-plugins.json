@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 45,
+  "sequence": 47,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.9.2-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "2e5acb414ffbefd4e781108889374bb7a508249cb9728aff5c8813c5642944db",
+            "size": 312152,
+            "path": "artifacts/pkm.realbrowser-0.9.2-beta.2.tgz"
+          },
+          "manifestSha256": "5495c984c2216b501c4fbc55e91e6418f6bdd99a788f4022d24ed4bfa63521b0",
+          "publishedAt": "2026-12-28T23:23:01.269Z"
+        },
         {
           "version": "0.9.2-beta.1",
           "channel": "prerelease",
@@ -642,6 +659,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.6.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "35d2de15fe513c2dfa38d56e7e8a7c3fd4193125c5e0fe15f65274b1abcfd56a",
+            "size": 846139,
+            "path": "artifacts/pkm.desktop-0.6.0-beta.4.tgz"
+          },
+          "manifestSha256": "2aff7c9d087de9608db8cd77233bf5d1c17bfa4b051fa6dc9420737e70db6c36",
+          "changelog": "- **Faster.** One step can hold a whole way through menus and a dialog: PKM waits for each thing by its name and for conditions, and stops\n  where something is not as expected. Web pages are read to the bottom of their structure, so the model no longer asks for a picture\n  before each step. A modelled upload in a web tool: 18 calls → 4 (11 when done action by action), 47,665 tokens → 14,342.\n- **The steps are on the other screen.** With several screens the open task list is not on the one PKM works on. With one screen it\n  is a half-transparent floating window: clicks go through it, it leaves what PKM presses and your mouse, and you can move it.\n- **Jobs**: one task for a list of items with one permission, progress (*5 of 43, 2 to check*), and one Pause and Stop. An item that may\n  have been submitted is never tried again.\n- **A page that is open is used** instead of being opened a second time.\n- *Upload file* in a menu is no longer reviewed: it opens the dialog. The button that uploads is. In a longer step the intent alone\n  no longer makes every part a review; Enter, *OK* and buttons without a name still are.\n- `desktop_task` has `job`; `desktop_task_status` has `job` and `usage.seconds`. The tool's description sends web pages to Real Browser first.\n- Desktop helper rebuilt and re-pinned.",
+          "publishedAt": "2026-12-28T23:18:14.272Z"
+        },
+        {
           "version": "0.6.0-beta.3",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1051,6 +1086,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.5.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ddb419515559b531878fa95cfbb044a532132a5a965f5f70ffd3d8be008fdc41",
+            "size": 220184,
+            "path": "artifacts/pkm.teams-0.5.0-beta.3.tgz"
+          },
+          "manifestSha256": "b60852947665c51e797b3ebbb36250887aef787e03edeca1734d7e83df077d68",
+          "publishedAt": "2026-12-28T23:23:01.269Z"
+        },
+        {
           "version": "0.5.0-beta.2",
           "channel": "prerelease",
           "minKernel": "0.2.0",
@@ -1240,6 +1292,14 @@
       "name": "Browser",
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.13.0-beta.3",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.9.2-beta.2"
+          },
+          "changelog": "pkm.realbrowser 0.9.2-beta.2"
+        },
         {
           "version": "1.13.0-beta.2",
           "channel": "prerelease",
@@ -1467,6 +1527,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.8.0-beta.4",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.6.0-beta.4"
+          },
+          "changelog": "pkm.desktop 0.6.0-beta.4"
+        },
+        {
           "version": "1.8.0-beta.3",
           "channel": "prerelease",
           "plugins": {
@@ -1661,5 +1729,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T22:38:06.640Z"
+  "generatedAt": "2026-12-28T23:23:01.269Z"
 }

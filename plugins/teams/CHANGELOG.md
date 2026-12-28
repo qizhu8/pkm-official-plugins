@@ -3,12 +3,13 @@
 ## 0.5.0
 
 - **Your own chat answers again.** Write `pkm` to yourself in Teams, from your phone: PKM answers there how your computers are and what waits,
-  and takes your answer (`pkm 2 yes`). Permissions, money and the like stay at the computer.
-- **Choose chats, channels or threads**, and per line what PKM does: only tell you who wrote, draft an answer that you send, or answer by itself
-  what you allowed. In busy places only when you are mentioned.
-- **Summaries** of a chat or all of them, with a link to each message; once a day if you like.
+  and takes your answer (`pkm 2 yes`). `pkm sent` tells what it answered for you. Permissions, money and the like stay at the computer.
+- **Choose chats, channels or threads**, and per line what PKM does: only tell you who wrote, draft an answer that you send, or **Answer by PKM**
+  what you allowed. In busy places only when you are mentioned. "Answered for you" lists all that was written in your name, and what was not answered.
+- They are found as in Teams: pinned, your sections, by name, by the first words of a thread, or by a pasted link.
+- **Summaries** with one button on each line, or of all of them, a part for each chat, with a link to each message; once a day if you like.
 - **Mark as read or unread** from PKM. Reading changes nothing, and a chat that was unread stays unread after PKM sent something.
-- Everything is read from Teams' own data; no screenshots. Tokens are shown, with a limit for the day.
+- Everything is read from Teams' own data; no screenshots. The model and its Copilot credits are shown, with a limit for the day.
 - *Saves memory*: opens Teams only every few minutes. The hidden page loads no pictures, sound or fonts.
 - Sending is a permission of its own. Passing on your answers is a new right of this plugin: PKM asks for it at the update.
 

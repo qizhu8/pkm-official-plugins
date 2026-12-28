@@ -12,7 +12,7 @@ const EN = {
   panelPaused: "Paused. Click Resume to go on",
   panelYourTurn: "Your turn",
   /** Between a step and what came of it. */
-  panelResult: ": ",
+  panelResult: ": ", panelCheck: "please check", panelNotDone: "not done",
   working: "PKM is working",
   paused: "PKM is paused",
   confirm: "PKM waits for you",
@@ -27,6 +27,8 @@ const EN = {
   /** While a program starts: its window may come up there first. */
   awayOpening: "PKM opens a window and brings it to screen {screen} · Press Esc twice to stop",
   awayPaused: "PKM waits on screen {screen} · Press Esc twice to stop",
+  awayHere: "PKM is working here · Press Esc twice to stop",
+  awayHerePaused: "PKM waits · Press Esc twice to stop",
   places: { left: "left", middle: "middle", right: "right", top: "top", bottom: "bottom" } as Record<string, string>,
 
   allow: "Allow", deny: "Don't allow", allowOnce: "Allow this time",
@@ -67,6 +69,13 @@ const EN = {
   waiting: "PKM waits",
   wentBack: "Your windows are back where they were.",
   screenGone: "The screen PKM worked on is gone. PKM paused",
+  /** A task for each item of a list (job.ts). */
+  job: {
+    of: "{done} of {all}", check: "{n} to check", failed: "{n} not done", comma: ", ", each: "[each item]", items: "{n} items, one after the other:", more: "and {n} more",
+    done: "{done} of {all} done.", toCheck: "Please check: {names}.", notDone: "Not done: {names}.", left: "{n} not begun.",
+    ends: "It ends when all items are done. If one item needs more than {minutes} minutes or {tokens} tokens, PKM asks you before it goes on.",
+    row: "Stopped: {n} items in a row did not work.",
+  },
   /** What a task used (usage.ts). */
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "At least {n} credits", atLeastOne: "At least 1 credit", notTold: "Credits not reported", tokens: "{about}{n} tokens", comma: ", ",
@@ -74,6 +83,7 @@ const EN = {
     toldAll: "The credits are what GitHub Copilot reported for all {calls} model calls.", toldSome: "GitHub Copilot reported credits for {n} of {calls} model calls. The others are not counted.",
     toldNone: "GitHub Copilot reported no credits for these calls, and PKM does not guess them.",
     calls: "Steps: {steps}. Model calls: {calls}, {pictures} of them with a picture.", counts: "Tokens: {about}{input} in ({cached} of them cached), {output} out.",
+    time: "Time: the model {model} s, looking {look} s, acting and waiting for pages {act} s.",
     share: "That is {share} % of what a task may use ({limit} tokens).",
   },
   about: "about ",
@@ -123,7 +133,7 @@ const ZH: typeof EN = {
   panelDecision: "等待你决定",
   panelPaused: "已暂停，点“继续”接着做",
   panelYourTurn: "该你了",
-  panelResult: "：",
+  panelResult: "：", panelCheck: "请检查", panelNotDone: "没有完成",
   working: "PKM 正在操作",
   paused: "PKM 已暂停",
   confirm: "PKM 在等你",
@@ -136,6 +146,8 @@ const ZH: typeof EN = {
   away: "PKM 正在屏幕 {screen} 上操作 · 连按两次 Esc 停止",
   awayOpening: "PKM 正在打开窗口，会把它移到屏幕 {screen} · 连按两次 Esc 停止",
   awayPaused: "PKM 在屏幕 {screen} 上等你 · 连按两次 Esc 停止",
+  awayHere: "PKM 正在这里操作 · 连按两次 Esc 停止",
+  awayHerePaused: "PKM 在等你 · 连按两次 Esc 停止",
   places: { left: "左", middle: "中", right: "右", top: "上", bottom: "下" },
 
   allow: "允许", deny: "不允许", allowOnce: "只允许这次",
@@ -171,12 +183,19 @@ const ZH: typeof EN = {
   waiting: "PKM 在等",
   wentBack: "你的窗口已回到原来的位置。",
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
+  job: {
+    of: "{done} / {all}", check: "{n} 项待检查", failed: "{n} 项没有完成", comma: "，", each: "［每一项］", items: "共 {n} 项，逐一进行：", more: "还有 {n} 项",
+    done: "{all} 项中完成了 {done} 项。", toCheck: "请检查：{names}。", notDone: "没有完成：{names}。", left: "还有 {n} 项没有开始。",
+    ends: "全部完成就结束。某一项操作超过 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
+    row: "已停止：连续 {n} 项没有成功。",
+  },
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", tokens: "{about}{n} 个 token", comma: "，",
     byAuto: "{model}（由 Auto 选择）", autoUnknown: "Auto：由 Copilot 选择模型，它没有说明用了哪一个。",
     toldAll: "credits 是 GitHub Copilot 对全部 {calls} 次模型调用报告的数字。", toldSome: "{calls} 次模型调用中，GitHub Copilot 报告了 {n} 次的 credits，其余没有计入。",
     toldNone: "GitHub Copilot 没有报告这些调用的 credits，PKM 不作猜测。",
     calls: "步骤：{steps}。模型调用：{calls} 次，其中 {pictures} 次带画面。", counts: "Token：{about}输入 {input}（其中 {cached} 来自缓存），输出 {output}。",
+    time: "用时：模型 {model} 秒，查看 {look} 秒，操作和等待页面 {act} 秒。",
     share: "占一个任务可用量的 {share}%（{limit} 个 token）。",
   },
   about: "约 ",
@@ -232,7 +251,7 @@ export function fill(template: string, vars: Record<string, string | number>): s
 /** Labels the helper shows on the task list and the other screens. */
 export function overlayLabels(lang: Lang) {
   const w = words(lang);
-  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, places: w.places };
+  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, awayHere: w.awayHere, awayHerePaused: w.awayHerePaused, places: w.places };
 }
 
 export const number = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "zh-CN");

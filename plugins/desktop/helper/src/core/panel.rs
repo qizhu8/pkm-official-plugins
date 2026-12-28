@@ -2,10 +2,14 @@
 //! size and where it goes, as plain numbers. Sizes are in units of 1/96 inch and become pixels with the screen's scale;
 //! places are screen pixels.
 //!
-//! It is docked to an edge of a screen: one line (`Look::Line`), or everything (`Look::List`), scrolled when that is more
-//! than half of the screen. The user drags it to any edge of any screen, and there it stays. When it covers a point the
-//! agent has to act on, it becomes a thin strip that lets clicks through, for that moment (`Look::Strip`). Only while the
-//! user never moved it, it goes to the opposite edge instead.
+//! With several screens it is on another one than the agent's, with everything (`Look::List`, scrolled when that is more than
+//! half of the screen) or as one line (`Look::Line`). The user drags it to any edge of any screen, and there it stays. When
+//! it covers a point the agent has to act on, it becomes a thin strip that lets clicks through, for that moment
+//! (`Look::Strip`). Only while the user never moved it, it goes to the opposite edge instead.
+//!
+//! With one screen it floats there (`Look::Float`): a small handle that takes the mouse, and under it what PKM does, half
+//! transparent, which lets every click through. It goes out of the way of what PKM presses and of the user's pointer, and
+//! comes back when its place is free.
 
 use super::{Point, Rect};
 use serde_json::{json, Value};
@@ -19,6 +23,10 @@ pub const HEAD: i32 = 44;
 pub const BUTTONS: i32 = 40;
 pub const ROW: i32 = 20;
 pub const FOOT: i32 = 8;
+/// The floating list's part that takes the mouse.
+pub const HANDLE: i32 = 40;
+/// How much of the screen the floating list hides; the user chooses.
+pub const VEILS: [f32; 3] = [0.6, 0.4, 0.86];
 const STRIP: (i32, i32) = (300, 26);
 /// Space to the edge of the screen and to a card.
 pub const GAP: i32 = 8;
@@ -139,18 +147,36 @@ pub enum Look {
     Strip,
     Line,
     List,
+    /// With one screen.
+    Float,
 }
 
 /// Where the list is, and whether it shows everything.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Place {
     pub dock: Dock,
-    pub expanded: bool,
+    /// None: the user never opened or closed it.
+    pub expanded: Option<bool>,
     /// The screen the user docked it to; none: they never moved it, and it is on the agent's.
     pub screen: Option<String>,
     /// It covers what the agent acts on now.
     pub squeezed: bool,
     pub moved: Option<u64>,
+    /// Where the user put the floating list, as parts of the room there is (0, 0: top left).
+    pub float: Option<(f64, f64)>,
+    /// Where it is while its own place is needed.
+    pub aside: Option<(f64, f64)>,
+    /// Which of `VEILS`.
+    pub veil: usize,
+}
+
+/// Where the floating list goes when its place is needed: the corners, then the middle of the sides.
+const SPOTS: [(f64, f64); 7] = [(1.0, 1.0), (0.0, 1.0), (1.0, 0.0), (0.0, 0.0), (1.0, 0.5), (0.0, 0.5), (0.5, 0.0)];
+
+/// The points the pointer passes on its way through `targets`.
+fn passing(targets: &[Point]) -> Vec<Point> {
+    let between = |a: Point, b: Point| (0..=20).map(move |i| Point { x: a.x + (b.x - a.x) * i / 20, y: a.y + (b.y - a.y) * i / 20 });
+    targets.first().copied().into_iter().chain(targets.windows(2).flat_map(|w| between(w[0], w[1]))).collect()
 }
 
 fn grown(r: Rect, by: i32) -> Rect {
@@ -168,17 +194,55 @@ pub fn overlap(a: Rect, b: Rect, gap: i32) -> bool {
 impl Place {
     /// As PKM keeps it between tasks.
     pub fn value(&self) -> Value {
-        json!({ "dock": self.dock.name(), "expanded": self.expanded, "screen": self.screen })
+        json!({ "dock": self.dock.name(), "expanded": self.expanded, "screen": self.screen, "float": self.float.map(|(x, y)| [x, y]), "veil": self.veil })
     }
     pub fn read(v: &Value) -> Option<Place> {
         let dock = Dock::ALL.into_iter().find(|d| v["dock"] == d.name())?;
-        Some(Place { dock, expanded: v["expanded"] == true, screen: v["screen"].as_str().map(str::to_string), ..Place::default() })
+        Some(Place { dock, expanded: v["expanded"].as_bool(), screen: v["screen"].as_str().map(str::to_string),
+            float: v["float"][0].as_f64().zip(v["float"][1].as_f64()).map(|(x, y)| (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))),
+            veil: v["veil"].as_u64().map_or(0, |n| n as usize % VEILS.len()), ..Place::default() })
+    }
+
+    /// The floating list, handle and all, with `rows` under the handle.
+    pub fn float_rect(&self, screen: &Screen, rows: i32) -> Rect {
+        self.float_at(screen, rows, self.aside.or(self.float).unwrap_or(SPOTS[0]))
+    }
+
+    fn float_at(&self, screen: &Screen, rows: i32, (x, y): (f64, f64)) -> Rect {
+        let (w, gap) = (screen.work, screen.px(GAP));
+        let width = screen.px(self.width(screen, Look::Float));
+        let height = screen.px(HANDLE + rows.max(1) * ROW + FOOT).min(w.height - 2 * gap);
+        let along = |start: i32, room: i32, part: f64| start + gap + ((room - 2 * gap).max(0) as f64 * part).round() as i32;
+        Rect { x: along(w.x, w.width - width, x), y: along(w.y, w.height - height, y), width, height }
+    }
+
+    /// The user let go of the floating list with its corner at `p`.
+    pub fn put_float(&mut self, screen: &Screen, rows: i32, p: Point) {
+        let (w, gap, r) = (screen.work, screen.px(GAP), self.float_rect(screen, rows));
+        let part = |v: i32, start: i32, room: i32| ((v - start - gap) as f64 / (room - 2 * gap).max(1) as f64).clamp(0.0, 1.0);
+        (self.float, self.aside) = (Some((part(p.x, w.x, w.width - r.width), part(p.y, w.y, w.height - r.height))), None);
+    }
+
+    /// Whether the floating list has to leave its own place because of `points` or `card`, or can go back to it. It stays
+    /// aside while it is well there and its own place is needed. Whether anything changed.
+    pub fn float_away(&mut self, screen: &Screen, rows: i32, points: &[Point], card: Option<Rect>) -> bool {
+        let before = self.clone();
+        let points = passing(points);
+        let free = |at: (f64, f64)| {
+            let r = self.float_at(screen, rows, at);
+            !points.iter().any(|p| near(r, *p, screen.px(NEAR))) && card.is_none_or(|c| !overlap(r, c, screen.px(GAP) - 1))
+        };
+        let home = self.float.unwrap_or(SPOTS[0]);
+        let to = [Some(home), self.aside].into_iter().flatten().chain(SPOTS).find(|at| free(*at));
+        self.squeezed = to.is_none();
+        self.aside = to.filter(|at| *at != home);
+        *self != before
     }
 
     /// Its width in units.
     pub fn width(&self, screen: &Screen, look: Look) -> i32 {
         let most = screen.units(screen.work.width) - 2 * 20;
-        match look { Look::Strip => STRIP.0, _ if self.dock.side() => SIDE_WIDTH, Look::Line => LINE_WIDTH, Look::List => LIST_WIDTH }.min(most)
+        match look { Look::Strip => STRIP.0, Look::Float => SIDE_WIDTH, _ if self.dock.side() => SIDE_WIDTH, Look::Line => LINE_WIDTH, Look::List => LIST_WIDTH }.min(most)
     }
 
     /// The rows of an expanded list that fit: with the head at most half of the screen.
@@ -189,12 +253,15 @@ impl Place {
 
     /// Its rectangle. `rows`: of an expanded list, or the lines a side list needs for what it does now.
     pub fn rect(&self, screen: &Screen, look: Look, rows: i32) -> Rect {
+        if look == Look::Float {
+            return self.float_rect(screen, rows);
+        }
         let w = screen.work;
         let high = match (look, self.dock.side()) {
             (Look::Strip, _) => STRIP.1,
             (Look::Line, false) => HEAD,
             (Look::Line, true) => HEAD + rows.clamp(1, 3) * ROW + BUTTONS + FOOT,
-            (Look::List, side) => HEAD + self.rows(screen, rows) * ROW + FOOT + if side { BUTTONS } else { 0 },
+            (_, side) => HEAD + self.rows(screen, rows) * ROW + FOOT + if side { BUTTONS } else { 0 },
         };
         let (width, height, gap) = (screen.px(self.width(screen, look)), screen.px(high).min(w.height - 2 * screen.px(GAP)), screen.px(GAP));
         let x = match self.dock { Dock::Left => w.x + gap, Dock::Right => w.x + w.width - gap - width, _ => w.x + (w.width - width) / 2 };
@@ -205,8 +272,7 @@ impl Place {
     /// Before the agent acts at `targets` (the points of a drag in order): whether it changed. `rows` as for `rect`.
     pub fn make_way(&mut self, screen: &Screen, look: Look, rows: i32, targets: &[Point], now: u64) -> bool {
         // Between the points of a drag the pointer passes too.
-        let between = |a: Point, b: Point| (0..=20).map(move |i| Point { x: a.x + (b.x - a.x) * i / 20, y: a.y + (b.y - a.y) * i / 20 });
-        let path: Vec<Point> = targets.first().copied().into_iter().chain(targets.windows(2).flat_map(|w| between(w[0], w[1]))).collect();
+        let path = passing(targets);
         let covers = |place: &Place| { let r = place.rect(screen, look, rows); path.iter().any(|p| near(r, *p, screen.px(NEAR))) };
         let before = self.clone();
         self.squeezed = false;
@@ -305,8 +371,10 @@ mod tests {
 
     #[test]
     fn its_place_is_kept_as_plain_data() {
-        let p = Place { dock: Dock::Left, expanded: true, screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, moved: Some(5) };
-        assert_eq!(Place::read(&p.value()), Some(Place { squeezed: false, moved: None, ..p }));
+        let p = Place { dock: Dock::Left, expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
+        assert_eq!(Place::read(&p.value()), Some(Place { squeezed: false, moved: None, aside: None, ..p }));
+        let old = Place::read(&json!({ "dock": "left", "expanded": false, "screen": null })).unwrap();
+        assert_eq!((old.expanded, old.float, old.veil), (Some(false), None, 0), "as 0.6.0-beta.3 kept it");
         assert_eq!(Place::read(&Place::default().value()), Some(Place::default()));
         for odd in [json!(null), json!({}), json!({ "dock": "middle" }), json!([1])] { assert_eq!(Place::read(&odd), None); }
     }
@@ -330,6 +398,36 @@ mod tests {
         assert_eq!((p.dock, p.squeezed), (Dock::Left, true), "it stays where the user put it");
         let mut p = Place { dock: Dock::Top, screen: Some("a".into()), ..Place::default() };
         assert!(p.make_way(&s, Look::Line, 1, &[Point { x: 700, y: 200 }, Point { x: 700, y: -100 }], 0) && p.squeezed, "between two points of a drag");
+    }
+
+    #[test]
+    fn floating_it_is_on_the_screen_and_leaves_what_pkm_presses_and_comes_back() {
+        for s in screens() {
+            let c = |r: Rect| Point { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+            for home in [None, Some((0.0, 0.0)), Some((0.3, 0.6)), Some((1.0, 0.2))] {
+                let mut p = Place { float: home, ..Place::default() };
+                let at = p.float_rect(&s, 5);
+                assert!(inside(at, s.work), "{at:?} on {s:?}");
+                assert!(p.float_away(&s, 5, &[c(at)], None), "it is in the way");
+                let aside = p.float_rect(&s, 5);
+                assert!(!p.squeezed && inside(aside, s.work) && !near(aside, c(at), s.px(NEAR)));
+                assert!(!p.float_away(&s, 5, &[Point { x: at.x + 5, y: at.y + 5 }], None), "still needed: it stays where it is, no to and fro");
+                assert!(p.float_away(&s, 5, &[], None) && p.float_rect(&s, 5) == at, "its place is free again");
+                // A drag across the whole screen passes everywhere on its line, and a card may be anywhere.
+                let b = s.work;
+                p.float_away(&s, 5, &[Point { x: b.x, y: b.y }, Point { x: b.x + b.width - 1, y: b.y + b.height - 1 }], None);
+                assert!(p.squeezed || !near(p.float_rect(&s, 5), Point { x: b.x, y: b.y }, 1));
+                p.float_away(&s, 5, &[], Some(at));
+                assert!(p.squeezed || !overlap(p.float_rect(&s, 5), at, 0));
+            }
+            let mut p = Place::default();
+            p.put_float(&s, 5, Point { x: s.work.x - 500, y: s.work.y + s.work.height * 2 });
+            assert_eq!(p.float, Some((0.0, 1.0)), "let go outside of the screen");
+            let to = Point { x: s.work.x + s.px(40), y: s.work.y + s.px(60) };
+            p.put_float(&s, 5, to);
+            let r = p.float_rect(&s, 5);
+            assert!((r.x - to.x).abs() <= 1 && (r.y - to.y).abs() <= 1, "where the user let go");
+        }
     }
 
     #[test]

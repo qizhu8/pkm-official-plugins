@@ -105,6 +105,8 @@ struct Run<'a, 'd> {
     held_buttons: Vec<Button>,
     /// Something of this action reached another program: a button, the wheel, a key, a character, a start.
     sent: bool,
+    /// `open`: the page was open already.
+    found: bool,
 }
 
 impl Run<'_, '_> {
@@ -436,6 +438,20 @@ impl Run<'_, '_> {
         }
         let (before, front) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
         // The browser windows the user has on other screens stay as they are: the page gets a window of its own.
+        let home = |r: &Rect| self.ctx.home.is_none_or(|home| home.contains(r.center()));
+        if open::has_new_window(&what.app) && a["newWindow"] != true && a["target"].as_str().is_some_and(|t| !t.is_empty()) {
+            // A page that is open here is used: what the user or an earlier task did in it is still there.
+            let here: Vec<isize> = before.iter().filter(|(_, w, r)| w.app.eq_ignore_ascii_case(&what.app) && self.window_ok(w).is_ok() && home(r)).map(|(id, ..)| *id).collect();
+            if let Some(id) = self.desktop.show_page(&here, a["target"].as_str().unwrap_or(""), a["title"].as_str().unwrap_or("")) {
+                self.found = true;
+                (self.ctx.bring)(self.desktop, id);
+                self.check()?;
+                self.desktop.raise(id).map_err(Halt::Failed)?;
+                self.wait(100)?;
+                (self.ctx.arrived)(self.desktop);
+                return Ok(());
+            }
+        }
         let there: Vec<Rect> = before.iter().filter(|(_, w, _)| w.app.eq_ignore_ascii_case(&what.app)).map(|(.., r)| *r).collect();
         if open::has_new_window(&what.app) && !there.is_empty() && self.ctx.home.is_some_and(|home| !there.iter().any(|r| home.contains(r.center()))) {
             let mut own = a.clone();
@@ -485,13 +501,19 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
-        run.sent = false;
+        (run.sent, run.found) = (false, false);
         match run.one(a) {
-            Ok(()) => results.push(json!({ "index": index, "type": kind, "status": "done" })),
+            Ok(()) => {
+                let mut r = json!({ "index": index, "type": kind, "status": "done" });
+                if run.found {
+                    r["found"] = json!(true);
+                }
+                results.push(r)
+            }
             Err(halt) => {
                 // key_down without key_up is intended across actions, but never across an early stop.
                 run.release();

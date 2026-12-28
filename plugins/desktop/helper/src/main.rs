@@ -688,6 +688,45 @@ fn windows_on(monitors: &[Monitor], desktop: &dyn Desktop, may: &dyn Fn(&WindowI
     }).collect()
 }
 
+/// The elements of the window in front, in the last picture's pixels, and where to point at each. `readable`: it may be read.
+fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping, readable: bool) -> Value {
+    let max = tree["maxNodes"].as_u64().unwrap_or(150).clamp(1, 1500) as usize;
+    let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 60) as usize;
+    let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
+    let window = desktop.front().map(|f| f.area);
+    let nodes: Vec<Value> = if readable { desktop.ui_tree(max, depth) } else { Vec::new() }.iter().enumerate().map(|(i, n)| {
+        let mut v = element_json(map, &n.element);
+        v["id"] = json!(format!("e{i}@s{snapshot}"));
+        v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
+        // Where to point at it, exactly: the middle of what shows of it (a long document reaches beyond its window).
+        let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect).center();
+        v["at"] = json!({ "x": at.x, "y": at.y });
+        v
+    }).collect();
+    let truncated = nodes.len() >= max;
+    json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated })
+}
+
+/// Only the window in front and its elements, without looking at the screen: to see again and again whether something is
+/// there now.
+fn peek(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let mut desktop = lock(&shared.desktop);
+    let screen = shared.follow(desktop.as_mut())?;
+    let foreground = desktop.foreground();
+    let refused = {
+        let s = lock(&shared.session);
+        policy::refusal(&foreground, &s.blocked, &s.allowed).or_else(|| policy::outside(&foreground, &s.only))
+    };
+    let monitors = lock(&shared.workplace).1.clone();
+    let here = desktop.front().is_none_or(|f| screens::of_window(&monitors, f.rect).is_none_or(|m| m.name == screen.name));
+    let map = *lock(&shared.mapping);
+    let mut out = json!({ "foreground": foreground, "uiTree": tree_json(shared, desktop.as_ref(), &p["uiTree"], &map, here && refused.is_none()) });
+    if let Some(why) = refused {
+        out["foreground"]["refused"] = json!(why);
+    }
+    Ok(out)
+}
+
 /// `image`: what the picture shows. `{what: "none"}` no picture; `"window"` the active window with its menus; `"area"` a part
 /// of the last picture (`x`, `y`, `width`, `height` in its pixels), sharper; else the whole screen the agent works on.
 fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
@@ -718,7 +757,8 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
             std::thread::sleep(std::time::Duration::from_millis(settle));
             let next = desktop.capture(screen.bounds)?;
             let next_hashes = frame::tile_hashes(&next);
-            let same = next_hashes == hashes;
+            // A blinking caret or a small spinner is no reason to wait.
+            let same = frame::changed(Some(&hashes), &next_hashes) < 0.004;
             shot = next;
             hashes = next_hashes;
             if same {
@@ -799,21 +839,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         out["elsewhere"] = json!(front.and_then(|f| screens::of_window(&monitors, f.rect)).map(|m| m.number));
     }
     if let Some(tree) = p.get("uiTree").filter(|t| !t.is_null() && **t != Value::Bool(false)) {
-        let max = tree["maxNodes"].as_u64().unwrap_or(150).clamp(1, 600) as usize;
-        let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 30) as usize;
-        let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
-        let window = front.map(|f| f.area);
-        let nodes: Vec<Value> = if here && refused.is_none() { desktop.ui_tree(max, depth) } else { Vec::new() }.iter().enumerate().map(|(i, n)| {
-            let mut v = element_json(&map, &n.element);
-            v["id"] = json!(format!("e{i}@s{snapshot}"));
-            v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
-            // Where to point at it, exactly: the middle of what shows of it (a long document reaches beyond its window).
-            let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect).center();
-            v["at"] = json!({ "x": at.x, "y": at.y });
-            v
-        }).collect();
-        let truncated = nodes.len() >= max;
-        out["uiTree"] = json!({ "snapshot": format!("s{snapshot}"), "window": foreground.title, "nodes": nodes, "truncated": truncated });
+        out["uiTree"] = tree_json(shared, desktop.as_ref(), tree, &map, here && refused.is_none());
     }
     Ok(out)
 }
@@ -987,7 +1013,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             if shared.busy.load(Ordering::SeqCst) {
                 return Some(Err("busy: a batch is running".into()));
             }
-            observe(shared, p)
+            if p["quick"] == true && lock(&shared.session).active { peek(shared, p) } else { observe(shared, p) }
         }
         "probe" => Ok(probe(shared, p)),
         // What an `open` would start, before the user is asked or it is done.
@@ -1165,6 +1191,7 @@ impl Desktop for SimBox {
     fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
     fn raise(&mut self, window: isize) -> Result<(), String> { self.0.raise(window) }
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> { self.0.start(file, argument) }
+    fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> { self.0.show_page(windows, page, title) }
     fn as_sim(&mut self) -> Option<&mut crate::core::sim::SimDesktop> { Some(&mut self.0) }
 }
 
@@ -1189,7 +1216,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
     let sim = desktop.as_sim().ok_or("not the fake desktop")?;
     let show = p["show"].as_str().unwrap_or("");
     match show {
-        "browser" => sim.show_browser(),
+        "browser" => sim.show_browser(p["app"].as_str()),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),
@@ -1208,6 +1235,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         }
         "window" => sim.place(p["app"].as_str().unwrap_or(""), p["x"].as_i64().unwrap_or(0) as i32, p["y"].as_i64().unwrap_or(0) as i32),
         // Where the next programs open their windows.
+        // A tab of the browser: its address and name; `active`: the one that shows.
+        "page" => sim.pages.push((p["page"].as_str().unwrap_or("").into(), p["title"].as_str().unwrap_or("").into(), p["active"] == true)),
         "opens" => sim.opens_at = Some(Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 }),
         "fixed" => sim.fixed.push(p["app"].as_str().unwrap_or("").into()),
         "pointer" => sim.cursor = Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 },

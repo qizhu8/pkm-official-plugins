@@ -9,10 +9,10 @@ import type { UiTree } from "@pkm/sdk/contracts/computer-v2";
 
 type Node = UiTree["nodes"][number] & { at?: { x: number; y: number }; state?: string; automationId?: string };
 
-const ROLE: Record<string, string> = { button: "btn", "split button": "btn", "check box": "check", "radio button": "radio", "combo box": "combo", hyperlink: "link", "list item": "item", "menu item": "menu", "tree item": "item", "tab item": "tab",
+export const ROLE: Record<string, string> = { button: "btn", "split button": "btn", "check box": "check", "radio button": "radio", "combo box": "combo", hyperlink: "link", "list item": "item", "menu item": "menu", "tree item": "item", "tab item": "tab",
   "data item": "cell", document: "doc", "tool bar": "bar", "header item": "head", "progress bar": "progress", "semantic zoom": "zoom" };
 /** What can be used; the rest is shown only for its text. */
-const USABLE = new Set(["button", "split button", "check box", "combo box", "edit", "hyperlink", "list item", "menu item", "radio button", "slider", "spinner", "tab item", "tree item", "data item", "document", "calendar"]);
+export const USABLE = new Set(["button", "split button", "check box", "combo box", "edit", "hyperlink", "list item", "menu item", "radio button", "slider", "spinner", "tab item", "tree item", "data item", "document", "calendar"]);
 /** Never says anything the elements inside it do not say. */
 const SILENT = new Set(["pane", "group", "custom", "window", "title bar", "scroll bar", "thumb", "separator", "menu bar", "tool bar", "list", "tree", "tab", "table", "data grid", "header", "app bar", "element", "image", "progress bar", "tool tip"]);
 const MOST = 120;
@@ -32,6 +32,7 @@ export class TreeView {
   private ids = new Map<string, string>();
   private next = 1;
   private shown: Line[] = [];
+  private of = new Map<Node, string>();
   private more = false;
   private blind = false;
 
@@ -52,10 +53,13 @@ export class TreeView {
     const pages = BROWSER.test(app) ? nodes.filter(n => n.role === "document" && !flat(n.value)) : [];
     const within = (n: Node, page: Node) => { for (let p = n.parent; p; p = byId.get(p)?.parent ?? null) if (p === page.id) return true; return false; };
     this.blind = pages.length > 0 && pages.every(page => useful.filter(n => n !== page && within(n, page)).length < 2);
+    // Buttons nobody named (icons only): the list does not tell which is which.
+    const page = nodes.filter(n => pages.some(p => within(n, p)) && USABLE.has(n.role)), mute = page.filter(n => !flat(n.name) && !["edit", "document", "combo box"].includes(n.role)).length;
+    this.blind ||= mute >= 4 && mute > page.length / 2;
     const used = new Map<string, number>(), ids = new Map<string, string>();
     const same = new Map<string, number>();
     for (const n of useful) { const k = `${n.role}|${flat(n.name)}`; same.set(k, (same.get(k) ?? 0) + 1); }
-    this.shown = useful.slice(0, MOST).map(n => {
+    const all = useful.map(n => {
       const name = flat(n.name), base = `${n.role}|${n.automationId ?? ""}|${n.role === "document" ? "" : name}`;
       const nth = used.get(base) ?? 0;
       used.set(base, nth + 1);
@@ -67,13 +71,23 @@ export class TreeView {
       const place = twice && n.rect ? ` @${Math.round(n.rect.x + n.rect.width / 2)},${Math.round(n.rect.y + n.rect.height / 2)}` : "";
       return { id, node: n, text: `${id} ${ROLE[n.role] ?? n.role}${name ? ` "${cut(name, 80)}"` : ""}${value}${flags ? ` ${flags}` : ""}${place}` };
     });
+    // Too many: what is new, has the focus or can be used in the page stays, the browser's own buttons and mere text go first.
+    const old = this.ids, inPage = new Set(pages.length ? useful.filter(n => pages.some(p => n === p || within(n, p))) : useful);
+    const known = new Set(old.values());
+    const worth = (l: Line) => (known.size && !known.has(l.id) ? 8 : 0) + (l.node.focused ? 8 : 0) + (inPage.has(l.node) ? 3 : 0) + (USABLE.has(l.node.role) ? 2 : 0);
+    const kept = all.length > MOST ? new Set([...all].sort((a, b) => worth(b) - worth(a)).slice(0, MOST)) : null;
+    this.shown = kept ? all.filter(l => kept.has(l)) : all;
     this.ids = ids;
+    this.of = new Map(all.map(l => [l.node, l.id]));
     return this.shown;
   }
 
   get lines(): Line[] { return this.shown; }
+  /** The ids of everything that is there, also what the list left out. */
+  get all(): Set<string> { return new Set(this.of.values()); }
+  idOf(n: UiTree["nodes"][number]): string | undefined { return this.of.get(n as Node); }
   /** The element is there now: its node, for the helper. */
-  find(id: string): Node | undefined { return this.shown.find(l => l.id === id)?.node; }
+  find(id: string): Node | undefined { for (const [node, own] of this.of) if (own === id) return node; return undefined; }
 
   /** Whether the elements say enough to work without a picture: some can be used and have a name. */
   get readable(): boolean {

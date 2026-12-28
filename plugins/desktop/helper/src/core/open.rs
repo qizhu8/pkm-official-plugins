@@ -53,6 +53,31 @@ pub fn has_new_window(app: &str) -> bool {
     matches!(app, "msedge.exe" | "chrome.exe" | "brave.exe" | "firefox.exe")
 }
 
+/// Whether the browser's address bar shows this page. It leaves out `https://`, `www.` and the last slash, and writes local
+/// files with slashes.
+pub fn same_page(shown: &str, page: &str) -> bool {
+    let plain = |text: &str| {
+        let mut out = Vec::new();
+        let bytes = text.trim().as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            match (bytes[i], bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+                (b'%', Some(b)) => { out.push(b); i += 2; }
+                (b'\\', _) => out.push(b'/'),
+                (b, _) => out.push(b),
+            }
+            i += 1;
+        }
+        let text = String::from_utf8_lossy(&out).into_owned();
+        let rest = ["https://", "http://", "file:///"].iter().find_map(|p| text.get(..p.len()).filter(|t| t.eq_ignore_ascii_case(p)).map(|_| &text[p.len()..])).unwrap_or(&text);
+        let rest = rest.strip_prefix("www.").unwrap_or(rest).trim_end_matches('/');
+        // The name of a site has no upper case; a path has.
+        let (site, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        format!("{}{path}", site.to_lowercase())
+    };
+    !plain(page).is_empty() && plain(shown) == plain(page)
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or("")
 }
@@ -197,6 +222,17 @@ mod tests {
 
     fn ask(a: Value) -> Start {
         decide(&a, &Pc, &["code.exe".into(), "powershell.exe".into()], &[], &[])
+    }
+
+    #[test]
+    fn the_address_bar_shows_a_page_in_its_own_way() {
+        for (shown, page) in [("contoso.com/expenses", "https://www.contoso.com/expenses/"), ("Contoso.com", "https://contoso.com"), ("C:/Users/me/a b.html", r"C:\Users\me\a b.html"),
+            ("file:///C:/Users/me/a%20b.html", r"C:\Users\me\a b.html"), ("contoso.com/q?x=1&y=%E4%BD%A0", "https://contoso.com/q?x=1&y=你")] {
+            assert!(same_page(shown, page), "{shown} {page}");
+        }
+        for (shown, page) in [("contoso.com/a", "https://contoso.com/b"), ("contoso.com/A", "https://contoso.com/a"), ("contoso.com/?id=1", "https://contoso.com/?id=2"), ("", "https://contoso.com"), ("", "")] {
+            assert!(!same_page(shown, page), "{shown} {page}");
+        }
     }
 
     #[test]
