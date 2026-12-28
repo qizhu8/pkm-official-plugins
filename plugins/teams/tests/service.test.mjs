@@ -17,7 +17,7 @@ function world({ store = {}, installed = true } = {}) {
     end: () => { w.b = { access: "off", browser: null, window: "closed", page: null }; },
     rest: () => { w.b.page = "loading"; },
     "ask.write": () => ({ write: w.b.write = "allowed" }),
-    run: ({ script, args }) => ({ result: args[0]?.mode ? w.messages(args[0]) : /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /consumptionHorizonBookmark|with a read mark/.test(script) ? w.report
+    run: ({ script, args }) => ({ result: args[0]?.mode ? w.messages(args[0]) : /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /with a read mark/.test(script) ? w.report
       : w.odd ? { ok: false, why: w.odd } : { ok: true, total: 5, names: {}, chats: args[0] ? [] : w.chats, looks: w.looks.filter(l => args[0]?.includes(l.id)) } }),
   };
   const ctx = {

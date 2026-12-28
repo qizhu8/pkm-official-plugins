@@ -15,6 +15,12 @@ export interface Write {
   /** What the app's server said, and the id it gave the message. 0: the connection broke. */
   status?: number; message?: number;
 }
+/** The user wants one chat to count as read up to a message, or as unread. */
+export interface Mark {
+  id: string; to: string; kind: "read" | "unread"; message: number; until: number;
+  passed: number; stopped: number; why?: string; status?: number;
+}
+export type MarkVerdict = { do: "stop"; why: string } | { do: "pass"; body?: string };
 export type Verdict = { do: "read" | "quiet" } | { do: "stop"; why: string } | { do: "pass"; key: string };
 
 const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -47,4 +53,30 @@ export function judge(w: Write | null, method: string, url: string, body: string
   const key = String(b.clientmessageid ?? "");
   if (w.passed && (!key || key !== w.key)) return { do: "stop", why: "a second message" };
   return { do: "pass", key };
+}
+
+/**
+ * What tells others, and the user's own devices, that a chat was read. Always stopped, unless the user asked for exactly this mark:
+ * then one passes, for that chat. Teams: `PUT …/conversations/<chat>/properties?name=consumptionhorizon` with
+ * `{consumptionhorizon: "<message>;<now>;<message's own id>"}`, and `consumptionHorizonBookmark` for "unread". "Read" never goes
+ * further than the message the user saw: Teams would take the newest one, so a later number is put back to it. "Unread" may only go back.
+ */
+export function judgeMark(k: Mark | null, method: string, url: string, body: string | null, now: number): MarkVerdict {
+  const stop = (why: string): MarkVerdict => ({ do: "stop", why });
+  if (!k || now > k.until) return stop("no mark under way");
+  if (k.passed) return stop("a second mark");
+  let chat = "", name = "";
+  try { const u = new URL(url); chat = decodeURIComponent(/\/conversations\/([^/?]+)\/properties\/?$/i.exec(u.pathname)?.[1] ?? ""); name = (u.searchParams.get("name") ?? "").toLowerCase(); } catch { /* stopped below */ }
+  if (!/^PUT$/i.test(method) || !name) return stop("the mark has another form");
+  if (chat !== k.to) return stop("another chat");
+  let b: Record<string, unknown> | null = null;
+  try { b = JSON.parse(body ?? ""); } catch { /* stopped below */ }
+  const field = b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).length === 1 ? Object.keys(b)[0] : "", value = b?.[field];
+  if (!field || field.toLowerCase() !== name || typeof value !== "string" || !/^\d{1,17}(;[\w-]{0,40}){0,3}$/.test(value)) return stop("the mark has another form");
+  const at = Number(value.split(";")[0]);
+  if (k.kind === "read") {
+    if (name !== "consumptionhorizon") return stop("another kind of mark");
+    return at > k.message ? { do: "pass", body: JSON.stringify({ [field]: [k.message, value.split(";")[1] || now, 0].join(";") }) } : { do: "pass" };
+  }
+  return name === "consumptionhorizonbookmark" || name === "consumptionhorizon" && at < k.message ? { do: "pass" } : stop("another kind of mark");
 }

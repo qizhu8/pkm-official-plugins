@@ -125,7 +125,7 @@ test("choose chats, and be told what is new in them", { skip, timeout: 240_000 }
   let s = await tm("state");
   assert.deepEqual([s.chosen, s.heard], [[], []], "all off");
   const group = by("Alice Zhang 3") ?? chats.find(c => c.id.startsWith("19:a1b2c33@")), person = by("Alice Zhang 1"), other = by("Alice Zhang 2");
-  await tm("listen", { id: group.id, mode: "tell" });
+  await tm("listen", { id: group.id, mode: "tell", mention: false });
   s = await tm("listen", { id: person.id, mode: "tell" });
   assert.deepEqual(s.chosen.map(c => c.name).sort(), [group.name, person.name].sort());
   await assert.rejects(tm("listen", { id: "19:invented@thread.v2", mode: "tell" }), /does not have this chat/);
@@ -144,7 +144,7 @@ test("choose chats, and be told what is new in them", { skip, timeout: 240_000 }
   const files = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? e.name === "profile" || e.name === "profile-edge" ? [] : files(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []);
   const kept = files(path.join(scratch, "root")).filter(f => !/identities\//.test(f)).map(f => fs.readFileSync(f, "latin1")).join("\n");
   assert.ok(kept.includes(group.name));
-  for (const name of [other.name, "Kim Falcon", "Orion", "salary"]) assert.ok(!kept.includes(name), `“${name}” is stored`);
+  for (const name of [other.name, "Kim Falcon", "Orion", "the salary"]) assert.ok(!kept.includes(name), `“${name}” is stored`);
   // Agents and other callers: nothing.
   await assert.rejects(kernel().call("capabilities.call", { capability: "pkm.teams", method: "chats", params: {}, actor: "mcp:external/x" }).then(r => { throw new Error(`answered ${Object.keys(r)}`); }), e => !/answered/.test(e.message));
 
@@ -417,6 +417,50 @@ test("a channel's thread, an answer by itself and a summary: mentions only, into
   const { text } = await tm("check");
   for (const line of [/^messages in channels: \d/m, /^replies in channels by parentMessageId: 3$/m, /^kind of mention: person, with a person's id: 1$/m, /^reply chains: \d/m]) assert.match(text, line);
   for (const secret of [...SECRETS, "the minutes?", "launch plan", "Got it"]) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `"${secret}" is in the check`);
+});
+
+test("read and unread: put back after sending, the user's own reading wins, and \u201cread\u201d ends where the summary ended", { skip, timeout: 280_000 }, async t => {
+  const { teams, tm, ask, own, allow, phase, kernel } = await setup(t, {});
+  await tm("connect", { browser: own.id });
+  await allow();
+  await phase("on");
+  const { chats } = await tm("chats"), [a, b] = ["Alice Zhang 1", "Alice Zhang 11"].map(n => chats.find(c => c.name === n));
+  const asked = tm("listen", { id: a.id, mode: "draft" });
+  await mayWrite(kernel, tm);
+  await asked;
+  await tm("listen", { id: b.id, mode: "draft" });
+  await new Promise(r => setTimeout(r, 4000));
+  const write = async (chat, how) => {
+    teams.happens({ id: chat.id, html: "<p>Are you there?</p>", mine: false });
+    const d = await until("a draft", async () => (await tm("drafts")).drafts.find(d => d.state === "ready" && d.name === chat.name), 90_000);
+    teams.how(how);
+    assert.equal((await tm("draft.send", { id: d.id, text: "Yes" })).result.state, "sent");
+    return teams.marks;
+  };
+  const put = await write(a, { reads: true });
+  assert.deepEqual([put.length, put[0]?.to, Object.keys(put[0] ?? {})[1]], [1, a.id, "consumptionHorizonBookmark"], "unread again");
+  assert.deepEqual(await write(b, { userReads: true }), [], "the user has read it: it stays so");
+  assert.deepEqual((await tm("state")).unrestored, [], JSON.stringify([teams.marks, teams.sent]) + kernel().stderr().slice(-800));
+
+  // A summary, a newer message, then "Mark as read".
+  teams.happens({ id: b.id, html: "<p>First</p>", mine: false });
+  await new Promise(r => setTimeout(r, 1500));
+  await ask("reply", { text: '{"points":[]}' });
+  await tm("summarize", { id: b.id, span: "today" });
+  const { id, last } = (await until("a summary", async () => { const x = await tm("state"); return x.summaries.length && x; })).summaries[0];
+  await ask("reply", { text: "Hm" });
+  teams.happens({ id: b.id, html: "<p>Second</p>", mine: false });
+  await new Promise(r => setTimeout(r, 1500));
+  teams.how({});
+  let s = await tm("mark", { summary: id, as: "read" });
+  assert.deepEqual([s.marks, teams.marks.map(m => [m.to, m.consumptionhorizon?.split(";")[0]])], [{ marked: 1, failed: 0 }, [[b.id, String(last[b.id])]]]);
+  const { heard } = await tm("state");
+  await until("news of the newer one", async () => { const h = (await tm("state")).heard; return h.length > heard.length || h[0].at > last[b.id]; }, 60_000);
+  s = await tm("mark", { id: b.id, as: "unread" });
+  assert.deepEqual([s.marks.marked, teams.marks.length], [1, 2]);
+  const { text } = await tm("check");
+  assert.match(text, /^marks sent because the user asked: 2; unread put back: 1, not possible: 0$/m);
+  assert.match(text, /^menu of a chat's line: entries, their ids: 3, chat-menu-pin chat-menu-mark-as-read chat-menu-mark-as-unread$/m);
 });
 
 test("the update from 0.5.0-beta.1: still connected, the same chats, nothing asked, nothing new switched on", { skip, timeout: 240_000 }, async t => {

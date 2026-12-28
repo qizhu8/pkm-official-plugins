@@ -15,7 +15,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import type { CdpEvent } from "./cdp.js";
-import { judge, type Write } from "./gate.js";
+import { judge, judgeMark, type Mark, type Write } from "./gate.js";
 import type { Memory } from "./memory.js";
 import type { Identity } from "./model.js";
 import type { BrowserWindow } from "./window.js";
@@ -37,7 +37,8 @@ export interface Site {
 const START_TEAMS = "https://teams.cloud.microsoft/";
 export const SITES: Record<string, Site> = {
   teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"],
-    readMarks: ["*consumptionhorizon*"], sends: ["*/conversations/*/messages*"], place: { en: "Settings › Teams", "zh-hans": "设置 › Teams" } },
+    // The browser compares capital letters: `consumptionhorizon` and `consumptionHorizonBookmark`.
+    readMarks: ["*onsumption?orizon*"], sends: ["*/conversations/*/messages*"], place: { en: "Settings › Teams", "zh-hans": "设置 › Teams" } },
 };
 export type PageKind = "app" | "sign-in" | "other" | "loading";
 export function kindOf(site: Site, url: string): PageKind {
@@ -73,6 +74,10 @@ export interface Host {
 
 const cpuSeconds = (w: BrowserWindow) => w.cdp.send<{ processInfo: Array<{ cpuTime: number }> }>("SystemInfo.getProcessInfo", {}, undefined, 5000)
   .then(r => r.processInfo.reduce((n, p) => n + p.cpuTime, 0), () => null);
+/** What a paused request would send. */
+function bodyOf(request: { postData?: string; postDataEntries?: Array<{ bytes?: string }> }): string | null {
+  return request.postDataEntries?.length ? Buffer.concat(request.postDataEntries.map(p => Buffer.from(p.bytes ?? "", "base64"))).toString("utf8") : request.postData ?? null;
+}
 const refuse = (code: string, message: string) => Object.assign(new Error(message), { name: "PkmCallError", outcome: "rejected", reason: code, code });
 type Cookies = Awaited<ReturnType<BrowserWindow["cookies"]>>;
 
@@ -136,6 +141,7 @@ export class PluginApps {
     this.unread.delete(w.id);
     this.sendsStopped.delete(w.id);
     this.writes.delete(w.id);
+    this.marks.delete(w.id);
     const cookies = this.carried.get(identity);
     this.carried.delete(identity);
     if (cookies) await w.setCookies(cookies).catch(() => undefined);
@@ -158,7 +164,7 @@ export class PluginApps {
   /** Hidden pages go nowhere but to the app and its sign-in; a page they open in a new tab is closed. */
   private async guard(w: BrowserWindow, site: Site) {
     const marks = [...site.readMarks, ...site.sends].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks];
-    const like = (list: string[]) => list.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*"), "i")), isMark = like(site.readMarks), isSend = like(site.sends);
+    const like = (list: string[]) => list.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, ".")).join(".*"), "i")), isMark = like(site.readMarks), isSend = like(site.sends);
     const send = (method: string, params: Record<string, unknown>, session?: string) => w.cdp.send(method, params, session, 10_000).catch(() => undefined);
     w.cdp.on((e: CdpEvent) => {
       if (e.method === "Fetch.requestPaused") {
@@ -169,9 +175,7 @@ export class PluginApps {
             ...(origin ? [{ name: "access-control-allow-origin", value: origin }, { name: "access-control-allow-credentials", value: "true" }] : [])] }, e.sessionId);
         };
         if (isMark.some(r => r.test(String(request?.url ?? "")))) {
-          this.unread.set(w.id, (this.unread.get(w.id) ?? 0) + 1);
-          // Answered here as if it had worked, so that the app does not try again and again.
-          answer(200, "{}");
+          void this.marking(w, e, answer);
           return;
         }
         if (isSend.some(r => r.test(String(request?.url ?? "")))) { void this.sending(w, e, answer); return; }
@@ -194,8 +198,7 @@ export class PluginApps {
   private async sending(w: BrowserWindow, e: CdpEvent, answer: (code: number, body: string) => void) {
     const { requestId, request, responseStatusCode, responseErrorReason } = e.params, write = this.writes.get(w.id) ?? null;
     const go = (method: string, params: Record<string, unknown> = {}) => w.cdp.send<any>(method, { requestId, ...params }, e.sessionId, 10_000).catch(() => null);
-    const parts = request.postDataEntries as Array<{ bytes?: string }> | undefined;
-    const body = parts?.length ? Buffer.concat(parts.map(p => Buffer.from(p.bytes ?? "", "base64"))).toString("utf8") : request.postData ?? null;
+    const body = bodyOf(request);
     if (responseStatusCode !== undefined || responseErrorReason) {
       // Only of the message that passed.
       if (write) {
@@ -222,10 +225,42 @@ export class PluginApps {
     write!.key = v.key;
     await go("Fetch.continueRequest", { interceptResponse: true });
   }
+  /** The app wants to say that something was read. */
+  private async marking(w: BrowserWindow, e: CdpEvent, answer: (code: number, body: string) => void) {
+    const { requestId, request, responseStatusCode, responseErrorReason } = e.params, mark = this.marks.get(w.id) ?? null;
+    const go = (params: Record<string, unknown> = {}) => w.cdp.send("Fetch.continueRequest", { requestId, ...params }, e.sessionId, 10_000).catch(() => null);
+    if (responseStatusCode !== undefined || responseErrorReason) { if (mark) mark.status = responseStatusCode ?? 0; return void go(); }
+    const v = judgeMark(mark, String(request.method), String(request.url), bodyOf(request), Date.now());
+    if (v.do === "pass") { mark!.passed++; return void go({ interceptResponse: true, ...(v.body ? { postData: Buffer.from(v.body).toString("base64") } : {}) }); }
+    this.unread.set(w.id, (this.unread.get(w.id) ?? 0) + 1);
+    if (mark) { mark.stopped++; if (v.why !== "a second mark") mark.why ??= v.why; }
+    // Answered here as if it had worked, so that the app does not try again and again.
+    answer(200, "{}");
+  }
+  private marks = new Map<string, Mark>();
+  /** One chat as read up to a message, or as unread, because the user wants it or PKM has to put it back. The app sends it; only it gets out. */
+  async startMark(plugin: string, p: { to?: unknown; kind?: unknown; message?: unknown }) {
+    const { app, w } = await this.hidden(plugin);
+    if (await this.writeAccess(app) !== "allowed") throw refuse("NOT_ALLOWED", "the user did not allow sending, or ended it");
+    if (typeof p.to !== "string" || !p.to || p.to.length > 300 || p.kind !== "read" && p.kind !== "unread" || typeof p.message !== "number" || !(p.message > 1.2e12 && p.message < 4e12)) throw refuse("INVALID_ARGUMENT", "to, kind (read, unread) and message are required");
+    if (this.writing(w)) throw refuse("NOT_READY", "something else is on its way");
+    const id = randomUUID();
+    this.marks.set(w.id, { id, to: p.to, kind: p.kind, message: p.message, until: Date.now() + WRITE_MS / 2, passed: 0, stopped: 0 });
+    return { id };
+  }
+  async stateMark(plugin: string, id: unknown, end: boolean) {
+    const { w } = await this.hidden(plugin), mark = this.marks.get(w.id);
+    if (!mark || mark.id !== id) throw refuse("NOT_READY", "this mark is over");
+    if (end) {
+      this.marks.delete(w.id);
+      this.host.audit({ actor: `plugin:${plugin}`, op: "app.mark", identity: w.identity.id, window: w.id, outcome: mark.status && mark.status < 300 ? "done" : mark.passed ? "unknown" : "not sent", detail: { chat: createHash("sha256").update(mark.to).digest("hex").slice(0, 16), kind: mark.kind, ...(mark.why ? { why: mark.why } : {}) } });
+    }
+    return { passed: mark.passed, stopped: mark.stopped, why: mark.why ?? null, status: mark.status ?? null };
+  }
   private writes = new Map<string, Write>();
   private sendsStopped = new Map<string, number>();
   /** A message is on its way: no restart now. */
-  writing(w: BrowserWindow) { const x = this.writes.get(w.id); return !!x && Date.now() < x.until; }
+  writing(w: BrowserWindow) { const now = Date.now(); return [this.writes, this.marks].some(l => (l.get(w.id)?.until ?? 0) > now); }
 
   /** Read marks that were not sent, by window. */
   private unread = new Map<string, number>();
@@ -363,8 +398,8 @@ export class PluginApps {
       detail: {
         title, feature: { en: "Real Browser", "zh-hans": "真实浏览器" }, kind: "send", grant: "write", lasts: "until-ended", endIn: site.place,
         action: {
-          en: `${name} may send messages that you approve one by one, and PKM's answers in your own chat while you have that switched on. Real Browser lets out one message at a time, only to the chat and with the text ${name} said before. No files, nothing changed or deleted. Until you end it in ${site.place.en}.`,
-          "zh-hans": `${name} 可以发送你逐条确认的消息；在你开启时，也可以在你自己的聊天里发送 PKM 的回答。真实浏览器每次只放行一条消息，而且聊天和文字必须与 ${name} 事先说明的一致。不发送文件，不修改也不删除任何内容。直到你在“${site.place["zh-hans"]}”中结束为止。`,
+          en: `${name} may send messages: the ones you approve, PKM's answers in your own chat, and automatic answers in chats where you switched them on. It may mark a chat as read or unread when you ask, or to put it back as it was. Real Browser lets out one at a time, only to the chat and with the text ${name} said before. No files, nothing changed or deleted. Until you end it in ${site.place.en}.`,
+          "zh-hans": `${name} 可以发送消息：你确认的消息、PKM 在你自己聊天里的回答，以及你开启了自动回复的聊天里的自动回复。它也可以按你的要求把聊天标为已读或未读，或恢复原来的状态。真实浏览器每次只放行一条，而且聊天和文字必须与 ${name} 事先说明的一致。不发送文件，不修改也不删除任何内容。直到你在“${site.place["zh-hans"]}”中结束为止。`,
         },
         target: { en: site.name, "zh-hans": site.name }, askedBy: { kind: "plugin", name: by, names: { en: by, "zh-hans": by } }, task: { kind: "adhoc" },
       } });
@@ -378,7 +413,7 @@ export class PluginApps {
     if (!app?.write) return;
     if (app.write.approval) await this.host.ctx().call("pkm.approvals", "cancel", { id: app.write.approval }, { deadlineMs: 5000 }).catch(() => undefined);
     delete app.write;
-    if (app.browser) { const w = this.host.running(app.browser); if (w) this.writes.delete(w.id); }
+    if (app.browser) { const w = this.host.running(app.browser); if (w) { this.writes.delete(w.id); this.marks.delete(w.id); } }
     await this.save();
   }
 
@@ -560,6 +595,8 @@ export function appApi(apps: PluginApps, host: Host) {
     "end.write": m(async plugin => { await apps.endWrite(plugin); return after(plugin); }),
     wake: m(async (plugin, p) => { await apps.wake(plugin, p.on === true); return {}; }),
     "write.start": m(async (plugin, p) => apps.startWrite(plugin, p)),
+    "mark.start": m(async (plugin, p) => apps.startMark(plugin, p)),
+    "mark.state": m(async (plugin, p) => apps.stateMark(plugin, p.id, p.end === true)),
     "write.type": m(async (plugin, p) => { await apps.typeWrite(plugin, p.id); return {}; }),
     "write.clear": m(async (plugin, p) => { await apps.clearWrite(plugin, p.id); return {}; }),
     "write.state": m(async (plugin, p) => apps.stateWrite(plugin, p.id, p.end === true)),

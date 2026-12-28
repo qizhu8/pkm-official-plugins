@@ -184,5 +184,11 @@ PKM.i18n.register("en", {
   "tm.quiet.from": "from",
   "tm.quiet.to": "until",
   "tm.daily": "A summary of all chosen chats every day at",
-  "tm.minutes": "{n} min"
+  "tm.minutes": "{n} min",
+  "tm.mark.read": "Mark as read",
+  "tm.mark.unread": "Mark as unread",
+  "tm.mark.hint": "Read: others may then see “Seen”. Unread changes only what you see.",
+  "tm.mark.done": "Marked",
+  "tm.mark.failed": "Not marked. Teams did not take it.",
+  "tm.mark.lost": "This chat became read when PKM sent your message, and PKM could not put it back."
 });

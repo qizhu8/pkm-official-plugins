@@ -47,7 +47,8 @@ export async function ready(pages: string[]): Promise<Ready> {
 
 export type Kind = "person" | "group" | "meeting" | "channel";
 export interface Chat { id: string; kind: Kind; /** Empty: Teams has no name for it here. */ name: string; /** Last activity, 0: none known. */ at: number; unread: boolean }
-export interface Look { id: string; at: number; read: number; mine: boolean; from: string }
+/** `marked`: the user marked it as unread (Teams keeps a mark of its own for that). */
+export interface Look { id: string; at: number; read: number; mine: boolean; from: string; marked?: string }
 export type Reading = { ok: false; why: string } | { ok: true; total: number; chats: Chat[]; looks: Look[]; names: Record<string, number> };
 
 /**
@@ -101,7 +102,7 @@ export async function chats(ids: string[] | null): Promise<Reading> {
   const by = (c: Raw) => { const m = c.lastMessage ?? {}; for (const k of ["creator", "from", "fromUserId", "imdisplaynameId"]) { const id = /8:orgid:[0-9a-f-]{36}/i.exec(text(m[k]))?.[0]; if (id) return id; } return ""; };
   const called = (c: Raw) => { for (const [k, v] of Object.entries(c.lastMessage ?? {})) if (/^(im|from)?display_?name(intoken)?$/i.test(k) && name(v)) return name(v); return ""; };
   const mine = (c: Raw) => c.lastMessage?.isSentByCurrentUser === true || me.has(by(c));
-  if (ids) return { ok: true, total, chats: [], names: {}, looks: [...known.values()].map(c => ({ id: c.id, at: last(c), read: horizon(c), mine: mine(c), from: called(c) })) };
+  if (ids) return { ok: true, total, chats: [], names: {}, looks: [...known.values()].map(c => ({ id: c.id, at: last(c), read: horizon(c), mine: mine(c), from: called(c), ...(text(c.properties?.consumptionHorizonBookmark) ? { marked: text(c.properties.consumptionHorizonBookmark) } : {}) })) };
 
   // ---- names: Teams' own title; for people without one the last sender, the people it knows, or the line in the list
   const people = new Map<string, string>(), names: Record<string, number> = { title: 0, topic: 0, person: 0, line: 0, none: 0 };

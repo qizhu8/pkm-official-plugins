@@ -110,11 +110,17 @@
       const body = x.points.length ? kinds.flatMap(k => [el("strong", { textContent: t(`tm.point.${k}`) }), el("ul", { className: "tm-points" }, ...x.points.filter(p => p.kind === k).map(point))]) : [el("p", { textContent: t("tm.sum.empty") })];
       body.push(el("p", { className: "tm-small", textContent: [t("tm.sum.count", { n: x.messages }), limits, tokens(x)].filter(Boolean).join(" · ") }));
       const older = x.chat && x.since && s.chosen.some(c => c.id === x.chat) ? [button("tm.sum.older", b => sum(b, { id: x.chat, span: x.from || x.since - 14 * 86_400_000, older: true }))] : [];
-      body.push(el("div", { className: "tm-row" }, ...older, button("tm.forget", b => act(b, "summaries", { drop: x.id }))));
+      const chatsIn = Object.keys(x.last ?? {}).filter(id => !/;|@thread\.(tacv2|skype)$/.test(id)), marks = chatsIn.length ? [button("tm.mark.read", b => mark(b, { summary: x.id, as: "read" })), button("tm.mark.unread", b => mark(b, { summary: x.id, as: "unread" }))] : [];
+      if (marks.length) body.push(el("p", { className: "tm-small", textContent: t("tm.mark.hint") }));
+      body.push(el("div", { className: "tm-row" }, ...marks, ...older, button("tm.forget", b => act(b, "summaries", { drop: x.id }))));
       const box = el("details", { className: "pkm-details", open: opened.has(x.id) ? opened.get(x.id) : i === 0 }, el("summary", { textContent: `${x.chat ? x.name : t("tm.sum.title")} · ${when(x.at)}` }), el("div", { className: "tm-inside tm-stack" }, ...body));
       box.ontoggle = () => opened.set(x.id, box.open);
       return box;
     }));
+  }
+  async function mark(button, args) {
+    const restore = PKM.busy(button);
+    try { const { marks, ...now } = await call("mark", args); state = timed(now); PKM.toast(marks.failed || !marks.marked ? t("tm.mark.failed") : t("tm.mark.done"), { icon: marks.failed || !marks.marked ? "error" : "check" }); } catch (error) { fail(error); } finally { restore(); render(); }
   }
   async function draftDo(button, method, args) {
     const restore = PKM.busy(button);
@@ -193,6 +199,10 @@
     }
     if (c.mode === "auto") out.push(...autoFields(c, field));
     out.push(el("div", { className: "tm-row" }, ...sumRow(c.id)));
+    if (c.kind !== "channel") {
+      const as = v => { const b = el("button", { className: "pkm-btn", textContent: t(`tm.mark.${v}`), disabled: state.phase !== "on" }); b.onclick = () => mark(b, { id: c.id, as: v }); return b; };
+      out.push(el("div", { className: "tm-row" }, as("read"), as("unread")), el("p", { className: "tm-small", textContent: t("tm.mark.hint") }));
+    }
     return el("div", { className: "tm-panel" }, ...out);
   }
   function renderChosen(force = false) {
@@ -206,7 +216,7 @@
       const on = open === c.id, more = el("button", { className: "pkm-btn icon", ariaLabel: t("tm.more.of", { name: name(c) }), title: t("tm.more.of", { name: name(c) }), ariaExpanded: String(on) }, icon(on ? "chevron-down" : "chevron-right"));
       more.dataset.part = "more";
       more.onclick = () => { open = on ? "" : c.id; threads = null; renderChosen(true); };
-      const li = el("li", {}, line(c), modeOf(c, c.mode), more, on ? panel(c) : "");
+      const li = el("li", {}, line(c), modeOf(c, c.mode), more, s.unrestored.includes(c.id) ? el("p", { className: "tm-small tm-wide", textContent: t("tm.mark.lost") }) : "", on ? panel(c) : "");
       li.dataset.id = c.id;
       return li;
     }));

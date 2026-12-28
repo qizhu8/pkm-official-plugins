@@ -15,7 +15,7 @@ const KEEP_MS = 7 * 86_400_000, MOST = 20, PART = 12_000, PARTS = 8, READY = "pk
 export type Span = "read" | "today" | "week" | "day" | number;
 const KINDS = ["decided", "asked", "open", "news"] as const;
 export interface Point { kind: (typeof KINDS)[number]; text: string; who: string; at: number; chat: string; link: string }
-export interface Summary extends Used { id: string; /** Of one chat or thread; else empty. */ chat: string; name: string; at: number; from: number; messages: number; points: Point[]; /** There may be older ones that Teams has not stored here. */ since?: number; /** The oldest were left out: too many. */ cut?: boolean; daily?: boolean }
+export interface Summary extends Used { id: string; /** Of one chat or thread; else empty. */ chat: string; name: string; at: number; from: number; messages: number; points: Point[]; /** There may be older ones that Teams has not stored here. */ since?: number; /** The oldest were left out: too many. */ cut?: boolean; daily?: boolean; /** The last message it covers, of each chat. */ last?: Record<string, number> }
 export interface Place { id: string; name: string; read: number }
 interface Kept { list: Summary[]; daily: string; last: string }
 interface Line { place: Place; m: Message; link: string }
@@ -42,6 +42,7 @@ export class Summaries {
   private async save() { const k = await this.all(); k.list = k.list.filter(s => this.now() - s.at < KEEP_MS).slice(0, MOST); await this.ctx.store.commit({ changes: [{ key: "summaries", value: k }] }); this.changed(); }
   async clear() { this.kept = { list: [], daily: "", last: "" }; await this.save(); await this.seen(); }
   async drop(id: string) { const k = await this.all(); k.list = id ? k.list.filter(s => s.id !== id) : []; await this.save(); }
+  async covered(id: string) { const s = (await this.all()).list.find(s => s.id === id); return Object.entries(s?.last ?? {}).map(([id, last]) => ({ id, last })); }
   async seen() { await attentionOf(this.ctx).clear(READY); }
   async setDaily(at: string) { const k = await this.all(); k.daily = /^([01]\d|2[0-3]):[0-5]\d$/.test(at) ? at : ""; k.last = this.today() >= k.daily ? this.day() : ""; await this.save(); }
   private day = () => new Date(this.now()).toDateString();
@@ -72,7 +73,7 @@ export class Summaries {
       if (!lines.length) { if (!daily) this.failed = "nothing"; return; }
       const r = await this.ask(lines);
       const s: Summary = { id: randomUUID().slice(0, 8), chat, name: chat ? places[0]?.name ?? "" : "", at: now, from: span === "read" ? places.length === 1 ? places[0].read : 0 : start, messages: r.read, points: r.points, tokens: r.tokens, about: r.about, model: r.model,
-        ...(oldest && chat ? { since: oldest } : {}), ...(cut || r.cut ? { cut: true } : {}), ...(daily ? { daily } : {}) };
+        ...(oldest && chat ? { since: oldest } : {}), ...(cut || r.cut ? { cut: true } : {}), ...(daily ? { daily } : {}), last: Object.fromEntries(lines.slice(-r.read).map(l => [l.place.id, l.m.id])) };
       k.list.unshift(s);
       await this.save();
       if (daily) await this.tell();

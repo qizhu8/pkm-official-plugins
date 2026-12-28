@@ -93,7 +93,9 @@ test("one site, one yes, reads only on the app's page", { skip: !engine.executab
   await until(async () => await seen() === "hidden");
   // Teams' own way to say "read", from the page, its worker and its service worker: none leaves the browser.
   await until(async () => (await app("state")).readMarksStopped === 3);
-  assert.equal(teams.log.some(l => l.includes("consumptionhorizon")), false);
+  await app("run", { script: "() => fetch('/api/chatsvc/emea/v1/users/ME/conversations/x/properties?name=consumptionHorizonBookmark', { method: 'PUT', body: '{}' })" });
+  assert.equal((await app("state")).readMarksStopped, 4, "its mark for unread too");
+  assert.equal(teams.log.some(l => /consumptionhorizon/i.test(l)), false);
   const { memory } = await app("state", { memory: true });
   assert.ok(memory.bytes > 50e6 && !memory.rough && memory.processes.some(p => p.type === "renderer"), JSON.stringify(memory));
 

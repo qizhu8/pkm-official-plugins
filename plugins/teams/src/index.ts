@@ -93,6 +93,8 @@ export default definePlugin({
       model: user(async (c, p) => { if (typeof p.limit === "number") await c.model.setLimit(p.limit); if (typeof p.model === "string") await c.model.pick(p.model); return c.model.list(); }),
       "draft.hold": user(async (c, p) => { await c.drafts.hold(String(p.id ?? "")); return c.drafts.state(); }, own),
       test: user(async c => { await c.sendTest(); return c.state(); }),
+      /** As read or unread, because the user pressed it: one chat, or those of a summary. */
+      mark: user(async (c, p) => ({ marks: await c.mark(p.as === "unread" ? "unread" : "read", { ...(typeof p.summary === "string" ? { summary: p.summary } : { id: String(p.id ?? "").slice(0, 300) }) }), ...await c.state() })),
       forget: user(async c => { await c.listener.forget(); return c.state(); }),
       seen: user(async c => { await c.listener.seen(); await c.summaries.seen(); return {}; }),
       check: user(c => c.check()),

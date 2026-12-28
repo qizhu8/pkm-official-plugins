@@ -102,9 +102,9 @@ export class Connection {
     this.writer = new Writer({ ctx, now: this.now, sleep, browser: (method, params, deadlineMs) => this.browser(method, params, deadlineMs), run: (fn, args, timeoutMs) => this.run(fn as (...a: any[]) => Promise<any>, args, timeoutMs) });
     this.model = new Model(ctx, this.now, () => this.changed());
     this.drafts = new Drafts(ctx, this.now, {
-      read: (chat, open, most) => open ? this.alone(async () => { try { await this.writer.open(chat); await sleep(2500); return await this.stored(chat, most); } finally { await this.writer.leave(); } }) : this.stored(chat, most),
-      look: async chat => { const r = await this.run<Reading>(chats, [[baseOf(chat)]], 15_000); return r.ok ? (await this.looksAt([chat], r.looks))[0] ?? null : null; },
-      send: (chat, text, newerThan) => this.alone(() => this.writer.send(chat, text, { newerThan })),
+      read: async (chat, open, most) => { if (open) await this.alone(() => this.keepingUnread(chat, async () => { try { await this.writer.open(chat); await sleep(2500); } finally { await this.writer.leave(); } })); return this.stored(chat, most); },
+      look: async chat => { const r = await this.looks([baseOf(chat)]); return r.ok ? (await this.looksAt([chat], r.looks))[0] ?? null : null; },
+      send: (chat, text, newerThan) => this.alone(() => this.keepingUnread(chat, () => this.writer.send(chat, text, { newerThan }))),
       account: async () => (await this.all()).account ?? "",
       how: async chat => (await this.listener.at(chat))?.how ?? null,
     }, this.model, () => this.changed());
@@ -113,6 +113,56 @@ export class Connection {
       places: async () => { const { looks } = await this.read(await this.listener.ids()); return (await this.listener.state()).chosen.map(c => ({ id: c.id, name: c.name, read: looks.find(l => l.id === baseOf(c.id))?.read ?? 0 })); },
     }, this.model, () => this.changed());
     this.own = new OwnChat(ctx, this.now, text => this.alone(() => this.writer.send(OWN, text)), () => this.changed());
+  }
+  /**
+   * What Teams says about these chats, corrected: the hidden page takes a chat it opened for read, and a mark up to one message for one
+   * up to the newest, although Real Browser let neither out. `raw`: what it says since then; when that changes, it is somebody else's.
+   */
+  private async looks(ids: string[]): Promise<Reading> {
+    const r = await this.run<Reading>(chats, [ids], 15_000);
+    if (r.ok) for (const l of r.looks) { const c = this.corrected.get(l.id); if (c && c.raw === l.read) l.read = c.real; else if (c) this.corrected.delete(l.id); }
+    return r;
+  }
+  private corrected = new Map<string, { raw: number; real: number }>();
+  private one = async (id: string) => { const r = await this.looks([baseOf(id)]); return r.ok ? r.looks[0] ?? null : null; };
+  private rawRead = async (id: string) => { const r = await this.run<Reading>(chats, [[baseOf(id)]], 15_000); return r.ok ? r.looks[0]?.read ?? 0 : 0; };
+  /** Chats that PKM could not put back to unread. */
+  private unrestored = new Map<string, number>();
+  private marks = { wished: 0, restored: 0, failed: 0 };
+  /**
+   * Does something for which a chat has to be open, and puts its unread state back when that was lost by it. The user's own reading wins:
+   * a mark that ends before PKM's message was made by them.
+   */
+  private async keepingUnread<T extends Written | void>(id: string, work: () => Promise<T>): Promise<T> {
+    const chat = baseOf(id), before = await this.one(id).catch(() => null), stopped = (await this.browser<Browser>("state")).readMarksStopped ?? 0;
+    const result = await work();
+    try {
+      if (!before || chat === OWN) return result;
+      const unread = before.read > 0 && !before.mine && before.at > before.read || !!before.marked, raw = await this.rawRead(id), own = (result as Written | undefined)?.id ?? 0;
+      if (raw <= before.read) return result;
+      // Only the hidden page thinks so: nothing went out, nothing is to be put back.
+      if (((await this.browser<Browser>("state")).readMarksStopped ?? 0) > stopped && !(own && raw >= own)) { this.corrected.set(chat, { raw, real: before.read }); return result; }
+      // Channels have no such mark in Teams.
+      if (!unread || !own || raw < own || /@thread\.(tacv2|skype)$/.test(chat)) return result;
+      const r = await this.writer.mark(chat, "unread", raw, async () => { const l = await this.one(id); return !!l && (l.marked !== undefined && l.marked !== before.marked || l.read < raw); });
+      if (r.state === "sent") { this.marks.restored++; this.unrestored.delete(chat); } else { this.marks.failed++; this.unrestored.set(chat, raw); this.ctx.log.warn(`Teams: a chat was not put back to unread: ${r.why ?? r.state}${r.part ? `, ${r.part}` : ""}`); }
+    } catch (error) { this.ctx.log.warn(`Teams: the unread mark: ${String((error as Error).message).slice(0, 200)}`); }
+    return result;
+  }
+  /** The user marks a chat, or the chats of a summary up to the last message it covered. */
+  async mark(as: "read" | "unread", p: { id?: string; summary?: string }) {
+    if (!await this.mayWrite()) throw new TeamsError("not-allowed", "First allow sending in Needs You");
+    const wanted = p.summary ? await this.summaries.covered(p.summary) : [{ id: String(p.id), last: 0 }], done = { marked: 0, failed: 0 };
+    for (const { id, last } of wanted) {
+      const l = await this.one(id), message = last || l?.at || 0;
+      // Teams marks channels in another way.
+      if (!l || id !== baseOf(id) || /@thread\.(tacv2|skype)$/.test(id)) continue;
+      if (as === "read" && l.read >= message && !l.marked) { done.marked++; continue; }
+      const raw = await this.rawRead(id), r = await this.alone(() => this.writer.mark(id, as, message, async () => { const now = await this.rawRead(id), n = await this.one(id); return as === "read" ? now >= message : !!n && (n.marked !== l.marked || now < raw); }));
+      if (r.state === "sent") { done.marked++; this.marks.wished++; this.unrestored.delete(id); if (as === "read") { const now = await this.rawRead(id); if (now > message) this.corrected.set(id, { raw: now, real: message }); } }
+      else { done.failed++; this.ctx.log.warn(`Teams: a chat was not marked: ${r.why ?? r.state}${r.part ? `, ${r.part}` : ""}`); }
+    }
+    return done;
   }
   private stored = (id: string, most = 8) => this.run<Messages>(messages, [{ id, mode: "last", after: 0, most }], 15_000);
   private since = (id: string, after: number) => this.run<Messages>(messages, [{ id, mode: "new", after }], 15_000);
@@ -297,7 +347,7 @@ export class Connection {
         if (!r.open) this.stuck = 0;
         if (this.quiet.start !== b.since || r.open && r.left) this.quiet = { start: b.since ?? 0, since: now };
         if (now - this.quiet.since < QUIET_MS) return this.soon();
-        const ids = await this.listener.ids(), read = await this.run<Reading>(chats, [ids], 15_000).catch((error): Reading => ({ ok: false, why: String((error as Error).message).slice(0, 100) }));
+        const ids = await this.listener.ids(), read = await this.looks(ids).catch((error): Reading => ({ ok: false, why: String((error as Error).message).slice(0, 100) }));
         if (!read.ok) {
           this.oddSince ||= now;
           if (now - this.oddSince < CHANGED_MS) return this.soon(LISTEN_MS);
@@ -311,6 +361,8 @@ export class Connection {
         if (this.oddSince) { this.oddSince = 0; await attentionOf(this.ctx).clear(CHANGED); }
         const news = await this.listener.hear(read.looks, this.since);
         this.go("on");
+        // Read since then, by the user.
+        for (const l of read.looks) if ((this.unrestored.get(l.id) ?? Infinity) < l.read) this.unrestored.delete(l.id);
         for (const h of news) this.drafts.want(h);
         const places = await this.drafts.places(), { make, fire } = await this.drafts.follow(await this.looksAt(places, read.looks));
         if (fire) this.later(() => this.drafts.fire(fire));
@@ -449,7 +501,7 @@ export class Connection {
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
       others: await this.others(), canWrite: BETA && this.phase === "on" && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test,
-      wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, ...await this.listener.state(), ...await this.own.state(), ...await this.drafts.state(), ...await this.summaries.state(), ...await this.model.state() };
+      wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, unrestored: [...this.unrestored.keys()], ...await this.listener.state(), ...await this.own.state(), ...await this.drafts.state(), ...await this.summaries.state(), ...await this.model.state() };
   }
 
   /** Has the user other computers with PKM? Asked at most once a minute. */
@@ -514,9 +566,9 @@ export class Connection {
   async summarize(id: string, span: Span, load = false) {
     await this.ready();
     this.later(async () => {
-      if (load && id) await this.alone(async () => {
+      if (load && id) await this.alone(() => this.keepingUnread(id, async () => {
         try { const { problem } = await this.writer.open(id); if (!problem) for (let i = 0; i < 5 && await this.run(older, [], 10_000); i++) await (this.o.sleep ?? ((ms: number) => new Promise<void>(r => { setTimeout(r, ms); })))(2000); } finally { await this.writer.leave(); }
-      });
+      }));
       await this.summaries.make(id, span);
     });
   }
@@ -531,6 +583,8 @@ export class Connection {
       await new Promise(resolve => { setTimeout(resolve, this.o.manual ? 0 : 2500); });
       const m = await this.stored(OWN);
       out["writing: messages of the own chat in the data"] = m.ok ? `${m.stored}, with text ${m.list.filter(x => x.text).length}, known as the user's ${m.list.filter(x => x.mine).length} of the last ${m.list.length}` : `no: ${m.why}`;
+      const m2 = await this.writer.menuParts(OWN);
+      out["menu of a chat's line: entries, their ids"] = m2 ? `${m2.items}, ${m2.names.join(" ") || "none"}` : "the line was not found";
       // How messages, mentions and threads are stored.
       for (const [k, v] of Object.entries(await this.run(counts, [], 60_000))) out[k] = v;
     } catch (error) { out["writing: the own chat opened"] = `no: ${(error as { reason?: string }).reason ?? "failed"}`; } finally { await this.writer.leave(); }
@@ -557,7 +611,7 @@ export class Connection {
       this.ctx.log.warn(`Teams check: ${bad.length} lines did not look like structure`);
       throw new TeamsError("not-plain", `The result is not shown: ${bad.length} lines did not look like plain structure. Tell PKM's developers this number.`);
     }
-    return { text: textOf(report, kept, b, pkg.version, this.now(), this.writer.notes) };
+    return { text: textOf(report, kept, b, pkg.version, this.now(), this.writer.notes, this.marks) };
   }
 }
 
@@ -570,7 +624,7 @@ function tidy(r: Report): Report {
 }
 
 const mb = (m: { bytes: number; commit?: number | null; rough?: boolean } | null | undefined) => m ? `${Math.round(m.bytes / 1e6)} MB${m.rough ? " (too high: shared memory counted in every process)" : " private"}${m.commit ? `, ${Math.round(m.commit / 1e6)} MB asked for` : ""}` : "unknown";
-function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number, notes: WriteNote[]): string {
+function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number, notes: WriteNote[], marks: { wished: number; restored: number; failed: number }): string {
   const part = (title: string, lines: string[]) => [`## ${title}`, ...(lines.length ? lines : ["nothing found"]), ""];
   const flat = (o: Record<string, unknown>) => Object.entries(o).map(([k, v]) => `${k}: ${v}`);
   return [
@@ -582,7 +636,7 @@ function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number,
       `Teams ended for a minute: ${!kept.rest ? "not yet" : kept.rest === "failed" ? "did not work" : `the browser alone ${mb({ bytes: kept.rest.bytes })}, back after ${(kept.rest.ms / 1000).toFixed(1)} s and ${Math.round(kept.rest.cpu)} s of processor time`}`]),
     ...part("Messages PKM wrote", [`permission: ${b.write ?? "unknown"}, requests to send that were stopped outside of a write: ${b.sendsStopped ?? 0}`,
       ...notes.map(n => `${n.own ? "own chat" : "another chat"}: ${n.state}${n.why ? `, ${n.why}` : ""}${n.part ? ` (${n.part})` : ""}; ${n.steps.map(([s, ms]) => `${s} ${(ms / 1000).toFixed(1)} s`).join(", ")}; let out ${n.passed}, stopped ${n.stopped}, answer ${n.status ?? "none"}, found in the data ${n.seen}${n.woke ? ", page shown" : ""}`)]),
-    ...part("Not seen by others", [`a chat that Teams opened by itself: ${kept.quiet ?? "unknown"}`, `read marks Teams wanted to send, stopped by PKM: ${b.readMarksStopped ?? 0}`, `another site was stopped: ${b.blocked ? "yes" : "no"}`]),
+    ...part("Not seen by others", [`a chat that Teams opened by itself: ${kept.quiet ?? "unknown"}`, `read marks Teams wanted to send, stopped by PKM: ${b.readMarksStopped ?? 0}`, `marks sent because the user asked: ${marks.wished}; unread put back: ${marks.restored}, not possible: ${marks.failed}`, `another site was stopped: ${b.blocked ? "yes" : "no"}`]),
     ...part("Page", flat(r.page)), ...part("Can the list be made", flat(r.facts)), ...part("Databases", r.databases), ...part("Stores", r.stores),
     ...Object.entries(r.shapes).flatMap(([name, lines]) => part(`Fields of ${name}`, lines)), ...part("Parts of the page", r.marks),
   ].join("\n");

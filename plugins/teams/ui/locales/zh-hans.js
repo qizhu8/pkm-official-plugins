@@ -184,5 +184,11 @@ PKM.i18n.register("zh-hans", {
   "tm.quiet.from": "从",
   "tm.quiet.to": "到",
   "tm.daily": "每天生成所有已选聊天的摘要，时间",
-  "tm.minutes": "{n} 分钟"
+  "tm.minutes": "{n} 分钟",
+  "tm.mark.read": "标为已读",
+  "tm.mark.unread": "标为未读",
+  "tm.mark.hint": "标为已读后，别人可能看到“已读”。标为未读只改变你自己看到的。",
+  "tm.mark.done": "已标记",
+  "tm.mark.failed": "没有标记：Teams 没有接受。",
+  "tm.mark.lost": "PKM 发送你的消息时，这个聊天变成了已读，PKM 没能恢复。"
 });

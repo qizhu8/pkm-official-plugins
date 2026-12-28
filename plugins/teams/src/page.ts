@@ -194,3 +194,19 @@ export async function older(): Promise<boolean> {
   list.dispatchEvent(new Event("scroll"));
   return true;
 }
+
+/**
+ * Teams' own menu at a chat's line in the list, for "Mark as read" and "Mark as unread". Found by their ids, never by words.
+ * `items`: entries of the menu that is open; `names`: their ids as Teams calls them, for the check.
+ */
+export function menu(q: { id: string; want: "read" | "unread"; act?: "open" | "press" | "close" }): { line: number; items: number; fits: number; names: string[]; did: boolean } {
+  const ends = (v: string) => { for (let i = v.indexOf(q.id); i >= 0; i = v.indexOf(q.id, i + 1)) if (!/[\w@.;-]/.test(v[i + q.id.length] ?? "") && !/[\w-]/.test(v[i - 1] === "_" ? "" : v[i - 1] ?? "")) return true; return false; };
+  const line = [...document.querySelectorAll<HTMLElement>("[role=treeitem]")].filter(l => [l, ...l.querySelectorAll("*")].some(e => e.closest("[role=treeitem]") === l && [...e.attributes].some(a => ends(a.value))));
+  const items = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")], id = (e: HTMLElement) => [e, ...e.querySelectorAll<HTMLElement>("[data-tid]")].map(x => x.dataset.tid || x.id).find(Boolean) ?? "";
+  const fits = items.filter(e => q.want === "unread" ? /unread/i.test(id(e)) : /mark[-_a-z]*read/i.test(id(e)) && !/unread/i.test(id(e)));
+  let did = false;
+  if (q.act === "open" && line.length) { const r = line[0].getBoundingClientRect(); line[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, button: 2, clientX: r.x + 8, clientY: r.y + 8 })); did = true; }
+  if (q.act === "press" && fits.length === 1 && fits[0].getAttribute("aria-disabled") !== "true") { fits[0].click(); did = true; }
+  if (q.act === "close") { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })); did = true; }
+  return { line: line.length, items: items.length, fits: fits.length, names: items.map(id).filter(n => /^[a-z][a-z_-]{2,40}$/i.test(n)).slice(0, 20), did };
+}

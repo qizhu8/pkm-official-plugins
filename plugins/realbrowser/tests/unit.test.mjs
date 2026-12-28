@@ -556,6 +556,22 @@ test("cookie values never leave for a paired browser or phone, only for the user
     await assert.rejects(async () => handlers[method](params, {}, browser), { code: "COMPUTER_ONLY" }, method);
 });
 
+test("read marks: only the one the user asked for, never further than what they saw", async () => {
+  const { judgeMark } = await load("gate"), chat = "19:a_b@unq.gbl.spaces", url = (name, id = chat) => `https://teams.cloud.microsoft/api/chatsvc/emea/v1/users/ME/conversations/${encodeURIComponent(id)}/properties?name=${name}`;
+  const k = (kind, more) => ({ id: "1", to: chat, kind, message: 1_800_000_000_000, until: 100, passed: 0, stopped: 0, ...more }), at = (field, n) => JSON.stringify({ [field]: `${n};5;77` });
+  const of = (mark, u, b, method = "PUT", now = 1) => { const v = judgeMark(mark, method, u, b, now); return v.why ?? v.body ?? v.do; };
+  const H = "consumptionhorizon", B = "consumptionHorizonBookmark";
+  assert.equal(of(k("read"), url(H), at(H, 1_800_000_000_000)), "pass");
+  assert.equal(of(k("read"), url(H), at(H, 1_800_000_009_000)), JSON.stringify({ [H]: "1800000000000;5;0" }), "newer ones stay unread");
+  assert.equal(of(k("unread"), url(B), at(B, 1_700_000_000_000)), "pass");
+  assert.equal(of(k("unread"), url(H), at(H, 1_700_000_000_000)), "pass", "back");
+  for (const [why, args] of Object.entries({ "no mark under way": [null, url(H), at(H, 1)], "a second mark": [k("read", { passed: 1 }), url(H), at(H, 1)], "another chat": [k("read"), url(H, "19:x@thread.v2"), at(H, 1)], "another kind of mark": [k("unread"), url(H), at(H, 1_800_000_009_000)],
+    "the mark has another form": [k("read"), url(H), '{"consumptionhorizon":"1;2;3","topic":"x"}'] })) assert.equal(of(...args), why);
+  assert.equal(of(k("read"), url(B), at(B, 1)), "another kind of mark");
+  assert.equal(of(k("read"), url(H), at(H, 1), "PUT", 101), "no mark under way", "late");
+  assert.equal(of(k("read"), url("topic"), '{"topic":"x"}'), "the mark has another form");
+});
+
 test("what leaves a plugin's browser: one message, to that chat, with exactly that text", async () => {
   const { judge, plainOf } = await load("gate");
   const url = id => `https://teams.cloud.microsoft/api/chatsvc/emea/v1/users/ME/conversations/${encodeURIComponent(id)}/messages`, chat = "19:a_b@unq.gbl.spaces", text = "Hi <b> & \u201cyou\u201d\nline 2 \ud83d\ude42";

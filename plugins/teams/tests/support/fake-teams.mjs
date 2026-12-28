@@ -89,7 +89,16 @@ function page(big) {
     };
     const m2 = m, posts = {};
     const list = document.getElementById("tree");
-    const line = id => { const e = document.createElement("div"); e.setAttribute("role", "treeitem"); e.innerHTML = `<span data-tid="chat-list-item-title" id="title-chat-list-item_${id}">Alice Zhang</span>`; e.onclick = () => room(id); return e; };
+    const line = id => { const e = document.createElement("div"); e.setAttribute("role", "treeitem"); e.innerHTML = `<span data-tid="chat-list-item-title" id="title-chat-list-item_${id}">Alice Zhang</span>`; e.onclick = () => room(id); e.oncontextmenu = v => { v.preventDefault(); chatMenu(id); }; return e; };
+    // Its menu: Teams takes the newest message for "read", and keeps a mark of its own for "unread".
+    const chatMenu = id => {
+      document.getElementById("menu")?.remove();
+      const x = chats.find(c => c.id === id), m = document.createElement("div"), now = Date.now();
+      m.id = "menu"; m.setAttribute("role", "menu");
+      const entry = (tid, name, field, value) => { const i = document.createElement("div"); i.setAttribute("role", "menuitem"); i.dataset.tid = tid; i.textContent = "Alice"; i.onclick = async () => { m.remove(); if (!name) return; const r = await fetch(conv(id).replace(/messages$/, `properties?name=${name}`), { method: "PUT", body: JSON.stringify({ [name]: value }) }); if (r.ok) { x.properties = { ...x.properties, [field]: value, ...(field === "consumptionhorizon" ? { consumptionHorizonBookmark: "" } : {}) }; await put(c, "conversations", [x]); } }; m.append(i); };
+      entry("chat-menu-pin"); entry("chat-menu-mark-as-read", "consumptionhorizon", "consumptionhorizon", `${x.lastMessageTimeUtc};${now};7`); entry("chat-menu-mark-as-unread", "consumptionHorizonBookmark", "consumptionHorizonBookmark", `${x.lastMessageTimeUtc};${now % 100}`);
+      document.body.append(m);
+    };
     document.getElementById("86fcd49b-61a2-4701-b771-54728cd291fb").addEventListener("click", () => { list.replaceChildren(...["48:notes", ...chats.filter(x => x.id.startsWith("19:")).slice(0, 30).map(x => x.id)].map(line)); });
     const room = async id => {
       const how = await (await fetch("/how")).json();
@@ -112,13 +121,15 @@ function page(big) {
         void post(id, { content: "", messagetype: "Control/Typing" });
         void post("48:drafts", { content: box.innerHTML, messagetype: "RichText/Html", conversation: id });
       };
+      // The user reads the chat on their phone just then.
+      if (how.userReads) { const x = chats.find(c => c.id === id); x.properties = { consumptionhorizon: `${x.lastMessageTimeUtc};${Date.now()};0` }; void put(c, "conversations", [x]); }
       if (how.draft) setTimeout(() => { box.innerHTML = `<p>${how.draft}</p>`; send.disabled = false; }, 600);
       send.onclick = async () => {
         const html = how.alter ? `<p>${box.innerHTML} and more</p>` : `<p>${box.innerHTML}</p>`, key = String(Math.random()).slice(2);
         box.innerHTML = ""; send.disabled = true;
         for (let n = 0; n < (how.twice ? 2 : 1); n++) {
           const r = await post(id, { content: html, messagetype: "RichText/Html", clientmessageid: key + n, properties: how.attach ? { files: '[{"name":"x"}]' } : { files: "[]", mentions: [] } }, n % 2 ? "" : "?viasw").catch(() => null);
-          if (r?.ok) { const { OriginalArrivalTime: at } = await r.json(); if (!how.lost) setTimeout(() => void store(id, { id: String(at), content: html, clientmessageid: key }, true), how.late ?? 100); }
+          if (r?.ok) { const { OriginalArrivalTime: at } = await r.json(); if (!how.lost) setTimeout(() => void store(id, { id: String(at), content: html, clientmessageid: key }, true, how.reads ? { properties: { consumptionhorizon: `${at};${at};0`, consumptionHorizonBookmark: "" } } : {}), how.late ?? 100); }
         }
       };
     };
@@ -170,19 +181,22 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60 } = {}) {
       });
       return;
     }
+    if (req.method === "PUT" && /\/properties\?name=/.test(req.url)) { let body = ""; req.on("data", d => { body += d; }).on("end", () => { server.marks.push({ to: decodeURIComponent(/conversations\/([^/]+)/.exec(req.url)[1]), ...JSON.parse(body) }); res.end("{}"); }); return; }
     if (/^\/(opened|quiet|room|api|favicon)/.test(req.url)) return res.end("{}");
     html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><button id="86fcd49b-61a2-4701-b771-54728cd291fb"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c"></button><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats})</script>`);
   });
-  Object.assign(server, { signIn, chats, events: [], how: {}, sent: [] });
+  Object.assign(server, { signIn, chats, events: [], how: {}, sent: [], marks: [] });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port, at = { host: "127.0.0.1", port };
   return {
     port, log, url: "https://teams.cloud.microsoft/", hosts: { "teams.cloud.microsoft": at, "login.microsoftonline.com": at, "evil.test": at },
     /** A message in a chat, by the start of its id. `mine`, `read`; `break`: Teams stores everything otherwise. */
     happens: e => { server.events.push(e); },
-    /** What Teams' server got, and how Teams behaves: `draft` (the user's own text in the box), `alter`, `attach`, `twice`, `slow`, `hang`, `status`, `late`, `lost`, `changed`. */
+    /** What Teams' server got, and how Teams behaves: `draft` (the user's own text in the box), `alter`, `attach`, `twice`, `slow`, `hang`, `status`, `late`, `lost`, `changed`, `reads` (Teams counts the chat as read when one writes there), `userReads`. */
     get sent() { return server.sent; },
-    how: h => { server.how = h; server.sent = []; },
+    /** Read marks that reached Teams. */
+    get marks() { return server.marks; },
+    how: h => { server.how = h; server.sent = []; server.marks = []; },
     signIn: how => { server.signIn = how; },
     close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }),
   };
