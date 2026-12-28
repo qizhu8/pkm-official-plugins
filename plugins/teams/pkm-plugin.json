@@ -5,7 +5,7 @@
   "names": {
     "zh-hans": "Teams"
   },
-  "description": "Optional (Preview): Microsoft Teams with PKM. Write “pkm” in your own Teams chat, from your phone, and PKM answers there how your computers are and what waits for you, and takes your answer. Choose chats, and PKM tells you what is new in them or drafts an answer that you send. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. Everything is off until you switch it on; needs Real Browser. No bot, app registration or admin.",
+  "description": "Optional (Preview): Microsoft Teams with PKM. Write “pkm” in your own Teams chat, from your phone, and PKM answers there how your computers are and what waits for you, and takes your answer. Choose chats, channels or threads: PKM tells you what is new, drafts an answer that you send, answers by itself what you allowed, or summarizes. It reads Teams' own data, never pictures of the screen, in a hidden browser of its own, and never touches your Teams window. Everything is off until you switch it on; needs Real Browser. No bot, app registration or admin.",
   "version": "0.5.0-beta.2",
   "apiVersion": 3,
   "runtime": "node",
@@ -55,6 +55,10 @@
         "optional": true
       },
       "pkm.settings": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.knowledge": {
         "major": 1,
         "optional": true
       }
@@ -141,11 +145,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "9861040efd223c304b066f4ca3df7b8a413d9aca6c3c167a95375d8fc271c97a",
-    "ui/app.js": "9d18e0783d7cca394e66728a035ccc49e913055719d5d58999640a00c3c67497",
-    "ui/index.html": "71386c056c1f235a064b94267ba7012816c5ae6dbcde0cd99eba31ad2f41d9d1",
-    "ui/locales/en.js": "693289738576b722e50bc1cde9f9ab4f7ec32cf6565a86b8af3ca55144bd162f",
-    "ui/locales/zh-hans.js": "b5d6e296dd3c28ba55c502ac3256ca9629ee579fa9007e3da33a75848279417b",
+    "dist/index.js": "0c9cf1f1070fab6eed5c8cd934bc062e02b8c95f0c468f9026514090dc8aae1c",
+    "ui/app.js": "79eb76eb2e7c17bed9368c16197d81304f089d067fdc926233c75ed1ac95172f",
+    "ui/index.html": "376bcf3db552c6c0c95474d08321981e91aaabc1a4e7f9ff7ec894a3e1e39f7b",
+    "ui/locales/en.js": "ece61a5e67d0423119265e4bfbfba2fb3fe7c61780f8cfc778aec88966049841",
+    "ui/locales/zh-hans.js": "a3ed52ca3d2a93a5720e9f01bb625dc273f4581e61b683efbfa36c733755486c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

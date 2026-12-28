@@ -226,8 +226,11 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
   code (`teams`). `ask {site, browser?}` puts a card in Needs You (action `realbrowser.app`); without `browser` one is made after
   the yes, with Edge where it is installed. `state {memory?}` (`memory`: private memory by process, `readMarksStopped`, `stopped`: closed for its memory), `browsers` (names, to choose), `open` (hidden, kept open), `show` (as a
   window), `close`, `rest` (an empty page until `open`), `end`, `run {script, args, timeoutMs}`: the text of a function, in an isolated world of the page, only while the app
-  is shown; at most 400 kB of plain data, refused with a token in it. Event `realbrowser.app.changed {plugin}`. Pages outside the
-  site and its sign-in are stopped before a request; requests that mark something as read are answered here and not sent, also those of
+  is shown; at most 400 kB of plain data, refused with a token in it. `open` takes `full` (also what
+  `lean.ts` leaves out) and `measure` (count what the page loads). Writing is a second permission (`ask.write`, action `realbrowser.app.write`; `end.write`):
+  `write.start {to, text}` lets out one message with exactly this text to exactly this chat, `write.type`, `write.clear`, `write.state {id, end?}`;
+  `mark.start {to, kind, message}` and `mark.state` one read or unread mark; `wake {on}` counts the page as shown for a moment. Event `realbrowser.app.changed {plugin}`. Pages outside the
+  site and its sign-in are stopped before a request; requests that mark something as read or unread, and everything the app would send as a message, are answered here and not sent, also those of
   workers; the window is minimized, so its page counts as hidden, except while its picture is shown in PKM; new tabs are closed; agents, grants and `pkm.computer` are refused.
 - `pkm.cleanup` v1 (multi) — `plan` → `{ items: [{ id: engine|identities|recordings, bytes, count? }] }`,
   `purge { items }`; the marketplace's uninstall dialog offers these separately, with sizes.

@@ -2,10 +2,15 @@
 
 ## 0.5.0
 
-- **Choose your chats, and PKM tells you what is new in them**: who wrote and where, on this computer and on your phone with Phone
-  notifications. All chats are off until you switch one on. No message text is shown, sent or kept.
-- Teams' page is really hidden now: it draws nothing, leaves the chat that Teams opens by itself, and does not tell others "Seen".
-- Details show since when it is allowed, and the memory without what processes share.
+- **Your own chat answers again.** Write `pkm` to yourself in Teams, from your phone: PKM answers there how your computers are and what waits,
+  and takes your answer (`pkm 2 yes`). Permissions, money and the like stay at the computer.
+- **Choose chats, channels or threads**, and per line what PKM does: only tell you who wrote, draft an answer that you send, or answer by itself
+  what you allowed. In busy places only when you are mentioned.
+- **Summaries** of a chat or all of them, with a link to each message; once a day if you like.
+- **Mark as read or unread** from PKM. Reading changes nothing, and a chat that was unread stays unread after PKM sent something.
+- Everything is read from Teams' own data; no screenshots. Tokens are shown, with a limit for the day.
+- *Saves memory*: opens Teams only every few minutes. The hidden page loads no pictures, sound or fonts.
+- Sending is a permission of its own. Passing on your answers is a new right of this plugin: PKM asks for it at the update.
 
 ## 0.4.0
 

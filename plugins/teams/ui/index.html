@@ -22,7 +22,6 @@
     .tm-list { display: grid; margin: 0; padding: 0; list-style: none; }
     .tm-list > li { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; padding: 6px 0; border-top: 1px solid var(--pkm-border); }
     .tm-list > li:first-child { border-top: 0; }
-    .tm-list label { display: flex; align-items: center; gap: var(--pkm-gap-s); flex: 1 1 0; min-width: 0; cursor: pointer; }
     .tm-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tm-list select { flex: none; }
     .tm-list .tm-line { display: flex; align-items: center; gap: var(--pkm-gap-s); flex: 1 1 0; min-width: 0; }
@@ -33,11 +32,13 @@
     .tm-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
     .tm-draft textarea { width: 100%; box-sizing: border-box; min-height: 90px; }
     .tm-when { flex: none; font-size: var(--pkm-fs-s); }
-    #chosen > li, #threads > li { flex-wrap: wrap; }
+    #chosen > li { flex-wrap: wrap; }
     #chosen > li > .tm-line { flex-basis: 140px; }
     .tm-panel { display: grid; gap: var(--pkm-gap-s); flex: 1 0 100%; min-width: 0; padding: var(--pkm-gap-s) 0 var(--pkm-gap-s) 22px; }
     .tm-panel textarea { width: 100%; box-sizing: border-box; min-height: 64px; }
-    .tm-field { display: grid; gap: 4px; }
+    .tm-stack .tm-field, .tm-stack label.tm-field { display: grid; align-items: stretch; justify-items: start; gap: 4px; margin: 0; }
+    .tm-field > :is(textarea, input, .tm-pick) { width: 100%; box-sizing: border-box; }
+    .tm-field > .tm-num { width: 7em; }
     .tm-field > small, .tm-small { font-size: var(--pkm-fs-s); color: var(--pkm-muted); }
     .tm-check { display: flex; align-items: flex-start; gap: var(--pkm-gap-s); cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
     .tm-check input { flex: none; margin-top: 3px; }
@@ -46,7 +47,7 @@
     .tm-wide { flex: 1 0 100%; }
     .tm-num { width: 7em; }
     #search { flex: 1 1 160px; min-width: 0; }
-    @media (max-width: 520px) { #list .tm-when { display: none; } .tm-panel { padding-inline-start: 0; } }
+    @container pkm-content (max-width: 520px) { #list .tm-when { display: none; } .tm-panel { padding-inline-start: 0; } }
     [hidden] { display: none !important; }
   </style>
 </head>

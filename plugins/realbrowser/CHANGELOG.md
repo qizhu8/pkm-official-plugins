@@ -6,7 +6,11 @@
   process, several times too much, so hidden browsers could be restarted for nothing.
 - The hidden browser of another plugin (Teams) draws nothing while nobody looks and has 7 processes fewer in Edge. Its limit follows what
   its page needs; it is restarted at most once in 6 hours, and closed with a message when that does not help.
-- Requests to you say how long your yes lasts (needs the next version of PKM).
+- It loads no pictures, sound, fonts or reports about use. As a window for you everything is there.
+- **Teams may write, if you allow it separately.** One message at a time leaves the hidden browser: to the chat and with the text that was
+  announced, nothing attached. Marks for "read" and "unread" leave it only when you asked for one.
+- *My browser* shows which browser belongs to another plugin.
+- Requests to you say how long your yes lasts (PKM 5.1.41 or later).
 
 ## 0.9.0
 

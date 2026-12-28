@@ -1,6 +1,6 @@
 # Teams for PKM: design
 
-Status: connection, chat list and "only tell me" are built (0.5.0). Teams' data was seen on one real account by the check of 0.4.0;
+Status: built for 0.5.0, writing and everything after it only against a fake Teams. Teams' data was seen on one real account by the check of 0.4.0;
 marks with (?) are still guesses that the next check answers.
 
 **What it is.** Teams on the web in a hidden browser that PKM owns (Real Browser, `pkm.realbrowser.app`), signed in as the user. A
@@ -8,11 +8,14 @@ fixed program, no agent, no Microsoft Graph, app registration or admin. It works
 keyboard, focus and clipboard are never used. This is a hard requirement, and why the way of 0.3.x (the user's own window through
 Desktop Control) was given up.
 
+**Method: read, never look.** Teams' stored data (IndexedDB) and the page's structure (ids, `data-tid`, roles). No screenshots, no image
+model, anywhere in this plugin; `pkm.realbrowser.app` has no way to take a picture. `tests/answers.test.mjs` keeps it.
+
 **What it is not.** Not for bulk work. Nothing runs without the computer on, awake and signed in. A Teams update can stop it.
 
 **Open: licence.** Microsoft calls a program that answers by itself through the user interface an
 [unattended bot](https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License), which needs its own licence. Listening by
-itself may count too. The hidden browser does not change that question. The note stays visible before connecting.
+itself may count too; "Answer by itself" is that case, so the note is in its confirmation. The hidden browser does not change that question. The note stays visible before connecting.
 
 ## Who owns what
 
@@ -21,7 +24,12 @@ itself may count too. The hidden browser does not change that question. The note
 | Real Browser, `src/apps.ts` | asks the user once; owns the browser, profile and sign-in; opens only Teams and Microsoft's sign-in pages; runs the plugin's reads in a world of their own; refuses results with a token in them; keeps agents out |
 | `pkm.teams`, `src/service.ts` | connects, notices sign-outs, shows the account |
 | `pkm.teams`, `src/listen.ts` | the chosen chats, what is new, who is told |
-| `pkm.teams`, `src/read.ts`, `src/check.ts` | what runs in the page |
+| `pkm.teams`, `src/draft.ts`, `src/rules.ts` | drafts and automatic answers; what may go out without the user |
+| `pkm.teams`, `src/summary.ts`, `src/model.ts`, `src/notes.ts` | summaries; the one way to a model, tokens; chosen notes |
+| `pkm.teams`, `src/own.ts`, `status.ts`, `requests.ts`, `text.ts` | the own chat |
+| `pkm.teams`, `src/write.ts` | sends one message, marks one chat, and proves it |
+| `pkm.teams`, `src/read.ts`, `page.ts`, `check.ts` | what runs in the page |
+| Real Browser, `gate.ts`, `lean.ts` | what leaves the page; what it does not load |
 
 Real Browser names the sites itself. A plugin says `teams`, never an address, so the permission cannot grow by a plugin's update.
 
@@ -55,8 +63,21 @@ private memory (Windows: the counters Task Manager shows). Measured on Linux wit
 **Limit.** What the page needs is measured ten minutes after each start. Over 1.4 times of that (at least 1.5 GB, at most 3 GB) for three
 minutes: one restart, at most once in 6 hours. Over it again within that time: closed, with a message and a button. No loop.
 
-**If it stays above 1 GB** (?): open Teams only every few minutes, look, and leave an empty page. The check measures what that saves
-and what coming back costs. Then this is a setting of `rest` and `open`, nothing new.
+**Not loaded** (Real Browser, `lean.ts`): pictures, sound, fonts, reports about use; for the page and its workers. A heavy test page (80
+pictures of 0.8 MB, a font, a sound, reports twice a second), minimized, Chromium on Linux, 40 s after it was ready:
+
+| | private memory | its page | processor until then | processor then | loaded |
+| --- | --- | --- | --- | --- | --- |
+| everything | 236 MB | 76 MB | 1.6 s | 3.0 % | 49 MB |
+| without | 230 MB | 67 MB | 1.2 s | 2.1 % | 0 MB |
+
+So it saves traffic and processor time, little memory: a page nobody sees does not unpack its pictures. On the real Teams (?). Styles
+stay: the list is measured with them. Calls and meetings: not cut out, because their files are not known; nothing here stands in the way of a
+page for calls later.
+
+**Two ways to run.** Quick stays open. Saves memory: open, wait until Teams has fetched what is new (20 s after its page is quiet), look, leave
+an empty page; it stays open while something is under way or the user needs it (90 s). A beta measures both in one run: ten minutes with
+everything, a minute with an empty page, then an hour as usual.
 
 ## Not seen by others
 
@@ -71,15 +92,23 @@ From `conversation-manager` › `conversations`, never by opening one. Names: Te
 a title the last sender, the people Teams knows, or the line in the list (?). Everything is found by pattern (`conversations-3` too). When
 the database, the store or the records are not as known for three minutes, PKM says "Teams changed" and stops.
 
+**Channels.** Replies carry the id of their first post (`parentMessageId`, else the chain's id) (?). A chosen thread is an entry of its own,
+`<channel>;messageid=<first post>`, as Teams names it when one replies.
+
+**Mentions.** `properties.mentions` with the user's id, or of kind channel/team/everyone (?). If they cannot be read for three minutes, PKM
+tells rather once too often.
+
 **Listening.** One read of the chosen records every 15 s. New is: a later time than the last one, not one's own, not read by the user, still
 so 12 s later. No text is taken out of the page.
+
+Teams may not store messages of chats nobody opened here (?). Then only the newest one is known (it is in the list), and a mention before it is missed.
 
 **Who gets what.**
 
 | | all chats | chosen chats | who wrote where |
 | --- | --- | --- | --- |
 | the user's page, open, on this computer | yes | yes | yes, 7 days |
-| kept on disk | no | id, name, kind | sender, chat, time; 7 days |
+| kept on disk | no | id, name, kind, settings; of a thread its first words | sender, chat, time; 7 days |
 | phone | no | no | sender and chat, if Phone notifications may |
 | other plugins, agents, logs | no | no | only "something is new" and a number |
 
@@ -89,12 +118,36 @@ Only in test versions. Counts, field names, kinds of values: a value is never sh
 have it, words only from a fixed list; `localStorage` is not opened; the finished text is looked at again and not shown when a line
 looks like an address, an id, a long number or a name in another script.
 
+## Writing
+
+A permission of its own (`ask.write`), not part of the reading one. `write.ts`: open the chat by its id in the list, find exactly one box and one Send
+button, compare what is in the box, let Real Browser type (`Input.insertText`), compare again, press, then look for the message in Teams' data. Any
+part missing or twice: "Teams changed". Real Browser's gate lets out one message with exactly that text to exactly that chat or thread; typing and
+synced drafts are answered in the browser. Not certain means `unknown`, and nothing is ever sent again by itself.
+
+**Read marks.** All are stopped, "unread" too, except one that was announced (`mark.start`: chat, kind, message), once. It is made with Teams' own menu at
+the chat's line, found by the entries' ids (?). For "read" the number is put back to the message the user saw, because Teams takes the newest. After
+sending, a mark at or after our own message is ours and is put back; one before it is the user's. Since the hidden page believes its own marks, PKM
+corrects what it reads there until the mark changes again.
+
+## Answers
+
+One draft for each place, when it is quiet for 30 s. By itself = the same draft with a clock. The order matters: (1) `asks`: stopped, no instruction, quiet
+hours, count, two in a row, words in the messages; (2) the model: `{do, text, why}`; (3) `mayNotSend`: fixed rules on its text; (4) after the wait everything again,
+and nothing newer. Each step can only turn "send" into "ask". Messages are quoted JSON in the user's part of the prompt; the instruction is in the
+system part. The gate would stop anything but plain text to that chat, whatever happens before it.
+
+The word rules are a net with holes, in two languages. What limits the damage is the instruction, one chat, five an hour, two in a row, and the sign.
+
+## Summaries
+
+Messages are numbered; the model gives points with numbers; PKM makes name, time and link of them. A number that does not exist drops the point.
+12,000 characters a part, 8 parts, then one call that joins them.
+
 ## Next
 
-1. The own chat (`pkm status`), then drafts that the user sends. Commands and status text of 0.3.x are in the history (`bfd1a44`).
-2. Desktop Control 0.6.0 loses `teams.*` and its helper mode.
-
-An agent will never speak as the user without their yes for that text, or a rule they made for that chat.
+1. After the user's check: the guesses above.
+2. Desktop Control loses `teams.*` and its helper mode, on top of 0.6.0, after this is stable.
 
 ## Rejected
 
