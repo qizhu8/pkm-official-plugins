@@ -12,10 +12,10 @@ function world({ store = {}, installed = true } = {}) {
     state: ({ memory } = {}) => ({ ...w.b, ...(memory && w.b.window !== "closed" ? { memory: { bytes: w.memory, commit: null, rough: false, processes: [{ type: "renderer", bytes: w.memory }] }, cpuSeconds: w.cpu } : {}), ...(w.b.window === "closed" ? {} : { since: w.since }) }),
     browsers: () => ({ browsers: [{ id: "a", name: "Work" }, { id: "t", name: "My Teams" }] }),
     ask: () => { w.b.access = "asked"; return { access: "asked" }; },
-    open: () => { if (w.b.window !== "hidden") { w.since = w.now; Object.assign(w.b, { window: w.broken ? "closed" : "hidden", page: w.lands ?? "app", forSignIn: false }); } },
+    open: (p = {}) => { w.opened = p; if (w.b.window === "hidden" && w.b.page === "loading") { w.b.page = "app"; w.cpu += 18; w.memory = p.full ? 1.4e9 : 0.9e9; } if (w.b.window !== "hidden") { w.since = w.now; Object.assign(w.b, { window: w.broken ? "closed" : "hidden", page: w.lands ?? "app", forSignIn: false }); } },
     show: () => { if (w.noDisplay) throw Object.assign(new Error("no display"), { reason: "NO_DISPLAY" }); w.since = w.now; Object.assign(w.b, { window: "yours", page: "sign-in", forSignIn: true }); },
     end: () => { w.b = { access: "off", browser: null, window: "closed", page: null }; },
-    rest: () => { w.b.page = "loading"; },
+    rest: () => { w.b.page = "loading"; w.memory = 0.3e9; },
     "ask.write": () => ({ write: w.b.write = "allowed" }),
     run: ({ script, args }) => ({ result: args[0]?.mode ? w.messages(args[0]) : /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /with a read mark/.test(script) ? w.report
       : w.odd ? { ok: false, why: w.odd } : { ok: true, total: 5, names: {}, chats: args[0] ? [] : w.chats, looks: w.looks.filter(l => args[0]?.includes(l.id)) } }),
@@ -36,7 +36,7 @@ function world({ store = {}, installed = true } = {}) {
       commit: async ({ changes }) => { for (const { key, value } of changes) if (value === null) delete w.store[key]; else w.store[key] = structuredClone(value); },
     },
   };
-  w.fresh = () => { w.c = new Connection(ctx, { now: () => w.now, manual: true, platform: "win32" }); return w.c; };
+  w.fresh = () => { w.c = new Connection(ctx, { now: () => w.now, manual: true, platform: "win32", sleep: async ms => { w.now += ms; } }); return w.c; };
   w.fresh();
   /** Seconds pass, with a look every second. */
   w.run = async seconds => { for (let i = 0; i < seconds; i++) { w.now += 1000; await w.c.step(); } return (await w.c.state()).phase; };
@@ -227,7 +227,7 @@ test("mentions and threads: only what the user wants to hear, from Teams' own ma
     return { ok: true, newest: mine.length ? { id: mine.at(-1).id, mine: mine.at(-1).mine } : null, stored: 1, oldest: 1, threads, list: mode === "threads" ? [] : mine.filter(m => m.id > after) };
   };
   await w.connected();
-  await w.run(120);
+  await w.run(16 * 60); // the comparison of a beta is over
   /** Somebody writes; then a minute goes by. */
   const say = async (chat, root, more = {}) => { all.push({ chat, root, id: w.now, mine: false, from: "Ada", text: "", ...more }); w.looks = [...w.looks.filter(l => l.id !== chat), { id: chat, at: w.now, read: 0, mine: false, from: "Ada" }]; const before = (await w.c.state()).heard.length; await w.run(45); return (await w.c.state()).heard.length - before; };
   await say(channel.id, 1); await say(group.id, undefined);
@@ -308,23 +308,45 @@ test("PKM closed Teams for its memory: it stays closed until the user opens it",
   assert.equal(await w.run(12), "on");
 });
 
-test("the check has memory after 10 and 60 minutes, and what ending Teams for a minute saves and costs", async () => {
+test("one check compares: with everything loaded, without, and opened only for a look", async () => {
   const w = world();
   w.list = LIST();
+  w.memory = 1.4e9;
   await w.connected();
-  w.cpu = 59;
-  await w.run(5 * 60);
-  w.memory = 0.9e9; w.cpu = 62;
-  await w.run(56 * 60);
-  assert.deepEqual(w.store.connection.diary.notes.map(n => Math.round(n.minute)), [1, 4, 10, 30, 60]);
-  assert.ok((await w.c.state()).wait > 0);
-  w.run1 = async () => { for (let i = 0; i < 400 && !w.store.connection.rest; i++) { if (w.b.page === "loading" && !w.back) { w.memory = 0.3e9; w.back = w.now + 61_000; } if (w.back && w.now >= w.back) { w.b.page = "app"; w.memory = 0.9e9; w.cpu = 80; } await w.run(1); } };
-  await w.run1();
-  const { rest } = w.store.connection;
-  assert.deepEqual([rest.bytes, rest.cpu, rest.ms < 10_000], [0.3e9, 18, true], JSON.stringify(rest));
+  assert.equal(w.opened.full, true, "a beta begins with everything, for ten minutes");
+  await w.run(14 * 60);
+  const { full, rest } = w.store.connection;
+  assert.deepEqual([full.map(n => Math.round(n.minute)), full.at(-1).bytes, w.opened.full, rest.bytes, rest.cpu, rest.ms < 10_000], [[1, 4, 10], 1.4e9, false, 0.3e9, 18, true]);
+  assert.ok((await w.c.state()).wait > 50);
+  await w.run(62 * 60);
+  assert.deepEqual([w.store.connection.diary.notes.map(n => Math.round(n.minute)), (await w.c.state()).wait, w.count("rest")], [[1, 4, 10, 30, 60], 0, 1]);
   w.report = { page: {}, databases: [], stores: [], shapes: {}, facts: {}, marks: [] };
   const { text } = await w.c.check();
-  assert.match(text, /^memory after 10 minutes: 900 MB private, processor 0\.\d % of one core/m);
-  assert.match(text, /^Teams ended for a minute: the browser alone 300 MB private, back after \d\.\d s and 18 s of processor time$/m);
-  assert.equal((await w.c.state()).wait, 0);
+  assert.match(text, /^after 10 minutes: 900 MB private, processor 0\.\d % of one core .* \| with everything loaded: 1400 MB private/m);
+  assert.match(text, /^stays open: 900 MB private, .*\(minute 60\)$/m);
+  assert.match(text, /^opens for each look, every 5 minutes: 300 MB private between the looks, .* 18 s of processor time, so 216 s in an hour/m);
+});
+
+test("saves memory: open only for a look, but as long as something is under way or the user needs it", async () => {
+  const [group] = CHATS, w = await listening(group);
+  await w.c.runs(5);
+  assert.equal(await w.run(100), "asleep");
+  assert.equal((await w.c.state()).nextLook > w.now, true);
+  const opens = w.count("open"), asleepAt = w.now;
+  while ((await w.c.state()).phase === "asleep") await w.run(1);
+  assert.ok(w.now - asleepAt < 5 * MINUTE && w.count("open") === opens + 1);
+  assert.equal(await w.run(60), "asleep", "nothing new");
+  // A message meanwhile is told at the next look, and once.
+  w.message(group);
+  await w.run(6 * 60);
+  assert.deepEqual([await w.heard(), w.pushes.length], [["Ada Launch"], 1]);
+  while ((await w.c.state()).phase !== "asleep") await w.run(1);
+  // The user opens the page: it wakes for them, and sleeps again later.
+  assert.equal((await w.c.chats()).chats.length, 2);
+  assert.equal(await w.run(30), "on");
+  assert.equal(await w.run(120), "asleep");
+  await w.c.runs(0);
+  await w.run(20);
+  assert.equal(await w.run(20 * 60), "on");
+  assert.equal(w.count("log"), 0);
 });

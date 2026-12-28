@@ -17,6 +17,7 @@ import type { CallInfo, PluginContext } from "@pkm/sdk";
 import type { CdpEvent } from "./cdp.js";
 import { judge, judgeMark, type Mark, type Write } from "./gate.js";
 import type { Memory } from "./memory.js";
+import { leanPatterns, skipOf } from "./lean.js";
 import type { Identity } from "./model.js";
 import type { BrowserWindow } from "./window.js";
 
@@ -142,6 +143,7 @@ export class PluginApps {
     this.sendsStopped.delete(w.id);
     this.writes.delete(w.id);
     this.marks.delete(w.id);
+    this.counts.delete(w.id);
     const cookies = this.carried.get(identity);
     this.carried.delete(identity);
     if (cookies) await w.setCookies(cookies).catch(() => undefined);
@@ -163,7 +165,7 @@ export class PluginApps {
 
   /** Hidden pages go nowhere but to the app and its sign-in; a page they open in a new tab is closed. */
   private async guard(w: BrowserWindow, site: Site) {
-    const marks = [...site.readMarks, ...site.sends].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks];
+    const marks = [...site.readMarks, ...site.sends].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks, ...leanPatterns()], workers = [...marks, ...leanPatterns()];
     const like = (list: string[]) => list.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, ".")).join(".*"), "i")), isMark = like(site.readMarks), isSend = like(site.sends);
     const send = (method: string, params: Record<string, unknown>, session?: string) => w.cdp.send(method, params, session, 10_000).catch(() => undefined);
     w.cdp.on((e: CdpEvent) => {
@@ -179,20 +181,27 @@ export class PluginApps {
           return;
         }
         if (isSend.some(r => r.test(String(request?.url ?? "")))) { void this.sending(w, e, answer); return; }
+        const skip = skipOf(String(e.params.resourceType ?? ""), String(request?.url ?? ""));
+        if (skip) {
+          if (this.full.has(w.identity.id)) return void send("Fetch.continueRequest", { requestId }, e.sessionId);
+          this.count(w, "skipped");
+          return skip.answer === "ok" ? answer(200, "{}") : void send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, e.sessionId);
+        }
         const main = w.tabs.has(frameId), kind = kindOf(site, String(request?.url ?? ""));
         if (!main || kind === "app" || kind === "sign-in") void send("Fetch.continueRequest", { requestId }, e.sessionId);
         else {
           this.blocked.add(w.id);
           void send("Fetch.fulfillRequest", { requestId, responseCode: 204 }, e.sessionId);
         }
-      } else if (e.method === "Target.attachedToTarget" && e.params.targetInfo?.type === "page") {
+      } else if (e.method === "Network.loadingFinished") this.count(w, "bytes", Number(e.params.encodedDataLength) || 0);
+      else if (e.method === "Target.attachedToTarget" && e.params.targetInfo?.type === "page") {
         if (w.tabs.size > 1) void w.closeTab(e.params.targetInfo.targetId).catch(() => undefined);
         else void send("Fetch.enable", { patterns }, e.params.sessionId);
       }
     });
     await Promise.all(w.pageSessions().map(s => send("Fetch.enable", { patterns }, s)));
     // A page's own workers send through the page; service and shared workers on their own.
-    await w.guardWorkers(session => send("Fetch.enable", { patterns: marks }, session));
+    await w.guardWorkers(session => send("Fetch.enable", { patterns: workers }, session));
   }
   /** The app wants to send something: gate.ts decides. What passes is followed until its server has answered. */
   private async sending(w: BrowserWindow, e: CdpEvent, answer: (code: number, body: string) => void) {
@@ -225,6 +234,12 @@ export class PluginApps {
     write!.key = v.key;
     await go("Fetch.continueRequest", { interceptResponse: true });
   }
+  /** Browsers whose hidden page loads everything, to compare. */
+  private full = new Set<string>();
+  /** Since the app was opened last: requests left out, and what the page loaded, when that is measured. */
+  private counts = new Map<string, { skipped: number; bytes: number }>();
+  private count(w: BrowserWindow, what: "skipped" | "bytes", n = 1) { const c = this.counts.get(w.id) ?? { skipped: 0, bytes: 0 }; c[what] += n; this.counts.set(w.id, c); }
+
   /** The app wants to say that something was read. */
   private async marking(w: BrowserWindow, e: CdpEvent, answer: (code: number, body: string) => void) {
     const { requestId, request, responseStatusCode, responseErrorReason } = e.params, mark = this.marks.get(w.id) ?? null;
@@ -356,7 +371,7 @@ export class PluginApps {
     if (w) await w.sync().catch(() => undefined);
     const page = w ? kindOf(SITES[app.site], w.listTabs().find(t => t.active)?.url ?? "") : null;
     return { access, ...(app.allowedAt ? { allowedAt: app.allowedAt } : {}), ...(app.stopped ? { stopped: app.stopped } : {}), write: await this.writeAccess(app), ...(app.write?.allowedAt ? { writeSince: app.write.allowedAt } : {}), browser: { id: browser.id, name: browser.name }, window: !w ? "closed" : w.options.headless ? "hidden" : "yours", page,
-      ...(w ? { since: w.startedAt, forSignIn: this.forSignIn.has(w.id), blocked: this.blocked.has(w.id), readMarksStopped: this.unread.get(w.id) ?? 0, sendsStopped: this.sendsStopped.get(w.id) ?? 0 } : {}), ...(w && memory ? { memory: await this.host.memory(w).catch(() => null), cpuSeconds: await cpuSeconds(w) } : {}) };
+      ...(w ? { since: w.startedAt, forSignIn: this.forSignIn.has(w.id), blocked: this.blocked.has(w.id), readMarksStopped: this.unread.get(w.id) ?? 0, sendsStopped: this.sendsStopped.get(w.id) ?? 0, ...(this.counts.get(w.id) ?? {}) } : {}), ...(w && memory ? { memory: await this.host.memory(w).catch(() => null), cpuSeconds: await cpuSeconds(w) } : {}) };
   }
 
   /** Ask the user. `browser`: one of theirs; without it one is made for this app once they allowed it. */
@@ -476,8 +491,11 @@ export class PluginApps {
   }
   private waking = new Map<string, NodeJS.Timeout>();
 
-  /** Hidden and kept open. A window the user has open stays theirs; one PKM opened for signing in is put away. */
-  open(plugin: string) {
+  /**
+   * Hidden and kept open. A window the user has open stays theirs; one PKM opened for signing in is put away. `full`: with pictures and
+   * the like (lean.ts), `measure`: count what the page loads. Both from the next time the app is opened.
+   */
+  open(plugin: string, how: { full?: boolean; measure?: boolean } = {}) {
     return this.inTurn(plugin, async () => {
       const app = await this.allowed(plugin), site = SITES[app.site], ctx = this.host.ctx();
       if (!app.wanted || app.stopped) { app.wanted = true; delete app.stopped; await this.save(); }
@@ -487,6 +505,7 @@ export class PluginApps {
         await this.leave(w);
         w = undefined;
       }
+      if (how.full) this.full.add(app.browser); else if (how.full === false) this.full.delete(app.browser);
       if (!w) {
         w = await this.host.launch(ctx, { identity: app.browser, headless: true }, `plugin:${plugin}`);
         // The user was faster and has it as a window.
@@ -494,7 +513,12 @@ export class PluginApps {
       }
       await w.sync();
       const kind = kindOf(site, w.listTabs()[0]?.url ?? "");
-      if (kind === "loading" || kind === "other") await w.cdp.send("Page.navigate", { url: site.start }, w.sessionOf().sessionId, 30_000);
+      if (kind !== "loading" && kind !== "other") return;
+      this.counts.delete(w.id);
+      const { sessionId } = w.sessionOf();
+      // Nothing of what was loaded is kept for this.
+      await w.cdp.send(how.measure ? "Network.enable" : "Network.disable", how.measure ? { maxTotalBufferSize: 0, maxResourceBufferSize: 0 } : {}, sessionId, 10_000).catch(() => undefined);
+      await w.cdp.send("Page.navigate", { url: site.start }, sessionId, 30_000);
     });
   }
 
@@ -586,7 +610,7 @@ export function appApi(apps: PluginApps, host: Host) {
     /** The user's browsers, to choose one: names only. */
     browsers: m(async plugin => ({ browsers: host.identities().filter(i => !i.burn && [null, plugin].includes(apps.ownerOf(i.id))).map(i => ({ id: i.id, name: i.name })) })),
     ask: m(async (plugin, p, name) => apps.ask(plugin, await name(), p)),
-    open: m(async plugin => { await apps.open(plugin); return after(plugin); }),
+    open: m(async (plugin, p) => { await apps.open(plugin, { ...(typeof p.full === "boolean" ? { full: p.full } : {}), measure: p.measure === true }); return after(plugin); }),
     rest: m(async plugin => { await apps.rest(plugin); return after(plugin); }),
     show: m(async plugin => { await apps.show(plugin); return after(plugin); }),
     close: m(async plugin => { await apps.close(plugin); return after(plugin); }),

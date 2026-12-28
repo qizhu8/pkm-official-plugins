@@ -5,7 +5,7 @@
   const call = (method, args = {}) => PKM.capability("pkm.teams", method, args);
   const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
   const LICENCE = "https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License";
-  const TONE = { off: "idle", asked: "warn", starting: "idle", on: "ok", "sign-in": "warn", window: "warn", refused: "err", "no-list": "err", changed: "err", stopped: "warn", failed: "err" };
+  const TONE = { off: "idle", asked: "warn", starting: "idle", on: "ok", asleep: "ok", "sign-in": "warn", window: "warn", refused: "err", "no-list": "err", changed: "err", stopped: "warn", failed: "err" };
   const KINDS = ["person", "group", "meeting", "channel"], ICON = { person: "account", group: "organization", meeting: "calendar", channel: "megaphone" };
   const YEAR = 365 * 86_400_000, PART = 50;
   let state = null, result = "";
@@ -42,7 +42,7 @@
     $("thereRow").hidden = !s.ownThere && !s.others || !$("ownRow").hidden && !s.ownOther;
     $("ownCard").hidden = $("ownRow").hidden && $("thereRow").hidden;
     $("ownOn").checked = s.ownChat || s.ownAsking;
-    $("ownOn").disabled = s.phase !== "on" && !s.ownChat;
+    $("ownOn").disabled = !s.canList && !s.ownChat;
     $("there").checked = s.ownThere;
     $("ownText").textContent = t("tm.own.text");
     const say = s.ownAsking ? t("tm.is.asked") : s.ownOther && !s.ownChat ? t("tm.own.other", { name: s.ownOther }) : s.ownChat && last && last.end !== "sent" ? last.end === "unknown" ? t("tm.own.unknown") : t("tm.own.failed", { why: reason(last.why) }) : "";
@@ -90,7 +90,7 @@
   /** From when on, and the button. */
   function sumRow(id) {
     const span = el("select", { className: "pkm-select", ariaLabel: t("tm.sum.span") }, ...["read", "today", "week", "since"].map(v => el("option", { value: v, textContent: t(`tm.sum.${v}`) })));
-    const from = el("input", { className: "pkm-input", type: "date", ariaLabel: t("tm.sum.since") }), go = el("button", { className: "pkm-btn", textContent: t(id ? "tm.sum" : "tm.sum.all"), disabled: state.phase !== "on" || !!state.summing });
+    const from = el("input", { className: "pkm-input", type: "date", ariaLabel: t("tm.sum.since") }), go = el("button", { className: "pkm-btn", textContent: t(id ? "tm.sum" : "tm.sum.all"), disabled: !state.canList || !!state.summing });
     from.value = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
     span.value = spans.get(id) ?? "read";
     from.hidden = span.value !== "since";
@@ -200,7 +200,7 @@
     if (c.mode === "auto") out.push(...autoFields(c, field));
     out.push(el("div", { className: "tm-row" }, ...sumRow(c.id)));
     if (c.kind !== "channel") {
-      const as = v => { const b = el("button", { className: "pkm-btn", textContent: t(`tm.mark.${v}`), disabled: state.phase !== "on" }); b.onclick = () => mark(b, { id: c.id, as: v }); return b; };
+      const as = v => { const b = el("button", { className: "pkm-btn", textContent: t(`tm.mark.${v}`), disabled: !state.canList }); b.onclick = () => mark(b, { id: c.id, as: v }); return b; };
       out.push(el("div", { className: "tm-row" }, as("read"), as("unread")), el("p", { className: "tm-small", textContent: t("tm.mark.hint") }));
     }
     return el("div", { className: "tm-panel" }, ...out);
@@ -226,7 +226,7 @@
 
   function renderList() {
     const s = state;
-    $("chatCard").hidden = s.phase !== "on";
+    $("chatCard").hidden = !s.canList;
     if ($("chatCard").hidden) return;
     const chosen = new Set(s.chosen.map(c => c.id)), words = $("search").value.trim().toLowerCase(), kind = $("kind").value;
     const fits = c => (!kind || c.kind === kind) && (!words || (c.name || "").toLowerCase().includes(words));
@@ -265,7 +265,7 @@
     const s = state, on = s.phase !== "off", missing = s.browser === "missing";
     $("chip").textContent = t(`tm.chip.${s.phase}`);
     $("chip").className = `pkm-chip ${TONE[s.phase] ?? "idle"}`;
-    $("status").textContent = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : s.phase === "stopped" ? t("tm.is.stopped", { size: size(s.needed) }) : s.phase === "on" && !s.chosen.length ? t("tm.is.on.none") : t(s.phase === "sign-in" && s.open ? "tm.is.signing-in" : `tm.is.${s.phase}`);
+    $("status").textContent = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : s.phase === "stopped" ? t("tm.is.stopped", { size: size(s.needed) }) : s.phase === "asleep" ? t("tm.is.asleep", { time: new Date(s.nextLook).toLocaleTimeString(lang(), { timeStyle: "short" }), n: s.every }) : s.phase === "on" && !s.chosen.length ? t("tm.is.on.none") : t(s.phase === "sign-in" && s.open ? "tm.is.signing-in" : `tm.is.${s.phase}`);
     $("account").hidden = !s.account || !on;
     $("account").textContent = t("tm.account", { name: s.account });
     $("connect").hidden = on || missing;
@@ -302,6 +302,8 @@
     $("resultBox").hidden = !result;
     $("result").textContent = result;
     $("details").hidden = !on || s.phase === "asked";
+    if (document.activeElement !== $("runs")) { $("runs").replaceChildren(...[0, 2, 5, 10, 30].map(n => el("option", { value: String(n), textContent: n ? t("tm.runs.every", { n }) : t("tm.runs.open") }))); $("runs").value = String(s.every); }
+    $("runsText").textContent = s.every ? t("tm.runs.late", { n: s.every }) : "";
     $("switch").hidden = s.phase !== "on";
     const list = [s.writeSince && [t("tm.fact.write"), t("tm.fact.allowedText", { date: day(s.writeSince) })], s.allowedAt && [t("tm.fact.allowed"), t("tm.fact.allowedText", { date: day(s.allowedAt) })], s.listMs !== null && [t("tm.fact.start"), t("tm.seconds", { n: (s.listMs / 1000).toFixed(1) })], s.memory && [t("tm.fact.memory"), size(s.memory)], s.uses && [t("tm.fact.browser"), s.uses]].filter(Boolean);
     $("facts").hidden = !list.length;
@@ -333,6 +335,7 @@
   $("ownOn").onchange = () => act($("ownOn"), "own", { on: $("ownOn").checked });
   $("there").onchange = () => act($("there"), "own", { there: $("there").checked });
   $("model").onchange = async () => { try { models = await call("model", { model: $("model").value }); } catch (error) { fail(error); } $("model").blur(); renderSettings(); };
+  $("runs").onchange = () => { const every = Number($("runs").value); $("runs").blur(); void act(null, "runs", { every }); };
   $("limit").onchange = async () => { try { models = await call("model", { limit: Number($("limit").value) }); } catch (error) { fail(error); } };
   $("quietFrom").onchange = $("quietTo").onchange = () => { if ($("quietFrom").value && $("quietTo").value) void act(null, "auto", { from: $("quietFrom").value, to: $("quietTo").value }); };
   $("daily").onchange = () => void act(null, "summaries", { daily: $("daily").value });

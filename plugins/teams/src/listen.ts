@@ -43,6 +43,8 @@ export class Listener {
   private save = () => this.ctx.store.commit({ changes: [{ key: "listen", value: this.kept }] });
   /** Of the chats and channels to look at. */
   async ids() { return [...new Set(Object.keys((await this.all()).chosen).map(baseOf))]; }
+  /** Something was seen that is told only a little later. */
+  async fresh() { return Object.values((await this.all()).chosen).some(c => c.fresh); }
   /** How the user wants it at a place: of a thread its own choice, else that of its channel. */
   async at(to: string): Promise<{ id: string; how: How; name: string; kind: Kind } | null> {
     const { chosen } = await this.all(), id = chosen[to] ? to : baseOf(to), c = chosen[id];

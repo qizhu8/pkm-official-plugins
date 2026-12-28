@@ -80,6 +80,8 @@ export default definePlugin({
       listen: user(async (c, p) => { await c.listen(String(p.id ?? "").slice(0, 300), p); return c.state(); }),
       /** For all automatic answers: stopped or not, quiet hours, the list of what was sent. */
       auto: user(async (c, p) => { if (typeof p.stop === "boolean") await c.drafts.stop(p.stop); if (typeof p.from === "string") await c.drafts.quiet(p.from, String(p.to)); if (p.forget === true) await c.drafts.forget(); return c.state(); }),
+      /** Stays open (0), or opens every so many minutes. */
+      runs: user(async (c, p) => { await c.runs(Number(p.every)); return c.state(); }),
       folders: user(async (_c, _p, ctx) => ({ folders: await noteFolders(ctx) })),
       summarize: user(async (c, p) => { await c.summarize(String(p.id ?? "").slice(0, 300), typeof p.span === "number" ? p.span : p.span === "today" || p.span === "week" ? p.span : "read", p.older === true); return c.state(); }),
       summaries: user(async (c, p) => { if (typeof p.daily === "string") await c.summaries.setDaily(p.daily); if (typeof p.drop === "string") await c.summaries.drop(p.drop); return c.state(); }),

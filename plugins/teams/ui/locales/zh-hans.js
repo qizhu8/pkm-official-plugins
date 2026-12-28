@@ -190,5 +190,11 @@ PKM.i18n.register("zh-hans", {
   "tm.mark.hint": "标为已读后，别人可能看到“已读”。标为未读只改变你自己看到的。",
   "tm.mark.done": "已标记",
   "tm.mark.failed": "没有标记：Teams 没有接受。",
-  "tm.mark.lost": "PKM 发送你的消息时，这个聊天变成了已读，PKM 没能恢复。"
+  "tm.mark.lost": "PKM 发送你的消息时，这个聊天变成了已读，PKM 没能恢复。",
+  "tm.is.asleep": "已连接。PKM 将在 {time} 再次查看。通知和对“pkm”的回答最多晚 {n} 分钟。",
+  "tm.chip.asleep": "已连接",
+  "tm.runs": "运行方式",
+  "tm.runs.open": "快速：一直打开",
+  "tm.runs.every": "省内存：每 {n} 分钟查看一次",
+  "tm.runs.late": "通知、草稿和对“pkm”的回答最多晚 {n} 分钟。"
 });

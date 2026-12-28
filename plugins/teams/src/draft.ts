@@ -84,6 +84,8 @@ export class Drafts {
   /** The chats and threads to look at for `follow`. */
   async places() { return [...new Set([...(await this.all()).drafts.map(d => d.chat), ...this.wanted.keys()])]; }
 
+  /** Something is to be written or to go out soon. */
+  async busy() { return this.making || this.wanted.size > 0 || (await this.all()).drafts.some(d => d.state === "due" || d.state === "sending"); }
   /** What is in the chats now: marks drafts, and says what is to be done next. */
   async follow(looks: Look[]): Promise<{ make?: string; fire?: string }> {
     const k = await this.all(), now = this.now();

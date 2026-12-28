@@ -47,7 +47,8 @@ export function launchArgs(identity: Identity, userDataDir: string, o: LaunchOpt
     `--disable-features=ChromeWhatsNewUI,ChromeLabs,MediaRouter,DialMediaRouteProvider${o.plain ? ",IntensiveWakeUpThrottling" : ""}`,
   ];
   if (o.headless) args.push("--headless=new", "--hide-scrollbars");
-  if (o.plain) args.push("--disable-component-extensions-with-background-pages");
+  // Nobody sees or hears it: no moving pictures either.
+  if (o.plain) args.push("--disable-component-extensions-with-background-pages", "--force-prefers-reduced-motion");
   if (o.passwordStore) args.push(`--password-store=${o.passwordStore}`);
   if (e.locale) args.push(`--lang=${e.locale}`);
   if (e.userAgent) args.push(`--user-agent=${e.userAgent}`);
@@ -60,7 +61,7 @@ export function launchArgs(identity: Identity, userDataDir: string, o: LaunchOpt
   }
   const webrtc = e.webrtc ?? (identity.proxy ? "disable_non_proxied_udp" : "default");
   if (webrtc !== "default") args.push(`--force-webrtc-ip-handling-policy=${webrtc}`, `--webrtc-ip-handling-policy=${webrtc}`);
-  if (o.mute ?? identity.audio.mute) args.push("--mute-audio");
+  if (o.plain || (o.mute ?? identity.audio.mute)) args.push("--mute-audio");
   if (o.tabCapture) args.push("--auto-accept-this-tab-capture");
   if (o.fakeMicFile) args.push("--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${o.fakeMicFile}`);
   if (o.windowSize) args.push(`--window-size=${o.windowSize.width},${o.windowSize.height}`);
