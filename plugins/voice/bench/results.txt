@@ -6,6 +6,9 @@ paraformer-stream  load   1.6s | zh err   6.6% | en err  34.2% | mixed err  24.1
 wcpp-base-q5_1     load   1.9s | zh err  17.0% | en err   7.9% | mixed err  39.5% | after-end p50 1829 p90 1930 ms (<6s clips p50 1780) RTF 0.248 cpu-s/audio-s 0.99 peakRSS 262MB
 wcpp-small-q5_1    load   6.7s | zh err   9.5% | en err   5.1% | mixed err  27.6% | after-end p50 6754 p90 6942 ms (<6s clips p50 6602) RTF 0.901 cpu-s/audio-s 3.60 peakRSS 528MB
 [2 threads] xasr               load   2.1s | zh err   4.1% | en err   6.7% | mixed err  12.5% | after-end p50 268 p90 358 ms (<6s clips p50 183) RTF 0.035 cpu-s/audio-s 0.07 peakRSS 550MB
+[40 clips] fw-small           load   5.0s | zh err   6.8% | en err   4.6% | mixed err  27.0% | after-end p50 3924 p90 4138 ms (<6s clips p50 3891) RTF 0.511 cpu-s/audio-s 1.58 peakRSS 838MB
+[20 clips] fw-large-v3-turbo  load  34.9s | zh err   3.2% | en err   2.4% | mixed err  21.9% | after-end p50 15827 p90 16052 ms (<6s clips p50 15745) RTF 2.113 cpu-s/audio-s 7.19 peakRSS 3088MB
+[10 clips] wcpp-large-v3-turbo-q5_0 load  35.4s | zh err   4.8% | en err   0.0% | mixed err  20.9% | after-end p50 35791 p90 36304 ms (<6s clips p50 35654) RTF 5.192 cpu-s/audio-s 20.75 peakRSS 793MB
 kokoro         load  1.8s | first(short 1 sentence) zh 502 en 498 ms | normal zh 1274 en 1351 mix 1252 ms | RTF 0.303 cpu 1.22 | peakRSS 736MB | sr 24000
 kokoro-int8    load  1.7s | first(short 1 sentence) zh 2250 en 1833 ms | normal zh 5489 en 5465 mix 5278 ms | RTF 1.289 cpu 3.83 | peakRSS 584MB | sr 24000
 melo           load  3.0s | first(short 1 sentence) zh 317 en 376 ms | normal zh 745 en 918 mix 838 ms | RTF 0.220 cpu 0.88 | peakRSS 403MB | sr 44100
