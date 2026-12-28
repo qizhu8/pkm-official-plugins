@@ -16,7 +16,8 @@ function world({ store = {}, installed = true } = {}) {
     show: () => { if (w.noDisplay) throw Object.assign(new Error("no display"), { reason: "NO_DISPLAY" }); w.since = w.now; Object.assign(w.b, { window: "yours", page: "sign-in", forSignIn: true }); },
     end: () => { w.b = { access: "off", browser: null, window: "closed", page: null }; },
     rest: () => { w.b.page = "loading"; },
-    run: ({ script, args }) => ({ result: /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /consumptionHorizonBookmark|with a read mark/.test(script) ? w.report
+    "ask.write": () => ({ write: w.b.write = "allowed" }),
+    run: ({ script, args }) => ({ result: args[0]?.mode ? w.messages(args[0]) : /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /consumptionHorizonBookmark|with a read mark/.test(script) ? w.report
       : w.odd ? { ok: false, why: w.odd } : { ok: true, total: 5, names: {}, chats: args[0] ? [] : w.chats, looks: w.looks.filter(l => args[0]?.includes(l.id)) } }),
   };
   const ctx = {
@@ -49,7 +50,7 @@ test("from 0.3.1: everything of the old way is gone, and nothing is connected", 
   w.timers.add("look");
   await w.c.migrate();
   await w.c.start();
-  assert.deepEqual([w.store, [...w.timers], (await w.c.state()).phase, w.calls], [{ form: 4 }, [], "off", ["browsers"]]);
+  assert.deepEqual([w.store, [...w.timers], (await w.c.state()).phase, w.calls.filter(c => c !== "trust.list")], [{ form: 4 }, [], "off", ["browsers"]]);
   assert.deepEqual((await w.c.state()).own.map(b => b.name), ["My Teams"]);
 });
 
@@ -173,7 +174,7 @@ async function listening(...chosen) {
   w.chats = CHATS;
   await w.connected();
   await w.run(120);
-  for (const c of chosen) await w.c.listen(c.id, "tell");
+  for (const c of chosen) await w.c.listen(c.id, { mode: "tell", mention: false, scope: "all" });
   w.looks = chosen.map(c => ({ id: c.id, at: w.now - 1000, read: 0, mine: false, from: "Ada" }));
   await w.run(30);
   /** A message now; `read` when the user read it at once elsewhere. */
@@ -215,11 +216,54 @@ test("one's own message, one read elsewhere and one found late are no news; a bu
   assert.deepEqual([(await w.heard()).length, w.pushes.length], [before, 2]);
 });
 
+test("mentions and threads: only what the user wants to hear, from Teams' own marks", async () => {
+  const channel = { id: "19:c@thread.tacv2", kind: "channel", name: "Orion › Launch", at: 1, unread: false }, group = CHATS[0], w = world();
+  w.list = LIST();
+  w.chats = [channel, group];
+  let all = [];
+  w.messages = ({ id, mode, after }) => {
+    const [base, only] = id.split(";messageid="), mine = all.filter(m => m.chat === base && (!only || m.root === Number(only))), roots = [...new Set(mine.map(m => m.root))];
+    const threads = roots.map(root => ({ root, title: `Thread ${root}`, at: 0, count: 1, mine: mine.some(m => m.root === root && (m.mine || m.me)) }));
+    return { ok: true, newest: mine.length ? { id: mine.at(-1).id, mine: mine.at(-1).mine } : null, stored: 1, oldest: 1, threads, list: mode === "threads" ? [] : mine.filter(m => m.id > after) };
+  };
+  await w.connected();
+  await w.run(120);
+  /** Somebody writes; then a minute goes by. */
+  const say = async (chat, root, more = {}) => { all.push({ chat, root, id: w.now, mine: false, from: "Ada", text: "", ...more }); w.looks = [...w.looks.filter(l => l.id !== chat), { id: chat, at: w.now, read: 0, mine: false, from: "Ada" }]; const before = (await w.c.state()).heard.length; await w.run(45); return (await w.c.state()).heard.length - before; };
+  await say(channel.id, 1); await say(group.id, undefined);
+  await w.c.listen(channel.id, { mode: "tell" });
+  await w.c.listen(group.id, { mode: "tell" });
+  let chosen = (await w.c.state()).chosen;
+  assert.deepEqual(chosen.map(c => [c.mention, c.all, c.scope]), [[true, false, "mine"], [true, false, "mine"]], "in busy places only mentions, at first");
+  await w.run(40);
+  assert.deepEqual([await say(channel.id, 1), await say(channel.id, 1, { all: true }), await say(channel.id, 1, { me: true }), await say(group.id), await say(group.id, undefined, { me: true })], [0, 0, 1, 0, 1]);
+  await w.c.listen(channel.id, { all: true });
+  assert.equal(await say(channel.id, 5, { all: true }), 0, "a thread the user is not in");
+  assert.equal(await say(channel.id, 1, { all: true }), 1);
+  await w.c.listen(channel.id, { mention: false });
+  assert.deepEqual([await say(channel.id, 5), await say(channel.id, 1)], [0, 1], "threads the user is in");
+  await w.c.listen(channel.id, { scope: "all" });
+  assert.equal(await say(channel.id, 5), 1);
+  // One thread chosen by itself: heard once, also when the channel is off.
+  await assert.rejects(w.c.listen(`${channel.id};messageid=9`, { mode: "tell" }), /does not have this thread/);
+  await w.c.listen(`${channel.id};messageid=5`, { mode: "tell" });
+  await w.run(40);
+  assert.equal(await say(channel.id, 5), 1);
+  await w.c.listen(channel.id, { mode: "off" });
+  assert.deepEqual([await say(channel.id, 1), await say(channel.id, 5)], [0, 1]);
+  assert.equal((await w.c.state()).chosen.find(c => c.thread).name, "Orion › Launch › Thread 5");
+  // Who is mentioned cannot be read any more: told, after a while.
+  w.messages = () => ({ ok: false, why: "no store of messages" });
+  assert.equal(await say(group.id), 0);
+  await w.run(180);
+  assert.equal((await w.c.state()).heard.filter(h => h.name === "Launch").length, 2);
+});
+
 test("a chat switched off, seven days, and disconnecting delete what was kept", async () => {
   const [group, person] = CHATS, w = await listening(group, person);
   w.message(group); w.message(person); await w.run(60);
   assert.equal((await w.heard()).length, 2);
-  await w.c.listen(group.id, "off");
+  await w.c.listen(group.id, { mode: "off" });
   assert.ok(!JSON.stringify(w.store).includes("Launch"));
   w.now += 8 * 24 * 60 * MINUTE;
   await w.run(40);

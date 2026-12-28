@@ -1,8 +1,8 @@
-// What may be answered from the own chat and how, the user's other computers, and the rules for drafts. With a real browser:
-// kernel.e2e.test.mjs.
+// What may be answered from the own chat and how, the user's other computers. With a real browser:
+// kernel.e2e.test.mjs. Drafts and automatic answers: answers.test.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answer, commandOf, Drafts, OwnChat, readPeer, tidy, waiting } from "../dist/index.js";
+import { answer, commandOf, OwnChat, readPeer, waiting } from "../dist/index.js";
 
 const MINUTE = 60_000;
 const approval = (id, more = {}) => ({ id, version: `v-${id}`, level: "tap", title: `Codex wants ${id}`, owner: "pkm.mcp", action: "tools.invoke", resource: "x", createdAt: 1, detail: { kind: "command", action: `Run ${id}`, arguments: { command: `run ${id}` }, askedBy: { name: "Codex" } }, ...more });
@@ -121,62 +121,4 @@ test("what another computer says is checked", () => {
   assert.equal(r.here.waiting.length, 1);
   assert.deepEqual([r.here.waiting[0].key, r.here.waiting[0].choices.length, r.here.waiting[0].body.en.length <= 1201], ["h2/approval:1#v", 1, true]);
   for (const bad of [null, {}, { v: 2 }, { v: 1, here: null }]) assert.equal(readPeer(bad, "h2", "L"), null);
-});
-
-// ---- drafts -----------------------------------------------------------------------------------------------------------------------
-function desk() {
-  const w = world(), chat = "19:p@unq.gbl.spaces";
-  Object.assign(w, { look: { id: chat, at: w.now, read: 0, mine: false, from: "Kim" }, text: "Yes, gladly.", asked: 0, out: [], result: { state: "sent" }, has: true });
-  const call = w.ctx.call;
-  w.ctx.fanout = async (_c, method) => ({ results: [{ provider: "p", ok: true, value: method === "describe" ? { kind: "copilot", label: "P", configured: true, auth: "ok", embeddings: false } : { models: [{ id: "m", label: "M", status: "active", capabilities: { tools: true } }] } }] });
-  w.ctx.call = async (cap, method, p, o) => cap === "pkm.model" ? (w.asked++, { text: w.text }) : cap === "pkm.attention" ? (w.cards = p.items, {}) : call(cap, method, p, o);
-  w.start = () => w.d = new Drafts(w.ctx, () => w.now, { read: async () => ({ ok: true, newest: { id: w.look.at, mine: w.look.mine }, stored: 1, list: [{ id: w.look.at, mine: w.look.mine, from: "Kim", text: w.has ? "Lunch?" : "" }] }), look: async () => w.look, send: async (c, t) => { w.out.push([c, t]); return w.result; }, account: async () => "Sam · s@x" }, () => undefined);
-  w.start();
-  w.come = () => { w.look = { ...w.look, at: w.now, mine: false }; w.d.want(chat, "Kim", "person", w.now); };
-  w.pass = async s => { for (let i = 0; i < s; i += 5) { w.now += 5000; const next = await w.d.follow([w.look]); if (next) await w.d.make(next); } return (await w.d.state()).drafts; };
-  return w;
-}
-test("a draft is made once the chat is quiet, and not when the user answered or nothing is needed", async () => {
-  const w = desk();
-  w.come();
-  assert.equal((await w.pass(25)).length, 0);
-  w.look = { ...w.look, at: w.now }; // one more line
-  assert.equal((await w.pass(25)).length, 0);
-  const [d] = await w.pass(15);
-  assert.deepEqual([d.text, d.state, w.asked, "chat" in d], ["Yes, gladly.", "ready", 1, false]);
-  w.look = { ...w.look, at: w.now + 1, mine: true };
-  assert.deepEqual(await w.pass(5), [], "the user answered in Teams");
-  w.come(); w.look.mine = true;
-  assert.deepEqual([await w.pass(60), w.asked], [[], 1]);
-  w.text = "NONE"; w.come();
-  assert.deepEqual([await w.pass(60), w.asked], [[], 2]);
-  w.has = false; w.come();
-  await w.pass(60);
-  assert.deepEqual([(await w.d.state()).draftFailed.why, w.asked], ["no-text", 2]);
-});
-test("only the shown text goes out; not certain is not sent again; a restart in between is not certain", async () => {
-  const w = desk();
-  w.come();
-  let [d] = await w.pass(40);
-  const card = w.cards[0], respond = (action, state = card.ask.state, text) => w.d.respond({ key: card.key, action, state, text });
-  assert.equal((await respond("send", "another state")).state, "stale");
-  w.look = { ...w.look, at: w.now + 1 };
-  assert.deepEqual([(await respond("send")).state, w.out.length], ["stale", 0], "something newer came");
-  assert.equal((await w.d.send(d.id, d.text)).state, "outdated");
-  await w.d.renew(d.id);
-  [d] = (await w.d.state()).drafts;
-  assert.equal(d.state, "ready");
-  w.result = { state: "not-sent", why: "draft" };
-  assert.deepEqual(await w.d.send(d.id, "Mine\u202e now"), { state: "not-sent", why: "draft" });
-  assert.deepEqual((await w.d.state()).drafts.map(x => [x.state, x.text]), [["ready", "Mine now"]]);
-  w.result = { state: "unknown" };
-  await w.d.send(d.id, d.text);
-  assert.deepEqual([(await w.d.send(d.id, d.text)).state, w.out.length], ["unknown", 2], "never a second time");
-  assert.deepEqual(w.cards[0].ask.actions.map(a => a.id), ["drop"]);
-  w.store.drafts.drafts[0].state = "sending";
-  w.start();
-  assert.equal((await w.d.state()).drafts[0].state, "unknown");
-  w.now += 25 * 60 * MINUTE;
-  assert.deepEqual(await w.pass(5), []);
-  assert.equal(tidy("```\nHi\tthere\n\n\n\nBye\u0007\n```"), "Hi there\n\nBye");
 });
