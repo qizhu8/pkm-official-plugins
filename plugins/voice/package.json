@@ -1,0 +1,21 @@
+{
+  "name": "@pkm/plugin-voice",
+  "version": "0.1.0-beta.1",
+  "description": "PKM speaks: what needs you, what finished, a text read aloud, on the user's own computer.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p . && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js && esbuild src/engine/main.ts --bundle --platform=node --format=esm --outfile=dist/engine.js && node -e \"fs.copyFileSync('src/voice.ps1','dist/voice.ps1')\" && pkm-plugin pin .",
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@pkm/sdk": "^1.103.0"
+  },
+  "pkm": {
+    "optional": true,
+    "minKernel": "0.1.0",
+    "platforms": [
+      "any"
+    ]
+  }
+}

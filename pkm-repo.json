@@ -48,6 +48,14 @@
       "plugins": [
         "pkm.phone-notify"
       ]
+    },
+    {
+      "id": "voice",
+      "name": "Voice (Preview)",
+      "description": "PKM speaks: when something needs you, when a Chat or a job finished or failed, and it reads replies and notes aloud. With the voice of Windows or macOS, or a local voice you can download. No microphone, no cloud, no tokens. Off until you switch it on.",
+      "plugins": [
+        "pkm.voice"
+      ]
     }
   ]
 }

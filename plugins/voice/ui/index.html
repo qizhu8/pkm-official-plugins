@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="vo.title">Voice</title>
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <style>
+    .vo-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
+    .vo-grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+    .vo-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); min-width: 0; }
+    .vo-stack > * { min-width: 0; }
+    .vo-stack p { margin: 0; overflow-wrap: anywhere; }
+    .vo-card { margin-top: 0; }
+    .vo-card h3 { margin: 0; font-size: var(--pkm-fs-m); }
+    .vo-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--pkm-gap-s); align-items: center; cursor: pointer; }
+    .vo-switch > small { grid-column: 2; }
+    .vo-chats { display: grid; gap: 6px; min-width: 0; }
+    .vo-list:empty { display: none; }
+    .vo-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+    .vo-list > li { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
+    .vo-now { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; border-top: 1px solid var(--pkm-border); padding-top: var(--pkm-gap-m); }
+    .vo-times { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
+    .vo-times input { min-width: 0; }
+    input[type="range"] { width: 100%; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="pkm-view">
+    <div class="pkm-content">
+      <div class="pkm-section-head vo-row">
+        <h2 class="vo-grow" data-i18n="vo.title">Voice</h2>
+        <span id="chip" class="pkm-chip"></span>
+      </div>
+      <div class="vo-stack">
+        <div class="pkm-card vo-stack vo-card">
+          <label class="vo-switch"><input id="on" type="checkbox" role="switch"><strong data-i18n="vo.on"></strong><small class="pkm-muted" data-i18n="vo.on.text"></small></label>
+          <p id="where" role="status"></p>
+          <p id="better" class="pkm-muted" data-i18n="vo.better" hidden></p>
+          <p id="trouble" class="pkm-form-note warn" hidden></p>
+          <div class="vo-row">
+            <button id="try" class="pkm-btn primary" data-i18n="vo.try"></button>
+            <button id="silence" class="pkm-btn"></button>
+            <span id="said" class="pkm-muted" role="status"></span>
+          </div>
+          <div id="nowBox" class="vo-now" hidden>
+            <span class="codicon codicon-unmute" aria-hidden="true"></span>
+            <span id="nowText" class="vo-grow"></span>
+            <span id="nowPart" class="pkm-muted"></span>
+            <button id="pause" class="pkm-btn"></button>
+            <button id="stop" class="pkm-btn" data-i18n="vo.stop"></button>
+          </div>
+        </div>
+        <div id="whatCard" class="pkm-card vo-stack vo-card">
+          <h3 data-i18n="vo.what"></h3>
+          <label class="vo-switch"><input id="needs" type="checkbox" role="switch"><span data-i18n="vo.needs"></span><small class="pkm-muted" data-i18n="vo.needs.text"></small></label>
+          <label class="vo-switch"><input id="done" type="checkbox" role="switch"><span data-i18n="vo.done"></span><small class="pkm-muted" data-i18n="vo.done.text"></small></label>
+          <label class="vo-switch"><input id="others" type="checkbox" role="switch"><span data-i18n="vo.others"></span><small class="pkm-muted" data-i18n="vo.others.text"></small></label>
+          <label id="machinesRow" class="vo-switch"><input id="machines" type="checkbox" role="switch"><span data-i18n="vo.machines"></span><small class="pkm-muted" data-i18n="vo.machines.text"></small></label>
+          <div class="vo-chats">
+            <p data-i18n="vo.chats"></p>
+            <ul id="chats" class="vo-list"></ul>
+            <select id="addChat" class="pkm-select" data-i18n-aria-label="vo.chats.add"></select>
+          </div>
+        </div>
+        <div id="sourceCard" class="pkm-card vo-stack vo-card" hidden>
+          <h3 data-i18n="vo.asked"></h3>
+          <ul id="sources" class="vo-list"></ul>
+        </div>
+        <div id="howCard" class="pkm-card vo-stack vo-card">
+          <h3 data-i18n="vo.how"></h3>
+          <div class="pkm-form-row">
+            <label><span data-i18n="vo.where"></span><select id="place" class="pkm-select"></select></label>
+            <label><span data-i18n="vo.voice"></span><select id="voice" class="pkm-select"></select></label>
+          </div>
+          <div class="pkm-form-row">
+            <label><span id="speedLabel" data-i18n="vo.speed"></span><input id="speed" type="range" min="0.6" max="2" step="0.1"></label>
+            <label><span id="volumeLabel" data-i18n="vo.volume"></span><input id="volume" type="range" min="0.1" max="1" step="0.1"></label>
+          </div>
+          <div class="vo-row">
+            <label class="vo-row"><input id="quiet" type="checkbox" role="switch"><span data-i18n="vo.quiet"></span></label>
+            <span class="vo-times">
+              <input id="from" class="pkm-input" type="time" data-i18n-aria-label="vo.quiet.from">
+              <span class="pkm-muted" data-i18n="vo.quiet.to"></span>
+              <input id="to" class="pkm-input" type="time" data-i18n-aria-label="vo.quiet.to">
+            </span>
+          </div>
+          <p class="pkm-muted" data-i18n="vo.quiet.text"></p>
+          <p id="mic" class="pkm-muted"></p>
+        </div>
+        <div class="pkm-card vo-stack vo-card">
+          <h3 data-i18n="vo.local"></h3>
+          <p class="pkm-muted" data-i18n="vo.local.text"></p>
+          <div class="vo-row"><span id="localState" class="vo-grow"></span><button id="get" class="pkm-btn"></button><button id="removeVoice" class="pkm-btn" data-i18n="vo.local.remove"></button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

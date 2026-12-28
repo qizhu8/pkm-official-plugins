@@ -1,0 +1,206 @@
+// The plugin on the SDK's test host with a pretend computer voice: what it says about PKM's events, who may let it
+// speak, another machine, sound for other plugins, the download. Nothing makes a sound.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { PkmCallError } from "@pkm/sdk";
+import { createTestHost } from "@pkm/sdk/testing";
+import plugin, { catalog, fromWav, Here, install, pick, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
+import { loadPlugin } from "../../../test-support/pkm.mjs";
+
+const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const until = async (what, check, ms = 5000) => { for (const end = Date.now() + ms; ;) { const v = await check(); if (v) return v; if (Date.now() > end) assert.fail(`no ${what} in time`); await new Promise(r => setTimeout(r, 10)); } };
+const stub = (id, capabilities) => ({ manifest: { schema: "pkm.plugin/v3", id, name: id, version: "1.0.0", apiVersion: 3, runtime: "node", entry: "x.js", provides: { capabilities: Object.fromEntries(Object.keys(capabilities).map(c => [c, 1])) } }, definition: { capabilities } });
+function computer({ langs = ["zh-CN", "en-US"], mic = false } = {}) {
+  const c = { kind: "system", said: [], mic, fail: null, voices: async () => { if (c.fail) throw new Error(c.fail); return langs.map(l => ({ id: l, name: `Voice ${l}`, langs: [l], kind: "system" })); },
+    speak: async text => { c.last = text; const pcm = Buffer.alloc(320, 1); pcm.text = text; c.made = (c.made ?? 0) + 1; return { pcm, rate: 16_000 }; },
+    play: async sound => { c.said.push(c.next?.shift() ?? c.last); void sound; await new Promise(r => setTimeout(r, 5)); }, micInUse: async () => c.mic, stop() {} };
+  return c;
+}
+async function world(t, { voice = computer(), options = {}, attention = [], chats = {} } = {}) {
+  useOptions({ host: voice, joinMs: 30, machines: async () => [], ...options });
+  const w = { voice, attention, chats, portal: async () => ({}) };
+  const definition = { ...plugin, activate: ctx => { w.ctx = ctx; return plugin.activate(ctx); } };
+  const host = await createTestHost([await loadPlugin(here).then(p => ({ ...p, definition })),
+    stub("pkm.settings", { "pkm.attention": { list: () => ({ items: w.attention, mutes: w.mutes ?? [] }) }, "pkm.settings": { get: () => ({ value: "auto" }) } }),
+    stub("pkm.chat", { "pkm.chat": { get: ({ chatId }) => w.chats[chatId], list: () => ({ chats: Object.entries(w.chats).map(([id, c]) => ({ id, title: c.chat.title })) }) } }),
+    stub("pkm.portal-network", { "pkm.portal": { "plugin.call": p => w.portal(p) } })]);
+  t.after(() => host.close?.());
+  const call = (method, params = {}, caller, more) => host.call("pkm.voice", method, params, caller, more);
+  return Object.assign(w, { host, call, said: voice?.said, quiet: async () => { await new Promise(r => setTimeout(r, 150)); return voice.said; } });
+}
+const on = { on: true, quiet: null };
+
+test("Needs You: what was there before is not told, what comes is, once; approvals only by their title", async t => {
+  const w = await world(t, { attention: [{ key: "pkm.chat/old", ref: "r0", requiresAction: true, visible: true, reason: "Old thing" }] });
+  await w.host.emit("attention.changed", {}, "pkm.settings");
+  assert.deepEqual(await w.quiet(), [], "off until the user switches it on");
+  await w.call("set", on);
+  const ask = { key: "pkm.chat/goal:1", ref: "r1", requiresAction: true, visible: true, reason: "x", ask: { title: { en: "Is this the goal?", "zh-hans": "目标对吗？" }, from: { name: "Tone study" }, essence: "SECRET DETAIL" } };
+  w.attention.push(ask, { key: "pkm.x/muted", ref: "r2", requiresAction: true, visible: true, muted: true, reason: "Muted" });
+  for (let i = 0; i < 2; i++) await w.host.emit("attention.changed", {}, "pkm.settings");
+  await until("sentence", () => w.said.length);
+  await w.host.emit("attention.changed", {}, "pkm.settings");
+  assert.deepEqual(await w.quiet(), ["Tone study asks: Is this the goal?"]);
+  // Put aside and taken back: it is no news. An approval: its title, unless the user muted it or decided at once.
+  const all = w.attention.splice(0);
+  await w.host.emit("attention.changed", {}, "pkm.settings");
+  w.attention.push(...all);
+  await w.host.emit("attention.changed", {}, "pkm.settings");
+  w.mutes = [{ approvals: ["m"] }];
+  for (const id of ["m", "fast", "slow"]) await w.host.emit("pkm.approval.changed", { id, state: "pending", owner: "pkm.x", title: `Write the ${id} file`, detail: "SECRET" }, "kernel");
+  await w.host.emit("pkm.approval.changed", { id: "fast", state: "approved", owner: "pkm.x" }, "kernel");
+  await until("approval", () => w.said.length > 1);
+  assert.deepEqual((await w.quiet()).slice(1), ["This needs you: Write the slow file."]);
+  assert.ok(!JSON.stringify(w.host.storeOf("pkm.voice")).includes("goal?"), "nothing that was said is stored");
+});
+
+test("Chats: long ones and failures, with the first sentence; a worker's and a quick answer are not told; a chosen Chat is read", async t => {
+  const reply = (id, more) => ({ chat: { title: id, ...more.chat }, messages: [{ role: "assistant", id: `m-${id}`, status: "complete", elapsedMs: 90_000, content: "Done. All **12** sections are written. More.", ...more.reply }] });
+  const w = await world(t, { chats: { long: reply("Weekly report", {}), quick: reply("Quick", { reply: { elapsedMs: 4000 } }), bad: reply("Import", { reply: { status: "failed", elapsedMs: 10 } }), worker: reply("Worker", { chat: { worker: { parentChatId: "long" } } }), mine: reply("Diary", { reply: { elapsedMs: 100, content: "First.\n\n```\nx\n```\nLast." } }) } });
+  await w.call("set", { ...on, chat: { id: "mine", title: "Diary", on: true } });
+  for (const id of ["quick", "worker", "long"]) await w.host.emit("chat.session.idle", { sessionId: id }, "pkm.chat");
+  await until("sentence", () => w.said.length);
+  assert.deepEqual(await w.quiet(), ["Weekly report is finished. Done. All 12 sections are written."]);
+  await w.host.emit("chat.session.idle", { sessionId: "bad" }, "pkm.chat");
+  await w.host.emit("workflows.actions.run", { runId: "1", actionId: "ops/nightly-backup", state: "failed" }, "pkm.workflows");
+  await until("sentence", () => w.said.length === 2);
+  assert.equal(w.said[1], "Two tasks failed.");
+  w.voice.next = ["First.", "There is code here.", "Last."];
+  await w.host.emit("chat.session.idle", { sessionId: "mine" }, "pkm.chat");
+  await until("reading", () => w.said.length === 5);
+  assert.equal(w.voice.last, "Last.");
+});
+
+test("other plugins and agents: the user's yes once, a limit a minute, no secrets; only the user reads, tests and switches", async t => {
+  const w = await world(t);
+  assert.equal((await w.call("announce", { text: "Hi" })).state, "off");
+  await w.call("set", on);
+  await assert.rejects(w.call("announce", { text: "the password is hunter2hunter2" }), /key or a password/);
+  assert.equal((await w.call("announce", { text: "I may." })).state, "queued", "the user needs no permission");
+  for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "test", "set", "stop", "silence", "take", "piece", "state"])
+    await assert.rejects(w.call(method, { text: "x" }, undefined, { actor }), /Only you/, `${method} by ${actor}`);
+  const agent = (text, key) => w.call("announce", { text, key }, undefined, { actor: "mcp:external/session-1" });
+  const asked = await agent("The build is green.");
+  assert.equal(asked.state, "waiting-for-you");
+  assert.deepEqual(await agent("Again."), asked, "it asks once");
+  assert.match(w.host.approvals("pending")[0].title, /agent or program “external” wants to speak/);
+  await w.host.decideApproval(asked.approval, "approve");
+  await until("yes", async () => (await w.call("state")).sources[0].state === "allowed");
+  const states = [];
+  for (let i = 0; i < 7; i++) states.push((await agent(`Step ${i}.`, `s${i}`)).state);
+  assert.deepEqual(states, [...Array(6).fill("queued"), "limited"]);
+  await w.call("source", { id: "mcp:external", state: "blocked" });
+  assert.equal((await agent("Hello?", "z")).state, "blocked");
+});
+
+test("another machine of mine speaks here; nobody else does, and the switches here count", async t => {
+  const w = await world(t), tool = async (args, actor = "plugin:pkm.portal-network") => JSON.parse((await plugin.tools.voice_say(args, w.ctx, { actor, caller: actor.startsWith("plugin:") ? actor.slice(7) : null })).content[0].text).state;
+  const peer = { hostId: "h1", alias: "devbox", ownership: "mine" }, say = (more = {}) => ({ op: "say", id: "v1", sentences: ["Backup failed."], lang: "en", kind: "announcement", keys: ["job:9"], portalPeer: peer, ...more });
+  assert.equal(await tool(say(), "mcp:external"), "refused");
+  assert.equal(await tool(say({ portalPeer: { ...peer, ownership: "guest" } })), "refused");
+  assert.equal(await tool(say()), "off");
+  await w.call("set", on);
+  assert.equal(await tool(say()), "taken");
+  assert.equal(await tool(say({ id: "v2" })), "known", "the same event told by two machines");
+  await until("sentence", () => w.said.length);
+  assert.deepEqual(await w.quiet(), ["Backup failed."]);
+  await w.call("silence", { on: true });
+  assert.equal(await tool(say({ keys: ["job:10"] })), "silent");
+});
+
+test("a server hands the words to the user's computer; without an answer nobody repeats them", async t => {
+  const machines = async () => [{ hostId: "nas", alias: "nas", os: "linux", online: true }, { hostId: "pc", alias: "DESKTOP", os: "win32", online: true }];
+  const w = await world(t, { voice: null, options: { host: null, windowTimes: { take: 40, start: 50, silent: 50 }, machines } }), sent = [], offers = () => w.host.published.filter(e => e.topic === "voice.window" && e.payload.op === "offer").length;
+  let answer = "taken";
+  w.portal = async p => { sent.push(p); if (answer instanceof Error) throw answer; return { result: { content: [{ type: "text", text: JSON.stringify({ state: answer }) }] } }; };
+  await w.call("set", on);
+  await w.call("announce", { text: "The backup is finished.", key: "a" });
+  await until("call", () => sent.length);
+  assert.deepEqual([sent[0].node, sent[0].tool, sent[0].arguments.sentences, offers()], ["pc", "voice_say", ["The backup is finished."], 0]);
+  assert.equal((await w.call("state")).now.where, "machine:DESKTOP");
+  await w.call("stop");
+  await until("stop there", () => sent.at(-1).arguments.op === "stop");
+  // It does not speak there (switched off): a PKM window may. No answer in time: it may be speaking, so nobody else does.
+  for (const [a, windows] of [["off", 1], ["quiet", 1], [new PkmCallError("dispatched-unresolved", "no answer"), 1], [new PkmCallError("failed", "NOT_A_MEMBER"), 2]]) {
+    answer = a;
+    const n = sent.length;
+    await w.call("announce", { text: "Next.", key: String(a) + windows });
+    await until("call", () => sent.length > n);
+    await until("end", async () => !(await w.call("now")).now);
+    assert.equal(offers(), windows, String(a));
+  }
+});
+
+test("sound for other plugins: WAV, the sentences in order; the voice fits the language", async t => {
+  const w = await world(t);
+  const r = await w.host.call("pkm.speech", "synthesize", { text: "你好。Hello there.", format: "wav" }), wav = fromWav(await w.host.readBlob(r.blob));
+  assert.deepEqual([r.mime, wav.rate, wav.pcm.length, w.voice.made], ["audio/wav", 16_000, 640, 2]);
+  assert.deepEqual(await w.host.call("pkm.speech", "status"), { ready: true, languages: ["zh", "en"], local: false, transcribe: false });
+  assert.equal(pick([{ id: "a", langs: ["en-GB"] }, { id: "b", langs: ["en-US"] }, { id: "c", langs: ["zh-HK"] }], "看一下 README").id, "c");
+  assert.equal(pick([{ id: "a", langs: ["en-US"] }], "你好"), null);
+  const poor = await world(t, { voice: computer({ langs: ["en-US"] }) });
+  await assert.rejects(poor.host.call("pkm.speech", "synthesize", { text: "你好" }), /no voice for Chinese/);
+});
+
+test("Pause stops in the sentence and starts it again; Stop is at once", async () => {
+  const played = [];
+  const player = { play: (s, signal) => new Promise((resolve, reject) => { played.push(s.n); const t = setTimeout(resolve, 150); signal.addEventListener("abort", () => { clearTimeout(t); reject(new Error("stopped")); }); }) };
+  let n = 0, gate = null, open;
+  const output = new Here(player, { speak: async () => ({ pcm: Buffer.alloc(2), rate: 16_000, n: ++n }), volume: () => 1 }), abort = new AbortController(), at = [];
+  player.play = (orig => (s, signal) => orig({ n: at.at(-1) }, signal))(player.play);
+  const ended = output.play({ id: "x", sentences: ["a", "b", "c"], lang: "en", kind: "reading", keys: [] }, { signal: abort.signal, at: i => at.push(i), paused: () => gate });
+  await new Promise(r => setTimeout(r, 200));
+  gate = new Promise(r => { open = r; });
+  await new Promise(r => setTimeout(r, 250));
+  assert.deepEqual(played, [0, 1]);
+  gate = null; open();
+  await until("the sentence again", () => played.length === 3);
+  abort.abort();
+  const began = Date.now();
+  assert.equal(await ended, "stopped");
+  assert.ok(Date.now() - began < 60);
+  assert.deepEqual(played, [0, 1, 1]);
+});
+
+test("the Windows process: its lines, a voice for the language, plain ASCII, an answer that never comes, its end", async t => {
+  const dir = fs.mkdtempSync(path.join(here, "tests/.scratch-")), file = path.join(dir, "fake.mjs");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const wav = toWav({ pcm: Buffer.alloc(3200), rate: 16_000 }).toString("base64");
+  fs.writeFileSync(file, `import readline from "node:readline"; const log = [];
+readline.createInterface({ input: process.stdin }).on("line", l => { log.push(l); const m = JSON.parse(l), say = o => console.log(JSON.stringify({ n: m.n, ...o }));
+  if (/[^\\x20-\\x7e]/.test(l)) return say({ error: "not ascii" });
+  if (m.op === "voices") say({ voices: [{ id: "H", name: "Huihui", lang: "zh-CN" }, { id: "Z", name: "Zira", lang: "en-US" }] });
+  else if (m.op === "speak") say(m.text === "die" ? process.exit(3) : { wav: "${wav}", voice: m.voice, rate: m.rate }); else if (m.op === "mic") say({ used: true }); else if (m.op !== "play" || true) say({}); }).on("close", () => process.exit(0));`);
+  const w = new WindowsHost("", [process.execPath, [file]]);
+  t.after(() => w.stop());
+  assert.deepEqual((await w.voices()).map(v => v.langs[0]), ["zh-CN", "en-US"]);
+  const sound = await w.speak("看一下 “README”。", { speed: 1.2 });
+  assert.deepEqual([sound.rate, sound.pcm.length], [16_000, 3200]);
+  assert.equal(await w.micInUse(), true);
+  const began = Date.now();
+  await w.play(sound, new AbortController().signal);
+  assert.ok(Date.now() - began >= 100, "it is busy as long as the sound lasts");
+  await assert.rejects(w.speak("die", { speed: 1 }), /stopped/);
+  assert.equal((await w.speak("again", { speed: 1 })).rate, 16_000, "a new one is started");
+});
+
+test("the download: exact files only, all or nothing, out of the package, removable", async t => {
+  const dir = fs.mkdtempSync(path.join(here, "tests/.scratch-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const entry = (name, data) => { const h = Buffer.alloc(512); h.write(name, 0); h.write(data.length.toString(8).padStart(11, "0"), 124); h.write("0", 156); h.write("ustar", 257); return Buffer.concat([h, data, Buffer.alloc((512 - data.length % 512) % 512)]); };
+  const tgz = gzipSync(Buffer.concat([entry("package/README.md", Buffer.from("x")), entry("package/sherpa-onnx.node", Buffer.from("addon")), Buffer.alloc(1024)])), model = Buffer.from("model"), sha = b => createHash("sha256").update(b).digest("hex");
+  assert.deepEqual([...untar(Buffer.concat([entry("a/b", Buffer.from("hello"))]))].map(e => [e.name, e.data.toString()]), [["a/b", "hello"]]);
+  const parts = [{ id: "runtime", version: "1", name: "r", licence: "x", source: "y", files: [{ name: "runtime.tgz", url: "https://a/r", bytes: tgz.length, sha256: sha(tgz), unpack: /\.node$/ }] }, { id: "tts", version: "1", name: "v", licence: "x", source: "y", files: [{ name: "model.onnx", url: "https://a/m", bytes: model.length, sha256: sha(model) }] }];
+  const ctx = { dataDir: dir, call: async () => ({}) }, seen = [], served = { "https://a/r": tgz, "https://a/m": Buffer.from("m0del") }, get = async url => new Response(served[url]);
+  await assert.rejects(install(ctx, parts, { signal: new AbortController().signal, report: () => {}, fetch: get }), /not the published file/);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "voice")), ["runtime-1"], "the damaged part left nothing");
+  served["https://a/m"] = model;
+  await install(ctx, parts, { signal: new AbortController().signal, report: (d, n) => seen.push([d, n]), fetch: get });
+  assert.deepEqual([seen, fs.readdirSync(path.join(dir, "voice/runtime-1")).sort(), fs.readdirSync(path.join(dir, "voice")).sort()], [[[5, 5]], ["part.json", "sherpa-onnx.node"], ["runtime-1", "tts-1"]]);
+  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.equal(catalog(p).length, p === "win32-x64" ? 1 : 2, p);
+});
