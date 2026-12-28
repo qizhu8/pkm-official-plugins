@@ -13,8 +13,8 @@ import { ANSWER, TOOL } from "./status.js";
 import { Connection, TeamsError, type Options } from "./service.js";
 
 /** For tests. */
-export { Connection } from "./service.js";
-export { inspect, enough, leaks, WORDS } from "./check.js";
+export { enough, Connection } from "./service.js";
+export { inspect, leaks, WORDS } from "./check.js";
 export { Listener } from "./listen.js";
 export { Drafts, linkOf, tidy } from "./draft.js";
 export { parseLink } from "./link.js";
