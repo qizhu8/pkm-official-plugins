@@ -419,9 +419,16 @@ export class Connection {
       canCheck: BETA && kept.on && ready && !this.resting, canList: this.phase === "on" && !this.resting, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
-      canWrite: BETA && this.phase === "on" && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test,
+      others: await this.others(), canWrite: BETA && this.phase === "on" && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test,
       wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, ...await this.listener.state(), ...await this.own.state(), ...await this.drafts.state() };
   }
+
+  /** Has the user other computers with PKM? Asked at most once a minute. */
+  private async others(): Promise<boolean> {
+    if (this.now() - this.asked.at > 60_000) this.asked = { at: this.now(), yes: await this.ctx.call<{ peerTrust?: Record<string, { ownership?: string }> }>("pkm.portal", "trust.list", {}, { deadlineMs: 3000 }).then(r => Object.values(r.peerTrust ?? {}).some(p => p.ownership === "mine"), () => false) };
+    return this.asked.yes;
+  }
+  private asked = { at: 0, yes: false };
 
   // ---- the chats ----------------------------------------------------------------------------------------------------------------
 

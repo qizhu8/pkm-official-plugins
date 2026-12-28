@@ -19,12 +19,70 @@
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   const icon = name => el("span", { className: `codicon codicon-${name}`, ariaHidden: "true" });
 
-  function row(c, on) {
-    const box = el("input", { type: "checkbox", role: "switch", checked: on });
-    box.onchange = () => void listen(box, c);
-    const name = c.name || t("tm.noName");
-    return el("li", {}, el("label", { title: name }, box, icon(ICON[c.kind]), el("span", { className: "tm-name", textContent: name })), el("span", { className: "tm-when pkm-muted", textContent: c.at ? when(c.at) : "" }));
+  function row(c, mode) {
+    const name = c.name || t("tm.noName"), modes = c.kind === "channel" ? ["off", "tell"] : ["off", "tell", "draft"];
+    const pick = el("select", { className: "pkm-select", ariaLabel: t("tm.mode.of", { name }) }, ...modes.map(m => el("option", { value: m, textContent: t(`tm.mode.${m}`) })));
+    pick.value = mode;
+    pick.onchange = () => void listen(pick, c);
+    return el("li", {}, el("span", { className: "tm-line", title: name }, icon(ICON[c.kind]), el("span", { className: "tm-name", textContent: name })), el("span", { className: "tm-when pkm-muted", textContent: c.at ? when(c.at) : "" }), pick);
   }
+  const reason = why => t(`tm.why.${["draft", "changed", "no-line", "not-ready", "not-allowed", "stopped", "newer"].includes(why) ? why : "failed"}`);
+
+  /** The own chat, and (on every computer of the user) whether answers from there count here. */
+  function renderOwn() {
+    const s = state, last = s.ownLast;
+    $("ownRow").hidden = s.phase === "off" || s.phase === "asked";
+    $("thereRow").hidden = !s.ownThere && !s.others || !$("ownRow").hidden && !s.ownOther;
+    $("ownCard").hidden = $("ownRow").hidden && $("thereRow").hidden;
+    $("ownOn").checked = s.ownChat || s.ownAsking;
+    $("ownOn").disabled = s.phase !== "on" && !s.ownChat;
+    $("there").checked = s.ownThere;
+    $("ownText").textContent = t("tm.own.text");
+    const say = s.ownAsking ? t("tm.is.asked") : s.ownOther && !s.ownChat ? t("tm.own.other", { name: s.ownOther }) : s.ownChat && last && last.end !== "sent" ? last.end === "unknown" ? t("tm.own.unknown") : t("tm.own.failed", { why: reason(last.why) }) : "";
+    $("ownState").hidden = !say || $("ownRow").hidden;
+    $("ownState").textContent = say;
+  }
+
+  // ---- drafts: what the user types here stays while the page is drawn again
+  const typed = new Map();
+  function renderDrafts() {
+    const s = state, say = s.drafting ? t("tm.drafting") : s.draftFailed ? t(`tm.draft.none.${["no-text", "many"].includes(s.draftFailed.why) ? s.draftFailed.why : "model"}`, { name: s.draftFailed.name }) : "";
+    $("draftCard").hidden = !s.drafts.length && !say;
+    $("draftState").hidden = !say;
+    $("draftState").textContent = say;
+    if ($("drafts").contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA" && s.drafts.some(d => d.id === document.activeElement.dataset.draft && d.state === "ready")) return;
+    $("drafts").replaceChildren(...s.drafts.map(d => {
+      const editing = typed.has(d.id) && d.state === "ready", busy = d.state === "sending";
+      const box = editing ? el("textarea", { className: "pkm-textarea", value: typed.get(d.id), maxLength: 4000, ariaLabel: t("tm.draft.to", { name: d.name }) }) : el("p", { className: "tm-text", textContent: d.text });
+      if (editing) { box.dataset.draft = d.id; box.oninput = () => typed.set(d.id, box.value); }
+      const button = (key, cls, run) => { const b = el("button", { className: `pkm-btn ${cls}`.trim(), textContent: t(key), disabled: busy }); b.onclick = () => run(b); return b; };
+      const note = d.state === "outdated" ? t("tm.draft.outdated") : d.state === "unknown" ? t("tm.draft.unknown") : busy ? t("tm.draft.sending") : d.why ? t("tm.draft.failed", { why: reason(d.why) }) : "";
+      return el("div", { className: "tm-draft" }, el("strong", { textContent: t("tm.draft.to", { name: d.name }) }), box, note ? el("p", { className: d.state === "ready" || d.state === "unknown" ? "" : "pkm-muted", role: "status", textContent: note }) : "",
+        el("div", { className: "tm-row" }, ...(d.state === "ready" || busy ? [button("tm.draft.send", "primary", b => draftDo(b, "draft.send", { id: d.id, text: typed.get(d.id) ?? d.text })),
+          ...(editing ? [] : [button("tm.draft.edit", "", () => { typed.set(d.id, d.text); renderDrafts(); document.querySelector(`textarea[data-draft="${d.id}"]`)?.focus(); })])] : []),
+        ...(d.state === "outdated" ? [button("tm.draft.renew", "primary", b => draftDo(b, "draft.renew", { id: d.id }))] : []), button("tm.draft.drop", "", b => draftDo(b, "draft.drop", { id: d.id }))));
+    }));
+  }
+  async function draftDo(button, method, args) {
+    const restore = PKM.busy(button);
+    document.activeElement?.blur?.();
+    try {
+      const { result: r, ...now } = await call(method, args);
+      Object.assign(state, now);
+      if (r?.state === "sent") PKM.toast(t("tm.draft.sent"), { icon: "check" });
+      if (method !== "draft.send" || r?.state === "sent") typed.delete(args.id);
+    } catch (error) { fail(error); } finally { restore(); render(); }
+  }
+  let models = null;
+  function renderModel() {
+    const on = state.chosen.some(c => c.mode === "draft");
+    $("modelRow").hidden = !on || !models;
+    if (on && !models) void call("models").then(m => { models = m; renderModel(); }, () => {});
+    if (!on || !models) return;
+    $("model").replaceChildren(el("option", { value: "", textContent: models.used && !models.picked ? t("tm.model.auto", { name: models.used }) : t("tm.model.pkm") }), ...models.models.map(m => el("option", { value: m.id, textContent: m.label })));
+    $("model").value = models.picked;
+  }
+
   function renderList() {
     const s = state, ready = s.phase === "on";
     $("chatCard").hidden = !ready && !s.chosen.length;
@@ -32,9 +90,9 @@
     const chosen = new Map(s.chosen.map(c => [c.id, c])), words = $("search").value.trim().toLowerCase(), kind = $("kind").value;
     const fits = c => (!kind || c.kind === kind) && (!words || (c.name || "").toLowerCase().includes(words));
     // The chosen ones first, with what is known of them from the list; then the others, the newest first.
-    const known = new Map((chats ?? []).map(c => [c.id, c])), mine = s.chosen.map(c => ({ ...c, at: 0, ...known.get(c.id) })).filter(fits);
+    const known = new Map((chats ?? []).map(c => [c.id, c])), mine = s.chosen.map(c => ({ ...c, at: 0, ...known.get(c.id), mode: c.mode })).filter(fits);
     const rest = (chats ?? []).filter(c => !chosen.has(c.id) && fits(c)), recent = rest.filter(c => c.at > Date.now() - YEAR), shown = old ? rest : recent;
-    $("list").replaceChildren(...mine.map(c => row(c, true)), ...shown.slice(0, most).map(c => row(c, false)));
+    $("list").replaceChildren(...mine.map(c => row(c, c.mode)), ...shown.slice(0, most).map(c => row(c, "off")));
     $("more").hidden = shown.length <= most;
     $("more").textContent = t("tm.more", { n: shown.length - most });
     $("old").hidden = old || shown.length > most || rest.length === recent.length;
@@ -50,9 +108,9 @@
     try { chats = (await call("chats")).chats; trouble = ""; } catch (error) { trouble = error?.message ?? String(error); } finally { loading = false; }
     renderList();
   }
-  async function listen(box, c) {
-    box.disabled = true;
-    try { state = await call("listen", { id: c.id, on: box.checked }); } catch (error) { fail(error); }
+  async function listen(pick, c) {
+    pick.disabled = true;
+    try { state = await call("listen", { id: c.id, mode: pick.value }); } catch (error) { fail(error); }
     render();
   }
 
@@ -80,6 +138,14 @@
     }));
     $("before").hidden = on;
     $("rules").replaceChildren(t("tm.note.rules"), " ", Object.assign(document.createElement("a"), { href: LICENCE, target: "_blank", rel: "noreferrer", textContent: t("tm.note.licence") }));
+    renderOwn();
+    renderDrafts();
+    renderModel();
+    $("chatsText").textContent = t("tm.chats.text");
+    const r = s.test?.result;
+    $("test").hidden = !s.canWrite;
+    $("testState").hidden = !r && !(s.write === "asked" && !s.ownAsking);
+    $("testState").textContent = r ? r.state === "sent" ? t("tm.test.sent") : r.state === "unknown" ? t("tm.own.unknown") : t("tm.test.failed", { why: reason(r.why) }) : t("tm.is.asked");
     $("newCard").hidden = !s.heard.length;
     $("news").replaceChildren(...s.heard.map(h => el("li", {}, icon(ICON[h.kind]), el("span", { className: "tm-grow", textContent: h.kind === "person" ? h.name || h.from : t("tm.news", { name: h.from || t("tm.somebody"), chat: h.name }) }), el("span", { className: "tm-when pkm-muted", textContent: when(h.at) }))));
     renderList();
@@ -90,7 +156,7 @@
     $("result").textContent = result;
     $("details").hidden = !on || s.phase === "asked";
     $("switch").hidden = s.phase !== "on";
-    const list = [s.allowedAt && [t("tm.fact.allowed"), t("tm.fact.allowedText", { date: new Date(s.allowedAt).toLocaleDateString(document.documentElement.lang || undefined, { dateStyle: "medium" }) })], s.listMs !== null && [t("tm.fact.start"), t("tm.seconds", { n: (s.listMs / 1000).toFixed(1) })], s.memory && [t("tm.fact.memory"), size(s.memory)], s.uses && [t("tm.fact.browser"), s.uses]].filter(Boolean);
+    const list = [s.writeSince && [t("tm.fact.write"), t("tm.fact.allowedText", { date: new Date(s.writeSince).toLocaleDateString(document.documentElement.lang || undefined, { dateStyle: "medium" }) })], s.allowedAt && [t("tm.fact.allowed"), t("tm.fact.allowedText", { date: new Date(s.allowedAt).toLocaleDateString(document.documentElement.lang || undefined, { dateStyle: "medium" }) })], s.listMs !== null && [t("tm.fact.start"), t("tm.seconds", { n: (s.listMs / 1000).toFixed(1) })], s.memory && [t("tm.fact.memory"), size(s.memory)], s.uses && [t("tm.fact.browser"), s.uses]].filter(Boolean);
     $("facts").hidden = !list.length;
     $("facts").replaceChildren(...list.map(([label, value]) => {
       const row = document.createElement("div");
@@ -115,6 +181,10 @@
   $("search").oninput = $("kind").onchange = () => { most = PART; renderList(); };
   $("more").onclick = () => { most += PART * 2; renderList(); };
   $("old").onclick = () => { old = true; renderList(); };
+  $("ownOn").onchange = () => act($("ownOn"), "own", { on: $("ownOn").checked });
+  $("there").onchange = () => act($("there"), "own", { there: $("there").checked });
+  $("model").onchange = async () => { try { models = await call("model", { model: $("model").value }); } catch (error) { fail(error); } renderModel(); };
+  $("test").onclick = () => act($("test"), "test");
   $("reopen").onclick = () => act($("reopen"), "reopen");
   $("forget").onclick = () => act($("forget"), "forget");
   $("connect").onclick = () => act($("connect"), "connect");

@@ -555,3 +555,20 @@ test("cookie values never leave for a paired browser or phone, only for the user
   for (const [method, params] of [["cookies.value", { name: "a", domain: "x" }], ["cookies.export", { id: "x" }], ["network.har", { id: "x", secrets: true }], ["storage.value", { id: "x", origin: "https://x", key: "k" }]])
     await assert.rejects(async () => handlers[method](params, {}, browser), { code: "COMPUTER_ONLY" }, method);
 });
+
+test("what leaves a plugin's browser: one message, to that chat, with exactly that text", async () => {
+  const { judge, plainOf } = await load("gate");
+  const url = id => `https://teams.cloud.microsoft/api/chatsvc/emea/v1/users/ME/conversations/${encodeURIComponent(id)}/messages`, chat = "19:a_b@unq.gbl.spaces", text = "Hi <b> & \u201cyou\u201d\nline 2 \ud83d\ude42";
+  const w = () => ({ id: "1", to: chat, text, until: 100, passed: 0, stopped: 0 }), body = (more = {}) => JSON.stringify({ content: "<p>Hi &lt;b&gt; &amp;&nbsp;\u201cyou\u201d<br>line 2 <img alt=\"\ud83d\ude42\" src=x></p>", messagetype: "RichText/Html", clientmessageid: "7", properties: { files: "[]", mentions: [] }, ...more });
+  const of = (write, method, u, b, now = 1) => { const v = judge(write, method, u, b, now); return v.why ?? v.do; };
+  assert.equal(of(w(), "POST", url(chat), body()), "pass");
+  assert.equal(of({ ...w(), passed: 1, key: "7" }, "POST", url(chat), body()), "pass", "Teams' own repeat of the same message");
+  for (const [why, args] of Object.entries({
+    "no write under way": [null, "POST", url(chat), body()], "a second message": [{ ...w(), passed: 1, key: "6" }, "POST", url(chat), body()], "another chat": [w(), "POST", url("19:other@thread.v2"), body()],
+    "another text": [w(), "POST", url(chat), body({ content: "<p>Hi</p>" })], "not a new message": [w(), "PUT", `${url(chat)}/17`, body()], "the message has another form": [w(), "POST", url(chat), "what?"],
+    "something is attached": [w(), "POST", url(chat), body({ properties: { files: '[{"a":1}]' } })] })) assert.equal(of(...args), why);
+  assert.equal(of(w(), "POST", url(chat), body(), 101), "no write under way", "late");
+  assert.equal(of(w(), "DELETE", `${url(chat)}/17`, null), "not a new message");
+  assert.deepEqual([of(null, "GET", url(chat), null), of(null, "POST", url(chat), '{"messagetype":"Control/Typing"}'), of(null, "POST", url("48:drafts"), body()), of(null, "POST", url("48:notes"), body())], ["read", "quiet", "quiet", "no write under way"]);
+  assert.equal(plainOf("<p>a&#39;b &#x41;</p><p>c</p>"), "a'b A c");
+});

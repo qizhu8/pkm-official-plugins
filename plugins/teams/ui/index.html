@@ -24,8 +24,17 @@
     .tm-list > li:first-child { border-top: 0; }
     .tm-list label { display: flex; align-items: center; gap: var(--pkm-gap-s); flex: 1 1 0; min-width: 0; cursor: pointer; }
     .tm-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tm-list select { flex: none; }
+    .tm-list .tm-line { display: flex; align-items: center; gap: var(--pkm-gap-s); flex: 1 1 0; min-width: 0; }
+    .tm-switch { display: flex; align-items: flex-start; gap: var(--pkm-gap-s); cursor: pointer; }
+    .tm-switch input { flex: none; margin-top: 3px; }
+    .tm-draft { display: grid; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) 0; border-top: 1px solid var(--pkm-border); min-width: 0; }
+    .tm-draft:first-child { border-top: 0; padding-top: 0; }
+    .tm-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+    .tm-draft textarea { width: 100%; box-sizing: border-box; min-height: 90px; }
     .tm-when { flex: none; font-size: var(--pkm-fs-s); }
     #search { flex: 1 1 160px; min-width: 0; }
+    @media (max-width: 520px) { #list .tm-when { display: none; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -53,13 +62,33 @@
           <li data-i18n="tm.note.only"></li>
           <li id="rules"></li>
         </ul>
+        <div id="ownCard" class="pkm-card tm-stack tm-card" hidden>
+          <label id="ownRow" class="tm-switch"><input id="ownOn" type="checkbox" role="switch"><span class="tm-grow"><strong data-i18n="tm.own.title"></strong><br><span id="ownText" class="pkm-muted"></span></span></label>
+          <label id="thereRow" class="tm-switch"><input id="there" type="checkbox" role="switch"><span class="tm-grow" data-i18n="tm.there"></span></label>
+          <p id="ownState" role="status" hidden></p>
+        </div>
+        <div id="checkCard" class="pkm-card tm-stack tm-card" hidden>
+          <p id="checkText"></p>
+          <div class="tm-row"><button id="check" class="pkm-btn" data-i18n="tm.check"></button><button id="test" class="pkm-btn" data-i18n="tm.test"></button></div>
+          <p id="testState" role="status" hidden></p>
+          <div id="resultBox" class="tm-stack" hidden>
+            <pre id="result" class="tm-result" tabindex="0"></pre>
+            <div class="tm-row"><button id="copy" class="pkm-btn" data-i18n="tm.copy"></button></div>
+          </div>
+        </div>
+        <div id="draftCard" class="pkm-card tm-stack tm-card" hidden>
+          <h3 data-i18n="tm.drafts"></h3>
+          <p id="draftState" class="pkm-muted" role="status" hidden></p>
+          <div id="drafts"></div>
+        </div>
         <div id="newCard" class="pkm-card tm-stack tm-card" hidden>
           <div class="tm-row"><h3 class="tm-grow" data-i18n="tm.new"></h3><button id="forget" class="pkm-btn" data-i18n="tm.forget"></button></div>
           <ul id="news" class="tm-list"></ul>
         </div>
         <div id="chatCard" class="pkm-card tm-stack tm-card" hidden>
           <h3 data-i18n="tm.chats"></h3>
-          <p class="pkm-muted" data-i18n="tm.chats.text"></p>
+          <p id="chatsText" class="pkm-muted"></p>
+          <label id="modelRow" class="tm-row" hidden><span data-i18n="tm.model"></span><select id="model" class="pkm-select tm-grow"></select></label>
           <div class="tm-row">
             <input id="search" class="pkm-input" type="search" data-i18n-placeholder="tm.search" data-i18n-aria-label="tm.search" autocomplete="off">
             <select id="kind" class="pkm-select" data-i18n-aria-label="tm.kind"></select>
@@ -67,14 +96,6 @@
           <p id="listState" class="pkm-muted" role="status" hidden></p>
           <ul id="list" class="tm-list"></ul>
           <div class="tm-row"><button id="more" class="pkm-btn" hidden></button><button id="old" class="pkm-btn" hidden></button></div>
-        </div>
-        <div id="checkCard" class="pkm-card tm-stack tm-card" hidden>
-          <p id="checkText"></p>
-          <div class="tm-row"><button id="check" class="pkm-btn" data-i18n="tm.check"></button></div>
-          <div id="resultBox" class="tm-stack" hidden>
-            <pre id="result" class="tm-result" tabindex="0"></pre>
-            <div class="tm-row"><button id="copy" class="pkm-btn" data-i18n="tm.copy"></button></div>
-          </div>
         </div>
         <details id="details" class="pkm-details" hidden>
           <summary data-i18n="tm.details"></summary>

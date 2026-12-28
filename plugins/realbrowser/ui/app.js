@@ -126,12 +126,15 @@
         el("span", { className: "pkm-title", textContent: i.name }),
         ...(i.burn || agentsOf(i).length ? [el("span", {}, i.burn ? el("span", { className: "codicon codicon-flame", title: t("rb.private") }) : null,
           agentsOf(i).length ? el("span", { className: "codicon codicon-robot", title: t("rb.agentActive") }) : null)] : []),
+        ...(i.usedBy ? [el("span", { className: "codicon codicon-plug", title: t("rb.usedBy", { name: userName(i) }) })] : []),
         el("span", { className: "pkm-meta", textContent: i.program.name }));
       item.onclick = () => { if (selected !== i.id) { selected = i.id; live = null; draftSites = []; } render(); };
       item.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.onclick(); } };
       return item;
     }));
   }
+  /** The plugin a browser is for. */
+  const userName = i => ({ "pkm.teams": "Teams" })[i.usedBy] ?? i.usedBy;
   const agentsOf = i => state.grants.filter(g => g.identityId === i.id);
 
   // Only where there is nothing to open a browser with: no Chrome, Edge or Chromium, and no downloaded engine.
@@ -152,6 +155,8 @@
     const w = windowOf(i);
     setText($("name"), i.name);
     $("name").title = i.name;
+    $("usedBy").hidden = !i.usedBy;
+    if (i.usedBy) setText($("usedBy"), t("rb.usedBy.text", { name: userName(i) }));
     $("state").hidden = $("close").hidden = !w;
     $("headProgram").hidden = !w;
     for (const b of [$("headProgram"), $("startProgram")]) {

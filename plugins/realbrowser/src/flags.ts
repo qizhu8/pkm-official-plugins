@@ -42,7 +42,9 @@ export function launchArgs(identity: Identity, userDataDir: string, o: LaunchOpt
   const args = [
     "--remote-debugging-pipe", `--user-data-dir=${userDataDir}`, "--no-first-run", "--no-default-browser-check",
     // Chromium for Testing would otherwise nag about being a test build and offer to sync.
-    "--disable-sync", "--disable-features=ChromeWhatsNewUI,ChromeLabs,MediaRouter,DialMediaRouteProvider",
+    "--disable-sync",
+    // A page that stays hidden may run its timers only once a minute; an app that is listened to there would lag. Once a second stays.
+    `--disable-features=ChromeWhatsNewUI,ChromeLabs,MediaRouter,DialMediaRouteProvider${o.plain ? ",IntensiveWakeUpThrottling" : ""}`,
   ];
   if (o.headless) args.push("--headless=new", "--hide-scrollbars");
   if (o.plain) args.push("--disable-component-extensions-with-background-pages");
