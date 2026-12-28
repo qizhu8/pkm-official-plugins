@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 38,
+  "sequence": 39,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1107,9 +1107,26 @@
     {
       "id": "pkm.voice",
       "name": "Voice",
-      "description": "Optional (Preview): PKM speaks. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. It uses the voices of Windows or macOS, or a local voice you can download. No microphone, no cloud, no tokens. Off until you switch it on.",
+      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. Voices of Windows or macOS, or a local voice; the speech model is a download.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.2.0-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "2960b03bcdb019037db44b6908cc8dd7595937ee8b4f85c270276cba9d055331",
+            "size": 201503,
+            "path": "artifacts/pkm.voice-0.2.0-beta.1.tgz"
+          },
+          "manifestSha256": "45519160cb4532c58e63c495c78c22d7494594bdb7edae0e542062ff2bb0f90b",
+          "publishedAt": "2026-12-28T10:48:45.081Z"
+        },
         {
           "version": "0.1.0-beta.1",
           "channel": "prerelease",
@@ -1484,8 +1501,15 @@
     {
       "id": "voice",
       "name": "Voice (Preview)",
-      "description": "PKM speaks: when something needs you, when a Chat or a job finished or failed, and it reads replies and notes aloud. With the voice of Windows or macOS, or a local voice you can download. No microphone, no cloud, no tokens. Off until you switch it on.",
+      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. With the voice of Windows or macOS, or a local voice; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
+        {
+          "version": "1.1.0",
+          "plugins": {
+            "pkm.voice": "0.2.0-beta.1"
+          },
+          "changelog": "pkm.voice 0.2.0-beta.1"
+        },
         {
           "version": "1.0.0",
           "plugins": {
@@ -1496,5 +1520,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T08:59:25.718Z"
+  "generatedAt": "2026-12-28T10:48:45.081Z"
 }
