@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fakeTeams } from "../../teams/tests/support/fake-teams.mjs";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
 import { load } from "./support/load.mjs";
@@ -37,11 +38,8 @@ test("a browser that needs too much memory stays closed until the user opens it"
 
 async function setup(t, options) {
   const scratch = scratchDir("pkm-rb-app-"), teams = await fakeTeams(scratch, options), proxy = await startProxy({ hosts: teams.hosts });
-  const display = process.env.DISPLAY;
-  delete process.env.DISPLAY; delete process.env.WAYLAND_DISPLAY;
-  const root = path.join(scratch, "root"), k = await startKernel(root);
-  if (display) process.env.DISPLAY = display;
-  t.after(async () => { await k.stop().catch(() => undefined); await proxy.close(); await teams.close(); fs.rmSync(scratch, { recursive: true, force: true }); });
+  const root = path.join(scratch, "root"), k = await startKernel(root, [], { DISPLAY: undefined, WAYLAND_DISPLAY: undefined });
+  atEnd(t, async () => { await k.stop().catch(() => undefined); await proxy.close(); await teams.close(); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
   const install = await firstParty(k, scratch);
   await install(pluginDir);
   const user = path.join(scratch, "app-user"), manifest = path.join(user, "pkm-plugin.json");
@@ -63,6 +61,8 @@ async function setup(t, options) {
   return { k, teams, rb, app, as, own, other, until, root, scratch };
 }
 
+// Each has a kernel, a fake Teams and a browser of its own: they run side by side.
+describe("on a real kernel", { concurrency: true }, () => {
 test("one site, one yes, reads only on the app's page", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
   const { k, teams, rb, app, as, own, other, until, root, scratch } = await setup(t, { signIn: "redirect" });
 
@@ -137,7 +137,7 @@ test("one site, one yes, reads only on the app's page", { skip: !engine.executab
 
   // Agents: what the user granted before is over, and they do not see it.
   const mcp = await startMcp(root);
-  t.after(() => mcp.stop());
+  atEnd(t, () => mcp.stop());
   const tool = async (name, args) => { const r = await mcp.call("tools/call", { name, arguments: args }); return { error: !!r.isError, text: r.content?.[0]?.text ?? "" }; };
   const tools = (await mcp.call("tools/list", {})).tools.map(x => x.name), named = n => tools.find(x => x.endsWith(n));
   if (named("identities")) {
@@ -199,4 +199,5 @@ test("the hidden page loads no pictures, sound, fonts or reports, on none of its
   await until(() => extra().filter(l => /pic/.test(l)).length >= 80);
   for (const kind of [/\/pic\/4\.png\?viasw/, /woff/, /profilepicture/, /events\.data/]) assert.ok(extra().some(l => kind.test(l)), String(kind));
   await measure("with everything");
+});
 });

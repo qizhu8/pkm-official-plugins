@@ -6,8 +6,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm, pkmRepo, removeScratch } from "../../../test-support/pkm.mjs";
 import { simHelper } from "./support/sim.mjs";
 
@@ -78,13 +79,15 @@ const ASK = `
 
 const files = dir => !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { recursive: true }).filter(f => fs.statSync(path.join(dir, String(f))).isFile());
 
+// Each has a kernel of its own, and mostly waits: they run side by side.
+describe("on a real kernel", { concurrency: true }, () => {
 test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted task sends after the countdown; frames stay in memory", { skip, timeout: 120_000 }, async t => {
   const h = await kernelHelpers();
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-e2e-")));
-  t.after(() => removeScratch(scratch));
+  atEnd(t, () => removeScratch(scratch));
   const root = path.join(scratch, "root");
   const k = h.startKernel(root, ["--test-mode"]);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   const { dir, model } = stage(scratch, h, SEND);
   await k.call("plugins.install", { path: model, bundled: true });
   await k.call("plugins.install", { path: dir, bundled: true });
@@ -114,9 +117,9 @@ test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted ta
 test("a question and a step of the user's in the real Needs You: PKM takes both, an answer there closes the card, the step must be done here", { skip, timeout: 120_000 }, async t => {
   const h = await kernelHelpers();
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-ask-")));
-  t.after(() => removeScratch(scratch));
+  atEnd(t, () => removeScratch(scratch));
   const k = h.startKernel(path.join(scratch, "root"), ["--test-mode"]);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   const { dir, model } = stage(scratch, h, ASK);
   await (await h.firstParty(k, scratch))(path.join(pkmRepo, "plugins/settings"));
   await k.call("plugins.install", { path: model, bundled: true });
@@ -149,9 +152,9 @@ test("a question and a step of the user's in the real Needs You: PKM takes both,
 test("another plugin's task: the kernel's own record of its permission decides; an older PKM knows none, so there nobody may", { skip, timeout: 120_000 }, async t => {
   const h = await kernelHelpers();
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-asker-")));
-  t.after(() => removeScratch(scratch));
+  atEnd(t, () => removeScratch(scratch));
   const k = h.startKernel(path.join(scratch, "root"), ["--test-mode"]);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   const { dir, model } = stage(scratch, h, "");
   await k.call("plugins.install", { path: model, bundled: true });
   await k.call("plugins.install", { path: dir, bundled: true });
@@ -173,4 +176,5 @@ test("another plugin's task: the kernel's own record of its permission decides; 
   assert.equal((await without("tasks.get", { taskId })).reason, "not-yours");
   assert.equal((await known("tasks.get", { taskId })).value.task.state, "needs-grant");
   assert.equal((await known("tasks.stop", { taskId })).value.task.state, "stopped");
+});
 });

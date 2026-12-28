@@ -13,8 +13,9 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm, pkmRepo, removeScratch } from "../../../test-support/pkm.mjs";
 import { fakeBark, scanWithBark } from "./support/fake.mjs";
 
@@ -27,7 +28,7 @@ function scratchDir(t, name) {
   const base = path.join(here, "tests/.scratch");
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(base, name)));
-  t.after(() => removeScratch(dir));
+  atEnd(t, () => removeScratch(dir));
   return dir;
 }
 
@@ -67,14 +68,16 @@ async function consent(k, cap) {
 
 const parse = r => JSON.parse(r.content[0].text);
 
+// Each has kernels and a fake Bark server of its own: they run side by side.
+describe("on real kernels", { concurrency: true }, () => {
 test("one kernel: consent, test, agents and programs as sources, critical approval, PKM sources and quiet hours, invite", { skip, timeout: 180_000 }, async t => {
   const h = await kernelHelpers();
   const scratch = scratchDir(t, "one-");
   const bark = await fakeBark();
-  t.after(() => bark.close());
+  atEnd(t, () => bark.close());
   const root = path.join(scratch, "root");
   const k = await h.startSocketKernel(root, ["--test-mode"]);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   const cap = await setUp(k, scratch, h, bark);
   await k.call("plugins.install", { allowUnsigned: true, path: eventsFixture(scratch, h) });
 
@@ -200,9 +203,9 @@ test("two kernels as Mine peers: bind once, push from both, one push per shared 
   const h = await kernelHelpers();
   const scratch = scratchDir(t, "two-");
   const bark = await fakeBark();
-  t.after(() => bark.close());
+  atEnd(t, () => bark.close());
   const [linux, windows] = ["linux", "windows"].map(name => h.startKernel(path.join(scratch, name), ["--test-mode"]));
-  t.after(() => Promise.all([linux.stop(), windows.stop()]));
+  atEnd(t, () => Promise.all([linux.stop(), windows.stop()]));
   const info = (await linux.call("kernel.info")).sandbox;
   if (info.confined === "unavailable" || info.confined === "off") return t.skip("no sandbox in use here");
   const portal = (k, method, params = {}) => k.call("capabilities.call", { capability: "pkm.portal", method, params });
@@ -291,4 +294,5 @@ test("two kernels as Mine peers: bind once, push from both, one push per shared 
   assert.equal(JSON.parse((await settled("n-3")).result.content[0].text).reason, "source-muted");
   const audit = (await caps.linux("history", { limit: 10 })).entries.find(e => e.title === "Your build is ready");
   assert.equal(audit.caller, "windows", "Activity names the calling machine");
+});
 });
