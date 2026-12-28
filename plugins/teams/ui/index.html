@@ -33,8 +33,19 @@
     .tm-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
     .tm-draft textarea { width: 100%; box-sizing: border-box; min-height: 90px; }
     .tm-when { flex: none; font-size: var(--pkm-fs-s); }
+    #chosen > li, #threads > li { flex-wrap: wrap; }
+    #chosen > li > .tm-line { flex-basis: 140px; }
+    .tm-panel { display: grid; gap: var(--pkm-gap-s); flex: 1 0 100%; min-width: 0; padding: var(--pkm-gap-s) 0 var(--pkm-gap-s) 22px; }
+    .tm-panel textarea { width: 100%; box-sizing: border-box; min-height: 64px; }
+    .tm-field { display: grid; gap: 4px; }
+    .tm-field > small, .tm-small { font-size: var(--pkm-fs-s); color: var(--pkm-muted); }
+    .tm-check { display: flex; align-items: flex-start; gap: var(--pkm-gap-s); cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+    .tm-check input { flex: none; margin-top: 3px; }
+    .tm-pick { max-height: 200px; overflow: auto; display: grid; gap: 4px; }
+    .tm-points { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }
+    .tm-num { width: 7em; }
     #search { flex: 1 1 160px; min-width: 0; }
-    @media (max-width: 520px) { #list .tm-when { display: none; } }
+    @media (max-width: 520px) { #list .tm-when { display: none; } .tm-panel { padding-inline-start: 0; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -77,7 +88,7 @@
           </div>
         </div>
         <div id="draftCard" class="pkm-card tm-stack tm-card" hidden>
-          <h3 data-i18n="tm.drafts"></h3>
+          <div class="tm-row"><h3 class="tm-grow" data-i18n="tm.drafts"></h3><button id="stop" class="pkm-btn danger" hidden></button></div>
           <p id="draftState" class="pkm-muted" role="status" hidden></p>
           <div id="drafts"></div>
         </div>
@@ -85,10 +96,19 @@
           <div class="tm-row"><h3 class="tm-grow" data-i18n="tm.new"></h3><button id="forget" class="pkm-btn" data-i18n="tm.forget"></button></div>
           <ul id="news" class="tm-list"></ul>
         </div>
-        <div id="chatCard" class="pkm-card tm-stack tm-card" hidden>
+        <div id="sumCard" class="pkm-card tm-stack tm-card" hidden>
+          <h3 data-i18n="tm.sums"></h3>
+          <p id="sumState" class="pkm-muted" role="status" hidden></p>
+          <div id="sums"></div>
+        </div>
+        <div id="chosenCard" class="pkm-card tm-stack tm-card" hidden>
           <h3 data-i18n="tm.chats"></h3>
-          <p id="chatsText" class="pkm-muted"></p>
-          <label id="modelRow" class="tm-row" hidden><span data-i18n="tm.model"></span><select id="model" class="pkm-select tm-grow"></select></label>
+          <ul id="chosen" class="tm-list"></ul>
+          <div id="sumAll" class="tm-row"></div>
+        </div>
+        <div id="chatCard" class="pkm-card tm-stack tm-card" hidden>
+          <h3 data-i18n="tm.add"></h3>
+          <p id="chatsText" class="pkm-muted" data-i18n="tm.add.text"></p>
           <div class="tm-row">
             <input id="search" class="pkm-input" type="search" data-i18n-placeholder="tm.search" data-i18n-aria-label="tm.search" autocomplete="off">
             <select id="kind" class="pkm-select" data-i18n-aria-label="tm.kind"></select>
@@ -97,6 +117,23 @@
           <ul id="list" class="tm-list"></ul>
           <div class="tm-row"><button id="more" class="pkm-btn" hidden></button><button id="old" class="pkm-btn" hidden></button></div>
         </div>
+        <details id="settings" class="pkm-details" hidden>
+          <summary data-i18n="tm.settings"></summary>
+          <div class="tm-inside tm-stack">
+            <p class="tm-small" data-i18n="tm.settings.text"></p>
+            <label class="tm-field"><span data-i18n="tm.model"></span><select id="model" class="pkm-select"></select></label>
+            <div class="tm-row"><label class="tm-row"><span data-i18n="tm.limit"></span><input id="limit" class="pkm-input tm-num" type="number" min="0" step="10000"></label><span id="used" class="tm-small"></span></div>
+            <div class="tm-row"><span data-i18n="tm.quiet"></span><input id="quietFrom" class="pkm-input" type="time" data-i18n-aria-label="tm.quiet.from"><span aria-hidden="true">–</span><input id="quietTo" class="pkm-input" type="time" data-i18n-aria-label="tm.quiet.to"></div>
+            <label class="tm-row"><span data-i18n="tm.daily"></span><input id="daily" class="pkm-input" type="time"></label>
+          </div>
+        </details>
+        <details id="sentBox" class="pkm-details" hidden>
+          <summary id="sentTitle"></summary>
+          <div class="tm-inside tm-stack">
+            <div id="sent"></div>
+            <div class="tm-row"><button id="sentForget" class="pkm-btn" data-i18n="tm.forget"></button></div>
+          </div>
+        </details>
         <details id="details" class="pkm-details" hidden>
           <summary data-i18n="tm.details"></summary>
           <div class="tm-inside tm-stack">
