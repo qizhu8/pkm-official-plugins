@@ -3,7 +3,8 @@
 
 use super::frame::Bgra;
 use super::keys::Key;
-use super::{Button, Desktop, Element, Node, Point, Rect, WindowInfo};
+use super::screens::{self, Monitor};
+use super::{Button, Desktop, Element, Front, Node, Point, Rect, WindowInfo};
 
 #[derive(Debug, Clone)]
 pub struct SimWindow {
@@ -15,9 +16,16 @@ pub struct SimWindow {
     pub color: [u8; 3],
     pub class: String,
     pub owner: Option<super::Owner>,
+    /// So many of its elements are in the tree (None: all).
+    pub shown: Option<usize>,
 }
 
 pub struct SimDesktop {
+    pub monitors: Vec<Monitor>,
+    /// Windows' own windows that cannot be brought to another screen: their app names.
+    pub fixed: Vec<String>,
+    /// What was captured: only ever the agent's screen.
+    pub captured: Vec<Rect>,
     /// Top-level windows, the first is in front (foreground).
     pub windows: Vec<SimWindow>,
     pub cursor: Point,
@@ -40,7 +48,7 @@ fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
 }
 
 fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
-    SimWindow { app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None }
+    SimWindow { app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None, shown: None }
 }
 
 impl SimDesktop {
@@ -62,7 +70,9 @@ impl SimDesktop {
             el("list item", "old-invoices.zip", 210, 530, 440, 30),
         ]);
         explorer.class = "CabinetWClass".into();
-        SimDesktop { windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
+        let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
+        SimDesktop { monitors: vec![one], fixed: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, looks: Default::default() }
     }
 
@@ -97,6 +107,35 @@ impl SimDesktop {
         dialog("notepad.exe", "Save As", "File name", "notepad.exe", 600);
         dialog("PickerHost.exe", "Save a copy", "Copy name", "notepad.exe", 670);
         dialog("PickerHost.exe", "Insert", "Attachment", "OUTLOOK.EXE", 735);
+    }
+
+    /// Puts the window of `app` with everything in it somewhere else.
+    pub fn place(&mut self, app: &str, x: i32, y: i32) {
+        if let Some(i) = self.windows.iter().position(|w| w.app.eq_ignore_ascii_case(app)) {
+            self.put(i, x, y);
+        }
+    }
+
+    /// Tests: a window whose elements nobody can read (`Some(0)`), as games and remote desktops have.
+    pub fn set_tree(&mut self, app: &str, elements: Option<usize>) {
+        if let Some(w) = self.windows.iter_mut().find(|w| w.app.eq_ignore_ascii_case(app)) {
+            w.shown = elements;
+        }
+    }
+
+    fn put(&mut self, index: usize, x: i32, y: i32) {
+        let w = &mut self.windows[index];
+        let (dx, dy) = (x - w.rect.x, y - w.rect.y);
+        for r in std::iter::once(&mut w.rect).chain(w.elements.iter_mut().map(|e| &mut e.rect)) {
+            (r.x, r.y) = (r.x + dx, r.y + dy);
+        }
+    }
+
+    /// A screen is unplugged: as Windows does, its windows go to the primary one.
+    pub fn unplug(&mut self, number: u32) {
+        let gone: Vec<usize> = self.windows.iter().enumerate().filter(|(_, w)| screens::of_window(&self.monitors, w.rect).is_some_and(|m| m.number == number)).map(|(i, _)| i).collect();
+        self.monitors.retain(|m| m.number != number);
+        gone.into_iter().for_each(|i| self.put(i, 100, 100));
     }
 
     pub fn show_taskbar(&mut self) {
@@ -179,21 +218,41 @@ impl SimDesktop {
 }
 
 impl Desktop for SimDesktop {
-    fn screen(&self) -> Rect {
-        Rect { x: 0, y: 0, width: 1280, height: 800 }
+    fn monitors(&self) -> Vec<Monitor> {
+        self.monitors.clone()
     }
 
-    fn capture(&mut self) -> Result<Bgra, String> {
+    fn front(&self) -> Option<Front> {
+        self.windows.first().map(|w| Front { id: w.title.len() as isize, rect: w.rect, area: w.rect })
+    }
+
+    fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {
+        self.windows.iter().map(|w| (w.title.len() as isize, Self::info(w), w.rect)).collect()
+    }
+
+    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String> {
+        let i = self.windows.iter().position(|w| w.title.len() as isize == window).ok_or("no such window")?;
+        if self.fixed.contains(&self.windows[i].app) {
+            return Err("Windows does not let this window be moved".into());
+        }
+        self.log.push(format!("bring {} to {},{}", self.windows[i].app, to.x, to.y));
+        self.put(i, to.x, to.y);
+        Ok(())
+    }
+
+    fn capture(&mut self, area: Rect) -> Result<Bgra, String> {
         self.looks.set(self.looks.get() + 1);
+        self.captured.push(area);
         if self.secure {
             return Err("secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".into());
         }
-        let (w, h) = (1280usize, 800usize);
+        let (w, h) = (area.width as usize, area.height as usize);
         let mut data = vec![0u8; w * h * 4];
         for px in data.chunks_mut(4) {
             px.copy_from_slice(&[120, 70, 30, 255]);
         }
         let mut paint = |r: Rect, rgb: [u8; 3]| {
+            let r = Rect { x: r.x - area.x, y: r.y - area.y, ..r };
             for y in r.y.max(0)..(r.y + r.height).min(h as i32) {
                 for x in r.x.max(0)..(r.x + r.width).min(w as i32) {
                     let i = (y as usize * w + x as usize) * 4;
@@ -243,7 +302,7 @@ impl Desktop for SimDesktop {
         let Some(w) = self.windows.first() else { return Vec::new() };
         let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
         let focused = self.focus.clone();
-        for e in &w.elements {
+        for e in w.elements.iter().take(w.shown.unwrap_or(usize::MAX)) {
             let mut e = e.clone();
             e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
             if e.password {

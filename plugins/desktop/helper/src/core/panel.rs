@@ -175,9 +175,9 @@ impl Place {
     /// Where a card `height` px high goes, so that the panel does not cover it: below the panel, or at the top while the
     /// panel is at the bottom. It keeps its place while it is open; the panel folds when there is no room for both, and
     /// on the lowest screens the card reaches over the taskbar.
-    pub fn card(&mut self, screen: &Screen, height: i32, steps: bool) -> Rect {
+    pub fn card(&mut self, screen: &Screen, width: i32, height: i32, steps: bool) -> Rect {
         let (w, gap) = (screen.work, screen.px(GAP));
-        let width = screen.px(480).min(w.width - 2 * screen.px(20));
+        let width = screen.px(width).min(w.width - 2 * screen.px(20));
         // The first free pixel below or above the panel, when that leaves room.
         let spot = |side, folded| {
             let panel = Place::whole(screen, side, folded, steps);
@@ -192,14 +192,22 @@ impl Place {
         Rect { x: w.x + (w.width - width) / 2, y, width, height }
     }
 
+    /// Where a card goes on a screen without the panel: in the middle, below the line there.
+    pub fn alone(screen: &Screen, width: i32, height: i32) -> Rect {
+        let (w, gap) = (screen.work, screen.px(GAP));
+        let width = screen.px(width).min(w.width - 2 * screen.px(20));
+        let y = ((w.height - height) / 2).min(screen.px(TOP) + 2 * gap).max(gap.min((w.height - height).max(0)));
+        Rect { x: w.x + (w.width - width) / 2, y: w.y + y, width, height }
+    }
+
     /// Where a card goes while the user works on the screen: in a corner, away from the middle, where sign-in windows and
     /// prompts are, and at the edge the panel is not at.
-    pub fn aside(&mut self, screen: &Screen, height: i32, left: bool, steps: bool) -> Rect {
+    pub fn aside(&mut self, screen: &Screen, units: i32, height: i32, left: bool, steps: bool) -> Rect {
         let (w, gap) = (screen.work, screen.px(GAP));
-        let width = screen.px(480).min(w.width - 2 * screen.px(20));
+        let width = screen.px(units).min(w.width - 2 * screen.px(20));
         let y = if self.side == Side::Top { w.y + w.height - gap - height } else { w.y + gap };
         let at = Rect { x: if left { w.x + gap } else { w.x + w.width - gap - width }, y, width, height };
-        if overlap(grown(at, gap - 1), Place::whole(screen, self.side, true, steps)) { self.card(screen, height, steps) } else { at }
+        if overlap(grown(at, gap - 1), Place::whole(screen, self.side, true, steps)) { self.card(screen, units, height, steps) } else { at }
     }
 
     /// Before the agent points at `targets`: when one is near the panel, the panel goes to the opposite edge; when that is
@@ -333,7 +341,7 @@ mod tests {
                 let s = screen(w, h, scale);
                 for (side, left) in [(Side::Top, false), (Side::Top, true), (Side::Bottom, false), (Side::Bottom, true)] {
                     let mut place = Place { side, ..Place::default() };
-                    let card = place.aside(&s, s.px(230), left, true);
+                    let card = place.aside(&s, 480, s.px(230), left, true);
                     assert!(!overlap(card, place.rect(&s, 6, true, Some(card))), "{w}×{h} at {scale}, {side:?}: {card:?}");
                     assert!(card.x >= 0 && card.x + card.width <= w && card.y >= 0 && card.y + card.height <= s.work.height, "{card:?}");
                     if w as f64 / scale >= 1900.0 {
@@ -354,7 +362,7 @@ mod tests {
                         for lines in [1, 6] {
                             let mut place = Place { side, ..Place::default() };
                             // The grant card with an app limit: five lines, or six.
-                            let card = place.card(&s, s.px(92 + lines * 22 + 44), steps);
+                            let card = place.card(&s, 480, s.px(92 + lines * 22 + 44), steps);
                             let panel = place.rect(&s, if steps { 6 } else { 1 }, steps, Some(card));
                             assert!(!overlap(card, panel), "{w}×{h} at {scale}, {side:?}: card {card:?}, panel {panel:?}");
                             // On the lowest screen the longest card reaches over the taskbar.

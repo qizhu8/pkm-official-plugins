@@ -22,8 +22,10 @@ use crate::core::frame;
 use crate::core::guard::{EscEsc, InputFrom, Interrupt, MouseMotion, Stop};
 use crate::core::held::{self, Held};
 use crate::core::motion::Speed;
+use crate::core::overlay::{Cmd, Scene, View};
 use crate::core::report::{self, lock};
-use crate::core::{now_ms, Desktop, Point, Rect};
+use crate::core::screens::{self, Ahead, Monitor, Step, Workplace};
+use crate::core::{now_ms, policy, Desktop, Point, Rect, WindowInfo};
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -54,25 +56,45 @@ pub trait Overlay: Send + Sync {
     fn check(&self, card: &Value) -> Result<(), String>;
     /// `*` hides every card.
     fn hide_card(&self, id: &str);
-    /// The agent's cursor halo (None hides it) and the element it is about to click.
-    fn halo(&self, p: Option<Point>);
+    /// The screens, and the name of the one the agent works on (empty: none yet). `pointer`: where the user's is.
+    fn screens(&self, monitors: &[Monitor], agent: &str, pointer: Point);
+    /// PKM's own pointer goes to `p`, where the agent acts next; the ms it takes. None: it is gone.
+    fn point(&self, p: Option<Point>) -> u64;
+    fn press(&self);
+    fn drag(&self, p: Point);
+    /// The element the agent is about to click.
     fn target(&self, r: Option<Rect>);
     fn annotate(&self, shape: &str, at: Point, text: &str, ttl_ms: u64);
     /// Whether the screen point is on one of the overlay's clickable windows (cards, the panel's buttons).
     fn hit(&self, p: Point) -> bool;
+    /// Tests: a click on a choice of the card, and what is chosen now.
+    fn pick(&self, _id: &str) {}
+    fn options(&self) -> Value {
+        Value::Null
+    }
     fn snapshot(&self) -> Value {
         Value::Null
     }
 }
 
-/// The fake desktop's overlay: remembers what would be shown.
+/// The fake desktop's overlay: the same state as the real one, drawn nowhere, and what it was told in plain words.
 #[derive(Default)]
 struct Recorded {
     state: Mutex<Value>,
+    view: Mutex<(View, Scene)>,
+}
+
+impl Recorded {
+    fn apply(&self, cmd: Cmd) {
+        let mut v = lock(&self.view);
+        let scene = v.1.clone();
+        v.0.apply(cmd, scene, now_ms());
+    }
 }
 
 impl Overlay for Recorded {
-    fn status(&self, state: &str, text: &str, title: &str, _labels: &Value) {
+    fn status(&self, state: &str, text: &str, title: &str, labels: &Value) {
+        self.apply(Cmd::Status(state.into(), text.into(), title.into(), labels.clone()));
         let mut s = lock(&self.state);
         s["status"] = json!({ "state": state, "text": if title.is_empty() { text.to_string() } else { format!("{text} · {title}") } });
         if state == "off" {
@@ -80,6 +102,7 @@ impl Overlay for Recorded {
         }
     }
     fn panel(&self, content: &Value) -> Result<(), String> {
+        self.apply(Cmd::Panel(content.clone()));
         lock(&self.state)["panel"] = content.clone();
         Ok(())
     }
@@ -87,6 +110,7 @@ impl Overlay for Recorded {
         0
     }
     fn card(&self, card: &Value) -> Result<(), String> {
+        self.apply(Cmd::Card(card.clone()));
         lock(&self.state)["card"] = card.clone();
         Ok(())
     }
@@ -94,12 +118,33 @@ impl Overlay for Recorded {
         Ok(())
     }
     fn hide_card(&self, id: &str) {
+        self.apply(Cmd::HideCard(id.into()));
         let mut s = lock(&self.state);
         if id == "*" || s["card"]["card"] == id {
             s["card"] = Value::Null;
         }
     }
-    fn halo(&self, _p: Option<Point>) {}
+    fn screens(&self, monitors: &[Monitor], agent: &str, pointer: Point) {
+        lock(&self.view).1 = Scene::of(monitors, agent, Some(pointer));
+        self.apply(Cmd::Screen);
+    }
+    fn point(&self, p: Option<Point>) -> u64 {
+        match p {
+            Some(p) => {
+                let mut v = lock(&self.view);
+                let scene = v.1.clone();
+                v.0.point(p, false, scene, now_ms());
+            }
+            None => self.apply(Cmd::NoPointer),
+        }
+        0
+    }
+    fn press(&self) {
+        self.apply(Cmd::Press);
+    }
+    fn drag(&self, p: Point) {
+        self.apply(Cmd::Drag(p));
+    }
     fn target(&self, _r: Option<Rect>) {}
     fn annotate(&self, shape: &str, at: Point, text: &str, _ttl: u64) {
         lock(&self.state)["annotation"] = json!({ "shape": shape, "x": at.x, "y": at.y, "text": text });
@@ -107,8 +152,20 @@ impl Overlay for Recorded {
     fn hit(&self, _p: Point) -> bool {
         false
     }
+    fn pick(&self, id: &str) {
+        if id == "copy" {
+            lock(&self.state)["clipboard"] = json!(lock(&self.view).0.copy_text());
+            return self.apply(Cmd::Copied);
+        }
+        self.apply(Cmd::Pick(id.into()));
+    }
+    fn options(&self) -> Value {
+        lock(&self.view).0.options()
+    }
     fn snapshot(&self) -> Value {
-        lock(&self.state).clone()
+        let mut s = lock(&self.state).clone();
+        s["where"] = lock(&self.view).0.whereabouts();
+        s
     }
 }
 
@@ -146,8 +203,10 @@ pub struct Shared {
     /// Physical input does not count as taking over until then: the hand that just clicked Allow or Resume.
     grace_until: AtomicU64,
     watch: Mutex<(EscEsc, MouseMotion)>,
-    /// The last frame's mapping (frame px ↔ screen px).
+    /// The last picture's mapping (its px ↔ screen px).
     mapping: Mutex<Mapping>,
+    /// The screen the agent works on, and the screens when it last looked.
+    workplace: Mutex<(Workplace, Vec<Monitor>)>,
     backend: &'static str,
     /// Why the user's own mouse and keyboard cannot be watched: they could not take over, so no session may start.
     pub(crate) unwatched: Option<String>,
@@ -194,7 +253,7 @@ impl Shared {
         self.release_held();
         self.show_status("off", "", "", &Value::Null);
         self.overlay.hide_card("*");
-        self.overlay.halo(None);
+        self.overlay.point(None);
         self.overlay.target(None);
     }
 
@@ -225,7 +284,7 @@ impl Shared {
             s.paused = true;
         }
         self.interrupt.raise(Stop::Takeover);
-        self.overlay.halo(None);
+        self.overlay.point(None);
         self.overlay.target(None);
         self.status_text("paused");
         self.emit(event);
@@ -299,8 +358,53 @@ impl Shared {
         self.taken_over("keyboard", from);
     }
 
-    /// A physical click on a card button or the status bar.
-    pub fn overlay_click(&self, card: &str, button: &str) {
+    /// Tell the overlay where the screens are and which one is the agent's.
+    fn arrange(&self, desktop: &dyn Desktop) {
+        let monitors = desktop.monitors();
+        let active = lock(&self.session).active;
+        let agent = if active { lock(&self.workplace).0.current(&monitors).map(|m| m.name.clone()).unwrap_or_default() } else { String::new() };
+        self.overlay.screens(&monitors, &agent, desktop.cursor());
+    }
+
+    /// Before a look, and after the agent brought a window up: go along with the window it works in, or bring that window
+    /// to the screen the user chose. The screen it works on now; an error when only the user can say how to go on.
+    fn follow(&self, desktop: &mut dyn Desktop) -> Result<Monitor, String> {
+        let monitors = desktop.monitors();
+        let info = desktop.foreground();
+        let (blocked, allowed, only) = {
+            let s = lock(&self.session);
+            (s.blocked.clone(), s.allowed.clone(), s.only.clone())
+        };
+        let ahead = |desktop: &dyn Desktop| desktop.front().map(|f| Ahead { id: f.id, rect: f.rect, movable: !policy::fixed(&info),
+            usable: !policy::everywhere(&info) && policy::refusal(&info, &blocked, &allowed).is_none() && policy::outside(&info, &only).is_none() });
+        let front = ahead(desktop);
+        let step = {
+            let mut w = lock(&self.workplace);
+            w.1 = monitors.clone();
+            w.0.follow(&monitors, front)
+        };
+        match step {
+            Step::Stay => {}
+            Step::Changed => self.arrange(desktop),
+            Step::Bring(window, to) => {
+                // It stays where it is, unseen, when Windows does not let it be moved; the model is told where it is.
+                if let Err(e) = desktop.bring(window, to) {
+                    self.emit(json!({ "event": "warning", "warning": format!("a window could not be brought to the chosen screen: {e}") }));
+                }
+                let front = ahead(desktop);
+                lock(&self.workplace).0.brought(&monitors, front);
+            }
+            Step::Gone => {
+                self.arrange(desktop);
+                self.pause(json!({ "event": "takeover", "reason": "screen-gone" }));
+                return Err("screen-gone: the screen this task works on is not there any more; the user decides how it goes on".into());
+            }
+        }
+        lock(&self.workplace).0.current(&monitors).cloned().ok_or_else(|| "no screen is on".to_string())
+    }
+
+    /// A physical click on a card button or the status bar. `options`: what is chosen on the card.
+    pub fn overlay_click(&self, card: &str, button: &str, options: Value) {
         self.last_physical.store(now_ms(), Ordering::SeqCst);
         if card == "status" {
             match button {
@@ -311,7 +415,11 @@ impl Shared {
             }
             return;
         }
-        self.emit(json!({ "event": "card", "card": card, "button": button }));
+        let mut event = json!({ "event": "card", "card": card, "button": button });
+        if options.as_object().is_some_and(|o| !o.is_empty()) {
+            event["options"] = options;
+        }
+        self.emit(event);
     }
 
     /// Windows session changes: `lock` pauses; `unlock` is only reported.
@@ -324,14 +432,9 @@ impl Shared {
     }
 }
 
-fn frame_rect(m: &Mapping, r: Rect) -> Value {
-    let a = m.to_frame(Point { x: r.x, y: r.y });
-    json!({ "x": a.x, "y": a.y, "width": (r.width as f64 * m.scale).round() as i32, "height": (r.height as f64 * m.scale).round() as i32 })
-}
-
 fn element_json(m: &Mapping, e: &crate::core::Element) -> Value {
     let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
-    v["rect"] = frame_rect(m, e.rect);
+    v["rect"] = json!(m.rect(e.rect));
     if e.password {
         if let Some(o) = v.as_object_mut() {
             o.remove("value");
@@ -340,12 +443,34 @@ fn element_json(m: &Mapping, e: &crate::core::Element) -> Value {
     v
 }
 
+/// Windows on the screens, in words for the model: only names, and only of windows the task may use.
+fn windows_on(monitors: &[Monitor], desktop: &dyn Desktop, may: &dyn Fn(&WindowInfo) -> bool) -> Vec<(u32, String)> {
+    desktop.windows().into_iter().filter(|(_, w, _)| !w.title.is_empty() && may(w)).filter_map(|(_, w, r)| {
+        let title: String = w.title.chars().take(60).collect();
+        Some((screens::of_window(monitors, r)?.number, format!("{} — {title}", w.app)))
+    }).collect()
+}
+
+/// `image`: what the picture shows. `{what: "none"}` no picture; `"window"` the active window with its menus; `"area"` a part
+/// of the last picture (`x`, `y`, `width`, `height` in its pixels), sharper; else the whole screen the agent works on.
 fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
-    let max_edge = p["maxEdge"].as_u64().unwrap_or(1366).clamp(320, 2560) as usize;
+    let image = &p["image"];
+    let what = image["what"].as_str().unwrap_or("screen");
+    let max_edge = image["maxEdge"].as_u64().or(p["maxEdge"].as_u64()).unwrap_or(1366).clamp(320, 2560) as usize;
     let quality = p["quality"].as_u64().unwrap_or(70) as u8;
     let mut desktop = lock(&shared.desktop);
-    let screen = desktop.screen();
-    let mut shot = desktop.capture()?;
+    if let Some(number) = p["screen"].as_u64() {
+        let (monitors, info) = (desktop.monitors(), desktop.foreground());
+        let front = desktop.front().map(|f| Ahead { id: f.id, rect: f.rect, usable: true, movable: !policy::fixed(&info) });
+        lock(&shared.workplace).0.look_at(&monitors, number as u32, front)?;
+        shared.arrange(desktop.as_ref());
+    }
+    // A user who chose an area looks at the last picture: nothing may move meanwhile.
+    let screen = if lock(&shared.session).active { shared.follow(desktop.as_mut())? } else {
+        screens::primary(&desktop.monitors()).cloned().ok_or("no screen is on")?
+    };
+    let monitors = lock(&shared.workplace).1.clone();
+    let mut shot = desktop.capture(screen.bounds)?;
     let mut hashes = frame::tile_hashes(&shot);
     // Settle: wait until the screen stops changing (two captures `settleMs` apart are equal), at most 2 s.
     let settle = p["settleMs"].as_u64().unwrap_or(0).min(1000);
@@ -353,7 +478,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         let until = now_ms() + 2000;
         while now_ms() < until {
             std::thread::sleep(std::time::Duration::from_millis(settle));
-            let next = desktop.capture()?;
+            let next = desktop.capture(screen.bounds)?;
             let next_hashes = frame::tile_hashes(&next);
             let same = next_hashes == hashes;
             shot = next;
@@ -365,41 +490,83 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     let changed = frame::changed(lock(&shared.hashes).as_deref(), &hashes);
     *lock(&shared.hashes) = Some(hashes);
-    // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
-    let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
-    let (mut rgb, mut scale) = frame::downscale(&shot, max_edge);
-    let mut jpeg = frame::encode_jpeg(&rgb, quality)?;
-    let mut edge = max_edge;
-    for q in [55u8, 45, 40, 40, 40] {
-        if jpeg.len() <= max_bytes {
-            break;
+    let foreground = desktop.foreground();
+    let front = desktop.front();
+    let here = front.is_none_or(|f| screens::of_window(&monitors, f.rect).is_none_or(|m| m.name == screen.name));
+    // The part of the screen the picture shows.
+    let before = *lock(&shared.mapping);
+    let number = |k: &str| image[k].as_f64().unwrap_or(0.0);
+    let region = match what {
+        "window" => front.filter(|_| here).map(|f| Rect { x: f.area.x - 8, y: f.area.y - 8, width: f.area.width + 16, height: f.area.height + 16 }),
+        "area" => {
+            let (a, b) = (before.to_screen(number("x"), number("y")), before.to_screen(number("x") + number("width"), number("y") + number("height")));
+            Some(Rect { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y })
         }
-        if q == 40 {
-            edge = edge * 3 / 4;
-            (rgb, scale) = frame::downscale(&shot, edge.max(320));
+        _ => None,
+    }.and_then(|r| screen.bounds.intersect(r)).filter(|r| r.width >= 16 && r.height >= 16).unwrap_or(screen.bounds);
+    let mut map = before;
+    let mut picture = None;
+    if what != "none" {
+        let part = shot.crop(Rect { x: region.x - screen.bounds.x, y: region.y - screen.bounds.y, ..region }).ok_or("the picture would be empty")?;
+        // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
+        let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
+        let (mut rgb, _) = frame::downscale(&part, max_edge);
+        let mut jpeg = frame::encode_jpeg(&rgb, quality)?;
+        let mut edge = max_edge;
+        for q in [55u8, 45, 40, 40, 40] {
+            if jpeg.len() <= max_bytes {
+                break;
+            }
+            if q == 40 {
+                edge = edge * 3 / 4;
+                (rgb, _) = frame::downscale(&part, edge.max(320));
+            }
+            jpeg = frame::encode_jpeg(&rgb, q)?;
         }
-        jpeg = frame::encode_jpeg(&rgb, q)?;
+        map = Mapping { region, width: rgb.width as i32, height: rgb.height as i32 };
+        *lock(&shared.mapping) = map;
+        picture = Some(jpeg);
     }
     drop(shot);
-    let map = Mapping { scale, origin: Point { x: screen.x, y: screen.y } };
-    *lock(&shared.mapping) = map;
     let cursor = map.to_frame(desktop.cursor());
-    let foreground = desktop.foreground();
+    let (blocked, allowed, only) = {
+        let s = lock(&shared.session);
+        (s.blocked.clone(), s.allowed.clone(), s.only.clone())
+    };
     let mut out = json!({
-        "seq": shared.seq.fetch_add(1, Ordering::SeqCst) + 1, "width": rgb.width, "height": rgb.height, "scale": scale,
-        "screen": { "width": screen.width, "height": screen.height }, "cursor": { "x": cursor.x, "y": cursor.y },
+        "seq": shared.seq.fetch_add(1, Ordering::SeqCst) + 1, "width": map.width, "height": map.height, "scale": map.scale(),
+        "screen": { "number": screen.number, "width": screen.bounds.width, "height": screen.bounds.height }, "cursor": { "x": cursor.x, "y": cursor.y },
         "foreground": foreground, "changed": changed, "mime": "image/jpeg",
         "idleMs": now_ms().saturating_sub(shared.last_physical.load(Ordering::SeqCst)),
-        "image": base64::engine::general_purpose::STANDARD.encode(&jpeg),
     });
+    if let Some(jpeg) = picture {
+        out["image"] = json!(base64::engine::general_purpose::STANDARD.encode(&jpeg));
+    }
+    if monitors.len() > 1 {
+        let may = |w: &WindowInfo| !w.own && policy::refusal(w, &blocked, &allowed).is_none() && policy::outside(w, &only).is_none();
+        let windows = windows_on(&monitors, desktop.as_ref(), &may);
+        let mut list = screens::list(&monitors, Some(&screen.name));
+        for (entry, m) in list.iter_mut().zip(&monitors) {
+            entry["windows"] = windows.iter().filter(|(n, _)| *n == m.number).map(|(_, w)| w.as_str()).take(6).collect();
+        }
+        out["screens"] = json!(list);
+    }
+    if !here {
+        // In front, but on a screen the agent does not work on: what is in it is not read.
+        out["elsewhere"] = json!(front.and_then(|f| screens::of_window(&monitors, f.rect)).map(|m| m.number));
+    }
     if let Some(tree) = p.get("uiTree").filter(|t| !t.is_null() && **t != Value::Bool(false)) {
         let max = tree["maxNodes"].as_u64().unwrap_or(150).clamp(1, 600) as usize;
         let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 30) as usize;
         let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
-        let nodes: Vec<Value> = desktop.ui_tree(max, depth).iter().enumerate().map(|(i, n)| {
+        let window = front.map(|f| f.area);
+        let nodes: Vec<Value> = if here { desktop.ui_tree(max, depth) } else { Vec::new() }.iter().enumerate().map(|(i, n)| {
             let mut v = element_json(&map, &n.element);
             v["id"] = json!(format!("e{i}@s{snapshot}"));
             v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
+            // Where to point at it, exactly: the middle of what shows of it (a long document reaches beyond its window).
+            let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect).center();
+            v["at"] = json!({ "x": at.x, "y": at.y });
             v
         }).collect();
         let truncated = nodes.len() >= max;
@@ -412,7 +579,7 @@ fn probe(shared: &Shared, p: &Value) -> Value {
     let desktop = lock(&shared.desktop);
     let map = *lock(&shared.mapping);
     let targets: Vec<Value> = p["points"].as_array().map(|a| a.iter().map(|pt| {
-        let at = map.to_screen(pt["x"].as_f64().unwrap_or(-1.0), pt["y"].as_f64().unwrap_or(-1.0));
+        let at = engine::point_of(&map, pt).unwrap_or(Point { x: i32::MIN / 4, y: i32::MIN / 4 });
         // What counts is the window that will be there when the agent clicks, not a button of the panel.
         for _ in 0..3 {
             match shared.overlay.make_way(&[at]) {
@@ -430,7 +597,7 @@ fn probe(shared: &Shared, p: &Value) -> Value {
     let mut foreground = serde_json::to_value(&window).unwrap_or(Value::Null);
     // Why the agent may not use it: after the user did a step, PKM looks whether the way is free.
     let s = lock(&shared.session);
-    if let Some(why) = crate::core::policy::refusal(&window, &s.blocked, &s.allowed).or_else(|| crate::core::policy::outside(&window, &s.only)) {
+    if let Some(why) = policy::refusal(&window, &s.blocked, &s.allowed).or_else(|| policy::outside(&window, &s.only)) {
         foreground["refused"] = json!(why);
     }
     drop(s);
@@ -457,13 +624,18 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             let actions: Vec<Value> = p["actions"].as_array().cloned().unwrap_or_default();
             let speed = p["speed"].as_str().and_then(Speed::parse).unwrap_or_else(|| shared.speed());
             let map = *lock(&shared.mapping);
+            let (monitors, within) = {
+                let w = lock(&shared.workplace);
+                (w.1.clone(), w.0.chosen(&w.1).map(|m| m.bounds))
+            };
             let overlay = &shared.overlay;
             for a in actions.iter().filter(|a| a["type"] == "annotate") {
-                let at = map.to_screen(a["x"].as_f64().unwrap_or(0.0), a["y"].as_f64().unwrap_or(0.0));
+                let at = engine::point_of(&map, a).unwrap_or_default();
                 overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
             }
-            let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map,
-                on_move: &|pt| overlay.halo(Some(pt)), on_target: &|r| overlay.target(r), make_way: &|targets| overlay.make_way(targets),
+            let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
+                point: &|pt| overlay.point(Some(pt)), on_drag: &|pt| overlay.drag(pt), on_press: &|| overlay.press(), on_target: &|r| overlay.target(r),
+                arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             let outcome = {
                 let mut desktop = lock(&shared.desktop);
@@ -475,7 +647,6 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
         if reply.is_err() {
             shared.release_held();
         }
-        shared.overlay.halo(None);
         shared.overlay.target(None);
         shared.busy.store(false, Ordering::SeqCst);
         shared.emit(match reply {
@@ -494,14 +665,14 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
     Some(match op {
         "hello" => {
             let desktop = lock(&shared.desktop);
-            let screen = desktop.screen();
+            shared.arrange(desktop.as_ref());
             let (interactive, reason) = match &shared.unwatched {
                 Some(why) => (false, Some(format!("PKM cannot watch your mouse and keyboard here, so you could not take over: {why}"))),
                 None => interactive(shared.backend),
             };
             Ok(json!({ "version": VERSION, "backend": shared.backend, "platform": std::env::consts::OS, "interactive": interactive, "reason": reason,
-                "displays": [{ "id": "primary", "x": screen.x, "y": screen.y, "width": screen.width, "height": screen.height, "scale": 1, "primary": true }],
-                "features": { "stream": false, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
+                "displays": screens::list(&desktop.monitors(), None),
+                "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
         "session.begin" => {
             let only = strings(&p["only"]);
@@ -511,6 +682,10 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only,
                     speed: p["speed"].as_str().and_then(Speed::parse), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
+            }
+            {
+                let desktop = lock(&shared.desktop);
+                begin_on(shared, desktop.as_ref(), p["screen"].as_u64().map(|n| n as u32));
             }
             shared.interrupt.clear();
             *lock(&shared.hashes) = None;
@@ -534,7 +709,13 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
         "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "steps": p["steps"] })).map(|()| json!({ "shown": true })),
-        "card" => shared.overlay.card(p).map(|()| json!({ "shown": true })),
+        "card" => {
+            // Where the user's pointer is now. The desktop is in use only while the agent acts, and then nobody is asked.
+            if let Ok(desktop) = shared.desktop.try_lock() {
+                shared.arrange(desktop.as_ref());
+            }
+            shared.overlay.card(p).map(|()| json!({ "shown": true }))
+        }
         "check" => shared.overlay.check(p).map(|()| json!({ "drawn": true })),
         "card.hide" => {
             shared.overlay.hide_card(p["card"].as_str().unwrap_or(""));
@@ -565,7 +746,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                         (s.paused, s.handed) = (true, true);
                     }
                     shared.interrupt.raise(Stop::Pause);
-                    shared.overlay.halo(None);
+                    shared.overlay.point(None);
                     shared.overlay.target(None);
                     shared.status_text("handoff");
                 }
@@ -609,7 +790,10 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 }
                 "shortcut" => shared.physical_key(VK_SPACE, true, true, from),
                 "resume" => shared.physical_key(crate::core::keys::VK_P, true, true, from),
-                "card" => shared.overlay_click(p["card"].as_str().unwrap_or(""), p["button"].as_str().unwrap_or("")),
+                "card" => match p["button"].as_str().unwrap_or("") {
+                    choice if choice == "copy" || choice.starts_with("option:") || choice.starts_with("scroll:") => shared.overlay.pick(choice),
+                    button => shared.overlay_click(p["card"].as_str().unwrap_or(""), button, shared.overlay.options()),
+                },
                 "key" => shared.physical_key(b'A' as u16, false, false, from),
                 "lock" => shared.session_event("lock"),
                 other => return Some(Err(format!("unknown physical input {other}"))),
@@ -622,8 +806,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         "sim.state" if shared.backend == "sim" => {
             let mut desktop = lock(&shared.desktop);
-            let (log, looks) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get())).unwrap_or_default();
-            Ok(json!({ "overlay": shared.overlay.snapshot(), "log": log, "looks": looks, "busy": shared.busy.load(Ordering::SeqCst) }))
+            let (log, looks, captured) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone())).unwrap_or_default();
+            Ok(json!({ "overlay": shared.overlay.snapshot(), "log": log, "looks": looks, "captured": captured, "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         "sim.fault" if shared.backend == "sim" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -645,8 +829,11 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
 struct SimBox(crate::core::sim::SimDesktop);
 
 impl Desktop for SimBox {
-    fn screen(&self) -> Rect { self.0.screen() }
-    fn capture(&mut self) -> Result<frame::Bgra, String> { self.0.capture() }
+    fn monitors(&self) -> Vec<Monitor> { self.0.monitors() }
+    fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String> { self.0.capture(area) }
+    fn front(&self) -> Option<crate::core::Front> { self.0.front() }
+    fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
+    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String> { self.0.bring(window, to) }
     fn cursor(&self) -> Point { self.0.cursor() }
     fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
@@ -669,6 +856,25 @@ impl Desktop for SimBox {
     fn as_sim(&mut self) -> Option<&mut crate::core::sim::SimDesktop> { Some(&mut self.0) }
 }
 
+/// Where a task starts to work: the screen the user chose; else the one with a window it may use, the active one first.
+fn begin_on(shared: &Shared, desktop: &dyn Desktop, chosen: Option<u32>) {
+    let monitors = desktop.monitors();
+    let (blocked, allowed, only) = {
+        let s = lock(&shared.session);
+        (s.blocked.clone(), s.allowed.clone(), s.only.clone())
+    };
+    let may = |w: &WindowInfo| !w.own && !policy::everywhere(w) && policy::refusal(w, &blocked, &allowed).is_none() && policy::outside(w, &only).is_none();
+    let info = desktop.foreground();
+    let front = desktop.front();
+    let active = front.filter(|_| may(&info)).map(|f| f.rect);
+    // With an app limit the app may be open behind something else already.
+    let start = active.or_else(|| (!only.is_empty()).then(|| desktop.windows().into_iter().find(|(_, w, _)| may(w)).map(|(_, _, r)| r)).flatten())
+        .and_then(|r| screens::of_window(&monitors, r));
+    let front = front.map(|f| Ahead { id: f.id, rect: f.rect, usable: true, movable: true });
+    *lock(&shared.workplace) = (Workplace::begin(&monitors, chosen, start, front), monitors.clone());
+    shared.arrange(desktop);
+}
+
 fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
     let sim = desktop.as_sim().ok_or("not the fake desktop")?;
     let show = p["show"].as_str().unwrap_or("");
@@ -681,6 +887,19 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "password" => sim.show_password_dialog(),
         "uac" => sim.show_uac(),
         "secure" => sim.secure = true,
+        // Screens as `[{name, x, y, width, height, scale}]`; a window or the pointer somewhere; a screen unplugged.
+        "screens" => {
+            let n = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0) as i32;
+            sim.monitors = screens::numbered(p["screens"].as_array().into_iter().flatten().map(|m| {
+                let bounds = Rect { x: n(m, "x"), y: n(m, "y"), width: n(m, "width"), height: n(m, "height") };
+                Monitor { name: m["name"].as_str().unwrap_or("sim").into(), number: 0, bounds, work: bounds, scale: m["scale"].as_f64().unwrap_or(1.0), primary: bounds.x == 0 && bounds.y == 0 }
+            }).collect());
+        }
+        "window" => sim.place(p["app"].as_str().unwrap_or(""), p["x"].as_i64().unwrap_or(0) as i32, p["y"].as_i64().unwrap_or(0) as i32),
+        "fixed" => sim.fixed.push(p["app"].as_str().unwrap_or("").into()),
+        "pointer" => sim.cursor = Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 },
+        "unplug" => sim.unplug(p["number"].as_u64().unwrap_or(0) as u32),
+        "tree" => sim.set_tree(p["app"].as_str().unwrap_or(""), p["elements"].as_u64().map(|n| n as usize)),
         // The user finished: the window in front is gone, or the secure screen.
         "done" if sim.secure => sim.secure = false,
         "done" => sim.close_front(),
@@ -810,7 +1029,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
-        mapping: Mutex::new(Mapping { scale: 1.0, origin: Point::default() }), backend, unwatched: None,
+        mapping: Mutex::new(Mapping::default()), workplace: Mutex::default(), backend, unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {
