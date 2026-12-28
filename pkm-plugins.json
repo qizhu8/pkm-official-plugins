@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 37,
+  "sequence": 38,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1103,6 +1103,31 @@
           "publishedAt": "2026-12-26T10:48:53.707Z"
         }
       ]
+    },
+    {
+      "id": "pkm.voice",
+      "name": "Voice",
+      "description": "Optional (Preview): PKM speaks. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. It uses the voices of Windows or macOS, or a local voice you can download. No microphone, no cloud, no tokens. Off until you switch it on.",
+      "optional": true,
+      "versions": [
+        {
+          "version": "0.1.0-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "94d5f147ad03172ecc6444898aa76ffcc972ef6cc5ee5ed79fe08b47df9eb33a",
+            "size": 165903,
+            "path": "artifacts/pkm.voice-0.1.0-beta.1.tgz"
+          },
+          "manifestSha256": "b0f6bbeaddf163ca7797dfe912a6e85f0fb85e29532ea4ed327e5a44ecf40d4f",
+          "publishedAt": "2026-12-28T08:59:25.718Z"
+        }
+      ]
     }
   ],
   "suites": [
@@ -1455,7 +1480,21 @@
           "changelog": "pkm.phone-notify 0.1.0"
         }
       ]
+    },
+    {
+      "id": "voice",
+      "name": "Voice (Preview)",
+      "description": "PKM speaks: when something needs you, when a Chat or a job finished or failed, and it reads replies and notes aloud. With the voice of Windows or macOS, or a local voice you can download. No microphone, no cloud, no tokens. Off until you switch it on.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "plugins": {
+            "pkm.voice": "0.1.0-beta.1"
+          },
+          "changelog": "pkm.voice 0.1.0-beta.1"
+        }
+      ]
     }
   ],
-  "generatedAt": "2026-12-28T08:37:16.589Z"
+  "generatedAt": "2026-12-28T08:59:25.718Z"
 }
