@@ -90,7 +90,9 @@ export class Writer {
     this.way ??= (await this.t.ctx.store.get<Way>("way")).value ?? "address";
     return [...new Set([this.way, ...WAYS])].filter(w => WAYS.includes(w));
   }
-  private async worked(way: Way) { if (this.way !== way) { this.way = way; await this.t.ctx.store.commit({ changes: [{ key: "way", value: way }] }); } }
+  /** The way that worked last. */
+  async best(): Promise<Way> { return (await this.order())[0]; }
+  async worked(way: Way) { if (this.way !== way) { this.way = way; await this.t.ctx.store.commit({ changes: [{ key: "way", value: way }] }); } }
 
   /**
    * Shows a chat, channel or thread in the hidden page, on the first way that leads there. `read`: its messages are enough, no box is needed.

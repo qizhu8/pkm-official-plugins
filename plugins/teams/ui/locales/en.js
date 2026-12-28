@@ -87,6 +87,7 @@ PKM.i18n.register("en", {
   "tm.answered": "Answered for you",
   "tm.answered.none": "Nothing in the last 7 days.",
   "tm.you.sent": "you sent it",
+  "tm.open": "Open in Teams",
   "tm.sent.open": "Open in Teams, to change or delete it",
   "tm.missed.draft": "Not answered, a draft waits:",
   "tm.missed.failed": "Not answered:",

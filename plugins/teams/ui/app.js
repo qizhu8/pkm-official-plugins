@@ -175,7 +175,7 @@
       all.length ? steadyList("answeredList", all.slice(0, ui.allSent ? 200 : 8), a => a.id, a => el("div", { key: `a:${a.id}`, className: "tm-item" },
         el("div", { className: "tm-row" }, el("h4", { className: "tm-grow", textContent: a.name }), el("span", { className: "tm-small", textContent: when(a.at) })),
         a.missed ? el("p", {}, el("strong", { textContent: t(`tm.missed.${a.state}`) }), a.state === "unknown" ? "" : ` ${reason(a)}`) : small([a.by === "you" ? t("tm.you.sent") : "", used(a)].filter(Boolean).join(" · ")),
-        a.q ? el("p", { className: "tm-quote", textContent: a.who ? `${a.who}: ${a.q}` : a.q }) : "", a.text ? el("p", { className: "tm-text", textContent: a.text }) : "", a.missed ? "" : why(a), small(link(a.link, t("tm.sent.open")))), "tm-stack tm-tight", "div") : small(t("tm.answered.none")),
+        a.q ? el("p", { className: "tm-quote", textContent: a.who ? `${a.who}: ${a.q}` : a.q }) : "", a.text ? el("p", { className: "tm-text", textContent: a.text }) : "", a.missed ? "" : why(a), small(link(a.link, t(a.missed ? "tm.open" : "tm.sent.open")))), "tm-stack tm-tight", "div") : small(t("tm.answered.none")),
       all.length > 8 && !ui.allSent ? button("allSent", t("tm.more", { n: all.length - 8 }), () => { ui.allSent = true; draw(); }) : "");
   }
   function news() {
@@ -252,8 +252,6 @@
   };
   function section(key, title, items, more = "") {
     if (!items.length) return "";
-    const s = steady(`adds`, items, c => c.id);
-    void s;
     return fold(`s:${key}`, [title, " ", el("span", { className: "tm-small", textContent: String(items.length) })], () => [more, el("ul", { className: "tm-list" }, (ui.words.trim() ? items : items.slice(0, ui.most)).map(row)), !ui.words.trim() && items.length > ui.most ? button(`most:${key}`, t("tm.more", { n: items.length - ui.most }), () => { ui.most += PART * 2; draw(); }) : ""], true);
   }
   /** While searching: whole words first, then the beginning of a word, then the middle. */
@@ -278,7 +276,7 @@
     const rest = list.chats.filter(c => !shown.has(c.id) && fits(c)), recent = best(rest.filter(c => ui.old || words || !c.at || c.at > Date.now() - YEAR)), people = recent.filter(c => c.kind !== "channel"), channels = recent.filter(c => c.kind === "channel").sort((a, b) => Number(b.near === true) - Number(a.near === true) || b.at - a.at);
     const threads = (words ? ui.found ?? [] : list.threads).map(x => ({ ...x, kind: "channel", name: x.name ?? x.title })).filter(c => !ui.kind || ui.kind === "channel");
     out.push(section("people", t("tm.part.people"), people), section("threads", t(words ? "tm.part.found" : "tm.part.threads"), threads), section("channels", t("tm.part.channels"), channels));
-    if (!ui.old && !words && rest.length > recent.length) out.push(button("old", t("tm.older", { n: rest.length - recent.length }), () => { ui.old = true; draw(); }));
+    if (!ui.old && !words && rest.length > recent.length) out.push(el("div", { key: "oldRow", className: "tm-row" }, button("old", t("tm.older", { n: rest.length - recent.length }), () => { ui.old = true; draw(); })));
     return out.some(Boolean) ? out : [small(t(ui.searching ? "tm.searching" : "tm.none"))];
   }
   function linkResult() {

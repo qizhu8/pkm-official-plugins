@@ -87,6 +87,7 @@ PKM.i18n.register("zh-hans", {
   "tm.answered": "PKM 替我回复的",
   "tm.answered.none": "最近 7 天没有。",
   "tm.you.sent": "由你发送",
+  "tm.open": "在 Teams 里打开",
   "tm.sent.open": "在 Teams 里打开，可修改或删除",
   "tm.missed.draft": "没有回复，草稿等你处理：",
   "tm.missed.failed": "没有回复：",

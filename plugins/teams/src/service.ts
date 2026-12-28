@@ -802,13 +802,15 @@ export class Connection {
   /** For the check: the left bar, each way to the own chat, and the newest chat of each kind. Nothing is written. */
   private async places(): Promise<Record<string, string | number>> {
     const out: Record<string, string | number> = {}, sec = (from: number) => `${((this.now() - from) / 1000).toFixed(1)} s`;
+    let first: (typeof WAYS)[number] | null = null;
     for (const way of WAYS) {
       const at = this.now();
-      try { const o = await this.writer.open(OWN, { only: way }), p = o.parts; out[`way to the own chat, ${way}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"}, ${sec(at)}; chat buttons ${p.chatApp}, lines ${p.lines}/${p.line}, headers ${p.headers} (${p.whose}), panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, box ${p.box === "other" ? "has something" : p.box}`; }
+      try { const o = await this.writer.open(OWN, { only: way }), p = o.parts; if (!o.problem) first ??= way; out[`way to the own chat, ${way}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"}, ${sec(at)}; chat buttons ${p.chatApp}, lines ${p.lines}/${p.line}, headers ${p.headers} (${p.whose}), panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, box ${p.box === "other" ? "has something" : p.box}`; }
       catch (error) { out[`way to the own chat, ${way}`] = `no, ${(error as { reason?: string }).reason ?? "failed"}, ${sec(at)}`; }
       await this.writer.leave();
       await this.sleep(1000);
     }
+    if (first) await this.writer.worked(first);
     const all = await this.run<Reading>(chats, [null], 60_000), newest = all.ok ? all.chats : [];
     const count = async (id: string) => { const m = await this.since(id, Number.MAX_SAFE_INTEGER); return m.ok ? m.kept.n : -1; };
     let stored = 0;
@@ -820,7 +822,7 @@ export class Connection {
     for (const [name, id] of targets) {
       const at = this.now(), before = await count(id);
       try {
-        const o = await this.keepingUnread(id, () => this.writer.open(id)), p = o.parts;
+        const way = await this.writer.best(), o = await this.keepingUnread(id, () => this.writer.open(id, { only: way })), p = o.parts;
         await this.sleep(3000);
         out[`opened, ${name}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"} (${o.tries.map(x => `${x.way} ${x.end}`).join(", ")}), ${sec(at)}; whose ${p.whose}, panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, reply buttons ${p.replies}; messages stored before ${before}, after ${await count(id)}`;
       } catch (error) { out[`opened, ${name}`] = `no, ${(error as { reason?: string }).reason ?? "failed"}`; }

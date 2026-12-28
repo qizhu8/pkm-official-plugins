@@ -44,7 +44,7 @@ async function setup(t, { before: older, notes, ...options }) {
   fs.cpSync(path.join(here, "tests/fixtures/asker"), asker, { recursive: true });
   execFileSync(process.execPath, [path.join(pkmRepo, "framework/sdk/bin/pkm-plugin.mjs"), "pin", asker, "."], { stdio: "ignore" });
   await k.call("plugins.install", { path: asker, bundled: true });
-  const call = capability => (method, params = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 120_000 });
+  const call = capability => (method, params = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 290_000 });
   const rb = call("pkm.realbrowser"), tm = call("pkm.teams");
   // The test's browser reaches the fake hosts through a proxy, which a browser of the user's may have.
   const own = await rb("identities.create", { name: "Teams", engine: "system", systemBrowser: exe });

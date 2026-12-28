@@ -9,6 +9,7 @@
 - It loads no pictures, sound, fonts or reports about use. As a window for you everything is there.
 - **Teams may write, if you allow it separately.** One message at a time leaves the hidden browser: to the chat and with the text that was
   announced, nothing attached. Marks for "read" and "unread" leave it only when you asked for one.
+- Its page is 1600 × 1200 now, not 780 × 493: an app hides buttons on a small one. A page that would start the program installed on your computer is not opened.
 - *My browser* shows which browser belongs to another plugin.
 - Requests to you say how long your yes lasts (PKM 5.1.41 or later).
 
