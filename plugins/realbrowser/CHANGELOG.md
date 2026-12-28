@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- **A browser for another PKM plugin** (`pkm.realbrowser.app`), first for Teams. You allow it once. It runs without a window, opens
+  only that app and Microsoft's sign-in, and only that plugin can read its page. Agents and other plugins cannot use it. Open it
+  as a window at any time: the hidden one makes room and comes back when you close it.
+
 ## 0.8.0
 
 The page is a control panel now, made for somebody who opens it for the first time.

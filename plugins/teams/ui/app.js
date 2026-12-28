@@ -13,12 +13,12 @@
     const s = state, on = s.phase !== "off", missing = s.browser === "missing";
     $("chip").textContent = t(`tm.chip.${s.phase}`);
     $("chip").className = `pkm-chip ${TONE[s.phase] ?? "idle"}`;
-    $("status").textContent = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : t(`tm.is.${s.phase}`);
+    $("status").textContent = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : t(s.phase === "sign-in" && s.open ? "tm.is.signing-in" : `tm.is.${s.phase}`);
     $("account").hidden = !s.account || !on;
     $("account").textContent = t("tm.account", { name: s.account });
     $("connect").hidden = on || missing;
     $("show").hidden = !["sign-in", "refused", "no-list"].includes(s.phase) || s.why === "no-window";
-    $("show").textContent = t(s.phase === "sign-in" ? "tm.signIn" : "tm.show");
+    $("show").textContent = t(s.phase === "sign-in" && !s.open ? "tm.signIn" : "tm.show");
     $("end").hidden = !on;
     $("end").textContent = t(s.phase === "asked" ? "tm.cancel" : "tm.end");
     $("buttons").hidden = missing;

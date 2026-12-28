@@ -46,6 +46,7 @@ export class Connection {
   private counted = "";
   private shown = false;
   private switching = false;
+  private noWindow = false;
   private failures = 0;
   private nextOpen = 0;
   private measured = 0;
@@ -132,8 +133,11 @@ export class Connection {
   async show(account: boolean) {
     this.shown = true;
     this.switching = account;
-    try { await this.browser("show"); }
-    catch (error) { throw (error as { reason?: string }).reason === "NO_DISPLAY" ? new TeamsError("no-window", "This computer cannot show a window") : error; }
+    try { await this.browser("show"); this.noWindow = false; }
+    catch (error) {
+      this.noWindow = (error as { reason?: string }).reason === "NO_DISPLAY";
+      throw this.noWindow ? new TeamsError("no-window", "This computer cannot show a window") : error;
+    }
     if (account) { (await this.all()).account = undefined; await this.save(); }
     this.at = { key: "", since: 0 };
     this.soon(0);
@@ -201,10 +205,8 @@ export class Connection {
       const before = kept.starts.some(s => !s.hidden && s.end === "list");
       await this.count(kept, b, "sign-in", whole);
       if (before) return this.go("refused");
-      this.go("sign-in");
-      if (!this.shown && now - kept.since < CONNECTING_MS) {
-        try { await this.show(false); } catch (error) { this.go("sign-in", error instanceof TeamsError ? error.reason : ""); }
-      }
+      if (!this.shown && now - kept.since < CONNECTING_MS) await this.show(false).catch(error => this.ctx.log.warn(`Teams: no window: ${(error as Error).message}`));
+      this.go("sign-in", this.noWindow ? "no-window" : "");
       return this.soon();
     } else if (whole > NO_LIST_MS && b.page !== "sign-in") { await this.count(kept, b, "other page", whole); return this.go("no-list"); }
     if (this.phase !== "on" || b.page !== "app") this.go("starting");
@@ -232,7 +234,7 @@ export class Connection {
       else browser = "missing";
     }
     const last = kept.starts.filter(s => s.hidden && s.end === "list").at(-1);
-    return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, uses: this.seen?.browser?.name ?? "",
+    return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, open: this.seen?.window === "yours", uses: this.seen?.browser?.name ?? "",
       canCheck: kept.on && this.seen?.window === "hidden" && this.seen.page === "app", listMs: last?.ms ?? null, memory: this.seen?.memory ?? kept.most ?? null };
   }
 

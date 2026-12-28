@@ -212,6 +212,12 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
   `permissions.list|set`, `inspect.emulation`, `audio.devices`, `activity.list`,
   `bookmarks.get|add|update|remove|move|search|export|import|sources|importBrowser`, `audit.list`, `recordings.list|get|delete`, `handoff.take|resume`, `portal.targets|open`,
   `cleanup.plan|purge`.
+- `pkm.realbrowser.app` v1 (`src/apps.ts`): for other plugins of PKM (`pkm.*`), each for one browser and one site of the list in the
+  code (`teams`). `ask {site, browser?}` puts a card in Needs You (action `realbrowser.app`); without `browser` one is made after
+  the yes, with Edge where it is installed. `state {memory?}`, `browsers` (names, to choose), `open` (hidden, kept open), `show` (as a
+  window), `close`, `end`, `run {script, args, timeoutMs}`: the text of a function, in an isolated world of the page, only while the app
+  is shown; at most 400 kB of plain data, refused with a token in it. Event `realbrowser.app.changed {plugin}`. Pages outside the
+  site and its sign-in are stopped before a request; new tabs are closed; agents, grants and `pkm.computer` are refused.
 - `pkm.cleanup` v1 (multi) — `plan` → `{ items: [{ id: engine|identities|recordings, bytes, count? }] }`,
   `purge { items }`; the marketplace's uninstall dialog offers these separately, with sizes.
 
@@ -250,7 +256,7 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 code into `$PKM_REALBROWSER_ENGINE_CACHE` (default `~/.cache/pkm-realbrowser-test`; Linux x64): `install` (consent and
 cleanup), `browser` (an app that waits for a service, shared, dedicated and nested worker and a cross-site frame, with and
 without an emulation; a hidden browser restarted for its memory; no DevTools domain enabled for an unwatched window; proxy routing, emulation, cookies, MCP agent flow, new-site approvals, credential_fill), `audio` (tone capture; the live microphone: queued, live, text-to-speech through a fixture `pkm.speech` provider; no
-fixed sleeps — every step waits for what the page or recording shows), `lifecycle` (one browser per identity, SIGKILL
+fixed sleeps — every step waits for what the page or recording shows), `apps` (a plugin's browser: one site, one yes, reads, limits after a restart, agents refused), `lifecycle` (one browser per identity, SIGKILL
 of the kernel leaves no browser, cleanup at the next start),
 `ui` (My browser as its user meets it: nothing to set up with Edge, a name and one click, the own window in words, agents,
 turning a country off, every part at 340 px, delete, a paired device; a computer without a desktop or browser; uninstall; `PKM_SCREENSHOTS=<dir>` saves screenshots;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0-beta.1
+
+- **PKM no longer uses your Teams window.** It opens Teams on the web in a hidden browser of its own (Real Browser 0.9.0), so you can
+  go on working. One button: Connect Teams. A window appears only when Teams asks for something.
+- Settings show the account it is connected with, and **Check what PKM can read**: counts and field names to copy, no names or
+  messages. The next version is built on its result.
+- **`pkm status` in your own chat is gone for now**, with the permission for Desktop Control. After the update Teams is off.
+
 ## 0.3.1
 
 - Teams can be installed on computers without Desktop Control again (Linux, macOS), so that they are in the answer with

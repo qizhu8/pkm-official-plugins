@@ -1,0 +1,13 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.app-user",
+  "name": "App user",
+  "description": "Test fixture: passes calls on to pkm.realbrowser.app, as a plugin with a browser of its own.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "index.mjs",
+  "provides": { "capabilities": { "pkm.app-user": 1 } },
+  "requires": { "capabilities": { "pkm.realbrowser.app": 1, "pkm.realbrowser": 1 } },
+  "files": {}
+}

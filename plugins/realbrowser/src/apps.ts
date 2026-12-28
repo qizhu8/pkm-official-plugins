@@ -124,6 +124,8 @@ export class PluginApps {
   async launched(w: BrowserWindow) {
     const identity = w.identity.id, plugin = this.ownerOf(identity);
     if (!plugin) return;
+    // A restarted one keeps its id.
+    this.blocked.delete(w.id);
     const cookies = this.carried.get(identity);
     this.carried.delete(identity);
     if (cookies) await w.setCookies(cookies).catch(() => undefined);
@@ -260,7 +262,6 @@ export class PluginApps {
       }
       if (!w) {
         w = await this.host.launch(ctx, { identity: app.browser, headless: true }, `plugin:${plugin}`);
-        this.blocked.delete(w.id);
         // The user was faster and has it as a window.
         if (!w.options.headless) return;
       }
@@ -276,7 +277,9 @@ export class PluginApps {
       const app = await this.allowed(plugin), site = SITES[app.site];
       let w = this.host.running(app.browser);
       if (!w || w.options.headless) {
-        w = await this.host.launch(this.host.ctx(), { identity: app.browser, headless: false }, `plugin:${plugin}`);
+        w = await this.host.launch(this.host.ctx(), { identity: app.browser, headless: false }, `plugin:${plugin}`).catch(error => {
+          throw (error as { code?: string }).code === "NO_DISPLAY" ? refuse("NO_DISPLAY", "this computer cannot show a window") : error;
+        });
         this.forSignIn.add(w.id);
         await w.sync();
         if (kindOf(site, w.listTabs()[0]?.url ?? "") !== "app") await w.cdp.send("Page.navigate", { url: site.start }, w.sessionOf().sessionId, 30_000);
