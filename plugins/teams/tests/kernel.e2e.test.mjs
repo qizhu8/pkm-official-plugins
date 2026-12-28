@@ -422,7 +422,7 @@ test("a channel's thread, an answer by itself and a summary: mentions only, into
   const { prompts } = await ask("state");
   assert.ok(prompts.length >= 4 && prompts.every(p => !p.tools && p.messages.every(m => typeof m.content === "string")), "text only");
   const { text } = await tm("check");
-  for (const line of [/^messages in channels: \d/m, /^replies in channels by parentMessageId: 3$/m, /^kind of mention: person, with a person's id: 1$/m, /^reply chains: \d/m]) assert.match(text, line);
+  for (const line of [/^messages in channels: \d/m, /^replies in channels by parentMessageId: 3$/m, /^kind of mention: person, with a person's id: 1$/m, /^reply chains: \d/m, /^script files for calls and meetings: none by name$/m]) assert.match(text, line);
   for (const secret of [...SECRETS, "the minutes?", "launch plan", "Got it"]) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `"${secret}" is in the check`);
 });
 

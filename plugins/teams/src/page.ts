@@ -182,7 +182,10 @@ export async function counts(): Promise<Record<string, string | number>> {
     try { for (const s of [...db.objectStoreNames].filter(s => /^replychains(-v?\d+)?$/.test(s))) for (const c of await wait(db.transaction(s, "readonly").objectStore(s).getAll(undefined, 5000)) as Raw[]) { add("reply chains"); walk(c, String(c.conversationId ?? ""), 0); } } finally { db.close(); }
   }
   const sizes = [...chats.values()].map(l => l.length).sort((a, b) => a - b), spans = [...chats.values()].map(l => (now - Math.min(...l)) / 86_400_000).sort((a, b) => a - b), middle = (l: number[]) => l.length ? Math.round(l[l.length >> 1]) : 0;
+  const scripts = performance.getEntriesByType("resource").map(e => e.name.split(/[?#]/)[0]).filter(n => n.endsWith(".js")).map(n => (n.split("/").pop() ?? "").toLowerCase().split(/[^a-z]+/).filter(w => /^[a-z]{3,20}$/.test(w)).slice(0, 4).join("-"));
   return { ...out, "chats and channels with messages stored": chats.size, "messages stored of one, middle and most": `${middle(sizes)}, ${sizes.at(-1) ?? 0}`, "days back the oldest one goes, middle and most": `${middle(spans)}, ${Math.round(spans.at(-1) ?? 0)}`,
+    // Whether the parts for calls and meetings are files of their own. Only words of a file's name, never its number or address.
+    "script files loaded": scripts.length, "script files for calls and meetings": [...new Set(scripts.filter(f => /call|meet|webrtc|media|stage/.test(f)))].slice(0, 25).join(" ") || "none by name",
     "page: posts with data-mid": document.querySelectorAll("[data-mid]").length };
 }
 
