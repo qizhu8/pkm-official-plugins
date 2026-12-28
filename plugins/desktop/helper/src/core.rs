@@ -152,6 +152,12 @@ pub trait Desktop: Send + open::Shell {
     /// A part of the virtual desktop as top-down BGRA; the agent's screen is the only one ever asked for.
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String>;
     fn front(&self) -> Option<Front>;
+    /// Every window of these processes on the screen, also menus and those without a title.
+    fn areas(&self, pids: &[u32]) -> Vec<Rect> {
+        self.windows().into_iter().filter(|(_, w, _)| pids.contains(&w.pid)).map(|(.., r)| r).collect()
+    }
+    /// The processes of browsers on the screen that Real Browser started.
+    fn real_browsers(&self) -> Vec<u32>;
     /// The open windows, front to back.
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
     /// How a window is on the screen now.

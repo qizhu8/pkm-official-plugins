@@ -29,6 +29,7 @@ import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type J
 import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
 import type { Review as Lines } from "./routine.js";
+import { Blind, HIDDEN_TAB } from "./blind.js";
 import type { Asked, Consent } from "./consent.js";
 import { stopped, type Stop, type TabState, type Web } from "./web.js";
 
@@ -330,6 +331,7 @@ export class DesktopTask {
     this.minute = timing.minuteMs ?? 60_000;
     this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
+    this.blind = new Blind(ctx, link);
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
   }
@@ -849,7 +851,43 @@ export class DesktopTask {
     }
   }
 
+  private readonly blind: Blind;
+  /** Right before a picture goes to the model: whether nothing in it was hidden by the user since it was taken. */
+  async mayBeSeen(): Promise<boolean> {
+    if (!(await this.blind.more())) return true;
+    await this.releaseFrame();
+    return false;
+  }
+
+  /** The user hid the tab the agent needs: it waits until they show it again. */
+  async waitsHidden() {
+    if (this.record.state !== "running") return;
+    await this.link.request("control", { action: "pause" }).catch(() => undefined);
+    const text = words(this.lang).web.hidden, mine: Banner = { kind: "hidden", text };
+    this.setState("paused", { banner: mine, reason: "hidden" }, true);
+    await this.link.request("overlay", { state: "paused", text }).catch(() => undefined);
+    while (!this.final && (this.record.state as TaskState) === "paused" && this.record.banner === mine) {
+      await this.waitChange(this.timing.tabMs ?? 2000);
+      await this.blind.more().catch(() => undefined);
+      if (this.final || this.record.banner !== mine || (await this.inFront())?.refused?.startsWith(HIDDEN_TAB)) continue;
+      await this.link.request("control", { action: "resume" }).catch(() => undefined);
+      this.goOn("the tab is shown again");
+    }
+  }
+
   private async look(options: LookOptions = {}): Promise<Frame> {
+    // The user may hide a tab in the middle of it: then it is looked at again, and what was read is thrown away.
+    for (let i = 0; i < 4; i++) {
+      await this.blind.more();
+      const frame = await this.lookOnce(options);
+      if (!(await this.blind.more())) return frame;
+      await this.releaseFrame();
+      this.tree = null;
+    }
+    throw new Error("what is hidden changes all the time; PKM does not look now");
+  }
+
+  private async lookOnce(options: LookOptions = {}): Promise<Frame> {
     this.setPanelPhase("looking");
     // What comes in between from now on is after this look.
     this.disturbed = this.userBusy !== null;
@@ -872,6 +910,7 @@ export class DesktopTask {
   /** Only the window in front and its elements: quick, to see whether something is there now. */
   private async peek(view: TreeView): Promise<void> {
     this.disturbed = this.userBusy !== null;
+    await this.blind.more();
     const r = await this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 700, depth: 25 } }, 20_000);
     this.pictured = false;
     this.frame = { ...this.frame!, ref: undefined, foreground: r.foreground, uiTree: r.uiTree };
@@ -1082,6 +1121,7 @@ export class DesktopTask {
       reason: `the user used the computer before this step ran, and the screen is not as it was. NOTHING WAS SENT${approved ? "; what they allowed was for the screen before, they will be asked again" : ""}. Plan again from what you see now` });
     if (!(await asItWas())) return finish(changedMeanwhile(false));
 
+    await this.blind.more();
     // What is under each pointer action, and what receives typing.
     const pointerIndex = resolved.actions.map((a, i) => (typeof a.x === "number" && a.type !== "annotate" ? i : -1)).filter(i => i >= 0);
     const probe = await this.link.request<{ targets: Probe[]; focused: Probe["element"]; foreground: Probe["window"] }>("probe",

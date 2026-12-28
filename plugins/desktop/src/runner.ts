@@ -10,6 +10,7 @@
  * are used up, and stops when the task ends.
  */
 import type { PluginContext } from "@pkm/sdk";
+import { HIDDEN_TAB } from "./blind.js";
 import { MODEL_CAPABILITY, readChatChunks, type ChatMessage, type ChatResult, type ContentPart, type ModelInfo, type ProviderDescription,
   type ToolDefinition } from "@pkm/sdk/contracts/model";
 import type { ActV2Result, Expectation } from "@pkm/sdk/contracts/computer-v2";
@@ -253,6 +254,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       told = [];
       task.setPanelPhase("choosing");
       let result: ChatResult;
+      // Between the look and now the user may have hidden what is in the picture.
+      if (picture && !(await task.mayBeSeen())) { talk.unsaid(); want = { why: "user", glance: WINDOW }; continue; }
       try {
         // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
         const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: TOOLS, maxOutputTokens: 1200 },
@@ -329,6 +332,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (r.status === "interrupted" && /^the user used the computer in the middle/.test(r.reason ?? "") && actions.some(a => a?.type === "open")) outcome += "; it was already being opened: look for its window before you open it again";
           if (r.status === "handoff") { outcome += `; ${await task.handed()}`; want = { why: "user", glance: WINDOW }; }
           else if (r.reason?.startsWith(NEEDS_PICTURE)) { outcome = `not done: ${r.reason.slice(NEEDS_PICTURE.length + 2)}`; want = { why: "review", glance: WINDOW }; }
+          else if (r.reason?.includes(HIDDEN_TAB)) { await task.waitsHidden(); outcome = "not done: the user had hidden this tab from you. It is shown again now; look at it before you go on"; want = { why: "user", glance: WINDOW }; }
           else if (r.status !== "completed") want = { why: "went-wrong", glance: WINDOW };
           // A program or window the step named is no surprise.
           if (r.status === "completed" && actions.some(a => a.type === "open" || a.type === "focus_app" || a.type === "keypress")) wasThere = "";

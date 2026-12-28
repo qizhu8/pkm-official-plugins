@@ -12,6 +12,16 @@ pub struct Bgra {
 }
 
 impl Bgra {
+    /// Blackens the part `r` (image pixels), as far as it is inside.
+    pub fn black(&mut self, r: super::Rect) {
+        let whole = super::Rect { x: 0, y: 0, width: self.width as i32, height: self.height as i32 };
+        let Some(r) = whole.intersect(r) else { return };
+        for y in r.y as usize..(r.y + r.height) as usize {
+            let at = (y * self.width + r.x as usize) * 4;
+            self.data[at..at + r.width as usize * 4].chunks_mut(4).for_each(|px| px.copy_from_slice(&[0, 0, 0, 255]));
+        }
+    }
+
     /// The part `r` (image pixels), as far as it is inside.
     pub fn crop(&self, r: super::Rect) -> Option<Bgra> {
         let whole = super::Rect { x: 0, y: 0, width: self.width as i32, height: self.height as i32 };

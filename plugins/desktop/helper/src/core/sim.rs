@@ -39,6 +39,8 @@ pub struct SimDesktop {
     pub own_size: bool,
     /// The tabs of the browser: address, name, whether it shows.
     pub pages: Vec<(String, String, bool)>,
+    /// Programs that count as started by Real Browser.
+    pub marked: Vec<String>,
     /// What was captured: only ever the agent's screen.
     pub captured: Vec<Rect>,
     /// Top-level windows, the first is in front (foreground).
@@ -87,7 +89,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, looks: Default::default() }
     }
 
@@ -251,6 +253,10 @@ impl Desktop for SimDesktop {
 
     fn front(&self) -> Option<Front> {
         self.windows.first().map(|w| Front { id: w.id, rect: w.rect, area: w.rect })
+    }
+
+    fn real_browsers(&self) -> Vec<u32> {
+        self.windows.iter().filter(|w| self.marked.contains(&w.app)).map(|w| Self::info(w).pid).collect()
     }
 
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {

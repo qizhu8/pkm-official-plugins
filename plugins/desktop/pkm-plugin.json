@@ -56,6 +56,10 @@
       "pkm.permissions": {
         "major": 1,
         "optional": true
+      },
+      "pkm.realbrowser": {
+        "major": 1,
+        "optional": true
       }
     }
   },
@@ -421,7 +425,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "5fec29377d53f3f715c3108955410d2b2c23a777142ec9f5d358edef3a5bd4db",
-    "dist/index.js": "1866709cf96e00d50d95c5bc72ea6af38c35271f16b813dcc2e4833ab13ed8ac"
+    "bin/win32-x64/pkm-desktop-helper.exe": "5dfff74a20a208e4e70c68d4bcb6a211cc599b68f32a9c3fa5c14b0ed27de53c",
+    "dist/index.js": "8b027e74752c75eeb38351315b12ede6a3a5be40430d2ead5f91161f20d11480"
   }
 }

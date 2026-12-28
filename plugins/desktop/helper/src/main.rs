@@ -720,7 +720,7 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
 fn peek(shared: &Shared, p: &Value) -> Result<Value, String> {
     let mut desktop = lock(&shared.desktop);
     let screen = shared.follow(desktop.as_mut())?;
-    let foreground = desktop.foreground();
+    let foreground = shown(desktop.foreground());
     let refused = {
         let s = lock(&shared.session);
         policy::refusal(&foreground, &s.blocked, &s.allowed).or_else(|| policy::outside(&foreground, &s.only))
@@ -733,6 +733,14 @@ fn peek(shared: &Shared, p: &Value) -> Result<Value, String> {
         out["foreground"]["refused"] = json!(why);
     }
     Ok(out)
+}
+
+/// A window as PKM may name it: the title of a hidden tab is hidden, too.
+fn shown(mut w: WindowInfo) -> WindowInfo {
+    if policy::blind(w.pid) {
+        w.title = String::new();
+    }
+    w
 }
 
 /// `image`: what the picture shows. `{what: "none"}` no picture; `"window"` the active window with its menus; `"area"` a part
@@ -755,7 +763,20 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         screens::primary(&desktop.monitors()).cloned().ok_or("no screen is on")?
     };
     let monitors = lock(&shared.workplace).1.clone();
-    let mut shot = desktop.capture(screen.bounds)?;
+    // What the user hid is black before anything else is done with the picture.
+    let shoot = |desktop: &mut dyn Desktop| -> Result<frame::Bgra, String> {
+        let hidden = policy::blinds();
+        let before = desktop.areas(&hidden);
+        let mut shot = desktop.capture(screen.bounds)?;
+        if !hidden.is_empty() {
+            // Where such a window was before and is after it: it may have moved in between.
+            let (all, info) = ([before, desktop.areas(&hidden)].concat(), desktop.foreground());
+            let front = desktop.front().filter(|_| !policy::blind(info.pid)).map(|f| f.rect);
+            policy::black(screen.bounds, &all, front).into_iter().for_each(|r| shot.black(r));
+        }
+        Ok(shot)
+    };
+    let mut shot = shoot(desktop.as_mut())?;
     let mut hashes = frame::tile_hashes(&shot);
     // Settle: wait until the screen stops changing (two captures `settleMs` apart are equal), at most 2 s.
     let settle = p["settleMs"].as_u64().unwrap_or(0).min(1000);
@@ -763,7 +784,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         let until = now_ms() + 2000;
         while now_ms() < until {
             std::thread::sleep(std::time::Duration::from_millis(settle));
-            let next = desktop.capture(screen.bounds)?;
+            let next = shoot(desktop.as_mut())?;
             let next_hashes = frame::tile_hashes(&next);
             // A blinking caret or a small spinner is no reason to wait.
             let same = frame::changed(Some(&hashes), &next_hashes) < 0.004;
@@ -776,7 +797,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     let changed = frame::changed(lock(&shared.hashes).as_deref(), &hashes);
     *lock(&shared.hashes) = Some(hashes);
-    let foreground = desktop.foreground();
+    let foreground = shown(desktop.foreground());
     let front = desktop.front();
     let (blocked, allowed, only) = {
         let s = lock(&shared.session);
@@ -859,14 +880,16 @@ fn probe(shared: &Shared, p: &Value) -> Value {
         let at = engine::point_of(&map, pt).unwrap_or(Point { x: i32::MIN / 4, y: i32::MIN / 4 });
         // What counts is the window that will be there when the agent clicks, not a button of the panel.
         shared.overlay.make_way(&[at]);
-        let mut window = serde_json::to_value(desktop.window_at(at)).unwrap_or(Value::Null);
+        let info = desktop.window_at(at);
+        let readable = !policy::blind(info.pid);
+        let mut window = serde_json::to_value(shown(info)).unwrap_or(Value::Null);
         if shared.overlay.hit(at) {
             window["self"] = json!(true);
         }
-        json!({ "window": window, "element": desktop.element_at(at).map(|e| element_json(&map, &e)) })
+        json!({ "window": window, "element": desktop.element_at(at).filter(|_| readable).map(|e| element_json(&map, &e)) })
     }).collect()).unwrap_or_default();
     shared.overlay.back();
-    let window = desktop.foreground();
+    let window = shown(desktop.foreground());
     let mut foreground = serde_json::to_value(&window).unwrap_or(Value::Null);
     // Why the agent may not use it: after the user did a step, PKM looks whether the way is free.
     let s = lock(&shared.session);
@@ -874,7 +897,7 @@ fn probe(shared: &Shared, p: &Value) -> Value {
         foreground["refused"] = json!(why);
     }
     drop(s);
-    json!({ "targets": targets, "focused": desktop.focused().map(|e| element_json(&map, &e)), "foreground": foreground })
+    json!({ "targets": targets, "focused": desktop.focused().filter(|_| !policy::blind(window.pid)).map(|e| element_json(&map, &e)), "foreground": foreground })
 }
 
 fn act(shared: Arc<Shared>, id: Value, p: Value) {
@@ -1025,6 +1048,12 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             if p["quick"] == true && lock(&shared.session).active { peek(shared, p) } else { observe(shared, p) }
         }
         "probe" => Ok(probe(shared, p)),
+        // The processes of browsers that Real Browser started, and those that show a tab the user hid.
+        "browsers" => Ok(json!({ "pids": lock(&shared.desktop).real_browsers() })),
+        "blind" => {
+            policy::set_blind(p["pids"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|n| n as u32).collect());
+            Ok(json!({ "ok": true }))
+        }
         // What an `open` would start, before the user is asked or it is done.
         "open.check" => {
             let desktop = lock(&shared.desktop);
@@ -1184,6 +1213,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
 struct SimBox(crate::core::sim::SimDesktop);
 
 impl Desktop for SimBox {
+    fn real_browsers(&self) -> Vec<u32> {
+        self.0.real_browsers()
+    }
     fn monitors(&self) -> Vec<Monitor> { self.0.monitors() }
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String> { self.0.capture(area) }
     fn front(&self) -> Option<crate::core::Front> { self.0.front() }
@@ -1236,7 +1268,13 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
     let sim = desktop.as_sim().ok_or("not the fake desktop")?;
     let show = p["show"].as_str().unwrap_or("");
     match show {
-        "browser" => sim.show_browser(p["app"].as_str()),
+        "browser" => {
+            sim.show_browser(p["app"].as_str());
+            // Started by Real Browser.
+            if p["marked"] == true {
+                sim.marked.push(p["app"].as_str().unwrap_or("chrome.exe").into());
+            }
+        }
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),

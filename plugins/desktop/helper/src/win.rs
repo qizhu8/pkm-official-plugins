@@ -93,6 +93,34 @@ pub fn interactive() -> (bool, Option<String>) {
 
 // ---- processes ------------------------------------------------------------------------------------------------------
 
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtQueryInformationProcess(process: HANDLE, class: i32, out: *mut std::ffi::c_void, size: u32, needed: *mut u32) -> i32;
+}
+
+/// How a process was started; empty when Windows does not say it.
+fn command_line(pid: u32) -> String {
+    // ProcessCommandLineInformation: a UNICODE_STRING with its text behind it.
+    const COMMAND_LINE: i32 = 60;
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+        let mut needed = 0u32;
+        let _ = NtQueryInformationProcess(h, COMMAND_LINE, std::ptr::null_mut(), 0, &mut needed);
+        let mut text = String::new();
+        if needed as usize >= std::mem::size_of::<UNICODE_STRING>() && needed < 1 << 20 {
+            let mut buf = vec![0u64; needed as usize / 8 + 1];
+            if NtQueryInformationProcess(h, COMMAND_LINE, buf.as_mut_ptr() as _, needed, &mut needed) >= 0 {
+                let s = &*(buf.as_ptr() as *const UNICODE_STRING);
+                if !s.Buffer.0.is_null() {
+                    text = String::from_utf16_lossy(std::slice::from_raw_parts(s.Buffer.0, s.Length as usize / 2));
+                }
+            }
+        }
+        let _ = CloseHandle(h);
+        text
+    }
+}
+
 fn process_info(pid: u32) -> (String, bool) {
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return (String::new(), true) };
@@ -554,6 +582,18 @@ impl Desktop for WinDesktop {
             process_of(h) == pid && (GetAncestor(h, GA_ROOTOWNER) == front || class_of(h) == "#32768" || GetWindowTextLengthW(h) == 0 && GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_POPUP.0 != 0)
         }).into_iter().map(bounds_of).filter(|r| r.width > 0 && r.height > 0 && r.width < rect.width * 2).fold(rect, |a, b| a.union(b));
         Some(Front { id: front.0 as isize, rect, area })
+    }
+
+    fn areas(&self, pids: &[u32]) -> Vec<Rect> {
+        visible(|h| pids.contains(&process_of(h))).into_iter().map(bounds_of).collect()
+    }
+
+    fn real_browsers(&self) -> Vec<u32> {
+        let mut pids: Vec<u32> = visible(|h| unsafe { GetWindowTextLengthW(h) > 0 }).into_iter().map(process_of).collect();
+        pids.sort_unstable();
+        pids.dedup();
+        pids.retain(|pid| crate::core::policy::from_real_browser(&command_line(*pid)));
+        pids
     }
 
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {

@@ -7,6 +7,42 @@ use super::WindowInfo;
 /// Always blocked, whatever the settings say (executable names, lower case).
 pub const ALWAYS: &[&str] = &["consent.exe", "credentialuibroker.exe", "logonui.exe", "lockapp.exe", "pkm-desktop-helper.exe", "securityhealthsystray.exe"];
 
+/// The processes whose windows show a tab of Real Browser that the user hid from agents (or may: nobody could say). It is asked at
+/// each click and key and at each look, also in the middle of a step.
+static BLIND: std::sync::RwLock<Vec<u32>> = std::sync::RwLock::new(Vec::new());
+/// The user hid what this window shows. PKM says no more about it than that.
+pub const HIDDEN: &str = "hidden-tab: you hid this tab from PKM";
+
+pub fn set_blind(pids: Vec<u32>) {
+    *BLIND.write().unwrap_or_else(|e| e.into_inner()) = pids;
+}
+pub fn blind(pid: u32) -> bool {
+    BLIND.read().unwrap_or_else(|e| e.into_inner()).contains(&pid)
+}
+pub fn blinds() -> Vec<u32> {
+    BLIND.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The parts of a picture of `area` that are blackened: `hidden` windows, except where the window in front covers them (it is
+/// above them, unless it is hidden itself).
+pub fn black(area: super::Rect, hidden: &[super::Rect], front: Option<super::Rect>) -> Vec<super::Rect> {
+    use super::Rect;
+    hidden.iter().filter_map(|r| area.intersect(*r)).flat_map(|r| match front.and_then(|f| f.intersect(r)) {
+        None => vec![r],
+        Some(f) => [Rect { height: f.y - r.y, ..r }, Rect { y: f.y + f.height, height: r.y + r.height - f.y - f.height, ..r },
+            Rect { y: f.y, height: f.height, width: f.x - r.x, ..r }, Rect { x: f.x + f.width, y: f.y, width: r.x + r.width - f.x - f.width, height: f.height }].into_iter().filter(|p| p.width > 0 && p.height > 0).collect(),
+    }).map(|r| Rect { x: r.x - area.x, y: r.y - area.y, ..r }).collect()
+}
+
+/// Whether a browser's command line says that Real Browser started it: its profile lies in `identities\<id>\profile…`.
+pub fn from_real_browser(command: &str) -> bool {
+    let c = command.to_lowercase().replace('/', "\\");
+    let Some(at) = c.find("--user-data-dir=") else { return false };
+    let Some(i) = c[at..].find("\\identities\\") else { return false };
+    let mut parts = c[at + i + 12..].split('\\');
+    parts.next().is_some_and(|id| !id.is_empty() && !id.contains(' ')) && parts.next().is_some_and(|p| p.starts_with("profile"))
+}
+
 /// Whether `pattern` names this window: `name.exe` matches the executable; other words match the executable's name
 /// without `.exe` exactly, or appear in the title. Case-insensitive.
 pub fn matches(pattern: &str, w: &WindowInfo) -> bool {
@@ -30,6 +66,9 @@ pub fn prompt(w: &WindowInfo) -> bool {
 pub fn refusal(w: &WindowInfo, blocked: &[String], allowed: &[String]) -> Option<String> {
     if w.own {
         return Some("PKM's own controls are only for you".into());
+    }
+    if blind(w.pid) {
+        return Some(HIDDEN.into());
     }
     let app = w.app.to_lowercase();
     if ALWAYS.contains(&app.as_str()) {
@@ -97,6 +136,35 @@ pub fn outside(w: &WindowInfo, only: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_tab_is_black_in_pictures_but_not_what_lies_over_it() {
+        use super::super::Rect;
+        let r = |x, y, width, height| Rect { x, y, width, height };
+        let area = r(100, 0, 1000, 800);
+        assert_eq!(black(area, &[r(0, 0, 400, 300)], None), [r(0, 0, 300, 300)], "in the picture's own pixels");
+        for (front, name) in [(r(300, 100, 200, 100), "in the middle"), (r(100, 0, 1000, 800), "over all of it"), (r(900, 700, 500, 500), "at a corner"), (r(0, 0, 50, 50), "beside it")] {
+            let hidden = r(200, 50, 800, 700);
+            let parts = black(area, &[hidden], Some(front));
+            for (x, y) in [(200, 50), (999, 749), (350, 150), (600, 400), (950, 720), (299, 99), (500, 200)] {
+                let inside = |r: &Rect, x: i32, y: i32| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+                assert_eq!(parts.iter().filter(|p| inside(p, x - area.x, y - area.y)).count(), usize::from(inside(&hidden, x, y) && !inside(&front, x, y)), "{name}: {x},{y}");
+            }
+        }
+        let w = WindowInfo { app: "msedge.exe".into(), title: "My bank".into(), pid: 4_000_001, ..Default::default() };
+        assert_eq!(refusal(&w, &[], &["msedge.exe".into()]), None);
+        set_blind(vec![4_000_001]);
+        assert_eq!(refusal(&w, &[], &["msedge.exe".into()]).as_deref(), Some(HIDDEN), "whatever the user allowed; and it does not say what is in it");
+        set_blind(vec![]);
+    }
+
+    #[test]
+    fn a_browser_of_real_browser_is_known_by_its_profile() {
+        assert!(from_real_browser(r#""C:\Program Files\Edge\msedge.exe" --remote-debugging-pipe "--user-data-dir=C:\Users\me\PKM\data\pkm.realbrowser\identities\7f-2\profile" --no-first-run"#));
+        assert!(from_real_browser(r"chrome --user-data-dir=/root/.pkm/identities/ab/profile-chrome"));
+        for other in ["msedge.exe", r"msedge.exe --user-data-dir=C:\Users\me\Edge", r"msedge.exe https://x.example/identities/a/profile", r"x --user-data-dir=C:\identities\a b\profile"] { assert!(!from_real_browser(other), "{other}"); }
+    }
+
     use crate::core::Owner;
 
     #[test]

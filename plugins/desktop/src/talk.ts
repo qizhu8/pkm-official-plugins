@@ -58,6 +58,9 @@ export class Talk {
     return [{ role: "system", content: this.system }, ...this.messages.slice(0, -1), now];
   }
 
+  /** The last look is not sent after all: the next one says everything again. */
+  unsaid() { this.restart(); }
+
   /** The model's answer without a tool. */
   said(text: string, reply: string) { this.messages.push({ role: "assistant", content: text }, { role: "user", content: reply }); }
   /** What the model did, and what came of it. */
