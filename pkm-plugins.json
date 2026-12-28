@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 40,
+  "sequence": 41,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1128,6 +1128,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.2.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ffe89c53a0c132f9b229a058453c1a252a2d7584e09d6d9829dc98a244b5ca8d",
+            "size": 201499,
+            "path": "artifacts/pkm.voice-0.2.0.tgz"
+          },
+          "manifestSha256": "915344cd7c958db3fe2d8f80c4decf68d220df8c9a576b8a411883154ccab035",
+          "changelog": "- **Talk**: a voice call with a Chat or a Chatroom room, on a page in your browser. Hold a button, or hands-free. PKM answers sentence by\n  sentence, and stops when you talk over it.\n- **Listening** for Chinese, English and both in one sentence, on your own machine: a download of about 180 MB.\n- A voice approves nothing: what needs your click waits in Needs You. The microphone is open only on the call page.\n- Announcements wait while you are in a call with PKM.\n- `pkm.speech` can also turn sound into text for other plugins.",
+          "publishedAt": "2026-12-28T18:48:08.896Z"
+        },
+        {
           "version": "0.2.0-beta.1",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1528,6 +1545,13 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. With the voice of Windows or macOS, or a local voice; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.voice": "0.2.0"
+          },
+          "changelog": "pkm.voice 0.2.0"
+        },
+        {
           "version": "1.1.0",
           "plugins": {
             "pkm.voice": "0.2.0-beta.1"
@@ -1544,5 +1568,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T18:10:41.366Z"
+  "generatedAt": "2026-12-28T18:48:08.896Z"
 }
