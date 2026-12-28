@@ -435,7 +435,5 @@ A table job needs its steps from an agent. Taking them from a task that worked: 
 
 ## Next: 0.7.0
 
-Press and fill through UI Automation (`Invoke`, `Toggle`, `SelectionItem`, `ExpandCollapse`, `Value`) without moving the real
-mouse, where an element supports it; PKM's pointer already shows the place on its own. The checks stay the same (app limit, block
-list, admin windows, passwords, reviews), asked of the element and its window instead of what lies under the mouse, and the real
-mouse stays the fallback. Keyboard focus remains shared, so this is no promise that you can work beside it.
+PKM's own pointer: working through elements instead of the mouse where a program allows it, so that yours stays free outside of the
+browser, too; what is possible for which programs: [PKM's own pointer](docs/own-pointer.md).
