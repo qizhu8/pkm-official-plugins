@@ -7,15 +7,18 @@
  */
 import { definePlugin, isLocalUser, PkmCallError, runDetached, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { attentionOwner } from "@pkm/sdk/contracts/attention";
+import { linkOf } from "./draft.js";
 import { noteFolders } from "./notes.js";
 import { ANSWER, TOOL } from "./status.js";
 import { Connection, TeamsError, type Options } from "./service.js";
 
 /** For tests. */
-export { Connection } from "./service.js";
+export { enough, Connection } from "./service.js";
 export { inspect, leaks, WORDS } from "./check.js";
 export { Listener } from "./listen.js";
 export { Drafts, linkOf, tidy } from "./draft.js";
+export { parseLink } from "./link.js";
+export { routesOf } from "./write.js";
 export { estimate, Model } from "./model.js";
 export * from "./rules.js";
 export { Summaries } from "./summary.js";
@@ -79,11 +82,28 @@ export default definePlugin({
       threads: user((c, p) => c.threads(String(p.id ?? "").slice(0, 300))),
       listen: user(async (c, p) => { await c.listen(String(p.id ?? "").slice(0, 300), p); return c.state(); }),
       /** For all automatic answers: stopped or not, quiet hours, the list of what was sent. */
-      auto: user(async (c, p) => { if (typeof p.stop === "boolean") await c.drafts.stop(p.stop); if (typeof p.from === "string") await c.drafts.quiet(p.from, String(p.to)); if (p.forget === true) await c.drafts.forget(); return c.state(); }),
+      auto: user(async (c, p) => { if (typeof p.stop === "boolean") await c.drafts.stop(p.stop); if (typeof p.from === "string") await c.drafts.quiet(p.from, String(p.to)); if (p.forget === true) await c.drafts.forget(); if (["now", "hour", "day", "off"].includes(p.tell as string)) await c.drafts.tellBy(p.tell as "now"); return c.state(); }),
+      group: user(async (c, p) => { await c.listenAll(Array.isArray(p.ids) ? p.ids.map(String) : [], p.mode === "tell" ? "tell" : "off"); return c.state(); }),
+      /** The search for something to add: words of a thread, or a pasted link. `load`: opens it in the hidden page when Teams has not stored it. */
+      find: user((c, p) => c.find(String(p.text ?? "").slice(0, 2000), p.load === true)),
+      try: user((c, p) => c.tryIt(String(p.id ?? "").slice(0, 300), String(p.text ?? ""), p.me === true)),
+      looked: user(async c => { await c.drafts.looked(); return {}; }),
+      /**
+       * For other parts of PKM, such as a spoken report: what was written in the user's name since a time, and what was not although it was
+       * switched on. Counts, names of chats, times, links. Never a text: that is for the user's own page and own chat.
+       */
+      answers: async (p: unknown, ctx: PluginContext, call: CallInfo) => {
+        if (call.caller ? !/^pkm\.[a-z0-9-]+$/.test(call.caller) : !isLocalUser(call)) throw new PkmCallError("rejected", "This is for the user and PKM's own plugins", "user-only");
+        const since = Number((p as { since?: unknown } | null)?.since) || new Date().setHours(0, 0, 0, 0), a = await connectionOf(ctx).drafts.answers(since);
+        return { since, sent: a.sent.map(s => ({ chat: s.name, at: s.at, by: s.by ?? "auto", link: linkOf(s.chat, s.message) })), notAnswered: a.missed.map(m => ({ chat: m.name, at: m.at, state: m.state, link: linkOf(m.chat, m.basis) })) };
+      },
       /** Stays open (0), or opens every so many minutes. */
-      runs: user(async (c, p) => { await c.runs(Number(p.every)); return c.state(); }),
+      runs: user(async (c, p) => { if (typeof p.rare === "boolean") await c.lookLess(p.rare); if (typeof p.every === "number") await c.runs(p.every); return c.state(); }),
+      measure: user(async c => { await c.measureMemory(); return c.state(); }),
+      /** A chat set to "Answer by PKM" with a version that could not send. */
+      begin: user(async (c, p) => { await c.begin(String(p.id ?? "").slice(0, 300), p.yes === true); return c.state(); }),
       folders: user(async (_c, _p, ctx) => ({ folders: await noteFolders(ctx) })),
-      summarize: user(async (c, p) => { await c.summarize(String(p.id ?? "").slice(0, 300), typeof p.span === "number" ? p.span : p.span === "today" || p.span === "week" ? p.span : "read", p.older === true); return c.state(); }),
+      summarize: user(async (c, p) => { await c.summarize(String(p.id ?? "").slice(0, 300), typeof p.span === "number" ? p.span : p.span === "today" || p.span === "week" || p.span === "new" ? p.span : "read", p.older === true); return c.state(); }),
       summaries: user(async (c, p) => { if (typeof p.daily === "string") await c.summaries.setDaily(p.daily); if (typeof p.drop === "string") await c.summaries.drop(p.drop); return c.state(); }),
       /** The own chat; `there`: other computers of the user may pass on answers for this one. */
       own: user(async (c, p) => { if (typeof p.there === "boolean") await c.own.allowThere(p.there); else await c.switchOwn(p.on === true); return c.state(); }),
@@ -92,11 +112,11 @@ export default definePlugin({
       "draft.drop": user(async (c, p) => { await c.drafts.drop(String(p.id ?? "")); return c.drafts.state(); }, own),
       "draft.renew": user(async (c, p) => { await c.drafts.renew(String(p.id ?? "")); return c.drafts.state(); }, own),
       models: user(c => c.model.list()),
-      model: user(async (c, p) => { if (typeof p.limit === "number") await c.model.setLimit(p.limit); if (typeof p.model === "string") await c.model.pick(p.model); return c.model.list(); }),
+      model: user(async (c, p) => { if (typeof p.tokens === "number" || typeof p.credits === "number") await c.model.setLimit({ ...(typeof p.tokens === "number" ? { tokens: p.tokens } : {}), ...(typeof p.credits === "number" ? { credits: p.credits } : {}) }); if (typeof p.model === "string") await c.model.pick(p.model); return c.model.list(); }),
       "draft.hold": user(async (c, p) => { await c.drafts.hold(String(p.id ?? "")); return c.drafts.state(); }, own),
       test: user(async c => { await c.sendTest(); return c.state(); }),
       /** As read or unread, because the user pressed it: one chat, or those of a summary. */
-      mark: user(async (c, p) => ({ marks: await c.mark(p.as === "unread" ? "unread" : "read", { ...(typeof p.summary === "string" ? { summary: p.summary } : { id: String(p.id ?? "").slice(0, 300) }) }), ...await c.state() })),
+      mark: user(async (c, p) => ({ marks: await c.mark(p.as === "unread" ? "unread" : "read", { ...(typeof p.summary === "string" ? { summary: p.summary, ...(typeof p.chat === "string" ? { chat: p.chat } : {}) } : { id: String(p.id ?? "").slice(0, 300) }) }), ...await c.state() })),
       forget: user(async c => { await c.listener.forget(); return c.state(); }),
       seen: user(async c => { await c.listener.seen(); await c.summaries.seen(); return {}; }),
       check: user(c => c.check()),

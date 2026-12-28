@@ -47,8 +47,8 @@ export function launchArgs(identity: Identity, userDataDir: string, o: LaunchOpt
     `--disable-features=ChromeWhatsNewUI,ChromeLabs,MediaRouter,DialMediaRouteProvider${o.plain ? ",IntensiveWakeUpThrottling" : ""}`,
   ];
   if (o.headless) args.push("--headless=new", "--hide-scrollbars");
-  // Nobody sees or hears it: no moving pictures either.
-  if (o.plain) args.push("--disable-component-extensions-with-background-pages", "--force-prefers-reduced-motion");
+  // Nobody sees or hears it: no moving pictures either. Large: without a size it is 780 × 493, and an app hides its buttons in a menu then.
+  if (o.plain) args.push("--disable-component-extensions-with-background-pages", "--force-prefers-reduced-motion", ...(o.windowSize ? [] : ["--window-size=1600,1200"]));
   if (o.passwordStore) args.push(`--password-store=${o.passwordStore}`);
   if (e.locale) args.push(`--lang=${e.locale}`);
   if (e.userAgent) args.push(`--user-agent=${e.userAgent}`);

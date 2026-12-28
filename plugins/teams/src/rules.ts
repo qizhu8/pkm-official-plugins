@@ -20,6 +20,7 @@ export const WHY = {
   decision: { en: "it is about a decision, money or access", "zh-hans": "涉及决定、金钱或权限" },
   secret: { en: "it is about something confidential", "zh-hans": "涉及机密内容" },
   link: { en: "there is a link or a file", "zh-hans": "有链接或文件" },
+  picture: { en: "there is a picture, a file or a recording that PKM did not look at", "zh-hans": "有 PKM 没有查看的图片、文件或录音" },
   conflict: { en: "somebody seems upset", "zh-hans": "对方似乎不高兴" },
   time: { en: "it names a time that is not in your instruction", "zh-hans": "提到了你的说明里没有的时间" },
   number: { en: "it names a number that is not in your instruction", "zh-hans": "提到了你的说明里没有的数字" },
@@ -49,6 +50,7 @@ export const byBot = (m: Message) => m.bot === true || /(^|\n)\s*— PKM\b/.test
 /** Of the message to answer: it alone is a reason to ask. */
 export function askBecause(m: Message): Why | null {
   if (SECRET.test(m.text)) return "secret";
+  if (m.parts?.length) return "picture";
   if (m.more || LINK.test(m.text)) return "link";
   if (CONFLICT.test(m.text)) return "conflict";
   if (DECISION.test(m.text)) return "decision";

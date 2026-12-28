@@ -4,6 +4,8 @@
 
 - **Agents can upload your files by their path.** The browser reads the file itself, as when you choose it: what is in it does not pass through
   PKM or the model. You allow a folder for one site, for an hour. Never from network paths, system folders, or folders for keys and programs' data.
+- The hidden page of another plugin (Teams) is 1600 × 1200 now, not 780 × 493: an app hides buttons on a small one. A page that would start the
+  program installed on your computer is not opened there.
 
 ## 0.9.1
 

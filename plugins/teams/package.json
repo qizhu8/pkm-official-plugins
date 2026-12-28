@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-teams",
-  "version": "0.5.0-beta.2",
+  "version": "0.5.0-beta.3",
   "description": "Microsoft Teams with PKM: the own chat as a remote control, news and drafts for chosen chats, through a hidden browser of PKM's own.",
   "type": "module",
   "private": true,

@@ -8,7 +8,7 @@
   "runtime": "node",
   "entry": "index.mjs",
   "provides": { "capabilities": { "pkm.asker": 1, "pkm.model": { "major": 1, "multi": true }, "pkm.attention.owner": { "major": 1, "multi": true } } },
-  "requires": { "capabilities": { "pkm.approvals": 1, "pkm.attention": 1 } },
+  "requires": { "capabilities": { "pkm.approvals": 1, "pkm.attention": 1, "pkm.teams": { "major": 1, "optional": true } } },
   "privileges": ["approvals"],
   "contributes": { "views": [{ "id": "page", "title": "Codex", "location": "main", "entry": "page.html" }] },
   "files": {}

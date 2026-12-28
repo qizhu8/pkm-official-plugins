@@ -2,12 +2,12 @@
 // What works, with a real browser and kernel, is in kernel.e2e.test.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Connection, leaks } from "../dist/index.js";
+import { Connection, enough, leaks } from "../dist/index.js";
 
 const MINUTE = 60_000, LIST = () => ({ page: true, lines: 3, chats: 3, account: "Sam", open: 0, left: "" });
 
 function world({ store = {}, installed = true } = {}) {
-  const w = { now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { page: false, lines: 0, chats: 0, account: "", open: 0, left: "" }, looks: [], chats: [], report: null, memory: 0.7e9, cpu: 0, pushes: [], raised: [] };
+  const w = { messages: () => ({ ok: true, newest: null, stored: 0, oldest: 0, kept: { n: 0, newest: 0, oldest: 0 }, created: 0, list: [], threads: [] }), now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { page: false, lines: 0, chats: 0, account: "", open: 0, left: "" }, looks: [], chats: [], report: null, memory: 0.7e9, cpu: 0, pushes: [], raised: [] };
   const browser = {
     state: ({ memory } = {}) => ({ ...w.b, ...(memory && w.b.window !== "closed" ? { memory: { bytes: w.memory, commit: null, rough: false, processes: [{ type: "renderer", bytes: w.memory }] }, cpuSeconds: w.cpu } : {}), ...(w.b.window === "closed" ? {} : { since: w.since }) }),
     browsers: () => ({ browsers: [{ id: "a", name: "Work" }, { id: "t", name: "My Teams" }] }),
@@ -17,7 +17,7 @@ function world({ store = {}, installed = true } = {}) {
     end: () => { w.b = { access: "off", browser: null, window: "closed", page: null }; },
     rest: () => { w.b.page = "loading"; w.memory = 0.3e9; },
     "ask.write": () => ({ write: w.b.write = "allowed" }),
-    run: ({ script, args }) => ({ result: args[0]?.mode ? w.messages(args[0]) : /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /with a read mark/.test(script) ? w.report
+    run: ({ script, args }) => ({ result: /size of the page/.test(script) ? ["bar: not found"] : args[0]?.apps ? { chatApp: 0, lines: 0, line: 0, headers: 0, whose: "unknown", boxes: 0, sends: 0, panes: 0, replies: 0, box: "none", did: false, found: 0 } : args[0]?.mode && !("app" in args[0]) ? w.messages(args[0]) : /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /with a read mark/.test(script) ? w.report
       : w.odd ? { ok: false, why: w.odd } : { ok: true, total: 5, names: {}, chats: args[0] ? [] : w.chats, looks: w.looks.filter(l => args[0]?.includes(l.id)) } }),
   };
   const ctx = {
@@ -52,6 +52,10 @@ test("from 0.3.1: everything of the old way is gone, and nothing is connected", 
   await w.c.start();
   assert.deepEqual([w.store, [...w.timers], (await w.c.state()).phase, w.calls.filter(c => c !== "trust.list")], [{ form: 4 }, [], "off", ["browsers"]]);
   assert.deepEqual((await w.c.state()).own.map(b => b.name), ["My Teams"]);
+});
+
+test("an older Real Browser is noticed, a newer one is not", () => {
+  assert.deepEqual([undefined, "0.9.1-beta.2", "0.9.2-beta.1", "0.9.2-beta.2", "0.9.2-beta.10", "0.9.2", "0.10.0-beta.1", "1.0.0"].map(v => enough(v)), [false, false, false, true, true, true, true, true]);
 });
 
 test("without the browser plugin it says so", async () => {
@@ -224,7 +228,7 @@ test("mentions and threads: only what the user wants to hear, from Teams' own ma
   w.messages = ({ id, mode, after }) => {
     const [base, only] = id.split(";messageid="), mine = all.filter(m => m.chat === base && (!only || m.root === Number(only))), roots = [...new Set(mine.map(m => m.root))];
     const threads = roots.map(root => ({ root, title: `Thread ${root}`, at: 0, count: 1, mine: mine.some(m => m.root === root && (m.mine || m.me)) }));
-    return { ok: true, newest: mine.length ? { id: mine.at(-1).id, mine: mine.at(-1).mine } : null, stored: 1, oldest: 1, threads, list: mode === "threads" ? [] : mine.filter(m => m.id > after) };
+    return { ok: true, newest: mine.length ? { id: mine.at(-1).id, mine: mine.at(-1).mine } : null, stored: 1, oldest: 1, kept: { n: mine.length, newest: mine.at(-1)?.id ?? 0, oldest: 1 }, created: 1, threads, list: mode === "threads" ? [] : mine.filter(m => m.id > after) };
   };
   await w.connected();
   await w.run(16 * 60); // the comparison of a beta is over
@@ -313,13 +317,16 @@ test("one check compares: with everything loaded, without, and opened only for a
   w.list = LIST();
   w.memory = 1.4e9;
   await w.connected();
-  assert.equal(w.opened.full, true, "a beta begins with everything, for ten minutes");
+  await w.run(20 * 60);
+  assert.deepEqual([w.opened.full, w.count("rest")], [false, 0], "nothing is measured, closed or opened again by itself");
+  await w.c.measureMemory();
+  assert.equal(w.opened.full, true, "begins with everything, for ten minutes");
   await w.run(14 * 60);
   const { full, rest } = w.store.connection;
   assert.deepEqual([full.map(n => Math.round(n.minute)), full.at(-1).bytes, w.opened.full, rest.bytes, rest.cpu, rest.ms < 10_000], [[1, 4, 10], 1.4e9, false, 0.3e9, 18, true]);
   assert.ok((await w.c.state()).wait > 50);
   await w.run(62 * 60);
-  assert.deepEqual([w.store.connection.diary.notes.map(n => Math.round(n.minute)), (await w.c.state()).wait, w.count("rest")], [[1, 4, 10, 30, 60], 0, 1]);
+  assert.deepEqual([w.store.connection.diary.notes.map(n => Math.round(n.minute)), (await w.c.state()).wait, w.count("rest")], [[1, 4, 10, 30, 60], 0, 2]);
   w.report = { page: {}, databases: [], stores: [], shapes: {}, facts: {}, marks: [] };
   const { text } = await w.c.check();
   assert.match(text, /^after 10 minutes: 900 MB private, processor 0\.\d % of one core .* \| with everything loaded: 1400 MB private/m);
@@ -349,4 +356,24 @@ test("saves memory: open only for a look, but as long as something is under way 
   await w.run(20);
   assert.equal(await w.run(20 * 60), "on");
   assert.equal(w.count("log"), 0);
+});
+
+test("chats set to answer before PKM could send wait for the user; then only what comes after counts", async () => {
+  const w = world({ store: { form: 4, connection: { on: true, since: 1, starts: [] }, listen: { chosen: { "19:p@unq.gbl.spaces": { name: "Kim", kind: "person", since: 1, mode: "auto", mention: false, all: false, scope: "all", last: 5, auto: { instruction: "x", folders: [], sign: "", waitSec: 60, perHour: 5 } } }, heard: [], seen: 0 } } });
+  let [c] = (await w.c.state()).chosen;
+  assert.deepEqual([c.mode, c.paused, (await w.c.listener.at(c.id)).how.mode], ["auto", true, "tell"]);
+  await w.c.begin(c.id, true);
+  [c] = (await w.c.state()).chosen;
+  assert.deepEqual([c.paused, (await w.c.listener.at(c.id)).how.mode, w.store.listen.chosen[c.id].last], [undefined, "auto", w.now]);
+  await w.fresh().start();
+  assert.equal((await w.c.state()).chosen[0].paused, undefined, "asked once");
+});
+
+test("Teams goes away for a while: what the user asked for waits, and one line in the log says why", async () => {
+  const w = await listening(CHATS[0]);
+  w.b.window = "closed";
+  await w.run(1);
+  assert.deepEqual([(await w.c.state()).phase, (await w.c.state()).known], ["starting", true]);
+  assert.equal((await w.c.chats()).chats.length, 2, "the list is read once Teams is back");
+  assert.equal(w.calls.filter(c => /^log Teams was away for \d+ s: the hidden browser had ended$/.test(c)).length, 1, JSON.stringify(w.calls.slice(-6)));
 });
