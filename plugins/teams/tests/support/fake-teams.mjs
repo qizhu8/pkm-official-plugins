@@ -6,10 +6,20 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import https from "node:https";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 
 export const SECRETS = ["Alice", "Zhang", "Wei", "Contoso", "merger", "salary", "72000", "alice.zhang", "example.com", "fabrikam", "0f5cc6f1", "a1b2c3", "eyJ", "Falcon", "secretreaction", "1700000", "hush", "7421", "Kim", "Orion"];
 
-function page(big) {
+/** A picture of 512 × 512 noisy points: about 500 kB. */
+function picture(n) {
+  const raw = Buffer.alloc(512 * (512 * 3 + 1)), chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(b.length + 8); out.writeUInt32BE(data.length); b.copy(out, 4); out.writeUInt32BE(crc(b), b.length + 4); return out; };
+  for (let i = 0, x = n + 1; i < raw.length; i++) { x = Math.imul(x, 1103515245) + 12345 >>> 0; raw[i] = i % (512 * 3 + 1) ? x >>> 17 : 0; }
+  const head = Buffer.from([0, 0, 2, 0, 0, 0, 2, 0, 8, 2, 0, 0, 0]);
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
+}
+function crc(b) { let c = ~0; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; }
+
+function page(big, heavy) {
   const HOUR = 3_600_000;
   const guid = n => `0f5cc6f1-1111-4222-8333-${String(n).padStart(12, "0")}`;
   const user = guid(1), tenant = guid(2);
@@ -76,6 +86,15 @@ function page(big) {
     };
     const worker = new Worker("/worker.js");
     await navigator.serviceWorker?.register("/sw.js").then(() => navigator.serviceWorker.ready).catch(() => undefined);
+    // What is only for the eye and ear, and reports about use: from the page, a script and the service worker.
+    if (heavy) {
+      const box = document.createElement("div");
+      box.innerHTML = Array.from({ length: 80 }, (_, n) => `<img src="/pic/${n}.png${n % 4 ? "" : "?viasw"}" width="40">`).join("") + `<audio src="/ring.wav" preload="auto"></audio><style>@font-face { font-family: F; src: url(/f.woff2); } .f { font-family: F; }</style><span class="f">x</span>`;
+      document.getElementById("app").append(box);
+      void document.fonts.load("16px F").catch(() => undefined);
+      void fetch("/api/mt/emea/beta/users/8:orgid:x/profilepicturev2?viasw").catch(() => undefined);
+      setInterval(() => void fetch("https://browser.events.data.microsoft.com/OneCollector/1.0/", { method: "POST", body: "x".repeat(5000) }).then(r => { document.body.dataset.report = String(r.status); }, () => undefined), 500);
+    }
     // The app Chat: the list, a chat's own page with a box and a Send button, and what Teams sends while one types.
     const conv = (id, what = "") => `/api/chatsvc/emea/v1/users/ME/conversations/${encodeURIComponent(id)}/messages${what}`;
     const store = async (id, m, mine, more = {}) => {
@@ -150,7 +169,7 @@ function page(big) {
 }
 
 /** `signIn`: "none" | "redirect" (through, at once) | "ask" (needs the user: a button) | "ask-hidden" (always without a window). */
-export async function fakeTeams(dir, { signIn = "none", chats = 60 } = {}) {
+export async function fakeTeams(dir, { signIn = "none", chats = 60, heavy = false } = {}) {
   const log = [], file = name => path.join(dir, name);
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=fake", "-keyout", file("key.pem"), "-out", file("cert.pem")], { stdio: "ignore" });
   const server = https.createServer({ key: fs.readFileSync(file("key.pem")), cert: fs.readFileSync(file("cert.pem")) }, (req, res) => {
@@ -162,7 +181,9 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60 } = {}) {
       if (server.signIn === "redirect") { res.writeHead(302, { location: `${app}?in=1` }); return res.end(); }
       return html(`<button id="go" onclick="location='${app}?in=1'">Alice Zhang</button>`);
     }
+    if (host === "browser.events.data.microsoft.com") { res.writeHead(200, { "access-control-allow-origin": "*" }); return res.end("{}"); }
     if (host !== "teams.cloud.microsoft") return html("elsewhere");
+    if (/^\/(pic\/|ring|f\.woff2)|profilepicture/.test(req.url)) { const pic = /pic/.test(req.url); res.setHeader("content-type", pic ? "image/png" : req.url === "/ring.wav" ? "audio/wav" : "font/woff2"); return res.end(pic ? picture(Number(/\d+/.exec(req.url)?.[0] ?? 0)) : Buffer.alloc(2_000_000)); }
     if (req.url.startsWith("/?in=1")) { res.writeHead(302, { location: "/v2/", "set-cookie": "session=1; path=/" }); return res.end(); }
     if (server.signIn !== "none" && (!inside || server.signIn === "refuse")) { res.writeHead(302, { location: "https://login.microsoftonline.com/authorize" }); return res.end(); }
     if (req.url === "/happens") { const now = JSON.stringify(server.events); server.events = []; res.setHeader("content-type", "application/json"); log.pop(); return res.end(now); }
@@ -183,13 +204,13 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60 } = {}) {
     }
     if (req.method === "PUT" && /\/properties\?name=/.test(req.url)) { let body = ""; req.on("data", d => { body += d; }).on("end", () => { server.marks.push({ to: decodeURIComponent(/conversations\/([^/]+)/.exec(req.url)[1]), ...JSON.parse(body) }); res.end("{}"); }); return; }
     if (/^\/(opened|quiet|room|api|favicon)/.test(req.url)) return res.end("{}");
-    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><button id="86fcd49b-61a2-4701-b771-54728cd291fb"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c"></button><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats})</script>`);
+    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><button id="86fcd49b-61a2-4701-b771-54728cd291fb"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c"></button><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats}, ${heavy})</script>`);
   });
   Object.assign(server, { signIn, chats, events: [], how: {}, sent: [], marks: [] });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port, at = { host: "127.0.0.1", port };
   return {
-    port, log, url: "https://teams.cloud.microsoft/", hosts: { "teams.cloud.microsoft": at, "login.microsoftonline.com": at, "evil.test": at },
+    port, log, url: "https://teams.cloud.microsoft/", hosts: { "teams.cloud.microsoft": at, "login.microsoftonline.com": at, "evil.test": at, "browser.events.data.microsoft.com": at },
     /** A message in a chat, by the start of its id. `mine`, `read`; `break`: Teams stores everything otherwise. */
     happens: e => { server.events.push(e); },
     /** What Teams' server got, and how Teams behaves: `draft` (the user's own text in the box), `alter`, `attach`, `twice`, `slow`, `hang`, `status`, `late`, `lost`, `changed`, `reads` (Teams counts the chat as read when one writes there), `userReads`. */

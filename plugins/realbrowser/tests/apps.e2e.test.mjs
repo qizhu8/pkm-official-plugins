@@ -35,8 +35,8 @@ test("a browser that needs too much memory stays closed until the user opens it"
   assert.deepEqual([(await apps.state("pkm.x", false)).stopped, apps.keeps("b"), launched.length], [undefined, true, 1]);
 });
 
-test("one site, one yes, reads only on the app's page", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
-  const scratch = scratchDir("pkm-rb-app-"), teams = await fakeTeams(scratch, { signIn: "redirect" }), proxy = await startProxy({ hosts: teams.hosts });
+async function setup(t, options) {
+  const scratch = scratchDir("pkm-rb-app-"), teams = await fakeTeams(scratch, options), proxy = await startProxy({ hosts: teams.hosts });
   const display = process.env.DISPLAY;
   delete process.env.DISPLAY; delete process.env.WAYLAND_DISPLAY;
   const root = path.join(scratch, "root"), k = await startKernel(root);
@@ -60,6 +60,11 @@ test("one site, one yes, reads only on the app's page", { skip: !engine.executab
   await rb("proxy.set", { id: own.id, url: `http://127.0.0.1:${proxy.httpPort}` });
   const other = await rb("identities.create", { name: "Other", engine: "system", systemBrowser: exe });
   const until = async check => { for (const end = Date.now() + 20_000; ;) { const v = await check(); if (v) return v; if (Date.now() > end) assert.fail(`not in time: ${check}`); await new Promise(r => setTimeout(r, 100)); } };
+  return { k, teams, rb, app, as, own, other, until, root, scratch };
+}
+
+test("one site, one yes, reads only on the app's page", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
+  const { k, teams, rb, app, as, own, other, until, root, scratch } = await setup(t, { signIn: "redirect" });
 
   await assert.rejects(app("ask", { site: "https://evil.test" }), /site is one of teams/);
   await assert.rejects(app("open"), /did not allow/);
@@ -165,4 +170,33 @@ test("one site, one yes, reads only on the app's page", { skip: !engine.executab
   assert.deepEqual([s.access, s.window], ["off", "closed"]);
   assert.deepEqual((await app("browsers")).browsers.map(b => b.name), ["Other"]);
   assert.ok(other.id);
+});
+
+// PKM_MEASURE=<seconds>: also prints what each way needs after that time.
+test("the hidden page loads no pictures, sound, fonts or reports, on none of its ways; as asked, everything", { skip: !engine.executable && engine.reason, timeout: 400_000 }, async t => {
+  const { k, teams, app, own, until } = await setup(t, { heavy: true }), seconds = Number(process.env.PKM_MEASURE) || 0;
+  await app("ask", { site: "teams", browser: own.id });
+  await k.call("approvals.decide", { id: (await k.call("approvals.list", { state: "pending" })).approvals[0].id, decision: "approve" });
+  const extra = () => teams.log.filter(l => /\/pic\/|ring|woff|profilepicture|events\.data/.test(l));
+  const ready = () => until(async () => { const s = await app("state"); return s.page === "app" && (await app("run", { script: "() => document.querySelectorAll('[role=treeitem]').length > 0 && !!document.body.dataset.report" })).result; });
+  const measure = async name => {
+    if (!seconds) return;
+    const a = (await app("state", { memory: true })).cpuSeconds;
+    await new Promise(r => setTimeout(r, seconds * 1000));
+    const { memory, cpuSeconds, bytes, skipped } = await app("state", { memory: true });
+    console.log(`MEASURE ${name}: ${Math.round(memory.bytes / 1e6)} MB private, renderer ${Math.round(memory.processes.filter(p => p.type === "renderer").reduce((n, p) => n + p.bytes, 0) / 1e6)} MB, processor until then ${a.toFixed(1)} s, then ${((cpuSeconds - a) / seconds * 100).toFixed(1)} %, loaded ${(bytes / 1e6).toFixed(1)} MB, left out ${skipped}`);
+  };
+  await app("open", { measure: true });
+  await ready();
+  await new Promise(r => setTimeout(r, 2000));
+  assert.deepEqual(extra(), [], "the page has its list, and its reports are answered");
+  assert.ok((await app("state")).skipped > 80);
+  await measure("without");
+  await app("rest");
+  await measure("empty page");
+  await app("open", { full: true, measure: true });
+  await ready();
+  await until(() => extra().filter(l => /pic/.test(l)).length >= 80);
+  for (const kind of [/\/pic\/4\.png\?viasw/, /woff/, /profilepicture/, /events\.data/]) assert.ok(extra().some(l => kind.test(l)), String(kind));
+  await measure("with everything");
 });
