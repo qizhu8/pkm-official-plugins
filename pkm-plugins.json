@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 36,
+  "sequence": 37,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.9.1-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "5f386a65e939c1bc8e629b56836a810c04019b175274b6caa888e59cc9b01dcf",
+            "size": 310291,
+            "path": "artifacts/pkm.realbrowser-0.9.1-beta.2.tgz"
+          },
+          "manifestSha256": "36be36287e3f5e52069324837abee9f05d81381d06ed95c87763fec055eb04f6",
+          "publishedAt": "2026-12-28T08:37:16.589Z"
+        },
         {
           "version": "0.9.1-beta.1",
           "channel": "prerelease",
@@ -960,9 +977,26 @@
     {
       "id": "pkm.teams",
       "name": "Teams",
-      "description": "Optional (Preview): choose Microsoft Teams chats, and PKM tells you when something new is in them, also on your phone with Phone notifications. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. It marks nothing as read and writes nothing. Off by default, every chat off; needs Real Browser. No bot, app registration or admin.",
+      "description": "Optional (Preview): Microsoft Teams with PKM. Write “pkm” in your own Teams chat, from your phone, and PKM answers there how your computers are and what waits for you, and takes your answer. Choose chats, channels or threads: PKM tells you what is new, drafts an answer that you send, answers by itself what you allowed, or summarizes. It reads Teams' own data, never pictures of the screen, in a hidden browser of its own, and never touches your Teams window. Everything is off until you switch it on; needs Real Browser. No bot, app registration or admin.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.5.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "547b50a5365063248c80632804dfa42ad7dcf3707688b0849b93767a9d10fadb",
+            "size": 194175,
+            "path": "artifacts/pkm.teams-0.5.0-beta.2.tgz"
+          },
+          "manifestSha256": "1db7dfab2c981255884eaed5d6fe24fc3db099319e5a0033226a7422b3ab2bd8",
+          "publishedAt": "2026-12-28T08:37:16.589Z"
+        },
         {
           "version": "0.5.0-beta.1",
           "channel": "prerelease",
@@ -1423,5 +1457,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T07:41:52.094Z"
+  "generatedAt": "2026-12-28T08:37:16.589Z"
 }
