@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 34,
+  "sequence": 35,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.9.1-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f9d951130b041933b856189df5082309d9600b5e41bc0ce57861aee1017424c6",
+            "size": 304815,
+            "path": "artifacts/pkm.realbrowser-0.9.1-beta.1.tgz"
+          },
+          "manifestSha256": "e0726969ef2733ba5e2ed7ad7d05edf8b4858042ce1147ecde0e7cdbe50eb5bc",
+          "publishedAt": "2026-12-28T03:56:00.220Z"
+        },
         {
           "version": "0.9.0",
           "minKernel": "0.1.0",
@@ -926,9 +943,26 @@
     {
       "id": "pkm.teams",
       "name": "Teams",
-      "description": "Optional (Preview): Microsoft Teams for PKM. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. This version connects and checks what PKM can read; choosing the chats PKM listens to comes next. Off by default; needs Real Browser. No bot, app registration or admin.",
+      "description": "Optional (Preview): choose Microsoft Teams chats, and PKM tells you when something new is in them, also on your phone with Phone notifications. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. It marks nothing as read and writes nothing. Off by default, every chat off; needs Real Browser. No bot, app registration or admin.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.5.0-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "5cc20e4137a69ae6f92f791ecb63fc5299a99748730e438349a6e6de2d5a079e",
+            "size": 140081,
+            "path": "artifacts/pkm.teams-0.5.0-beta.1.tgz"
+          },
+          "manifestSha256": "fc4439ef387e0ad48d9da9a83096e2db03f8323a065eb1deebb5602e1185e8e8",
+          "publishedAt": "2026-12-28T03:56:00.220Z"
+        },
         {
           "version": "0.4.0",
           "minKernel": "0.1.0",
@@ -1372,5 +1406,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T00:48:45.632Z"
+  "generatedAt": "2026-12-28T03:56:00.220Z"
 }
