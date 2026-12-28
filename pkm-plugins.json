@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 35,
+  "sequence": 36,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -604,9 +604,26 @@
     {
       "id": "pkm.desktop",
       "name": "Desktop Control",
-      "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+      "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.6.0-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "1c5dc30752e483bfb3d40d9aa92c0a0dc4c1ec0f84d11cdfba8ed12055bdf8a2",
+            "size": 762721,
+            "path": "artifacts/pkm.desktop-0.6.0-beta.1.tgz"
+          },
+          "manifestSha256": "1d6a1f3f2588afc2880a4e0ba767253006c26faa5da530d47a6b8df80474c733",
+          "publishedAt": "2026-12-28T07:41:52.094Z"
+        },
         {
           "version": "0.5.0",
           "minKernel": "0.1.0",
@@ -1406,5 +1423,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T03:56:00.220Z"
+  "generatedAt": "2026-12-28T07:41:52.094Z"
 }
