@@ -28,6 +28,8 @@ export interface Heard { chat: string; to?: string; name: string; kind: Kind; fr
 export const THREAD = ";messageid=";
 export const baseOf = (id: string) => id.split(THREAD)[0];
 /** In busy places only mentions, until the user says otherwise. A thread was chosen by hand: all of it. */
+/** Does the user want to hear of this message, by who is mentioned in it? */
+export const wants = (how: Pick<How, "mention" | "all">, m: { me?: boolean; all?: boolean }) => !how.mention || m.me === true || how.all && m.all === true;
 export const usual = (kind: Kind, thread: boolean): How => ({ mode: "tell", mention: kind !== "person" && !thread, all: false, scope: "mine" });
 type Lang = "en" | "zh-hans";
 const SAY = {
@@ -99,7 +101,7 @@ export class Listener {
         else {
         const own = new Set(m.threads?.filter(t => t.mine).map(t => t.root)), last = new Map<string, Heard>();
         for (const x of m.list) {
-          if (x.mine || now - x.id > LATE_MS || how.mention && !(x.me || how.all && x.all)) continue;
+          if (x.mine || now - x.id > LATE_MS || !wants(how, x)) continue;
           if (channel && !id.includes(THREAD) && (k.chosen[`${id}${THREAD}${x.root}`] || how.scope === "mine" && !own.has(x.root!) && !x.me)) continue;
           const to = channel ? `${baseOf(id)}${THREAD}${x.root}` : id;
           last.set(to, { chat: id, ...(to === id ? {} : { to }), name: c.name, kind: c.kind, from: x.from || l.from, at: x.id });
@@ -130,7 +132,7 @@ export class Listener {
   private async notice() {
     const k = await this.all(), fresh = k.heard.filter(h => h.at > k.seen), needs = attentionOf(this.ctx);
     if (!fresh.length) return needs.clear(NEW);
-    await needs.raise({ key: NEW, view: "pkm.teams/teams", severity: "info", count: fresh.length,
+    await needs.raise({ key: NEW, view: "pkm.teams/teams", surface: "auto", severity: "info", count: fresh.length,
       reason: { en: "New in the Teams chats you chose", "zh-hans": "你选择的 Teams 聊天有新消息" } });
   }
   private async phone(h: Heard) {

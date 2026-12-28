@@ -26,6 +26,8 @@ export interface Site {
   name: string;
   start: string;
   hosts: string[];
+  /** Pages of these hosts that would hand over to the program installed on this computer: never opened. */
+  handOver: RegExp;
   /** Hosts (with everything below them) where one signs in. */
   signIn: string[];
   /** Requests that would tell others that the user read something: never sent from the hidden page. */
@@ -37,7 +39,7 @@ export interface Site {
 }
 const START_TEAMS = "https://teams.cloud.microsoft/";
 export const SITES: Record<string, Site> = {
-  teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"],
+  teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], handOver: /^\/(l|dl)(\/|$)/i, signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"],
     // The browser compares capital letters: `consumptionhorizon` and `consumptionHorizonBookmark`.
     readMarks: ["*onsumption?orizon*"], sends: ["*/conversations/*/messages*"], place: { en: "Settings › Teams", "zh-hans": "设置 › Teams" } },
 };
@@ -188,7 +190,8 @@ export class PluginApps {
           return skip.answer === "ok" ? answer(200, "{}") : void send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, e.sessionId);
         }
         const main = w.tabs.has(frameId), kind = kindOf(site, String(request?.url ?? ""));
-        if (!main || kind === "app" || kind === "sign-in") void send("Fetch.continueRequest", { requestId }, e.sessionId);
+        const away = main && kind === "app" && site.handOver.test(new URL(request.url).pathname);
+        if (!main || kind === "app" && !away || kind === "sign-in") void send("Fetch.continueRequest", { requestId }, e.sessionId);
         else {
           this.blocked.add(w.id);
           void send("Fetch.fulfillRequest", { requestId, responseCode: 204 }, e.sessionId);

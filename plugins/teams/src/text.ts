@@ -9,7 +9,7 @@ export type Lang = "en" | "zh-hans";
 /** A text in PKM's languages. */
 export interface Words { en: string; zh: string }
 
-export type Command = { kind: "status" | "help" | "unknown"; lang?: Lang } | { kind: "computer"; name: string; lang?: Lang }
+export type Command = { kind: "status" | "help" | "sent" | "unknown"; lang?: Lang } | { kind: "computer"; name: string; lang?: Lang }
   /** `pkm 2`: show it. `pkm 2 yes`, `pkm 2 a`, `pkm 2 no because …`: answer it. */
   | { kind: "item"; n: number; word?: string; rest?: string; lang?: Lang };
 
@@ -29,6 +29,9 @@ export function commandOf(text: string, computers: string[]): Command | null {
   if (word === "状态") return { kind: "status", lang: "zh-hans" };
   if (word === "help") return { kind: "help", lang: "en" };
   if (word === "帮助") return { kind: "help", lang: "zh-hans" };
+  // "What did you answer for me?", also in one's own words.
+  if (/^(sent|answers?|answered|replies)$|\b(what|who|which|did)\b.*\b(answer|repl|sen[dt]|writ)|\b(answered|replied|sent)\b.*\bfor me\b/.test(word)) return { kind: "sent", lang: "en" };
+  if (/^(回复|已回复|回答|代回)$|[替帮代]我.*(回|答|发)|回(复)?了(什么|谁|哪)|回答了(什么|谁)/.test(word)) return { kind: "sent", lang: "zh-hans" };
   const name = computers.find(c => plain(c) === word);
   if (name) return { kind: "computer", name };
   const n = /^#?(\d{1,3})(?:[\s:.,：，。]+(.+))?$/.exec(said);
@@ -75,7 +78,7 @@ const W = {
     nothing: "nothing waits for you", waits: (n: number) => n === 1 ? "1 waits for you" : `${n} wait for you`, more: (n: number) => `+${n} more in PKM`, moreComputers: (n: number) => `+${n} more computers`,
     offline: "offline", since: (t: string) => `offline since ${t}`, noAnswer: "no answer yet", online: "online", tasks: (n: number) => n === 1 ? "1 task running" : `${n} tasks running`,
     disk: (p: number) => `disk ${p}% full`, plugin: (n: string) => `${n} does not work`, crash: (n: string) => `${n} crashed`, kernel: "PKM has a problem", sync: "sync fails", ok: "no problems",
-    help: ["pkm: all computers and what waits", "pkm 2: show number 2", "pkm 2 yes: answer it"], computer: (n: string) => `pkm ${n}: one computer`, others: "Also: ", unknown: "Unknown. Write: pkm help", brackets: ["(", ")"], comma: ", ", colon: ": ",
+    help: ["pkm: all computers and what waits", "pkm 2: show number 2", "pkm 2 yes: answer it", "pkm sent: what I answered for you"], computer: (n: string) => `pkm ${n}: one computer`, others: "Also: ", unknown: "Unknown. Write: pkm help", brackets: ["(", ")"], comma: ", ", colon: ": ",
     here: "at the computer", look: (n: number) => `pkm ${n} shows it`, or: " / ", again: (n: number, w: string) => `If this is right, write again: pkm ${n} ${w}`, write: (n: number, w: string) => `Write: pkm ${n} ${w}`, words: "your text",
     none: (n: number) => `There is no number ${n}. Write: pkm`, done: (n: number, w: string) => `${n} answered: ${w}`, gone: (n: number) => `${n} does not wait any more`, changed: (n: number) => `${n} has changed. Write: pkm`,
     atComputer: (n: number) => `${n} is only possible at the computer`, failed: (n: number) => `${n}: not certain. Look in PKM`, long: "Too long for here. Answer it at the computer.", yes: "yes", no: "no",
@@ -84,7 +87,7 @@ const W = {
     nothing: "没有事项等你处理", waits: (n: number) => `${n} 项等你处理`, more: (n: number) => `PKM 里还有 ${n} 项`, moreComputers: (n: number) => `另有 ${n} 台电脑`,
     offline: "离线", since: (t: string) => `离线，自 ${t}`, noAnswer: "暂无回应", online: "在线", tasks: (n: number) => `${n} 个任务运行中`,
     disk: (p: number) => `磁盘已用 ${p}%`, plugin: (n: string) => `${n} 不工作`, crash: (n: string) => `${n} 崩溃过`, kernel: "PKM 有问题", sync: "同步失败", ok: "没有问题",
-    help: ["pkm：所有电脑和待处理事项", "pkm 2：查看第 2 项", "pkm 2 是：回答它"], computer: (n: string) => `pkm ${n}：一台电脑`, others: "还有：", unknown: "不认识。请写：pkm 帮助", brackets: ["（", "）"], comma: "，", colon: "：",
+    help: ["pkm：所有电脑和待处理事项", "pkm 2：查看第 2 项", "pkm 2 是：回答它", "pkm 回复：我替你回复了什么"], computer: (n: string) => `pkm ${n}：一台电脑`, others: "还有：", unknown: "不认识。请写：pkm 帮助", brackets: ["（", "）"], comma: "，", colon: "：",
     here: "请在电脑上处理", look: (n: number) => `pkm ${n} 查看`, or: " / ", again: (n: number, w: string) => `确认的话，请再写一次：pkm ${n} ${w}`, write: (n: number, w: string) => `请写：pkm ${n} ${w}`, words: "你的文字",
     none: (n: number) => `没有第 ${n} 项。请写：pkm`, done: (n: number, w: string) => `第 ${n} 项已回答：${w}`, gone: (n: number) => `第 ${n} 项已不再等待`, changed: (n: number) => `第 ${n} 项已改变。请写：pkm`,
     atComputer: (n: number) => `第 ${n} 项只能在电脑上处理`, failed: (n: number) => `第 ${n} 项：不确定，请在 PKM 里查看`, long: "内容太长，请在电脑上回答。", yes: "是", no: "否",
@@ -149,12 +152,27 @@ function compose(head: string, items: string[], after: string[], more: (n: numbe
   }
 }
 
-export function statusText(computers: Computer[], n: Numbers, lang: Lang, now: number): string {
+/** What was written in the user's name, and what was not. */
+export interface Answered { sent: Array<{ name: string; who?: string; q?: string; text: string; at: number; by?: "auto" | "you" }>; missed: Array<{ name: string; who: string; q: string; at: number; state: "draft" | "failed" | "unknown"; why: Words }> }
+const few = (s: string | undefined, max: number) => { const l = [...(s ?? "").replace(/\s+/g, " ").trim()]; return l.length > max ? `${l.slice(0, max - 1).join("").trimEnd()}…` : l.join(""); };
+/** Short enough to be read aloud. The user's own chat may hold these words: they are from the user's chats. */
+export function answeredText(a: Answered, since: number, lang: Lang, now: number): string {
+  const zh = lang === "zh-hans", w = W[lang], from = time(since, now), auto = a.sent.filter(s => s.by !== "you").length;
+  const head = MARK + (a.sent.length ? zh ? `自 ${from} 起，以你的名义回复了 ${a.sent.length} 次${auto < a.sent.length ? `（其中 ${a.sent.length - auto} 次由你发送）` : ""}` : `since ${from}, ${a.sent.length} answered in your name${auto < a.sent.length ? ` (${a.sent.length - auto} sent by you)` : ""}` : zh ? `自 ${from} 起，没有以你的名义回复` : `since ${from}, nothing was answered in your name`);
+  const sent = a.sent.map(s => zh ? `${time(s.at, now)} ${s.name}${s.who && s.who !== s.name ? `，${s.who}` : ""}${s.q ? ` 问：${few(s.q, 60)}` : ""} 回答：${few(s.text.replace(/\n— PKM.*$/s, ""), 90)}${s.by === "you" ? "（你发送的）" : ""}` : `${time(s.at, now)} ${s.name}${s.who && s.who !== s.name ? `, ${s.who}` : ""}${s.q ? ` asked: ${few(s.q, 60)}` : ""} Answer: ${few(s.text.replace(/\n— PKM.*$/s, ""), 90)}${s.by === "you" ? " (you sent it)" : ""}`);
+  const state = { draft: zh ? "没有回复，草稿等你处理" : "not answered, a draft waits", failed: zh ? "没有回复" : "not answered", unknown: zh ? "不确定是否已回复，请在 Teams 里查看" : "not certain whether it was answered, look in Teams" };
+  const missed = a.missed.map(m => `${time(m.at, now)} ${m.name}${w.colon}${state[m.state]}${m.state === "unknown" ? "" : `${w.brackets[0].trimEnd()}${of(m.why, lang)}${w.brackets[1]}`}`);
+  return compose(head, [...missed, ...sent], [], w.more, 8);
+}
+/** One line for the list of computers. */
+export const answeredLine = (sent: number, missed: number, lang: Lang) => !sent && !missed ? "" : lang === "zh-hans" ? `今天替你回复：${sent}${missed ? `，没有回复：${missed}` : ""}（pkm 回复）` : `answered for you today: ${sent}${missed ? `, not answered: ${missed}` : ""} (pkm sent)`;
+
+export function statusText(computers: Computer[], n: Numbers, lang: Lang, now: number, also = ""): string {
   const w = W[lang], waiting = computers.flatMap(c => c.state === "online" ? c.here.waiting.map(x => item(x, c.here.name, n, lang)) : []);
   const head = MARK + (waiting.length ? w.waits(waiting.length) : w.nothing);
   const lines = computers.map(c => line(c, lang, now));
   for (let shown = Math.min(lines.length, 8); ; shown--) {
-    const after = [...lines.slice(0, shown), ...(shown < lines.length ? [w.moreComputers(lines.length - shown)] : [])];
+    const after = [...(also ? [also] : []), ...lines.slice(0, shown), ...(shown < lines.length ? [w.moreComputers(lines.length - shown)] : [])];
     const text = compose(head, waiting, after, w.more, 8);
     if (fits(text)) return text;
     if (shown <= 1) return cut(text);
