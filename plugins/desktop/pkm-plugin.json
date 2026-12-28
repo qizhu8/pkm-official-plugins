@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.6.0-beta.3",
+  "version": "0.6.0-beta.4",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -94,14 +94,15 @@
     "tools": [
       {
         "name": "desktop_task",
-        "description": "Do a task on the user's Windows computer with its screen, mouse and keyboard, while the user watches (Desktop Control, Preview). Returns at once with a taskId; the user must allow this task on their screen first, and it ends when the task is done. Use desktop_task_status to follow it. Write the goal in plain words, with every detail the task needs; never include passwords. Sending, posting, paying, deleting and installing are reviewed by the user.",
+        "description": "Do a task on the user's Windows computer with its screen, mouse and keyboard, while the user watches (Desktop Control, Preview). For web pages try Real Browser first (pkm.realbrowser: snapshot, act, upload; it also uploads the user's files by path): it needs no mouse and no pictures. Use this for what is outside of web pages (programs, Windows dialogs) or for a page Real Browser cannot use. Returns at once with a taskId; the user must allow this task on their screen first, and it ends when the task is done. Use desktop_task_status to follow it. Write the goal in plain words, with every detail the task needs; never include passwords. A page or program that is open already is used, not opened again, so say which one is meant. For a list of items (files, rows) give one job instead of many tasks. Sending, posting, paying, deleting and installing are reviewed by the user.",
         "inputSchema": {
           "type": "object",
           "properties": {
             "goal": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 2000
+              "maxLength": 2000,
+              "description": "What to do. With a job, the same for every item: write {item} where its name belongs"
             },
             "context": {
               "type": "string",
@@ -114,6 +115,37 @@
               },
               "maxItems": 10,
               "description": "Limit the task to these programs, optional: exe names (notepad.exe) or everyday names (Word), not window titles. Enforced: actions in any other window are refused. Shown to the user"
+            },
+            "job": {
+              "type": "object",
+              "description": "The same task for a list of items, one after the other, with one permission, one progress on the screen and in PKM, and one Pause and Stop. Each item is tried once",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "description": "What the user calls this job"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "minItems": 1,
+                  "maxItems": 200,
+                  "description": "Each name once, e.g. the files; with everything that differs, such as \"a.tsv, 3 judges\""
+                },
+                "item": {
+                  "type": "string",
+                  "description": "Only when you start one task for each item yourself: which of the items this one is. The user is then asked for each"
+                }
+              },
+              "required": [
+                "title",
+                "items"
+              ]
             }
           },
           "required": [
@@ -124,7 +156,7 @@
       },
       {
         "name": "desktop_task_status",
-        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; and what it used (steps, pictures, tokens). waitSeconds (0-100) waits for a change.",
+        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits for a change.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -378,7 +410,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "a2f9aa666da0f7719daf8976efbfbd2c3929ad465ebd7a53fcc485c91367c1b4",
-    "dist/index.js": "0cd06e9dd0e6aaf8651bc247d9d6cf339e52c89318f49406f51bed5d5092cf3a"
+    "bin/win32-x64/pkm-desktop-helper.exe": "5fec29377d53f3f715c3108955410d2b2c23a777142ec9f5d358edef3a5bd4db",
+    "dist/index.js": "36c15684f481f2ebc85ef851bce0fe4a0420e3ffbbfe18f6d71a6f242fdef081"
   }
 }

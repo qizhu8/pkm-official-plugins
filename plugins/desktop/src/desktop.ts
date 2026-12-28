@@ -26,7 +26,7 @@ import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js"
 import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
 import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
-import { add, NOTHING, total, used, type Source, type Usage, type Used } from "./usage.js";
+import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
 
 export type TaskState = "needs-grant" | "running" | "paused" | "confirm" | "handoff" | "done" | "failed" | "stopped" | "denied";
@@ -81,6 +81,8 @@ export interface TaskRecord {
   continues?: boolean;
   /** What the model used, and how much it may before PKM asks. */
   usage: Usage;
+  /** Where the time at work went (ms). What the user needed for their part is not in it. */
+  time?: Spent;
   /** Where the model comes from, and which ones really answered as far as that is known. */
   source?: Source;
   answered?: string[];
@@ -684,6 +686,8 @@ export class DesktopTask {
   async itemEnds(state: ItemState, note: string): Promise<boolean> {
     const job = this.record.job;
     if (!job || this.item < 0 || job.only !== undefined) return false;
+    // What the user allowed was sent, or may have been: whatever the model says, that is no plain failure to be done again.
+    if (state === "failed" && this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? "")))) state = "check";
     Object.assign(job.items[this.item], { state, ...(note ? { note: clean(note, 200) } : {}) });
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);
@@ -737,6 +741,15 @@ export class DesktopTask {
     return this.warned = true;
   }
   private tokensBefore = 0;
+  /** Does `work` and counts its time as `what`. */
+  async timed<T>(what: keyof Spent, work: Promise<T>): Promise<T> {
+    const from = this.workedMs;
+    try { return await work; } finally {
+      const time = this.record.time ??= { model: 0, look: 0, act: 0 };
+      time[what] += Math.max(0, this.workedMs - from);
+    }
+  }
+
   private get workedMs() { return this.worked + (this.working === null ? 0 : Date.now() - this.working); }
 
   /** The first limit that is reached, with what was done and what is left. */

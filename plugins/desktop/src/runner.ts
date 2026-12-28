@@ -208,7 +208,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         const settleMs = turn > 0 ? 70 : 0;
         const habit = pictured.get(wasThere || shown);
         if ((!want || want.why === "went-wrong") && habit && turn <= habit.until) want = { why: "habit", glance: habit.glance };
-        frame = await task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? want.glance : { what: "none" }, screen: want?.screen });
+        frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? want.glance : { what: "none" }, screen: want?.screen }));
         lines = tree.update(frame.uiTree, frame.foreground.app);
         // Nothing moved: the model saw this already.
         if (want?.why === "went-wrong" && frame.changed < 0.002) want = null;
@@ -221,7 +221,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere) {
           // The tree stays: only the picture is added.
           const { uiTree } = frame;
-          frame = { ...await task.observe({ uiTree: true, image: want.glance }) };
+          frame = { ...await task.timed("look", task.observe({ uiTree: true, image: want.glance })) };
           if (frame.uiTree) lines = tree.update(frame.uiTree, frame.foreground.app); else frame.uiTree = uiTree;
         }
       } catch (error) {
@@ -257,8 +257,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
         const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: TOOLS, maxOutputTokens: 1200 },
           { provider: choice.provider, deadlineMs: 120_000 });
-        for await (const _ of readChatChunks(stream)) { /* text is not shown */ }
-        result = await stream.result;
+        result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
       } finally {
         await task.releaseFrame();
       }
@@ -318,7 +317,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         case "act": {
           const actions = (tidyActions(args.actions) as unknown as Raw[]).map(a => a.type === "open" && PAGES.has(String(a.target)) ? { ...a, title: PAGES.get(String(a.target)) } : a), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
           const r = !actions.length ? { status: "failed", results: [], reason: "act needs actions" } as ActV2Result
-            : await task.plan(actions, intent, tree, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined);
+            : await task.timed("act", task.plan(actions, intent, tree, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined));
           acted = r.status === "completed";
           const page = actions.findLast(a => a.type === "open" && a.target);
           if (acted && page) opened = String(page.target);

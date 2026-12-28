@@ -3,7 +3,7 @@
 //! send messages to our own window procedure before they return, so nothing here may hold a handle or call Windows.
 
 use super::ink::{self, Icon, Ink};
-use super::panel::{self, near, overlap, Content, Dock, Look, Mark, Place, Screen, BUTTONS, GAP, HEAD, NEAR, ROW};
+use super::panel::{self, near, overlap, Content, Dock, Look, Mark, Place, Screen, BUTTONS, GAP, HANDLE, HEAD, NEAR, ROW, VEILS};
 use super::screens::{self, Monitor};
 use super::{Point, Rect};
 use serde_json::Value;
@@ -42,6 +42,9 @@ const TIP: i32 = 20;
 const POINTER: (i32, i32) = (74, 50);
 const GLIDE_MS: (u64, u64) = (200, 300);
 const RING_MS: u64 = 350;
+/// The user's pointer rests on what the floating list says for so long, and it goes aside; it comes back so long after.
+const ASIDE_MS: u32 = 500;
+const HOME_MS: u32 = 1500;
 /// How long the pointer rests where it last acted, and how long it takes to fade.
 const REST_MS: u64 = 4000;
 const FADE_MS: u64 = 400;
@@ -52,6 +55,7 @@ pub struct Scene {
     pub spots: Vec<Spot>,
     pub agent: usize,
     pub eyes: usize,
+    pub primary: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -71,13 +75,14 @@ impl Scene {
                 screen: Screen { bounds: m.bounds, work: m.work, scale: m.scale } }).collect(),
             // Before a task has a screen, everything is where the user looks.
             agent: monitors.iter().position(|m| m.name == agent).unwrap_or(eyes), eyes,
+            primary: index(screens::primary(monitors)).unwrap_or(0),
         }
     }
 }
 
 impl From<Screen> for Scene {
     fn from(screen: Screen) -> Scene {
-        Scene { spots: vec![Spot { name: "one".into(), number: 1, place: "", screen }], agent: 0, eyes: 0 }
+        Scene { spots: vec![Spot { name: "one".into(), number: 1, place: "", screen }], agent: 0, eyes: 0, primary: 0 }
     }
 }
 
@@ -91,7 +96,8 @@ pub enum Win {
     Pointer,
     /// The task list: every part of it is a control (its head to drag it, the list to scroll, the buttons).
     Panel,
-    /// The task list while it would be in the agent's way: only the stop key; it lets clicks through.
+    /// The task list while it would be in the agent's way: only the stop key. Of the floating list what it says. It lets
+    /// clicks through.
     Strip,
     Card,
     Label,
@@ -156,6 +162,8 @@ pub enum Cmd {
     Drop(Point),
     /// Something took the mouse away in the middle: it stays where it was.
     LetGo,
+    /// The user wants to see more or less through the floating list.
+    Veil,
     /// The agent acted: the task list need not be out of its way any more.
     /// PKM opens a program now: its window may come up on another screen before PKM brings it here.
     Opening(bool),
@@ -421,17 +429,33 @@ impl View {
         let (before, now) = (layout(&self.scene), layout(&scene));
         self.scene = scene;
         if before != now {
-            if !before.is_empty() {
+            let fresh = before.is_empty();
+            if !fresh {
                 self.places.insert(before, self.place.clone());
             }
-            self.place = self.places.get(&now).cloned().unwrap_or_else(|| Place { squeezed: false, ..self.place.clone() });
+            self.place = self.places.get(&now).cloned().unwrap_or_else(|| Place { squeezed: false, aside: None, ..self.place.clone() });
+            if self.scene.spots.len() == 1 && self.held.is_some_and(|h| h.win == Win::Panel) {
+                self.held = None;
+            }
         }
     }
 
-    /// The screen the task list is on: where the user put it, else the agent's.
+    /// With one screen the task list floats.
+    fn floats(&self) -> bool {
+        self.scene.spots.len() == 1
+    }
+
+    /// Whether it shows everything: as the user wants. Before they said it, on a screen of its own it does.
+    fn open(&self) -> bool {
+        self.place.expanded.unwrap_or(!self.floats())
+    }
+
+    /// The screen the task list is on: where the user put it, else another one than the agent's, the primary one first.
     fn list_on(&self) -> &Spot {
         static NONE: std::sync::OnceLock<Spot> = std::sync::OnceLock::new();
-        self.scene.spots.iter().find(|s| self.place.screen.as_ref() == Some(&s.name)).or(self.scene.spots.get(self.scene.agent)).unwrap_or_else(|| NONE.get_or_init(Spot::default))
+        self.scene.spots.iter().find(|s| self.place.screen.as_ref() == Some(&s.name))
+            .or_else(|| self.scene.spots.get(if self.scene.primary != self.scene.agent || self.floats() { self.scene.primary } else { usize::from(self.scene.agent == 0) }))
+            .unwrap_or_else(|| NONE.get_or_init(Spot::default))
     }
 
     /// Where the user has the task list with the screens there are now, for PKM to keep.
@@ -450,7 +474,8 @@ impl View {
         let (here, list) = (&self.scene.spots[self.scene.agent], self.list_on());
         let side = self.labels["places"][here.place].as_str().map(|p| format!(" ({p})")).unwrap_or_default();
         let text = self.label(key, fallback).replace("{screen}", &format!("{}{side}", here.number));
-        self.scene.spots.iter().filter(|s| s.name != list.name).take(AWAY).map(|s| (s, text.clone())).collect()
+        let at_work = if self.waits() { self.label("awayHerePaused", "PKM waits · Press Esc twice to stop") } else { self.label("awayHere", "PKM is working here · Press Esc twice to stop") };
+        self.scene.spots.iter().filter(|s| s.name != list.name).take(AWAY).map(|s| (s, if s.name == here.name { at_work.clone() } else { text.clone() })).collect()
     }
 
     fn away_ops(&self) -> Vec<Op> {
@@ -483,9 +508,9 @@ impl View {
                     ops.extend(self.arrange());
                 } else {
                     // The next task finds the list where the user had it.
-                    (self.panel, self.panel_at, self.row, self.held, self.place.squeezed) = (None, None, None, None, false);
+                    (self.panel, self.panel_at, self.row, self.held, self.place.squeezed, self.place.aside) = (None, None, None, None, false, None);
                     ops.extend(frame(Win::Edge, None, 4));
-                    ops.extend([Op::Hide(Win::Strip), Op::Hide(Win::Panel), Op::Hide(Win::Ghost)]);
+                    ops.extend([Op::StopTimer(Win::Strip), Op::Hide(Win::Strip), Op::Hide(Win::Panel), Op::Hide(Win::Ghost)]);
                     ops.extend(self.no_pointer());
                 }
                 ops.extend(self.away_ops());
@@ -502,7 +527,11 @@ impl View {
                 ops.extend(self.arrange());
             }
             Cmd::Fold => {
-                (self.place.expanded, self.row) = (!self.place.expanded, None);
+                (self.place.expanded, self.row) = (Some(!self.open()), None);
+                ops.extend(self.arrange());
+            }
+            Cmd::Veil => {
+                self.place.veil = (self.place.veil + 1) % VEILS.len();
                 ops.extend(self.arrange());
             }
             Cmd::Opening(on) => {
@@ -521,10 +550,10 @@ impl View {
                 }
             }
             Cmd::Wheel(_, by) => {
-                if self.list_look() == Look::List {
+                if matches!(self.list_look(), Look::List | Look::Float) && self.open() {
                     let (all, shown) = (self.body().len() as i32, self.shown_rows());
                     self.row = Some((self.first_row() + by).clamp(0, (all - shown).max(0)));
-                    ops.push(Op::Layer(Win::Panel));
+                    ops.push(Op::Layer(if self.floats() { Win::Strip } else { Win::Panel }));
                 }
             }
             Cmd::Grab(win, at) => {
@@ -533,6 +562,7 @@ impl View {
                 }
             }
             Cmd::DragTo(at) => {
+                let floats = self.floats();
                 if let Some(held) = &mut self.held {
                     held.at = at;
                     match (held.win, held.by, self.card_at) {
@@ -540,6 +570,14 @@ impl View {
                             let r = Rect { x: at.x - by.x, y: at.y - by.y, ..r };
                             self.card_at = Some(r);
                             ops.push(Op::Move(Win::Card, Point { x: r.x, y: r.y }));
+                        }
+                        // It goes along with the mouse, its two parts together.
+                        (Win::Panel, by, _) if floats => {
+                            let (x, y) = (at.x - by.x, at.y - by.y);
+                            if let Some(r) = &mut self.panel_at {
+                                (r.x, r.y) = (x, y);
+                                ops.extend([Op::Move(Win::Panel, Point { x, y }), Op::Move(Win::Strip, Point { x, y: y + r.height })]);
+                            }
                         }
                         (Win::Panel, ..) => ops.push(Op::Layer(Win::Ghost)),
                         _ => {}
@@ -563,6 +601,9 @@ impl View {
                         if !same {
                             ops.push(Op::Repaint(Win::Card));
                         }
+                    } else if self.floats() {
+                        let (screen, rows) = (self.list_on().screen, self.float_rows());
+                        self.place.put_float(&screen, rows, Point { x: at.x - held.by.x, y: at.y - held.by.y });
                     } else {
                         (self.place.dock, self.place.screen, self.row) = (Dock::nearest(&spot.screen, at), Some(spot.name.clone()), None);
                     }
@@ -573,6 +614,7 @@ impl View {
             Cmd::LetGo => {
                 if self.held.take().is_some() {
                     ops.push(Op::Hide(Win::Ghost));
+                    ops.extend(self.arrange());
                     if self.card_at.is_some() {
                         self.card_moved = false;
                         ops.push(self.place_card());
@@ -622,7 +664,7 @@ impl View {
             Cmd::HideCard(id) => {
                 if id == "*" || self.card["card"].as_str() == Some(id.as_str()) {
                     self.card = Value::Null;
-                    self.card_at = None;
+                    (self.card_at, self.place.aside) = (None, None);
                     self.held = self.held.filter(|h| h.win != Win::Card);
                     ops.extend([Op::StopTimer(Win::Card), Op::Hide(Win::Card)]);
                     ops.extend(self.arrange());
@@ -684,6 +726,17 @@ impl View {
                 ops.extend([Op::Hide(Win::Label), Op::StopTimer(Win::Label)]);
                 ops
             }
+            // The user's pointer rested on the floating list, or is away from its place for a while.
+            Win::Strip => {
+                let mut ops = vec![Op::StopTimer(Win::Strip)];
+                if self.floats() && self.on() && self.card_at.is_none() && self.held.is_none() {
+                    let (screen, rows) = (self.list_on().screen, self.float_rows());
+                    if self.place.float_away(&screen, rows, self.pointer.as_slice(), None) {
+                        ops.extend(self.arrange());
+                    }
+                }
+                ops
+            }
             Win::Pointer if self.arrow.at.is_some() => {
                 let (tip, was) = (self.arrow.now(now), self.arrow.at);
                 self.arrow.at = Some(tip);
@@ -729,12 +782,31 @@ impl View {
 
     /// The task list's rectangle with that look.
     fn list_rect(&self, look: Look) -> Rect {
-        self.place.rect(&self.list_on().screen, look, if look == Look::List { self.body().len() as i32 } else { self.now_lines(Look::Line).len() as i32 })
+        let rows = match look { Look::Float => self.float_rows(), Look::List => self.body().len() as i32, _ => self.now_lines(Look::Line).len() as i32 };
+        self.place.rect(&self.list_on().screen, look, rows)
+    }
+
+    /// The rows of the floating list: the stop key first.
+    fn float_rows(&self) -> i32 {
+        1 + self.float_body().len() as i32
+    }
+
+    /// What the floating list says: closed the task and what PKM does now, open as much of everything as fits.
+    fn float_body(&self) -> Vec<Row> {
+        if self.open() {
+            return self.body().into_iter().skip(self.first_row() as usize).take(self.shown_rows() as usize).collect();
+        }
+        let width = panel::SIDE_WIDTH - 32;
+        let task = self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
+        let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false }).collect::<Vec<_>>();
+        let mut out = rows(&panel::short_paths(task), 2, DIM);
+        out.extend(rows(&self.now_text(), 3, self.accents().0));
+        out
     }
 
     /// The task list where it is not in the way of a card.
     fn beside(&self) -> Option<Rect> {
-        (self.on() && self.list_on().name == self.card_on.name).then(|| self.list_rect(Look::Line))
+        (self.on() && self.list_on().name == self.card_on.name).then(|| self.list_rect(if self.floats() { Look::Float } else { Look::Line }))
     }
 
     fn place_card(&mut self) -> Op {
@@ -929,7 +1001,7 @@ impl View {
             (Shape { draws: boxes, buttons, width: full, height, most }, answers, head, body)
         };
         // Beside the task list only its one line needs room, and a list at a side needs none.
-        let line = if self.beside().is_some() && !self.place.dock.side() { HEAD + GAP } else { 0 };
+        let line = if self.beside().is_some() && !self.place.dock.side() && !self.floats() { HEAD + GAP } else { 0 };
         let room = screen.units(screen.work.height) - 2 * GAP - line;
         let wide = (screen.units(screen.work.width) - 40).clamp(300, 640);
         let tries = [(480, 6, 6), (480, 4, 6), (wide, 4, 4), (wide, 2, 2)];
@@ -982,7 +1054,7 @@ impl View {
     /// Every row of the list with nothing cut: the state, the task, each step. The number of the row the current step is in.
     fn body(&self) -> Vec<Row> {
         let screen = self.list_on().screen;
-        let width = self.place.width(&screen, Look::List);
+        let width = self.place.width(&screen, if self.floats() { Look::Float } else { Look::List });
         let (accent, _) = self.accents();
         let mut out = Vec::new();
         let mut add = |icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now| {
@@ -1006,6 +1078,11 @@ impl View {
     }
 
     fn shown_rows(&self) -> i32 {
+        if self.floats() {
+            // It is over what the user looks at: a third of the screen.
+            let screen = self.list_on().screen;
+            return (self.body().len() as i32).min((screen.units(screen.work.height) / 3 - HANDLE) / ROW).max(3);
+        }
         self.place.rows(&self.list_on().screen, self.body().len() as i32)
     }
 
@@ -1022,8 +1099,11 @@ impl View {
         if self.place.squeezed {
             return Look::Strip;
         }
+        if self.floats() {
+            return Look::Float;
+        }
         let free = |look| self.card_at.is_none_or(|c| !overlap(c, self.list_rect(look), GAP - 1));
-        [Look::List, Look::Line].into_iter().find(|l| (*l == Look::Line || self.place.expanded) && free(*l)).unwrap_or(Look::Strip)
+        [Look::List, Look::Line].into_iter().find(|l| (*l == Look::Line || self.open()) && free(*l)).unwrap_or(Look::Strip)
     }
 
     /// Put the task list where it belongs now.
@@ -1031,18 +1111,56 @@ impl View {
         if !self.on() {
             return Vec::new();
         }
+        if self.floats() && self.held.is_some_and(|h| h.win == Win::Panel) {
+            return vec![Op::Layer(Win::Strip), Op::Layer(Win::Panel)];
+        }
+        if self.floats() && self.card_at.is_some() {
+            let (screen, rows, card) = (self.list_on().screen, self.float_rows(), self.card_at);
+            self.place.float_away(&screen, rows, &[], card);
+        }
         let look = self.list_look();
         self.panel_at = Some(self.list_rect(look));
+        if look == Look::Float {
+            // The handle; what it says is under it.
+            let handle = self.list_on().screen.px(HANDLE);
+            self.panel_at = self.panel_at.map(|r| Rect { height: handle, ..r });
+            return vec![Op::Layer(Win::Strip), Op::Layer(Win::Panel)];
+        }
         if look == Look::Strip { vec![Op::Hide(Win::Panel), Op::Layer(Win::Strip)] } else { vec![Op::Hide(Win::Strip), Op::Layer(Win::Panel)] }
     }
 
     /// The user's pointer moved: the lines on the other screens let more through when it is at them.
     pub fn pointed(&mut self, p: Point) -> Vec<Op> {
         let before = self.pointer.replace(p);
-        self.away().iter().enumerate().filter(|(_, (spot, text))| {
+        let mut out = Vec::new();
+        if self.floats() && self.on() && self.held.is_none() {
+            let (says, home) = (self.float_says(), self.home());
+            let on = |r: Option<Rect>, p: Point| r.is_some_and(|r| r.contains(p));
+            if on(says, p) != before.is_some_and(|b| on(says, b)) && self.place.aside.is_none() {
+                out.push(if on(says, p) { Op::Timer(Win::Strip, ASIDE_MS) } else { Op::StopTimer(Win::Strip) });
+            }
+            let away = |p: Point| !near(home, p, self.list_on().screen.px(NEAR));
+            if self.place.aside.is_some() && away(p) && !before.is_some_and(away) {
+                out.push(Op::Timer(Win::Strip, HOME_MS));
+            }
+        }
+        out.extend(self.away().iter().enumerate().filter(|(_, (spot, text))| {
             let is_near = |p: Point| near(View::away_rect(spot, text), p, spot.screen.px(NEAR));
             before.is_some_and(is_near) != is_near(p)
-        }).map(|(i, _)| Op::Layer(Win::Away(i as u8))).collect()
+        }).map(|(i, _)| Op::Layer(Win::Away(i as u8))));
+        out
+    }
+
+    /// The part of the floating list that lets clicks through.
+    fn float_says(&self) -> Option<Rect> {
+        let r = Some(self.list_look()).filter(|l| *l == Look::Float).and(self.panel_at)?;
+        let all = self.list_rect(Look::Float);
+        Some(Rect { y: r.y + r.height, height: all.height - r.height, ..r })
+    }
+
+    /// Where the floating list belongs.
+    fn home(&self) -> Rect {
+        Place { aside: None, ..self.place.clone() }.float_rect(&self.list_on().screen, self.float_rows())
     }
 
     /// The agent is about to point at `targets`: the task list gets out of the way, until `Cmd::Back`.
@@ -1052,7 +1170,11 @@ impl View {
         if !self.on() || self.card_at.is_some() || self.held.is_some() {
             return Vec::new();
         }
-        let (screen, look) = (self.list_on().screen, if self.place.expanded { Look::List } else { Look::Line });
+        if self.floats() {
+            let (screen, rows) = (self.list_on().screen, self.float_rows());
+            return if self.place.float_away(&screen, rows, targets, None) { self.arrange() } else { Vec::new() };
+        }
+        let (screen, look) = (self.list_on().screen, if self.open() { Look::List } else { Look::Line });
         let rows = if look == Look::List { self.body().len() } else { self.now_lines(look).len() } as i32;
         if self.place.make_way(&screen, look, rows, targets, now) { self.arrange() } else { Vec::new() }
     }
@@ -1088,16 +1210,20 @@ impl View {
             row.push((id.to_string(), text.clone(), paused, wide(&text)));
         }
         row.push(("stop".into(), stop.clone(), false, wide(&stop)));
+        let float = look == Look::Float;
+        if float && self.state != "waiting" {
+            row.push(("veil".into(), String::new(), false, 30));
+        }
         row.push(("fold".into(), String::new(), false, 30));
         // While it waits both make sense: pause for good, or go on at once. The others stay where they are under the mouse.
         if self.state == "waiting" {
             let resume = self.label("resume", "Resume");
             let b = ("resume".to_string(), resume.clone(), true, wide(&resume));
-            if self.place.dock.side() { row.push(b) } else { row.insert(0, b) }
+            if self.place.dock.side() && !float { row.push(b) } else { row.insert(0, b) }
         }
         let total: i32 = row.iter().map(|b| b.3 + APART).sum::<i32>() - APART;
         // Beside the stop key; in a side list below everything it says.
-        let (mut x, y) = if !self.place.dock.side() { (width - 8 - total, (HEAD - BUTTON) / 2) } else {
+        let (mut x, y) = if float { (width - 6 - total, (HANDLE - BUTTON) / 2) } else if !self.place.dock.side() { (width - 8 - total, (HEAD - BUTTON) / 2) } else {
             let lines = if look == Look::List { self.shown_rows() } else { self.now_lines(look).len().clamp(1, 3) as i32 };
             (12, HEAD + lines * ROW + (BUTTONS - BUTTON) / 2 + 2)
         };
@@ -1115,6 +1241,7 @@ impl View {
 
     /// The task list in one line or with everything.
     fn list_ink(&self) -> Option<(Rect, Vec<Ink>, f64)> {
+        let floats = self.list_look() == Look::Float;
         let (at, look, screen) = (self.panel_at?, self.list_look(), self.list_on().screen);
         let (width, height) = (screen.units(at.width), screen.units(at.height));
         let (text, accent) = self.accents();
@@ -1127,7 +1254,9 @@ impl View {
         let buttons = self.list_buttons();
         let first = if self.place.dock.side() { width - 12 } else { buttons.iter().find(|b| !b.id.starts_with("list")).map_or(width, |b| b.rect.x) };
         let stop = self.stop_text();
-        if look == Look::Line && !self.place.dock.side() {
+        if floats {
+            // Only its handle: the rest is in the part that lets clicks through.
+        } else if look == Look::Line && !self.place.dock.side() {
             let wide = (roomy(&stop) * 16 / 15 + 26).min(first - 40);
             out.push(line(stop, rect(first - 10 - wide, 2, wide, HEAD - 4), 16, true, WHITE, true));
             let room = first - 10 - wide - 12 - 26;
@@ -1150,8 +1279,10 @@ impl View {
         for b in buttons {
             let (fill, color) = match b.id.as_str() { "stop" => (STOP, WHITE), _ if b.primary => (PRIMARY, ON_ACCENT), _ => (PLAIN, WHITE) };
             out.push(Ink::Round { rect: b.rect, radius: 6, color: fill, alpha: 0.96 });
-            if b.id == "fold" {
-                let down = (look == Look::List) == (self.place.dock == Dock::Bottom);
+            if b.id == "veil" {
+                out.push(Ink::Icon { icon: Icon::Half, rect: rect(b.rect.x + 7, b.rect.y + 8, 16, 16), color });
+            } else if b.id == "fold" {
+                let down = if floats { !self.open() } else { (look == Look::List) == (self.place.dock == Dock::Bottom) };
                 out.push(Ink::Icon { icon: if down { Icon::Down } else { Icon::Up }, rect: rect(b.rect.x + 7, b.rect.y + 8, 16, 16), color });
             } else {
                 out.push(Ink::Line { text: b.label, rect: rect(b.rect.x + 2, b.rect.y, b.rect.width - 4, b.rect.height), size: 15, bold: b.id == "stop", color, keys: false, center: true });
@@ -1188,6 +1319,18 @@ impl View {
         }
         match win {
             Win::Panel => self.list_ink(),
+            Win::Strip if self.list_look() == Look::Float => {
+                let (at, screen) = (self.float_says()?, self.list_on().screen);
+                let (width, height) = (screen.units(at.width), screen.units(at.height));
+                let mut out = vec![Ink::Round { rect: rect(0, 0, width, height), radius: 10, color: DARK, alpha: VEILS[self.place.veil] },
+                    Ink::Line { text: self.stop_text(), rect: rect(16, 2, width - 28, ROW), size: 14, bold: true, color: WHITE, keys: true, center: false }];
+                for (i, r) in self.float_body().into_iter().enumerate() {
+                    let y = 2 + ROW * (i as i32 + 1);
+                    out.extend(r.icon.map(|(icon, color)| Ink::Icon { icon, rect: rect(16, y + 3, 14, 14), color }));
+                    out.push(Ink::Line { text: r.text, rect: rect(r.x, y, width - r.x - 12, ROW), size: 14, bold: r.bold, color: r.color, keys: false, center: false });
+                }
+                Some((at, out, screen.scale))
+            }
             Win::Strip => {
                 let (at, screen) = (self.panel_at?, self.list_on().screen);
                 let all = rect(0, 0, screen.units(at.width), screen.units(at.height));
@@ -1199,8 +1342,8 @@ impl View {
                 let held = self.held.filter(|h| h.win == Win::Panel)?;
                 let spot = self.spot_near(held.at);
                 let place = Place { dock: Dock::nearest(&spot.screen, held.at), screen: Some(spot.name.clone()), ..self.place.clone() };
-                let look = if place.expanded { Look::List } else { Look::Line };
-                let at = place.rect(&spot.screen, look, if place.expanded { 8 } else { 2 });
+                let (look, rows) = if self.open() { (Look::List, 8) } else { (Look::Line, 2) };
+                let at = place.rect(&spot.screen, look, rows);
                 let units = |px| spot.screen.units(px);
                 Some((at, vec![Ink::Round { rect: rect(0, 0, units(at.width), units(at.height)), radius: 10, color: PURPLE, alpha: 0.35 }], spot.screen.scale))
             }
@@ -1220,7 +1363,7 @@ impl View {
     /// For tests of the whole: where everything is now.
     pub fn whereabouts(&self) -> Value {
         let r = |r: Option<Rect>| r.map_or(Value::Null, |r| serde_json::json!([r.x, r.y, r.width, r.height]));
-        serde_json::json!({ "card": r(self.card_at), "panel": r(self.panel_at.filter(|_| self.on())), "look": format!("{:?}", self.list_look()), "dock": self.place.dock.name(), "edge": r(Some(self.screen.bounds).filter(|_| self.on())),
+        serde_json::json!({ "card": r(self.card_at), "panel": r(self.panel_at.filter(|_| self.on()).map(|r| if self.list_look() == Look::Float { self.list_rect(Look::Float) } else { r })), "open": self.open(), "look": format!("{:?}", self.list_look()), "dock": self.place.dock.name(), "edge": r(Some(self.screen.bounds).filter(|_| self.on())),
             "pointer": self.arrow.at.map(|_| serde_json::json!([self.arrow.to.x, self.arrow.to.y])),
             "away": self.away().iter().map(|(s, text)| serde_json::json!({ "screen": s.number, "text": text, "at": r(Some(View::away_rect(s, text))) })).collect::<Vec<_>>() })
     }
@@ -1310,6 +1453,13 @@ mod tests {
         Screen { bounds: rect(0, 0, 1600, 900), work: rect(0, 0, 1600, 860), scale }
     }
 
+    /// Two screens: the agent works on the right one, the user looks at the left one, where the list is.
+    fn two(scale: f64) -> Scene {
+        let right = Screen { bounds: rect(1600, 0, 1600, 900), work: rect(1600, 0, 1600, 860), scale: 1.0 };
+        let spot = |name: &str, number, place, screen| Spot { name: name.into(), number, place, screen };
+        Scene { spots: vec![spot("a", 1, "left", screen(scale)), spot("b", 2, "right", right)], agent: 1, eyes: 0, primary: 0 }
+    }
+
     fn texts(draws: &[Draw]) -> Vec<&str> {
         draws.iter().filter_map(|d| match d { Draw::Text { text, .. } => Some(text.as_str()), _ => None }).collect()
     }
@@ -1328,11 +1478,11 @@ mod tests {
             { "state": "failed", "text": "Saved the file" }, { "state": "now", "text": "Typing" }, { "state": "next", "text": "Save again" }] })
     }
 
-    /// A session at work, with steps.
+    /// A session at work, with steps; the list as one line.
     fn working(scale: f64) -> View {
-        let mut v = View::default();
-        v.apply(Cmd::Status("working".into(), "PKM is working".into(), "Tidy".into(), Value::Null), screen(scale), 0);
-        v.apply(Cmd::Panel(steps()), screen(scale), 0);
+        let mut v = View { place: Place { expanded: Some(false), ..Place::default() }, ..View::default() };
+        v.apply(Cmd::Status("working".into(), "PKM is working".into(), "Tidy".into(), Value::Null), two(scale), 0);
+        v.apply(Cmd::Panel(steps()), two(scale), 0);
         v
     }
 
@@ -1340,9 +1490,9 @@ mod tests {
     #[test]
     fn an_empty_text_is_never_drawn() {
         let mut v = View::default();
-        v.apply(Cmd::Card(json!({ "card": "e", "title": "", "lines": [""], "buttons": [{ "id": "x", "label": "" }] })), screen(1.0), 0);
+        v.apply(Cmd::Card(json!({ "card": "e", "title": "", "lines": [""], "buttons": [{ "id": "x", "label": "" }] })), two(1.0), 0);
         assert_eq!(texts(&v.paint(Win::Card, 480, 158, 0)), ["OK"]);
-        v.apply(Cmd::Annotate("circle".into(), Point { x: 5, y: 5 }, String::new(), 1000), screen(1.0), 0);
+        v.apply(Cmd::Annotate("circle".into(), Point { x: 5, y: 5 }, String::new(), 1000), two(1.0), 0);
         assert!(texts(&v.paint(Win::Label, 12, 26, 0)).is_empty());
     }
 
@@ -1351,7 +1501,7 @@ mod tests {
         for scale in [1.0, 1.5, 2.0] {
             let mut v = View::default();
             let buttons = json!([{ "id": "allow:30", "label": "允许 30 分钟", "primary": true }, { "id": "deny", "label": "拒绝" }]);
-            let ops = v.apply(Cmd::Card(json!({ "card": "grant", "title": "允许？", "lines": ["任务"], "buttons": buttons })), screen(scale), 0);
+            let ops = v.apply(Cmd::Card(json!({ "card": "grant", "title": "允许？", "lines": ["任务"], "buttons": buttons })), two(scale), 0);
             let Op::Place(Win::Card, at) = ops[0] else { panic!("{ops:?}") };
             assert_eq!(v.hits(), [at]);
             let drawn = v.paint(Win::Card, at.width, at.height, 0);
@@ -1360,7 +1510,7 @@ mod tests {
             assert_eq!(v.click(Win::Card, first.center()), Some(("grant".into(), "allow:30".into())));
             let deny = drawn.iter().find_map(|d| match d { Draw::Text { text, rect, .. } if text == "拒绝" => Some(rect.center()), _ => None }).unwrap();
             assert_eq!(v.click(Win::Card, deny), Some(("grant".into(), "deny".into())));
-            v.apply(Cmd::HideCard("grant".into()), screen(scale), 0);
+            v.apply(Cmd::HideCard("grant".into()), two(scale), 0);
             assert!(v.hits().is_empty() && v.click(Win::Card, deny).is_none());
         }
     }
@@ -1378,8 +1528,8 @@ mod tests {
         for scale in [1.0, 1.5, 2.0] {
             for steps in [vec!["Sign in"], vec![long, wide, long]] {
                 let mut v = working(scale);
-                v.apply(Cmd::Status("handoff".into(), "Your turn".into(), String::new(), Value::Null), screen(scale), 0);
-                v.apply(Cmd::Card(do_card(&steps)), screen(scale), 0);
+                v.apply(Cmd::Status("handoff".into(), "Your turn".into(), String::new(), Value::Null), two(scale), 0);
+                v.apply(Cmd::Card(do_card(&steps)), two(scale), 0);
                 let (at, p) = (v.card_at.unwrap(), v.panel_at.unwrap());
                 assert!(at.y >= 0 && at.y + at.height <= 860 && (p.y + p.height <= at.y || at.y + at.height <= p.y || at.x >= p.x + p.width), "{at:?} {p:?}");
                 assert!(v.list_buttons().iter().map(|b| b.id.as_str()).eq(["stop", "fold"]), "nothing to pause, and one way to go on");
@@ -1425,7 +1575,7 @@ mod tests {
                 assert!(!v.is_held() && monitors.iter().any(|m| inside(v.card_at.unwrap(), m.work)));
             }
         }
-        assert!(View::default().apply(Cmd::Drop(Point { x: 1, y: 1 }), screen(1.0), 0).is_empty());
+        assert!(View::default().apply(Cmd::Drop(Point { x: 1, y: 1 }), two(1.0), 0).is_empty());
     }
 
     #[test]
@@ -1433,7 +1583,7 @@ mod tests {
         let choices = ["someone@example.com", "other@example.org", "另一个账号", "None of these"];
         let buttons: Vec<Value> = choices.iter().enumerate().map(|(i, c)| json!({ "id": format!("choice:{i}"), "label": c })).chain([json!({ "id": "stop", "label": "Stop" })]).collect();
         let mut v = working(1.0);
-        v.apply(Cmd::Card(json!({ "card": "q", "kind": "answer", "title": "Which account?", "rows": [{ "style": "value", "text": "someone@example.com" }], "buttons": buttons })), screen(1.0), 0);
+        v.apply(Cmd::Card(json!({ "card": "q", "kind": "answer", "title": "Which account?", "rows": [{ "style": "value", "text": "someone@example.com" }], "buttons": buttons })), two(1.0), 0);
         let at = v.card_at.unwrap();
         let boxes = v.card_buttons();
         for (i, b) in boxes.iter().enumerate() {
@@ -1472,10 +1622,10 @@ mod tests {
     #[test]
     fn a_countdown_repaints_until_another_card_replaces_it() {
         let mut v = View::default();
-        assert!(v.apply(Cmd::Card(json!({ "card": "c", "deadline": 5000 })), screen(1.0), 0).contains(&Op::Timer(Win::Card, 100)));
+        assert!(v.apply(Cmd::Card(json!({ "card": "c", "deadline": 5000 })), two(1.0), 0).contains(&Op::Timer(Win::Card, 100)));
         assert_eq!(texts(&v.paint(Win::Card, 480, 136, 1500)), ["4"]);
         assert_eq!(v.timer(Win::Card, 1600), [Op::Repaint(Win::Card)]);
-        assert!(v.apply(Cmd::Card(json!({ "card": "d" })), screen(1.0), 0).contains(&Op::StopTimer(Win::Card)));
+        assert!(v.apply(Cmd::Card(json!({ "card": "d" })), two(1.0), 0).contains(&Op::StopTimer(Win::Card)));
         assert_eq!(v.timer(Win::Card, 1700), [Op::StopTimer(Win::Card)]);
     }
 
@@ -1483,18 +1633,18 @@ mod tests {
     fn the_stop_key_is_always_there() {
         let mut v = working(1.0);
         assert_eq!(lines(&v, Win::Panel), ["Press Esc twice to stop at once", "Typing", "Pause", "Stop"], "one line: what it does now and the emergency key");
-        v.apply(Cmd::Fold, screen(1.0), 0);
+        v.apply(Cmd::Fold, two(1.0), 0);
         assert_eq!(lines(&v, Win::Panel), ["Press Esc twice to stop at once", "PKM is working", "Tidy the notes", "Opened Notepad", "Saved the file", "Typing", "Save again", "Pause", "Stop"]);
-        v.apply(Cmd::Status("paused".into(), "PKM paused".into(), "Tidy".into(), Value::Null), screen(1.0), 0);
+        v.apply(Cmd::Status("paused".into(), "PKM paused".into(), "Tidy".into(), Value::Null), two(1.0), 0);
         assert!(lines(&v, Win::Panel)[..2] == ["Press Esc twice to stop at once", "PKM paused"] && lines(&v, Win::Panel).contains(&"Resume".into()));
-        v.apply(Cmd::Fold, screen(1.0), 0);
+        v.apply(Cmd::Fold, two(1.0), 0);
         for empty in [json!({}), json!({ "stop": "  ", "steps": [{ "state": "now", "text": "" }] })] {
-            v.apply(Cmd::Panel(empty), screen(1.0), 0);
+            v.apply(Cmd::Panel(empty), two(1.0), 0);
             assert_eq!(lines(&v, Win::Panel)[..2], ["Esc Esc to stop", "PKM paused · Tidy"]);
         }
         for dock in Dock::ALL {
             for (expanded, squeezed) in [(false, false), (true, false), (false, true), (true, true)] {
-                v.place = Place { dock, expanded, squeezed, ..Place::default() };
+                v.place = Place { dock, expanded: Some(expanded), squeezed, ..Place::default() };
                 v.arrange();
                 assert!(lines(&v, if squeezed { Win::Strip } else { Win::Panel })[0].contains("Esc"), "{dock:?}");
             }
@@ -1505,14 +1655,14 @@ mod tests {
     fn the_list_shows_every_step_whole_and_scrolls() {
         let long = "Open the local test page C:/Users/someone/AppData/Local/Temp/pkm-desktop-screens/pkm-desktop-test.html in a new window of Microsoft Edge";
         let all: Vec<Value> = (1..60).map(|i| json!({ "state": if i % 7 == 0 { "failed" } else { "done" }, "text": format!("Step {i}: {long}") })).chain([json!({ "state": "now", "text": "The current step" }), json!({ "state": "next", "text": "x".repeat(300) })]).collect();
-        for (name, monitors) in screens::desks::all() {
+        for (name, monitors) in screens::desks::all().into_iter().filter(|(_, m)| m.len() > 1) {
             for m in &monitors {
                 for dock in Dock::ALL {
                     let at = scene(&monitors, 0, Point { x: 5, y: 5 });
                     let mut v = View::default();
                     v.apply(Cmd::Status("working".into(), "PKM is working".into(), String::new(), Value::Null), at.clone(), 0);
                     v.apply(Cmd::Panel(json!({ "stop": "Press Esc twice to stop", "title": long, "steps": all })), at.clone(), 0);
-                    v.place = Place { dock, expanded: true, screen: Some(m.name.clone()), ..Place::default() };
+                    v.place = Place { dock, expanded: Some(true), screen: Some(m.name.clone()), ..Place::default() };
                     v.arrange();
                     let r = v.panel_at.unwrap();
                     assert!(inside(r, m.work) && r.height <= m.work.height / 2 + m.scale as i32 * 80, "{name} {dock:?}: {r:?}");
@@ -1549,13 +1699,13 @@ mod tests {
     #[test]
     fn a_long_path_shows_its_end_in_the_one_line() {
         let mut v = working(1.0);
-        v.apply(Cmd::Panel(json!({ "stop": "Press Esc twice to stop", "steps": [{ "state": "now", "text": "Open the page C:/Users/someone/Local/pkm-desktop-test.html" }] })), screen(1.0), 0);
+        v.apply(Cmd::Panel(json!({ "stop": "Press Esc twice to stop", "steps": [{ "state": "now", "text": "Open the page C:/Users/someone/Local/pkm-desktop-test.html" }] })), two(1.0), 0);
         assert_eq!(lines(&v, Win::Panel)[1], "Open the page …/pkm-desktop-test.html");
     }
 
     #[test]
     fn the_user_docks_the_list_to_any_edge_of_any_screen_and_it_stays() {
-        for (name, monitors) in screens::desks::all() {
+        for (name, monitors) in screens::desks::all().into_iter().filter(|(_, m)| m.len() > 1) {
             for (to, dock) in monitors.iter().flat_map(|m| Dock::ALL.map(|d| (m, d))) {
                 let b = to.bounds;
                 let (mid_x, mid_y) = (b.x + b.width / 2, b.y + b.height / 2);
@@ -1573,7 +1723,7 @@ mod tests {
                 let r = v.panel_at.unwrap();
                 assert!(ops.contains(&Op::Hide(Win::Ghost)) && v.ink(Win::Ghost).is_none());
                 assert!(inside(r, to.work) && inside(ghost, to.work) && (r.x, r.width) == (ghost.x, ghost.width), "{name} {dock:?}: {r:?}, shown {ghost:?}");
-                assert_eq!(v.place_value()["place"], json!({ "dock": dock.name(), "expanded": false, "screen": to.name }));
+                assert_eq!(v.place_value()["place"], json!({ "dock": dock.name(), "expanded": null, "screen": to.name, "float": null, "veil": 0 }));
                 // It has the stop key; every other screen has its own line.
                 assert_eq!(v.away().len(), monitors.len() - 1);
                 assert!(v.away().iter().all(|(s, _)| s.name != to.name), "{name}");
@@ -1613,34 +1763,37 @@ mod tests {
         v.apply(Cmd::Status("working".into(), "w".into(), String::new(), Value::Null), two(), 0);
         v.apply(Cmd::Grab(Win::Panel, Point { x: 0, y: 0 }), two(), 0);
         v.apply(Cmd::Drop(Point { x: 3830, y: 500 }), two(), 0);
+        assert_eq!(v.list_look(), Look::List, "on a screen of its own it shows everything");
         v.apply(Cmd::Fold, two(), 0);
         let kept = v.place_value();
-        // The screen it is docked to is unplugged: at the same edge of what is left, whole.
+        // The screen it is docked to is unplugged: it floats on what is left.
         v.apply(Cmd::Screen, single(), 0);
-        assert!(inside(v.panel_at.unwrap(), one[0].work) && v.place.dock == Dock::Right);
-        v.apply(Cmd::Grab(Win::Panel, Point { x: 0, y: 0 }), single(), 0);
-        v.apply(Cmd::Drop(Point { x: 900, y: 1070 }), single(), 0);
+        assert!(inside(v.list_rect(Look::Float), one[0].work) && v.list_look() == Look::Float && v.away().is_empty());
+        let r = v.panel_at.unwrap();
+        v.apply(Cmd::Grab(Win::Panel, Point { x: r.x + 5, y: r.y + 5 }), single(), 0);
+        v.apply(Cmd::Drop(Point { x: 105, y: 205 }), single(), 0);
+        v.apply(Cmd::Veil, single(), 0);
         v.apply(Cmd::Screen, two(), 0);
         assert_eq!(v.place_value(), kept, "plugged in again: as it was there");
         v.apply(Cmd::Screen, single(), 0);
-        assert_eq!(v.place.dock, Dock::Bottom);
+        assert!((v.panel_at.unwrap().x - 100).abs() <= 1 && (v.panel_at.unwrap().y - 200).abs() <= 1 && v.place.veil == 1);
         // From PKM's store, for the next task.
         let mut next = View::default();
         next.apply(Cmd::Status("working".into(), "w".into(), String::new(), Value::Null), two(), 0);
         next.apply(Cmd::Places(json!({ (kept["layout"].as_str().unwrap()): kept["place"], "other": { "dock": "?" }, "odd": 5 })), two(), 0);
-        assert_eq!((next.place_value(), next.list_look()), (kept, Look::List));
+        assert_eq!((next.place_value(), next.list_look()), (kept, Look::Line));
     }
 
     #[test]
     fn untouched_it_moves_out_of_the_agents_way_but_not_from_an_open_card() {
         let mut v = working(1.0);
         let at = v.panel_at.unwrap();
-        let ops = v.make_way(&[at.center()], screen(1.0), 5000);
+        let ops = v.make_way(&[at.center()], two(1.0), 5000);
         assert_eq!(ops, vec![Op::Hide(Win::Strip), Op::Layer(Win::Panel)]);
         assert!(v.panel_at.unwrap().y > 600);
         // While a card asks the user something, nothing moves away under their mouse.
-        v.apply(Cmd::Card(json!({ "card": "c", "lines": [] })), screen(1.0), 0);
-        assert!(v.make_way(&[v.panel_at.unwrap().center()], screen(1.0), 9000).is_empty());
+        v.apply(Cmd::Card(json!({ "card": "c", "lines": [] })), two(1.0), 0);
+        assert!(v.make_way(&[v.panel_at.unwrap().center()], two(1.0), 9000).is_empty());
     }
 
     fn scene(monitors: &[Monitor], agent: usize, pointer: Point) -> Scene {
@@ -1663,7 +1816,7 @@ mod tests {
     }
 
     #[test]
-    fn cards_come_where_the_user_looks_and_the_rest_is_on_the_agents_screen() {
+    fn cards_come_where_the_user_looks_and_the_list_is_not_on_the_agents_screen() {
         for (name, monitors) in screens::desks::all() {
             for agent in 0..monitors.len() {
                 for eyes in 0..monitors.len() {
@@ -1675,7 +1828,9 @@ mod tests {
                         v.apply(Cmd::Card(card), at.clone(), 0);
                         let (card, panel) = (v.card_at.unwrap(), v.panel_at.unwrap());
                         assert!(inside(card, monitors[eyes].work), "{name}: {card:?} not on screen {}", eyes + 1);
-                        assert!(inside(panel, monitors[agent].work) && card.intersect(panel).is_none(), "{name}: {panel:?} {card:?}");
+                        let main = monitors.iter().position(|m| Some(m) == screens::primary(&monitors)).unwrap();
+                        let list = if monitors.len() == 1 || main != agent { main } else { usize::from(agent == 0) };
+                        assert!(inside(panel, monitors[list].work) && card.intersect(panel).is_none(), "{name}: {panel:?} {card:?}");
                         // Letters and buttons follow the scale of the card's own screen.
                         assert_eq!(v.screen_of(Win::Card).scale, monitors[eyes].scale);
                         let button = v.card_buttons().into_iter().next_back().unwrap();
@@ -1684,7 +1839,7 @@ mod tests {
                     let away = v.away();
                     assert_eq!(away.len(), monitors.len() - 1, "{name}: one line on each other screen, none with one screen");
                     for (i, (spot, text)) in away.iter().enumerate() {
-                        assert!(text.contains(&format!("screen {}", agent + 1)) && text.contains("Esc twice"), "{text}");
+                        assert!(text.contains(if spot.number == monitors[agent].number { "working here".to_string() } else { format!("screen {}", agent + 1) }.as_str()) && text.contains("Esc twice"), "{text}");
                         let (at, _, scale) = v.ink(Win::Away(i as u8)).unwrap();
                         assert!(inside(at, spot.screen.work) && scale == spot.screen.scale, "{name}: {at:?}");
                         assert!(v.card_at.unwrap().intersect(at).is_none(), "{name}: the card covers the emergency key");
@@ -1726,6 +1881,7 @@ mod tests {
         let labels = json!({ "away": "PKM 正在屏幕 {screen} 上操作 · 连按两次 Esc 停止", "awayPaused": "PKM 在屏幕 {screen} 上等你 · 连按两次 Esc 停止", "places": { "right": "右" } });
         let ops = v.apply(Cmd::Status("working".into(), String::new(), String::new(), labels), at.clone(), 0);
         assert!(ops.contains(&Op::Layer(Win::Away(0))) && ops.contains(&Op::Layer(Win::Away(1))) && ops.contains(&Op::Hide(Win::Away(2))));
+        assert_eq!((v.list_on().number, v.away()[1].0.number, v.away()[1].1.as_str()), (screens::primary(&monitors).unwrap().number, 3, "PKM is working here · Press Esc twice to stop"));
         assert_eq!(v.away()[0].1, "PKM 正在屏幕 3 (右) 上操作 · 连按两次 Esc 停止");
         v.apply(Cmd::Status("paused".into(), String::new(), String::new(), Value::Null), at.clone(), 0);
         assert!(v.away()[0].1.contains("等你"));
@@ -1862,18 +2018,120 @@ mod tests {
     #[test]
     fn a_card_and_the_list_do_not_overlap_whichever_comes_first() {
         for scale in [1.0, 1.5, 2.0] {
-            for (card_first, dock, expanded) in [true, false].into_iter().flat_map(|f| Dock::ALL.into_iter().flat_map(move |d| [(f, d, false), (f, d, true)])) {
-                let mut v = View { place: Place { dock, expanded, ..Place::default() }, ..View::default() };
-                let card = |v: &mut View| drop(v.apply(Cmd::Card(grant("Tidy the notes")), screen(scale), 0));
+            for (card_first, dock, open) in [true, false].into_iter().flat_map(|f| Dock::ALL.into_iter().flat_map(move |d| [(f, d, false), (f, d, true)])) {
+                let mut v = View { place: Place { dock, expanded: Some(open), ..Place::default() }, ..View::default() };
+                let card = |v: &mut View| drop(v.apply(Cmd::Card(grant("Tidy the notes")), two(scale), 0));
                 if card_first { card(&mut v); }
                 let opened = v.card_at;
-                v.apply(Cmd::Status("working".into(), "?".into(), String::new(), Value::Null), screen(scale), 0);
-                v.apply(Cmd::Panel(steps()), screen(scale), 0);
+                v.apply(Cmd::Status("working".into(), "?".into(), String::new(), Value::Null), two(scale), 0);
+                v.apply(Cmd::Panel(steps()), two(scale), 0);
                 if card_first { assert_eq!(v.card_at, opened, "the card does not move under the user's mouse"); } else { card(&mut v); }
                 let (c, p) = (v.card_at.unwrap(), v.panel_at.unwrap());
-                assert!(v.list_look() == Look::Strip || p.intersect(c).is_none(), "{scale} {dock:?} {expanded}: {c:?} {p:?}");
-                v.apply(Cmd::HideCard("*".into()), screen(scale), 0);
-                assert_eq!(v.list_look(), if expanded { Look::List } else { Look::Line });
+                assert!(v.list_look() == Look::Strip || p.intersect(c).is_none(), "{scale} {dock:?} {open}: {c:?} {p:?}");
+                v.apply(Cmd::HideCard("*".into()), two(scale), 0);
+                assert_eq!(v.list_look(), if open { Look::List } else { Look::Line });
+            }
+        }
+    }
+
+    /// One screen, with steps.
+    fn floating(scale: f64) -> View {
+        let mut v = View::default();
+        v.apply(Cmd::Status("working".into(), "PKM is working".into(), "Tidy".into(), Value::Null), screen(scale), 0);
+        v.apply(Cmd::Panel(steps()), screen(scale), 0);
+        v
+    }
+
+    #[test]
+    fn with_one_screen_it_floats_a_small_handle_takes_the_mouse_and_the_rest_lets_clicks_through() {
+        for scale in [1.0, 1.5, 2.0] {
+            let mut v = floating(scale);
+            let work = screen(scale).work;
+            assert_eq!(lines(&v, Win::Strip), ["Press Esc twice to stop at once", "Tidy the notes", "Typing"]);
+            let (says, handle) = (v.ink(Win::Strip).unwrap().0, v.ink(Win::Panel).unwrap().0);
+            assert!(inside(says, work) && inside(handle, work) && handle.y + handle.height == says.y);
+            assert_eq!(v.hits(), [handle], "only the handle takes clicks");
+            assert!(handle.height * 2 <= says.height * 3 && v.away().is_empty());
+            for state in ["working", "waiting", "paused"] {
+                v.apply(Cmd::Status(state.into(), "PKM".into(), String::new(), Value::Null), screen(scale), 0);
+                for b in v.list_buttons() {
+                    let at = scaled(b.rect, &screen(scale));
+                    assert!(at.x >= 0 && at.x + at.width <= handle.width && at.y + at.height <= handle.height, "{state} {}: {at:?} in {handle:?}", b.id);
+                    assert_eq!(v.click(Win::Panel, at.center()).map(|c| c.1), Some(b.id));
+                }
+            }
+            assert_eq!(v.click(Win::Panel, Point { x: 5, y: 5 }).map(|c| c.1).as_deref(), Some("drag"));
+            v.apply(Cmd::Status("working".into(), "PKM is working".into(), String::new(), Value::Null), screen(scale), 0);
+            v.apply(Cmd::Fold, screen(scale), 0);
+            let open = lines(&v, Win::Strip);
+            assert!(["Tidy the notes", "Opened Notepad", "Saved the file", "Typing", "Save again"].iter().all(|t| open.iter().any(|l| l == t)), "{open:?}");
+            assert!(inside(v.list_rect(Look::Float), work) && v.list_rect(Look::Float).height <= work.height / 2);
+        }
+        // Many steps: as much as fits, the current one in view; the wheel over the handle scrolls.
+        let mut v = floating(1.0);
+        v.apply(Cmd::Fold, screen(1.0), 0);
+        let all: Vec<Value> = (1..60).map(|i| json!({ "state": "done", "text": format!("Step {i}") })).chain([json!({ "state": "now", "text": "The current step" })]).collect();
+        v.apply(Cmd::Panel(json!({ "stop": "Press Esc twice to stop", "title": "43 files", "steps": all })), screen(1.0), 0);
+        assert!(lines(&v, Win::Strip).contains(&"The current step".into()));
+        v.apply(Cmd::Wheel(Win::Panel, -99), screen(1.0), 0);
+        assert!(lines(&v, Win::Strip).contains(&"43 files".into()));
+    }
+
+    #[test]
+    fn the_floating_list_leaves_what_pkm_presses_the_users_pointer_and_a_card() {
+        let mut v = floating(1.0);
+        let home = v.list_rect(Look::Float);
+        assert!(v.make_way(&[Point { x: 300, y: 300 }], screen(1.0), 0).is_empty());
+        assert!(!v.make_way(&[home.center()], screen(1.0), 0).is_empty());
+        let aside = v.list_rect(Look::Float);
+        assert!(aside.intersect(home).is_none() && v.ink(Win::Strip).is_some());
+        v.apply(Cmd::Back, screen(1.0), 0);
+        assert_eq!(v.list_rect(Look::Float), aside, "it does not jump back between two clicks");
+        v.make_way(&[Point { x: 700, y: 300 }], screen(1.0), 0);
+        assert_eq!(v.list_rect(Look::Float), home);
+        // The user's pointer rests on what it says.
+        let over = Point { x: home.center().x, y: home.y + home.height - 20 };
+        assert!(v.pointed(Point { x: 10, y: 10 }).is_empty());
+        assert_eq!(v.pointed(over), [Op::Timer(Win::Strip, ASIDE_MS)]);
+        assert_eq!(v.pointed(Point { x: home.x + 20, y: home.y + 10 }), [Op::StopTimer(Win::Strip)], "on the way to its buttons");
+        v.pointed(over);
+        assert!(v.timer(Win::Strip, 0).contains(&Op::Layer(Win::Strip)) && v.list_rect(Look::Float) == aside);
+        assert_eq!(v.pointed(Point { x: 10, y: 10 }), [Op::Timer(Win::Strip, HOME_MS)]);
+        v.timer(Win::Strip, 0);
+        assert_eq!(v.list_rect(Look::Float), home);
+        // A card on its place, wherever the user put it.
+        for (x, y) in [(1.0, 1.0), (0.5, 0.3), (0.5, 0.0), (0.0, 0.5)] {
+            let mut v = floating(1.0);
+            v.place.float = Some((x, y));
+            v.arrange();
+            v.apply(Cmd::Card(grant("Tidy the notes")), screen(1.0), 0);
+            assert!(v.list_look() == Look::Strip || v.list_rect(Look::Float).intersect(v.card_at.unwrap()).is_none(), "{x} {y}");
+            v.apply(Cmd::HideCard("*".into()), screen(1.0), 0);
+            assert_eq!(v.place.aside, None);
+        }
+        // Taken by its handle both parts go along; its place is kept.
+        let from = v.panel_at.unwrap();
+        v.apply(Cmd::Grab(Win::Panel, Point { x: from.x + 6, y: from.y + 6 }), screen(1.0), 0);
+        let ops = v.apply(Cmd::DragTo(Point { x: 206, y: 306 }), screen(1.0), 0);
+        assert_eq!(ops, [Op::Move(Win::Panel, Point { x: 200, y: 300 }), Op::Move(Win::Strip, Point { x: 200, y: 300 + from.height })]);
+        v.apply(Cmd::Panel(steps()), screen(1.0), 0);
+        assert_eq!(v.panel_at.map(|r| (r.x, r.y)), Some((200, 300)), "a new step does not pull it out of the hand");
+        v.apply(Cmd::Drop(Point { x: 206, y: 306 }), screen(1.0), 0);
+        assert_eq!(v.panel_at.map(|r| (r.x, r.y)), Some((200, 300)));
+        assert!(v.place_value()["place"]["float"].is_array());
+    }
+
+    #[test]
+    fn the_floating_list_is_readable_with_every_transparency() {
+        for (veil, open) in (0..VEILS.len()).flat_map(|n| [(n, false), (n, true)]) {
+            let mut v = floating(1.0);
+            (v.place.veil, v.place.expanded) = (veil, Some(open));
+            v.arrange();
+            for win in [Win::Strip, Win::Panel] {
+                let (at, ink, _) = v.ink(win).unwrap();
+                for (color, worst) in worst_contrast(at.width, at.height, 1.0, &ink, &[0.0, 64.0, 128.0, 192.0, 255.0]) {
+                    assert!(worst >= 4.5, "{win:?} {} {color:06X} has only {worst:.2}:1", VEILS[veil]);
+                }
             }
         }
     }
@@ -1883,8 +2141,8 @@ mod tests {
     fn every_text_is_readable_on_any_background() {
         for (state, scale, dock, look) in [("working", 1.0, Dock::Top, Look::Line), ("working", 1.5, Dock::Left, Look::List), ("paused", 1.0, Dock::Right, Look::Line), ("paused", 2.0, Dock::Bottom, Look::List), ("working", 1.0, Dock::Top, Look::Strip)] {
             let mut v = working(scale);
-            v.place = Place { dock, expanded: look == Look::List, squeezed: look == Look::Strip, ..Place::default() };
-            v.apply(Cmd::Status(state.into(), "PKM".into(), String::new(), Value::Null), screen(scale), 0);
+            v.place = Place { dock, expanded: Some(look == Look::List), squeezed: look == Look::Strip, ..Place::default() };
+            v.apply(Cmd::Status(state.into(), "PKM".into(), String::new(), Value::Null), two(scale), 0);
             let win = if look == Look::Strip { Win::Strip } else { Win::Panel };
             let (at, ink, _) = v.ink(win).unwrap();
             for (color, worst) in worst_contrast(at.width, at.height, scale, &ink, &[0.0, 64.0, 128.0, 192.0, 255.0]) {

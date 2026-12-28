@@ -299,9 +299,9 @@ test("two screens: the card is where the mouse is, and the task works where Allo
   await env.click("grant", "allow");
   await env.until(taskId, x => x.steps.length === 2 && x.steps[1].status === "completed");
   const s = await state(env); w = s.overlay.where;
-  assert.ok(left(w.edge) && left(w.panel) && w.pointer[0] < 0, JSON.stringify(w));
-  assert.deepEqual(w.away.map(a => [a.screen, a.text]), [[1, "PKM is working on screen 2 (left) · Press Esc twice to stop"]]);
-  assert.ok(right(w.away[0].at));
+  assert.ok(left(w.edge) && right(w.panel) && w.look === "List" && w.pointer[0] < 0, JSON.stringify(w));
+  assert.deepEqual(w.away.map(a => [a.screen, a.text]), [[2, "PKM is working here · Press Esc twice to stop"]], "the steps are on the other screen, the emergency key also here");
+  assert.ok(left(w.away[0].at));
   const end = await env.until(taskId, x => x.state === "done");
   const seen = env.model.state.seen.join("\n");
   assert.match(seen, /Screens:\n1 \(right\) 1280×800: OUTLOOK\.EXE — .*\n2 \(left\) 1920×1080, you work here: notepad\.exe — Untitled - Notepad/);
@@ -366,7 +366,8 @@ test("a window that cannot be moved: PKM goes along with it, as before", { skip 
   await env.until(taskId, x => x.steps[1]);
   const { overlay } = await state(env);
   assert.ok(left(overlay.where.edge), JSON.stringify(overlay.where));
-  assert.deepEqual(overlay.where.away.map(a => a.text), ["PKM is working on screen 2 (left) · Press Esc twice to stop"]);
+  assert.deepEqual(overlay.where.away.map(a => a.text), ["PKM is working here · Press Esc twice to stop"]);
+  assert.ok(right(overlay.where.panel), "the list changed over, too");
   assert.equal((await env.until(taskId, x => x.state === "done")).steps[0].status, "completed");
 });
 

@@ -97,8 +97,10 @@ impl SimDesktop {
             vec![el("edit", "Search the web", 705, 440, 510, 280)])
     }
 
-    pub fn show_browser(&mut self) {
-        self.windows.insert(0, Self::browser());
+    pub fn show_browser(&mut self, app: Option<&str>) {
+        let mut w = Self::browser();
+        w.app = app.map_or(w.app, str::to_string);
+        self.windows.insert(0, w);
     }
 
     /// The browser covers Notepad after `events` more input events (cursor steps, buttons, characters, keys).
@@ -460,10 +462,11 @@ impl Desktop for SimDesktop {
 
     fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> {
         let i = self.pages.iter().position(|(at, name, shows)| super::open::same_page(at, page) && (*shows || !title.is_empty() && name == title))?;
+        let window = windows.first().copied()?;
         self.pages.iter_mut().for_each(|p| p.2 = false);
         self.pages[i].2 = true;
         self.log.push(format!("tab {}", self.pages[i].1));
-        windows.first().copied()
+        Some(window)
     }
 
     fn raise(&mut self, window: isize) -> Result<(), String> {

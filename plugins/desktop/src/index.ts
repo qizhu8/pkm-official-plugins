@@ -225,7 +225,7 @@ export function createPlugin(options: Options = {}) {
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
-      ...(r.usage.calls ? { usage: { steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
+      ...(r.usage.calls ? { usage: { ...(r.time ? { seconds: Object.fromEntries(Object.entries(r.time).map(([k, v]) => [k, Math.round(v / 100) / 10])) } : {}), steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
         outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
         // Null: GitHub Copilot did not report them for every call. Absent: the model is not billed in credits.
         ...(r.source?.copilot || r.usage.creditCalls ? { copilotCredits: (r.usage.creditCalls ?? 0) >= r.usage.calls ? r.usage.copilotNanoAiu! / 1e9 : null, creditsReportedFor: r.usage.creditCalls ?? 0 } : {}),

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0-beta.4
+
+- **Faster.** One step can hold a whole way through menus and a dialog: PKM waits for each thing by its name and for conditions, and stops
+  where something is not as expected. Web pages are read to the bottom of their structure, so the model no longer asks for a picture
+  before each step. A modelled upload in a web tool: 18 calls → 4 (11 when done action by action), 47,665 tokens → 14,342.
+- **The steps are on the other screen.** With several screens the open task list is not on the one PKM works on. With one screen it
+  is a half-transparent floating window: clicks go through it, it leaves what PKM presses and your mouse, and you can move it.
+- **Jobs**: one task for a list of items with one permission, progress (*5 of 43, 2 to check*), and one Pause and Stop. An item that may
+  have been submitted is never tried again.
+- **A page that is open is used** instead of being opened a second time.
+- *Upload file* in a menu is no longer reviewed: it opens the dialog. The button that uploads is. In a longer step the intent alone
+  no longer makes every part a review; Enter, *OK* and buttons without a name still are.
+- `desktop_task` has `job`; `desktop_task_status` has `job` and `usage.seconds`. The tool's description sends web pages to Real Browser first.
+- Desktop helper rebuilt and re-pinned.
+
 ## 0.6.0-beta.3
 
 - **Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.** No Resume any more: it goes on when the mouse is

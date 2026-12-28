@@ -1216,7 +1216,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
     let sim = desktop.as_sim().ok_or("not the fake desktop")?;
     let show = p["show"].as_str().unwrap_or("");
     match show {
-        "browser" => sim.show_browser(),
+        "browser" => sim.show_browser(p["app"].as_str()),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),

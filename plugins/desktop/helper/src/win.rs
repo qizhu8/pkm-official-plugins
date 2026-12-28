@@ -1449,6 +1449,10 @@ fn clicked(hwnd: HWND, at: Point) {
             tell(apply(Cmd::Fold));
             list_used(true);
         }
+        "veil" => {
+            tell(apply(Cmd::Veil));
+            list_used(true);
+        }
         "list:up" | "list:down" => {
             tell(apply(Cmd::Wheel(Win::Panel, if id == "list:up" { -3 } else { 3 })));
             list_used(false);
