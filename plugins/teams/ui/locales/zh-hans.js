@@ -81,7 +81,7 @@ PKM.i18n.register("zh-hans", {
   "tm.more": "显示更多（{n}）",
   "tm.because": "理由：{why}",
   "tm.notes.used": "笔记：{list}",
-  "tm.credits": "{n} credits",
+  "tm.credits": "用了 {n} credits",
   "tm.credits.unknown": "未报告 credits",
   "tm.tokens": "{n} tokens",
   "tm.tokens.about": "约 {n} tokens",

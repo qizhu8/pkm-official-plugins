@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { needsPkm, pkmRepo, removeScratch } from "../../../test-support/pkm.mjs";
 import { fakeTeams, SECRETS } from "./support/fake-teams.mjs";
@@ -19,6 +19,9 @@ const engine = needsPkm || process.platform !== "linux" ? { executable: null, re
 const skip = !engine.executable && engine.reason;
 const until = async (what, check, ms = 30_000) => { for (const end = Date.now() + ms; ;) { const v = await check(); if (v) return v; if (Date.now() > end) assert.fail(`no ${what} in time`); await new Promise(r => setTimeout(r, 250)); } };
 
+// The browsers here have no screen; PKM thinks there is one.
+process.env.DISPLAY = ":99";
+
 /** `before`: folders of older versions to install first. */
 async function setup(t, { before: older, notes, ...options }) {
   fs.mkdirSync(base, { recursive: true });
@@ -27,9 +30,6 @@ async function setup(t, { before: older, notes, ...options }) {
   const exe = path.join(scratch, "chrome");
   fs.writeFileSync(exe, `#!/bin/sh\ncase " $* " in *" --headless"*) exec "${engine.executable}" --ignore-certificate-errors "$@";; *) exec "${engine.executable}" --ignore-certificate-errors --headless=new "$@";; esac\n`);
   fs.chmodSync(exe, 0o755);
-  const before = process.env.DISPLAY;
-  process.env.DISPLAY = ":99";
-  t.after(() => { if (before === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = before; });
   const root = path.join(scratch, "root");
   let k = await startKernel(root);
   t.after(async () => { await k.stop().catch(() => undefined); await proxy.close(); await teams.close(); removeScratch(scratch); });
@@ -62,6 +62,8 @@ async function setup(t, { before: older, notes, ...options }) {
   return { teams, rb, tm, ask: call("pkm.asker"), own, allow, phase, scratch, kernel: () => k, restart: async () => { await k.stop(); k = await startKernel(root); } };
 }
 
+// Each has its own kernel, browser, fake and folder: they run side by side.
+describe("Teams on a real kernel", { concurrency: true }, () => {
 test("connect, check, and nobody else gets in", { skip, timeout: 240_000 }, async t => {
   const { teams, rb, tm, own, allow, phase, kernel, restart } = await setup(t, { signIn: "redirect" });
   let s = await tm("state");
@@ -507,30 +509,27 @@ test("Chat under another id, as on the user's computer: 0.5.0-beta.2 finds no wa
   teams.how({});
   await tm("auto", { from: "00:00", to: "00:00" });
   teams.happens({ id: chat.id, html: "<p>Did you get it?</p>", mine: false });
-  await new Promise(r => setTimeout(r, 50_000));
+  await until("news", async () => (await tm("state")).heard.length === 1, 60_000);
+  await new Promise(r => setTimeout(r, 15_000));
   s = await tm("state");
   assert.deepEqual([teams.sent.length, s.drafts, s.heard.length], [0, [], 1], "told, not answered");
   s = await tm("begin", { id: chat.id, yes: true });
   assert.equal(s.chosen[0].paused, undefined);
 });
 
-test("every way to a chat works alone: the bar's menu, the name in another language, the whole page again", { skip, timeout: 900_000 }, async t => {
-  for (const [options, way] of [[{ routes: false, chat: "menu" }, "more"], [{ routes: false, chat: "name" }, "label"], [{ routes: "load", chat: "none" }, "reload"]]) {
-    const from = Date.now(), lap = what => t.diagnostic(`${way}, ${what}: ${Math.round((Date.now() - from) / 1000)} s`), { teams, tm, own, allow, phase, kernel } = await setup(t, options);
-    await tm("connect", { browser: own.id });
-    await allow();
-    await phase("on");
-    await tm("test");
-    await mayWrite(kernel, tm);
-    await tm("test");
-    const s = await tm("state");
-    assert.deepEqual([s.test.result.state, teams.sent.length], ["sent", 1], `${way}: ${JSON.stringify(s.test)}\n${kernel().stderr().slice(-1500)}`);
-    lap("sent");
-    const { text } = await tm("check");
-    lap("checked");
-    assert.match(text, new RegExp(`^way to the own chat, ${way}: yes, `, "m"));
-    assert.match(text, new RegExp(`send \\(own chat\\): sent;.*${way}: open`));
-  }
+for (const [name, options, way] of [["the bar's menu", { routes: false, chat: "menu" }, "more"], ["the name in another language", { routes: false, chat: "name" }, "label"], ["the whole page again", { routes: "load", chat: "none" }, "reload"]]) test(`every way to a chat works alone: ${name}`, { skip, timeout: 290_000 }, async t => {
+  const { teams, tm, own, allow, phase, kernel } = await setup(t, options);
+  await tm("connect", { browser: own.id });
+  await allow();
+  await phase("on");
+  await tm("test");
+  await mayWrite(kernel, tm);
+  await tm("test");
+  const s = await tm("state");
+  assert.deepEqual([s.test.result.state, teams.sent.length], ["sent", 1], `${JSON.stringify(s.test)}\n${kernel().stderr().slice(-1500)}`);
+  const { text } = await tm("check");
+  assert.match(text, new RegExp(`^way to the own chat, ${way}: yes, `, "m"));
+  assert.match(text, new RegExp(`send \\(own chat\\): sent;.*${way}: open`));
 });
 
 test("messages Teams has not stored are loaded by opening the chat; when that fails nobody says that there is nothing", { skip, timeout: 280_000 }, async t => {
@@ -676,4 +675,5 @@ test("a sign-in opens a window once, which goes by itself; a refusal without a w
   await rb("close", { window: (await rb("state")).windows[0].windowId });
   await phase("refused");
   assert.ok((await rb("state")).windows.every(x => x.headless));
+});
 });
