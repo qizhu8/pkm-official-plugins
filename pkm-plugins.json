@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 46,
+  "sequence": 47,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.9.2-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "2e5acb414ffbefd4e781108889374bb7a508249cb9728aff5c8813c5642944db",
+            "size": 312152,
+            "path": "artifacts/pkm.realbrowser-0.9.2-beta.2.tgz"
+          },
+          "manifestSha256": "5495c984c2216b501c4fbc55e91e6418f6bdd99a788f4022d24ed4bfa63521b0",
+          "publishedAt": "2026-12-28T23:23:01.269Z"
+        },
         {
           "version": "0.9.2-beta.1",
           "channel": "prerelease",
@@ -1069,6 +1086,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.5.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ddb419515559b531878fa95cfbb044a532132a5a965f5f70ffd3d8be008fdc41",
+            "size": 220184,
+            "path": "artifacts/pkm.teams-0.5.0-beta.3.tgz"
+          },
+          "manifestSha256": "b60852947665c51e797b3ebbb36250887aef787e03edeca1734d7e83df077d68",
+          "publishedAt": "2026-12-28T23:23:01.269Z"
+        },
+        {
           "version": "0.5.0-beta.2",
           "channel": "prerelease",
           "minKernel": "0.2.0",
@@ -1258,6 +1292,14 @@
       "name": "Browser",
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.13.0-beta.3",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.9.2-beta.2"
+          },
+          "changelog": "pkm.realbrowser 0.9.2-beta.2"
+        },
         {
           "version": "1.13.0-beta.2",
           "channel": "prerelease",
@@ -1687,5 +1729,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T23:18:14.272Z"
+  "generatedAt": "2026-12-28T23:23:01.269Z"
 }
