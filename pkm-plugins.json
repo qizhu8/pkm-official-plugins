@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 39,
+  "sequence": 40,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -786,6 +786,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "8c7dec93522e7d408ab9683999d8f1847b8e06a198981adf3efbdc6ee46ce9a6",
+            "size": 182078,
+            "path": "artifacts/pkm.phone-notify-0.4.2.tgz"
+          },
+          "manifestSha256": "9397a8a088d4b440e7aa2fc725a32603bbfef98d713599d8cee0856cbece51d0",
+          "changelog": "- What you muted in Needs You no longer comes to your phone, also not in the count of *PKM needs you* and not as an approval\n  pushed by itself. It still waits in PKM, under Muted. Needs PKM 5.1.42; with an older PKM nothing changes.",
+          "publishedAt": "2026-12-28T18:10:41.366Z"
+        },
+        {
           "version": "0.4.1",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -1427,6 +1444,13 @@
       "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys.",
       "versions": [
         {
+          "version": "1.13.0",
+          "plugins": {
+            "pkm.phone-notify": "0.4.2"
+          },
+          "changelog": "pkm.phone-notify 0.4.2"
+        },
+        {
           "version": "1.12.0",
           "plugins": {
             "pkm.phone-notify": "0.4.1"
@@ -1520,5 +1544,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T10:48:45.081Z"
+  "generatedAt": "2026-12-28T18:10:41.366Z"
 }
