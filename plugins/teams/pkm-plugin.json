@@ -145,11 +145,12 @@
     ]
   },
   "files": {
-    "dist/index.js": "db27fdd90436a8b4f437a7775baccf716aa1fce58c9a1b2d6d96f93643420e51",
-    "ui/app.js": "79eb76eb2e7c17bed9368c16197d81304f089d067fdc926233c75ed1ac95172f",
-    "ui/index.html": "99db87b96fa62a6b915d2c0070f5a950311af9ca7d62b39f9294c82dd00d16df",
-    "ui/locales/en.js": "ece61a5e67d0423119265e4bfbfba2fb3fe7c61780f8cfc778aec88966049841",
-    "ui/locales/zh-hans.js": "a3ed52ca3d2a93a5720e9f01bb625dc273f4581e61b683efbfa36c733755486c",
+    "dist/index.js": "8a70d7fbad3f8e6e876b09d5181829fa9c24cfec6615db27eeb95322e10bd630",
+    "ui/app.js": "af33083abcde399fa2451cb061a75024b621184c5ecaf2a2f092b9a03a324f4c",
+    "ui/dom.js": "3f2b3b39cf38db851f61b366a01a919e450232597345f2fa65d63d8f0593bb70",
+    "ui/index.html": "4e77a5c7329096f033df4055b54232d4cd7164debef0008cc6c186d2878d6f49",
+    "ui/locales/en.js": "6a6410cf42d960368826f99b4423f576cf14f040a04266b8ddcd26b0d04f23d8",
+    "ui/locales/zh-hans.js": "32a79417ba546ff01299d7da7dbdb2ea8219b6bdcf745d649c3495e7de2e3015",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

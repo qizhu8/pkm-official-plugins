@@ -41,7 +41,7 @@ const START_TEAMS = "https://teams.cloud.microsoft/";
 export const SITES: Record<string, Site> = {
   teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], handOver: /^\/(l|dl)(\/|$)/i, signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"],
     // The browser compares capital letters: `consumptionhorizon` and `consumptionHorizonBookmark`.
-    readMarks: ["*onsumption?orizon*"], sends: ["*/conversations/*/messages*"], place: { en: "Settings › Teams", "zh-hans": "设置 › Teams" } },
+    readMarks: ["*onsumption?orizon*"], sends: ["*/conversations/*/messages*"], place: { en: "the Teams page", "zh-hans": "Teams 页面" } },
 };
 export type PageKind = "app" | "sign-in" | "other" | "loading";
 export function kindOf(site: Site, url: string): PageKind {

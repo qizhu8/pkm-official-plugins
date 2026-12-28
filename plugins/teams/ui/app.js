@@ -1,364 +1,434 @@
-// Settings › Teams. Everything goes to the view's own plugin (`pkm.teams`), which decides; this page only shows it.
+// The Teams page. Everything goes to the view's own plugin (`pkm.teams`), which decides; this page only shows it.
+// Each tab is one function that says what should be there; dom.js changes what is different and leaves the rest alone.
 (() => {
-  const $ = id => document.getElementById(id);
-  const t = (key, vars) => PKM.t(key, vars);
+  const $ = id => document.getElementById(id), t = (key, vars) => PKM.t(key, vars);
   const call = (method, args = {}) => PKM.capability("pkm.teams", method, args);
-  const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
   const LICENCE = "https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License";
   const TONE = { off: "idle", asked: "warn", starting: "idle", on: "ok", asleep: "ok", "sign-in": "warn", window: "warn", refused: "err", "no-list": "err", changed: "err", stopped: "warn", failed: "err" };
   const KINDS = ["person", "group", "meeting", "channel"], ICON = { person: "account", group: "organization", meeting: "calendar", channel: "megaphone" };
-  const YEAR = 365 * 86_400_000, PART = 50;
-  let state = null, result = "";
-  /** Every chat, only while this page is open: it is asked for when the page is shown and dropped when it is left. */
-  let chats = null, loading = false, trouble = "", most = PART, old = false;
-  const when = at => {
-    const minutes = Math.round((at - Date.now()) / 60_000), of = new Intl.RelativeTimeFormat(document.documentElement.lang || undefined, { numeric: "auto", style: "short" });
-    return minutes > -60 ? of.format(minutes, "minute") : minutes > -1440 ? of.format(Math.round(minutes / 60), "hour") : minutes > -43_200 ? of.format(Math.round(minutes / 1440), "day")
-      : new Date(at).toLocaleDateString(document.documentElement.lang || undefined, { year: "numeric", month: "short", day: "numeric" });
-  };
-  const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-  const icon = name => el("span", { className: `codicon codicon-${name}`, ariaHidden: "true" });
+  const TABS = ["general", "auto", "summaries", "settings"], MODES = ["off", "tell", "draft", "auto"];
+  /** Connected: what is asked for now is done, at the latest when Teams is there again. */
+  const WORKS = ["starting", "on", "asleep", "window", "failed", "no-list"], AWAY = ["starting", "failed"];
+  const YEAR = 365 * 86_400_000, PART = 30, KEEP_NAMES_MS = 10 * 60_000;
 
-  const lang = () => document.documentElement.lang || undefined, day = at => new Date(at).toLocaleDateString(lang(), { dateStyle: "medium" });
-  /** A text the plugin gives in both languages. */
-  const said = v => v ? v[/^zh/i.test(lang() ?? "") ? "zh-hans" : "en"] ?? v.en : "";
-  const tokens = u => t(u.about ? "tm.tokens.about" : "tm.tokens", { n: Number(u.tokens).toLocaleString(lang()), model: u.model || "?" });
+  /** What the page knows. `list`: all chats, groups and own threads; only in this page's memory, dropped ten minutes after it was left. */
+  let state = null, list = null, updated = 0, tab = "", problem = "";
+  /** What the user did on the page, which no answer of the plugin changes. */
+  const ui = { open: "", adding: false, words: "", kind: "", most: PART, old: false, folded: new Map(), spans: new Map(), from: new Map(), edit: new Map(), closed: new Set(), threads: null, folders: null, found: null, link: null, models: null, loading: false, check: "", tries: new Map(), busy: new Set() };
 
-  const name = c => c.name || t("tm.noName");
-  function modeOf(c, mode) {
-    const pick = el("select", { className: "pkm-select", ariaLabel: t("tm.mode.of", { name: name(c) }) }, ...["off", "tell", "draft", "auto"].map(m => el("option", { value: m, textContent: t(`tm.mode.${m}`) })));
-    pick.value = mode;
-    pick.onchange = () => void setMode(pick, c, mode);
-    return pick;
-  }
-  const line = c => el("span", { className: "tm-line", title: name(c) }, icon(ICON[c.kind]), el("span", { className: "tm-name", textContent: name(c) }));
-  const row = c => el("li", {}, line(c), el("span", { className: "tm-when pkm-muted", textContent: c.at ? when(c.at) : "" }), modeOf(c, "off"));
-  const reason = why => t(`tm.why.${["draft", "changed", "no-line", "not-ready", "not-allowed", "stopped", "newer"].includes(why) ? why : "failed"}`);
-
-  /** The own chat, and (on every computer of the user) whether answers from there count here. */
-  function renderOwn() {
-    const s = state, last = s.ownLast;
-    $("ownRow").hidden = s.phase === "off" || s.phase === "asked";
-    $("thereRow").hidden = !s.ownThere && !s.others || !$("ownRow").hidden && !s.ownOther;
-    $("ownCard").hidden = $("ownRow").hidden && $("thereRow").hidden;
-    $("ownOn").checked = s.ownChat || s.ownAsking;
-    $("ownOn").disabled = !s.canList && !s.ownChat;
-    $("there").checked = s.ownThere;
-    $("ownText").textContent = t("tm.own.text");
-    const say = s.ownAsking ? t("tm.is.asked") : s.ownOther && !s.ownChat ? t("tm.own.other", { name: s.ownOther }) : s.ownChat && last && last.end !== "sent" ? last.end === "unknown" ? t("tm.own.unknown") : t("tm.own.failed", { why: reason(last.why) }) : "";
-    $("ownState").hidden = !say || $("ownRow").hidden;
-    $("ownState").textContent = say;
-  }
-
-  // ---- drafts: what the user types here stays while the page is drawn again
-  const typed = new Map();
-  function renderDrafts() {
-    const s = state, itself = s.chosen.some(c => c.mode === "auto"), say = s.drafting ? t("tm.drafting") : s.draftFailed ? t(`tm.draft.none.${["no-text", "limit"].includes(s.draftFailed.why) ? s.draftFailed.why : "model"}`, { name: s.draftFailed.name }) : "";
-    $("draftCard").hidden = !s.drafts.length && !say && !itself;
-    $("stop").hidden = !itself;
-    $("stop").textContent = t(s.stopped ? "tm.auto.again" : "tm.auto.stop");
-    $("stop").classList.toggle("danger", !s.stopped);
-    const quiet = say || (itself && s.stopped ? t("tm.auto.stopped") : !s.drafts.length ? t("tm.drafts.none") : "");
-    $("draftState").hidden = !quiet;
-    $("draftState").textContent = quiet;
-    if ($("drafts").contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA" && s.drafts.some(d => d.id === document.activeElement.dataset.draft && d.state === "ready")) return;
-    $("drafts").replaceChildren(...s.drafts.map(d => {
-      const editing = typed.has(d.id) && d.state === "ready", busy = d.state === "sending";
-      const box = editing ? el("textarea", { className: "pkm-textarea", value: typed.get(d.id), maxLength: 4000, ariaLabel: t("tm.draft.to", { name: d.name }) }) : el("p", { className: "tm-text", textContent: d.text });
-      if (editing) { box.dataset.draft = d.id; box.oninput = () => typed.set(d.id, box.value); }
-      const button = (key, cls, run) => { const b = el("button", { className: `pkm-btn ${cls}`.trim(), textContent: t(key), disabled: busy }); b.onclick = () => run(b); return b; };
-      const note = d.state === "outdated" ? t("tm.draft.outdated") : d.state === "unknown" ? t("tm.draft.unknown") : busy ? t("tm.draft.sending") : d.state === "due" ? t("tm.auto.in", { n: Math.max(0, Math.round((d.goes - Date.now()) / 1000)) }) : d.asked && !d.why ? t("tm.auto.not", { why: said(d.asked) }) : d.why ? t("tm.draft.failed", { why: reason(d.why) }) : "";
-      return el("div", { className: "tm-draft" }, el("strong", { textContent: t("tm.draft.to", { name: d.name }) }), box, note ? el("p", { className: d.state === "outdated" || busy ? "pkm-muted" : "", role: d.state === "due" ? null : "status", textContent: note }) : "", about(d),
-        el("div", { className: "tm-row" }, ...(d.state === "ready" || busy ? [button("tm.draft.send", "primary", b => draftDo(b, "draft.send", { id: d.id, text: typed.get(d.id) ?? d.text })),
-          ...(editing ? [] : [button("tm.draft.edit", "", () => { typed.set(d.id, d.text); renderDrafts(); document.querySelector(`textarea[data-draft="${d.id}"]`)?.focus(); })])] : []),
-        ...(d.state === "due" ? [button("tm.auto.hold", "primary", b => draftDo(b, "draft.hold", { id: d.id })), button("tm.auto.now", "", b => draftDo(b, "draft.send", { id: d.id, text: d.text }))] : []),
-        ...(d.state === "outdated" ? [button("tm.draft.renew", "primary", b => draftDo(b, "draft.renew", { id: d.id }))] : []), ...(d.state === "due" ? [] : [button("tm.draft.drop", "", b => draftDo(b, "draft.drop", { id: d.id }))])));
-    }));
-  }
-  /** Under a text: why, from which notes, and what it cost. */
-  const about = d => { const parts = [d.said && t("tm.because", { why: d.said }), d.notes?.length && t("tm.notes.used", { list: d.notes.join("; ") }), d.tokens && tokens(d)].filter(Boolean); return parts.length ? el("p", { className: "tm-small", textContent: parts.join(" · ") }) : ""; };
-  function renderSent() {
-    const s = state;
-    $("sentBox").hidden = !s.sent.length;
-    $("sentTitle").textContent = t("tm.sent", { n: s.sent.length });
-    $("sent").replaceChildren(...s.sent.map(d => el("div", { className: "tm-draft" }, el("div", { className: "tm-row" }, el("strong", { className: "tm-grow", textContent: d.name }), el("span", { className: "tm-when pkm-muted", textContent: when(d.at) })), el("p", { className: "tm-text", textContent: d.text }), about(d),
-      el("p", { className: "tm-small" }, el("a", { href: d.link, target: "_blank", rel: "noreferrer", textContent: t("tm.sent.open") })))));
-  }
-
-  // ---- summaries
-  const sum = (button, args) => act(button, "summarize", args), spans = new Map(), opened = new Map();
-  /** From when on, and the button. */
-  function sumRow(id) {
-    const span = el("select", { className: "pkm-select", ariaLabel: t("tm.sum.span") }, ...["read", "today", "week", "since"].map(v => el("option", { value: v, textContent: t(`tm.sum.${v}`) })));
-    const from = el("input", { className: "pkm-input", type: "date", ariaLabel: t("tm.sum.since") }), go = el("button", { className: "pkm-btn", textContent: t(id ? "tm.sum" : "tm.sum.all"), disabled: !state.canList || !!state.summing });
-    from.value = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
-    span.value = spans.get(id) ?? "read";
-    from.hidden = span.value !== "since";
-    span.onchange = () => { spans.set(id, span.value); from.hidden = span.value !== "since"; };
-    go.onclick = () => void sum(go, { id, span: span.value === "since" ? new Date(`${from.value}T00:00`).getTime() : span.value });
-    return [go, span, from];
-  }
-  function renderSums() {
-    const s = state, say = s.summing ? t("tm.sum.busy") : s.sumFailed ? t(`tm.sum.${s.sumFailed}`) : "";
-    $("sumCard").hidden = !s.summaries.length && !say;
-    $("sumState").hidden = !say;
-    $("sumState").textContent = say;
-    $("sums").replaceChildren(...s.summaries.map((x, i) => {
-      const button = (key, run) => { const b = el("button", { className: "pkm-btn", textContent: t(key), disabled: !!s.summing }); b.onclick = () => run(b); return b; };
-      const kinds = [...new Set(x.points.map(p => p.kind))], limits = [x.since && t("tm.sum.from", { date: day(x.since) }), x.cut && t("tm.sum.cut")].filter(Boolean).join(" ");
-      const point = p => el("li", {}, `${p.text} `, el("a", { href: p.link, target: "_blank", rel: "noreferrer", className: "tm-small", textContent: [x.chat ? "" : p.chat, p.who || t("tm.you"), when(p.at)].filter(Boolean).join(", ") }));
-      const body = x.points.length ? kinds.flatMap(k => [el("strong", { textContent: t(`tm.point.${k}`) }), el("ul", { className: "tm-points" }, ...x.points.filter(p => p.kind === k).map(point))]) : [el("p", { textContent: t("tm.sum.empty") })];
-      body.push(el("p", { className: "tm-small", textContent: [t("tm.sum.count", { n: x.messages }), limits, tokens(x)].filter(Boolean).join(" · ") }));
-      const older = x.chat && x.since && s.chosen.some(c => c.id === x.chat) ? [button("tm.sum.older", b => sum(b, { id: x.chat, span: x.from || x.since - 14 * 86_400_000, older: true }))] : [];
-      const chatsIn = Object.keys(x.last ?? {}).filter(id => !/;|@thread\.(tacv2|skype)$/.test(id)), marks = chatsIn.length ? [button("tm.mark.read", b => mark(b, { summary: x.id, as: "read" })), button("tm.mark.unread", b => mark(b, { summary: x.id, as: "unread" }))] : [];
-      if (marks.length) body.push(el("p", { className: "tm-small", textContent: t("tm.mark.hint") }));
-      body.push(el("div", { className: "tm-row" }, ...marks, ...older, button("tm.forget", b => act(b, "summaries", { drop: x.id }))));
-      const box = el("details", { className: "pkm-details", open: opened.has(x.id) ? opened.get(x.id) : i === 0 }, el("summary", { textContent: `${x.chat ? x.name : t("tm.sum.title")} · ${when(x.at)}` }), el("div", { className: "tm-inside tm-stack" }, ...body));
-      box.ontoggle = () => opened.set(x.id, box.open);
-      return box;
-    }));
-  }
-  async function mark(button, args) {
-    const restore = PKM.busy(button);
-    try { const { marks, ...now } = await call("mark", args); state = timed(now); PKM.toast(marks.failed || !marks.marked ? t("tm.mark.failed") : t("tm.mark.done"), { icon: marks.failed || !marks.marked ? "error" : "check" }); } catch (error) { fail(error); } finally { restore(); render(); }
-  }
-  async function draftDo(button, method, args) {
-    const restore = PKM.busy(button);
-    document.activeElement?.blur?.();
-    try {
-      const { result: r, ...now } = await call(method, args);
-      Object.assign(state, timed(now));
-      if (r?.state === "sent") PKM.toast(t("tm.draft.sent"), { icon: "check" });
-      if (method !== "draft.send" || r?.state === "sent") typed.delete(args.id);
-    } catch (error) { fail(error); } finally { restore(); render(); }
-  }
-  let models = null, asked = false;
-  function renderSettings() {
-    const s = state, use = s.chosen.length > 0;
-    $("settings").hidden = !use;
-    if (!use) return;
-    if (!models && !asked) { asked = true; void call("models").then(m => { models = m; renderSettings(); }, () => { asked = false; }); }
-    const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
-    if (models && document.activeElement !== $("model")) {
-      $("model").replaceChildren(el("option", { value: "", textContent: models.used && !models.picked ? t("tm.model.auto", { name: models.used }) : t("tm.model.pkm") }), ...models.models.map(m => el("option", { value: m.id, textContent: m.label })));
-      $("model").value = models.picked;
+  // ---- small parts
+  const el = (tag, props = {}, ...children) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "key" || k === "own" || k === "part") e.dataset[k] = String(v);
+      else if (k.startsWith("aria-") || k === "role" || k === "for" || k === "list") e.setAttribute(k, String(v));
+      else e[k] = v;
     }
-    set("limit", s.tokens.limit);
-    $("used").textContent = t(s.tokens.full ? "tm.used.full" : "tm.used", { n: s.tokens.today.toLocaleString(lang()) });
-    set("quietFrom", s.quiet[0]);
-    set("quietTo", s.quiet[1]);
-    set("daily", s.daily);
+    e.append(...children.flat(9).filter(c => c !== null && c !== undefined && c !== false && c !== ""));
+    if (tag === "select" && props.value !== undefined) e.value = String(props.value);
+    return e;
+  };
+  const icon = name => el("span", { className: `codicon codicon-${name}`, "aria-hidden": "true" });
+  const lang = () => document.documentElement.lang || undefined, zh = () => /^zh/i.test(lang() ?? "");
+  /** A text the plugin gives in both languages. */
+  const said = v => !v ? "" : typeof v === "string" ? v : v[zh() ? "zh-hans" : "en"] ?? v.en;
+  const card = (key, ...children) => el("div", { key, className: "pkm-card tm-stack tm-card" }, ...children);
+  const small = (...children) => el("p", { className: "tm-small" }, ...children);
+  const day = at => new Date(at).toLocaleDateString(lang(), { dateStyle: "medium" });
+  /** A clock time, not "3 minutes ago": it does not change while nothing happens. */
+  const when = at => {
+    const d = new Date(at), clock = d.toLocaleTimeString(lang(), { timeStyle: "short" }), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+    return days === 0 ? clock : days === 1 ? t("tm.yesterday", { time: clock }) : days < 7 ? `${d.toLocaleDateString(lang(), { weekday: "short" })} ${clock}` : d.toLocaleDateString(lang(), { year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
+  };
+  const number = (n, digits = 0) => Number(n).toLocaleString(lang(), { maximumFractionDigits: digits });
+  const credits = n => t("tm.credits", { n: n > 0 && n < 0.01 ? "< 0.01" : number(n, n < 1 ? 2 : 1) });
+  /** Which model, and what it cost: right under a title. */
+  const used = u => !u.model ? "" : `${u.model} · ${u.credits !== undefined ? credits(u.credits) : u.unknown ? t("tm.credits.unknown") : t(u.about ? "tm.tokens.about" : "tm.tokens", { n: number(u.tokens) })}`;
+  const nameOf = c => c.name || t("tm.noName", { kind: t(`tm.one.${c.kind}`) });
+  const link = (href, text) => el("a", { href, target: "_blank", rel: "noreferrer", textContent: text });
+  const reason = r => { const part = said(r.part), why = r.why && typeof r.why === "object" ? said(r.why) : ""; return part || why || t(`tm.why.${WHY.includes(r.why) ? r.why : "failed"}`); };
+  const WHY = ["draft", "changed", "no-line", "not-ready", "not-allowed", "stopped", "newer", "not-filled", "no-messages", "not-loaded", "no-text", "model", "limit", "unknown"];
+  const button = (key, text, run, more = {}) => {
+    const { primary, danger, glyph, only, wait, ...rest } = more, id = `${key}`, busy = ui.busy.has(id);
+    return el("button", { key: id, type: "button", className: `pkm-btn${primary ? " primary" : ""}${danger ? " danger" : ""}${only ? " icon" : ""}`, onclick: () => run(id), disabled: busy, ...(only ? { title: text, "aria-label": text } : {}), ...rest }, glyph ? icon(busy ? "loading codicon-modifier-spin" : glyph) : "", only ? "" : busy && wait ? wait : text);
+  };
+  const select = (key, value, options, change, more = {}) => el("select", { key, className: "pkm-select", value, onchange: e => change(e.target.value, e.target), ...more }, ...options.map(([v, text]) => el("option", { value: v, textContent: text })));
+  const tick = (key, text, checked, change, more = {}) => el("label", { key, className: "tm-check" }, el("input", { type: "checkbox", checked, onchange: e => change(e.target.checked, e.target), ...more }), el("span", { className: "tm-grow" }, ...[text].flat()));
+  const field = (label, control, hint) => el("label", { className: "tm-field" }, el("span", { textContent: label }), control, hint ? el("small", { className: "tm-small", textContent: hint }) : "");
+  const fold = (key, title, body, open = false) => {
+    const is = ui.folded.get(key) ?? open;
+    const d = el("details", { key, className: "pkm-details", ontoggle: e => { if (ui.folded.get(key) !== e.target.open && (ui.folded.get(key) ?? open) !== e.target.open) { ui.folded.set(key, e.target.open); draw(); } } }, el("summary", {}, ...[title].flat()), is ? el("div", { className: "tm-inside tm-stack" }, ...[body()].flat(9)) : "");
+    d.open = is;
+    return d;
+  };
+
+  // ---- talking to the plugin
+  const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
+  /** What matters of the state: nothing is drawn when it is the same. */
+  const core = s => JSON.stringify(s, (k, v) => k === "memory" ? undefined : v);
+  function take(next) {
+    if (!next) return;
+    const changed = !state || core(next) !== core(state);
+    state = next;
+    if (changed) { updated = Date.now(); draw(); }
+  }
+  /** A click of the user. `id`: the button that shows it. */
+  async function act(id, method, args, done) {
+    ui.busy.add(id);
+    draw();
+    try { const r = await call(method, args); if (done) done(r); if (r && "phase" in r) take(r); return r; }
+    catch (error) { fail(error); await look(); return null; }
+    finally { ui.busy.delete(id); draw(); }
+  }
+  let looking = null;
+  const look = () => looking ??= call("state").then(take, error => { problem = error?.message ?? String(error); draw(); }).finally(() => { looking = null; });
+  /** The names of all chats. In place: what was there stays until the new list is here. */
+  async function loadList() {
+    if (ui.loading || !state || !WORKS.includes(state.phase)) return;
+    ui.loading = true;
+    draw();
+    try { list = await call("chats"); problem = ""; updated = Date.now(); } catch (error) { problem = error?.message ?? String(error); } finally { ui.loading = false; draw(); }
   }
 
-  // ---- the chosen ones: a line each, and what else can be set opens under it
-  let open = "", threads = null, folders = null;
-  function threadPicker(c) {
-    const list = el("div", { className: "tm-pick" }), search = el("input", { className: "pkm-input", type: "search", placeholder: t("tm.threads.search"), ariaLabel: t("tm.threads.search"), value: threads.words });
-    const draw = () => {
-      const found = threads.list.filter(x => x.title.toLowerCase().includes(threads.words.toLowerCase())).slice(0, 60);
-      list.replaceChildren(...found.map(x => {
-        const id = `${c.id};messageid=${x.root}`, i = el("input", { type: "checkbox", checked: state.chosen.some(y => y.id === id) });
-        i.onchange = () => void act(null, "listen", { id, mode: i.checked ? "tell" : "off" });
-        return el("label", { className: "tm-check" }, i, el("span", { className: "tm-grow", textContent: x.title || "…" }), el("span", { className: "tm-when pkm-muted", textContent: when(x.at) }));
-      }), ...(found.length ? [] : [el("p", { className: "tm-small", textContent: t("tm.threads.none") })]));
-    };
-    search.oninput = () => { threads.words = search.value; draw(); };
-    draw();
-    return el("div", { className: "tm-field" }, el("span", { textContent: t("tm.threads") }), search, list);
+  // ---- lists that stay as they are while somebody reads them
+  const orders = new Map();
+  let over = "";
+  /** The items in the order they had when the pointer came; new ones are counted, and wait for a click or until it leaves. */
+  function steady(name, items, idOf) {
+    const before = orders.get(name), here = over === name;
+    if (!here || !before) { orders.set(name, items.map(idOf)); return { items, more: 0 }; }
+    const by = new Map(items.map(i => [idOf(i), i])), kept = before.filter(id => by.has(id)).map(id => by.get(id));
+    return { items: kept, more: items.length - kept.length };
   }
-  function autoFields(c, field) {
-    const a = c.auto, put = v => act(null, "listen", { id: c.id, auto: v }), waits = [...new Set([30, 60, 300, 900, a.waitSec])].sort((x, y) => x - y);
-    const say = el("textarea", { className: "pkm-textarea", value: a.instruction, maxLength: 600, placeholder: t("tm.auto.example") }), sign = el("input", { className: "pkm-input", value: a.sign, maxLength: 80 }), most = el("input", { className: "pkm-input tm-num", type: "number", min: "1", max: "20", value: String(a.perHour) });
-    const wait = el("select", { className: "pkm-select" }, ...waits.map(n => el("option", { value: String(n), textContent: n < 60 ? t("tm.seconds", { n }) : t("tm.minutes", { n: Math.round(n / 60) }) })));
-    wait.value = String(a.waitSec);
-    say.onchange = () => void put({ instruction: say.value });
-    sign.onchange = () => void put({ sign: sign.value });
-    wait.onchange = () => void put({ waitSec: Number(wait.value) });
-    most.onchange = () => void put({ perHour: Number(most.value) });
-    const pick = el("div", { className: "tm-pick" }, ...(folders ?? a.folders).map(f => {
-      const i = el("input", { type: "checkbox", checked: a.folders.includes(f) });
-      i.onchange = () => void put({ folders: i.checked ? [...a.folders, f] : a.folders.filter(x => x !== f) });
-      return el("label", { className: "tm-check" }, i, el("span", { textContent: f }));
-    })), b = el("button", { className: "pkm-btn", textContent: t("tm.auto.notes.pick") });
-    b.onclick = async () => { const restore = PKM.busy(b); try { folders = (await call("folders")).folders; } catch (error) { fail(error); } finally { restore(); renderChosen(true); } };
-    return [field("tm.auto.instruction", say, "tm.auto.instruction.hint"), el("div", { className: "tm-row" }, field("tm.auto.wait", wait), field("tm.auto.most", most)), field("tm.auto.sign", sign, "tm.auto.sign.hint"),
-      el("div", { className: "tm-field" }, el("span", { textContent: t("tm.auto.notes") }), pick, folders ? "" : el("div", {}, b), el("small", { textContent: t("tm.auto.notes.hint") }))];
+  const steadyList = (name, items, idOf, row, className = "tm-list", tag = "ul") => {
+    const { items: shown, more } = steady(name, items, idOf);
+    return el("div", { key: name, className: "tm-stack tm-tight", part: name }, more ? button(`${name}:new`, t("tm.fresh", { n: more }), () => { orders.delete(name); over = ""; draw(); }) : "", el(tag, { className }, ...shown.map(row)));
+  };
+
+  // ==== General ======================================================================================================================
+  function general() {
+    const s = state, on = s.phase !== "off", missing = s.browser === "missing";
+    const say = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : s.phase === "stopped" ? t("tm.is.stopped", { size: size(s.needed) })
+      : s.phase === "asleep" ? t("tm.is.asleep", { time: when(s.nextLook), n: s.every }) : t(s.phase === "sign-in" && s.open ? "tm.is.signing-in" : `tm.is.${s.phase}`);
+    const shows = ["sign-in", "refused", "no-list"].includes(s.phase) && s.why !== "no-window";
+    const connect = card("connection", el("p", { role: "status", textContent: say }), on && s.account ? small(t("tm.account", { name: s.account })) : "",
+      missing ? "" : el("div", { className: "tm-row" },
+        !on ? button("connect", t("tm.connect"), id => act(id, "connect"), { primary: true }) : "",
+        !on ? s.own.map(b => button(`own:${b.id}`, t("tm.own", { name: b.name }), id => act(id, "connect", { browser: b.id }))) : "",
+        s.phase === "stopped" ? button("reopen", t("tm.reopen"), id => act(id, "reopen"), { primary: true }) : "",
+        shows ? button("show", t(s.phase === "sign-in" && !s.open ? "tm.signIn" : "tm.show"), id => act(id, "show"), { primary: true }) : "",
+        s.phase === "on" ? button("switch", t("tm.switch"), id => act(id, "show", { account: true })) : "",
+        on ? button("end", t(s.phase === "asked" ? "tm.cancel" : "tm.end"), id => { list = null; void act(id, "disconnect"); }) : ""));
+    if (!on) return [connect, el("ul", { key: "before", className: "tm-notes tm-small" }, el("li", { textContent: t("tm.note.hidden") }), el("li", { textContent: t("tm.note.only") }), el("li", {}, t("tm.note.rules"), " ", link(LICENCE, t("tm.note.licence")))), s.ownThere || s.others ? card("others", there()) : ""];
+    if (s.phase === "asked") return [connect];
+    const last = s.ownLast, note = s.ownAsking ? t("tm.is.asked") : s.ownOther && !s.ownChat ? t("tm.own.other", { name: s.ownOther }) : s.ownChat && last && last.end !== "sent" ? last.end === "unknown" ? t("tm.own.unknown") : t("tm.own.failed", { why: reason(last) }) : "";
+    return [connect, card("ownChat", tick("ownOn", [el("strong", { textContent: t("tm.own.title") }), el("br"), el("span", { className: "tm-small", textContent: t("tm.own.text") })], s.ownChat || s.ownAsking, v => act("ownOn", "own", { on: v }), { disabled: !WORKS.includes(s.phase) && !s.ownChat, role: "switch" }), note ? el("p", { role: "status", textContent: note }) : ""),
+      s.ownThere || s.others && s.ownOther ? card("others", there()) : ""];
+  }
+  const there = () => tick("there", t("tm.there"), state.ownThere, v => act("there", "own", { there: v }), { role: "switch" });
+
+  // ==== Auto reply ===================================================================================================================
+  function auto() {
+    const s = state, itself = s.chosen.some(c => c.mode === "auto" && !c.paused), paused = s.chosen.filter(c => c.paused);
+    if (s.phase === "off") return [card("notyet", el("p", { textContent: t("tm.first") }), el("div", { className: "tm-row" }, button("goGeneral", t("tm.tab.general"), () => go("general"))))];
+    return [
+      itself || s.stopped ? el("div", { key: "stopRow", className: "tm-row" }, el("span", { className: "tm-grow", role: "status", textContent: s.stopped ? t("tm.auto.stopped") : "" }), button("stop", t(s.stopped ? "tm.auto.again" : "tm.auto.stop"), id => act(id, "auto", { stop: !s.stopped }), { danger: !s.stopped })) : "",
+      paused.length ? card("paused", el("p", {}, t("tm.paused")), el("ul", { className: "tm-list" }, paused.map(c => el("li", { key: `p:${c.id}` }, lineName(c), button(`start:${c.id}`, t("tm.paused.start"), id => act(id, "begin", { id: c.id, yes: true }), { primary: true }), button(`keep:${c.id}`, t("tm.paused.keep"), id => act(id, "begin", { id: c.id, yes: false })))))) : "",
+      waiting(), answered(), news(), chosen(), adder()];
+  }
+  const lineName = (c, extra) => el("span", { className: "tm-line", title: nameOf(c) }, icon(ICON[c.kind] ?? "comment"), el("span", { className: "tm-name", textContent: nameOf(c) }), extra);
+
+  // ---- drafts that wait
+  function waiting() {
+    const s = state, f = s.draftFailed, say = s.loading ? t("tm.loading", { name: s.loading }) : s.drafting ? t("tm.drafting") : "";
+    if (!s.drafts.length && !say && !f) return "";
+    return card("drafts", el("h3", { textContent: t("tm.drafts") }), say ? el("p", { className: "tm-small", role: "status", textContent: say }) : "",
+      f ? trouble("draftFailed", t("tm.draft.none", { name: f.name, why: reason(f) }), f.details) : "",
+      steadyList("draftList", s.drafts, d => d.id, draft, "tm-stack tm-tight", "div"));
+  }
+  function draft(d) {
+    const editing = ui.edit.has(d.id) && d.state === "ready", busy = d.state === "sending" || ui.busy.has(`send:${d.id}`);
+    const note = d.state === "outdated" ? t("tm.draft.outdated") : d.state === "unknown" ? t("tm.draft.unknown") : busy ? t("tm.draft.sending") : d.state === "due" ? t("tm.auto.in", { n: Math.max(0, Math.round((d.due - Date.now()) / 1000)) }) : d.why ? t("tm.draft.failed", { why: reason(d) }) : d.asked ? t("tm.auto.not", { why: said(d.asked) }) : "";
+    const send = text => act(`send:${d.id}`, "draft.send", { id: d.id, text }, r => { merge(r); if (r.result?.state === "sent") { ui.edit.delete(d.id); PKM.toast(t("tm.draft.sent"), { icon: "check" }); } });
+    const go = (what, args) => act(`${what}:${d.id}`, what, args ?? { id: d.id }, merge);
+    return el("div", { key: `d:${d.id}`, className: "tm-item" }, el("h4", { textContent: t("tm.draft.to", { name: d.name }) }), small(used(d)), d.q ? el("p", { className: "tm-quote", textContent: d.who ? `${d.who}: ${d.q}` : d.q }) : "",
+      editing ? el("textarea", { key: "edit", className: "pkm-textarea", value: ui.edit.get(d.id), maxLength: 4000, "aria-label": t("tm.draft.to", { name: d.name }), oninput: e => ui.edit.set(d.id, e.target.value) }) : el("p", { className: "tm-text", textContent: d.text }),
+      note ? el("p", { role: d.state === "due" ? undefined : "status", className: d.state === "outdated" ? "tm-small" : "", textContent: note }) : "", d.why && d.state === "ready" ? copyDetails(`copy:${d.id}`) : "", why(d),
+      el("div", { className: "tm-row" },
+        d.state === "due" ? [button(`draft.hold:${d.id}`, t("tm.auto.hold"), () => go("draft.hold"), { primary: true }), button(`now:${d.id}`, t("tm.auto.now"), () => send(d.text))] : "",
+        d.state === "ready" || d.state === "sending" ? [button(`send:${d.id}`, t("tm.draft.send"), () => send(ui.edit.get(d.id) ?? d.text), { primary: true, disabled: busy }), editing ? "" : button(`edit:${d.id}`, t("tm.draft.edit"), () => { ui.edit.set(d.id, d.text); draw(); }, { disabled: busy })] : "",
+        d.state === "outdated" ? button(`draft.renew:${d.id}`, t("tm.draft.renew"), () => go("draft.renew"), { primary: true }) : "",
+        d.state === "due" ? "" : button(`draft.drop:${d.id}`, t("tm.draft.drop"), () => { ui.edit.delete(d.id); void go("draft.drop"); }, { disabled: busy })));
+  }
+  const merge = r => { const { result: _, ...now } = r ?? {}; take({ ...state, ...now }); };
+  const why = d => { const parts = [d.said && t("tm.because", { why: d.said }), d.notes?.length && t("tm.notes.used", { list: d.notes.join("; ") })].filter(Boolean); return parts.length ? small(parts.join(" · ")) : ""; };
+  /** What did not work, in words, and the rest to copy. */
+  const trouble = (key, text, details) => el("div", { key, className: "tm-row" }, el("span", { className: "tm-grow", role: "status", textContent: text }), details ? button(`${key}:copy`, t("tm.copyDetails"), () => PKM.copy(details, { toast: t("tm.copied") })) : "");
+  const copyDetails = key => state.details ? el("div", { className: "tm-row" }, button(key, t("tm.copyDetails"), () => PKM.copy(state.details, { toast: t("tm.copied") }))) : "";
+
+  // ---- what was written in the user's name
+  function answered() {
+    const s = state, all = [...s.missed.map(m => ({ ...m, missed: true, id: `m:${m.at}:${m.name}` })), ...s.sent].sort((a, b) => b.at - a.at);
+    if (!all.length && !s.chosen.some(c => c.mode === "auto")) return "";
+    return card("answered", el("div", { className: "tm-row" }, el("h3", { className: "tm-grow", textContent: t("tm.answered") }), all.length ? button("forgetSent", t("tm.forget"), id => act(id, "auto", { forget: true })) : ""),
+      all.length ? steadyList("answeredList", all.slice(0, ui.allSent ? 200 : 8), a => a.id, a => el("div", { key: `a:${a.id}`, className: "tm-item" },
+        el("div", { className: "tm-row" }, el("h4", { className: "tm-grow", textContent: a.name }), el("span", { className: "tm-small", textContent: when(a.at) })),
+        a.missed ? el("p", {}, el("strong", { textContent: t(`tm.missed.${a.state}`) }), a.state === "unknown" ? "" : ` ${reason(a)}`) : small([a.by === "you" ? t("tm.you.sent") : "", used(a)].filter(Boolean).join(" · ")),
+        a.q ? el("p", { className: "tm-quote", textContent: a.who ? `${a.who}: ${a.q}` : a.q }) : "", a.text ? el("p", { className: "tm-text", textContent: a.text }) : "", a.missed ? "" : why(a), small(link(a.link, t("tm.sent.open")))), "tm-stack tm-tight", "div") : small(t("tm.answered.none")),
+      all.length > 8 && !ui.allSent ? button("allSent", t("tm.more", { n: all.length - 8 }), () => { ui.allSent = true; draw(); }) : "");
+  }
+  function news() {
+    const s = state;
+    if (!s.heard.length) return "";
+    return card("news", el("div", { className: "tm-row" }, el("h3", { className: "tm-grow", textContent: t("tm.new") }), button("forget", t("tm.forget"), id => act(id, "forget"))),
+      steadyList("newsList", s.heard.slice(0, 10), h => `${h.at}:${h.name}:${h.from}`, h => el("li", { key: `n:${h.at}:${h.from}` }, el("span", { className: "tm-line" }, icon(ICON[h.kind]), el("span", { className: "tm-name", textContent: h.kind === "person" ? h.name || h.from : t("tm.news", { name: h.from || t("tm.somebody"), chat: h.name }) })), el("span", { className: "tm-small", textContent: when(h.at) }))));
+  }
+
+  // ---- the chosen ones: a line each; the rest opens under it
+  function chosen() {
+    const s = state, all = s.chosen.toSorted((a, b) => a.name.localeCompare(b.name));
+    if (!all.length) return "";
+    return card("chosen", el("h3", { textContent: t("tm.chats") }), el("ul", { className: "tm-list" }, all.map(c => {
+      const on = ui.open === c.id;
+      return el("li", { key: `c:${c.id}` }, lineName(c), sumButton(c), modeOf(c), button(`more:${c.id}`, t("tm.more.of", { name: nameOf(c) }), () => { ui.open = on ? "" : c.id; ui.threads = null; draw(); }, { only: true, glyph: on ? "chevron-down" : "chevron-right", "aria-expanded": String(on) }),
+        s.unrestored.includes(c.id) ? el("p", { className: "tm-small tm-wide", textContent: t("tm.mark.lost") }) : "", on ? panel(c) : "", under(c));
+    })));
+  }
+  function modeOf(c) {
+    const mode = c.mode ?? state.chosen.find(x => x.id === c.id)?.mode ?? "off";
+    return select(`mode:${c.id}`, mode, MODES.map(m => [m, t(`tm.mode.${m}`)]), (v, node) => void setMode(c, v, mode, node), { "aria-label": t("tm.mode.of", { name: nameOf(c) }), disabled: ui.busy.has(`mode:${c.id}`) });
+  }
+  async function setMode(c, mode, before, node) {
+    const args = { id: c.id, mode }, known = state.chosen.find(x => x.id === c.id);
+    if (mode === "auto") {
+      if (!state.agreed && !await PKM.confirm({ title: t("tm.auto.ask"), message: t("tm.auto.ask.text"), ok: t("tm.auto.ask.ok") })) { node.value = before; return; }
+      args.confirm = true;
+      if (!known?.auto) args.auto = { instruction: t("tm.auto.first") };
+      ui.open = c.id;
+    }
+    if (!await act(`mode:${c.id}`, "listen", args)) node.value = before;
   }
   function panel(c) {
-    const set = args => act(null, "listen", { id: c.id, ...args });
-    const check = (key, value, args, off = false) => { const i = el("input", { type: "checkbox", checked: value, disabled: off }); i.onchange = () => void set(args(i.checked)); return el("label", { className: "tm-check" }, i, el("span", { textContent: t(key) })); };
-    const field = (key, control, hint) => el("label", { className: "tm-field" }, el("span", { textContent: t(key) }), control, hint ? el("small", { textContent: t(hint) }) : "");
-    const out = [check("tm.mention", c.mention, v => ({ mention: v }))];
-    if (c.kind !== "person") out.push(check("tm.mention.all", c.all, v => ({ all: v }), !c.mention));
-    if (c.kind === "channel" && !c.thread) {
-      const scope = el("select", { className: "pkm-select" }, ...["mine", "all"].map(v => el("option", { value: v, textContent: t(`tm.scope.${v}`) }))), b = el("button", { className: "pkm-btn", textContent: t("tm.threads.show") });
-      scope.value = c.scope;
-      scope.onchange = () => void set({ scope: scope.value });
-      b.onclick = async () => { const restore = PKM.busy(b); try { threads = { id: c.id, list: (await call("threads", { id: c.id })).threads, words: "" }; } catch (error) { fail(error); } finally { restore(); renderChosen(true); } };
-      out.push(field("tm.scope", scope), threads?.id === c.id ? threadPicker(c) : el("div", {}, b));
-    }
-    if (c.mode === "auto") out.push(...autoFields(c, field));
-    out.push(el("div", { className: "tm-row" }, ...sumRow(c.id)));
-    if (c.kind !== "channel") {
-      const as = v => { const b = el("button", { className: "pkm-btn", textContent: t(`tm.mark.${v}`), disabled: !state.canList }); b.onclick = () => mark(b, { id: c.id, as: v }); return b; };
-      out.push(el("div", { className: "tm-row" }, as("read"), as("unread")), el("p", { className: "tm-small", textContent: t("tm.mark.hint") }));
-    }
-    return el("div", { className: "tm-panel" }, ...out);
+    const set = args => act(`set:${c.id}`, "listen", { id: c.id, ...args }), out = [tick("mention", t("tm.mention"), c.mention, v => set({ mention: v }))];
+    if (c.kind !== "person") out.push(tick("all", t("tm.mention.all"), c.all, v => set({ all: v }), { disabled: !c.mention }));
+    if (c.kind === "channel" && !c.thread) out.push(field(t("tm.scope"), select("scope", c.scope, ["mine", "all"].map(v => [v, t(`tm.scope.${v}`)]), v => set({ scope: v }))));
+    if (c.mode === "auto") out.push(...autoFields(c));
+    if (c.mode === "auto" || c.mode === "draft") out.push(tryIt(c));
+    out.push(periods(c.id));
+    if (c.kind !== "channel") out.push(el("div", { className: "tm-row" }, ["read", "unread"].map(v => button(`mark:${v}:${c.id}`, t(`tm.mark.${v}`), id => mark(id, { id: c.id, as: v }), { disabled: !WORKS.includes(state.phase) }))), small(t("tm.mark.hint")));
+    return el("div", { key: "panel", className: "tm-panel" }, ...out);
   }
-  function renderChosen(force = false) {
-    const s = state, now = document.activeElement;
-    $("chosenCard").hidden = !s.chosen.length;
-    // What the user types there stays.
-    if (!force && $("chosen").contains(now) && /^(TEXTAREA|INPUT)$/.test(now.tagName) && now.type !== "checkbox") return;
-    if (!s.chosen.some(c => c.id === open)) open = "";
-    const at = now?.closest?.("#chosen > li")?.dataset.id, part = now?.dataset?.part;
-    $("chosen").replaceChildren(...s.chosen.toSorted((a, b) => a.name.localeCompare(b.name)).map(c => {
-      const on = open === c.id, more = el("button", { className: "pkm-btn icon", ariaLabel: t("tm.more.of", { name: name(c) }), title: t("tm.more.of", { name: name(c) }), ariaExpanded: String(on) }, icon(on ? "chevron-down" : "chevron-right"));
-      more.dataset.part = "more";
-      more.onclick = () => { open = on ? "" : c.id; threads = null; renderChosen(true); };
-      const li = el("li", {}, line(c), modeOf(c, c.mode), more, s.unrestored.includes(c.id) ? el("p", { className: "tm-small tm-wide", textContent: t("tm.mark.lost") }) : "", on ? panel(c) : "");
-      li.dataset.id = c.id;
-      return li;
-    }));
-    if (at && part) [...$("chosen").children].find(l => l.dataset.id === at)?.querySelector(`[data-part="${part}"]`)?.focus();
-    $("sumAll").replaceChildren(...sumRow(""));
+  function autoFields(c) {
+    const a = c.auto, put = v => act(`set:${c.id}`, "listen", { id: c.id, auto: v }), waits = [...new Set([30, 60, 300, 900, a.waitSec])].sort((x, y) => x - y);
+    const folders = [...new Set([...a.folders, ...(ui.folders ?? [])])].sort();
+    return [field(t("tm.auto.instruction"), el("textarea", { key: "instruction", className: "pkm-textarea", value: a.instruction, maxLength: 600, placeholder: t("tm.auto.example"), onchange: e => put({ instruction: e.target.value }) }), t("tm.auto.instruction.hint")),
+      el("div", { className: "tm-row" }, field(t("tm.auto.wait"), select("wait", String(a.waitSec), waits.map(n => [String(n), n < 60 ? t("tm.seconds", { n }) : t("tm.minutes", { n: Math.round(n / 60) })]), v => put({ waitSec: Number(v) }))), field(t("tm.auto.most"), el("input", { key: "most", className: "pkm-input tm-num", type: "number", min: "1", max: "20", value: String(a.perHour), onchange: e => put({ perHour: Number(e.target.value) }) }))),
+      field(t("tm.auto.sign"), el("input", { key: "sign", type: "text", className: "pkm-input tm-wideinput", value: a.sign, maxLength: 80, onchange: e => put({ sign: e.target.value }) }), t("tm.auto.sign.hint")),
+      el("div", { className: "tm-field" }, el("span", { textContent: t("tm.auto.notes") }), folders.length ? el("div", { className: "tm-pick" }, folders.map(f => tick(`f:${f}`, f, a.folders.includes(f), v => put({ folders: v ? [...a.folders, f] : a.folders.filter(x => x !== f) })))) : "", ui.folders ? "" : button("folders", t("tm.auto.notes.pick"), id => act(id, "folders", {}, r => { ui.folders = r.folders; })), el("small", { className: "tm-small", textContent: t("tm.auto.notes.hint") }))];
   }
+  /** What would PKM do with this? Through the same rules and model; nothing is sent. */
+  function tryIt(c) {
+    const now = ui.tries.get(c.id) ?? { text: "", me: true, result: null }, keep = more => ui.tries.set(c.id, { ...ui.tries.get(c.id) ?? now, ...more }), r = now.result;
+    const what = r && (r.end === "send" ? t("tm.try.send", { n: r.waitSec < 60 ? t("tm.seconds", { n: r.waitSec }) : t("tm.minutes", { n: Math.round(r.waitSec / 60) }) }) : r.end === "draft" ? r.asked ? t("tm.try.asked", { why: said(r.asked) }) : t("tm.try.draft") : t(`tm.try.${r.end}`));
+    return fold(`try:${c.id}`, t("tm.try"), () => [small(t("tm.try.text")), el("textarea", { key: "tryText", className: "pkm-textarea", value: now.text, maxLength: 1500, placeholder: t("tm.try.example"), "aria-label": t("tm.try"), oninput: e => keep({ text: e.target.value }) }),
+      el("div", { className: "tm-row" }, c.kind === "person" ? "" : tick("tryMe", t("tm.try.me"), now.me, v => keep({ me: v })), button(`try:${c.id}`, t("tm.try.go"), id => act(id, "try", { id: c.id, text: ui.tries.get(c.id)?.text ?? "", me: c.kind !== "person" && (ui.tries.get(c.id)?.me ?? true) }, r => keep({ result: r })), { wait: t("tm.drafting") })),
+      r ? el("div", { className: "tm-item", role: "status" }, el("strong", { textContent: what }), r.model ? small(used(r)) : "", r.text ? el("p", { className: "tm-text", textContent: r.text }) : "", why(r)) : ""]);
+  }
+  async function mark(id, args) { await act(id, "mark", args, r => PKM.toast(r.marks.failed || !r.marks.marked ? t("tm.mark.failed") : t("tm.mark.done"), { icon: r.marks.failed || !r.marks.marked ? "error" : "check" })); }
 
-  function renderList() {
-    const s = state;
-    $("chatCard").hidden = !s.canList;
-    if ($("chatCard").hidden) return;
-    const chosen = new Set(s.chosen.map(c => c.id)), words = $("search").value.trim().toLowerCase(), kind = $("kind").value;
-    const fits = c => (!kind || c.kind === kind) && (!words || (c.name || "").toLowerCase().includes(words));
-    const rest = (chats ?? []).filter(c => !chosen.has(c.id) && fits(c)), recent = rest.filter(c => c.at > Date.now() - YEAR), shown = old ? rest : recent;
-    $("list").replaceChildren(...shown.slice(0, most).map(row));
-    $("more").hidden = shown.length <= most;
-    $("more").textContent = t("tm.more", { n: shown.length - most });
-    $("old").hidden = old || shown.length > most || rest.length === recent.length;
-    $("old").textContent = t("tm.older", { n: rest.length - recent.length });
-    const say = loading && !chats ? t("tm.reading") : trouble || (chats && !shown.length && $("old").hidden ? t("tm.none") : "");
-    $("listState").hidden = !say;
-    $("listState").textContent = say;
+  // ---- add
+  function adder() {
+    const s = state, open = ui.adding || !s.chosen.length;
+    if (!list && !s.canList) return card("add", small(t("tm.reading")));
+    if (!open) return el("div", { key: "addRow", className: "tm-row" }, button("add", t("tm.add"), () => { ui.adding = true; void loadList(); draw(); }, { glyph: "add" }));
+    return card("add", el("h3", { textContent: t("tm.add") }), small(t("tm.add.text")),
+      el("div", { className: "tm-row" }, el("input", { key: "search", className: "pkm-input tm-search", type: "search", value: ui.words, placeholder: t("tm.search"), "aria-label": t("tm.search"), autocomplete: "off", oninput: e => { ui.words = e.target.value; ui.most = PART; draw(); searchSoon(); } }), select("kind", ui.kind, [["", t("tm.kind.all")], ...KINDS.map(k => [k, t(`tm.kind.${k}`)])], v => { ui.kind = v; ui.most = PART; draw(); }, { "aria-label": t("tm.kind") })),
+      el("div", { key: "adds", part: "adds", className: "tm-stack tm-tight" }, ...suggestions()));
   }
-  async function load() {
-    if (loading || !state?.canList) return;
-    loading = true;
-    renderList();
-    try { chats = (await call("chats")).chats; trouble = ""; } catch (error) { trouble = error?.message ?? String(error); } finally { loading = false; }
-    renderList();
-  }
-  async function setMode(pick, c, before) {
-    const mode = pick.value, args = { id: c.id, mode };
-    if (mode === "auto") {
-      if (!state.agreed && !await PKM.confirm({ title: t("tm.auto.ask"), message: t("tm.auto.ask.text"), ok: t("tm.auto.ask.ok") })) { pick.value = before; return; }
-      args.confirm = true;
-      if (!c.auto) args.auto = { instruction: t("tm.auto.first") };
-      open = c.id;
-    }
-    pick.blur();
-    await act(null, "listen", args);
-  }
-
-  const size = bytes => bytes ? bytes >= 1e9 ? t("tm.gb", { n: (bytes / 1e9).toFixed(1) }) : t("tm.mb", { n: Math.round(bytes / 1e6) }) : "?";
-  function render() {
-    if (!state) return;
-    const s = state, on = s.phase !== "off", missing = s.browser === "missing";
-    $("chip").textContent = t(`tm.chip.${s.phase}`);
-    $("chip").className = `pkm-chip ${TONE[s.phase] ?? "idle"}`;
-    $("status").textContent = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : s.phase === "stopped" ? t("tm.is.stopped", { size: size(s.needed) }) : s.phase === "asleep" ? t("tm.is.asleep", { time: new Date(s.nextLook).toLocaleTimeString(lang(), { timeStyle: "short" }), n: s.every }) : s.phase === "on" && !s.chosen.length ? t("tm.is.on.none") : t(s.phase === "sign-in" && s.open ? "tm.is.signing-in" : `tm.is.${s.phase}`);
-    $("account").hidden = !s.account || !on;
-    $("account").textContent = t("tm.account", { name: s.account });
-    $("connect").hidden = on || missing;
-    $("reopen").hidden = s.phase !== "stopped";
-    $("show").hidden = !["sign-in", "refused", "no-list"].includes(s.phase) || s.why === "no-window";
-    $("show").textContent = t(s.phase === "sign-in" && !s.open ? "tm.signIn" : "tm.show");
-    $("end").hidden = !on;
-    $("end").textContent = t(s.phase === "asked" ? "tm.cancel" : "tm.end");
-    $("buttons").hidden = missing;
-    $("own").hidden = on || missing || !s.own.length;
-    $("own").replaceChildren(...s.own.map(b => {
-      const button = Object.assign(document.createElement("button"), { className: "pkm-btn", textContent: t("tm.own", { name: b.name }) });
-      button.onclick = () => act(button, "connect", { browser: b.id });
-      return button;
-    }));
-    $("before").hidden = on;
-    $("rules").replaceChildren(t("tm.note.rules"), " ", Object.assign(document.createElement("a"), { href: LICENCE, target: "_blank", rel: "noreferrer", textContent: t("tm.note.licence") }));
-    renderOwn();
-    renderDrafts();
-    renderSums();
-    renderSent();
-    renderChosen();
-    renderSettings();
-    const r = s.test?.result;
-    $("test").hidden = !s.canWrite;
-    $("testState").hidden = !r && !(s.write === "asked" && !s.ownAsking);
-    $("testState").textContent = r ? r.state === "sent" ? t("tm.test.sent") : r.state === "unknown" ? t("tm.own.unknown") : t("tm.test.failed", { why: reason(r.why) }) : t("tm.is.asked");
-    $("newCard").hidden = !s.heard.length;
-    $("news").replaceChildren(...s.heard.map(h => el("li", {}, icon(ICON[h.kind]), el("span", { className: "tm-grow", textContent: h.kind === "person" ? h.name || h.from : t("tm.news", { name: h.from || t("tm.somebody"), chat: h.name }) }), el("span", { className: "tm-when pkm-muted", textContent: when(h.at) }))));
-    renderList();
-    $("checkText").textContent = `${t("tm.check.text")}${s.wait ? ` ${t("tm.check.wait", { n: s.wait })}` : ""}`;
-    $("checkCard").hidden = !s.canCheck && !result;
-    $("check").disabled = !s.canCheck;
-    $("resultBox").hidden = !result;
-    $("result").textContent = result;
-    $("details").hidden = !on || s.phase === "asked";
-    if (document.activeElement !== $("runs")) { $("runs").replaceChildren(...[0, 2, 5, 10, 30].map(n => el("option", { value: String(n), textContent: n ? t("tm.runs.every", { n }) : t("tm.runs.open") }))); $("runs").value = String(s.every); }
-    $("runsText").textContent = s.every ? t("tm.runs.late", { n: s.every }) : "";
-    $("switch").hidden = s.phase !== "on";
-    const list = [s.writeSince && [t("tm.fact.write"), t("tm.fact.allowedText", { date: day(s.writeSince) })], s.allowedAt && [t("tm.fact.allowed"), t("tm.fact.allowedText", { date: day(s.allowedAt) })], s.listMs !== null && [t("tm.fact.start"), t("tm.seconds", { n: (s.listMs / 1000).toFixed(1) })], s.memory && [t("tm.fact.memory"), size(s.memory)], s.uses && [t("tm.fact.browser"), s.uses]].filter(Boolean);
-    $("facts").hidden = !list.length;
-    $("facts").replaceChildren(...list.map(([label, value]) => {
-      const row = document.createElement("div");
-      row.append(Object.assign(document.createElement("dt"), { textContent: label }), Object.assign(document.createElement("dd"), { textContent: value }));
-      return row;
-    }));
-  }
-  /** When the answers with a clock go out, by the clock of this page. */
-  const timed = s => { for (const d of s.drafts) d.goes = Date.now() + (d.left ?? 0) * 1000; return s; };
-  async function refresh() {
-    try { state = timed(await call("state")); } catch (error) { return fail(error); }
-    render();
-    if (!document.hidden && !chats && !trouble) void load();
-  }
-  function kinds() {
-    const now = $("kind").value;
-    $("kind").replaceChildren(el("option", { value: "", textContent: t("tm.kind.all") }), ...KINDS.map(k => el("option", { value: k, textContent: t(`tm.kind.${k}`) })));
-    $("kind").value = now;
-  }
-  async function act(button, method, args) {
-    const restore = button ? PKM.busy(button) : () => undefined;
-    try { state = timed(await call(method, args)); } catch (error) { fail(error); await refresh(); } finally { restore(); render(); }
-  }
-  $("search").oninput = $("kind").onchange = () => { most = PART; renderList(); };
-  $("more").onclick = () => { most += PART * 2; renderList(); };
-  $("old").onclick = () => { old = true; renderList(); };
-  $("ownOn").onchange = () => act($("ownOn"), "own", { on: $("ownOn").checked });
-  $("there").onchange = () => act($("there"), "own", { there: $("there").checked });
-  $("model").onchange = async () => { try { models = await call("model", { model: $("model").value }); } catch (error) { fail(error); } $("model").blur(); renderSettings(); };
-  $("runs").onchange = () => { const every = Number($("runs").value); $("runs").blur(); void act(null, "runs", { every }); };
-  $("limit").onchange = async () => { try { models = await call("model", { limit: Number($("limit").value) }); } catch (error) { fail(error); } };
-  $("quietFrom").onchange = $("quietTo").onchange = () => { if ($("quietFrom").value && $("quietTo").value) void act(null, "auto", { from: $("quietFrom").value, to: $("quietTo").value }); };
-  $("daily").onchange = () => void act(null, "summaries", { daily: $("daily").value });
-  $("stop").onclick = () => act($("stop"), "auto", { stop: !state.stopped });
-  $("sentForget").onclick = () => act($("sentForget"), "auto", { forget: true });
-  setInterval(() => { if (!document.hidden && state?.drafts.some(d => d.state === "due")) renderDrafts(); }, 1000);
-  $("test").onclick = () => act($("test"), "test");
-  $("reopen").onclick = () => act($("reopen"), "reopen");
-  $("forget").onclick = () => act($("forget"), "forget");
-  $("connect").onclick = () => act($("connect"), "connect");
-  $("end").onclick = () => { result = trouble = ""; chats = null; void act($("end"), "disconnect"); };
-  $("show").onclick = () => act($("show"), "show");
-  $("switch").onclick = () => act($("switch"), "show", { account: true });
-  $("check").onclick = async () => {
-    const restore = PKM.busy($("check"));
-    try { result = (await call("check")).text; } catch (error) { result = ""; fail(error); } finally { restore(); render(); }
+  const row = c => {
+    const has = state.chosen.find(x => x.id === c.id), extra = c.unread ? el("span", { className: c.count ? "pkm-count" : "tm-unread", textContent: c.count ? String(c.count) : "", title: t("tm.unread"), role: "img", "aria-label": c.count ? t("tm.unread.n", { n: c.count }) : t("tm.unread") }) : "";
+    return el("li", { key: `r:${c.id}` }, lineName(c, extra), el("span", { className: "tm-small tm-when", textContent: c.at ? when(c.at) : "" }), has ? el("span", { className: "tm-small", textContent: t(`tm.mode.${has.mode}`) }) : modeOf(c));
   };
-  $("copy").onclick = () => PKM.copy(result, { toast: t("tm.copied") });
-  addEventListener("pkm:locale", () => { kinds(); render(); });
-  const looked = () => { if (!document.hidden && (state?.heard.length || state?.summaries.length)) void call("seen").catch(() => undefined); };
-  PKM.events(["teams.*"], () => void refresh());
-  PKM.onShow(() => { chats = null; trouble = ""; void refresh().then(looked); });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) { chats = threads = null; old = false; most = PART; if (state) renderList(); } });
-  kinds();
-  void refresh().then(looked);
+  function section(key, title, items, more = "") {
+    if (!items.length) return "";
+    const s = steady(`adds`, items, c => c.id);
+    void s;
+    return fold(`s:${key}`, [title, " ", el("span", { className: "tm-small", textContent: String(items.length) })], () => [more, el("ul", { className: "tm-list" }, (ui.words.trim() ? items : items.slice(0, ui.most)).map(row)), !ui.words.trim() && items.length > ui.most ? button(`most:${key}`, t("tm.more", { n: items.length - ui.most }), () => { ui.most += PART * 2; draw(); }) : ""], true);
+  }
+  /** While searching: whole words first, then the beginning of a word, then the middle. */
+  const best = items => {
+    const words = ui.words.trim().toLowerCase();
+    if (!words) return items.toSorted((a, b) => b.at - a.at);
+    const rank = c => { const n = c.name.toLowerCase(), i = n.indexOf(words); return i < 0 ? 3 : i && /[\p{L}\p{N}]/u.test(n[i - 1]) ? 2 : 1; };
+    return items.map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || b[2].at - a[2].at || a[1] - b[1]).map(x => x[2]);
+  };
+  function suggestions() {
+    if (!list) return [small(ui.loading ? t("tm.reading") : problem || t("tm.reading"))];
+    const words = ui.words.trim().toLowerCase(), fits = (c, group = "") => (!ui.kind || c.kind === ui.kind) && (!words || `${c.name} ${group}`.toLowerCase().includes(words));
+    if (ui.link) return [linkResult()];
+    const by = new Map(list.chats.map(c => [c.id, c])), shown = new Set(), out = [];
+    for (const g of list.groups) {
+      const items = g.ids.map(id => by.get(id)).filter(c => c && fits(c, g.name));
+      items.forEach(c => shown.add(c.id));
+      const ids = g.ids.filter(id => by.has(id)), all = ids.filter(id => state.chosen.some(c => c.id === id)).length;
+      const bulk = g.pinned || words ? "" : el("div", { className: "tm-row" }, all < ids.length ? button(`tell:${g.id}`, t("tm.section.tell", { n: ids.length - all }), id => act(id, "group", { ids, mode: "tell" })) : "", all ? button(`none:${g.id}`, t("tm.section.off", { n: all }), id => act(id, "group", { ids, mode: "off" })) : "");
+      out.push(section(`g:${g.id}`, g.pinned ? t("tm.pinned") : g.name || t("tm.section"), items, [bulk, g.cut ? small(t("tm.section.cut", { n: g.ids.length })) : ""]));
+    }
+    const rest = list.chats.filter(c => !shown.has(c.id) && fits(c)), recent = best(rest.filter(c => ui.old || words || !c.at || c.at > Date.now() - YEAR)), people = recent.filter(c => c.kind !== "channel"), channels = recent.filter(c => c.kind === "channel").sort((a, b) => Number(b.near === true) - Number(a.near === true) || b.at - a.at);
+    const threads = (words ? ui.found ?? [] : list.threads).map(x => ({ ...x, kind: "channel", name: x.name ?? x.title })).filter(c => !ui.kind || ui.kind === "channel");
+    out.push(section("people", t("tm.part.people"), people), section("threads", t(words ? "tm.part.found" : "tm.part.threads"), threads), section("channels", t("tm.part.channels"), channels));
+    if (!ui.old && !words && rest.length > recent.length) out.push(button("old", t("tm.older", { n: rest.length - recent.length }), () => { ui.old = true; draw(); }));
+    return out.some(Boolean) ? out : [small(t(ui.searching ? "tm.searching" : "tm.none"))];
+  }
+  function linkResult() {
+    const l = ui.link;
+    if (!l.id) return small(l.why ? t(`tm.link.${["not-teams", "not-this-kind", "other-company", "no-chat"].includes(l.why) ? l.why : "not-this-kind"}`) : t("tm.searching"));
+    if (l.missing && !l.why) return el("div", { className: "tm-stack tm-tight" }, el("p", { textContent: t("tm.link.missing", { name: l.name }) }), el("div", { className: "tm-row" }, button("loadThread", t("tm.link.load"), id => act(id, "find", { text: ui.words, load: true }, r => { ui.link = r.link; }), { primary: true, wait: t("tm.loading", { name: l.name }) })));
+    if (l.missing) return trouble("linkFailed", t("tm.link.failed", { why: reason(l) }), l.details);
+    return el("ul", { className: "tm-list" }, row({ id: l.id, kind: l.kind, name: l.name, at: 0 }));
+  }
+  let timer = 0;
+  function searchSoon() {
+    clearTimeout(timer);
+    const text = ui.words.trim(), isLink = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
+    if (!isLink) ui.link = null;
+    ui.found = null;
+    ui.searching = isLink || text.length >= 3;
+    if (!ui.searching) return;
+    timer = setTimeout(async () => {
+      try { const r = await call("find", { text }); if (ui.words.trim() !== text) return; ui.found = r.threads; ui.link = r.link ?? null; } catch (error) { fail(error); }
+      ui.searching = false;
+      draw();
+    }, 500);
+  }
+
+  // ==== Summaries ====================================================================================================================
+  const POINTS = ["asked", "decided", "open", "news"];
+  /** On a line: only what is new. */
+  function sumButton(c) {
+    const running = state.summing.includes(c.id), n = c.unloaded ? null : c.fresh, none = n === 0;
+    const name = running ? t("tm.sum.busy") : none ? t("tm.sum.none") : c.unloaded ? t("tm.sum.load", { name: nameOf(c) }) : t("tm.sum.of", { name: nameOf(c), n: n ?? "" });
+    return el("button", { key: `sum:${c.id}`, type: "button", className: "pkm-btn tm-sum", title: name, "aria-label": name, disabled: running || none || !WORKS.includes(state.phase), onclick: () => { ui.closed.clear(); void act(`sum:${c.id}`, "summarize", { id: c.id, span: "new" }); } }, icon(running ? "loading codicon-modifier-spin" : "list-unordered"), el("span", { className: "tm-word", textContent: ` ${t("tm.sum")}` }), n ? ` ${n >= 300 ? "300+" : n}` : "");
+  }
+  /** Under the line: the newest summary of exactly this one. The same entry as on the tab. */
+  function under(c) {
+    const s = state.summaries.find(x => x.chat === c.id), f = state.sumFailed?.chat === c.id ? state.sumFailed : null;
+    if (f && !state.summing.length) return el("p", { className: "tm-small tm-wide", role: "status", textContent: t(`tm.sum.${f.why}`) });
+    if (!s || ui.closed.has(s.id) || Date.now() - s.at > 86_400_000) return "";
+    return el("div", { key: `u:${s.id}`, className: "tm-panel" }, block(s, s.blocks[0], true), el("div", { className: "tm-row tm-end" }, button(`close:${s.id}`, t("tm.close"), () => { ui.closed.add(s.id); draw(); })));
+  }
+  function periods(id) {
+    const span = ui.spans.get(id) ?? "read", from = ui.from.get(id) ?? new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10), busy = state.summing.includes(id || "all");
+    return el("div", { key: `periods:${id}`, className: "tm-row" }, button(`period:${id}`, busy ? t("tm.sum.busy") : t(id ? "tm.sum" : "tm.sum.all"), b => act(b, "summarize", { id, span: span === "since" ? new Date(`${from}T00:00`).getTime() : span }), { disabled: busy || !WORKS.includes(state.phase) }),
+      select(`span:${id}`, span, ["read", "today", "week", "since"].map(v => [v, t(`tm.sum.${v}`)]), v => { ui.spans.set(id, v); draw(); }, { "aria-label": t("tm.sum.span") }), span === "since" ? el("input", { key: "from", className: "pkm-input", type: "date", value: from, "aria-label": t("tm.sum.since"), onchange: e => ui.from.set(id, e.target.value) }) : "");
+  }
+  const point = (p, chat = "") => el("li", {}, `${p.text} `, el("span", { className: "tm-small" }, link(p.link, [chat, p.who || t("tm.you"), when(p.at)].filter(Boolean).join(", "))));
+  /** One chat's part. `alone`: it is all of the summary, so model and credits stand here. */
+  function block(s, b, alone) {
+    if (!b) return "";
+    const facts = [b.messages ? t("tm.sum.count", { n: b.messages }) : "", b.from ? t("tm.sum.after", { date: when(b.from) }) : ""].filter(Boolean).join(" · "), limits = [b.since ? t("tm.sum.from", { date: day(b.since) }) : "", b.cut ? t("tm.sum.cut") : "", b.parts ? t("tm.sum.parts", { n: b.parts }) : ""].filter(Boolean).join(" ");
+    const marks = b.chat && b.kind !== "channel" && b.messages, items = [
+      ...(marks ? [button(`sr:${s.id}:${b.chat}`, t("tm.mark.read"), id => mark(id, { summary: s.id, chat: b.chat, as: "read" }), { only: true, glyph: "mail-read" }), button(`su:${s.id}:${b.chat}`, t("tm.mark.unread"), id => mark(id, { summary: s.id, chat: b.chat, as: "unread" }), { only: true, glyph: "mail" })] : []),
+      ...(b.chat && b.since && state.chosen.some(c => c.id === b.chat) ? [button(`so:${s.id}:${b.chat}`, t("tm.sum.older"), id => act(id, "summarize", { id: b.chat, span: Math.min(b.from, b.since - 14 * 86_400_000), older: true }), { only: true, glyph: "history" })] : []),
+      ...(alone ? [button(`sd:${s.id}`, t("tm.forget"), id => act(id, "summaries", { drop: s.id }), { only: true, glyph: "trash" })] : [])];
+    return el("div", { key: `b:${b.chat || b.name}`, className: "tm-item" }, el("div", { className: "tm-row" }, el("h4", { className: "tm-line" }, icon(ICON[b.kind] ?? "comment"), el("span", { className: "tm-grow", textContent: b.name || t("tm.noName", { kind: "" }) })), ...items),
+      small([alone ? used(s) : "", facts].filter(Boolean).join(" · ")), limits ? small(limits) : "",
+      b.missing ? trouble(`bm:${s.id}:${b.chat}`, t("tm.sum.missing", { why: reason(b.missing) }), b.missing.details) : "",
+      b.points.length ? POINTS.filter(k => b.points.some(p => p.kind === k)).map(k => [el("strong", { textContent: t(`tm.point.${k}`) }), el("ul", { className: "tm-points" }, b.points.filter(p => p.kind === k).map(p => point(p)))]) : b.missing ? "" : el("p", { textContent: t("tm.sum.empty") }));
+  }
+  function summaryCard(s) {
+    if (s.chat || s.blocks.length === 1) return card(`sum:${s.id}`, block(s, s.blocks[0], true));
+    const full = s.blocks.filter(b => b.points.length || b.missing), quiet = s.blocks.filter(b => !b.points.length && !b.missing), mine = s.blocks.flatMap(b => b.points.filter(p => p.kind === "asked").map(p => [p, b.name]));
+    const canMark = s.blocks.some(b => b.chat && b.kind !== "channel" && b.messages);
+    return card(`sum:${s.id}`, el("div", { className: "tm-row" }, el("h3", { className: "tm-grow", textContent: `${t(s.daily ? "tm.sum.daily" : "tm.sum.title")} · ${when(s.at)}` }),
+        canMark ? [button(`ar:${s.id}`, t("tm.mark.read.all"), id => mark(id, { summary: s.id, as: "read" }), { only: true, glyph: "mail-read" }), button(`au:${s.id}`, t("tm.mark.unread.all"), id => mark(id, { summary: s.id, as: "unread" }), { only: true, glyph: "mail" })] : "", button(`sd:${s.id}`, t("tm.forget"), id => act(id, "summaries", { drop: s.id }), { only: true, glyph: "trash" })),
+      small([used(s), t("tm.sum.count", { n: s.blocks.reduce((n, b) => n + b.messages, 0) })].filter(Boolean).join(" · ")),
+      mine.length ? el("div", { key: "mine", className: "tm-item" }, el("h4", { textContent: t("tm.sum.mine") }), el("ul", { className: "tm-points" }, mine.map(([p, name]) => point(p, name)))) : "",
+      ...full.map(b => block(s, { ...b, points: b.points.filter(p => p.kind !== "asked") }, false)).filter((_, i) => full[i].missing || full[i].points.some(p => p.kind !== "asked")),
+      quiet.length ? small(t("tm.sum.quiet", { list: quiet.map(b => b.name).join(", ") })) : "");
+  }
+  function summaries() {
+    const s = state;
+    if (s.phase === "off") return [card("notyet", el("p", { textContent: t("tm.first") }), el("div", { className: "tm-row" }, button("goGeneral", t("tm.tab.general"), () => go("general"))))];
+    if (!s.chosen.length && !s.summaries.length) return [card("nochats", el("p", { textContent: t("tm.sum.choose") }), el("div", { className: "tm-row" }, button("goAuto", t("tm.tab.auto"), () => go("auto"))))];
+    const f = s.sumFailed;
+    return [card("make", periods(""), s.loading ? small(t("tm.loading", { name: s.loading })) : "", f && !s.summing.length ? el("p", { role: "status", textContent: t(`tm.sum.${f.why}`) }) : "", s.daily ? small(t("tm.sum.dailyAt", { time: s.daily })) : ""), ...s.summaries.map(summaryCard), s.summaries.length ? small(t("tm.mark.hint")) : ""];
+  }
+
+  // ==== Settings =====================================================================================================================
+  const size = bytes => bytes ? bytes >= 1e9 ? t("tm.gb", { n: number(bytes / 1e9, 1) }) : t("tm.mb", { n: Math.round(bytes / 1e6) }) : "?";
+  function settings() {
+    const s = state, u = s.usage;
+    if (!ui.models && !ui.asking) { ui.asking = true; void call("models").then(m => { ui.models = m; draw(); }, () => undefined); }
+    const m = ui.models, inCredits = m?.inCredits ?? u.inCredits, time = (key, value, label, change) => el("input", { key, className: "pkm-input", type: "time", value, "aria-label": label, onchange: e => change(e.target.value) });
+    const amount = inCredits ? el("div", { className: "tm-row" }, el("input", { key: "credits", className: "pkm-input tm-num", type: "number", min: "0", step: "1", value: String(u.creditLimit), "aria-label": t("tm.limit.credits"), onchange: e => act("credits", "model", { credits: Number(e.target.value) }, r => { ui.models = r; void look(); }) }), el("span", { className: "tm-small", textContent: t("tm.used", { n: credits(u.credits) }) }))
+      : el("div", { className: "tm-row" }, el("input", { key: "tokens", className: "pkm-input tm-num", type: "number", min: "0", step: "10000", value: String(u.tokenLimit), "aria-label": t("tm.limit.tokens"), onchange: e => act("tokens", "model", { tokens: Number(e.target.value) }, r => { ui.models = r; void look(); }) }), el("span", { className: "tm-small", textContent: t("tm.used", { n: t("tm.tokens", { n: number(u.tokens) }) }) }));
+    const from = s.quiet[0], to = s.quiet[1], facts = [[t("tm.fact.allowed"), s.allowedAt && t("tm.fact.allowedText", { date: day(s.allowedAt) })], [t("tm.fact.write"), s.writeSince && t("tm.fact.allowedText", { date: day(s.writeSince) })], [t("tm.fact.memory"), s.memory && size(s.memory)], [t("tm.fact.browser"), s.uses]].filter(f => f[1]);
+    return [
+      fold("model", [t("tm.settings.model"), m?.used || m?.picked ? el("span", { className: "tm-small", textContent: ` · ${m.used || m.picked}` }) : ""], () => [field(t("tm.model"), select("model", m?.picked ?? "", [["", m?.used && !m.picked ? t("tm.model.auto", { name: m.used }) : t("tm.model.pkm")], ...(m?.models ?? []).map(x => [x.id, x.label])], v => act("model", "model", { model: v }, r => { ui.models = r; }))),
+        el("div", { className: "tm-field" }, el("span", { textContent: t(inCredits ? "tm.limit.credits" : "tm.limit.tokens") }), amount), u.full ? el("p", { role: "status", textContent: t("tm.used.full") }) : "", small(t("tm.settings.text"))], true),
+      card("answers", el("h3", { textContent: t("tm.settings.answers") }), el("div", { className: "tm-field" }, el("span", { textContent: t("tm.quiet") }), el("div", { className: "tm-row" }, time("quietFrom", from, t("tm.quiet.from"), v => v && act("quiet", "auto", { from: v, to })), el("span", { "aria-hidden": "true", textContent: "–" }), time("quietTo", to, t("tm.quiet.to"), v => v && act("quiet", "auto", { from, to: v })))),
+        field(t("tm.tell"), select("tell", s.tell, ["now", "hour", "day", "off"].map(v => [v, t(`tm.tell.${v}`)]), v => act("tell", "auto", { tell: v })), t("tm.tell.hint")), field(t("tm.daily"), time("daily", s.daily, t("tm.daily"), v => act("daily", "summaries", { daily: v })))),
+      s.phase === "off" ? "" : card("runs", el("h3", { textContent: t("tm.runs") }), field(t("tm.runs.how"), select("every", String(s.every), [0, 2, 5, 10, 30].map(n => [String(n), n ? t("tm.runs.every", { n }) : t("tm.runs.open")]), v => act("every", "runs", { every: Number(v) })), s.every ? t("tm.runs.late", { n: s.every }) : ""),
+        s.every ? "" : field(t("tm.look"), select("rare", String(s.rare), [["false", t("tm.look.usual")], ["true", t("tm.look.rare")]], v => act("rare", "runs", { rare: v === "true" })), t("tm.look.hint")), facts.length ? el("dl", { className: "pkm-facts" }, facts.map(([a, b]) => el("div", {}, el("dt", { textContent: a }), el("dd", { textContent: b })))) : ""),
+      s.phase === "off" || s.phase === "asked" ? "" : fold("faults", t("tm.faults"), faults)];
+  }
+  function faults() {
+    const s = state, r = s.test?.result;
+    return [el("div", { className: "tm-row" }, button("test", t("tm.test"), id => act(id, "test"), { disabled: !s.canWrite, wait: t("tm.draft.sending") }), button("copyFault", t("tm.copyDetails"), () => PKM.copy(s.details, { toast: t("tm.copied") }), { disabled: !s.details })),
+      r ? r.state === "sent" ? el("p", { role: "status", textContent: t("tm.test.sent") }) : trouble("testFailed", r.state === "unknown" ? t("tm.own.unknown") : t("tm.test.failed", { why: reason(r) }), s.test.details) : s.write === "asked" && !s.ownAsking ? el("p", { role: "status", textContent: t("tm.is.asked") }) : "",
+      small(t("tm.check.text")), el("div", { className: "tm-row" }, button("check", t("tm.check"), id => act(id, "check", {}, r => { ui.check = r.text; }), { disabled: !s.canCheck, wait: t("tm.checking") }), s.wait ? small(t("tm.check.wait", { n: s.wait })) : button("measure", t("tm.measure"), id => act(id, "measure"), { disabled: !WORKS.includes(s.phase) })),
+      s.wait ? "" : small(t("tm.measure.text")),
+      ui.check ? [el("pre", { className: "tm-result", tabIndex: 0, textContent: ui.check }), el("div", { className: "tm-row" }, button("copy", t("tm.copy"), () => PKM.copy(ui.check, { toast: t("tm.copied") })))] : ""];
+  }
+
+  // ==== the page =====================================================================================================================
+  const VIEW = { general, auto, summaries, settings };
+  const waits = () => ({ auto: state.drafts.filter(d => d.state !== "due" && d.state !== "sending").length + state.missed.filter(m => m.state !== "draft").length + state.chosen.filter(c => c.paused).length, general: ["sign-in", "asked", "changed", "stopped"].includes(state.phase) ? 1 : 0 });
+  function draw() {
+    if (!state) { if (problem) PATCH($("page"), [small(problem)]); return; }
+    if (!tab) { const w = waits(); tab = state.phase === "off" ? "general" : w.general ? "general" : w.auto ? "auto" : TABS.includes(localStorage.getItem("pkm.teams.tab")) ? localStorage.getItem("pkm.teams.tab") : state.chosen.length ? "auto" : "general"; }
+    const w = waits();
+    PATCH($("tabs"), TABS.map(id => el("button", { key: id, id: `tab-${id}`, type: "button", role: "tab", "aria-selected": String(tab === id), "aria-controls": "page", tabIndex: tab === id ? 0 : -1, onclick: () => go(id), onkeydown: keys }, el("span", { textContent: t(`tm.tab.${id}`) }), w[id] ? [" ", el("span", { className: "pkm-count", textContent: String(w[id]), "aria-label": t("tm.tab.waits", { n: w[id] }) })] : "")));
+    const away = AWAY.includes(state.phase) && state.known && tab !== "general";
+    PATCH($("page"), [away ? el("p", { key: "away", className: "tm-small", role: "status", textContent: t("tm.reconnecting") }) : "", ...VIEW[tab]()]);
+    const attr = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); }, text = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+    attr($("page"), "aria-labelledby", `tab-${tab}`);
+    text($("chip"), t(`tm.chip.${state.phase}`));
+    attr($("chip"), "class", `pkm-chip ${TONE[state.phase] ?? "idle"}`);
+    text($("updated"), updated ? t("tm.updated", { time: new Date(updated).toLocaleTimeString(lang(), { timeStyle: "short" }) }) : "");
+  }
+  /** The user chose a tab. */
+  function go(id) {
+    tab = id;
+    try { localStorage.setItem("pkm.teams.tab", id); } catch { /* not kept */ }
+    draw();
+    if (id === "auto") { void call("looked").catch(() => undefined); void call("seen").catch(() => undefined); if (!list && (ui.adding || !state.chosen.length)) void loadList(); }
+    if (id === "summaries") void call("seen").catch(() => undefined);
+  }
+  /** Arrows between the tabs, as in any row of tabs. The user pressed a key: here the focus moves. */
+  function keys(e) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], at = TABS.indexOf(tab), next = e.key === "Home" ? TABS[0] : e.key === "End" ? TABS.at(-1) : step ? TABS[(at + step * (getComputedStyle(document.body).direction === "rtl" ? -1 : 1) + TABS.length) % TABS.length] : null;
+    if (!next) return;
+    e.preventDefault();
+    go(next);
+    $(`tab-${next}`).focus();
+  }
+  const surface = id => { if (TABS.includes(id)) { tab = id; draw(); } };
+
+  document.addEventListener("pointerover", e => { const name = e.target.closest?.("[data-part]")?.dataset.part ?? ""; if (name !== over) { const left = over; over = name; if (left) draw(); } });
+  document.documentElement.addEventListener("pointerleave", () => { if (over) { over = ""; draw(); } });
+  $("refresh").onclick = () => { orders.clear(); over = ""; void look().then(() => { updated = Date.now(); draw(); if (list) void loadList(); }); };
+  setInterval(() => { if (!document.hidden && tab === "auto" && state?.drafts.some(d => d.state === "due")) draw(); }, 1000);
+  addEventListener("pkm:locale", () => draw());
+  addEventListener("message", e => { if (e.source === parent && e.data?.type === "pkm.surface") surface(e.data.surface); });
+  PKM.events(["teams.*"], () => { if (!document.hidden) void look(); });
+  // Coming back: what was there is there at once, and then brought up to date in its place.
+  let dropped = 0;
+  const back = () => { clearTimeout(dropped); void look().then(() => { if (tab === "auto" && state) { void call("looked").catch(() => undefined); void call("seen").catch(() => undefined); if (ui.adding || !state.chosen.length) void loadList(); } }); };
+  PKM.onShow(back);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(dropped); dropped = setTimeout(() => { list = null; ui.found = ui.link = null; }, KEEP_NAMES_MS); } });
+  tab = TABS.includes(new URLSearchParams(window.PKM_QUERY ?? location.search).get("surface")) ? new URLSearchParams(window.PKM_QUERY ?? location.search).get("surface") : "";
+  back();
 })();

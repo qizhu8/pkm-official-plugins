@@ -72,7 +72,7 @@ export async function chats(ids: string[] | null): Promise<Reading> {
   /** A name: not JSON, not an id. */
   const name = (v: unknown) => { const t = text(v); return /^[[{<]/.test(t) || /^(19|8|48|28):/.test(t) ? "" : t.slice(0, 80); };
   const time = (v: unknown) => { const n = typeof v === "number" ? v : /^\d{13}$/.test(text(v)) ? Number(v) : /^\d{4}-/.test(text(v)) ? Date.parse(text(v)) : 0; return n > 1.2e12 && n < 4e12 ? n : 0; };
-  const last = (c: Raw) => Math.max(time(c.lastMessageTimeUtc), time(c.lastMessage?.id), time(c.lastMessage?.originalArrivalTime), time(c.lastMessage?.composeTime ?? c.lastMessage?.composetime));
+  const last = (c: Raw) => Math.max(time(c.lastMessageTimeUtc), time(c.lastMessage?.id), time(c.lastMessage?.originalArrivalTime ?? c.lastMessage?.originalarrivaltime), time(c.lastMessage?.composeTime ?? c.lastMessage?.composetime));
   const known = new Map<string, Raw>(), me = new Set<string>();
   let total = 0, stores = 0, odd = 0;
   for (const n of own) {
@@ -106,7 +106,27 @@ export async function chats(ids: string[] | null): Promise<Reading> {
   const mine = (c: Raw) => c.lastMessage?.isSentByCurrentUser === true || me.has(by(c));
   if (ids) return { ok: true, total, chats: [], names: {}, looks: [...known.values()].map(c => ({ id: c.id, at: last(c), read: horizon(c), mine: mine(c), from: called(c), ...(text(c.properties?.consumptionHorizonBookmark) ? { marked: text(c.properties.consumptionHorizonBookmark) } : {}) })) };
 
-  // ---- pinned ones and the user's groups. Kinds that Teams makes by itself (recent, meetings, muted) only repeat others.
+  const left: Record<string, number> = { "records": known.size + odd, "left out: no id or no thread data": odd, "left out: Teams' own entries, not chats": [...known.keys()].filter(id => !/^19:/.test(id)).length, "left out: deleted": [...known.values()].filter(c => /^19:/.test(c.id) && String(c.threadProperties?.isdeleted ?? c.threadProperties?.isDeleted) === "true").length };
+  // Many records have no last message, although something was written there: then the newest one that Teams has stored counts, else how far the
+  // user has read. (The record's version, and the time of an entry in a section, also change without a message: not used.)
+  const later = new Map<string, number>(), without = [...known.values()].filter(c => /^19:/.test(c.id) && !last(c)).map(c => String(c.id));
+  if (without.length) for (const n of all.filter(n => /:replychain-manager:/.test(n))) {
+    const db = await open(n);
+    if (!db) continue;
+    try {
+      for (const store of [...db.objectStoreNames].filter(s => /^replychains(-v?\d+)?$/.test(s))) {
+        const s = db.transaction(store, "readonly").objectStore(store);
+        if (!Array.isArray(s.keyPath) || s.keyPath[0] !== "conversationId") continue;
+        const found = await Promise.all(without.map(id => wait(s.openCursor(IDBKeyRange.bound([id], [id, []]), "prev"))));
+        found.forEach((f, i) => { const at = time(f?.value?.latestDeliveryTime) || time(f?.value?.replyChainId); if (at > (later.get(without[i]) ?? 0)) later.set(without[i], at); });
+      }
+    } catch { /* built otherwise */ } finally { db.close(); }
+  }
+  const stored = later.size;
+  for (const id of without) if (!later.get(id)) { const h = horizon(known.get(id)!); if (h) later.set(id, h); }
+  Object.assign(left, { "without a last message": without.length, "their time from stored messages": stored, "their time from the read mark": later.size - stored, "no time known": without.length - later.size });
+
+  // ---- pinned ones and the user's sections. Kinds that Teams makes by itself (recent, meetings, muted) only repeat others.
   const folders = new Map<string, Raw>();
   for (const n of all.filter(n => /:conversation-folder-manager:/.test(n))) {
     const db = await open(n);
@@ -134,7 +154,6 @@ export async function chats(ids: string[] | null): Promise<Reading> {
     const pair = /^19:([0-9a-f-]{36})_([0-9a-f-]{36})@unq/i.exec(c.id);
     return [...new Set([...list, ...(pair ? [`8:orgid:${pair[1]}`, `8:orgid:${pair[2]}`] : [])])].filter(id => /^8:orgid:/.test(id) && !me.has(id));
   };
-  const left: Record<string, number> = { "records": known.size + odd, "left out: no id or no thread data": odd, "left out: Teams' own entries, not chats": [...known.keys()].filter(id => !/^19:/.test(id)).length, "left out: deleted": [...known.values()].filter(c => /^19:/.test(c.id) && String(c.threadProperties?.isdeleted ?? c.threadProperties?.isDeleted) === "true").length };
   const real = [...known.values()].filter(c => /^19:/.test(c.id) && String(c.threadProperties?.isdeleted ?? c.threadProperties?.isDeleted) !== "true");
   const missing = new Set(real.filter(c => c.threadProperties.threadType === "chat" && !name(c.chatTitle?.shortTitle) && !name(c.threadProperties.topic)).flatMap(c => others(c).slice(0, 4)).filter(id => !people.has(id)));
   if (missing.size) for (const n of all.filter(n => /:(profiles|people-[^:]*|[^:]*contacts-manager|[^:]*users?-manager)(:|$)/.test(n)).slice(0, 8)) {
@@ -175,7 +194,7 @@ export async function chats(ids: string[] | null): Promise<Reading> {
       say("person", left.map(id => people.get(id) ?? "").filter(Boolean).slice(0, 3).join(", "));
     }
     names[how]++;
-    out.push({ id: c.id, kind, name: called, at: last(c), unread: horizon(c) > 0 && last(c) > horizon(c) && !mine(c), ...(channel && (String(c.properties?.favorite) === "true" || String(c.properties?.isfollowed) === "true" || String(c.properties?.ispinned) === "true") ? { near: true } : {}) });
+    out.push({ id: c.id, kind, name: called, at: last(c) || (later.get(c.id) ?? 0), unread: horizon(c) > 0 && last(c) > horizon(c) && !mine(c), ...(channel && (String(c.properties?.favorite) === "true" || String(c.properties?.isfollowed) === "true" || String(c.properties?.ispinned) === "true") ? { near: true } : {}) });
   }
   const meetings = out.filter(c => c.kind === "meeting"), raw = (id: string) => known.get(id)?.threadProperties ?? {};
   Object.assign(left, { "meeting chats": meetings.length, "meeting chats without a name": meetings.filter(c => !c.name).length, "meeting chats without a time": meetings.filter(c => !c.at).length, "meeting chats marked hidden": meetings.filter(c => String(raw(c.id).hidden) === "true").length, "chats marked hidden, shown all the same": out.filter(c => String(raw(c.id).hidden) === "true").length,

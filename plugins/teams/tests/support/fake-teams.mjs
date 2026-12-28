@@ -19,7 +19,7 @@ function picture(n) {
 }
 function crc(b) { let c = ~0; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; }
 
-function page(big, heavy) {
+function page(big, heavy, o) {
   const HOUR = 3_600_000;
   const guid = n => `0f5cc6f1-1111-4222-8333-${String(n).padStart(12, "0")}`;
   const user = guid(1), tenant = guid(2);
@@ -59,7 +59,7 @@ function page(big, heavy) {
     const old = await open(`Teams:conversation-manager:react-web-client:${tenant}:${user}:de-de`, { conversations: "id" });
     await put(old, "conversations", chats.slice(0, 5).map(x => ({ ...x, lastMessageTimeUtc: 1.6e12 })));
     const f = await open(`Teams:conversation-folder-manager:react-web-client:${tenant}:${user}:en-us`, { folders: "id" });
-    await put(f, "folders", [{ id: "a1b2c3~Favorites", name: "Project Falcon", folderType: "UserDefined", conversations: chats.slice(0, 2).map(x => ({ id: x.id })) }]);
+    await put(f, "folders", [{ id: "a1b2c3~Favorites", name: "Project Falcon", folderType: "UserDefined", createdTime: 1, conversations: chats.slice(0, 2).map(x => ({ id: x.id })) }, { id: "r~RecentChats", name: "RecentChats", folderType: "RecentChats", createdTime: 1, conversations: chats.slice(0, 5).map(x => ({ id: x.id })) }, ...o.sections]);
     const p = await open(`Teams:profiles:react-web-client:${tenant}:${user}:en-us`, { profiles: "mri" });
     await put(p, "profiles", [{ mri: `8:orgid:${guid(90)}`, displayName: "Kim Falcon", email: "kim@example.com", jobTitle: "Merger" }, ...[70, 71, 72].map(n => ({ mri: `8:orgid:${guid(n)}`, displayName: "Zhang Wei", email: "z@example.com" }))]);
     const m = await open(`Teams:replychain-manager:react-web-client:${tenant}:${user}:en-us`, { replychains: "replyChainId", "replychains-3": ["conversationId", "replyChainId"] });
@@ -101,14 +101,15 @@ function page(big, heavy) {
       // A reply in a channel goes to `<channel>;messageid=<first post>`.
       const [base, root] = id.split(";messageid="), x = chats.find(c => c.id === base), at = Number(m.id);
       const whole = { messagetype: "RichText/Html", ...m, creator: `8:orgid:${mine ? user : guid(77)}`, imDisplayName: mine ? "Alice Zhang" : "Wei Zhang", ...(/tacv2/.test(base) ? { parentMessageId: root ?? m.id } : {}) };
-      Object.assign(x, { lastMessageTimeUtc: at, lastMessage: whole, ...more });
+      const { unstored: _, ...rest } = more;
+      Object.assign(x, { lastMessageTimeUtc: at, lastMessage: whole, ...rest });
       await put(c, "conversations", [x]);
-      await put(m2, "replychains-3", [{ replyChainId: `${root ?? at}${root ? `-${at}` : ""}`, conversationId: base, messageMap: { [`8:orgid:${user}_${at}`]: whole } }]);
+      if (!more.unstored) await put(m2, "replychains-3", [{ replyChainId: `${root ?? at}${root ? `-${at}` : ""}`, conversationId: base, messageMap: { [`8:orgid:${user}_${at}`]: whole } }]);
       if (/tacv2/.test(base) && !(posts[base] ??= []).includes(root ?? m.id)) posts[base].push(root ?? m.id);
     };
     const m2 = m, posts = {};
     const list = document.getElementById("tree");
-    const line = id => { const e = document.createElement("div"); e.setAttribute("role", "treeitem"); e.innerHTML = `<span data-tid="chat-list-item-title" id="title-chat-list-item_${id}">Alice Zhang</span>`; e.onclick = () => room(id); e.oncontextmenu = v => { v.preventDefault(); chatMenu(id); }; return e; };
+    const line = id => { const e = document.createElement("div"); e.setAttribute("role", "treeitem"); e.innerHTML = `<span data-tid="chat-list-item-title" id="title-chat-list-item_${id}">Alice Zhang</span>`; e.onclick = () => { if (o.rows !== false) void room(id); }; e.oncontextmenu = v => { v.preventDefault(); chatMenu(id); }; return e; };
     // Its menu: Teams takes the newest message for "read", and keeps a mark of its own for "unread".
     const chatMenu = id => {
       document.getElementById("menu")?.remove();
@@ -118,12 +119,32 @@ function page(big, heavy) {
       entry("chat-menu-pin"); entry("chat-menu-mark-as-read", "consumptionhorizon", "consumptionhorizon", `${x.lastMessageTimeUtc};${now};7`); entry("chat-menu-mark-as-unread", "consumptionHorizonBookmark", "consumptionHorizonBookmark", `${x.lastMessageTimeUtc};${now % 100}`);
       document.body.append(m);
     };
-    document.getElementById("86fcd49b-61a2-4701-b771-54728cd291fb").addEventListener("click", () => { list.replaceChildren(...["48:notes", ...chats.filter(x => x.id.startsWith("19:")).slice(0, 30).map(x => x.id)].map(line)); });
+    // Chat in the left bar: under which id, under none but its name, or only in the bar's menu.
+    const showList = () => { list.replaceChildren(...["48:notes", ...chats.filter(x => x.id.startsWith("19:")).slice(0, 30).map(x => x.id)].map(line)); };
+    const chatButton = () => { const b = document.createElement("button"); if (o.chat !== "name") b.dataset.tid = { new: "3b64df9d-7e97-4d9c-ac5c-2e0a5d8e6f40", menu: "3b64df9d-7e97-4d9c-ac5c-2e0a5d8e6f40", old: "86fcd49b-61a2-4701-b771-54728cd291fb" }[o.chat]; else b.dataset.tid = "11111111-2222-4333-8444-555555555555"; b.setAttribute("aria-label", o.chat === "name" ? "聊天 (Ctrl+Shift+2)" : "Chat (Ctrl+Shift+2)"); b.onclick = showList; return b; }, bar = document.querySelector("[data-tid=app-bar-wrapper]");
+    if (o.chat === "menu") { const more = document.createElement("button"); more.dataset.tid = "app-bar-overflow"; more.setAttribute("aria-label", "View more apps"); more.onclick = () => setTimeout(() => { const m = document.createElement("div"); m.setAttribute("role", "menu"); const b = chatButton(); b.setAttribute("role", "menuitem"); m.append(b); document.body.append(m); b.addEventListener("click", () => m.remove()); }, 200); bar.append(more); } else if (o.chat !== "none") bar.append(chatButton());
+    // Teams' own addresses inside the open page: taken and cleared at once.
+    const route = () => {
+      const r = /^#\/l\/(chat|channel|message)\/([^/?]+)\/([^/?]+)/.exec(location.hash);
+      if (!r || !o.routes) return;
+      history.replaceState(null, "", location.pathname);
+      void fetch(`/route?${r[1]}`, { method: "POST" });
+      showList();
+      void room(decodeURIComponent(r[2]));
+    };
+    addEventListener("hashchange", route);
+    // What the server has of a chat: it comes to this computer only when the chat is opened, the newest twenty first, older ones when one goes up.
+    const history1 = id => { const n = o.history?.[Object.keys(o.history ?? {}).find(k => id.startsWith(k))] ?? 0, x = chats.find(c => c.id === id); return Array.from({ length: n }, (_, i) => ({ id: String((x.lastMessage ? Number(x.lastMessage.id) : now) - (n - 1 - i) * 60_000), content: i === n - 1 && x.lastMessage ? x.lastMessage.content : `<p>Old line ${i}</p>`, messagetype: "RichText/Html", creator: `8:orgid:${guid(77)}`, imDisplayName: "Wei Zhang", parentMessageId: String((x.lastMessage ? Number(x.lastMessage.id) : now) - (n - 1 - i) * 60_000) })); };
+    const loaded = {};
+    const loadMore = async id => { const all = history1(id), had = loaded[id] ?? 0, next = all.slice(Math.max(0, all.length - had - 20), all.length - had); loaded[id] = had + next.length; if (next.length) await put(m2, "replychains-3", next.map(m => ({ replyChainId: m.id, conversationId: id, messageMap: { [m.id]: m } }))); };
     const room = async id => {
       const how = await (await fetch("/how")).json();
       void fetch("/room", { method: "POST" });
       if (/tacv2/.test(id)) return channelRoom(id, how);
-      main.innerHTML = `<div id="chat-header-${how.changed ? "x" : id}">Alice Zhang</div><div id="message-pane-layout-1"></div><div data-tid="chat-pane-compose-message-footer"><div id="new-message-${how.changed ? "x" : id}" data-tid="ckeditor" role="textbox" contenteditable="true"></div><button data-tid="newMessageCommands-send" disabled></button></div>`;
+      if (!how.noLoad) setTimeout(() => void loadMore(id), 300);
+      main.innerHTML = `<div id="chat-header-${how.changed ? "x" : id}">Alice Zhang</div><div id="message-pane-layout-1"><div data-tid="message-pane-list-viewport" style="height:100px;overflow:auto"><div style="height:900px"></div></div></div><div data-tid="chat-pane-compose-message-footer"><div id="new-message-${how.changed ? "x" : id}" data-tid="ckeditor" role="textbox" contenteditable="true"></div><button data-tid="newMessageCommands-send" disabled></button></div>`;
+      const view = main.querySelector("[data-tid=message-pane-list-viewport]");
+      view.onscroll = () => { if (view.scrollTop === 0 && !how.noLoad) void loadMore(id); };
       compose(id, how, main.querySelector("[contenteditable]"), main.querySelector("button"));
     };
     // A channel: a box for a new post, and under each post a button that opens the box for a reply.
@@ -153,12 +174,13 @@ function page(big, heavy) {
       };
     };
     for (const id of ["20c3440d-c67e-4420-9f80-0e50c39693df", "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"]) document.getElementById(id)?.addEventListener("click", () => { main.innerHTML = ""; document.getElementById("tree").innerHTML = ""; void fetch("/quiet?" + id.slice(0, 4), { method: "POST" }); });
-    setTimeout(openChat, 300);
+    // A page that was loaded with such an address goes there.
+    if (/^#\/l\//.test(location.hash) && o.routes) route(); else setTimeout(openChat, 300);
     // What happens in Teams meanwhile: the test says it, the page stores it.
     setInterval(async () => {
       for (const e of await (await fetch("/happens")).json()) {
         const x = chats.find(c => c.id.startsWith(e.id)), at = Date.now();
-        if (e.html !== undefined) { await store(e.root ? `${x.id};messageid=${e.root}` : x.id, { id: String(at), content: e.html, properties: { mentions: e.mention ? JSON.stringify([{ "@type": "http://schema.skype.com/Mention", itemid: 0, mri: e.mention === "me" ? `8:orgid:${user}` : x.id, mentionType: e.mention === "me" ? "person" : "channel" }]) : "[]" } }, e.mine !== false); await new Promise(r => setTimeout(r, 5)); continue; }
+        if (e.html !== undefined) { await store(e.root ? `${x.id};messageid=${e.root}` : x.id, { id: String(at), content: e.html, properties: { mentions: e.mention ? JSON.stringify([{ "@type": "http://schema.skype.com/Mention", itemid: 0, mri: e.mention === "me" ? `8:orgid:${user}` : x.id, mentionType: e.mention === "me" ? "person" : "channel" }]) : "[]" } }, e.mine !== false, e.unstored ? { unstored: true } : {}); await new Promise(r => setTimeout(r, 5)); continue; }
         Object.assign(x, { lastMessageTimeUtc: at, lastMessage: { ...x.lastMessage, id: String(at), imdisplayname: e.from, from: `8:orgid:${e.mine ? user : guid(77)}`, content: "<p>the salary</p>" }, ...(e.read ? { properties: { consumptionhorizon: `${at};${at};0` } } : {}) });
         const d = e.break ? null : c;
         if (d) await put(d, "conversations", [x]);
@@ -169,7 +191,7 @@ function page(big, heavy) {
 }
 
 /** `signIn`: "none" | "redirect" (through, at once) | "ask" (needs the user: a button) | "ask-hidden" (always without a window). */
-export async function fakeTeams(dir, { signIn = "none", chats = 60, heavy = false } = {}) {
+export async function fakeTeams(dir, { signIn = "none", chats = 60, heavy = false, chat = "new", routes = true, rows = true, history = {}, sections = [] } = {}) {
   const log = [], file = name => path.join(dir, name);
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=fake", "-keyout", file("key.pem"), "-out", file("cert.pem")], { stdio: "ignore" });
   const server = https.createServer({ key: fs.readFileSync(file("key.pem")), cert: fs.readFileSync(file("cert.pem")) }, (req, res) => {
@@ -203,8 +225,9 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60, heavy = fals
       return;
     }
     if (req.method === "PUT" && /\/properties\?name=/.test(req.url)) { let body = ""; req.on("data", d => { body += d; }).on("end", () => { server.marks.push({ to: decodeURIComponent(/conversations\/([^/]+)/.exec(req.url)[1]), ...JSON.parse(body) }); res.end("{}"); }); return; }
-    if (/^\/(opened|quiet|room|api|favicon)/.test(req.url)) return res.end("{}");
-    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><button id="86fcd49b-61a2-4701-b771-54728cd291fb"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c"></button><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats}, ${heavy})</script>`);
+    if (/^\/(l|dl)\//.test(req.url)) return html("launcher");
+    if (/^\/(opened|quiet|room|route|api|favicon)/.test(req.url)) return res.end("{}");
+    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><div data-tid="app-bar-wrapper"><button data-tid="14d6962d-6eeb-4f48-8890-de55454bb136" aria-label="Activity (Ctrl+Shift+1)"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df" data-tid="20c3440d-c67e-4420-9f80-0e50c39693df" aria-label="Calls"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c" aria-label="Calendar"></button></div><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats}, ${heavy}, ${JSON.stringify({ chat, routes, rows, history, sections })})</script>`);
   });
   Object.assign(server, { signIn, chats, events: [], how: {}, sent: [], marks: [] });
   await new Promise(r => server.listen(0, "127.0.0.1", r));

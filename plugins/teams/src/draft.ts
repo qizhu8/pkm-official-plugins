@@ -325,7 +325,7 @@ export class Drafts {
     if (r.state === "sent") return { state: "done", message: { en: "Sent.", "zh-hans": "已发送。" } };
     if (r.state === "outdated") return { state: "stale" };
     if (r.state === "unknown") return { state: "refused", message: { en: "PKM could not see whether it was sent. Look in Teams.", "zh-hans": "PKM 无法确认是否已发送。请在 Teams 里查看。" } };
-    return { state: "refused", message: { en: "Not sent. Settings › Teams says why.", "zh-hans": "未发送。原因见 设置 › Teams。" } };
+    return { state: "refused", message: { en: "Not sent. The Teams page says why.", "zh-hans": "未发送。原因见 Teams 页面。" } };
   }
 }
 /** A few words of a message, on one line. */

@@ -97,6 +97,9 @@ export class Connection {
   private oddSince = 0;
   /** Between two looks, until. */
   private asleep = 0;
+  private away: { since: number; why: string } | null = null;
+  /** Teams was there since PKM started: then a gap is a reconnection. */
+  private known = false;
   /** Something is done with it: it stays open until. */
   private awakeUntil = 0;
   private usedAt = 0;
@@ -269,8 +272,9 @@ export class Connection {
   private async awake() {
     this.usedAt = this.now();
     this.awakeUntil = this.now() + STAY_MS;
-    if (!(await this.all()).every || this.phase !== "asleep" && this.phase !== "starting") return;
-    const on = () => (this.phase as Phase) === "on";
+    // Also while its page is opened again for another reason: what the user asked for waits, and is done then.
+    if (!["asleep", "starting", "failed"].includes(this.phase) && !this.resting) return;
+    const on = () => (this.phase as Phase) === "on" && !this.resting;
     for (const end = this.now() + START_MS; !on() && this.now() < end;) { await this.step(); if (!on()) await this.sleep(SOON_MS); }
   }
   private readonly sleep = (ms: number) => this.o.sleep ? this.o.sleep(ms) : new Promise<void>(resolve => { setTimeout(resolve, ms); });
@@ -314,6 +318,10 @@ export class Connection {
   }
   private go(phase: Phase, why = "") {
     if (this.phase === phase && this.why === why) return;
+    // One line for every time Teams was away, and why.
+    if (this.phase === "on" && phase !== "on") this.away = { since: this.now(), why: phase === "asleep" ? "saves memory" : this.resting ? "memory is measured" : this.seen?.window === "closed" ? "the hidden browser had ended" : this.seen?.window === "yours" ? "the user has it open" : `the page: ${this.seen?.page ?? "unknown"}` };
+    else if (phase === "on" && this.away) { if (this.away.why !== "saves memory") this.ctx.log.warn(`Teams was away for ${Math.round((this.now() - this.away.since) / 1000)} s: ${this.away.why}`); this.away = null; }
+    if (phase === "on") this.known = true;
     this.phase = phase;
     this.why = why;
     this.changed();
@@ -588,6 +596,8 @@ export class Connection {
   }
   private cpuThen = 0;
   private async takeRest(kept: Kept, b: Browser, now: number) {
+    this.resting = { since: now, bytes: 0, cpu: b.cpuSeconds ?? 0 };
+    this.go("starting");
     if (!kept.full) { kept.full = kept.diary!.notes; delete kept.diary; await this.save(); }
     this.resting = { since: now, bytes: 0, cpu: b.cpuSeconds ?? 0 };
     await this.browser("rest");
@@ -639,7 +649,7 @@ export class Connection {
       canCheck: kept.on && ready && !this.resting, canList: (this.phase === "on" || asleep) && !this.resting, every: kept.every ?? 0, nextLook: asleep ? this.asleep : null, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
-      others: await this.others(), canWrite: (this.phase === "on" || asleep) && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test ? { at: this.test.at, result: this.test.result.state === "sent" ? { state: "sent" } : { ...this.test.result, part: partIn(this.test.result.part), details: this.details() } } : null, loading: this.loading,
+      others: await this.others(), canWrite: (this.phase === "on" || asleep) && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test ? { at: this.test.at, result: this.test.result.state === "sent" ? { state: "sent" } : { ...this.test.result, part: partIn(this.test.result.part), details: this.details() } } : null, loading: this.loading, known: this.known, details: this.details(),
       measured: !!kept.rest && !!kept.diary?.notes.some(n => n.minute >= 60), rare: kept.rare === true, wait: kept.measure && !(kept.rest && kept.diary?.notes.some(n => n.minute >= 60)) ? Math.max(1, Math.ceil((kept.rest ? 61 : REST_AT + 64) - (b ? this.minutes(b, this.now()) : 0))) : 0, unrestored: [...this.unrestored.keys()], ...await this.listener.state().then(l => ({ ...l, chosen: l.chosen.map(c => ({ ...c, fresh: this.fresh.get(c.id)?.n ?? null, unloaded: this.fresh.get(c.id)?.missing ?? false })) })), ...await this.own.state(), ...await this.drafts.state(), ...await this.summaries.state(), ...await this.model.state() };
   }
 

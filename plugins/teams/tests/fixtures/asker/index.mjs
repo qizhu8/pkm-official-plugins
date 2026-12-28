@@ -6,6 +6,7 @@ export default {
       approval: (p, ctx) => ctx.call("pkm.approvals", "request", p),
       ask: (p, ctx) => ctx.call("pkm.attention", "raise", { item: p }),
       state: () => ({ answers, prompts }),
+      answers: (p, ctx) => ctx.call("pkm.teams", "answers", p),
       reply: p => { reply = p.text; return {}; },
     },
     "pkm.model": {

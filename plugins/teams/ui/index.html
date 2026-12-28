@@ -9,45 +9,45 @@
   <script src="locales/en.js"></script>
   <script src="locales/zh-hans.js"></script>
   <style>
-    .tm-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
+    .tm-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; min-width: 0; }
     .tm-grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
-    .tm-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); min-width: 0; }
-    .tm-stack > * { min-width: 0; }
+    .tm-stack { display: grid; gap: var(--pkm-gap-m); min-width: 0; }
+    .tm-tight { gap: var(--pkm-gap-s); }
+    .tm-stack > * { min-width: 0; margin: 0; }
+    .tm-page { margin-top: var(--pkm-gap-m); }
     .tm-stack p, .tm-stack ul { margin: 0; overflow-wrap: anywhere; }
-    .tm-card { margin-top: 0; }
-    .tm-card h3 { margin: 0; font-size: var(--pkm-fs-m); }
+    .tm-stack h3, .tm-stack h4 { margin: 0; font-size: var(--pkm-fs-m); overflow-wrap: anywhere; }
+    .tm-card { margin: 0; }
+    .tm-small { font-size: var(--pkm-fs-s); color: var(--pkm-muted); }
     .tm-notes { display: grid; gap: 4px; padding-inline-start: 1.3em; }
-    .tm-inside { padding: 4px 10px 8px; }
+    .tm-inside { padding: 4px 10px 10px; }
     .tm-result { max-height: 320px; margin: 0; overflow: auto; font-size: var(--pkm-fs-s); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
     .tm-list { display: grid; margin: 0; padding: 0; list-style: none; }
-    .tm-list > li { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; padding: 6px 0; border-top: 1px solid var(--pkm-border); }
+    .tm-list > li { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; min-width: 0; padding: 6px 0; border-top: 1px solid var(--pkm-border); }
     .tm-list > li:first-child { border-top: 0; }
-    .tm-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tm-list select { flex: none; }
-    .tm-list .tm-line { display: flex; align-items: center; gap: var(--pkm-gap-s); flex: 1 1 0; min-width: 0; }
-    .tm-switch { display: flex; align-items: flex-start; gap: var(--pkm-gap-s); cursor: pointer; }
-    .tm-switch input { flex: none; margin-top: 3px; }
-    .tm-draft { display: grid; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) 0; border-top: 1px solid var(--pkm-border); min-width: 0; }
-    .tm-draft:first-child { border-top: 0; padding-top: 0; }
-    .tm-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
-    .tm-draft textarea { width: 100%; box-sizing: border-box; min-height: 90px; }
-    .tm-when { flex: none; font-size: var(--pkm-fs-s); }
-    #chosen > li { flex-wrap: wrap; }
-    #chosen > li > .tm-line { flex-basis: 60px; }
+    .tm-line { display: flex; align-items: center; gap: var(--pkm-gap-s); flex: 1 1 60px; min-width: 0; }
+    .tm-line .codicon { flex: none; }
+    .tm-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tm-unread { flex: none; min-width: 7px; height: 7px; border-radius: 4px; background: var(--pkm-accent); }
+    .tm-item { display: grid; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) 0; border-top: 1px solid var(--pkm-border); min-width: 0; }
+    .tm-item:first-child { border-top: 0; padding-top: 0; }
+    .tm-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; user-select: text; }
+    .tm-quote { margin: 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--pkm-border); color: var(--pkm-muted); overflow-wrap: anywhere; }
+    .tm-stack textarea { width: 100%; box-sizing: border-box; min-height: 72px; }
     .tm-panel { display: grid; gap: var(--pkm-gap-s); flex: 1 0 100%; min-width: 0; padding: var(--pkm-gap-s) 0 var(--pkm-gap-s) 22px; }
-    .tm-panel textarea { width: 100%; box-sizing: border-box; min-height: 64px; }
-    .tm-stack .tm-field, .tm-stack label.tm-field { display: grid; align-items: stretch; justify-items: start; gap: 4px; margin: 0; }
-    .tm-field > :is(textarea, input, .tm-pick) { width: 100%; box-sizing: border-box; }
-    .tm-field > .tm-num { width: 7em; }
-    .tm-field > small, .tm-small { font-size: var(--pkm-fs-s); color: var(--pkm-muted); }
+    .tm-stack .tm-field { display: grid; align-items: stretch; justify-items: start; gap: 4px; margin: 0; }
+    .tm-field > :is(textarea, .tm-wideinput, .tm-pick) { width: 100%; box-sizing: border-box; }
     .tm-check { display: flex; align-items: flex-start; gap: var(--pkm-gap-s); cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
     .tm-check input { flex: none; margin-top: 3px; }
     .tm-pick { max-height: 200px; overflow: auto; display: grid; gap: 4px; }
     .tm-points { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }
-    .tm-wide { flex: 1 0 100%; }
     .tm-num { width: 7em; }
-    #search { flex: 1 1 160px; min-width: 0; }
-    @container pkm-content (max-width: 520px) { #list .tm-when { display: none; } .tm-panel { padding-inline-start: 0; } }
+    .tm-wide { flex: 1 0 100%; }
+    .tm-sum { white-space: nowrap; }
+    .tm-word { display: inline; }
+    .tm-search { flex: 1 1 160px; min-width: 0; }
+    .tm-end { justify-content: flex-end; }
+    @container pkm-content (max-width: 560px) { .tm-panel { padding-inline-start: 0; } .tm-sum .tm-word, .tm-when { display: none; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -56,97 +56,15 @@
     <div class="pkm-content">
       <div class="pkm-section-head tm-row">
         <h2 class="tm-grow" data-i18n="tm.title">Teams</h2>
+        <span id="updated" class="tm-small"></span>
+        <button id="refresh" class="pkm-btn icon" data-i18n-title="tm.refresh" data-i18n-aria-label="tm.refresh"><span class="codicon codicon-refresh" aria-hidden="true"></span></button>
         <span id="chip" class="pkm-chip"></span>
       </div>
-      <div class="tm-stack">
-        <div class="pkm-card tm-stack tm-card">
-          <p id="status" role="status"></p>
-          <p id="account" class="pkm-muted" hidden></p>
-          <div id="buttons" class="tm-row">
-            <button id="connect" class="pkm-btn primary" data-i18n="tm.connect" hidden></button>
-            <button id="reopen" class="pkm-btn primary" data-i18n="tm.reopen" hidden></button>
-            <button id="show" class="pkm-btn primary" hidden></button>
-            <span id="own" class="tm-row" hidden></span>
-            <button id="end" class="pkm-btn" hidden></button>
-          </div>
-        </div>
-        <ul id="before" class="tm-notes pkm-muted" hidden>
-          <li data-i18n="tm.note.hidden"></li>
-          <li data-i18n="tm.note.only"></li>
-          <li id="rules"></li>
-        </ul>
-        <div id="ownCard" class="pkm-card tm-stack tm-card" hidden>
-          <label id="ownRow" class="tm-switch"><input id="ownOn" type="checkbox" role="switch"><span class="tm-grow"><strong data-i18n="tm.own.title"></strong><br><span id="ownText" class="pkm-muted"></span></span></label>
-          <label id="thereRow" class="tm-switch"><input id="there" type="checkbox" role="switch"><span class="tm-grow" data-i18n="tm.there"></span></label>
-          <p id="ownState" role="status" hidden></p>
-        </div>
-        <div id="checkCard" class="pkm-card tm-stack tm-card" hidden>
-          <p id="checkText"></p>
-          <div class="tm-row"><button id="check" class="pkm-btn" data-i18n="tm.check"></button><button id="test" class="pkm-btn" data-i18n="tm.test"></button></div>
-          <p id="testState" role="status" hidden></p>
-          <div id="resultBox" class="tm-stack" hidden>
-            <pre id="result" class="tm-result" tabindex="0"></pre>
-            <div class="tm-row"><button id="copy" class="pkm-btn" data-i18n="tm.copy"></button></div>
-          </div>
-        </div>
-        <div id="draftCard" class="pkm-card tm-stack tm-card" hidden>
-          <div class="tm-row"><h3 class="tm-grow" data-i18n="tm.drafts"></h3><button id="stop" class="pkm-btn danger" hidden></button></div>
-          <p id="draftState" class="pkm-muted" role="status" hidden></p>
-          <div id="drafts"></div>
-        </div>
-        <div id="newCard" class="pkm-card tm-stack tm-card" hidden>
-          <div class="tm-row"><h3 class="tm-grow" data-i18n="tm.new"></h3><button id="forget" class="pkm-btn" data-i18n="tm.forget"></button></div>
-          <ul id="news" class="tm-list"></ul>
-        </div>
-        <div id="sumCard" class="pkm-card tm-stack tm-card" hidden>
-          <h3 data-i18n="tm.sums"></h3>
-          <p id="sumState" class="pkm-muted" role="status" hidden></p>
-          <div id="sums"></div>
-        </div>
-        <div id="chosenCard" class="pkm-card tm-stack tm-card" hidden>
-          <h3 data-i18n="tm.chats"></h3>
-          <ul id="chosen" class="tm-list"></ul>
-          <div id="sumAll" class="tm-row"></div>
-        </div>
-        <div id="chatCard" class="pkm-card tm-stack tm-card" hidden>
-          <h3 data-i18n="tm.add"></h3>
-          <p id="chatsText" class="pkm-muted" data-i18n="tm.add.text"></p>
-          <div class="tm-row">
-            <input id="search" class="pkm-input" type="search" data-i18n-placeholder="tm.search" data-i18n-aria-label="tm.search" autocomplete="off">
-            <select id="kind" class="pkm-select" data-i18n-aria-label="tm.kind"></select>
-          </div>
-          <p id="listState" class="pkm-muted" role="status" hidden></p>
-          <ul id="list" class="tm-list"></ul>
-          <div class="tm-row"><button id="more" class="pkm-btn" hidden></button><button id="old" class="pkm-btn" hidden></button></div>
-        </div>
-        <details id="settings" class="pkm-details" hidden>
-          <summary data-i18n="tm.settings"></summary>
-          <div class="tm-inside tm-stack">
-            <p class="tm-small" data-i18n="tm.settings.text"></p>
-            <label class="tm-field"><span data-i18n="tm.model"></span><select id="model" class="pkm-select"></select></label>
-            <div class="tm-row"><label class="tm-row"><span data-i18n="tm.limit"></span><input id="limit" class="pkm-input tm-num" type="number" min="0" step="10000"></label><span id="used" class="tm-small"></span></div>
-            <div class="tm-row"><span data-i18n="tm.quiet"></span><input id="quietFrom" class="pkm-input" type="time" data-i18n-aria-label="tm.quiet.from"><span aria-hidden="true">–</span><input id="quietTo" class="pkm-input" type="time" data-i18n-aria-label="tm.quiet.to"></div>
-            <label class="tm-row"><span data-i18n="tm.daily"></span><input id="daily" class="pkm-input" type="time"></label>
-          </div>
-        </details>
-        <details id="sentBox" class="pkm-details" hidden>
-          <summary id="sentTitle"></summary>
-          <div class="tm-inside tm-stack">
-            <div id="sent"></div>
-            <div class="tm-row"><button id="sentForget" class="pkm-btn" data-i18n="tm.forget"></button></div>
-          </div>
-        </details>
-        <details id="details" class="pkm-details" hidden>
-          <summary data-i18n="tm.details"></summary>
-          <div class="tm-inside tm-stack">
-            <dl id="facts" class="pkm-facts"></dl>
-            <label class="tm-field"><span data-i18n="tm.runs"></span><select id="runs" class="pkm-select"></select><small id="runsText"></small></label>
-            <div class="tm-row"><button id="switch" class="pkm-btn" data-i18n="tm.switch"></button></div>
-          </div>
-        </details>
-      </div>
+      <div id="tabs" class="pkm-tabs" role="tablist" data-i18n-aria-label="tm.title"></div>
+      <div id="page" class="tm-page tm-stack" role="tabpanel"></div>
     </div>
   </div>
+  <script src="dom.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

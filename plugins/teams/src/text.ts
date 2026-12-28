@@ -161,7 +161,7 @@ export function answeredText(a: Answered, since: number, lang: Lang, now: number
   const head = MARK + (a.sent.length ? zh ? `自 ${from} 起，以你的名义回复了 ${a.sent.length} 次${auto < a.sent.length ? `（其中 ${a.sent.length - auto} 次由你发送）` : ""}` : `since ${from}, ${a.sent.length} answered in your name${auto < a.sent.length ? ` (${a.sent.length - auto} sent by you)` : ""}` : zh ? `自 ${from} 起，没有以你的名义回复` : `since ${from}, nothing was answered in your name`);
   const sent = a.sent.map(s => zh ? `${time(s.at, now)} ${s.name}${s.who && s.who !== s.name ? `，${s.who}` : ""}${s.q ? ` 问：${few(s.q, 60)}` : ""} 回答：${few(s.text.replace(/\n— PKM.*$/s, ""), 90)}${s.by === "you" ? "（你发送的）" : ""}` : `${time(s.at, now)} ${s.name}${s.who && s.who !== s.name ? `, ${s.who}` : ""}${s.q ? ` asked: ${few(s.q, 60)}` : ""} Answer: ${few(s.text.replace(/\n— PKM.*$/s, ""), 90)}${s.by === "you" ? " (you sent it)" : ""}`);
   const state = { draft: zh ? "没有回复，草稿等你处理" : "not answered, a draft waits", failed: zh ? "没有回复" : "not answered", unknown: zh ? "不确定是否已回复，请在 Teams 里查看" : "not certain whether it was answered, look in Teams" };
-  const missed = a.missed.map(m => `${time(m.at, now)} ${m.name}${w.colon}${state[m.state]}${m.state === "unknown" ? "" : `${w.brackets[0].trimEnd()}${of(m.why, lang)}${w.brackets[1]}`}`);
+  const missed = a.missed.map(m => `${time(m.at, now)} ${m.name}${w.colon}${state[m.state]}${m.state === "unknown" ? "" : `${zh ? "" : " "}${w.brackets[0]}${of(m.why, lang)}${w.brackets[1]}`}`);
   return compose(head, [...missed, ...sent], [], w.more, 8);
 }
 /** One line for the list of computers. */
