@@ -1,51 +1,88 @@
 # Desktop Control (`pkm.desktop`, Preview)
 
-PKM Chat uses your Windows computer's screen, mouse and keyboard to do a task while you watch — only during a session you
-allow, for a limited time. Optional; Windows 10/11 (64-bit). Design: Phase 1 of "Skydive for PKM" (2026-12-22).
+PKM Chat uses your Windows computer's screens, mouse and keyboard to do a task while you watch, after you allowed this
+task. Optional; Windows 10/11 (64-bit). Design: Phase 1 of "Skydive for PKM" (2026-12-22).
 
 ## What you see
 
 1. In PKM Chat you ask for something on your computer ("reply to Anna's invoice mail with the total"). The agent calls
-   `desktop_task`; a card appears under its reply and **the same question on your screen**: *Let PKM control this
-   computer for 30 min?* — Allow 30 min · 15 min · 120 min · Deny. Your click (on the screen or on the card) is the
-   consent; nothing happens before it. A task limited to some apps says *Apps: only notepad.exe* (see *App limit*).
-2. While it works, a purple frame marks the screen edge and a half-transparent **task bar** says how to stop at once
-   (*Press Esc twice*), what was done, what happens now and what comes next, with Pause and Stop (see *Task bar*). The
-   agent's cursor has a halo; the element it is about to click is outlined first.
-3. **You always win**: move the mouse, click or type and it pauses at once (*You moved the mouse — PKM paused*); only
-   you resume it (Resume on the screen or the card, or Ctrl+Alt+P). Esc twice or Ctrl+Alt+Space stops it. Locking the
-   PC pauses it; so does 10 minutes without you touching the computer.
+   `desktop_task`; a card appears under its reply and **the same question on your screen**: *Let PKM do this on your
+   computer?* with the whole task, who asks (*Asked by the Chat “Invoices”*, *Asked by Linux (A6000-CG2)*), the apps, the
+   screen, the model that sees the screen, and when PKM asks you again. *Allow* · *Don't allow*. Your click (on the screen or
+   on the card) is the consent; nothing happens before it, and it is the **only question** before the task starts.
+2. While it works, a purple frame marks the screen it works on, the **task list** says how to stop at once (*Press Esc twice
+   to stop*) and what it does, and **PKM's pointer** (a purple arrow with "PKM") goes ahead to where it clicks or types. The
+   real mouse goes there too; mouse and keyboard focus are shared, so you cannot work beside it.
+3. **You always win**: move the mouse, click or type on any screen and it pauses at once (*You moved the mouse. PKM
+   paused.*); only you resume it (Resume on the screen or the card, or Ctrl+Alt+P). Esc twice or Ctrl+Alt+Space stops it.
+   Locking the PC pauses it; so does 10 minutes without you touching the computer.
 4. **Reviews**: send / post / submit / delete (to the Recycle Bin) wait for a 5 s countdown with Stop and Do it now.
-   Permanent delete, payment, install/uninstall, security settings, and any sensitive click the agent's stated intent
-   does not explain wait for *Allow once* (never continue by themselves; no answer in 2 minutes = not done).
-5. **Never**: password fields, Windows sign-in / UAC / credential prompts, the lock screen, admin windows and apps on
-   your block list are handed to you: a card says what to do (see *When it needs you*).
-6. The card shows the action timeline in words ("click Send", "type 29 characters" — never what was typed) and the
-   result. Screen images are never stored.
+   Permanent delete, payment, install/uninstall, security settings, starting a program that is not one of the ordinary
+   installed ones, and any sensitive click the agent's stated intent does not explain wait for *Allow this time* (never
+   continue by themselves; no answer in 2 minutes = not done).
+5. **Never**: password fields, Windows sign-in / UAC / credential prompts and the lock screen are yours: a card says what to
+   do (see *When it needs you*). Admin windows and apps on your block list are left alone: PKM works in another window.
+6. When it ends, one line on the screen and the card in PKM Chat say what came of it. The card also shows the steps in words
+   ("click Send", "type 29 characters", never what was typed) and what the task used. Pictures of the screen are never stored.
 
-## Task bar
+## A task, or an agent without one
 
-- It lies at the top of the agent's (the primary) screen, always in front, and lets every click through; only its buttons
-  take clicks. It never takes the focus. Before the agent points at something near it, it moves to the other edge, or
-  folds to the stop line. Near your own pointer it only becomes more transparent. ⌃ folds it.
-- The line with the stop key is the largest text and never hidden. Below: the task, up to three finished steps (✓, or ✗ when
-  one failed; earlier ones are counted), the current step, and the next one if the agent said it. Long texts end with "…".
+| | A task (`desktop_task`, `tasks.start`, a v2 session with a `goal`) | An agent that works step by step with you (a v2 session without a goal) |
+|---|---|---|
+| The card asks | *Let PKM do this on your computer?* No time to choose | *Let … use this computer until 07:00?* with the time |
+| It ends | when the task is done, failed or stopped | at that time; two minutes before, a card offers more time with one click |
+| Limits | 30 minutes of work (waiting for you does not count), 200,000 tokens, 60 steps; all in Settings | the time |
+
+At a limit PKM stops acting and asks: *Not finished yet. Done: …. Still to do: ….* with *Keep going* (the same amount again)
+and *Stop*. Without an answer it ends with that summary. It never goes on without your click.
+
+A permission is for one task. If the same Chat, machine or agent asks, the card offers *Also allow the next tasks of … until
+…*, off unless you tick it; it ends at that time, when you stop something or say no, and when PKM restarts, and it never
+covers more apps than the card named. After *Don't allow*, another machine cannot ask again for 10 minutes.
+
+| Way to start a task | Questions |
+|---|---|
+| PKM Chat on this computer · an agent through MCP on this computer · another plugin (`desktop.tasks`) | the card |
+| Another machine of your Portal network that you let control this one | the card, which names that machine. Portal asks nothing more, also not for the state or stop of that machine's own task (needs a PKM with this rule; an older one asks for both itself) |
+
+## Several screens
+
+- PKM works on **one screen at a time**: the one with the window it uses. When its app opens on another screen, it changes
+  over, and frame, task list and pointer go along. The model gets the list of screens (number, size, titles of the windows
+  on each) and can ask to see another one, but pictures and window contents only of the screen it works on.
+- With more than one screen the permission card has one more line, *Screen: where the app opens · 1 (left) · 2 (right)*. With a
+  number PKM brings the windows of its task there and works only there. The numbers follow Windows' display names; they are
+  meant to be the ones of Settings › Display › Identify.
+- **Cards appear on the screen where your mouse is.** On each screen without the task list, a small line says *PKM is working on
+  screen 2 · Press Esc twice to stop*; clicks go through it.
+- Screens may differ in size, scaling and rotation and lie left of or above the main one. When one is plugged in or out or
+  the laptop is closed, nothing is clicked at an old place: PKM looks again. If the chosen screen is gone, it pauses and says so.
+
+## Task list
+
+- It is docked to an edge: one line (what PKM does now, *Press Esc twice to stop*, Pause, Stop, ⌄), or opened with ⌄ the whole
+  task, every step so far (✓, or ✗ when it failed), the current one and the next. Nothing is cut with "…" there: texts wrap,
+  long lists scroll with the wheel, at most half of the screen's height. In the line a long path shows its end.
+- **Drag it by its head** to the top, bottom, left or right edge of any screen; a frame shows where it will be. It stays where
+  you put it, for the next task too, separately for each arrangement of screens. If it lies on the point PKM has to click, it
+  folds to a thin strip with the stop key for that moment. Until you move it for the first time, PKM may change its edge.
+- Dragging, opening, scrolling and its buttons are no takeover. It never takes the focus, and lets clicks through beside its own parts.
 - It shows the agent's intents only: never what it types, action parameters or screen contents; what looks like a password
-  or code is hidden. Windows keeps it out of the screen images the model gets; where Windows cannot (before Windows 10
-  version 2004), the whole overlay is hidden for the moment an image is taken.
-- Nothing in it moves or blinks by itself, whatever Windows' animation setting. It disappears when the task ends, when you
-  stop it, and when the helper ends.
+  or code is hidden.
+- **Your own screenshots, screen sharing and recordings show it, and the cards.** They are left out only of PKM's own
+  pictures, for the moment one is taken; where Windows cannot do that (before Windows 10 version 2004), they are hidden for it.
+- Cards can be dragged too. ⧉ copies a card's title and text; the clipboard is not used otherwise.
 
 ## When it needs you
 
 One request at a time, as a card on the screen and, at the same time, in PKM › Needs You (and from there on your phone, if
-Phone notifications are on: a count, no content). The first answer closes both. The task bar says *Your turn: …*.
+Phone notifications are on: a count, no content). The first answer closes both.
 
 | | Do this yourself | Answer this |
 |---|---|---|
-| When | sign-in, password, code, captcha, administrator prompt, permission in your name, Windows' secure screen, a blocked app, or outside the allowed apps | the agent is not sure: which account, is this the right person, which of these |
-| Shows | the app or site, one to three steps, why PKM does not do it | the question, the value it sees, up to four answers |
-| Buttons | Done, continue · Stop · Move card (to the other corner) | the answers · Stop; any other answer is written in Needs You |
+| When | sign-in, password, code, captcha, administrator prompt, permission in your name, Windows' secure screen, a step in a blocked app that the task needs, or outside the allowed apps | the agent is not sure: which account, is this the right person, which of these |
+| Shows | in one sentence what to do and where, why PKM does not do it, and what happens after *Done, continue* | the question, the value it sees, up to four answers |
+| Buttons | Done, continue · Stop | the answers · Stop; any other answer is written in Needs You |
 | In Needs You | only Stop: the step is done at the computer | answered there, also from a paired device; permissions only at the computer |
 | May another agent answer? | no | only an ordinary question; never about an account, a person or a permission, or when that is unclear |
 
@@ -54,14 +91,27 @@ Phone notifications are on: a count, no content). The first answer closes both. 
 - After *Done, continue* it looks for the first time. If the password field, the prompt or the blocked window is still
   there, the card says so and asks again, at most twice; then the task ends with the reason. For other steps the agent
   looks and asks again under the same limit. Outside the app limit *Done* just lets it go on under the same limit.
-- After 5 minutes you are reminded once. After 30 minutes (setting), or when the time you allowed is over, the task ends and
-  says what was not done. That time keeps running while it waits. It never goes on by itself.
+- **If PKM cannot say what you should do, it does not ask**: the task ends and says why (*I could not open the page because …*).
+- A blocked window in front (PKM itself in VS Code, right after you clicked Allow) is no reason to ask: PKM does nothing in it
+  and opens or brings up the window it needs. After you answered something in PKM, the window it worked in comes back.
+- After 5 minutes you are reminded once. After 30 minutes (setting) the task ends and says what was not done. The time it waits
+  for you does not count as work. It never goes on by itself.
 - Text the agent wrote is marked as the agent's, shown as plain text and shortened; passwords and codes in it are hidden. It
   is refused when it asks you for a password or code. Needs You never gets the window's title.
 - A step in a task that PKM Chat started is asked in Needs You by PKM Chat (not twice). Locking the computer changes
   nothing about a request. A restart of PKM ends the task, as before, and its request.
 - Written answers need PKM 5.1.28 or later; before that, answer with a button, or click Resume in PKM Chat to go on
   without an answer.
+
+## Opening things
+
+The agent's action `open {app?, target?, newWindow?}` starts a program, a file or an https address through Windows, not by keys
+in the window that happens to be in front. The helper decides, before anything starts:
+
+- The block list and the app limit apply to the program that would open it.
+- Files: whole paths on this computer, documents only (text, office, pdf, pictures, web pages, …). Scripts, installers, shortcuts,
+  office files with macros, disk images and programs outside the installed ones need *Allow this time*, which names them.
+- No network paths, no addresses but https, none with a user name in them.
 
 ## App limit
 
@@ -80,7 +130,7 @@ that gets it, right before each button press, wheel turn, drop, key and characte
   program's content inside the app's window (a web view) counts as the app, unless it is blocked.
 - Windows-key shortcuts, Alt+Tab, Alt+Esc, Ctrl+Esc and Print Screen are refused, and no key stays down between steps.
 
-Not limited (the card says so): the agent still **sees** the whole screen, and an allowed app may itself open another one
+Not limited (the card says so): the agent may still **see** the whole screen it works on, and an allowed app may itself open another one
 (a link, a file) – the agent then cannot use that one. Also not covered: a program that has the name of an allowed one; a
 global shortcut another program registered; the pointer passes over other windows on its way (without a button down);
 `focus_app` taps Alt once in the active window, which Windows needs to let another come to the front; the microseconds
@@ -92,14 +142,36 @@ window that came up meanwhile.
 - Frames exist in the helper's memory, then as **memory-only kernel blobs** (never written to disk, deleted after the
   model call, at most 60 s) on their way to the model you chose (Settings › Desktop Control › Model; default Copilot
   through VS Code, else another model that can see images). Nothing else leaves the machine.
-- The task record and audit keep words only: goal, intent of each step, action kinds and targets, review decisions.
+- **Most steps send no picture.** The model gets one at the first look, when a window tells nothing about its elements (games, remote
+  desktops, some web pages), when it asks for one, after something went wrong, after you did a step, and before every review
+  (send, delete, pay, …); then only the active window, unless more is needed. Else it gets the names of the elements.
+- Of a window PKM may not touch it gets neither contents nor a picture of its own.
+- The task record and audit keep words and numbers only: goal, intent of each step, action kinds and targets, review
+  decisions, tokens.
+
+## What it costs
+
+Each step is one call of the model. The card and `desktop_task_status` say what a task used (*9 steps, 4 with a picture, about
+38,000 tokens*; "about" when the model does not report it), and each step's tokens. The limit is 200,000 tokens per task; the
+model is told at 80 %. Three tasks, replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
+width × height / 750; `tests/cost.test.mjs`; the windows are modelled after real ones):
+
+| Task | 0.5.0 | 0.6.0 | Pictures | Not repeated from the call before |
+|---|---|---|---|---|
+| A text in Notepad (6 steps) | 21,144 | 12,791 | 6 → 1 | 13,893 → 3,695 |
+| A web form, a question about the account, a password by the user (9 steps) | 33,236 | 19,210 | 9 → 2 | 22,079 → 4,814 |
+| A remote desktop without elements (9 steps) | 28,281 | 20,559 | 9 → 9, smaller | 17,119 → 9,551 |
+
+What is repeated comes first and unchanged, so most providers charge less for it. Without a choice in Settings the plugin
+takes the cheapest good model of your source that can see pictures. PKM's own usage figures count only PKM Chat's messages;
+there is no place for a plugin's in them yet.
 
 ## How it works
 
 | Part | Where | What |
 |---|---|---|
-| `pkm-desktop-helper.exe` (Rust, `helper/`) | your desktop session, normal user rights, **outside PKM's sandbox** (privilege `desktop`), no network, nothing on disk | GDI capture of the primary monitor with 32×32 tile change detection and JPEG frames; UI Automation tree (cached subtree of the foreground window, on-screen control view) and element at a point; SendInput tagged with its own marker; Raw Input to tell your physical mouse/keyboard from its own input (takeover, Esc Esc, Ctrl+Alt+Space, Ctrl+Alt+P); session lock notifications; the overlay (edge frame, task bar, cards, halo, target box, annotations), every window `WDA_EXCLUDEFROMCAPTURE`, cards act only on physical clicks. Never elevated and no `uiAccess`, so Windows itself keeps it out of admin windows and the secure desktop. |
-| `pkm.desktop` (this plugin, Node, sandboxed) | PKM's plugin host | Tasks, the grant, the review rules (`src/safety.ts`), the agent loop (`src/runner.ts`), memory-only frames, text-only records, tools and capabilities. |
+| `pkm-desktop-helper.exe` (Rust, `helper/`) | your desktop session, normal user rights, **outside PKM's sandbox** (privilege `desktop`), no network, nothing on disk | GDI capture of a window, a screen or a part of one with 32×32 tile change detection and JPEG frames; UI Automation tree (cached subtree of the foreground window, on-screen control view) and element at a point; SendInput tagged with its own marker; Raw Input to tell your physical mouse/keyboard from its own input (takeover, Esc Esc, Ctrl+Alt+Space, Ctrl+Alt+P); session lock notifications; the overlay (frame, task list, cards, PKM's pointer, lines on the other screens, annotations), left out of its own pictures only while it takes one, cards act only on physical clicks. Never elevated and no `uiAccess`, so Windows itself keeps it out of admin windows and the secure desktop. |
+| `pkm.desktop` (this plugin, Node, sandboxed) | PKM's plugin host | Tasks, the permission, the review rules (`src/safety.ts`), the agent loop (`src/runner.ts`; what the model is told: `src/talk.ts`, `src/tree.ts`), memory-only frames, text-only records, tools and capabilities. |
 | PKM Chat card | `plugins/chat/ui/desktop.js` in PKM | Shows the task; relays your clicks (`pkm.chat` `desktop.decide`). |
 
 The kernel starts the helper only for a plugin granted the `desktop` privilege (install consent: "See your screen and
@@ -107,10 +179,11 @@ use your mouse and keyboard, through a separate desktop helper, while you allow 
 file of `desktop.helpers` for this platform, re-checking its SHA-256 at every start, in its own Job Object (killed with
 the plugin or PKM).
 
-Helper protocol: one JSON message per line on stdin/stdout — `hello`, `check` (draws a card unseen), `session.begin`,
-`observe`, `probe`, `act`, `panel` (`{stop, title, steps: [{state: done|failed|now|next, text}]}`), `card`, `card.hide`,
+Helper protocol: one JSON message per line on stdin/stdout — `hello` (with the screens), `check` (draws a card unseen),
+`session.begin` (`screen`: only this one; `places`: where the user had the task list), `observe` (`image {what: none|window|screen|area}`,
+`screen`: look at this one), `probe`, `open.check` (what `open` would start and whether it may), `act`, `panel` (`{stop, title, steps: [{state: done|failed|now|next, text}]}`), `card`, `card.hide`,
 `overlay`, `control` (`handoff`: the user is at work, look at nothing until `resume`), `session.end`, `exit`; events `ready`, `takeover`,
-`stop`, `resume`, `card`, `lock`, `unlock`, `warning`, `error`. `--backend sim` runs a scripted fake desktop (tests,
+`stop`, `resume`, `card` (with the `options` chosen on it), `place` (the user moved or opened the task list), `lock`, `unlock`, `warning`, `error`. `--backend sim` runs a scripted fake desktop (tests,
 Linux); `--release` only lets go of modifier keys and mouse buttons that are down.
 
 The overlay is plain data in `helper/src/core/overlay.rs`: commands and timers go in, window operations and drawing steps
@@ -119,7 +192,7 @@ drawing call is still running, so nothing may hold that state across such a call
 
 ## Who may click and who takes over
 
-| Input | Press a card or task bar button | While a task runs |
+| Input | Press a card or task list button | While a task runs |
 |---|---|---|
 | Your mouse, touchpad, touch or pen (Windows says *hardware*) | yes | pauses it |
 | Without a device (some touchpads, the on-screen keyboard, remote control and other software) | only if Windows says *hardware* | pauses or stops it, never resumes |
@@ -149,12 +222,12 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 | Tool | |
 |---|---|
 | `desktop_task {goal, context?, apps?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. |
-| `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, result; waits up to 100 s for a change. |
+| `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, result, `usage` (steps, pictures, tokens); waits up to 100 s for a change. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it also answers a question the task asked, when the status says `youMayAnswer`. |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
 
-A machine that may start tasks here through PKM Portal needs `desktop_task_stop` in its granted tools too: Portal does not
-yet add it to `desktop_task`.
+A machine of the Portal network that may control this computer may start a task (the card asks you), and see, steer and stop
+the tasks it started.
 
 ### Tasks another plugin asks for
 
@@ -197,15 +270,16 @@ own chat** in Microsoft Teams. You allow it once, on PKM's approval card, until 
 
 `pkm.desktop` v1 (PKM's UI): `status`, `tasks.get|list`, `user.grant|control|confirm|answer` (only a click: a view call with
 `userAction`, a local user client, or pkm.chat relaying its view's click), `history.clear`. `pkm.computer` v2
-(`@pkm/sdk/contracts/computer-v2`, environment `local-desktop`): `describe`, `session.open` (waits for the grant),
+(`@pkm/sdk/contracts/computer-v2`, environment `local-desktop`): `describe`, `session.open` (waits for the permission; with `goal`
+it is a task),
 `observe`, `ui.tree`, `act`, `control`, `confirm.decide`, `session.close` — for agents with their own loop.
 
 ## Settings
 
-Session length (30 min), countdown (5 s), pause after idle (10 min), end when a request waits for you (30 min), cursor speed (slow · normal · fast · instant),
+Before PKM asks whether to keep going: working time (30 min), tokens (200,000), steps (60). Time for an agent without a task
+(30 min), countdown (5 s), pause after idle (10 min), end when a request waits for you (30 min), cursor speed (slow · normal · fast · instant),
 blocked apps (terminals, Registry Editor, Task Manager, Windows Security, Settings, VS Code, password managers,
-banking words; Windows security and sign-in windows are always blocked), allowed apps (exceptions you choose), model,
-most steps per task (60).
+banking words; Windows security and sign-in windows are always blocked), allowed apps (exceptions you choose), model.
 
 ## Develop and test
 
@@ -222,6 +296,11 @@ password dialog, a UAC prompt, a browser that covers Notepad or takes the focus,
 scripted vision model. What needs real Windows (capture, UI Automation, SendInput,
 Raw Input, the overlay) is in `files/desktop-520/acceptance.md` of the PKM design notes.
 
+**Run under Wine 9.22** (0.6.0, the shipped `win32-x64` program, white page, 100 %, by hand): the permission card, the task list as
+line and list, dragged to the left edge and scrolled, *Your turn*, the countdown, Copy, PKM's pointer, the frame, the line on
+a second screen, in English and Chinese; `open` with Notepad and a text file. Wine reports the place of a second monitor wrongly,
+so clicks on it were not tried.
+
 **Run under Wine 9.22** (0.4.0, the shipped `win32-x64` program at 100 % and 200 %, on a white and a black page; by hand):
 the task bar and both request cards in English and Chinese, with long texts and odd messages; real clicks on *Done*, *Move
 card* and *Stop*; the active window stays active; no image and no pause while a step is the user's; the overlay is not in
@@ -233,9 +312,17 @@ clicks, movement, keys and posted messages from another program (refused on the 
 focus and typing in Notepad, errors put into the overlay on purpose, and a whole task on PKM 5.1.35's Windows kernel,
 also with the helper ended by `taskkill`.
 
-**Not run on real Windows yet**: everything above, how the task bar looks with Windows' own fonts and compositor, and what Wine does not have: PKM's AppContainer, UI Automation trees
-of real apps, touchpads, touch and pens, keeping the overlay out of screen images (Wine refuses it), UAC and the lock
-screen, antivirus, several monitors and scaling.
+**Not run on real Windows yet** (0.6.0; 0.5.0 was used on a real PC with one of two screens): several real monitors with their numbers,
+scaling and rotation, windows moved between them, a screen unplugged; dragging and scrolling the task list with a touchpad;
+leaving the overlay out of PKM's pictures without flicker (Wine only hides it), and the user's own screenshots; `open` with Edge
+and the default programs; bringing a window to the front from VS Code.
 
 **To watch on the first real run**: Windows must keep PKM's mark on the agent's own input. If it does not, the agent
 pauses itself at its first step; the log then says "paused by … input without a device, … ms after its own input".
+
+## Next: 0.7.0
+
+Press and fill through UI Automation (`Invoke`, `Toggle`, `SelectionItem`, `ExpandCollapse`, `Value`) without moving the real
+mouse, where an element supports it; PKM's pointer already shows the place on its own. The checks stay the same (app limit, block
+list, admin windows, passwords, reviews), asked of the element and its window instead of what lies under the mouse, and the real
+mouse stays the fallback. Keyboard focus remains shared, so this is no promise that you can work beside it.
