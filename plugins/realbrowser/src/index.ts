@@ -27,6 +27,7 @@ import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
 import { browserSetup, engineFor } from "./setup.js";
+import { appApi, PluginApps, type Host } from "./apps.js";
 
 interface Settings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
 
@@ -55,6 +56,23 @@ let tending: Promise<void> | null = null;
 const logs = new Map<string, IdentityLog>();
 const marks = new Map<string, BookmarkStore>();
 let shared!: BookmarkStore;
+let current!: PluginContext;
+/** Browsers of other plugins (apps.ts). */
+const appHost: Host = {
+  ctx: () => current,
+  identities: () => store.list(),
+  create: async (ctx, name) => {
+    // Edge first: on Windows it signs in with the user's work account by itself.
+    const edge = engine.systemBrowsers().find(b => b.kind === "edge");
+    return store.create({ name, ...(edge ? { engine: "system" as const, systemBrowser: edge.path } : await engineFor(ctx)) });
+  },
+  running: id => [...windows.values()].find(w => w.identity.id === id && w.alive),
+  launch: (ctx, p, by) => launch(ctx, p, by),
+  revoke: id => { grants.revoke({ identityId: id }); siteApprovals.remove(id); void refreshIndicators(); },
+  memory: w => browserMemory(w.cdp),
+  audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
+};
+const apps = new PluginApps(appHost);
 
 function logOf(id: string): IdentityLog {
   let l = logs.get(id);
@@ -101,7 +119,7 @@ function windowSummary(w: BrowserWindow, full: boolean) {
 
 function identitySummary(ctx: PluginContext, i: Identity) {
   const w = [...windows.values()].find(x => x.identity.id === i.id && x.alive);
-  return { ...i, opensWith: openerName(ctx, i), note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
+  return { ...i, usedBy: apps.ownerOf(i.id), opensWith: openerName(ctx, i), note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
     checks: consistency(i.emulation, { exitCountry: i.lastCheck?.ok ? i.lastCheck.country : null, proxy: !!i.proxy }) };
 }
 
@@ -148,9 +166,17 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
   const identity = store.get(p.identity);
   if (p.url !== undefined && !navigable(p.url)) throw fail("url must be http(s) or about:blank");
   const running = [...windows.values()].find(w => w.identity.id === identity.id && w.alive);
-  if (running) return running;
+  if (running) {
+    const pages = pagesOf(running);
+    if (!await apps.yields(running, !!p.headless)) return running;
+    reopen.set(identity.id, pages);
+  }
   const pending = starting.get(identity.id);
-  if (pending) return pending;
+  if (pending) {
+    const w = await pending;
+    // A plugin's hidden one was just starting when the user opened it as a window.
+    return w.options.headless && !p.headless && apps.ownerOf(identity.id) ? launch(ctx, p, by) : w;
+  }
   if (!p.headless && !hasDisplay()) {
     const peers = await portalPeers(ctx);
     throw fail("this PKM runs on a machine without a desktop (for example over Remote-SSH), so it cannot show a browser window here; open it inside PKM instead (hidden, shown on the My browser page). "
@@ -172,13 +198,14 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
     }
     try {
       const w = await BrowserWindow.launch(ctx, identity, exe, store.profileDir(identity.id), {
-        headless: !!p.headless, passwordStore: passwordStore(!!p.headless), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
+        headless: !!p.headless, passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
       }, bridge, p.windowId);
       windows.set(w.id, w);
       w.activity = logOf(identity.id);
       w.onClosed(() => onWindowClosed(ctx, w));
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
+      await apps.launched(w);
       await refreshIndicators();
       const again = reopen.get(identity.id);
       reopen.delete(identity.id);
@@ -246,7 +273,7 @@ async function tendHidden(ctx: PluginContext) {
     const bytes = await browserMemory(w.cdp).catch(() => null), now = Date.now(), m = memory.get(w.id) ?? { overSince: null, lastRestart: 0 };
     m.overSince = bytes !== null && bytes > HIDDEN_LIMIT ? m.overSince ?? now : null;
     memory.set(w.id, m);
-    const what = judge({ bytes, ...m, lastUse: w.lastUse, granted: grants.covers(w.identity.id, w.id).agent }, now);
+    const what = judge({ bytes, ...m, lastUse: w.lastUse, granted: grants.covers(w.identity.id, w.id).agent || apps.keeps(w.identity.id) }, now);
     if (what === "keep" || !await mayInterrupt(w)) continue;
     if (what === "restart") {
       m.lastRestart = now; m.overSince = null;
@@ -315,6 +342,7 @@ async function portalPeers(ctx: PluginContext): Promise<Array<{ node: string; al
 // ---- agents ---------------------------------------------------------------------------------------------------------
 
 function need(w: BrowserWindow, kind: GrantKind) {
+  apps.refuseAgents(w.identity.id);
   if (!grants.find(w.identity.id, w.id, kind)) {
     void w.ctx.publish("realbrowser.access.requested", { windowId: w.id, identityId: w.identity.id, kind }, { durable: false }).catch(() => undefined);
     throw new AccessError(`the user has not let agents ${kind === "control" ? "use" : kind === "audio" ? "use the audio of" : "see the cookies of"} this window; `
@@ -643,6 +671,7 @@ function agentTools() {
         if (x && tab && !listing) x.agentTabs.set(tab, { actor, op: name, at: Date.now() });
       };
       try {
+        apps.refuseAgents(identity);
         const out = await fn(p, ctx, call);
         done(out?.windowId);
         if (!["identities", "windows"].includes(name)) audit.append({ actor, op: name, identity: identity ?? (out?.identityId as string | undefined), window: p.window ?? out?.windowId, tab: target, outcome: "ok", detail: redact(raw ?? {}) });
@@ -665,7 +694,7 @@ function agentTools() {
       }
     });
   return {
-    identities: tool("identities", async () => ({ identities: store.list().map(i => ({ id: i.id, name: i.name, country: i.emulation.country ?? null,
+    identities: tool("identities", async () => ({ identities: store.list().filter(i => !apps.ownerOf(i.id)).map(i => ({ id: i.id, name: i.name, country: i.emulation.country ?? null,
       proxy: i.proxy ? `${i.proxy.scheme}://${i.proxy.host}:${i.proxy.port}` : null, burn: i.burn,
       access: grants.active().filter(g => g.identityId === i.id).map(g => ({ kinds: g.kinds, windowId: g.windowId, expiresAt: g.expiresAt })) })) })),
     bookmarks: tool("bookmarks", async p => {
@@ -677,7 +706,7 @@ function agentTools() {
       const all = [...own, ...common].filter(b => !q || `${b.title} ${b.url} ${b.folder}`.toLowerCase().includes(q));
       return { identity: identity.id, bookmarks: all.slice(0, Math.min(Number(p.limit) || 200, 2000)), total: all.length };
     }),
-    windows: tool("windows", async () => (await syncWindows(), { windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, !!grants.find(w.identity.id, w.id, "control"))) })),
+    windows: tool("windows", async () => (await syncWindows(), { windows: [...windows.values()].filter(w => w.alive && !apps.ownerOf(w.identity.id)).map(w => windowSummary(w, !!grants.find(w.identity.id, w.id, "control"))) })),
     open_window: tool("open_window", async (p, ctx, call) => {
       const identity = store.get(p.identity);
       if (!grants.find(identity.id, null, "control") || (p.audio && !grants.find(identity.id, null, "audio")))
@@ -1384,6 +1413,7 @@ function userApi() {
     "identities.delete": u("identities.delete", async (p, ctx) => {
       for (const w of [...windows.values()]) if (w.identity.id === p.id) await w.close().catch(() => undefined);
       store.delete(p.id);
+      await apps.forget(p.id);
       logs.delete(p.id);
       marks.delete(p.id);
       grants.revoke({ identityId: p.id });
@@ -1455,6 +1485,7 @@ function userApi() {
     "grants.list": u("grants.list", async () => ({ grants: grants.active() })),
     "grants.grant": u("grants.grant", async (p, ctx, call) => {
       const identity = store.get(p.identityId);
+      apps.refuseAgents(identity.id);
       const settings = await settingsOf(ctx);
       // sites: "ask" (default) | "any" | a list of sites approved up front (the rest asks).
       const preset = Array.isArray(p.sites) ? p.sites.map(parseSite) : [];
@@ -1640,9 +1671,11 @@ async function sweepLeftovers(ctx: PluginContext) {
 
 export default definePlugin({
   async activate(ctx) {
+    current = ctx;
     store = new IdentityStore(ctx.dataDir);
     shared = new BookmarkStore(path.join(ctx.dataDir, "bookmarks-shared.json"), "s:");
     audit = new Audit(ctx.dataDir);
+    await apps.load();
     await sweepLeftovers(ctx).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshIndicators(); }, 5000);
     sweeper.unref?.();
@@ -1651,10 +1684,13 @@ export default definePlugin({
   },
   events: {
     "pkm.approval.changed": async (event: PkmEvent<{ id?: string; owner?: string; state?: string; decidedBy?: string | null }>, ctx) => {
-      if (event.payload?.owner === ctx.id) await accessDecided(ctx, event.payload);
+      if (event.payload?.owner !== ctx.id) return;
+      await accessDecided(ctx, event.payload);
+      if (event.payload.state !== "pending") await apps.decided(event.payload.id);
     },
   },
   async deactivate() {
+    apps.shutdown();
     if (sweeper) clearInterval(sweeper);
     if (tender) clearInterval(tender);
     if (viewSweeper) clearInterval(viewSweeper);
@@ -1678,6 +1714,7 @@ export default definePlugin({
   tools: agentTools(),
   capabilities: {
     "pkm.realbrowser": userApi(),
+    "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {
       plan: async (_p: unknown, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return cleanupPlan(ctx); },
@@ -1689,6 +1726,7 @@ export default definePlugin({
       "session.open": async (p: any, ctx: PluginContext, call: CallInfo) => {
         if (p?.environment !== "realbrowser") throw fail("this provider serves environment realbrowser");
         const identity = store.get(p.profile);
+        apps.refuseAgents(identity.id);
         const running = [...windows.values()].find(w => w.identity.id === identity.id && w.alive);
         const w = running ?? await launch(ctx, { identity: identity.id }, actorOf(call));
         need(w, "control");

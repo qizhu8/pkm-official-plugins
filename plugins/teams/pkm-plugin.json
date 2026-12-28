@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "Teams"
   },
-  "description": "Optional (Preview): write “pkm status” in your own Microsoft Teams chat, from your phone, and PKM answers there: your computers, what runs, what is wrong and what waits for you. View only, off by default. It reads and writes only that chat, in the Teams app you are signed in to on a Windows computer that is on, with Desktop Control. No bot, app registration or admin.",
-  "version": "0.3.1",
+  "description": "Optional (Preview): Microsoft Teams for PKM. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. This version connects and checks what PKM can read; choosing the chats PKM listens to comes next. Off by default; needs Real Browser. No bot, app registration or admin.",
+  "version": "0.4.0-beta.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -18,40 +18,12 @@
   "requires": {
     "capabilities": {
       "pkm.kernel": 1,
-      "pkm.permissions": 1,
-      "pkm.desktop": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.notify.phone": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.portal": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.monitor": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.sync": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.attention": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.settings": {
+      "pkm.realbrowser.app": {
         "major": 1,
         "optional": true
       }
     }
   },
-  "privileges": [
-    "desktop.teams"
-  ],
   "resources": {
     "memoryMb": 128
   },
@@ -61,31 +33,12 @@
     ],
     "subscribe": [
       {
-        "topic": "pkm.approval.changed",
+        "topic": "realbrowser.app.changed",
         "wake": true
       }
     ]
   },
   "contributes": {
-    "tools": [
-      {
-        "name": "teams_status",
-        "description": "Internal: one of the user's own computers asks this one how it is, for an answer in Teams (called by PKM's Portal only; refused otherwise).",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "on": {
-              "type": "boolean"
-            },
-            "since": {
-              "type": "number"
-            }
-          }
-        },
-        "authorizes": true,
-        "mcpDeferred": true
-      }
-    ],
     "views": [
       {
         "id": "teams",
@@ -102,11 +55,11 @@
     ]
   },
   "files": {
-    "dist/index.js": "80922c0eb1acf583ecae0daa9b88d4937d0a8006f6ef4728f1300d2b56adf688",
-    "ui/app.js": "f5e0549c7293e6800dcad20ec324539ff9327ec02aa256d069b4ced3a2683bd6",
-    "ui/index.html": "7d69248097d627ca3f6058ab2b9bcc38b7219d2514adf6cfc44e822f39bbf750",
-    "ui/locales/en.js": "c0fef4920e41bb9723729a45b7f754c1f69ac08861a53cb4f9d9878ecb09e97f",
-    "ui/locales/zh-hans.js": "65451c6b876bc7d3e20b1e1af4cd9ba0f61eba8464418ffd4237f172720ebcde",
+    "dist/index.js": "dcc8faf4cb9284b8b27e09a66d0ec314aab1150bc1594c2ab82a696b516e17a0",
+    "ui/app.js": "2146cda1cfa8f7a83fa2e03f630bfbd242b88c60f8e5f091d3d0ba623a07b830",
+    "ui/index.html": "a552fcb4810733fdf82245b0283305c8bf0610223c4eeffef398d9bd722d29ee",
+    "ui/locales/en.js": "389f508129361c25a1498e5fb642e4af217f5710e72ff48055a83ea8c455333a",
+    "ui/locales/zh-hans.js": "0db99625ed73813bd8c27ef9bb177c96cbaff851177432b3a305231bb93cd8f8",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

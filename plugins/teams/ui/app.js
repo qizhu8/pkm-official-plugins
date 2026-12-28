@@ -4,75 +4,39 @@
   const t = (key, vars) => PKM.t(key, vars);
   const call = (method, args = {}) => PKM.capability("pkm.teams", method, args);
   const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
-  const seconds = ms => t("tm.seconds", { n: (ms / 1000).toFixed(ms < 9950 ? 1 : 0) });
-  let state = null;
-
-  const WINDOW = { ok: "ok", "": "starting", waking: "starting", changed: "starting", "not-open": "not-open", "no-teams": "no-teams", different: "different", failed: "failed" };
-  function statusText(s) {
-    if (s.asking) return t("tm.asking");
-    if (s.on) return t(`tm.window.${WINDOW[s.window] ?? "failed"}`);
-    if (!s.possible) return t(`tm.need.${s.access}`);
-    return s.off ? t(`tm.off.${s.off}`, { name: s.other ?? "" }) : t("tm.off.text");
-  }
-  /** Why the last question was not answered in Teams, and what to do. Only while it matters. */
-  function blockedText(s) {
-    const l = s.last;
-    if (!s.on || !l) return "";
-    const why = l.end === "phone" ? l.why : l.end;
-    const text = { "in-use": "in-use", dropped: "in-use", draft: "draft", leftover: "leftover", twice: "leftover", "text-differs": "leftover", unconfirmed: "unconfirmed", pending: "pending", lost: "lost", "cannot-leave": "cannot-leave" }[why] ?? (l.end === "sent" ? null : "not-written");
-    if (!text && !l.left) return "";
-    // Somebody was there: that is no problem when the phone got it.
-    if (l.end === "phone" && text === "in-use") return "";
-    return [t(`tm.blocked.${text ?? "leftover"}`), l.left && text !== "leftover" ? t("tm.blocked.leftover") : "", l.end === "phone" ? t("tm.blocked.phone") : l.phone === "asks" ? t("tm.blocked.phoneAsks") : ""].filter(Boolean).join(" ");
-  }
-  function facts(s) {
-    const l = s.last, c = s.cost, out = [];
-    if (l) {
-      const end = l.end === "sent" ? "sent" : l.end === "phone" ? "phone" : ["pending", "unconfirmed"].includes(l.end) ? l.end : "not";
-      out.push([t("tm.fact.last"), `${new Date(l.at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "medium", timeStyle: "short" })} · ${t(`tm.end.${end}`)}`]);
-      if (l.totalMs && end !== "not") out.push([t("tm.fact.total"), seconds(l.totalMs)]);
-      if (l.seenMs !== undefined) out.push([t("tm.fact.seen"), seconds(Math.max(0, l.seenMs))]);
-      const wrote = l.times?.delivered ?? l.times?.shown;
-      if (wrote) out.push([t("tm.fact.wrote"), seconds(wrote)]);
-    }
-    if (c?.reads) out.push([t("tm.fact.reads"), t("tm.fact.readsText", { n: c.reads, ms: Math.round(c.readMs / c.reads), cpu: (c.cpuMs / 1000).toFixed(1) })]);
-    return out;
-  }
   const LICENCE = "https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License";
-  const SHORT = ["chat", "computer", "rules"];
-  function notes(id, names) {
-    $(id).replaceChildren(...names.map(name => {
-      const li = document.createElement("li");
-      li.append(t(`tm.note.${name}`));
-      if (name === "rules") li.append(" ", Object.assign(document.createElement("a"), { href: LICENCE, target: "_blank", rel: "noreferrer", textContent: t("tm.note.licence") }));
-      return li;
-    }));
-  }
+  const TONE = { off: "idle", asked: "warn", starting: "idle", on: "ok", "sign-in": "warn", window: "warn", refused: "err", "no-list": "err", failed: "err" };
+  let state = null, result = "";
+
   function render() {
     if (!state) return;
-    const s = state, trouble = s.on && ["different", "failed"].includes(WINDOW[s.window]), waits = s.on && ["not-open", "no-teams"].includes(s.window);
-    const [chip, tone] = s.asking ? ["asking", "warn"] : !s.on ? ["off", "idle"] : trouble ? ["problem", "err"] : waits ? ["waits", "warn"] : ["on", "ok"];
-    $("chip").textContent = t(`tm.chip.${chip}`);
-    $("chip").className = `pkm-chip ${tone}`;
-    $("status").textContent = statusText(s);
-    const blocked = blockedText(s);
-    $("blocked").textContent = blocked;
-    $("blocked").hidden = !blocked;
-    $("try").hidden = !(s.on && s.window === "ok" && !s.last);
-    $("on").hidden = s.on || s.asking || !s.possible;
-    $("off").hidden = !s.on && !s.asking;
-    $("buttons").hidden = $("on").hidden && $("off").hidden;
-    $("old").hidden = !s.oldFolder;
-    $("oldText").textContent = t("tm.old", { folder: s.oldFolder ?? "" });
-    const more = ["front", s.phone ? "phone" : "noPhone", "stored", "update"];
-    $("intro").hidden = s.on;
-    // Before turning on: what to know. Afterwards it is in the details.
-    $("before").hidden = s.on || s.access === "windows-only";
-    notes("short", SHORT);
-    notes("more", more);
-    notes("all", [...SHORT, ...more]);
-    const list = facts(s);
-    $("details").hidden = !s.on;
+    const s = state, on = s.phase !== "off", missing = s.browser === "missing";
+    $("chip").textContent = t(`tm.chip.${s.phase}`);
+    $("chip").className = `pkm-chip ${TONE[s.phase] ?? "idle"}`;
+    $("status").textContent = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : t(`tm.is.${s.phase}`);
+    $("account").hidden = !s.account || !on;
+    $("account").textContent = t("tm.account", { name: s.account });
+    $("connect").hidden = on || missing;
+    $("show").hidden = !["sign-in", "refused", "no-list"].includes(s.phase) || s.why === "no-window";
+    $("show").textContent = t(s.phase === "sign-in" ? "tm.signIn" : "tm.show");
+    $("end").hidden = !on;
+    $("end").textContent = t(s.phase === "asked" ? "tm.cancel" : "tm.end");
+    $("buttons").hidden = missing;
+    $("own").hidden = on || missing || !s.own.length;
+    $("own").replaceChildren(...s.own.map(b => {
+      const button = Object.assign(document.createElement("button"), { className: "pkm-btn", textContent: t("tm.own", { name: b.name }) });
+      button.onclick = () => act(button, "connect", { browser: b.id });
+      return button;
+    }));
+    $("before").hidden = on;
+    $("rules").replaceChildren(t("tm.note.rules"), " ", Object.assign(document.createElement("a"), { href: LICENCE, target: "_blank", rel: "noreferrer", textContent: t("tm.note.licence") }));
+    $("checkCard").hidden = !s.canCheck && !result;
+    $("check").disabled = !s.canCheck;
+    $("resultBox").hidden = !result;
+    $("result").textContent = result;
+    $("details").hidden = !on || s.phase === "asked";
+    $("switch").hidden = s.phase !== "on";
+    const list = [s.listMs !== null && [t("tm.fact.start"), t("tm.seconds", { n: (s.listMs / 1000).toFixed(1) })], s.memory && [t("tm.fact.memory"), `${Math.round(s.memory / 1e6)} MB`], s.uses && [t("tm.fact.browser"), s.uses]].filter(Boolean);
     $("facts").hidden = !list.length;
     $("facts").replaceChildren(...list.map(([label, value]) => {
       const row = document.createElement("div");
@@ -85,9 +49,15 @@
     const restore = PKM.busy(button);
     try { state = await call(method, args); } catch (error) { fail(error); await refresh(); } finally { restore(); render(); }
   }
-  $("on").onclick = () => act($("on"), "turn", { on: true });
-  $("off").onclick = () => act($("off"), "turn", { on: false });
-  $("oldDone").onclick = () => act($("oldDone"), "old.done");
+  $("connect").onclick = () => act($("connect"), "connect");
+  $("end").onclick = () => { result = ""; void act($("end"), "disconnect"); };
+  $("show").onclick = () => act($("show"), "show");
+  $("switch").onclick = () => act($("switch"), "show", { account: true });
+  $("check").onclick = async () => {
+    const restore = PKM.busy($("check"));
+    try { result = (await call("check")).text; } catch (error) { result = ""; fail(error); } finally { restore(); render(); }
+  };
+  $("copy").onclick = () => PKM.copy(result, { toast: t("tm.copied") });
   addEventListener("pkm:locale", render);
   PKM.events(["teams.*"], () => void refresh());
   PKM.onShow(() => void refresh());
