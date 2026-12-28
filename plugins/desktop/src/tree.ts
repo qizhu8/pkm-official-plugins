@@ -16,6 +16,7 @@ const USABLE = new Set(["button", "split button", "check box", "combo box", "edi
 /** Never says anything the elements inside it do not say. */
 const SILENT = new Set(["pane", "group", "custom", "window", "title bar", "scroll bar", "thumb", "separator", "menu bar", "tool bar", "list", "tree", "tab", "table", "data grid", "header", "app bar", "element", "image", "progress bar", "tool tip"]);
 const MOST = 120;
+const BROWSER = /^(msedge|chrome|firefox|brave|opera|vivaldi|arc|acrobat|acrord32)/i;
 /** The buttons every window has, also one that is only a picture. */
 const CAPTION = /^(minimi[sz]e|maximi[sz]e|restore( down)?|close|最小化|最大化|还原|向下还原|关闭)$/i;
 
@@ -35,7 +36,7 @@ export class TreeView {
   private blind = false;
 
   /** Take over a new look. Returns the lines of what is there now. */
-  update(tree: UiTree | undefined): Line[] {
+  update(tree: UiTree | undefined, app = ""): Line[] {
     const nodes = (tree?.nodes ?? []) as Node[];
     const byId = new Map(nodes.map(n => [n.id, n]));
     const useful = nodes.filter(n => {
@@ -48,7 +49,7 @@ export class TreeView {
     });
     this.more = !!tree?.truncated || useful.length > MOST;
     // A page that is drawn (a map, a canvas, a scanned file) says nothing, although the browser around it does.
-    const pages = nodes.filter(n => n.role === "document" && !flat(n.value));
+    const pages = BROWSER.test(app) ? nodes.filter(n => n.role === "document" && !flat(n.value)) : [];
     const within = (n: Node, page: Node) => { for (let p = n.parent; p; p = byId.get(p)?.parent ?? null) if (p === page.id) return true; return false; };
     this.blind = pages.length > 0 && pages.every(page => useful.filter(n => n !== page && within(n, page)).length < 2);
     const used = new Map<string, number>(), ids = new Map<string, string>();

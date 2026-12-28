@@ -1,7 +1,7 @@
 // L0: the review rules, the line protocol and the tree text — no helper, no kernel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exitWords, Lines, review, startWords, tidyActions, TreeView, Wire } from "../dist/index.js";
+import { bestModel, chooseModel, exitWords, Lines, review, startWords, tidyActions, TreeView, Wire } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -86,13 +86,27 @@ test("an element keeps its id while it is there; a later look says only what cha
   assert.equal(view.since(now), null, "all of it is shorter");
 });
 
+test("the model for desktop tasks: the cheapest good one of the first source that sees images; the user's choice first", () => {
+  const model = (id, pricing, more = {}) => ({ id, label: id, contextWindow: 1e5, maxOutputTokens: 1, status: "active", capabilities: { tools: true, vision: true, reasoning: null, ...more }, pricing });
+  const source = (provider, models) => { const seen = models.filter(m => m.capabilities.vision); return { provider, label: provider, model: chosen(seen), reason: null, models }; };
+  const chosen = models => bestModel(models);
+  const models = [model("gpt-5", { tier: "premium", multiplier: 3 }), model("gpt-5-mini", { tier: "included", multiplier: 0 }), model("gpt-5-nano", { tier: "included", multiplier: 0 }), model("text", { tier: "included", multiplier: 0 }, { vision: false }), model("sonnet", { tier: "standard", multiplier: 1 })];
+  assert.equal(chooseModel([source("vscode", models)], "").model, "gpt-5-mini");
+  assert.equal(chooseModel([source("vscode", models)], "vscode/gpt-5").model, "gpt-5");
+  assert.equal(bestModel([model("b", { tier: "unknown" }), model("a", { tier: "unknown" })]).id, "b", "no prices: as the source lists them");
+  assert.equal(bestModel([model("dear", { tier: "metered", inputPerMillion: 5 }), model("cheap", { tier: "metered", inputPerMillion: 0.5 }), model("odd", { tier: "unknown" })]).id, "cheap");
+  assert.equal(bestModel([model("tiny-nano", { tier: "included" })]).id, "tiny-nano", "better than nothing");
+});
+
 test("a window that says little about itself is not readable; a long text shows its beginning and its end", () => {
   const view = new TreeView();
   for (const nodes of [[], [node("a", "window", "Game")], [node("a", "pane", "Remote Desktop"), node("b", "button", "Close"), node("c", "button", "Minimize"), node("d", "button", "Maximize")],
     // A browser whose page is a drawing.
-    [node("a", "button", "Back"), node("b", "edit", "Address", { value: "https://maps.example" }), node("c", "tab item", "Map"), node("d", "document", "Map"), node("e", "button", "Full screen", { parent: "d@s1" })]]) { view.update(tree(nodes)); assert.ok(!view.readable, JSON.stringify(nodes)); }
-  view.update(tree([node("b", "edit", "Address"), node("d", "document", "Page"), node("e", "edit", "Name", { parent: "d@s1" }), node("f", "button", "Send", { parent: "d@s1" })]));
+    [node("a", "button", "Back"), node("b", "edit", "Address", { value: "https://maps.example" }), node("c", "tab item", "Map"), node("d", "document", "Map"), node("e", "button", "Full screen", { parent: "d@s1" })]]) { view.update(tree(nodes), "msedge.exe"); assert.ok(!view.readable, JSON.stringify(nodes)); }
+  view.update(tree([node("b", "edit", "Address"), node("d", "document", "Page"), node("e", "edit", "Name", { parent: "d@s1" }), node("f", "button", "Send", { parent: "d@s1" })]), "msedge.exe");
   assert.ok(view.readable, "a page with fields");
+  view.update(tree([node("a", "document", "Text editor"), node("m", "menu item", "File")]), "notepad.exe");
+  assert.ok(view.readable, "an empty editor is no drawing");
   view.update(tree([node("a", "document", "Text editor", { value: `Start ${"x".repeat(150)} the end` })]));
   assert.match(view.full(), /="Start x+…x* the end"/);
 });

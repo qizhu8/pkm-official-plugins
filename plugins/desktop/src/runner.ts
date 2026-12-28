@@ -40,7 +40,7 @@ function price(m: ModelInfo): number {
 /** The smallest models of a family read a screen badly: only when there is nothing else. */
 const tiny = (m: ModelInfo) => /nano|lite|tiny/i.test(`${m.id} ${m.label}`);
 /** The cheapest one that is good enough; without prices the source's own order. */
-const best = (models: ModelInfo[]) => models.filter(sees).map((m, i) => ({ m, i })).sort((a, b) => Number(tiny(a.m)) - Number(tiny(b.m)) || (price(a.m) === price(b.m) ? 0 : price(a.m) - price(b.m)) || a.i - b.i)[0]?.m ?? null;
+export const bestModel = (models: ModelInfo[]) => models.filter(sees).map((m, i) => ({ m, i })).sort((a, b) => Number(tiny(a.m)) - Number(tiny(b.m)) || (price(a.m) === price(b.m) ? 0 : price(a.m) - price(b.m)) || a.i - b.i)[0]?.m ?? null;
 
 const sees = (m: ModelInfo) => !!m.capabilities?.vision && m.capabilities?.tools !== false;
 const short = (text: string) => text.length > 200 ? `${text.slice(0, 199)}…` : text;
@@ -63,7 +63,7 @@ export async function modelSources(ctx: PluginContext): Promise<ModelSource[]> {
       : models.some(sees) ? null
       : models.some(m => m.capabilities?.vision) ? "its models that see images cannot use tools"
       : models.length === 1 ? "its only model cannot see images" : `none of its ${models.length} models can see images`;
-    return { kind: order(about?.kind ?? "other"), source: { provider: d.provider, label: about?.label || d.provider, model: reason ? null : best(models), reason, models } };
+    return { kind: order(about?.kind ?? "other"), source: { provider: d.provider, label: about?.label || d.provider, model: reason ? null : bestModel(models), reason, models } };
   }).sort((a, b) => a.kind - b.kind).map(s => s.source);
 }
 
@@ -92,16 +92,16 @@ export function chooseModel(sources: ModelSource[], preferred: string): ModelCho
     + "Open PKM in VS Code with GitHub Copilot, or add a model account that supports images");
 }
 
-export const SYSTEM = `You are PKM Desktop Control. You use the user's Windows computer with its mouse and keyboard while they watch; they can take over at any time.
-Every turn you get the active window and its elements, one per line: id, kind, "name", ="value", state. After the first time you get only changes (+ new, ~ changed, - gone); everything else is as before. @x,y only tells elements with the same name apart. Sometimes a picture comes with it; its x,y are its own pixels.
+export const SYSTEM = `You are PKM Desktop Control. You use the user's Windows computer with mouse and keyboard while they watch; they can take over at any time.
+Every turn you get the active window and its elements, one per line: id, kind, "name", ="value", state; later only changes (+ new, ~ changed, - gone), all else is as before. @x,y only tells elements with the same name apart. When needed a picture comes too.
 Call exactly one tool each turn:
-- act: 1-5 actions that belong together, with a one-sentence intent. Do several sure actions at once (click a field, type, next field). Target elements by id ({"element":"e12"}); x,y only with a picture in this very message. next: a few words about the step after this one, if you know it.
-- look: a picture, when the elements do not tell you enough. what: window, screen, or area (a part of the last picture, sharper). screen: another screen of the user. A picture costs much: do not ask for one to check what the elements already say.
-- done: the goal is reached (or cannot be reached); summarize what you did in the user's language.
-- ask_user: only the user can decide or knows it. seen: the one value on the screen it is about. choices: possible answers. about: account, person, permission or other.
-- handoff: the user must do a step on the screen: sign-in, password, code, captcha, admin prompt, a permission in their name, or a step in a blocked app the task really needs. Say in one to three short steps exactly what to do.
-To start something use the action open (app, and target: a file's whole path or an https address); it does not matter which window is active. To go to an open window use focus_app. A blocked window in front (often PKM itself, in VS Code) is nothing to worry about: do nothing in it, open or focus what you need.
-Rules: ask before you guess an account, a user name or a recipient the goal does not name; never ask for a password or code, never write or type one; never get around a blocked app, an admin prompt or a refusal; say honestly in the intent when a step sends, posts, pays, deletes or installs, the user reviews those; do not repeat a failed step unchanged; stop as soon as the goal is reached.`;
+- act: 1-5 actions that belong together (click a field, type, next field), with a one-sentence intent and, if you know it, the next step. Target elements by id; x,y only with a picture in this very message (its pixels).
+- look: a picture of the window, the screen, or an area of the last picture (sharper); screen: another screen. It costs much: only when the elements do not tell you enough.
+- done: the goal is reached or cannot be reached; say in the user's language what you did.
+- ask_user: only the user knows or decides it. seen: the one value on the screen it is about.
+- handoff: only the user can do it: sign-in, password, code, captcha, admin prompt, a permission, or a step in a blocked app the task really needs. steps: exactly what to do.
+Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. A blocked window in front (often PKM itself in VS Code) does not matter: do nothing in it.
+Ask before you guess an account, a user name or a recipient. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. Stop as soon as the goal is reached.`;
 
 const N = { type: "number" }, S = { type: "string" };
 const ACTION_SCHEMA = {
@@ -133,8 +133,8 @@ export const TOOLS: ToolDefinition[] = [
 export type Want = { why: "first" | "asked" | "went-wrong" | "review" | "unclear" | "user"; glance: Glance; screen?: number };
 
 const WINDOW: Glance = { what: "window", maxEdge: 1024 };
-/** A window that says nothing about itself is read from the picture: larger. */
-const BLIND: Glance = { what: "window", maxEdge: 1366 };
+/** The model asked for it: larger. An overview comes first, and an area shows a part of it sharper. */
+const LARGER: Glance = { what: "window", maxEdge: 1366 };
 
 /** Whether this look needs a picture, from what the elements say. `last`: the window of the look before. */
 export function needsPicture(frame: Pick<Frame, "foreground" | "elsewhere">, tree: Pick<TreeView, "readable">): boolean {
@@ -190,17 +190,17 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         // After an action, wait for the screen to settle instead of a fixed sleep.
         const settleMs = turn > 0 ? 150 : 0;
         frame = await task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? want.glance : { what: "none" }, screen: want?.screen });
-        lines = tree.update(frame.uiTree);
+        lines = tree.update(frame.uiTree, frame.foreground.app);
         // Nothing moved: the model saw this already.
         if (want?.why === "went-wrong" && frame.changed < 0.002) want = null;
-        if (!frame.ref && needsPicture(frame, tree)) { want = { why: "unclear", glance: BLIND }; }
+        if (!frame.ref && needsPicture(frame, tree)) { want = { why: "unclear", glance: WINDOW }; }
         // Another program came to the front that no step named: look at what it is.
         else if (!frame.ref && wasThere && frame.foreground.app !== wasThere && !frame.foreground.refused) want = { why: "went-wrong", glance: WINDOW };
         if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere) {
           // The tree stays: only the picture is added.
           const { uiTree } = frame;
           frame = { ...await task.observe({ uiTree: true, image: want.glance }) };
-          if (frame.uiTree) lines = tree.update(frame.uiTree); else frame.uiTree = uiTree;
+          if (frame.uiTree) lines = tree.update(frame.uiTree, frame.foreground.app); else frame.uiTree = uiTree;
         }
       } catch (error) {
         if (task.final) return;
@@ -255,7 +255,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         case "look": {
           const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : undefined;
           const area = args.what === "area" && !!frame.ref && [args.x, args.y, args.width, args.height].every(v => n(v) !== undefined);
-          want = { why: "asked", glance: area ? { what: "area", x: n(args.x), y: n(args.y), width: n(args.width), height: n(args.height), maxEdge: 1024 } : args.what === "screen" ? { what: "screen", maxEdge: 1366 } : BLIND, ...(n(args.screen) ? { screen: n(args.screen) } : {}) };
+          want = { why: "asked", glance: area ? { what: "area", x: n(args.x), y: n(args.y), width: n(args.width), height: n(args.height), maxEdge: 1024 } : args.what === "screen" ? { what: "screen", maxEdge: 1366 } : LARGER, ...(n(args.screen) ? { screen: n(args.screen) } : {}) };
           // An area belongs to the picture it was named on; without one the whole window comes.
           outcome = looks > 4 ? "this is the fifth picture without a step in between: act on what you see, ask the user, or call done" : args.what === "area" && !area ? "an area needs a picture first; the next message has one" : "the next message has the picture";
           break;

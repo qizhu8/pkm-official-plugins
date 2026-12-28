@@ -473,7 +473,7 @@ export { panel, PanelSender } from "./panel.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
-export { chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
+export { bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { callUsage, costLine, estimateInput, pictureTokens } from "./usage.js";
 export { grantCard } from "./desktop.js";
 export { NextTasks } from "./who.js";
