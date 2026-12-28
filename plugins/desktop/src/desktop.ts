@@ -220,6 +220,8 @@ export interface Around {
   until?: number | null;
   /** They do so now, on this card. */
   allowNext?: (until: number) => void;
+  /** The user said no on the card. */
+  refused?: () => void;
 }
 
 interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
@@ -336,6 +338,7 @@ export class DesktopTask {
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
     const d = task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
     if (!d.allow) {
+      if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
       return false;
     }

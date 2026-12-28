@@ -1284,8 +1284,9 @@ fn paint(hwnd: HWND) {
     if let Some(win) = win_of(hwnd) {
         DRAWING.store(true, Ordering::SeqCst);
         let (steps, scale) = view(|v| (v.paint(win, width, height, now_ms()), v.screen_of(win).scale)).unwrap_or((Vec::new(), 1.0));
-        // In memory first: a card that is redrawn while it is dragged or counts down must not flicker.
-        if let Some(sheet) = Sheet::new(width, height) {
+        // In memory first: a card that is redrawn while it is dragged or counts down must not flicker. The frames have
+        // nothing to draw: an empty sheet would cover their colour (WM_ERASEBKGND) with black.
+        if let Some(sheet) = (!steps.is_empty()).then(|| Sheet::new(width, height)).flatten() {
             draw(sheet.dc, &steps, scale);
             unsafe {
                 let _ = BitBlt(on.2, 0, 0, width, height, Some(sheet.dc), 0, 0, SRCCOPY);

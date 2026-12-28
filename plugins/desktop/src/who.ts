@@ -1,10 +1,10 @@
 /**
- * Who asked for a task, for the card ("Asked by Linux (A6000-CG2), agent copilot") and to know whether the next task is
- * from the same one. Every way to start a task has exactly one question to the user, this card, so everything another
- * question would have said must be on it.
+ * Who asked for a task, for the card ("Asked by Linux (A6000-CG2)") and to know whether the next task is from the same
+ * one. Every way to start a task has exactly one question to the user, this card, so everything another question would
+ * have said must be on it.
  *
- * Nothing a caller writes about itself counts: a machine of the Portal network is named by pkm.portal-network, a Chat by
- * pkm.chat, an agent on this computer by the kernel's stamp, a plugin by the kernel's record (asker.ts).
+ * Nothing a caller writes about itself counts. The kernel stamps which machine of the Portal network, which turn of a PKM
+ * Chat or which agent session is behind the call; Portal and PKM Chat know the names. A plugin: asker.ts.
  */
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import { clean } from "./request.js";
@@ -19,8 +19,8 @@ export interface Who {
   kind: "chat" | "machine" | "agent" | "plugin";
 }
 
-const SHORT = { en: { chat: "this Chat", agent: "this agent", chatNamed: (t: string) => `the Chat “${t}”`, plain: "PKM Chat", someAgent: "an agent on this computer", elsewhere: "an agent on another of your computers", agentAt: (a: string) => `, agent ${a}` },
-  "zh-hans": { chat: "这个 Chat", agent: "这个智能体", chatNamed: (t: string) => `Chat“${t}”`, plain: "PKM Chat", someAgent: "这台电脑上的一个智能体", elsewhere: "你另一台电脑上的一个智能体", agentAt: (a: string) => `，智能体 ${a}` } };
+const SHORT = { en: { chat: "this Chat", agent: "this agent", chatNamed: (t: string) => `the Chat “${t}”`, plain: "PKM Chat", someAgent: "an agent on this computer", elsewhere: "an agent on another computer" },
+  "zh-hans": { chat: "这个 Chat", agent: "这个智能体", chatNamed: (t: string) => `Chat“${t}”`, plain: "PKM Chat", someAgent: "这台电脑上的一个智能体", elsewhere: "另一台电脑上的一个智能体" } };
 
 const PORTAL = "pkm.portal-network", CHAT = "pkm.chat";
 /** `mcp:external/copilot:1a2b` → `copilot`. */
@@ -29,24 +29,41 @@ const from = (info: CallInfo, id: string) => info.caller === id || info.actor ==
 export const isPortal = (info: CallInfo) => from(info, PORTAL);
 export const isChat = (info: CallInfo) => from(info, CHAT);
 
-export async function whoAsks(ctx: PluginContext, info: CallInfo, tool: string, args: unknown, lang: Lang): Promise<Who> {
-  const w = SHORT[lang];
+/** The kernel's stamp of the agent behind a call (`AgentClient` of SDK 1.106). */
+interface Client { id?: string; session?: string; peer?: string; execution?: { id: string; owner: string } }
+
+export async function whoAsks(ctx: PluginContext, info: CallInfo, lang: Lang): Promise<Who> {
+  const w = SHORT[lang], client = (info as { client?: Client | null }).client ?? {};
   if (isPortal(info)) {
-    // Which machine this call is for: only Portal knows. An older PKM cannot say it.
-    const r = await ctx.call<{ from?: { hostId: string; alias: string; machine: string; user?: string; actor?: string } | null }>("pkm.portal", "call.from", { tool, arguments: args ?? {} }, { deadlineMs: 5000 }).catch(() => null);
-    const m = r?.from;
-    if (!m) return { name: w.elsewhere, short: w.agent, kind: "machine" };
-    const alias = clean(m.alias, 40), machine = clean(m.machine, 40), agent = agentName(m.actor);
-    const name = `${alias}${machine && machine.toLowerCase() !== alias.toLowerCase() ? ` (${machine})` : ""}`;
-    return { key: `machine:${m.hostId}:${m.actor ?? ""}`, name: `${name}${agent ? w.agentAt(agent) : ""}`, short: name, kind: "machine" };
+    // An older kernel does not say which machine.
+    const known = client.peer ? await ctx.call<{ identity?: { alias?: string; machine?: string } }>("pkm.portal", "nodes.card", { node: client.peer }, { deadlineMs: 5000 }).catch(() => null) : null;
+    const alias = clean(known?.identity?.alias, 40), machine = clean(known?.identity?.machine, 40);
+    if (!client.peer || !alias && !machine) return { ...(client.peer ? { key: `machine:${client.peer}` } : {}), name: w.elsewhere, short: w.agent, kind: "machine" };
+    const name = !alias ? machine : machine && machine.toLowerCase() !== alias.toLowerCase() ? `${alias} (${machine})` : alias;
+    return { key: `machine:${client.peer}`, name, short: name, kind: "machine" };
   }
   if (isChat(info)) {
-    const r = await ctx.call<{ chat?: { id: string; title?: string } | null }>("pkm.chat", "desktop.asker", { arguments: args ?? {} }, { deadlineMs: 5000 }).catch(() => null);
+    const turn = client.execution?.owner === CHAT ? client.execution.id : undefined;
+    const r = turn ? await ctx.call<{ chat?: { id: string; title?: string } | null }>("pkm.chat", "desktop.asker", { executionId: turn }, { deadlineMs: 5000 }).catch(() => null) : null;
     const title = clean(r?.chat?.title, 60);
     return { ...(r?.chat?.id ? { key: `chat:${r.chat.id}` } : {}), name: title ? w.chatNamed(title) : w.plain, short: w.chat, kind: "chat" };
   }
-  const actor = info.origin ?? info.actor, agent = agentName(actor), client = (info as { client?: { id?: string; session?: string } | null }).client, session = client?.session ?? client?.id;
+  const agent = agentName(info.origin ?? info.actor), session = client.session ?? client.id;
   return { ...(session ? { key: `session:${session}` } : {}), name: agent || w.someAgent, short: w.agent, kind: "agent" };
+}
+
+const REFUSED_MS = 10 * 60_000;
+/**
+ * After the user said no to another machine it cannot ask again for a while. The card is the only question for those, so
+ * Portal's own rest after a no does not count here.
+ */
+export class Refused {
+  private readonly until = new Map<string, number>();
+  say(who: Who | undefined, now = Date.now()) { if (who?.kind === "machine") this.until.set(who.key ?? "machine", now + REFUSED_MS); }
+  /** Minutes left, 0: it may ask. */
+  minutes(who: Who | undefined, now = Date.now()): number {
+    return who?.kind === "machine" ? Math.max(0, Math.ceil(((this.until.get(who.key ?? "machine") ?? 0) - now) / 60_000)) : 0;
+  }
 }
 
 /** The user allowed the next tasks of the same asker too, until then. In memory only: it ends with PKM. */

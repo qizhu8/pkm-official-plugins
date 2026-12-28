@@ -376,24 +376,28 @@ test("the way of the mouse to the task list pauses for a moment only; a click el
 /** pkm.chat or pkm.portal-network as the kernel would show them: they call the tool, and know who that is for. */
 const between = (id, capability, method, answer) => ({ manifest: { schema: "pkm.plugin/v3", id, name: id, description: "stand-in", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js", provides: { capabilities: { [capability]: 1 } }, files: {} },
   definition: { capabilities: { [capability]: { [method]: answer } } } });
-const ask = (env, id, args) => env.definition.tools.desktop_task(args, null, { caller: id, actor: `plugin:${id}` });
+const ask = (env, id, args, client) => env.definition.tools.desktop_task(args, null, { caller: id, actor: `plugin:${id}`, client });
 
 test("from another machine: the card names it, and it is the only question", { skip }, async t => {
-  const from = { hostId: "h1", alias: "Linux", machine: "A6000-CG2", user: "yu", actor: "mcp:external/copilot" };
-  const portal = between("pkm.portal-network", "pkm.portal", "call.from", ({ tool, arguments: a }) => ({ from: tool === "desktop_task" && a.goal === "Tidy up" ? from : null }));
+  const portal = between("pkm.portal-network", "pkm.portal", "nodes.card", ({ node }) => { if (node !== "h1") throw new Error("NOT_A_MEMBER"); return { identity: { hostId: "h1", alias: "Linux", machine: "A6000-CG2" } }; });
   const env = await setup(t, [finish], { plugins: [portal] });
-  await ask(env, "pkm.portal-network", { goal: "Tidy up" });
+  await ask(env, "pkm.portal-network", { goal: "Tidy up" }, { peer: "h1", by: "pkm.portal-network" });
   const c = await card(env, "grant");
-  assert.equal(c.caption, "Asked by Linux (A6000-CG2), agent copilot");
+  assert.equal(c.caption, "Asked by Linux (A6000-CG2)");
   assert.equal(c.rows.find(r => r.id === "next").text.replace(/\d\d:\d\d/, "T"), "Also allow the next tasks of Linux (A6000-CG2) until T");
   assert.equal(env.host.approvals("pending").length, 1, "one approval, the same as the card");
+  await env.click("grant", "deny");
+  await wait(100);
+  await assert.rejects(ask(env, "pkm.portal-network", { goal: "Tidy up, please" }, { peer: "h1" }), /REFUSED_RECENTLY: .*Linux \(A6000-CG2\).* 10 min/, "a no is a no for a while");
+  await ask(env, "pkm.portal-network", { goal: "Other" }, { peer: "h2" });
+  assert.equal((await card(env, "grant")).caption, "Asked by an agent on another computer", "a name nobody vouches for is not shown");
   await env.click("grant", "deny");
 });
 
 test("the next tasks of the same Chat are allowed only if the user said so on the card, only for it, and until they stop something", { skip }, async t => {
   let chat = { id: "c1", title: "Invoices" };
-  const env = await setup(t, Array(8).fill(finish), { plugins: [between("pkm.chat", "pkm.chat", "desktop.asker", () => ({ chat }))] });
-  const task = async (goal, options = {}) => { const { taskId } = await ask(env, "pkm.chat", { goal, ...options }); await wait(60); return { taskId, asked: (await state(env)).overlay.card?.card === "grant" }; };
+  const env = await setup(t, Array(8).fill(finish), { plugins: [between("pkm.chat", "pkm.chat", "desktop.asker", ({ executionId }) => ({ chat: executionId === "turn-1" ? chat : null }))] });
+  const task = async (goal, options = {}) => { const { taskId } = await ask(env, "pkm.chat", { goal, ...options }, { execution: { id: "turn-1", owner: "pkm.chat" } }); await wait(60); return { taskId, asked: (await state(env)).overlay.card?.card === "grant" }; };
   const over = id => env.until(id, x => ["done", "stopped", "denied"].includes(x.state)).then(async x => { await wait(60); return x; });
   let r = await task("One");
   assert.equal((await card(env, "grant")).caption, "Asked by the Chat “Invoices”");

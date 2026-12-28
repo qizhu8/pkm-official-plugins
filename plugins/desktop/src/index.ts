@@ -24,7 +24,7 @@ import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.j
 import { OWN_CHAT, PRIVILEGE as TEAMS, TeamsAccess } from "./teams.js";
 import { systemLang, words, type Lang } from "./text.js";
 import { costLine, total } from "./usage.js";
-import { isChat, isPortal, NextTasks, whoAsks, type Who } from "./who.js";
+import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
 
 export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
@@ -55,7 +55,7 @@ export function createPlugin(options: Options = {}) {
   const sessions = new Map<string, DesktopTask>();
   const timing: Timing = { grantTimeoutMs: 5 * 60_000, approveTimeoutMs: 2 * 60_000, ...options.timing };
   const lang = options.lang ?? systemLang();
-  const next = new NextTasks();
+  const next = new NextTasks(), refused = new Refused();
   const saveTimers = new Map<string, NodeJS.Timeout>();
 
   async function settings(): Promise<Settings> {
@@ -127,8 +127,8 @@ export function createPlugin(options: Options = {}) {
     }
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
     const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
-      allowNext: until => next.allow(who?.key, until, goal.apps) });
-    link.onEvent(e => { if (e.event === "stop" || e.event === "card" && e.card === "grant" && e.button === "deny") next.end(); });
+      allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
+    link.onEvent(e => { if (e.event === "stop") next.end(); });
     // The emergency stop means everything PKM does on this screen.
     link.onEvent(e => { if (e.event === "stop" && e.reason !== "overlay") void teams.endAll().catch(error => ctx.log.warn(`turning Teams access off: ${(error as Error).message}`)); });
     tasks.set(task.id, task);
@@ -162,6 +162,8 @@ export function createPlugin(options: Options = {}) {
   }
 
   async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker }, fromChat: boolean, who?: Who) {
+    const minutes = refused.minutes(who);
+    if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
     const task = await open(goal, s, choice.label, who, fromChat);
@@ -298,7 +300,7 @@ export function createPlugin(options: Options = {}) {
         const goal = String(args?.goal ?? "").trim();
         if (!goal) throw new Error("goal is required");
         const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps },
-          isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), await whoAsks(ctx, info ?? {} as CallInfo, "desktop_task", args, lang));
+          isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), await whoAsks(ctx, info ?? {} as CallInfo, lang));
         return { ...summary(task), message: words("en").grantStop };
       },
       desktop_task_status: async (args: any, _c, info) => {
@@ -369,7 +371,6 @@ export function createPlugin(options: Options = {}) {
         "teams.end": async (_args: any, _c, info) => { await teams.end(await askerOf(ctx, info, TEAMS)); return { access: "off" }; },
         "user.grant": (args: any, _c, info) => {
           const by = needUser(info, args);
-          if (args?.decision !== "allow") next.end();
           const ok = find(args?.taskId).decideGrant(args?.decision === "allow", by, { minutes: Number(args?.minutes) || undefined, screen: Number(args?.screen) || undefined, next: args?.next === true });
           if (!ok) throw new Error("this task is not waiting for your permission");
           return { decided: true };
@@ -431,7 +432,7 @@ export function createPlugin(options: Options = {}) {
           const model = info.caller ?? "the calling agent's model";
           // With a goal it can finish it is a task: allowed until it ends. Without one it is allowed for a time.
           const goal = typeof args.goal === "string" ? clean(args.goal, 2000) : "";
-          const who = await whoAsks(ctx, info, "session.open", args, lang);
+          const who = await whoAsks(ctx, info, lang);
           const task = await open({ goal: goal || String(args.title), apps: args.apps?.allow, kind: goal ? "task" : "session" }, s, model, info.caller ? { ...who, key: `plugin:${info.caller}`, name: who.kind === "agent" ? info.caller : who.name } : who);
           tasks.delete(task.id);
           sessions.set(task.id, task);
@@ -476,4 +477,4 @@ export { Talk } from "./talk.js";
 export { bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { callUsage, costLine, estimateInput, pictureTokens } from "./usage.js";
 export { grantCard } from "./desktop.js";
-export { NextTasks } from "./who.js";
+export { NextTasks, Refused } from "./who.js";

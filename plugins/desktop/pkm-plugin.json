@@ -364,12 +364,12 @@
       "zh-hans": "一个单独的助手程序（本插件中的 pkm-desktop-helper.exe）在 PKM 沙箱之外查看屏幕并使用鼠标和键盘——沙箱本身做不到这些。它不联网，也不保存任何东西；屏幕画面只发给你选择的模型。"
     },
     "next": {
-      "en": "Installing adds the plugin and its helper (about 1 MB). Nothing runs until a PKM Chat task asks and you click Allow on your screen.",
-      "zh-hans": "安装会添加插件及其助手（约 1 MB）。在 PKM Chat 任务请求并且你在屏幕上点击“允许”之前，什么都不会运行。"
+      "en": "Installing adds the plugin and its helper (about 2 MB). Nothing runs until a PKM Chat task asks and you click Allow on your screen.",
+      "zh-hans": "安装会添加插件及其助手（约 2 MB）。在 PKM Chat 任务请求并且你在屏幕上点击“允许”之前，什么都不会运行。"
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "b5d1f4dcdf9d2b72f56bc62d011f53930a70f035045ada84b85da7ce7119f41e",
-    "dist/index.js": "cffcdb52336e6ce6e9fbabd024483a62c63389620f3b591e6c0af2ab8b20cae5"
+    "bin/win32-x64/pkm-desktop-helper.exe": "2a1e787a756d076c363272768ce0a708632142a9eec7d39b53384c355c0f2d28",
+    "dist/index.js": "0f0732a451cc2d6c2074ad6bae64c51466709fb689769175150d59c9ab42dfe5"
   }
 }
