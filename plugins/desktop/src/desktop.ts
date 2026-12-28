@@ -44,7 +44,7 @@ export interface StepRecord {
   moved?: boolean;
 }
 
-export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop" | "limit"; text?: string }
+export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop" | "limit"; text?: string; /** It goes on by itself when the user leaves the computer alone. */ auto?: boolean }
 export interface ConfirmView { confirmId: string; kind: ConfirmKind; sensitive: SensitiveKind; label: string; why?: string; deadline?: number }
 
 /** A screen of the user's, as the helper lists it. */
@@ -70,6 +70,8 @@ export interface TaskRecord {
   allowed?: { at: number; by: string; until?: number };
   /** A session's time (never on a task). */
   grant?: { minutes: number; expiresAt: number; by: string };
+  /** It goes on by itself when the user leaves the computer alone (setting). */
+  continues?: boolean;
   /** What the model used, and how much it may before PKM asks. */
   usage: Usage;
   /** Where the model comes from, and which ones really answered as far as that is known. */
@@ -94,11 +96,11 @@ export interface TaskRecord {
 }
 
 export interface Settings {
-  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; speed: string; blockedApps: string[]; allowedApps: string[];
+  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; continueByItself: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
   model: string; maxSteps: number; waitMinutes: number;
 }
 export const DEFAULTS: Settings = {
-  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30,
+  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30, continueByItself: true,
   blockedApps: ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe",
     "SecHealthUI.exe", "SystemSettings.exe", "Code.exe", "1Password", "Bitwarden", "KeePass", "LastPass", "Dashlane", "Credential Manager", "bank",
     "银行", "PayPal", "支付宝"],
@@ -181,7 +183,7 @@ export interface GrantAsk {
   apps?: string[];
   who?: string;
   model: string;
-  settings: Pick<Settings, "grantMinutes" | "workMinutes" | "maxTokens">;
+  settings: Pick<Settings, "grantMinutes" | "workMinutes" | "maxTokens" | "continueByItself">;
   displays?: Display[];
   /** Offer to allow the next tasks of the same one too. */
   next?: { short: string; until: number };
@@ -189,6 +191,13 @@ export interface GrantAsk {
   minuteMs?: number;
 }
 
+/** A promise and what fulfils it. */
+function later<T>() {
+  let resolve!: (value: T) => void;
+  return { promise: new Promise<T>(r => { resolve = r; }), resolve };
+}
+/** How to stop and what the mouse does, in one line. */
+const stopLine = (s: Pick<Settings, "continueByItself">, w: ReturnType<typeof words>) => s.continueByItself ? w.grantStop : w.grantStopOnly;
 const sessionTimes = (minutes: number) => [...new Set([minutes, 15, 60, 120])].filter(m => m >= 5 && m <= 480).sort((a, b) => a - b);
 
 /**
@@ -206,12 +215,12 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
     const who = ask.who ?? "PKM";
     return { ...base, caption: words(lang).ask.feature, title: fill(w.sessionTitle, { who, time: clock(now + settings.grantMinutes * minute, lang) }), rows: [
       text(fill(w.sessionFor, { goal: ask.goal })), { style: "choice", id: "minutes", text: w.sessionUntil, value: String(settings.grantMinutes), items: sessionTimes(settings.grantMinutes).map(m => ({ id: String(m), label: clock(now + m * minute, lang) })) },
-      apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(w.grantStop)] };
+      apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.goal }, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
     note(fill(w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
-    ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(w.grantStop)] };
+    ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w))] };
 }
 
 interface Decision { allow: boolean; by: string; minutes?: number; screen?: number; next?: boolean }
@@ -286,7 +295,7 @@ export class DesktopTask {
     private readonly around: Around = {},
   ) {
     this.minute = timing.minuteMs ?? 60_000;
-    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -352,7 +361,7 @@ export class DesktopTask {
     }
     if (next && d.next) this.around.allowNext!(next.until);
     const begun = await this.link.request<{ only?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit,
-      speed: this.settings.speed, title: this.record.goal.slice(0, 2000), labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(d.screen ? { screen: d.screen } : {}) });
+      speed: this.settings.speed, title: this.record.goal.slice(0, 2000), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(d.screen ? { screen: d.screen } : {}) });
     if ((begun?.only ?? 0) !== limit.length) {
       await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
       return false;
@@ -363,7 +372,7 @@ export class DesktopTask {
       const minutes = d.minutes ?? this.settings.grantMinutes;
       grant = { minutes, expiresAt: Date.now() + minutes * this.minute, by: d.by };
     }
-    this.setState("running", { allowed, ...(grant ? { grant } : {}), startedAt: Date.now() }, true);
+    this.goOn("", { allowed, ...(grant ? { grant } : {}), startedAt: Date.now() }, true);
     if (grant) this.scheduleEnd();
     return true;
   }
@@ -421,7 +430,7 @@ export class DesktopTask {
     const until = (lang: Lang) => clock(Date.now() + minutes * this.minute, lang);
     const title = (w: typeof en, lang: Lang) => (task ? `${w.grantTitle} ${goal}` : fill(w.sessionTitle, { who: who ?? "PKM", time: until(lang) })).slice(0, 480);
     const lines = (w: typeof en, lang: Lang) => [...(who && task ? [fill(w.grantFrom, { who })] : []), ...(task ? [] : [fill(w.sessionFor, { goal })]), this.record.apps?.length ? fill(w.grantAppsOnly, { apps: this.record.apps.join(", ") }) : w.grantApps,
-      fill(w.grantModel, { model: ask.model }), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, w.grantStop].join(lang === "en" ? " " : "");
+      fill(w.grantModel, { model: ask.model }), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
     const by = this.record.asker ? "plugin" : kind === "machine" ? "remote" : "agent", name = who ?? ask.model;
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
       title: title(en, "en"), action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, ...(task ? {} : { minutes }) }, operationId: `grant:${this.record.id}`,
@@ -459,29 +468,45 @@ export class DesktopTask {
   private onHelperEvent(e: HelperEvent) {
     const w = words(this.lang);
     switch (e.event) {
+      // Until Resume: Pause on the screen or the keyboard, the screen that is gone, or "Continue by itself" is off.
       case "takeover":
-        if (this.record.state === "running" || this.record.state === "confirm") {
+        this.disturbed = true;
+        if (this.record.state === "running" || this.record.state === "confirm" || this.waitsForUser) {
           this.confirmDecision?.({ decision: "stop", by: "user:takeover" });
-          // Only a running step goes on by itself after a drag; a review that was stopped does not.
-          this.mayGoOn = this.record.state === "running" && (e.reason === "mouse" || e.reason === "click");
-          this.setState("paused", { banner: { kind: "takeover", text: e.reason === "screen-gone" ? w.screenGone : w.takeover }, reason: String(e.reason ?? "mouse") });
+          void this.hideYours();
+          const own = e.reason === "overlay" || e.reason === "shortcut";
+          this.setState("paused", { banner: own ? { kind: "user" } : { kind: "takeover", text: e.reason === "screen-gone" ? w.screenGone : w.takeover }, reason: String(e.reason ?? "mouse") });
         } else if (this.handing && !this.open) {
           this.tookOver = true;
         }
         break;
+      // The user uses the computer, or left it alone again.
+      case "user":
+        this.userBusy = e.busy ? { long: e.long === true, own: e.own === true } : null;
+        if (e.busy) {
+          this.disturbed = true;
+          this.held?.(true);
+          if (this.record.state === "running" || this.waitsForUser) this.goOn("");
+        } else {
+          this.held?.(false);
+          void this.hideYours();
+          if (this.waitsForUser) this.goOn("the user left the computer alone");
+        }
+        break;
+      // They click or type in the window PKM uses. Asked once.
+      case "same-window":
+        this.yours = true;
+        void this.link.request("card", { card: "yours", kind: "idle", caption: w.ask.feature, title: w.yoursTitle, copy: w.copy, copied: w.copied, rows: [{ style: "text", text: w.yoursText }],
+          buttons: [{ id: "go", label: w.yoursGo, primary: true }, { id: "take", label: w.yoursTake }] }).catch(() => undefined);
+        break;
       case "lock":
+        this.disturbed = true;
         // A request stays: it waits for the user anyway.
         if (this.handing && !this.open) this.tookOver = true;
         else if (!this.final && !this.open && this.record.state !== "needs-grant") {
           this.confirmDecision?.({ decision: "stop", by: "user:lock" });
           this.setState("paused", { banner: { kind: "lock" }, reason: "lock" });
         }
-        break;
-      // The user put a window of the task on another screen: it goes on there when their hand is still.
-      case "goes-on":
-        if (this.record.state !== "paused" || this.record.banner?.kind !== "takeover" || !this.mayGoOn) break;
-        this.goingOn = e.soon === true;
-        this.setState("paused", { banner: { kind: "takeover", text: this.goingOn ? w.goesOn : w.takeover } });
         break;
       case "moved": {
         const step = this.record.steps[this.record.steps.length - 1];
@@ -496,7 +521,6 @@ export class DesktopTask {
         this.around.keepPlace?.(String(e.layout ?? ""), e.place);
         break;
       case "resume":
-        if (e.by === "drag" && !(this.goingOn && this.mayGoOn && !this.open && this.record.banner?.kind === "takeover")) break;
         // The shortcut is no answer to a question, and touching the task list is no click on Done.
         if (!this.open || this.open.request.type === "do" && e.by !== "list") void this.resume(`user:${String(e.by ?? "overlay")}`);
         break;
@@ -511,6 +535,10 @@ export class DesktopTask {
           else void this.link.request("card.hide", { card }).catch(() => undefined);
         } else if (card === "ended") {
           void this.link.request("card.hide", { card }).catch(() => undefined);
+        } else if (card === "yours") {
+          void this.hideYours();
+          if (button === "go") void this.resume("user:screen");
+          else void this.pause("user:screen");
         } else if (card === "idle" && button === "resume") {
           void this.resume("user:screen");
         } else if (this.open?.request.id === card) {
@@ -533,7 +561,8 @@ export class DesktopTask {
   // ---- control ----------------------------------------------------------------------------------------------------
 
   async pause(by: string) {
-    if (this.final || this.open || this.handing || this.record.state === "paused") return;
+    if (this.final || this.open || this.handing || this.record.state === "paused" && !this.waitsForUser) return;
+    this.disturbed = true;
     this.confirmDecision?.({ decision: "stop", by });
     await this.link.request("control", { action: "pause" }).catch(() => undefined);
     this.setState("paused", { banner: { kind: "user" }, reason: by });
@@ -552,8 +581,7 @@ export class DesktopTask {
     if (!by.startsWith("agent:")) this.outside = this.blocked = 0;
     await this.link.request("control", { action: "resume" }).catch(() => undefined);
     await this.link.request("card.hide", { card: "*" }).catch(() => undefined);
-    this.mayGoOn = this.goingOn = false;
-    this.setState("running", { banner: null, reason: `resumed by ${by}` });
+    this.goOn(`resumed by ${by}`);
     return true;
   }
 
@@ -619,9 +647,31 @@ export class DesktopTask {
     this.spent = add(this.spent, u);
     this.changed();
   }
-  /** The user's drag of a window may let it go on (`mayGoOn`), and does so soon. */
-  private mayGoOn = false;
-  goingOn = false;
+  private userBusy: { long: boolean; own: boolean } | null = null;
+  /** It is PKM's turn: it works, or waits while the user still uses the computer. */
+  private goOn(reason: string, extra: Partial<TaskRecord> = {}, durable = false) {
+    const w = words(this.lang), b = this.userBusy;
+    if (b) this.setState("paused", { ...extra, banner: { kind: "takeover", auto: true, text: b.own ? w.waitsOwn : b.long ? w.waitsLong : w.waits }, reason: "mouse" }, durable);
+    else this.setState("running", { ...extra, banner: null, ...(reason ? { reason } : {}) }, durable);
+  }
+  /** Until it is PKM's turn. False: the task is over, or something else has to happen first. */
+  async myTurn(): Promise<boolean> {
+    while (!this.final && this.record.state !== "running" && !this.open && !this.handing) await this.waitChange(1000);
+    return this.record.state === "running";
+  }
+  /** Something came in between since PKM last looked: what it plans is checked against the screen before it is done. */
+  private disturbed = false;
+  /** A countdown stands still while the user moves the mouse. */
+  private held: ((busy: boolean) => void) | null = null;
+  /** The card that asks whether the user takes over is on the screen. */
+  private yours = false;
+  private async hideYours() {
+    if (!this.yours) return;
+    this.yours = false;
+    await this.link.request("card.hide", { card: "yours" }).catch(() => undefined);
+  }
+  /** Paused only while the user uses the computer. */
+  get waitsForUser(): boolean { return this.record.state === "paused" && this.record.banner?.auto === true; }
   /** Esc twice, the shortcut or Stop on the screen: nothing moves any more. */
   private emergency = false;
   private wentBack = false;
@@ -650,9 +700,9 @@ export class DesktopTask {
       this.tokensBefore = total(this.record.usage);
       this.limits = { tokens: this.tokensBefore + this.settings.maxTokens, ms: this.workedMs + this.settings.workMinutes * this.minute, steps: this.record.step + this.settings.maxSteps };
       this.warned = false;
-      await this.link.request("control", { action: "resume" }).catch(() => undefined);
+      await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
       if (this.final) return false;
-      this.setState("running", { banner: null, reason: `goes on by ${a.by}` });
+      this.goOn(`goes on by ${a.by}`);
       return true;
     }
     if (a.action !== "end") {
@@ -684,6 +734,8 @@ export class DesktopTask {
 
   private async look(options: LookOptions = {}): Promise<Frame> {
     this.setPanelPhase("looking");
+    // What comes in between from now on is after this look.
+    this.disturbed = this.userBusy !== null;
     const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0, ...(options.image ? { image: options.image } : {}), ...(options.screen ? { screen: options.screen } : {}),
       uiTree: options.uiTree === false ? null : { maxNodes: 150, depth: 12 } }, 20_000);
     await this.releaseFrame();
@@ -732,6 +784,14 @@ export class DesktopTask {
     return { actions: out };
   }
 
+  private telling() { return (this.tree?.nodes ?? []).filter(n => n.role !== "tool tip" && n.role !== "status bar"); }
+  /** The window and everything in it that means something, to see whether it changed. Not the focus, tips and clocks. */
+  private print(): string {
+    const f = this.frame?.foreground;
+    const time = (t: string | undefined) => (t ?? "").replace(/\b\d{1,2}:\d{2}(:\d{2})?\b|\b\d+ ?(s|sec|seconds?|min|minutes?) ago\b/gi, "");
+    return JSON.stringify([f?.app, f?.title, this.telling().map(n => [n.role, time(n.name), time(n.value), (n as { state?: string }).state, n.enabled])]);
+  }
+
   /** `ownAgent`: PKM's own loop, which may use `open` and works without pictures; then a review waits for one. */
   async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false): Promise<ActV2Result> {
     this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
@@ -740,9 +800,11 @@ export class DesktopTask {
     const known = ownAgent && Array.isArray(actions) ? actions.filter(a => a?.type !== "open") : actions;
     const problems = Array.isArray(known) && !known.length && actions.length ? [] : checkParamsV2("act", { sessionId: this.id, actions: known, intent }, bounds);
     if (problems.length) return { status: "failed", results: [], reason: problems.join("; ") };
+    // The user uses the computer just now: it waits for them, and looks whether the step is still right.
+    if (this.waitsForUser) await this.myTurn();
     if (this.record.state !== "running" || this.open || this.handing) return { status: "paused", results: [], reason: `the task is ${this.record.state}` };
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
-    const resolved = this.resolve(actions);
+    let resolved = this.resolve(actions);
     if (resolved.error) return { status: "failed", results: [], reason: resolved.error };
     const pointed = resolved.actions.some(a => (typeof a.x === "number" || Array.isArray(a.path)) && a.space !== "screen");
     if (ownAgent && pointed && !this.pictured) return { status: "failed", results: [], reason: `${NEEDS_PICTURE}: x and y are pixels of a picture, and you have none of the screen as it is now; the next message has one` };
@@ -757,6 +819,26 @@ export class DesktopTask {
       this.changed(true);
       return r;
     };
+
+    // What the model saw when it decided this step.
+    const seen = this.print(), before = this.telling();
+    /** After the user did something: whether everything is as the model saw it, and where the elements are now. */
+    const asItWas = async (): Promise<boolean> => {
+      if (!this.disturbed) return true;
+      const pictured = this.pictured;
+      const now = await this.look({ settleMs: 100, image: { what: "none" } }).catch(() => null);
+      if (!now || this.record.steering.length || this.print() !== seen || (pointed || (this.tree?.nodes.length ?? 0) < 12) && now.changed > 0.01) return false;
+      // The same elements in the same order: each has a new id in this look.
+      const there = this.telling(), ids = new Map(before.map((n, i) => [n.id, there[i].id]));
+      const again = this.resolve(actions.map(a => { const id = ids.get((a as { element?: string }).element ?? ""); return id ? { ...a, element: id } as Action : a; }));
+      if (again.error) return false;
+      this.pictured = pictured;
+      resolved = { actions: again.actions.map((a, i) => ({ ...a, ...(resolved.actions[i].reviewed ? { reviewed: true } : {}) })) };
+      return true;
+    };
+    const changedMeanwhile = (approved: boolean): ActV2Result => ({ status: "interrupted", results: [],
+      reason: `the user used the computer before this step ran, and the screen is not as it was. NOTHING WAS SENT${approved ? "; what they allowed was for the screen before, they will be asked again" : ""}. Plan again from what you see now` });
+    if (!(await asItWas())) return finish(changedMeanwhile(false));
 
     // What is under each pointer action, and what receives typing.
     const pointerIndex = resolved.actions.map((a, i) => (typeof a.x === "number" && a.type !== "annotate" ? i : -1)).filter(i => i >= 0);
@@ -776,11 +858,12 @@ export class DesktopTask {
     if (verdict.level !== "ok") {
       step.review = { level: verdict.level, kind: verdict.kind };
       const decided = await this.confirm(verdict, resolved.actions, pointerIndex);
+      if (decided.decision === "proceed" && !(await this.myTurn()) && this.final) return { status: "paused", results: [], reason: "the task ended" };
       step.review.decided = decided.decision === "proceed" ? "proceed" : decided.by === "timeout" ? "timeout" : "stop";
       step.review.by = decided.by;
       if (decided.decision !== "proceed") {
         const takeover = decided.by === "user:takeover" || decided.by === "user:lock";
-        return finish({ status: takeover ? "interrupted" : "paused", results: [], reason: takeover ? "you took over before it ran" : "you stopped it; nothing ran" });
+        return finish({ status: takeover ? "interrupted" : "paused", results: [], reason: takeover ? "the user paused before it ran. NOTHING WAS SENT: when it goes on, look, and say the step again if it is still right" : "the user stopped it. Nothing was sent; do not do it unless they say so" });
       }
       if (this.record.state !== "running") return finish({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
       if (verdict.open) for (const a of resolved.actions) if (a.type === "open") a.reviewed = true;
@@ -789,8 +872,29 @@ export class DesktopTask {
     const policy = await this.authorize(intent, actions, frame.foreground.app);
     if (policy) return finish({ status: "denied", results: [], reason: policy });
 
-    const r = await this.link.request<any>("act", { actions: resolved.actions, speed: this.record.speed }, 120_000)
-      .catch((e: Error) => ({ status: "failed", results: [], reason: e.message }));
+    const approved = verdict.level !== "ok";
+    let r: any;
+    for (;;) {
+      // Before every try, also after the user's click on the card: is it still what was planned, and allowed?
+      if (!(await this.myTurn())) return this.final ? { status: "paused", results: [], reason: "the task ended" } : finish({ status: "paused", results: [], reason: `the task is ${this.record.state}. NOTHING WAS SENT` });
+      if (!(await asItWas())) return finish(changedMeanwhile(approved));
+      r = await this.link.request<any>("act", { actions: resolved.actions, speed: this.record.speed }, 120_000)
+        .catch((e: Error) => ({ status: "failed", results: null, reason: e.message }));
+      if (r.status !== "interrupted" && !(r.status === "paused" && r.reason === "paused")) break;
+      const at = (r.results ?? []).findIndex((x: { status: string }) => x.status !== "done");
+      if ((r.results ?? []).length && !(at === 0 && r.results[0].sent === false)) {
+        // Some of it is done: only the model can say what is left.
+        const names = actions.map(summarize), sent = r.results[at]?.sent !== false;
+        r.reason = `the user used the computer in the middle of this step. Done: ${names.slice(0, at).join("; ") || "nothing"}. ${sent ? `MAY HAVE BEEN SENT: ${names[at]}` : `NOT SENT: ${names[at]}`}${names.length > at + 1 ? `. Not begun: ${names.slice(at + 1).join("; ")}` : ""}. Look, and plan again`;
+        if (sent && approved) r.reason += ". Never do again what the user allowed once: look whether it happened";
+        break;
+      }
+      // Nothing of it was sent: once more when it is PKM's turn. The event about the user is here already, or comes now.
+      this.disturbed = true;
+      if (this.record.state === "running") await this.waitChange(300);
+    }
+    if (approved && r.status === "failed" && (r.results === null || (r.results as Array<{ status: string; sent?: boolean }>).some(x => x.status === "failed" && x.sent !== false)))
+      r.reason = `${r.reason}. IT MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status failed and say so`;
     // A window PKM never touches is in front: nothing for the user to do, the agent goes to the right one. If it never
     // does, it cannot do the task, and says so.
     if (r.status === "blocked") {
@@ -875,7 +979,7 @@ export class DesktopTask {
       if (step && spec.kind !== "app-limit") { step.status = "completed"; delete step.error; }
       this.handing = null;
       if (this.tookOver) this.setState("paused", { banner: { kind: "takeover", text: words(this.lang).takeover }, reason: "mouse" });
-      else this.setState("running", { banner: null, reason: `resumed by ${a.by}` });
+      else this.goOn(`resumed by ${a.by}`);
       return spec.steps ? "the user says they did it. Look at the screen: go on only if it is really done, else call handoff again and say what is missing"
         : `the user did this step themselves (${words("en").ask.kinds[spec.kind].short}); do not repeat it`;
     }
@@ -886,9 +990,9 @@ export class DesktopTask {
     this.asked = { kind: "", times: 0 };
     const a = await this.ask(spec, 1);
     if (a.action !== "text" && a.action !== "none") return this.ended(a, spec);
-    await this.link.request("control", { action: "resume" }).catch(() => undefined);
+    await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
     if (this.final) return "the task ended";
-    this.setState("running", { banner: null, reason: `answered by ${a.by}` });
+    this.goOn(`answered by ${a.by}`);
     if (a.action === "none") return "the user let you go on without an answer; do not guess: if you cannot go on without it, call done with status failed";
     return a.by.startsWith("agent:") ? `answer from the agent that started this task (not from the user): “${a.text}”` : `the user answered: “${a.text}”`;
   }
@@ -965,8 +1069,9 @@ export class DesktopTask {
 
   /** After the user said "done": PKM looks for the first time. What is still there, or undefined when the way is free. */
   private async leftToDo(spec: DoSpec): Promise<Left | undefined> {
-    await this.link.request("control", { action: "resume" }).catch(() => undefined);
+    await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
     this.changed();
+    while (this.userBusy && !this.final) await this.waitChange(200);
     const once = async (): Promise<Left | undefined> => {
       try {
         let frame = await this.look({ settleMs: 200, image: { what: "none" } });
@@ -1025,17 +1130,32 @@ export class DesktopTask {
       ...(target ? { near: { x: target.x, y: target.y } } : {}) }).catch(() => undefined);
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
     this.setState("confirm", { confirm: view });
-    const limit = countdown ? ms : this.timing.approveTimeoutMs;
-    const timer = new Promise<{ decision: "proceed" | "stop"; by: string }>(resolve =>
-      setTimeout(() => resolve(countdown ? { decision: "proceed", by: "countdown" } : { decision: "stop", by: "timeout" }), limit).unref?.());
-    const d = await Promise.race([decided, timer]);
+    const late = later<{ decision: "proceed" | "stop"; by: string }>();
+    let timer: NodeJS.Timeout | undefined;
+    const count = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => late.resolve(countdown ? { decision: "proceed", by: "countdown" } : { decision: "stop", by: "timeout" }), countdown ? ms : this.timing.approveTimeoutMs);
+      timer.unref?.();
+    };
+    // The way to the card's buttons is a movement of the mouse too: the countdown stands still for it, and starts over.
+    if (countdown) this.held = busy => {
+      if (busy) clearTimeout(timer); else count();
+      view.deadline = busy ? undefined : Date.now() + ms;
+      this.changed();
+      void this.link.request("card.deadline", { card: confirmId, deadline: view.deadline ?? null }).catch(() => undefined);
+    };
+    count();
+    if (this.userBusy) this.held?.(true);
+    const d = await Promise.race([decided, late.promise]);
+    clearTimeout(timer);
+    this.held = null;
     this.confirmDecision = null;
     await this.link.request("card.hide", { card: confirmId }).catch(() => undefined);
     this.record.confirm = null;
     if (this.record.state === "confirm") {
       if (d.decision === "proceed") {
         await this.link.request("overlay", { state: "working" }).catch(() => undefined);
-        this.setState("running");
+        this.goOn("");
       } else {
         await this.link.request("control", { action: "pause" }).catch(() => undefined);
         this.setState("paused", { banner: { kind: "user" }, reason: d.by === "timeout" ? "no decision" : "you stopped it" });

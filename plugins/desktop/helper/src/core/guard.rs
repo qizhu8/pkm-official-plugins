@@ -86,6 +86,10 @@ impl Interrupt {
             }
         }
     }
+    /// The user leaves the computer alone again: only their takeover is over, not a pause or a stop.
+    pub fn calm(&self) {
+        let _ = self.0.compare_exchange(Stop::Takeover as u8, Stop::None as u8, Ordering::SeqCst, Ordering::SeqCst);
+    }
     pub fn clear(&self) {
         self.0.store(0, Ordering::SeqCst);
     }
@@ -105,23 +109,27 @@ impl EscEsc {
     }
 }
 
-/// Physical mouse movement counts as taking over once it adds up to more than 6 px within 200 ms (a resting hand or a
-/// table bump does not); a button, the wheel or a key always does.
+/// Physical mouse movement counts once it leads more than 6 px away within 200 ms. A resting hand, a bump of the table and an
+/// optical mouse that trembles where it lies do not: to and fro adds up to nothing.
 #[derive(Default)]
 pub struct MouseMotion {
     start: u64,
-    moved: f64,
+    moved: (f64, f64),
 }
 
 impl MouseMotion {
     pub fn delta(&mut self, dx: i32, dy: i32, now: u64) -> bool {
         if now.saturating_sub(self.start) > 200 {
-            self.start = now;
-            self.moved = 0.0;
+            *self = MouseMotion { start: now, moved: (0.0, 0.0) };
         }
         // As f64: tablets and remote desktops report absolute positions, whose squares overflow i32.
-        self.moved += f64::from(dx).hypot(f64::from(dy));
-        self.moved > 6.0
+        self.moved = (self.moved.0 + f64::from(dx), self.moved.1 + f64::from(dy));
+        let far = self.moved.0.hypot(self.moved.1) > 6.0;
+        if far {
+            // The next movement counts for itself.
+            *self = MouseMotion { start: now, moved: (0.0, 0.0) };
+        }
+        far
     }
 }
 

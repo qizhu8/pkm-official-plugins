@@ -116,7 +116,7 @@ Call exactly one tool each turn:
 - ask_user: only the user knows or decides it. seen: the one value on the screen it is about.
 - handoff: only the user can do it: sign-in, password, code, captcha, admin prompt, a permission, or a step in a blocked app the task really needs. steps: exactly what to do.
 Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. Both bring the window to your screen by themselves: never drag it there. A blocked window in front (often PKM itself in VS Code) does not matter: do nothing in it.
-Ask before you guess an account, a user name or a recipient. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. Stop as soon as the goal is reached.`;
+Ask before you guess an account, a user name or a recipient. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. An outcome says what was sent: "nothing was sent" means it did not happen, do it when the screen is right; "may have been sent" means never do it again: look whether it happened, and if you cannot tell, end with done failed and say so. The user may use the computer in between; that is no reason to end. Stop as soon as the goal is reached.`;
 
 const N = { type: "number" }, S = { type: "string" };
 const ACTION_SCHEMA = {
@@ -194,7 +194,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   try {
     for (let turn = 0; !task.final; turn++) {
       // Wait while it is not ours to act. The user may have changed anything meanwhile.
-      while (!task.final && task.state !== "running") { await task.waitChange(1000); want ??= { why: "user", glance: WINDOW }; }
+      // After they only used the mouse for a moment a picture is needed only if something looks different.
+      while (!task.final && task.state !== "running") { want ??= { why: task.waitsForUser ? "went-wrong" : "user", glance: WINDOW }; await task.waitChange(1000); }
       if (task.final) return;
       const more = task.reached();
       if (more) { if (await task.askMore(more)) continue; return; }
@@ -294,8 +295,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           const { actions, error } = withRealIds(tidyActions(args.actions), tree), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
           const r = error ? { status: "failed", reason: error } : await task.act(actions, intent, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined, true);
           outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;
-          // The user took over while it started: it is there, or comes.
-          if (r.status === "interrupted" && actions.some(a => a?.type === "open")) outcome += "; it was already being opened: look for its window before you open it again";
+          // The user came in between while it started: it is there, or comes.
+          if (r.status === "interrupted" && /^the user used the computer in the middle/.test(r.reason ?? "") && actions.some(a => a?.type === "open")) outcome += "; it was already being opened: look for its window before you open it again";
           if (r.status === "handoff") { outcome += `; ${await task.handed()}`; want = { why: "user", glance: WINDOW }; }
           else if (r.reason?.startsWith(NEEDS_PICTURE)) { outcome = `not done: ${r.reason.slice(NEEDS_PICTURE.length + 2)}`; want = { why: "review", glance: WINDOW }; }
           else if (r.status !== "completed") want = { why: "went-wrong", glance: WINDOW };

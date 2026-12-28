@@ -66,29 +66,6 @@ test("the grant is one global approval: allowed in Activity › Approvals the ta
   assert.equal(env.host.approvals().find(a => a.id === asked.id).state, "cancelled", "decided on the screen: the approval is withdrawn");
 });
 
-test("moving the mouse during the countdown pauses the task; only the user resumes it", { skip }, async t => {
-  const env = await setup(t, [
-    () => act("Open Outlook", [{ type: "focus_app", app: "outlook" }]),
-    m => act("Send the draft", [{ type: "click", element: elementId(m, "Send") }]),
-  ], { countdownMs: 3000 });
-  const { taskId } = await env.start("Send the draft");
-  await env.click("grant", "allow");
-  await env.until(taskId, t => t.state === "confirm");
-  await env.helper().request("sim.physical", { kind: "mouse" });
-  const paused = await env.until(taskId, t => t.state === "paused" && t.steps.at(-1)?.review?.by);
-  assert.equal(paused.banner.kind, "takeover");
-  assert.equal(paused.steps.at(-1).review.by, "user:takeover");
-  assert.ok(!(await env.helper().request("sim.state")).log.includes("sent"));
-  // An agent cannot resume; steering does not resume a pause the user made.
-  await assert.rejects(env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" }, "test.model"), /only you can do this/);
-  await env.host.callTool("pkm.desktop", "desktop_task_steer", { taskId, message: "go on" });
-  assert.equal((await env.task(taskId)).state, "paused");
-  // The user's click (a client call) resumes it.
-  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
-  assert.equal((await env.task(taskId)).state, "running");
-  await env.host.call("pkm.desktop", "user.control", { taskId, op: "stop" });
-});
-
 test("a sensitive click the intent does not explain needs an approval and never runs by itself", { skip }, async t => {
   const env = await setup(t, [
     () => act("Open Outlook", [{ type: "focus_app", app: "outlook" }]),
@@ -150,43 +127,36 @@ test("one desktop task at a time; status explains what it waits for", { skip }, 
   assert.equal((await env.task(first.taskId)).state, "stopped");
 });
 
-test("the helper: the hand that just clicked Allow does not take over; later movement does; Esc twice stops", { skip }, async t => {
+test("the helper: it waits while the user uses the computer and says when it goes on; Esc twice stops", { skip }, async t => {
   const link = stdioLink(bin);
   t.after(() => link.kill());
   await link.ready;
-  const events = [];
-  link.onEvent(e => events.push(e.event));
-  await link.request("session.begin", { speed: "instant" });
-  await link.request("sim.physical", { kind: "mouse", respectGrace: true });
-  assert.deepEqual(events, [], "within 1.5 s of Allow");
-  await link.request("sim.physical", { kind: "mouse" });
-  assert.deepEqual(events, ["takeover"]);
-  const paused = await link.request("act", { actions: [{ type: "click", x: 100, y: 100 }] });
-  assert.equal(paused.status, "paused", "nothing runs while paused");
-  await link.request("control", { action: "resume" });
-  // The first Esc is a key like any other (it pauses); the second within 600 ms stops.
-  await link.request("sim.physical", { kind: "esc" });
-  assert.deepEqual(events, ["takeover", "takeover", "stop"]);
-});
-
-test("the helper: input without a device (a precision touchpad) takes over and stops, but never lets the agent go on", { skip }, async t => {
-  const link = stdioLink(bin);
-  t.after(() => link.kill());
-  await link.ready;
-  const events = [];
+  const events = [], seen = () => events.splice(0).map(e => [e.event, e.busy ?? e.by, e.reason, e.device].filter(x => x !== undefined));
+  const goesOn = async () => { for (let i = 0; i < 300 && !events.some(e => e.event === "user" && !e.busy); i++) await new Promise(r => setTimeout(r, 20)); };
   link.onEvent(e => events.push(e));
-  const seen = () => events.splice(0).map(e => [e.event, e.reason ?? e.by, e.device]);
-  await link.request("session.begin", {});
+  await link.request("session.begin", { speed: "instant" });
+  // Input without a device (some touchpads, other software) counts as theirs too.
   await link.request("sim.physical", { kind: "mouse", device: false, dx: 1 });
   assert.deepEqual(seen(), [], "a nudge that keeps the PC awake");
   await link.request("sim.physical", { kind: "mouse", device: false });
-  assert.deepEqual(seen(), [["takeover", "mouse", false]]);
-  await link.request("sim.physical", { kind: "resume", device: false });
-  assert.deepEqual(seen(), [], "software may not resume");
+  const refused = await link.request("act", { actions: [{ type: "click", x: 100, y: 100 }] });
+  assert.deepEqual([refused.status, refused.results], ["interrupted", []], "nothing runs while they use it");
+  const from = Date.now();
+  await goesOn();
+  assert.ok(Date.now() - from >= 850 && Date.now() - from < 2500);
+  assert.deepEqual(seen(), [["user", true, "mouse", false], ["user", false]]);
+  assert.equal((await link.request("act", { actions: [{ type: "click", x: 100, y: 100 }] })).status, "completed");
+  // Pause stays until Resume, and software may not resume.
   await link.request("sim.physical", { kind: "resume" });
-  assert.deepEqual(seen(), [["resume", "shortcut", undefined]]);
+  assert.deepEqual(seen(), [["takeover", "shortcut"]]);
+  await link.request("sim.physical", { kind: "mouse" });
+  await new Promise(r => setTimeout(r, 1300));
+  await link.request("sim.physical", { kind: "resume", device: false });
+  assert.deepEqual(seen(), []);
+  await link.request("sim.physical", { kind: "resume" });
+  assert.deepEqual(seen(), [["resume", "shortcut"]]);
   await link.request("sim.physical", { kind: "esc", device: false });
-  assert.deepEqual(seen(), [["stop", "esc-esc", undefined]], "it is still paused: Esc twice stops");
+  assert.deepEqual(seen(), [["stop", "esc-esc"]], "it is still paused: Esc twice stops");
 });
 
 // ---- the app limit ("Apps: only …"): checked by the helper right before each input ---------------------------------
@@ -424,12 +394,12 @@ for (const refuses of [false, true]) test(`panel session: ${refuses ? "older hel
   const { taskId } = await env.start("Reply in Outlook");
   assert.equal(panels.length, 0);
   await env.click("grant", "allow");
-  await env.until(taskId, t => t.state === "paused");
+  await env.until(taskId, t => t.state === "paused" && t.request);
   await new Promise(r => setTimeout(r, 250));
   assert.equal(panels[0].stop, "Press Esc twice to stop");
   assert.ok(panels.at(-1).steps.some(s => s.state === "next" && s.text === "Write the reply"));
   await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
-  await env.until(taskId, t => t.steps.length === 2 && t.state === "paused");
+  await env.until(taskId, t => t.steps.length === 2 && t.state === "paused" && t.request);
   await new Promise(r => setTimeout(r, 250));
   assert.ok(!panels.at(-1).steps.some(s => s.state === "next"));
   assert.ok(!JSON.stringify(panels).includes("private-typed-value"));

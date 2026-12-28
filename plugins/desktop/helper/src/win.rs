@@ -849,6 +849,9 @@ impl Overlay for WinOverlay {
     fn check(&self, card: &Value) -> Result<(), String> {
         self.ask(|reply| Job::Check(card.clone(), reply))?
     }
+    fn deadline(&self, id: &str, at: Option<u64>) {
+        let _ = self.push(Job::Do(Cmd::Deadline(id.into(), at)));
+    }
     fn hide_card(&self, id: &str) {
         let _ = self.push(Job::Do(Cmd::HideCard(id.into())));
     }
@@ -886,6 +889,13 @@ impl Overlay for WinOverlay {
 /// The overlay's windows (`Win::index`), written once when the UI thread starts.
 static WINDOWS: [AtomicIsize; Win::COUNT] = [const { AtomicIsize::new(0) }; Win::COUNT];
 /// The clickable windows on the screen now.
+/// Whether the pointer is on a card or the task list now.
+pub fn pointer_on_own() -> bool {
+    let mut p = POINT::default();
+    let at = unsafe { GetCursorPos(&mut p) }.is_ok();
+    HELD.load(Ordering::SeqCst) || at && lock(&HITS).iter().any(|r| r.contains(Point { x: p.x, y: p.y }))
+}
+
 static HITS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
 /// The windows that belong on the screen, also while they are hidden for a screen image.
 static WANTED: [AtomicBool; Win::COUNT] = [const { AtomicBool::new(false) }; Win::COUNT];
@@ -1460,19 +1470,27 @@ fn raw_input(lparam: LPARAM) {
                 return;
             }
             let flags = m.Anonymous.Anonymous.usButtonFlags as u32;
-            // A press, any button; bit 0: the left one.
-            let button = flags & 0x0155 != 0 || flags & (RI_MOUSE_WHEEL as u32 | RI_MOUSE_HWHEEL as u32) != 0;
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
             let over = shared.overlay.hit(Point { x: p.x, y: p.y }) || shared.overlay.held();
+            let window = || Some(GetAncestor(WindowFromPoint(p), GA_ROOT).0 as isize);
             tell(change(|v| (v.pointed(Point { x: p.x, y: p.y }), ())));
             if from == InputFrom::Device && over && flags & 0x03FF != 0 {
                 LAST_PHYSICAL_BUTTON.store(now_ms(), Ordering::SeqCst);
             }
-            if button && !over {
-                shared.physical_press(flags & 0x0155 == 0x0001, from);
+            if m.lLastX != 0 || m.lLastY != 0 {
+                shared.physical_move(m.lLastX, m.lLastY, over, from);
             }
-            shared.physical_mouse(m.lLastX, m.lLastY, button, over, from);
+            // Each button has a bit for down and one for up.
+            if flags & 0x0155 != 0 {
+                shared.physical_press(window(), over, from);
+            }
+            if flags & 0x02AA != 0 {
+                shared.physical_release();
+            }
+            if flags & (RI_MOUSE_WHEEL as u32 | RI_MOUSE_HWHEEL as u32) != 0 {
+                shared.physical_wheel(window(), over, from);
+            }
         } else if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
             let k = raw.data.keyboard;
             let from = InputFrom::raw(named, k.ExtraInformation as usize == TAG, source());
@@ -1480,18 +1498,18 @@ fn raw_input(lparam: LPARAM) {
                 return;
             }
             let down = |vk: u16| GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0;
-            shared.physical_key(k.VKey, down(keys::VK_CONTROL), down(keys::VK_MENU), from);
+            shared.physical_key(k.VKey, down(keys::VK_CONTROL), down(keys::VK_MENU), Some(GetForegroundWindow().0 as isize), from);
         }
     }
 }
 
-/// Windows moves or resizes a window by its frame, or is done with it. Told to this thread, after the press that began it.
-unsafe extern "system" fn moves(_: HWINEVENTHOOK, event: u32, hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
+/// A window was moved or resized by its frame.
+unsafe extern "system" fn moves(_: HWINEVENTHOOK, _event: u32, hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
     let done = report::guard(|| {
         let Some(shared) = SHARED.get() else { return };
         let hwnd = unsafe { GetAncestor(hwnd, GA_ROOT) };
         if !hwnd.0.is_null() {
-            shared.window_moves(event == EVENT_SYSTEM_MOVESIZESTART, hwnd.0 as isize, &window_info(hwnd), bounds_of(hwnd), &monitors());
+            shared.window_moved(hwnd.0 as isize, &window_info(hwnd), bounds_of(hwnd), &monitors());
         }
     });
     if let Err(e) = done {
@@ -1687,10 +1705,9 @@ fn set_up() -> Result<Started, String> {
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
         ];
         let unwatched = RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32).err().map(|e| e.to_string());
-        // Without it, a window the user moves pauses the task like everything else they do.
-        let hook = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(moves), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        let hook = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, None, Some(moves), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         if hook.is_invalid() {
-            warnings.push("PKM is not told when you move a window".into());
+            warnings.push("PKM is not told when it moves a window with the mouse".into());
         }
         if let Err(e) = WTSRegisterSessionNotification(sink, NOTIFY_FOR_THIS_SESSION) {
             warnings.push(format!("locking the PC will not pause a task: {e}"));

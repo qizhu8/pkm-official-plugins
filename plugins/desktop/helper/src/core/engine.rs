@@ -103,6 +103,8 @@ struct Run<'a, 'd> {
     ctx: &'a Context<'a>,
     held_keys: Vec<Key>,
     held_buttons: Vec<Button>,
+    /// Something of this action reached another program: a button, the wheel, a key, a character, a start.
+    sent: bool,
 }
 
 impl Run<'_, '_> {
@@ -227,6 +229,7 @@ impl Run<'_, '_> {
             self.check()?;
             self.pointer_ok(p)?;
             (self.ctx.on_press)();
+            self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
             self.desktop.button(b, false);
@@ -308,6 +311,7 @@ impl Run<'_, '_> {
                 }
                 let (dx, dy) = (a["dx"].as_f64().unwrap_or(0.0), a["dy"].as_f64().unwrap_or(0.0));
                 // Models give pixels; the wheel moves in notches of ~100 px (120 units).
+                self.sent = true;
                 self.desktop.wheel((dx * 1.2).round() as i32, (-dy * 1.2).round() as i32);
                 self.wait(60)
             }
@@ -320,6 +324,7 @@ impl Run<'_, '_> {
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
                 (self.ctx.on_press)();
+                self.sent = true;
                 self.desktop.button(Button::Left, true);
                 self.held_buttons.push(Button::Left);
                 if let Err(halt) = self.drag_along(&screen[1..]) {
@@ -337,6 +342,7 @@ impl Run<'_, '_> {
                 let text = a["text"].as_str().unwrap_or("");
                 let delay = self.ctx.speed.char_delay();
                 if delay == 0 && !self.limited() {
+                    self.sent = true;
                     self.desktop.text(text);
                     return self.check();
                 }
@@ -344,6 +350,7 @@ impl Run<'_, '_> {
                 for c in text.chars() {
                     self.check()?;
                     self.focus_ok(&mut seen, true)?;
+                    self.sent = true;
                     self.desktop.text(c.encode_utf8(&mut buf));
                     self.wait(delay)?;
                 }
@@ -365,6 +372,7 @@ impl Run<'_, '_> {
                     if !start {
                         self.focus_ok(&mut seen, typing)?;
                     }
+                    self.sent = true;
                     self.desktop.key(*k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(*k);
                 }
@@ -380,12 +388,14 @@ impl Run<'_, '_> {
                 if kind == "key_down" {
                     self.chord_ok(&self.held_keys.iter().copied().chain([k]).collect::<Vec<_>>())?;
                     self.keyboard_ok(false)?;
+                    self.sent = true;
                     self.desktop.key(k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(k);
                 } else {
                     if self.limited() && !self.held_keys.contains(&k) {
                         self.keyboard_ok(false)?;
                     }
+                    self.sent = true;
                     self.desktop.key(k, false).map_err(Halt::Failed)?;
                     self.held_keys.retain(|x| *x != k);
                 }
@@ -433,6 +443,7 @@ impl Run<'_, '_> {
             what = open::decide(&own, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
         }
         (self.ctx.opening)(&what.app, before.iter().map(|(id, ..)| *id).collect());
+        self.sent = true;
         self.desktop.start(&what.file, what.argument.as_deref()).map_err(Halt::Failed)?;
         // A new window, or one of the same program that came to the front (a new tab): whichever program shows it.
         for round in 0..200u32 {
@@ -474,10 +485,11 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new() };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
+        run.sent = false;
         match run.one(a) {
             Ok(()) => results.push(json!({ "index": index, "type": kind, "status": "done" })),
             Err(halt) => {
@@ -496,7 +508,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     }
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
-                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error }));
+                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent }));
                 for (rest, b) in actions.iter().enumerate().skip(index + 1) {
                     results.push(json!({ "index": rest, "type": b["type"].as_str().unwrap_or("?"), "status": "skipped" }));
                 }

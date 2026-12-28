@@ -1,6 +1,6 @@
 /**
  * The line to the desktop helper: one JSON message per line. Requests `{id, op, …}` get `{id, ok, result | error}`;
- * events `{event, …}` arrive any time (takeover, stop, card clicks, lock). `ProcessLink` runs the real helper through
+ * events `{event, …}` arrive any time (takeover, the user's work, stop, card clicks, lock). `ProcessLink` runs the real helper through
  * `pkm.process` (privilege `desktop`: the kernel starts exactly the pinned helper outside the sandbox) inside a kernel
  * execution, so it is killed with the task, the plugin or the kernel.
  */
@@ -124,7 +124,7 @@ export class ProcessLink implements HelperLink {
       if (e.event === "warning" || e.event === "error") ctx.log.warn(`desktop helper: ${String(e.warning ?? e.error)}${e.where ? ` [${String(e.where)}]` : ""}`);
     });
     this.wire.onEvent(e => {
-      if (e.event === "takeover" && e.device === false && Number(e.sinceOwnMs) < 100) {
+      if ((e.event === "takeover" || e.event === "user" && e.busy) && e.device === false && Number(e.sinceOwnMs) < 100) {
         ctx.log.warn(`desktop helper: paused by ${String(e.reason)} input without a device, ${String(e.sinceOwnMs)} ms after its own input; if this happens at every step, Windows does not mark the agent's own input`);
       }
     });

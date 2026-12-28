@@ -209,7 +209,7 @@ export function createPlugin(options: Options = {}) {
     const last = r.steps[r.steps.length - 1];
     const waiting = {
       "needs-grant": "Waiting for the user to allow it on their screen.",
-      paused: r.request?.type === "more" ? `Not finished: ${lineOf(r.request, "en")} It goes on only when the user clicks Keep going, on their screen or in PKM.` : r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
+      paused: r.request?.type === "more" ? `Not finished: ${lineOf(r.request, "en")} It goes on only when the user clicks Keep going, on their screen or in PKM.` : r.banner?.auto ? "The user uses the mouse or keyboard just now; the task goes on by itself when they stop. Nothing for you to do." : r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
         : r.request?.type === "answer" ? r.request.userOnly
           ? `Only the user may answer this, on their screen or in PKM › Needs You: “${r.request.question}” Tell them it waits; do not answer it for them.`
           : `The task asks: “${r.request.question}”${r.request.choices.length ? ` (${r.request.choices.join(" · ")})` : ""} The user can answer on their screen or in PKM › Needs You; if you know the answer, pass it with desktop_task_steer.` : `Paused (${r.reason ?? "paused"}); the user resumes it.`,
@@ -304,7 +304,7 @@ export function createPlugin(options: Options = {}) {
         if (!goal) throw new Error("goal is required");
         const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps },
           isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), await whoAsks(ctx, info ?? {} as CallInfo, lang));
-        return { ...summary(task), message: words("en").grantStop };
+        return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };
       },
       desktop_task_status: async (args: any, _c, info) => {
         const task = find(args?.taskId);
@@ -441,16 +441,18 @@ export function createPlugin(options: Options = {}) {
           sessions.set(task.id, task);
           const granted = task.requestGrant(model);
           await Promise.race([granted, new Promise(r => setTimeout(r, remaining(info, 120_000)).unref?.())]);
-          return { sessionId: task.id, state: task.state === "running" ? "active" : task.final ? "ended" : "needs-grant", displays: [],
+          return { sessionId: task.id, state: task.state === "running" || task.waitsForUser ? "active" : task.final ? "ended" : "needs-grant", displays: [],
             expiresAt: task.record.grant?.expiresAt ?? null };
         },
         observe: async (args: any) => {
           const task = find(args?.sessionId);
+          // The user moves the mouse just now: it waits for them.
+          if (task.waitsForUser) await task.myTurn();
           if (task.state !== "running") throw new Error(`the session is ${task.state}`);
           const f = await task.observe({ uiTree: args?.uiTree !== false, maxEdge: args?.maxEdge, image: { what: "screen" } });
           return { frame: f.ref, seq: f.seq, width: f.width, height: f.height, scale: f.scale, cursor: f.cursor, foreground: f.foreground, uiTree: f.uiTree, changed: f.changed };
         },
-        "ui.tree": async (args: any) => (await find(args?.sessionId).observe({ uiTree: true, image: { what: "none" } })).uiTree,
+        "ui.tree": async (args: any) => { const task = find(args?.sessionId); if (task.waitsForUser) await task.myTurn(); return (await task.observe({ uiTree: true, image: { what: "none" } })).uiTree; },
         act: async (args: any) => find(args?.sessionId).act((args?.actions ?? []) as ActionV2[], String(args?.intent ?? ""), args?.expect),
         control: async (args: any, _c, info) => {
           const task = find(args?.sessionId);
@@ -458,7 +460,7 @@ export function createPlugin(options: Options = {}) {
           else if (args?.op === "pause") await task.pause(info.caller ?? "client");
           else if (args?.op === "stop") await task.end("stopped", "stopped by the caller");
           else if (args?.op === "speed") await task.setSpeed(String(args?.value));
-          return { state: task.state };
+          return { state: task.waitsForUser ? "running" : task.state };
         },
         "confirm.decide": (args: any, _c, info) => ({ decided: find(args?.sessionId).decideConfirm(String(args?.confirmId), args?.decision === "proceed" ? "proceed" : "stop", needUser(info, args)) }),
         "session.close": async (args: any) => {

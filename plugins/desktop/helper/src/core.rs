@@ -2,7 +2,6 @@
 //! backend trait and the action engine. Unit-tested on every platform; the Windows backend (`win`) and the scripted
 //! fake desktop (`sim`) implement `Desktop`.
 
-pub mod drag;
 pub mod engine;
 pub mod frame;
 pub mod guard;
@@ -26,6 +25,7 @@ pub mod teams;
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod unseen;
+pub mod user;
 
 use serde::Serialize;
 

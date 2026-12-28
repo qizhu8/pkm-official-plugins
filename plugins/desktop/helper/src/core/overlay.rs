@@ -170,6 +170,8 @@ pub enum Cmd {
     Copied,
     Card(Value),
     HideCard(String),
+    /// The card's countdown ends then; none: it stands still.
+    Deadline(String, Option<u64>),
     /// The agent's pointer is gone.
     NoPointer,
     /// The agent presses a button.
@@ -611,6 +613,12 @@ impl View {
                 ops.extend([self.place_card(), Op::Repaint(Win::Card), timer]);
                 ops.extend(self.arrange());
             }
+            Cmd::Deadline(id, at) => {
+                if self.card["card"].as_str() == Some(id.as_str()) {
+                    self.card["deadline"] = at.map_or(Value::Null, Value::from);
+                    ops.extend([Op::Repaint(Win::Card), if at.is_some() { Op::Timer(Win::Card, 100) } else { Op::StopTimer(Win::Card) }]);
+                }
+            }
             Cmd::HideCard(id) => {
                 if id == "*" || self.card["card"].as_str() == Some(id.as_str()) {
                     self.card = Value::Null;
@@ -707,7 +715,7 @@ impl View {
 
     /// The states in which the agent waits for the user.
     fn waits(&self) -> bool {
-        matches!(self.state.as_str(), "paused" | "confirm" | "handoff" | "grant")
+        matches!(self.state.as_str(), "waiting" | "paused" | "confirm" | "handoff" | "grant")
     }
 
     fn spot_near(&self, p: Point) -> Spot {
@@ -1081,6 +1089,12 @@ impl View {
         }
         row.push(("stop".into(), stop.clone(), false, wide(&stop)));
         row.push(("fold".into(), String::new(), false, 30));
+        // While it waits both make sense: pause for good, or go on at once. The others stay where they are under the mouse.
+        if self.state == "waiting" {
+            let resume = self.label("resume", "Resume");
+            let b = ("resume".to_string(), resume.clone(), true, wide(&resume));
+            if self.place.dock.side() { row.push(b) } else { row.insert(0, b) }
+        }
         let total: i32 = row.iter().map(|b| b.3 + APART).sum::<i32>() - APART;
         // Beside the stop key; in a side list below everything it says.
         let (mut x, y) = if !self.place.dock.side() { (width - 8 - total, (HEAD - BUTTON) / 2) } else {

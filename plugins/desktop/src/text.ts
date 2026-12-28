@@ -39,7 +39,9 @@ const EN = {
   grantModel: "The model {model} gets pictures and texts from the screen. PKM does not store the pictures.",
   grantEnds: "It ends when the task is done. After {minutes} minutes of work or {tokens} tokens, PKM asks you before it goes on.",
   grantNext: "Also allow the next tasks of {who} until {time}",
-  grantStop: "To stop: press Esc twice. If you move the mouse, PKM pauses.",
+  grantStop: "Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.",
+  /** With "Continue by itself" off. */
+  grantStopOnly: "Esc twice stops. If you move the mouse, PKM pauses until you click Resume.",
   /** A session: no task that ends, so it has a time. */
   sessionTitle: "Let {who} use this computer until {time}?",
   sessionFor: "What for: {goal}",
@@ -56,7 +58,13 @@ const EN = {
   takeover: "You moved the mouse. PKM paused",
   /** Behind a step: PKM brought its window from another screen. */
   movedHere: " · moved the window to this screen",
-  goesOn: "You moved the window. PKM goes on there in a moment",
+  /** The user uses the computer: it goes on by itself. */
+  waits: "PKM waits while you use the mouse or keyboard",
+  waitsOwn: "The mouse is on a window of PKM. Move it away and PKM goes on",
+  waitsLong: "You are using the computer. PKM goes on when you leave it alone for 10 seconds, or click Resume",
+  yoursTitle: "Do you want to take over?", yoursText: "You are working in the window PKM uses. PKM waits. If you leave the computer alone for 10 seconds, it goes on.",
+  yoursTake: "I take over", yoursGo: "PKM goes on",
+  waiting: "PKM waits",
   wentBack: "Your windows are back where they were.",
   screenGone: "The screen PKM worked on is gone. PKM paused",
   /** What a task used (usage.ts). */
@@ -139,7 +147,8 @@ const ZH: typeof EN = {
   grantModel: "模型 {model} 会收到屏幕上的画面和文字。PKM 不保存画面。",
   grantEnds: "任务完成就结束。操作满 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
   grantNext: "{time} 之前，{who}的后续任务也允许",
-  grantStop: "停止：连按两次 Esc。你一动鼠标，PKM 就暂停。",
+  grantStop: "你动鼠标，PKM 就等着；你不动了，PKM 就继续。连按两次 Esc 停止。",
+  grantStopOnly: "连按两次 Esc 停止。你一动鼠标，PKM 就暂停，点“继续”才接着做。",
   sessionTitle: "让{who}使用这台电脑到 {time}？",
   sessionFor: "用途：{goal}",
   sessionUntil: "到：",
@@ -154,7 +163,12 @@ const ZH: typeof EN = {
   idleTitle: "你还在吗？", idleText: "已有 {minutes} 分钟没人用鼠标或键盘，PKM 先暂停了。点“继续”接着做。",
   takeover: "你动了鼠标，PKM 已暂停",
   movedHere: " · 已把窗口移到这块屏幕",
-  goesOn: "你移动了窗口，PKM 马上在那里继续",
+  waits: "你在用鼠标或键盘，PKM 先等着",
+  waitsOwn: "鼠标停在 PKM 的窗口上。移开它，PKM 就继续",
+  waitsLong: "你正在用电脑。你停下 10 秒，或点“继续”，PKM 就接着做",
+  yoursTitle: "你要自己来吗？", yoursText: "你正在操作 PKM 使用的窗口，PKM 先等着。你停下 10 秒，它就继续。",
+  yoursTake: "我自己来", yoursGo: "让 PKM 继续",
+  waiting: "PKM 在等",
   wentBack: "你的窗口已回到原来的位置。",
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
   used: {
@@ -218,7 +232,7 @@ export function fill(template: string, vars: Record<string, string | number>): s
 /** Labels the helper shows on the task list and the other screens. */
 export function overlayLabels(lang: Lang) {
   const w = words(lang);
-  return { working: w.working, paused: w.paused, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, places: w.places };
+  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, places: w.places };
 }
 
 export const number = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "zh-CN");

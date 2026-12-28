@@ -236,6 +236,11 @@ impl Workplace {
         self.used.iter().any(|u| u.id == id) || self.expected.as_ref().is_some_and(|e| e.fits(id, app))
     }
 
+    /// Whether PKM works in this window: the last one it opened or used.
+    pub fn works_in(&self, id: isize) -> bool {
+        self.used.iter().any(|u| u.id == id) && self.seen.as_ref().is_some_and(|(seen, _)| *seen == id)
+    }
+
     /// Whether PKM moves this window of its task home now.
     pub fn wants_home(&self, monitors: &[Monitor], w: &Ahead) -> bool {
         let used = self.used.iter().find(|u| u.id == w.id);

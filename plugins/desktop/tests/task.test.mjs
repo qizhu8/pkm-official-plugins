@@ -369,51 +369,19 @@ test("a window that cannot be moved: PKM goes along with it, as before", { skip 
   assert.equal((await env.until(taskId, x => x.state === "done")).steps[0].status, "completed");
 });
 
-/** The task has its browser on the right screen and waits; then the user does something. */
-async function withBrowser(t) {
+test("the user drags the task's window to the other screen: PKM goes on there by itself", { skip }, async t => {
   const env = await setup(t, [OPEN, ...Array.from({ length: 80 }, () => () => act("Wait", [{ type: "wait", ms: 200 }]))], { ...screens(TWO), timing: { noticeMs: 0 } });
   const { taskId } = await env.start("Open the page");
   await card(env, "grant");
   await env.click("grant", "allow");
   await env.until(taskId, x => x.steps[1]);
-  const drag = (app = "msedge.exe", more = {}) => env.helper().request("sim.physical", { kind: "window", app, x: -1600, y: 60, ...more });
-  return { ...env, taskId, drag, now: () => env.task(taskId) };
-}
-
-test("the user drags the task's window to the other screen: PKM goes on there after two quiet seconds, without a click", { skip }, async t => {
-  const env = await withBrowser(t);
-  await env.drag();
-  const paused = await env.until(env.taskId, x => x.state === "paused" && /You moved the window/.test(x.banner?.text));
-  const at = Date.now(), steps = paused.steps.length;
-  await wait(300);
-  assert.match(listed(await state(env)), /You moved the window\. PKM goes on there in a moment/);
-  await wait(1200);
-  assert.equal((await env.now()).state, "paused", "not before");
-  await env.until(env.taskId, x => x.state === "running" && x.steps.length > steps);
-  assert.ok(Date.now() - at < 5000);
+  await env.helper().request("sim.physical", { kind: "window", app: "msedge.exe", x: -1600, y: 60 });
+  const { steps } = await env.until(taskId, x => x.state === "paused");
+  await env.until(taskId, x => x.state === "running" && x.steps.length > steps.length);
   const s = await state(env);
   assert.ok(left(s.overlay.where.edge), "the task is on that screen now");
   assert.deepEqual(await place(env, "msedge.exe"), [-1600, 60, 900, 560], "and PKM leaves the window where they put it");
-  await env.host.call("pkm.desktop", "user.control", { taskId: env.taskId, op: "stop" });
-});
-
-test("everything else the user does still pauses until Resume", { skip }, async t => {
-  const input = kind => env => env.helper().request("sim.physical", { kind });
-  const cases = { "a key after the drag": input("key"), "a click after the drag": input("press"),
-    "another window": null, "without a device": null, "only the mouse": null };
-  for (const [name, then] of Object.entries(cases)) {
-    const env = await withBrowser(t);
-    if (name === "another window") await env.drag("outlook.exe");
-    else if (name === "without a device") await env.drag("msedge.exe", { device: false });
-    else if (name === "only the mouse") await input("mouse")(env);
-    else { await env.drag(); await wait(300); await then(env); }
-    await wait(2700);
-    const x = await env.now();
-    assert.deepEqual([x.state, x.banner.kind, x.banner.text], ["paused", "takeover", "You moved the mouse. PKM paused"], name);
-    await env.host.call("pkm.desktop", "user.control", { taskId: env.taskId, op: "resume" });
-    assert.equal((await env.now()).state, "running", name);
-    await env.host.call("pkm.desktop", "user.control", { taskId: env.taskId, op: "stop" });
-  }
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "stop" });
 });
 
 test("a chosen screen: the windows of the task are brought there, the others stay, and no other screen is looked at", { skip }, async t => {
@@ -463,21 +431,6 @@ test("the user drags the task list: no pause, it stays there, and the next task 
   await env.until(next.taskId, x => x.usage.calls > 0);
   w = (await state(env)).overlay.where;
   assert.equal(w.dock, "left");
-});
-
-test("the way of the mouse to the task list pauses for a moment only; a click elsewhere stays a takeover", { skip }, async t => {
-  const env = await begin(t, [small(), ...Array.from({ length: 60 }, () => () => act("Wait", [{ type: "wait", ms: 100 }]))]);
-  await env.until(env.taskId, x => x.steps.length >= 1);
-  await env.helper().request("sim.physical", { kind: "mouse" });
-  await env.until(env.taskId, x => x.state === "paused");
-  await env.helper().request("sim.physical", { kind: "drag", what: "list", x: 600, y: 790 });
-  await env.until(env.taskId, x => x.state === "running");
-  await env.helper().request("sim.physical", { kind: "mouse" });
-  await env.helper().request("sim.physical", { kind: "key" });
-  await env.until(env.taskId, x => x.state === "paused");
-  await env.helper().request("sim.physical", { kind: "drag", what: "list", x: 600, y: 10 });
-  await wait(200);
-  assert.equal((await env.task(env.taskId)).state, "paused");
 });
 
 // ---- who asks, and one question only -----------------------------------------------------------------------------------------

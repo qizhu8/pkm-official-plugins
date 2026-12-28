@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0-beta.3
+
+- **Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.** No Resume any more: it goes on when the mouse is
+  still for a second, or two seconds after your last click or key. While the pointer is on a card or the task list it waits.
+  *Pause* still stays until *Resume*. Setting *Continue by itself* (on).
+- **It looks again before it goes on**, and plans again if the screen changed. A step you allowed that did not run yet is done once,
+  without a second question, if everything is as you saw it. If it may have been sent it is never repeated. Being interrupted no
+  longer ends a task.
+- A countdown stands still while you move the mouse, so its buttons can be reached.
+- If you keep interrupting, PKM waits until you are away for 10 seconds. If you work in the window it uses, it asks once whether you
+  take over.
+- An optical mouse that trembles where it lies no longer counts as you.
+- Agents that work through `pkm.computer` v2 wait for the user in the same way, instead of getting an error.
+- Desktop helper rebuilt and re-pinned.
+
 ## 0.6.0-beta.2
 
 - **PKM brings windows to its screen itself.** A task has one screen: where you clicked *Allow*, or the one you chose. What PKM opens
