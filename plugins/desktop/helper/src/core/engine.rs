@@ -6,23 +6,39 @@
 use super::guard::{Interrupt, Stop};
 use super::keys::{self, Key};
 use super::motion::{self, Speed};
+use super::open::{self, Verdict};
+use super::screens::{self, Monitor};
 use super::{policy, Button, Desktop, Point, Rect, WindowInfo};
 use serde_json::{json, Value};
 
-/// Frame pixels → screen pixels: `screen = origin + frame / scale`.
-#[derive(Debug, Clone, Copy)]
+/// The picture the model saw: which part of the desktop, and how many pixels it has. Both directions have their own
+/// factor, since width and height are rounded one by one.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Mapping {
-    pub scale: f64,
-    pub origin: Point,
+    pub region: Rect,
+    pub width: i32,
+    pub height: i32,
 }
 
 impl Mapping {
+    /// The screen pixel in the middle of what the picture's pixel shows; always inside the region for a pixel of the picture.
     pub fn to_screen(&self, x: f64, y: f64) -> Point {
-        let s = if self.scale > 0.0 { self.scale } else { 1.0 };
-        Point { x: self.origin.x + (x / s).round() as i32, y: self.origin.y + (y / s).round() as i32 }
+        let along = |v: f64, start: i32, real: i32, shown: i32| start + ((v + 0.5) * real as f64 / shown.max(1) as f64).floor() as i32;
+        Point { x: along(x, self.region.x, self.region.width, self.width), y: along(y, self.region.y, self.region.height, self.height) }
     }
     pub fn to_frame(&self, p: Point) -> Point {
-        Point { x: ((p.x - self.origin.x) as f64 * self.scale).round() as i32, y: ((p.y - self.origin.y) as f64 * self.scale).round() as i32 }
+        let along = |v: i32, start: i32, real: i32, shown: i32| (((v - start) as f64 + 0.5) * shown as f64 / real.max(1) as f64).floor() as i32;
+        Point { x: along(p.x, self.region.x, self.region.width, self.width), y: along(p.y, self.region.y, self.region.height, self.height) }
+    }
+    /// A rectangle in the picture, by its edges.
+    pub fn rect(&self, r: Rect) -> Rect {
+        let along = |v: i32, start: i32, real: i32, shown: i32| ((v - start) as f64 * shown as f64 / real.max(1) as f64).round() as i32;
+        let (x, y) = (along(r.x, self.region.x, self.region.width, self.width), along(r.y, self.region.y, self.region.height, self.height));
+        let (right, bottom) = (along(r.x + r.width, self.region.x, self.region.width, self.width), along(r.y + r.height, self.region.y, self.region.height, self.height));
+        Rect { x, y, width: right - x, height: bottom - y }
+    }
+    pub fn scale(&self) -> f64 {
+        self.width as f64 / self.region.width.max(1) as f64
     }
 }
 
@@ -34,22 +50,34 @@ pub struct Context<'a> {
     pub only: &'a [String],
     pub interrupt: &'a Interrupt,
     pub map: Mapping,
-    /// The overlay: where the agent's cursor is, and the target it is about to click (None hides it).
-    pub on_move: &'a dyn Fn(Point),
+    /// The screens when the agent last looked. Once they changed, no point it knows is right any more.
+    pub screens: &'a [Monitor],
+    /// The screen the user chose for this task: nothing is pointed at anywhere else.
+    pub within: Option<Rect>,
+    /// PKM's own pointer in the overlay goes to a point; how many ms it needs. It leads, the real pointer follows.
+    pub point: &'a dyn Fn(Point) -> u64,
+    /// The real pointer moved with a button held down.
+    pub on_drag: &'a dyn Fn(Point),
+    pub on_press: &'a dyn Fn(),
+    /// The target it is about to click (None hides it).
     pub on_target: &'a dyn Fn(Option<Rect>),
-    /// PKM's panel gets out of the way of these points; the ms to wait before asking again (0: go on).
-    pub make_way: &'a dyn Fn(&[Point]) -> u64,
+    /// `focus_app` brought a window up: go along with it, or bring it to the chosen screen.
+    pub arrived: &'a dyn Fn(&mut dyn Desktop),
+    /// PKM's task list gets out of the way of these points; it is when this returns.
+    pub make_way: &'a dyn Fn(&[Point]),
+    /// The user drags the task list or a card: their mouse is theirs until they let go, and it is no takeover.
+    pub held: &'a dyn Fn() -> bool,
     pub sleep: &'a dyn Fn(u64),
 }
 
 #[derive(Debug)]
 pub struct Outcome {
     /// `completed`, `failed`, `interrupted` (the user took over), `paused` (pause or stop), `handoff`, `denied` (outside
-    /// the task's app limit).
+    /// the task's app limit), `blocked` (a window PKM never touches is there; the agent goes to another one).
     pub status: &'static str,
     pub results: Vec<Value>,
     pub reason: Option<String>,
-    /// `(kind, reason)`: `password`, `elevated`, `blocked-app`, `secure-desktop`, `agent`.
+    /// `(kind, reason)`: `password`, `elevated` (a prompt of Windows), `agent`.
     /// With the window it is about, when there is one.
     pub handoff: Option<(String, String, Option<WindowInfo>)>,
 }
@@ -59,6 +87,8 @@ enum Halt {
     Handoff(String, String, Option<WindowInfo>),
     /// Outside the task's app limit: refused, the model may try something else.
     Outside(String),
+    /// Not to be touched, but nothing the user has to do either: the right window can be brought up.
+    Blocked(String, WindowInfo),
     Failed(String),
 }
 
@@ -71,9 +101,12 @@ struct Run<'a, 'd> {
 
 impl Run<'_, '_> {
     fn check(&self) -> Result<(), Halt> {
-        match self.ctx.interrupt.get() {
-            Stop::None => Ok(()),
-            why => Err(Halt::Interrupted(why)),
+        loop {
+            match self.ctx.interrupt.get() {
+                Stop::None if (self.ctx.held)() => (self.ctx.sleep)(20),
+                Stop::None => return Ok(()),
+                why => return Err(Halt::Interrupted(why)),
+            }
         }
     }
 
@@ -96,7 +129,7 @@ impl Run<'_, '_> {
     /// The window that gets the input may be used: not blocked (asked first, it wins), and inside the app limit.
     fn window_ok(&self, w: &WindowInfo) -> Result<(), Halt> {
         if let Some(reason) = policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
-            return Err(Halt::Handoff(if w.elevated { "elevated" } else { "blocked-app" }.into(), reason, Some(w.clone())));
+            return Err(if policy::prompt(w) { Halt::Handoff("elevated".into(), reason, Some(w.clone())) } else { Halt::Blocked(reason, w.clone()) });
         }
         policy::outside(w, self.ctx.only).map_or(Ok(()), |reason| Err(Halt::Outside(reason)))
     }
@@ -136,14 +169,18 @@ impl Run<'_, '_> {
         }
     }
 
-    /// The screen point of a pointer action, checked: the window there may be used, and the element named by `verify`
-    /// is still there.
+    /// The screen point of a pointer action, checked: it is on a screen the task may use, the window there may be used, and
+    /// the element named by `verify` is still there.
     fn target(&self, a: &Value) -> Result<Point, Halt> {
-        let (x, y) = (a["x"].as_f64(), a["y"].as_f64());
-        let (Some(x), Some(y)) = (x, y) else { return Err(Halt::Failed("x and y are required".into())) };
-        let p = self.ctx.map.to_screen(x, y);
-        let screen = self.desktop.screen();
-        if !screen.contains(p) {
+        let Some(p) = point_of(&self.ctx.map, a) else { return Err(Halt::Failed("x and y are required".into())) };
+        let now = self.desktop.monitors();
+        if now != self.ctx.screens {
+            return Err(Halt::Failed("stale-target: the screens changed (plugged in or out, or their size); look again".into()));
+        }
+        if self.ctx.within.is_some_and(|chosen| !chosen.contains(p)) {
+            return Err(Halt::Failed("the point is not on the screen the user chose for this task".into()));
+        }
+        if screens::at(&now, p).is_none() {
             return Err(Halt::Failed("the point is outside the screen".into()));
         }
         self.window_ok(&self.desktop.window_at(p))?;
@@ -158,13 +195,16 @@ impl Run<'_, '_> {
         Ok(p)
     }
 
+    /// PKM's pointer goes first; the real one arrives with it or after it.
     fn move_to(&mut self, to: Point) -> Result<(), Halt> {
-        let from = self.desktop.cursor();
-        for (p, delay) in motion::path(from, to, self.ctx.speed) {
+        let path = motion::path(self.desktop.cursor(), to, self.ctx.speed);
+        let lead = (self.ctx.point)(to);
+        self.wait(lead.saturating_sub(path.iter().map(|(_, delay)| delay).sum()))?;
+        for (p, delay) in path {
             self.wait(delay)?;
             self.desktop.move_to(p);
-            (self.ctx.on_move)(p);
         }
+        self.desktop.settle(to);
         Ok(())
     }
 
@@ -180,6 +220,7 @@ impl Run<'_, '_> {
             }
             self.check()?;
             self.pointer_ok(p)?;
+            (self.ctx.on_press)();
             self.desktop.button(b, true);
             self.held_buttons.push(b);
             self.desktop.button(b, false);
@@ -192,16 +233,15 @@ impl Run<'_, '_> {
     /// or accept things).
     fn drag_along(&mut self, path: &[Point]) -> Result<(), Halt> {
         for to in path {
-            if !self.limited() {
-                self.move_to(*to)?;
-                continue;
-            }
             for (p, delay) in motion::path(self.desktop.cursor(), *to, self.ctx.speed) {
                 self.wait(delay)?;
-                self.window_ok(&self.desktop.window_at(p))?;
+                if self.limited() {
+                    self.window_ok(&self.desktop.window_at(p))?;
+                }
                 self.desktop.move_to(p);
-                (self.ctx.on_move)(p);
+                (self.ctx.on_drag)(p);
             }
+            self.desktop.settle(*to);
         }
         path.last().map_or(Ok(()), |end| self.pointer_ok(*end))
     }
@@ -229,17 +269,11 @@ impl Run<'_, '_> {
     /// Before a pointer action: PKM's own panel must not be where it goes.
     fn clear_the_way(&self, a: &Value) -> Result<(), Halt> {
         let path = a["path"].as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(a));
-        let targets: Vec<Point> = path.iter().filter_map(|p| Some(self.ctx.map.to_screen(p["x"].as_f64()?, p["y"].as_f64()?))).collect();
-        if targets.is_empty() {
-            return Ok(());
+        let targets: Vec<Point> = path.iter().filter_map(|p| point_of(&self.ctx.map, p)).collect();
+        if !targets.is_empty() {
+            (self.ctx.make_way)(&targets);
         }
-        for _ in 0..3 {
-            match (self.ctx.make_way)(&targets) {
-                0 => break,
-                ms => self.wait(ms.min(1000))?,
-            }
-        }
-        Ok(())
+        self.check()
     }
 
     fn one(&mut self, a: &Value) -> Result<(), Halt> {
@@ -279,6 +313,7 @@ impl Run<'_, '_> {
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
+                (self.ctx.on_press)();
                 self.desktop.button(Button::Left, true);
                 self.held_buttons.push(Button::Left);
                 if let Err(halt) = self.drag_along(&screen[1..]) {
@@ -317,9 +352,13 @@ impl Run<'_, '_> {
                 // Together with what key_down still holds.
                 self.chord_ok(&self.held_keys.iter().chain(&chord).copied().collect::<Vec<_>>())?;
                 let typing = chord.iter().all(|k| !keys::is_modifier(*k)) && chord.len() == 1 && !matches!(chord[0], Key::Vk(keys::VK_RETURN | keys::VK_TAB | keys::VK_ESCAPE));
-                let mut seen = self.keyboard_ok(typing)?;
+                // Start opens over any window; PKM does nothing in the one below it.
+                let start = keys::opens_start(&chord) && self.held_keys.is_empty();
+                let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
                 for k in &chord {
-                    self.focus_ok(&mut seen, typing)?;
+                    if !start {
+                        self.focus_ok(&mut seen, typing)?;
+                    }
                     self.desktop.key(*k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(*k);
                 }
@@ -355,16 +394,46 @@ impl Run<'_, '_> {
                 let Some((window, info)) = inside.or(found.first()) else {
                     return Err(Halt::Failed(format!("no open window of {app}")));
                 };
-                if let Err(halt) = self.window_ok(info) {
-                    return Err(if matches!(halt, Halt::Outside(_)) { halt } else { Halt::Failed(format!("{} is blocked", info.title)) });
-                }
+                self.window_ok(info)?;
                 self.desktop.raise(*window).map_err(Halt::Failed)?;
-                self.wait(150)
+                self.wait(150)?;
+                (self.ctx.arrived)(self.desktop);
+                Ok(())
             }
+            "open" => self.open(a),
             "annotate" | "annotate_clear" => Ok(()),
             "handoff" => Err(Halt::Handoff("agent".into(), a["reason"].as_str().unwrap_or("the agent needs you").into(), None)),
             other => Err(Halt::Failed(format!("unknown action {other}"))),
         }
+    }
+
+    /// Starts a program, a document or an address, and brings its window to the front on the agent's screen.
+    fn open(&mut self, a: &Value) -> Result<(), Halt> {
+        let what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
+        match what.verdict {
+            Verdict::Yes => {}
+            Verdict::Review(_) if a["reviewed"] == true => {}
+            Verdict::Review(why) => return Err(Halt::Failed(format!("needs the user's review: {why}"))),
+            Verdict::No(why) => return Err(if policy::outside(&WindowInfo { app: what.app.clone(), ..Default::default() }, self.ctx.only).is_some() { Halt::Outside(why) } else { Halt::Failed(why) }),
+        }
+        let (before, front) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
+        self.desktop.start(&what.file, what.argument.as_deref()).map_err(Halt::Failed)?;
+        // A new window, or one of the same program that came to the front (a new tab): whichever program shows it.
+        for round in 0..100u32 {
+            self.wait(100)?;
+            let (now, active) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
+            let may = |w: &WindowInfo| self.window_ok(w).is_ok() && !policy::everywhere(w);
+            let new = now.iter().find(|(id, w, _)| may(w) && !before.iter().any(|(old, ..)| old == id));
+            let same = |w: &WindowInfo| !what.app.is_empty() && w.app.eq_ignore_ascii_case(&what.app);
+            let known = now.iter().find(|(id, w, _)| may(w) && same(w) && (Some(*id) == active && active != front || round >= 10));
+            if let Some((id, ..)) = new.or(known) {
+                self.desktop.raise(*id).map_err(Halt::Failed)?;
+                self.wait(150)?;
+                (self.ctx.arrived)(self.desktop);
+                return Ok(());
+            }
+        }
+        Err(Halt::Failed(format!("{} was opened, but no window of it came up within 10 s", what.shown)))
     }
 
     /// Release whatever this batch still holds (a takeover in the middle of a chord or a drag).
@@ -376,6 +445,13 @@ impl Run<'_, '_> {
             let _ = self.desktop.key(k, false);
         }
     }
+}
+
+/// The screen point an action names: a pixel of the picture the model saw, or (an element's middle, `space: "screen"`) a
+/// pixel of the desktop as it is.
+pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
+    let (x, y) = (a["x"].as_f64()?, a["y"].as_f64()?);
+    Some(if a["space"] == "screen" { Point { x: x.floor() as i32, y: y.floor() as i32 } } else { map.to_screen(x, y) })
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
@@ -395,6 +471,10 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     Halt::Interrupted(_) => ("paused", Some("paused".to_string()), None, "paused".to_string()),
                     Halt::Handoff(kind, reason, window) => ("handoff", Some(reason.clone()), Some((kind, reason.clone(), window)), reason),
                     Halt::Outside(reason) => ("denied", Some(reason.clone()), None, reason),
+                    Halt::Blocked(reason, w) => {
+                        let reason = format!("{reason}. PKM does nothing in this window ({}); bring the one you need to the front with focus_app or open", if w.app.is_empty() { "unknown program" } else { &w.app });
+                        ("blocked", Some(reason.clone()), None, reason)
+                    }
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
                 results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error }));
@@ -418,9 +498,12 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    const WHOLE: Mapping = Mapping { region: Rect { x: 0, y: 0, width: 1280, height: 800 }, width: 1280, height: 800 };
+
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
-        Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: Mapping { scale: 1.0, origin: Point::default() },
-            on_move: &|_| {}, on_target: &|_| {}, make_way: &|_| 0, sleep: &|_| {} }
+        static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
+        Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
+            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]
@@ -428,13 +511,12 @@ mod tests {
         let mut d = SimDesktop::scene();
         let (i, before) = (Interrupt::default(), d.cursor());
         let asked = std::cell::RefCell::new(Vec::new());
-        let (moved, slept) = (std::cell::Cell::new(false), std::cell::Cell::new(0));
-        let c = Context { make_way: &|t| { assert!(!moved.get()); asked.borrow_mut().push(t.to_vec()); if asked.borrow().len() == 1 { 250 } else { 0 } },
-            on_move: &|_| moved.set(true), sleep: &|ms| if !moved.get() { slept.set(slept.get() + ms) }, ..ctx(&i, &[]) };
+        let moved = std::cell::Cell::new(false);
+        let c = Context { make_way: &|t| { assert!(!moved.get()); asked.borrow_mut().push(t.to_vec()); }, point: &|_| { moved.set(true); 0 }, ..ctx(&i, &[]) };
         let to = Point { x: before.x + 40, y: before.y };
         run(&mut d, &[json!({ "type": "move", "x": to.x, "y": to.y })], &c);
-        assert_eq!(*asked.borrow(), [vec![to], vec![to]], "asked again after the time it gave");
-        assert!(slept.get() >= 250 && moved.get());
+        assert_eq!(*asked.borrow(), [vec![to]]);
+        assert!(moved.get());
         asked.borrow_mut().clear();
         moved.set(false);
         run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] }), json!({ "type": "wait", "ms": 1 })], &c);
@@ -474,7 +556,47 @@ mod tests {
         let notepad = d.element_center("Text editor");
         let blocked = vec!["notepad.exe".to_string()];
         let out = run(&mut d, &[json!({ "type": "click", "x": notepad.x, "y": notepad.y })], &ctx(&i, &blocked));
-        assert_eq!(out.handoff.unwrap().0, "blocked-app");
+        assert_eq!((out.status, out.handoff.is_none()), ("blocked", true));
+    }
+
+    /// The second test on the real PC: the user had allowed the task in PKM, so VS Code (blocked) was in front.
+    #[test]
+    fn a_blocked_window_in_front_does_not_stop_the_task() {
+        let i = Interrupt::default();
+        let blocked = vec!["code.exe".to_string()];
+        let page = r"C:\Users\someone\Local\pkm-desktop-test.html";
+        let mut d = SimDesktop::scene();
+        d.show_vscode();
+        let c = ctx(&i, &blocked);
+        let typed = run(&mut d, &[json!({ "type": "type", "text": "msedge" })], &c);
+        assert_eq!((typed.status, typed.handoff.is_none()), ("blocked", true));
+        assert!(typed.reason.unwrap().contains("focus_app or open"));
+        let out = run(&mut d, &[json!({ "type": "open", "app": "Microsoft Edge", "target": page, "newWindow": true })], &c);
+        assert_eq!((out.status, d.foreground().app.as_str()), ("completed", "msedge.exe"), "{out:?}");
+        assert!(d.foreground().title.contains("pkm-desktop-test.html") && d.log.iter().all(|l| !l.contains("in Code.exe")), "{:?}", d.log);
+        // Another window of the task, or Start, from the same situation.
+        for a in [json!({ "type": "focus_app", "app": "notepad" }), json!({ "type": "keypress", "keys": ["WIN"] })] {
+            let mut d = SimDesktop::scene();
+            d.show_vscode();
+            assert_eq!(run(&mut d, &[a], &c).status, "completed");
+        }
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "code" })], &c).status, "failed", "a blocked program is not opened either");
+    }
+
+    #[test]
+    fn open_starts_only_what_the_rules_and_the_user_allow() {
+        let i = Interrupt::default();
+        let mut d = SimDesktop::scene();
+        let setup = json!({ "type": "open", "target": r"C:\Users\me\Downloads\setup.exe" });
+        let out = run(&mut d, &[setup.clone()], &ctx(&i, &[]));
+        assert!(out.status == "failed" && out.reason.unwrap().contains("needs the user's review") && !d.log.iter().any(|l| l.starts_with("start")));
+        let mut reviewed = setup;
+        reviewed["reviewed"] = json!(true);
+        assert_eq!(run(&mut d, &[reviewed], &ctx(&i, &[])).status, "completed");
+        let only = vec!["notepad.exe".to_string()];
+        let c = Context { only: &only, ..ctx(&i, &[]) };
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "target": "https://example.com" })], &c).status, "denied");
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "notepad", "target": r"C:\a\b.txt" })], &c).status, "completed");
     }
 
     #[test]
@@ -484,8 +606,7 @@ mod tests {
         let flag = i.clone();
         let sleeps = std::cell::Cell::new(0);
         let sleep = |_| { sleeps.set(sleeps.get() + 1); if sleeps.get() == 3 { flag.raise(Stop::Takeover); } };
-        let c = Context { speed: Speed::Slow, blocked: &[], allowed: &[], only: &[], interrupt: &i, map: Mapping { scale: 1.0, origin: Point::default() },
-            on_move: &|_| {}, make_way: &|_| 0, on_target: &|_| {}, sleep: &sleep };
+        let c = Context { speed: Speed::Slow, sleep: &sleep, ..ctx(&i, &[]) };
         let out = run(&mut d, &[json!({ "type": "key_down", "key": "SHIFT" }), json!({ "type": "click", "x": 900, "y": 600 }),
             json!({ "type": "type", "text": "never" })], &c);
         assert_eq!(out.status, "interrupted");
@@ -505,9 +626,117 @@ mod tests {
     }
 
     #[test]
-    fn maps_frame_pixels_to_the_screen() {
-        let m = Mapping { scale: 0.5, origin: Point { x: 100, y: 0 } };
-        assert_eq!(m.to_screen(10.0, 20.0), Point { x: 120, y: 40 });
-        assert_eq!(m.to_frame(Point { x: 120, y: 40 }), Point { x: 10, y: 20 });
+    fn a_pixel_of_the_picture_and_the_screen_agree_on_every_screen() {
+        for (name, monitors) in screens::desks::all() {
+            for m in &monitors {
+                let b = m.bounds;
+                let window = Rect { x: b.x + b.width / 5, y: b.y + b.height / 7, width: b.width / 2 + 1, height: b.height / 3 + 2 };
+                for region in [b, window] {
+                    for edge in [1024usize, 1366, 9999] {
+                        let shot = super::super::frame::Bgra { width: region.width as usize, height: region.height as usize, data: vec![0; (region.width * region.height * 4) as usize] };
+                        let (img, _) = super::super::frame::downscale(&shot, edge);
+                        let map = Mapping { region, width: img.width as i32, height: img.height as i32 };
+                        for i in 0..=200 {
+                            let f = Point { x: (map.width - 1) * i / 200, y: (map.height - 1) * (200 - i) / 200 };
+                            let p = map.to_screen(f.x as f64, f.y as f64);
+                            assert!(region.contains(p), "{name} {}: {f:?} is {p:?}", m.name);
+                            assert_eq!(map.to_frame(p), f, "{name} {}", m.name);
+                            // The other way it comes back within the pixel of the picture.
+                            let s = Point { x: region.x + (region.width - 1) * i / 200, y: region.y + (region.height - 1) * i / 200 };
+                            let g = map.to_frame(s);
+                            let back = map.to_screen(g.x as f64, g.y as f64);
+                            let most = (0.5 / map.scale()).ceil() as i32 + 1;
+                            assert!((back.x - s.x).abs() <= most && (back.y - s.y).abs() <= most, "{name}: {s:?} → {g:?} → {back:?}");
+                        }
+                        if img.width as i32 == region.width {
+                            assert_eq!(map.to_screen(10.0, 20.0), Point { x: region.x + 10, y: region.y + 20 }, "not scaled: the same pixels");
+                        }
+                        assert_eq!(map.rect(region), Rect { x: 0, y: 0, width: map.width, height: map.height });
+                    }
+                }
+            }
+        }
+    }
+
+    /// Notepad is on a second screen at 150 %, left of the first one and higher up.
+    fn two_screens() -> SimDesktop {
+        let mut d = SimDesktop::scene();
+        d.monitors.push(screens::desks::monitor("sim2", -1920, -300, 1920, 1080, 1.5));
+        d.monitors[1].number = 2;
+        d.place("notepad.exe", -1500, -100);
+        d
+    }
+
+    #[test]
+    fn points_and_checks_work_on_the_other_screen() {
+        let (mut d, i) = (two_screens(), Interrupt::default());
+        let monitors = d.monitors();
+        let editor = d.element_center("Text editor");
+        assert!(editor.x < 0 && editor.y > -300);
+        let map = Mapping { region: monitors[1].bounds, width: 1366, height: 768 };
+        let f = map.to_frame(editor);
+        let only = vec!["notepad.exe".to_string()];
+        let c = Context { screens: &monitors, map, only: &only, ..ctx(&i, &[]) };
+        let out = run(&mut d, &[json!({ "type": "click", "x": f.x, "y": f.y, "verify": { "name": "Text editor" } }), json!({ "type": "type", "text": "hi" }),
+            json!({ "type": "click", "x": editor.x, "y": editor.y, "space": "screen" })], &c);
+        assert_eq!((out.status, d.value_of("Text editor").as_deref()), ("completed", Some("hi")), "{out:?}");
+        assert_eq!(d.cursor(), editor, "exactly the element's middle");
+        // The app limit, the block list, a password field and an admin window decide the same there.
+        d.place("OUTLOOK.EXE", -1900, -290);
+        let send = d.element_center("Send");
+        let click = |p: Point| json!({ "type": "click", "x": p.x, "y": p.y, "space": "screen" });
+        assert_eq!(run(&mut d, &[click(send)], &c).status, "denied");
+        let blocked = vec!["outlook.exe".to_string()];
+        assert_eq!(run(&mut d, &[click(send)], &Context { screens: &monitors, ..ctx(&i, &blocked) }).status, "blocked");
+        d.show_password_dialog();
+        d.place("msedge.exe", -900, 100);
+        let field = d.element_center("Password");
+        let c = Context { screens: &monitors, ..ctx(&i, &[]) };
+        assert_eq!(run(&mut d, &[click(field), json!({ "type": "type", "text": "secret" })], &c).handoff.unwrap().0, "password");
+        d.show_uac();
+        d.place("consent.exe", -900, 100);
+        let yes = d.element_center("Yes");
+        assert_eq!(run(&mut d, &[click(yes)], &c).handoff.unwrap().0, "elevated");
+        assert!(d.log.iter().all(|l| l != "sent" && l != "click Yes" && !l.starts_with("typed 6")), "{:?}", d.log);
+    }
+
+    #[test]
+    fn nothing_is_pointed_at_between_the_screens_outside_the_chosen_one_or_after_they_changed() {
+        let (mut d, i) = (two_screens(), Interrupt::default());
+        let monitors = d.monitors();
+        let at = |x: i32, y: i32| json!({ "type": "move", "x": x, "y": y, "space": "screen" });
+        let c = Context { screens: &monitors, ..ctx(&i, &[]) };
+        assert!(run(&mut d, &[at(-100, 790)], &c).reason.unwrap().contains("outside the screen"), "below the left screen, beside the right one");
+        assert_eq!(run(&mut d, &[at(-100, 700)], &c).status, "completed");
+        let c = Context { within: Some(monitors[1].bounds), ..c };
+        assert!(run(&mut d, &[at(100, 100)], &c).reason.unwrap().contains("the user chose"));
+        d.monitors.pop();
+        assert!(run(&mut d, &[at(-100, 700)], &c).reason.unwrap().starts_with("stale-target: the screens changed"));
+    }
+
+    #[test]
+    fn it_waits_while_the_user_drags_the_task_list() {
+        let mut d = SimDesktop::scene();
+        let i = Interrupt::default();
+        let left = std::cell::Cell::new(5);
+        let c = Context { held: &|| left.get() > 0, sleep: &|_| left.set(left.get() - 1), ..ctx(&i, &[]) };
+        assert_eq!(run(&mut d, &[json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c).status, "completed");
+        assert_eq!(left.get().min(0), left.get(), "only once they let go");
+        let c = Context { held: &|| true, sleep: &|_| i.raise(Stop::Stop), ..ctx(&i, &[]) };
+        assert_eq!(run(&mut d, &[json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c).status, "paused", "Esc twice works also then");
+    }
+
+    #[test]
+    fn pkms_pointer_leads_and_the_real_one_follows() {
+        let mut d = SimDesktop::scene();
+        let i = Interrupt::default();
+        let (log, slept) = (std::cell::RefCell::new(Vec::new()), std::cell::Cell::new(0));
+        let c = Context { speed: Speed::Instant, point: &|p| { log.borrow_mut().push(format!("to {},{}", p.x, p.y)); 250 }, on_press: &|| log.borrow_mut().push("press".into()),
+            on_drag: &|_| log.borrow_mut().push("drag".into()), sleep: &|ms| slept.set(slept.get() + ms), ..ctx(&i, &[]) };
+        run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300 })], &c);
+        assert_eq!((log.borrow().join(" "), slept.get()), ("to 300,300 press".into(), 250));
+        log.borrow_mut().clear();
+        run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] })], &c);
+        assert_eq!(log.borrow().join(" "), "to 300,300 press drag");
     }
 }

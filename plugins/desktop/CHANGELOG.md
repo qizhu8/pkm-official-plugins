@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.0
+
+- **Several screens.** PKM works on the screen with the window it uses and goes along when its app opens on another one. Cards
+  appear where your mouse is; every other screen has a small line with the stop key. With more than one screen the
+  permission card lets you choose one.
+- **A permission is for a task, not for minutes.** *Let PKM do this on your computer?*, *Allow* or *Don't allow*. It ends with the
+  task, and you are told what came of it. After 30 minutes of work, 200,000 tokens or 60 steps (settings) it asks whether to
+  *keep going*, with what is done and what is left. Only an agent without a definite task is allowed for a time.
+- **One question per task**, also from another machine (with a PKM that has the matching Portal). The card names the Chat or the
+  machine that asks. On request it also covers the next tasks of the same one until a time.
+- **The task list** replaces the task bar: docked to any edge of any screen, dragged by hand, remembered; as one line or with the
+  whole task and every step. Nothing is cut, and using it does not pause the task.
+- **PKM's own pointer** shows where it acts, instead of the halo.
+- **`open`**: programs, files and https addresses are opened through Windows, not by typing in the window in front. Scripts, installers and
+  unknown programs need *Allow this time*.
+- **A blocked window in front no longer stops a task** (VS Code, right after you allowed it there). PKM leaves it alone and brings up the
+  window it needs. *Your turn* always says what to do and what happens then; if PKM cannot say that, it ends and says why.
+- **Fewer tokens, and you see them**: pictures only when they are needed, only changes of a window's elements, the unchanged part first.
+  In three replayed tasks 27 to 42 % fewer. The card shows steps, pictures and tokens.
+- Your own screenshots show PKM's cards and task list now; PKM's pictures never do. Cards have *Copy*.
+- Fixed: after about six steps the model no longer knew the task, what you had answered, or the limits.
+- For agents: `desktop_task_status` returns `usage`; a `pkm.computer` v2 `session.open` with `goal` is a task.
+- Desktop helper 0.6.0 (rebuilt and re-pinned).
+
 ## 0.5.0
 
 - **The plugin Teams can read and answer your own Teams chat** ("Your Name (You)"), after you allowed it once on PKM's card.

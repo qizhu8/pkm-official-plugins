@@ -1,7 +1,7 @@
-//! The Windows desktop: GDI capture of the primary monitor, UI Automation, SendInput (tagged), Raw Input to tell the
-//! user's physical mouse and keyboard from ours, session lock notifications, and the overlay (edge frame, status bar,
-//! cards, cursor halo, target highlight) — every overlay window excluded from screen capture, so the model never sees
-//! it, and its buttons act only on physical clicks.
+//! The Windows desktop: GDI capture of any monitor, UI Automation, SendInput (tagged), Raw Input to tell the
+//! user's physical mouse and keyboard from ours, session lock notifications, and the overlay (edge frame, task list,
+//! cards, PKM's pointer, target highlight). The overlay is left out of screen images only while PKM takes one, so the
+//! model never sees it and the user's own screenshots do; its buttons act only on physical clicks.
 //!
 //! No `uiAccess`, never elevated: Windows itself keeps our input out of admin windows, UAC and the secure desktop.
 
@@ -12,10 +12,12 @@ use crate::core::guard::{physical_click, InputFrom, Source};
 use crate::core::held::{self, Held};
 use crate::core::ink::{compose, Font, Type};
 use crate::core::keys::{self, Key};
-use crate::core::overlay::{Cmd, Color, Draw, Op, Style, View, Win, PINK, PURPLE};
-use crate::core::panel::Screen;
+use crate::core::open::Shell;
+use crate::core::overlay::{Cmd, Color, Draw, Op, Scene, Style, View, Win, PINK, PURPLE};
 use crate::core::report::{self, lock};
-use crate::core::{now_ms, Button, Desktop, Element, Node, Owner, Point, Rect, WindowInfo};
+use crate::core::screens::{self, Monitor};
+use crate::core::unseen::{self, Curtain};
+use crate::core::{now_ms, Button, Desktop, Element, Front, Node, Owner, Point, Rect, WindowInfo};
 use crate::{Overlay, Shared};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -24,13 +26,17 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use windows::core::{w, BOOL, PCWSTR, PWSTR};
+use windows::core::{w, BOOL, GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::*;
+use windows::Win32::Storage::FileSystem::SearchPathW;
+use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::*;
+use windows::Win32::System::Registry::*;
 use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::Threading::*;
@@ -39,12 +45,14 @@ use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::*;
+use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// `dwExtraInfo` of every input event we send: tells ours from anyone else's.
 const TAG: usize = 0x504B_4D44; // "PKMD"
 const WM_COMMAND_QUEUE: u32 = WM_APP + 1;
 const WM_SESSION_CHANGE: u32 = 0x02B1;
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 /// The last button event of a named device on the overlay.
@@ -204,8 +212,34 @@ fn current_element(e: &IUIAutomationElement) -> Element {
             focused: e.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
             password,
             value,
+            state: None,
             automation_id: e.CurrentAutomationId().ok().map(|s| s.to_string()).filter(|s| !s.is_empty()),
         }
+    }
+}
+
+/// On or off, chosen, open: what a look at the picture would tell.
+fn cached_state(e: &IUIAutomationElement) -> Option<&'static str> {
+    let number = |id| unsafe { e.GetCachedPropertyValueEx(id, true) }.ok().and_then(|v| i32::try_from(&v).ok());
+    let chosen = unsafe { e.GetCachedPropertyValueEx(UIA_SelectionItemIsSelectedPropertyId, true) }.ok().and_then(|v| bool::try_from(&v).ok());
+    match (number(UIA_ToggleToggleStatePropertyId), number(UIA_ExpandCollapseExpandCollapseStatePropertyId), chosen) {
+        (Some(0), ..) => Some("off"),
+        (Some(1), ..) => Some("on"),
+        (Some(2), ..) => Some("mixed"),
+        (_, _, Some(true)) => Some("selected"),
+        (_, Some(0), _) => Some("collapsed"),
+        (_, Some(1 | 2), _) => Some("expanded"),
+        _ => None,
+    }
+}
+
+/// What a text field contains. Never asked of a password field.
+fn text_of(e: &IUIAutomationElement) -> Option<String> {
+    unsafe {
+        let value = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentValue().ok()).map(|v| v.to_string()).filter(|v| !v.is_empty());
+        // Editors without a value have a text.
+        value.or_else(|| e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?.GetText(200).ok().map(|t| t.to_string()))
+            .map(|v| v.chars().take(200).collect())
     }
 }
 
@@ -219,6 +253,7 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
             focused: e.CachedHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
             password: e.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(false),
             value: None,
+            state: cached_state(e),
             automation_id: e.CachedAutomationId().ok().map(|s| s.to_string()).filter(|s| !s.is_empty()),
         }
     }
@@ -232,7 +267,8 @@ fn tree(max_nodes: usize, depth: usize) -> Vec<Node> {
             let Ok(root) = uia.ElementFromHandle(hwnd) else { return Vec::new() };
             let Ok(request) = uia.CreateCacheRequest() else { return Vec::new() };
             for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
-                UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_AutomationIdPropertyId] {
+                UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_AutomationIdPropertyId, UIA_ToggleToggleStatePropertyId,
+                UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
                 let _ = request.AddProperty(id);
             }
             let _ = request.SetTreeScope(TreeScope_Subtree);
@@ -244,13 +280,19 @@ fn tree(max_nodes: usize, depth: usize) -> Vec<Node> {
             }
             let Ok(cached) = root.BuildUpdatedCache(&request) else { return Vec::new() };
             let mut nodes: Vec<Node> = Vec::new();
+            let mut texts = 0;
             // Breadth-first so the top of the window comes first when the tree is cut.
             let mut queue: VecDeque<(IUIAutomationElement, Option<usize>, usize)> = VecDeque::from([(cached, None, 0)]);
             while let Some((e, parent, level)) = queue.pop_front() {
                 if nodes.len() >= max_nodes {
                     break;
                 }
-                let element = cached_element(&e);
+                let mut element = cached_element(&e);
+                // Without a picture the text of a field is only known from here. Each costs a call to the other program.
+                if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts < 25 {
+                    texts += 1;
+                    element.value = text_of(&e);
+                }
                 let container = matches!(element.role.as_str(), "pane" | "group" | "custom") && element.name.is_empty();
                 let index = if container && parent.is_some() { parent } else {
                     nodes.push(Node { element, parent });
@@ -341,43 +383,211 @@ pub fn release_down() {
     release(&held);
 }
 
-pub struct WinDesktop {
-    screen: Rect,
+pub struct WinDesktop;
+
+/// The screens there are now.
+pub fn monitors() -> Vec<Monitor> {
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
+        let _ = report::guard(|| unsafe {
+            let found = &mut *(lparam.0 as *mut Vec<Monitor>);
+            let mut info = MONITORINFOEXW::default();
+            info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+            if GetMonitorInfoW(monitor, &mut info.monitorInfo).as_bool() {
+                let (mut dpi, mut same) = (96u32, 96u32);
+                let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+                let end = info.szDevice.iter().position(|c| *c == 0).unwrap_or(info.szDevice.len());
+                found.push(Monitor { name: String::from_utf16_lossy(&info.szDevice[..end]), number: 0, bounds: rect_of(info.monitorInfo.rcMonitor), work: rect_of(info.monitorInfo.rcWork),
+                    scale: (dpi as f64 / 96.0).clamp(1.0, 5.0), primary: info.monitorInfo.dwFlags & 1 != 0 });
+            }
+        });
+        BOOL(1)
+    }
+    let mut found: Vec<Monitor> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut found as *mut Vec<Monitor> as isize));
+    }
+    screens::numbered(found)
 }
 
-impl WinDesktop {
-    fn new() -> WinDesktop {
-        unsafe {
-            WinDesktop { screen: Rect { x: 0, y: 0, width: GetSystemMetrics(SM_CXSCREEN), height: GetSystemMetrics(SM_CYSCREEN) } }
+/// A window without its shadow.
+fn bounds_of(hwnd: HWND) -> Rect {
+    let mut r = RECT::default();
+    unsafe {
+        if DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, std::mem::size_of::<RECT>() as u32).is_err() || r.right <= r.left {
+            let _ = GetWindowRect(hwnd, &mut r);
         }
+    }
+    rect_of(r)
+}
+
+/// The windows on the screen (not minimized, not on another virtual desktop), front to back, `keep`t ones only.
+fn visible(keep: impl Fn(HWND) -> bool) -> Vec<HWND> {
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let _ = report::guard(|| unsafe {
+            let found = &mut *(lparam.0 as *mut Vec<HWND>);
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
+            if IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && cloaked == 0 && process_of(hwnd) != GetCurrentProcessId() {
+                found.push(hwnd);
+            }
+        });
+        BOOL(1)
+    }
+    let mut found: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut Vec<HWND> as isize));
+    }
+    found.retain(|h| keep(*h));
+    found
+}
+
+fn known_folder(id: &GUID) -> Option<String> {
+    unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let text = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        text
+    }
+}
+
+impl Shell for WinDesktop {
+    fn program(&self, exe: &str) -> Option<String> {
+        let mut buf = [0u16; 600];
+        let text = |buf: &[u16], n: usize| String::from_utf16_lossy(&buf[..n.min(buf.len())]).trim_end_matches('\0').trim_matches('"').to_string();
+        let key = HSTRING::from(format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}"));
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            let mut size = (buf.len() * 2) as u32;
+            if unsafe { RegGetValueW(root, &key, None, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) }.is_ok() {
+                let path = text(&buf, size as usize / 2);
+                if std::path::Path::new(&path).is_file() {
+                    return Some(path);
+                }
+            }
+        }
+        // Windows' own programs. Only its folders: not the current one, not PATH.
+        let windows = known_folder(&FOLDERID_Windows)?;
+        for folder in [format!(r"{windows}\System32"), windows, format!(r"{}\Microsoft\WindowsApps", known_folder(&FOLDERID_LocalAppData)?)] {
+            let n = unsafe { SearchPathW(&HSTRING::from(folder), &HSTRING::from(exe), None, Some(&mut buf), None) } as usize;
+            if n > 0 && n < buf.len() {
+                return Some(text(&buf, n));
+            }
+        }
+        None
+    }
+
+    fn handler(&self, kind: &str) -> Option<String> {
+        let mut buf = [0u16; 600];
+        let mut n = buf.len() as u32;
+        let flags = if kind.starts_with('.') { ASSOCF_NONE } else { ASSOCF_IS_PROTOCOL };
+        unsafe { AssocQueryStringW(flags, ASSOCSTR_EXECUTABLE, &HSTRING::from(kind), w!("open"), Some(PWSTR(buf.as_mut_ptr())), &mut n) }.ok().ok()?;
+        let path = String::from_utf16_lossy(&buf[..(n as usize).saturating_sub(1).min(buf.len())]);
+        // Without a program of its own Windows would ask which one.
+        (!path.is_empty() && !path.to_lowercase().ends_with("openwith.exe")).then_some(path)
+    }
+
+    fn is_folder(&self, path: &str) -> Option<bool> {
+        std::fs::metadata(path).ok().map(|m| m.is_dir())
+    }
+
+    fn installed(&self, path: &str) -> bool {
+        let path = path.to_lowercase();
+        let own = known_folder(&FOLDERID_LocalAppData).into_iter().flat_map(|l| [format!(r"{l}\Programs"), format!(r"{l}\Microsoft\WindowsApps")]);
+        [&FOLDERID_Windows, &FOLDERID_ProgramFiles, &FOLDERID_ProgramFilesX86].into_iter().filter_map(known_folder).chain(own)
+            .any(|folder| path.starts_with(&format!(r"{}\", folder.to_lowercase())))
+    }
+}
+
+/// The pixels of a part of the desktop.
+fn shoot(area: Rect) -> Result<Bgra, String> {
+    let (w, h) = (area.width, area.height);
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bmp.into());
+        let blit = BitBlt(mem, 0, 0, w, h, Some(screen), area.x, area.y, SRCCOPY | CAPTUREBLT);
+        let data = bits(mem, bmp, w, h);
+        SelectObject(mem, old);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        blit.map_err(|e| format!("screen capture failed: {e}"))?;
+        let data = data.ok_or("screen capture failed (GetDIBits)")?;
+        Ok(Bgra { width: w as usize, height: h as usize, data })
     }
 }
 
 impl Desktop for WinDesktop {
-    fn screen(&self) -> Rect {
-        self.screen
+    fn monitors(&self) -> Vec<Monitor> {
+        monitors()
     }
 
-    fn capture(&mut self) -> Result<Bgra, String> {
+    fn capture(&mut self, area: Rect) -> Result<Bgra, String> {
         if input_desktop().as_deref() != Some("Default") {
             return Err("secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".into());
         }
-        let (w, h) = (self.screen.width, self.screen.height);
-        let _hidden = Hidden::unless_excluded();
+        let curtain = CURTAIN.get();
+        unseen::picture(curtain.map(|c| c as &dyn Curtain), || shoot(area))?
+    }
+
+    fn front(&self) -> Option<Front> {
+        let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+        if front.0.is_null() {
+            return None;
+        }
+        let rect = bounds_of(front);
+        // Menus, lists and dialogs are windows of their own.
+        let pid = process_of(front);
+        let area = visible(|h| h != front && unsafe {
+            process_of(h) == pid && (GetAncestor(h, GA_ROOTOWNER) == front || class_of(h) == "#32768" || GetWindowTextLengthW(h) == 0 && GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_POPUP.0 != 0)
+        }).into_iter().map(bounds_of).filter(|r| r.width > 0 && r.height > 0 && r.width < rect.width * 2).fold(rect, |a, b| a.union(b));
+        Some(Front { id: front.0 as isize, rect, area })
+    }
+
+    fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {
+        visible(|h| unsafe { GetWindowTextLengthW(h) > 0 && GetAncestor(h, GA_ROOTOWNER) == h }).into_iter().map(|h| (h.0 as isize, window_info(h), bounds_of(h))).collect()
+    }
+
+    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String> {
+        let hwnd = HWND(window as _);
+        let monitor = |p: Point| unsafe { MonitorFromPoint(POINT { x: p.x, y: p.y }, MONITOR_DEFAULTTONEAREST) };
+        let target = monitor(to.center());
         unsafe {
-            let screen = GetDC(None);
-            let mem = CreateCompatibleDC(Some(screen));
-            let bmp = CreateCompatibleBitmap(screen, w, h);
-            let old = SelectObject(mem, bmp.into());
-            let blit = BitBlt(mem, 0, 0, w, h, Some(screen), self.screen.x, self.screen.y, SRCCOPY | CAPTUREBLT);
-            let data = bits(mem, bmp, w, h);
-            SelectObject(mem, old);
-            let _ = DeleteObject(bmp.into());
-            let _ = DeleteDC(mem);
-            ReleaseDC(None, screen);
-            blit.map_err(|e| format!("screen capture failed: {e}"))?;
-            let data = data.ok_or("screen capture failed (GetDIBits)")?;
-            Ok(Bgra { width: w as usize, height: h as usize, data })
+            let maximized = IsZoomed(hwnd).as_bool();
+            if maximized {
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            let resizable = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | if resizable { SET_WINDOW_POS_FLAGS(0) } else { SWP_NOSIZE };
+            // Twice: on the way to a screen with another scale many programs change their own size.
+            for _ in 0..2 {
+                SetWindowPos(hwnd, None, to.x, to.y, to.width, to.height, flags).map_err(|e| e.to_string())?;
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            if maximized {
+                let _ = ShowWindowAsync(hwnd, SW_MAXIMIZE);
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) == target { Ok(()) } else { Err("Windows did not move it".into()) }
+        }
+    }
+
+    /// The pointer is exactly at `p` before a button is pressed there: rounding in Windows, or a pointer that is slow to
+    /// arrive, must not press beside a small target. A larger distance is the user's hand and stays.
+    fn settle(&mut self, p: Point) {
+        for _ in 0..4 {
+            let at = self.cursor();
+            if at == p {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        let at = self.cursor();
+        if (at.x - p.x).abs() <= 3 && (at.y - p.y).abs() <= 3 {
+            unsafe {
+                let _ = SetCursorPos(p.x, p.y);
+            }
         }
     }
 
@@ -429,13 +639,10 @@ impl Desktop for WinDesktop {
     }
 
     fn move_to(&mut self, p: Point) {
-        unsafe {
-            let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
-            let (vw, vh) = (GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1), GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1));
-            let nx = ((p.x - vx) as i64 * 65535 / (vw - 1).max(1) as i64) as i32;
-            let ny = ((p.y - vy) as i64 * 65535 / (vh - 1).max(1) as i64) as i32;
-            send(&[mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny, 0)]);
-        }
+        let metric = |i| unsafe { GetSystemMetrics(i) };
+        let desk = Rect { x: metric(SM_XVIRTUALSCREEN), y: metric(SM_YVIRTUALSCREEN), width: metric(SM_CXVIRTUALSCREEN), height: metric(SM_CYVIRTUALSCREEN) };
+        let (x, y) = screens::absolute(p, desk);
+        send(&[mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, x, y, 0)]);
     }
 
     fn button(&mut self, b: Button, down: bool) {
@@ -528,6 +735,18 @@ impl Desktop for WinDesktop {
         }
         Ok(())
     }
+
+    fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
+        let (file, argument) = (HSTRING::from(file), argument.map(HSTRING::from));
+        UIA.with(|_| ()); // COM is ready on this thread.
+        let mut info = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI, lpVerb: w!("open"),
+            lpFile: PCWSTR(file.as_ptr()), lpParameters: argument.as_ref().map_or(PCWSTR::null(), |a| PCWSTR(a.as_ptr())), nShow: SW_SHOWNORMAL.0, ..Default::default() };
+        unsafe {
+            // The program may bring its own window to the front.
+            let _ = AllowSetForegroundWindow(u32::MAX);
+            ShellExecuteExW(&mut info).map_err(|e| format!("Windows did not open it: {}", e.message()))
+        }
+    }
 }
 
 // ---- overlay ---------------------------------------------------------------------------------------------------------
@@ -540,7 +759,9 @@ enum Job {
     Show(Value, Sender<Done>),
     Panel(Value, Sender<Done>),
     Check(Value, Sender<Done>),
-    MakeWay(Vec<Point>, Sender<u64>),
+    MakeWay(Vec<Point>, Sender<()>),
+    /// PKM's pointer goes there; the ms it takes.
+    Point(Point, Sender<u64>),
     /// Take the whole overlay off the screen, or put it back.
     Hide(bool, Sender<Done>),
 }
@@ -571,8 +792,17 @@ impl Overlay for WinOverlay {
     fn panel(&self, content: &Value) -> Result<(), String> {
         self.ask(|reply| Job::Panel(content.clone(), reply))?
     }
-    fn make_way(&self, targets: &[Point]) -> u64 {
-        self.ask(|reply| Job::MakeWay(targets.to_vec(), reply)).unwrap_or(0)
+    fn make_way(&self, targets: &[Point]) {
+        let _ = self.ask(|reply| Job::MakeWay(targets.to_vec(), reply));
+    }
+    fn back(&self) {
+        let _ = self.push(Job::Do(Cmd::Back));
+    }
+    fn held(&self) -> bool {
+        HELD.load(Ordering::SeqCst)
+    }
+    fn places(&self, kept: &Value) {
+        let _ = self.push(Job::Do(Cmd::Places(kept.clone())));
     }
     fn card(&self, card: &Value) -> Result<(), String> {
         self.ask(|reply| Job::Show(card.clone(), reply))?
@@ -583,8 +813,25 @@ impl Overlay for WinOverlay {
     fn hide_card(&self, id: &str) {
         let _ = self.push(Job::Do(Cmd::HideCard(id.into())));
     }
-    fn halo(&self, p: Option<Point>) {
-        let _ = self.push(Job::Do(Cmd::Halo(p)));
+    fn screens(&self, _monitors: &[Monitor], agent: &str, _pointer: Point) {
+        // The UI thread reads the screens and the pointer itself, whenever it draws.
+        *lock(&AGENT) = agent.to_string();
+        let _ = self.push(Job::Do(Cmd::Screen));
+    }
+    fn point(&self, p: Option<Point>) -> u64 {
+        match p {
+            Some(p) => self.ask(|reply| Job::Point(p, reply)).unwrap_or(0),
+            None => {
+                let _ = self.push(Job::Do(Cmd::NoPointer));
+                0
+            }
+        }
+    }
+    fn press(&self) {
+        let _ = self.push(Job::Do(Cmd::Press));
+    }
+    fn drag(&self, p: Point) {
+        let _ = self.push(Job::Do(Cmd::Drag(p)));
     }
     fn target(&self, r: Option<Rect>) {
         let _ = self.push(Job::Do(Cmd::Target(r)));
@@ -604,8 +851,12 @@ static HITS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
 /// The windows that belong on the screen, also while they are hidden for a screen image.
 static WANTED: [AtomicBool; Win::COUNT] = [const { AtomicBool::new(false) }; Win::COUNT];
 static HIDDEN: AtomicBool = AtomicBool::new(false);
-/// Set when Windows did not agree to leave the overlay out of screen images: it is then hidden while one is taken.
-static CAPTURED: OnceLock<WinOverlay> = OnceLock::new();
+/// Keeps the overlay out of PKM's own pictures, and only out of those.
+static CURTAIN: OnceLock<OverlayCurtain> = OnceLock::new();
+/// The name of the screen the agent works on; empty: none yet.
+static AGENT: Mutex<String> = Mutex::new(String::new());
+/// The user drags the task list or a card.
+static HELD: AtomicBool = AtomicBool::new(false);
 /// A drawing that began and did not end: Windows can swallow a crash inside a window procedure and carry on.
 static DRAWING: AtomicBool = AtomicBool::new(false);
 
@@ -627,17 +878,11 @@ fn win_of(hwnd: HWND) -> Option<Win> {
     WINDOWS.iter().position(|w| w.load(Ordering::SeqCst) == hwnd.0 as isize).and_then(Win::at)
 }
 
-/// The agent's monitor (the primary one, as in the screen images), now.
-fn screen() -> Screen {
-    unsafe {
-        let bounds = Rect { x: 0, y: 0, width: GetSystemMetrics(SM_CXSCREEN), height: GetSystemMetrics(SM_CYSCREEN) };
-        let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let work = if GetMonitorInfoW(monitor, &mut info).as_bool() { rect_of(info.rcWork) } else { bounds };
-        let (mut dpi, mut same) = (96u32, 96u32);
-        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-        Screen { bounds, work, scale: (dpi as f64 / 96.0).clamp(1.0, 5.0) }
-    }
+/// The screens now, which is the agent's, and which one the user looks at.
+fn scene() -> Scene {
+    let mut p = POINT::default();
+    let pointer = unsafe { GetCursorPos(&mut p) }.is_ok().then_some(Point { x: p.x, y: p.y });
+    Scene::of(&monitors(), &lock(&AGENT), pointer)
 }
 
 /// Shows a window without activating it; while the overlay is hidden only notes that it belongs on the screen.
@@ -653,6 +898,7 @@ fn carry_out(ops: &[Op]) -> Done {
         unsafe {
             match *op {
                 Op::Place(w, r) => drop(SetWindowPos(hwnd(w), Some(HWND_TOPMOST), r.x, r.y, r.width, r.height, reveal(w))),
+                Op::Move(w, p) => drop(SetWindowPos(hwnd(w), None, p.x, p.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER)),
                 Op::Layer(w) => done = done.and(layer(w)),
                 Op::Hide(w) => {
                     WANTED[w.index()].store(false, Ordering::SeqCst);
@@ -673,14 +919,22 @@ fn carry_out(ops: &[Op]) -> Done {
 
 /// Change what the overlay shows, then carry it out.
 fn change<T>(f: impl FnOnce(&mut View) -> (Vec<Op>, T)) -> Result<T, String> {
-    let ((ops, result), hits) = view(|v| (f(v), v.hits())).ok_or("the overlay is busy")?;
+    let ((ops, result), hits, held) = view(|v| (f(v), v.hits(), v.is_held())).ok_or("the overlay is busy")?;
     *lock(&HITS) = hits;
+    HELD.store(held, Ordering::SeqCst);
     carry_out(&ops).map(|()| result)
 }
 
 fn apply(cmd: Cmd) -> Done {
-    let screen = screen();
-    change(|v| (v.apply(cmd, screen, now_ms()), ()))
+    let scene = scene();
+    change(|v| (v.apply(cmd, scene, now_ms()), ()))
+}
+
+/// Whether the user lets Windows animate.
+fn motion() -> bool {
+    let mut on = BOOL(1);
+    let asked = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    asked.is_err() || on.as_bool()
 }
 
 /// For what nobody waits for: the user can still stop with the keyboard, so the task goes on, and PKM's log says it.
@@ -693,26 +947,52 @@ fn tell(done: Done) {
     }
 }
 
-/// While this lives the overlay is off the screen, if Windows would put it into screen images.
-struct Hidden;
+/// How the overlay stays out of PKM's pictures (core/unseen.rs says when).
+struct OverlayCurtain {
+    overlay: WinOverlay,
+    /// Windows 10 before version 2004, and Wine: windows cannot be left out, only hidden.
+    never: bool,
+}
 
-impl Hidden {
-    fn unless_excluded() -> Option<Hidden> {
-        let overlay = CAPTURED.get()?;
-        let _ = overlay.ask(|reply| Job::Hide(true, reply));
-        // What was behind it has to be drawn first.
-        unsafe {
-            let _ = DwmFlush();
+impl OverlayCurtain {
+    fn all(affinity: WINDOW_DISPLAY_AFFINITY) -> Result<(), String> {
+        let mut done = Ok(());
+        for w in (0..Win::COUNT).filter_map(Win::at) {
+            unsafe {
+                let set = SetWindowDisplayAffinity(hwnd(w), affinity).map_err(|e| e.to_string());
+                // Asked back: a window that only seems to agree would be in the picture.
+                let mut now = 0u32;
+                let is = GetWindowDisplayAffinity(hwnd(w), &mut now).is_ok() && now == affinity.0;
+                done = done.and(set).and(if is { Ok(()) } else { Err(format!("Windows did not change {w:?}")) });
+            }
         }
-        std::thread::sleep(Duration::from_millis(40));
-        Some(Hidden)
+        done
     }
 }
 
-impl Drop for Hidden {
-    fn drop(&mut self) {
-        if let Some(overlay) = CAPTURED.get() {
-            let _ = overlay.push(Job::Hide(false, channel().0));
+impl Curtain for OverlayCurtain {
+    fn exclude(&self) -> Result<(), String> {
+        if self.never { Err("this Windows cannot leave windows out of pictures".into()) } else { OverlayCurtain::all(WDA_EXCLUDEFROMCAPTURE) }
+    }
+    fn include(&self) {
+        if !self.never {
+            tell(OverlayCurtain::all(WDA_NONE));
+        }
+    }
+    fn hide(&self) -> Result<(), String> {
+        self.overlay.ask(|reply| Job::Hide(true, reply))?
+    }
+    fn show(&self) {
+        let _ = self.overlay.push(Job::Hide(false, channel().0));
+    }
+    fn drawn(&self) {
+        // The change takes part in the next frame, which is there after the one that is being made.
+        unsafe {
+            let _ = DwmFlush();
+            let _ = DwmFlush();
+        }
+        if self.never {
+            std::thread::sleep(Duration::from_millis(40));
         }
     }
 }
@@ -853,7 +1133,7 @@ fn layer(win: Win) -> Done {
 
 fn show_panel(content: Value) -> Done {
     apply(Cmd::Panel(content))?;
-    let there = HIDDEN.load(Ordering::SeqCst) || unsafe { IsWindowVisible(hwnd(Win::Panel)).as_bool() && IsWindowVisible(hwnd(Win::Bar)).as_bool() };
+    let there = HIDDEN.load(Ordering::SeqCst) || unsafe { IsWindowVisible(hwnd(Win::Panel)).as_bool() || IsWindowVisible(hwnd(Win::Strip)).as_bool() };
     if there { Ok(()) } else { Err("Windows did not show the panel".into()) }
 }
 
@@ -880,14 +1160,15 @@ fn check(card: Value) -> Result<(), String> {
             return Err("a window of the overlay is gone".into());
         }
         let mut probe = View::default();
-        let ops = probe.apply(Cmd::Card(card), screen(), now_ms());
+        let ops = probe.apply(Cmd::Card(card), scene(), now_ms());
         let Some(&Op::Place(_, r)) = ops.first() else { return Err("the screen has no room for the card".into()) };
         let steps = probe.paint(Win::Card, r.width, r.height, now_ms());
+        let scale = probe.screen_of(Win::Card).scale;
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
         let bmp = CreateCompatibleBitmap(screen, r.width, r.height);
         let old = SelectObject(mem, bmp.into());
-        draw(mem, &steps, crate::win::screen().scale);
+        draw(mem, &steps, scale);
         let pixels = bits(mem, bmp, r.width, r.height);
         SelectObject(mem, old);
         let _ = DeleteObject(bmp.into());
@@ -961,7 +1242,6 @@ fn draw(hdc: HDC, steps: &[Draw], scale: f64) {
                     let how = match style {
                         Style::Center => DT_CENTER | DT_VCENTER | DT_SINGLELINE,
                         Style::Line => DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-                        Style::Wrap => DT_WORDBREAK,
                     };
                     DrawTextW(hdc, &mut buf, &mut to_rect(*rect), how | DT_NOPREFIX);
                     SelectObject(hdc, old);
@@ -1003,7 +1283,17 @@ fn paint(hwnd: HWND) {
     let (width, height) = client(hwnd);
     if let Some(win) = win_of(hwnd) {
         DRAWING.store(true, Ordering::SeqCst);
-        draw(on.2, &view(|v| v.paint(win, width, height, now_ms())).unwrap_or_default(), screen().scale);
+        let (steps, scale) = view(|v| (v.paint(win, width, height, now_ms()), v.screen_of(win).scale)).unwrap_or((Vec::new(), 1.0));
+        // In memory first: a card that is redrawn while it is dragged or counts down must not flicker. The frames have
+        // nothing to draw: an empty sheet would cover their colour (WM_ERASEBKGND) with black.
+        if let Some(sheet) = (!steps.is_empty()).then(|| Sheet::new(width, height)).flatten() {
+            draw(sheet.dc, &steps, scale);
+            unsafe {
+                let _ = BitBlt(on.2, 0, 0, width, height, Some(sheet.dc), 0, 0, SRCCOPY);
+            }
+        } else {
+            draw(on.2, &steps, scale);
+        }
         DRAWING.store(false, Ordering::SeqCst);
     }
 }
@@ -1017,7 +1307,8 @@ fn source() -> Source {
     }
 }
 
-fn click(hwnd: HWND, at: Point) -> Option<(String, String)> {
+/// Whether the user did this with their own hand on a window of ours.
+fn by_hand() -> bool {
     let tagged = unsafe { GetMessageExtraInfo() }.0 as usize == TAG;
     let source = source();
     let since_button = now_ms().saturating_sub(LAST_PHYSICAL_BUTTON.load(Ordering::SeqCst));
@@ -1025,12 +1316,86 @@ fn click(hwnd: HWND, at: Point) -> Option<(String, String)> {
         // That button event was this click's: it does not vouch for a message posted after it.
         LAST_PHYSICAL_BUTTON.store(0, Ordering::SeqCst);
     }
-    if !physical_click(tagged, source, since_button) {
-        return None;
-    }
-    let (_, height) = client(hwnd);
+    physical_click(tagged, source, since_button)
+}
+
+/// What is at a place of one of our windows.
+fn part(hwnd: HWND, at: Point) -> Option<(Win, String, String)> {
     let win = win_of(hwnd)?;
-    view(|v| v.click(win, height, at)).flatten()
+    view(|v| v.click(win, at)).flatten().map(|(card, id)| (win, card, id))
+}
+
+fn place_of_message(lparam: LPARAM) -> Point {
+    Point { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 }
+}
+
+fn on_desktop(hwnd: HWND, at: Point) -> Point {
+    let mut p = POINT { x: at.x, y: at.y };
+    unsafe {
+        let _ = ClientToScreen(hwnd, &mut p);
+    }
+    Point { x: p.x, y: p.y }
+}
+
+/// The task list was dragged, opened or scrolled: that is no takeover, and PKM keeps its place.
+fn list_used(moved: bool) {
+    let Some(shared) = SHARED.get() else { return };
+    if moved {
+        if let Some(place) = view(|v| v.place_value()) {
+            shared.list_placed(place);
+        }
+    }
+    shared.list_touched();
+}
+
+/// A button of ours was pressed and let go.
+fn clicked(hwnd: HWND, at: Point) {
+    if !by_hand() {
+        return;
+    }
+    let (Some((_, card, id)), Some(shared)) = (part(hwnd, at), SHARED.get()) else { return };
+    match id.as_str() {
+        "drag" | "list" => {}
+        "fold" => {
+            tell(apply(Cmd::Fold));
+            list_used(true);
+        }
+        "list:up" | "list:down" => {
+            tell(apply(Cmd::Wheel(Win::Panel, if id == "list:up" { -3 } else { 3 })));
+            list_used(false);
+        }
+        "copy" => {
+            let text = view(|v| v.copy_text()).unwrap_or_default();
+            match copy(hwnd, &text) {
+                Ok(()) => tell(apply(Cmd::Copied)),
+                Err(e) => tell(Err(format!("copying: {e}"))),
+            }
+        }
+        _ if id.starts_with("option:") || id.starts_with("scroll:") => tell(apply(Cmd::Pick(id))),
+        _ => shared.overlay_click(&card, &id, view(|v| v.options()).unwrap_or_default()),
+    }
+}
+
+/// Into the clipboard, after the user clicked *Copy*. PKM uses the clipboard for nothing else.
+fn copy(hwnd: HWND, text: &str) -> Result<(), String> {
+    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    unsafe {
+        OpenClipboard(Some(hwnd)).map_err(|e| e.to_string())?;
+        let done = (|| {
+            EmptyClipboard()?;
+            let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2)?;
+            let to = GlobalLock(memory) as *mut u16;
+            if to.is_null() {
+                return Err(windows::core::Error::from_thread());
+            }
+            std::ptr::copy_nonoverlapping(units.as_ptr(), to, units.len());
+            let _ = GlobalUnlock(memory);
+            // 13: CF_UNICODETEXT. The memory is the clipboard's now.
+            SetClipboardData(13, Some(HANDLE(memory.0))).map(|_| ())
+        })();
+        let _ = CloseClipboard();
+        done.map_err(|e: windows::core::Error| e.to_string())
+    }
 }
 
 fn raw_input(lparam: LPARAM) {
@@ -1059,7 +1424,7 @@ fn raw_input(lparam: LPARAM) {
             let button = flags & 0x0155 != 0 || flags & (RI_MOUSE_WHEEL as u32 | RI_MOUSE_HWHEEL as u32) != 0;
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
-            let over = shared.overlay.hit(Point { x: p.x, y: p.y });
+            let over = shared.overlay.hit(Point { x: p.x, y: p.y }) || shared.overlay.held();
             tell(change(|v| (v.pointed(Point { x: p.x, y: p.y }), ())));
             if from == InputFrom::Device && over && flags & 0x03FF != 0 {
                 LAST_PHYSICAL_BUTTON.store(now_ms(), Ordering::SeqCst);
@@ -1125,13 +1490,62 @@ fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             }
             LRESULT(1)
         }
+        WM_LBUTTONDOWN => {
+            let at = place_of_message(lparam);
+            // The list by its head, a card by everything that is no button. A press by hand only.
+            if let Some((win, ..)) = part(hwnd, at).filter(|(_, _, id)| id == "drag") {
+                if by_hand() {
+                    tell(apply(Cmd::Grab(win, on_desktop(hwnd, at))));
+                    unsafe { SetCapture(hwnd) };
+                }
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            let at = place_of_message(lparam);
+            if HELD.load(Ordering::SeqCst) {
+                tell(apply(Cmd::DragTo(on_desktop(hwnd, at))));
+            } else if win_of(hwnd) == Some(Win::Card) {
+                tell(apply(Cmd::Hover(Some(at))));
+                let mut leave = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                unsafe {
+                    let _ = TrackMouseEvent(&mut leave);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE => {
+            tell(apply(Cmd::Hover(None)));
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            // Windows gives the wheel to the window under the pointer, also when it is not the active one.
+            let lines = -(((wparam.0 >> 16) & 0xFFFF) as i16 as i32) * 3 / 120;
+            if let Some(win) = win_of(hwnd).filter(|_| lines != 0 && by_hand()) {
+                tell(apply(Cmd::Wheel(win, lines)));
+                if win == Win::Panel {
+                    list_used(false);
+                }
+            }
+            LRESULT(0)
+        }
         WM_LBUTTONUP => {
-            let at = Point { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
-            match (click(hwnd, at), SHARED.get()) {
-                (Some((card, button)), _) if card == "status" && button == "fold" => tell(apply(Cmd::Fold)),
-                (Some((_, button)), _) if button == "move" => tell(apply(Cmd::MoveCard)),
-                (Some((card, button)), Some(shared)) => shared.overlay_click(&card, &button),
-                _ => {}
+            let at = place_of_message(lparam);
+            if HELD.load(Ordering::SeqCst) {
+                tell(apply(Cmd::Drop(on_desktop(hwnd, at))));
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+                list_used(win_of(hwnd) == Some(Win::Panel));
+            } else {
+                clicked(hwnd, at);
+            }
+            LRESULT(0)
+        }
+        // Another program took the mouse in the middle of a drag.
+        WM_CAPTURECHANGED => {
+            if HELD.load(Ordering::SeqCst) {
+                tell(apply(Cmd::LetGo));
             }
             LRESULT(0)
         }
@@ -1164,10 +1578,9 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
     let (through, color, alpha) = match win {
         Win::Edge(_) | Win::Target(_) => (true, Some(PURPLE), 190),
         Win::Note(_) => (true, Some(PINK), 190),
-        Win::Halo => (true, Some(PURPLE), 110),
-        // These two bring their own transparency with every picture (`layer`).
-        Win::Panel => (true, None, 0),
-        Win::Bar => (false, None, 0),
+        // These bring their own transparency with every picture (`layer`).
+        Win::Panel => (false, None, 0),
+        Win::Pointer | Win::Strip | Win::Away(_) | Win::Ghost => (true, None, 0),
         Win::Card => (false, None, 245),
         Win::Label => (true, None, 235),
     };
@@ -1179,11 +1592,13 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
         if alpha > 0 {
             SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA).map_err(|e| format!("Windows cannot show the overlay window {win:?}: {e}"))?;
         }
+        // Only tried: the user's own screenshots show the overlay. It is left out while PKM takes a picture (`OverlayCurtain`).
         if let Err(e) = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
             if warnings.is_empty() {
                 warnings.push(format!("{IN_IMAGES} (Windows 10 before version 2004?): {e}"));
             }
         }
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
         if let Some(c) = color {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, c as isize + 1);
         }
@@ -1192,7 +1607,7 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
     Ok(())
 }
 
-const IN_IMAGES: &str = "Windows does not keep the overlay out of screen images, so it is hidden for a moment while one is taken";
+const IN_IMAGES: &str = "Windows cannot leave the overlay out of PKM's screen images, so it is hidden for a moment while one is taken";
 const CLASS: PCWSTR = w!("PKMDesktopOverlay");
 
 fn set_up() -> Result<Started, String> {
@@ -1207,7 +1622,6 @@ fn set_up() -> Result<Started, String> {
         for win in (0..Win::COUNT).filter_map(Win::at) {
             create(win, instance, &mut warnings)?;
         }
-        let _ = SetWindowRgn(hwnd(Win::Halo), Some(CreateEllipticRgn(0, 0, 32, 32)), false);
         // Raw Input and session changes go to a hidden window of this thread.
         let sink = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("PKM Desktop Control"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)
             .map_err(|e| format!("Windows did not create the input window: {e}"))?;
@@ -1247,8 +1661,13 @@ fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>
             let (reply, done) = match job {
                 Job::Do(cmd) => (None, report::guard(|| tell(apply(cmd))).map(Ok)),
                 Job::MakeWay(targets, reply) => (None, report::guard(|| {
-                    let screen = screen();
-                    let _ = reply.send(change(|v| v.make_way(&targets, screen, now_ms())).unwrap_or(0));
+                    let scene = scene();
+                    tell(change(|v| (v.make_way(&targets, scene, now_ms()), ())));
+                    let _ = reply.send(());
+                }).map(Ok)),
+                Job::Point(p, reply) => (None, report::guard(|| {
+                    let (scene, motion) = (scene(), motion());
+                    let _ = reply.send(change(|v| v.point(p, motion, scene, now_ms())).unwrap_or(0));
                 }).map(Ok)),
                 Job::Show(card, reply) => (Some(reply), report::guard(|| show(card))),
                 Job::Panel(content, reply) => (Some(reply), report::guard(|| show_panel(content))),
@@ -1284,10 +1703,8 @@ pub fn build(common: impl FnOnce(Box<dyn Desktop>, Box<dyn Overlay>) -> Shared) 
     });
     let started = rx.recv().map_err(|_| "the overlay thread ended while it started".to_string())??;
     let overlay = WinOverlay { tid: started.tid, queue };
-    if started.warnings.iter().any(|w| w.starts_with(IN_IMAGES)) {
-        let _ = CAPTURED.set(overlay.clone());
-    }
-    let mut shared = common(Box::new(WinDesktop::new()), Box::new(overlay));
+    let _ = CURTAIN.set(OverlayCurtain { overlay: overlay.clone(), never: started.warnings.iter().any(|w| w.starts_with(IN_IMAGES)) });
+    let mut shared = common(Box::new(WinDesktop), Box::new(overlay));
     shared.unwatched = started.unwatched;
     for warning in started.warnings {
         shared.emit(serde_json::json!({ "event": "warning", "warning": warning }));

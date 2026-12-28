@@ -1,7 +1,7 @@
 // L0: the review rules, the line protocol and the tree text — no helper, no kernel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exitWords, Lines, review, startWords, tidyActions, treeText, Wire } from "../dist/index.js";
+import { bestModel, chooseModel, exitWords, Lines, review, startWords, tidyActions, TreeView, Wire } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -60,14 +60,55 @@ test("the line protocol pairs replies with requests and passes events", async ()
   assert.deepEqual(events, ["takeover", "exit"]);
 });
 
-test("the tree text never shows password values", () => {
-  const text = treeText({ uiTree: { snapshot: "s1", window: "x", truncated: false, nodes: [
-    { id: "e0@s1", parent: null, role: "edit", name: "Password", rect: { x: 1, y: 2, width: 3, height: 4 }, password: true, value: "secret" },
-    { id: "e1@s1", parent: null, role: "button", name: "Sign in", rect: { x: 5, y: 6, width: 7, height: 8 }, focused: true },
-  ] } });
-  assert.ok(!text.includes("secret"));
-  assert.match(text, /e0@s1 edit "Password" \[1,2,3,4\] \(password\)/);
-  assert.match(text, /e1@s1 button "Sign in" \[5,6,7,8\] \(focused\)/);
+const node = (id, role, name, more = {}) => ({ id: `${id}@s1`, parent: null, role, name, rect: { x: 1, y: 2, width: 3, height: 4 }, ...more });
+const tree = (nodes, more = {}) => ({ snapshot: "s1", window: "x", truncated: false, nodes, ...more });
+
+test("the elements in short lines: no password, nothing decorative, a place only for twins", () => {
+  const view = new TreeView();
+  view.update(tree([node("e0", "window", "Page"), node("e1", "edit", "Password", { password: true, value: "secret" }), node("e2", "button", "Sign in", { focused: true }), node("e3", "pane", ""), node("e4", "image", "icon"),
+    node("e5", "button", "Delete"), node("e6", "button", "Delete", { rect: { x: 101, y: 2, width: 3, height: 4 } }), node("e7", "check box", "Remember me", { state: "on", enabled: false }), node("e8", "text", "Sign in", { parent: "e2@s1" }), node("e9", "text", "Welcome")]));
+  assert.equal(view.full(), ['e1 edit "Password" password', 'e2 btn "Sign in" focused', 'e3 btn "Delete" @3,4', 'e4 btn "Delete" @103,4', 'e5 check "Remember me" on disabled', 'e6 text "Welcome"'].join("\n"));
+  assert.ok(view.readable);
+});
+
+test("an element keeps its id while it is there; a later look says only what changed", () => {
+  const view = new TreeView(), many = Array.from({ length: 30 }, (_, i) => node(`x${i}`, "button", `Button ${i}`));
+  const first = view.update(tree([...many, node("a", "edit", "Name")]));
+  const id = first.at(-1).id;
+  view.update(tree([node("new", "hyperlink", "Help"), ...many.slice(1), node("b", "edit", "Name", { value: "Anna" })]));
+  assert.equal(view.since(first), `+ e32 link "Help"\n~ ${id} edit "Name" ="Anna"\n- e1`);
+  assert.equal(view.find(id).id, "b@s1", "the helper's id of this look");
+  assert.equal(view.find("e1"), undefined);
+  const now = view.lines;
+  view.update(tree([node("new", "hyperlink", "Help"), ...many.slice(1), node("b", "edit", "Name", { value: "Anna" })]));
+  assert.equal(view.since(now), "(no element changed)");
+  view.update(tree([node("z", "button", "Other page")]));
+  assert.equal(view.since(now), null, "all of it is shorter");
+});
+
+test("the model for desktop tasks: the cheapest good one of the first source that sees images; the user's choice first", () => {
+  const model = (id, pricing, more = {}) => ({ id, label: id, contextWindow: 1e5, maxOutputTokens: 1, status: "active", capabilities: { tools: true, vision: true, reasoning: null, ...more }, pricing });
+  const source = (provider, models) => { const seen = models.filter(m => m.capabilities.vision); return { provider, label: provider, model: chosen(seen), reason: null, models }; };
+  const chosen = models => bestModel(models);
+  const models = [model("gpt-5", { tier: "premium", multiplier: 3 }), model("gpt-5-mini", { tier: "included", multiplier: 0 }), model("gpt-5-nano", { tier: "included", multiplier: 0 }), model("text", { tier: "included", multiplier: 0 }, { vision: false }), model("sonnet", { tier: "standard", multiplier: 1 })];
+  assert.equal(chooseModel([source("vscode", models)], "").model, "gpt-5-mini");
+  assert.equal(chooseModel([source("vscode", models)], "vscode/gpt-5").model, "gpt-5");
+  assert.equal(bestModel([model("b", { tier: "unknown" }), model("a", { tier: "unknown" })]).id, "b", "no prices: as the source lists them");
+  assert.equal(bestModel([model("dear", { tier: "metered", inputPerMillion: 5 }), model("cheap", { tier: "metered", inputPerMillion: 0.5 }), model("odd", { tier: "unknown" })]).id, "cheap");
+  assert.equal(bestModel([model("tiny-nano", { tier: "included" })]).id, "tiny-nano", "better than nothing");
+});
+
+test("a window that says little about itself is not readable; a long text shows its beginning and its end", () => {
+  const view = new TreeView();
+  for (const nodes of [[], [node("a", "window", "Game")], [node("a", "pane", "Remote Desktop"), node("b", "button", "Close"), node("c", "button", "Minimize"), node("d", "button", "Maximize")],
+    // A browser whose page is a drawing.
+    [node("a", "button", "Back"), node("b", "edit", "Address", { value: "https://maps.example" }), node("c", "tab item", "Map"), node("d", "document", "Map"), node("e", "button", "Full screen", { parent: "d@s1" })]]) { view.update(tree(nodes), "msedge.exe"); assert.ok(!view.readable, JSON.stringify(nodes)); }
+  view.update(tree([node("b", "edit", "Address"), node("d", "document", "Page"), node("e", "edit", "Name", { parent: "d@s1" }), node("f", "button", "Send", { parent: "d@s1" })]), "msedge.exe");
+  assert.ok(view.readable, "a page with fields");
+  view.update(tree([node("a", "document", "Text editor"), node("m", "menu item", "File")]), "notepad.exe");
+  assert.ok(view.readable, "an empty editor is no drawing");
+  view.update(tree([node("a", "document", "Text editor", { value: `Start ${"x".repeat(150)} the end` })]));
+  assert.match(view.full(), /="Start x+…x* the end"/);
 });
 
 function pick(r) { return { level: r.level, kind: r.kind }; }
@@ -104,7 +145,7 @@ test("a model's own way to write an action becomes the exact one; a target is ne
 });
 
 
-test("panel: phases, recent outcomes, clipping and no action data", async () => {
+test("task list: phases, every step with its outcome, nothing cut, no action data", async () => {
   const { panel } = await import("../dist/index.js");
   const record = { goal: "A long goal\n" + "文".repeat(100), state: "running", steps: [], step: 0 };
   for (const lang of ["en", "zh-hans"]) {
@@ -112,27 +153,27 @@ test("panel: phases, recent outcomes, clipping and no action data", async () => 
       ["running", "looking", lang === "en" ? "Looking at the screen" : "正在查看屏幕"],
       ["running", "choosing", lang === "en" ? "Choosing the next step" : "正在选择下一步"],
       ["confirm", "looking", lang === "en" ? "Waiting for your decision" : "等待你决定"],
-      ["paused", "looking", lang === "en" ? "Paused — click Resume to go on" : "已暂停，点击“继续”接着做"],
+      ["paused", "looking", lang === "en" ? "Paused. Click Resume to go on" : "已暂停，点“继续”接着做"],
       ["handoff", "looking", lang === "en" ? "Looking at the screen" : "正在查看屏幕"],
     ]) {
       const content = panel({ ...record, state }, phase, lang);
       assert.equal(content.steps[0].text, expected);
       assert.equal(content.steps.length, 1);
-      assert.ok([...content.title].length <= 80 && content.title.endsWith("…"));
-      assert.equal(content.stop, lang === "en" ? "Press Esc twice to stop at once" : "连按两次 Esc，立即停止");
+      assert.equal(content.title, `A long goal ${"文".repeat(100)}`, "whole: the list wraps it");
+      assert.equal(content.stop, lang === "en" ? "Press Esc twice to stop" : "连按两次 Esc 停止");
     }
   }
   // While the user does or answers something, that is the current step; a step handed to them is not over.
   const waits = request => panel({ ...record, state: "handoff", request, steps: [{ n: 1, intent: "Fill it in", status: "handoff" }] }, "looking", "en").steps;
   assert.deepEqual(waits({ type: "do", kind: "password" }), [{ state: "now", text: "Your turn: type your password" }]);
   assert.deepEqual(waits({ type: "answer", question: "Which account?" }), [{ state: "now", text: "Your turn: Which account?" }]);
-  record.steps = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, intent: `Step ${i + 1}`, status: i === 4 ? "failed" : "completed", actions: ["password-secret"], error: "typed-secret" }));
+  record.steps = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, intent: `Step ${i + 1}`, status: i === 4 ? "failed" : "completed", actions: ["password-secret"], ...(i === 4 ? { error: "the button was gone" } : {}) }));
   record.steps.push({ n: 7, intent: "Current\n" + "x".repeat(100), status: "running" });
   const content = panel({ ...record, next: "Save\nthe result" }, "choosing", "en");
-  assert.deepEqual(content.steps.map(s => s.state), ["done", "failed", "done", "now", "next"]);
-  assert.equal(content.steps[0].text, "+3 earlier · Step 4");
+  assert.deepEqual(content.steps.map(s => s.state), ["done", "done", "done", "done", "failed", "done", "now", "next"], "every step");
+  assert.equal(content.steps[4].text, "Step 5: the button was gone", "with what came of it");
   assert.equal(content.steps.at(-1).text, "Save the result");
-  assert.ok(content.steps.every(s => [...s.text].length <= 80 && !s.text.includes("\n")));
+  assert.ok(content.steps.every(s => !/[\n…]/.test(s.text)), "one line each, nothing cut");
   assert.ok(!JSON.stringify(content).includes("secret"));
 });
 

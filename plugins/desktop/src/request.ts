@@ -1,23 +1,24 @@
 /**
- * What only the user can do or answer, as one request: "Do this yourself" (`do`) or "Answer this" (`answer`). It is shown
- * as a card on the screen and as a question in PKM's Needs You; the first answer closes both.
+ * What only the user can do or answer, as one request: "Do this yourself" (`do`), "Answer this" (`answer`) or "Not finished
+ * yet, keep going?" (`more`). It is shown as a card on the screen and as a question in PKM's Needs You; the first answer
+ * closes both. Every card says in one plain sentence what to do, and what happens then.
  *
  * What the model wrote is plain text here: one line each, bounded, without control characters, and without what looks like
  * a password or code. A question that asks for one is refused. Whether an agent may answer a question is decided here too,
  * and doubt means no.
  */
-import { fill, words, type Lang } from "./text.js";
+import { clock, fill, number, words, type Lang } from "./text.js";
 
-export const DO_KINDS = ["sign-in", "password", "code", "captcha", "admin", "consent", "other"] as const;
-/** The last three are only made by PKM itself. */
-export type DoKind = (typeof DO_KINDS)[number] | "secure-screen" | "blocked-app" | "app-limit";
+export const DO_KINDS = ["sign-in", "password", "code", "captcha", "admin", "consent", "blocked-app", "other"] as const;
+/** The last two are only made by PKM itself. */
+export type DoKind = (typeof DO_KINDS)[number] | "secure-screen" | "app-limit";
 export const ABOUT = ["account", "person", "permission", "other"] as const;
 
 export interface DoSpec {
   type: "do";
   kind: DoKind;
   app?: string;
-  /** What the model wrote; without it the card has fixed text for `kind`. */
+  /** What the model wrote; the card has a fixed sentence for `kind` above it. */
   steps?: string[];
   /** Where it was found: the window in front. Its title stays on this screen. */
   window?: { app: string; title: string };
@@ -33,9 +34,18 @@ export interface AnswerSpec {
   /** What is asked is a permission: only at the computer, with the screen in view. */
   permission?: boolean;
 }
+/** The working time, the tokens or the steps the task may use are used up. */
+export interface MoreSpec {
+  type: "more";
+  why: "time" | "tokens" | "steps";
+  n: number;
+  /** What was done, in the agent's words. */
+  done: string[];
+  left?: string;
+}
 /** Why a step was not done yet; words: `ask.left`. */
 export type Left = "password" | "secure" | "admin" | "front" | "again";
-export type UserRequest = (DoSpec | AnswerSpec) & {
+export type UserRequest = (DoSpec | AnswerSpec | MoreSpec) & {
   id: string;
   /** 1, then once more each time it turned out not to be done. */
   attempt: number;
@@ -78,6 +88,9 @@ export function withoutTyped(text: string, actions: Array<{ type: string; text?:
 }
 const list = (v: unknown): unknown[] => Array.isArray(v) ? v : v === undefined || v === null ? [] : [v];
 
+/** Whether a card can say what to do: only a step that is the same everywhere, or one the agent described. */
+export const canSay = (d: DoSpec) => !!d.steps?.length || d.kind !== "other" && d.kind !== "blocked-app";
+
 /** The model's `handoff` call. */
 export function readHandoff(args: any): DoSpec {
   const kind = DO_KINDS.includes(args?.kind) ? args.kind as DoKind : "other";
@@ -118,38 +131,54 @@ function doWords(r: DoSpec, lang: Lang, where: "screen" | "pkm") {
   const w = words(lang).ask, kind = w.kinds[r.kind];
   const app = r.app || (r.kind === "secure-screen" ? "Windows" : appName(r.window?.app));
   const title = where === "screen" ? clean(r.window?.title, 70) : "";
-  const place = title ? fill(w.window, { title }) : app || w.thisApp;
-  return { app, title: kind.title, why: kind.why, steps: r.steps ?? kind.steps.map(s => fill(s, { place, app: app || w.thisApp })) };
+  const names = { place: title && !r.app ? fill(w.window, { title }) : app || w.thisApp, app: app || w.thisApp };
+  return { app, title: fill(kind.title, names), why: fill(kind.why, names), steps: r.steps ?? [] };
 }
 
-/** What waits, in a few words: the task bar, reports. */
-export const shortOf = (r: DoSpec | AnswerSpec, lang: Lang): string => r.type === "answer" ? r.question : words(lang).ask.kinds[r.kind].short;
+/** What waits, in a few words: the task list, reports. */
+export const shortOf = (r: DoSpec | AnswerSpec | MoreSpec, lang: Lang): string => {
+  const w = words(lang);
+  return r.type === "answer" ? r.question : r.type === "more" ? w.more.short : fill(w.ask.kinds[r.kind].short, { app: r.app || appName(r.window?.app) || w.ask.thisApp });
+};
+
+/** What was done and what is left, in sentences. */
+export function moreWords(r: MoreSpec, lang: Lang) {
+  const w = words(lang).more, sep = lang === "en" ? "; " : "；";
+  return { why: fill(w.why[r.why], { n: number(r.n, lang) }), done: r.done.length ? fill(w.done, { done: r.done.join(sep) }) : w.nothing, left: fill(w.left, { left: r.left || w.rest }) };
+}
 
 /** For places that show one line (PKM Chat's card and its item in Needs You). */
 export function lineOf(r: UserRequest, lang: Lang): string {
   if (r.type === "answer") return r.question;
+  if (r.type === "more") { const m = moreWords(r, lang); return [m.why, m.done, m.left].join(" "); }
   const d = doWords(r, lang, "pkm");
-  return [`${d.title}${d.app ? ` (${d.app})` : ""}`, ...(r.missing ? [words(lang).ask.left[r.missing]] : []), d.steps.length > 1 ? d.steps.map((s, i) => `${i + 1}. ${s}`).join(" ") : d.steps[0]].join(" · ");
+  return [d.title, ...(r.missing ? [words(lang).ask.left[r.missing]] : []), ...(d.steps.length > 1 ? [d.steps.map((s, i) => `${i + 1}. ${s}`).join(" ")] : d.steps)].join(" · ");
 }
 
 /** The card on the screen. */
 export function requestCard(r: UserRequest, lang: Lang, inNeedsYou = true): Record<string, unknown> {
   const w = words(lang).ask, t = words(lang);
-  const time = new Date(r.until).toLocaleTimeString(lang === "en" ? "en-GB" : "zh-CN", { hour: "2-digit", minute: "2-digit" });
   const note = (text: string) => ({ style: "note", text });
-  const until = note(fill(w.until, { time }));
+  const until = note(fill(w.until, { time: clock(r.until, lang) }));
+  const base = { card: r.id, copy: t.copy, copied: t.copied }, still = r.reminded ? `${w.still} · ` : "";
+  if (r.type === "more") {
+    const m = moreWords(r, lang);
+    return { ...base, kind: "more", caption: `${still}${m.why}`, title: t.more.title, rows: [{ style: "text", text: m.done }, { style: "text", text: m.left }, note(t.more.again), until],
+      buttons: [{ id: "keep", label: t.more.keep, primary: true }, { id: "stop", label: t.stop }] };
+  }
   if (r.type === "answer") {
     const open = !r.choices.length;
-    return { card: r.id, kind: "answer", caption: `${r.reminded ? `${w.still} · ` : ""}${w.fromAgent}`, title: r.question, rows: [
+    return { ...base, kind: "answer", caption: `${still}${w.fromAgent}`, title: r.question, rows: [
       ...(r.seen ? [note(w.seen), { style: "value", text: r.seen }] : []),
       ...(open && !inNeedsYou ? [note(w.noPlace)] : [note(open ? w.answerInPkm : w.otherInPkm)]), until,
     ], buttons: [...r.choices.map((label, i) => ({ id: `choice-${i}`, label })), { id: "stop", label: t.stop }] };
   }
   const d = doWords(r, lang, "screen");
-  return { card: r.id, kind: "do", caption: [...(r.reminded ? [w.still] : []), t.handoff, ...(d.app ? [d.app] : [])].join(" · "), title: d.title, rows: [
+  return { ...base, kind: "do", caption: `${still}${[t.handoff, ...(d.app ? [d.app] : [])].join(" · ")}`, title: d.title, rows: [
     ...(r.missing ? [{ style: "warn", text: w.left[r.missing] }] : []),
-    ...(r.steps ? [note(w.agentWrote)] : []), ...d.steps.map(text => ({ style: "step", text })), note(`${d.why}${lang === "en" ? " " : ""}${w.notLooking}`), until,
-  ], buttons: [{ id: "done", label: w.done, primary: true }, { id: "stop", label: t.stop }, { id: "move", label: w.move }] };
+    ...(d.steps.length ? [note(w.agentWrote)] : []), ...d.steps.map(text => ({ style: "step", text })),
+    { style: "text", text: w.after }, note(`${d.why}${lang === "en" ? " " : ""}${w.notLooking}`), until,
+  ], buttons: [{ id: "done", label: w.done, primary: true }, { id: "stop", label: t.stop }] };
 }
 
 // ---- Needs You (`pkm.attention` v1 with `ask`, PKM 5.1.28 and later) ------------------------------------------------------
@@ -175,12 +204,19 @@ export function needsItem(taskId: string, goal: string, r: UserRequest) {
       actions: [...r.choices.map((label, i) => ({ id: `choice-${i}`, label, style: "plain", detailsFirst: false, ...where })),
         { id: "text", label: each(l => w(l).answer), style: "plain", detailsFirst: false, input: { kind: "text", label: each(l => w(l).yourAnswer), required: true }, ...where }, stop] } };
   }
+  if (r.type === "more") {
+    const m = { en: moreWords(r, "en"), "zh-hans": moreWords(r, "zh-hans") }, here = { remote: "computer", remoteReason: each(l => w(l).atComputer) };
+    return { ...base, ask: { kind: "question", state: stateOf(r), title: each(l => words(l).more.title), from, expiresAt, essence: each(l => cut([m[l].why, m[l].done, m[l].left].join(l === "en" ? " " : ""), 500)),
+      context: [{ type: "text", text: each(l => m[l].done) }, { type: "text", text: each(l => m[l].left) }, { type: "facts", items: [task] }, { type: "text", text: each(l => words(l).more.again) }],
+      actions: [{ id: "keep", label: each(l => words(l).more.keep), style: "plain", detailsFirst: false, ...here }, stop] } };
+  }
   const d = { en: doWords(r, "en", "pkm"), "zh-hans": doWords(r, "zh-hans", "pkm") };
-  const app = d.en.app;
-  return { ...base, ask: { kind: "continue", state: stateOf(r), title: each(l => cut(`${d[l].title}${app ? ` (${app})` : ""}`, 200)), from, expiresAt,
-    essence: each(l => [w(l).atComputer, ...d[l].steps].join(l === "en" ? " " : "")),
-    context: [...(r.missing ? [{ type: "text", text: each(l => w(l).left[r.missing!]) }] : []), { type: "list", title: each(l => r.steps ? w(l).agentWrote : w(l).whatToDo), items: d.en.steps.map((_, i) => each(l => d[l].steps[i])) },
-      { type: "text", text: each(l => `${d[l].why}${l === "en" ? " " : ""}${w(l).notLooking}`) }, { type: "facts", items: [task] }],
+  const steps = d.en.steps.length;
+  return { ...base, ask: { kind: "continue", state: stateOf(r), title: each(l => cut(d[l].title, 200)), from, expiresAt,
+    essence: each(l => [w(l).atComputer, ...(steps ? d[l].steps : [d[l].title])].join(l === "en" ? " " : "")),
+    context: [...(r.missing ? [{ type: "text", text: each(l => w(l).left[r.missing!]) }] : []),
+      { type: "list", title: each(l => steps ? w(l).agentWrote : w(l).whatToDo), items: steps ? d.en.steps.map((_, i) => each(l => d[l].steps[i])) : [each(l => d[l].title)] },
+      { type: "text", text: each(l => `${w(l).after}${l === "en" ? " " : ""}${d[l].why}`) }, { type: "facts", items: [task] }],
     actions: [{ id: "done", label: each(l => w(l).done), style: "plain", detailsFirst: false, remote: "computer", remoteReason: each(l => w(l).atComputer) }, stop] } };
 }
 

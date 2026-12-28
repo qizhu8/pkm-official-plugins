@@ -10,14 +10,14 @@ export const bin = simHelper();
 export const skip = bin ? false : "the helper cannot be built here (no cargo)";
 
 /** `timing`: more of the plugin's knobs; `needs`: a stand-in for Needs You (`fakeNeeds`) instead of PKM's settings only; `plugins`: more plugins on the host. */
-export async function setup(t, script, { timing = {}, needs, plugins = [], countdownMs = 400, approveTimeoutMs = 1500, wrap = l => l, ...settings } = {}) {
+export async function setup(t, script, { timing = {}, needs, plugins = [], countdownMs = 400, approveTimeoutMs = 1500, wrap = l => l, usage, ...settings } = {}) {
   const links = [];
   const definition = createPlugin({
     lang: "en",
-    timing: { countdownMs, approveTimeoutMs, grantTimeoutMs: 5000, recheckMs: 50, ...timing },
+    timing: { countdownMs, approveTimeoutMs, grantTimeoutMs: 5000, recheckMs: 50, noticeMs: 0, ...timing },
     link: async () => { const l = wrap(stdioLink(bin)); links.push(l); await l.ready; return l; },
   });
-  const model = fakeModel(script);
+  const model = fakeModel(script, usage);
   const values = () => ({ values: { countdownSeconds: 3, ...settings } });
   const host = await createTestHost([{ manifest, definition }, model.plugin, ...(needs ? [needs.plugin(values)] : []), ...plugins], needs ? {} : { "pkm.settings": { values } });
   t.after(async () => { for (const l of links) await l.kill(); await host.dispose(); });

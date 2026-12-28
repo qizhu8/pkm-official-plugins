@@ -1,0 +1,233 @@
+//! What the action `open` may start: a program of this computer, a document, or an https address. Started by Windows, not
+//! by keys in the window that happens to be active. Decided here from names and paths alone; what it would start is looked
+//! up by the platform (`Shell`).
+
+use super::{policy, WindowInfo};
+use serde_json::Value;
+
+/// What Windows knows about programs and files.
+pub trait Shell {
+    /// The full path of an installed program by its executable's name (`msedge.exe`).
+    fn program(&self, exe: &str) -> Option<String>;
+    /// The program that opens this address or this kind of file, by its full path. `kind`: `https` or `.html`.
+    fn handler(&self, kind: &str) -> Option<String>;
+    /// `Some(true)`: a folder; `None`: there is no such file.
+    fn is_folder(&self, path: &str) -> Option<bool>;
+    /// Whether programs in this folder were installed: Windows, Program Files, the user's own programs folder.
+    fn installed(&self, path: &str) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Verdict {
+    Yes,
+    /// Only after the user said "Allow this time"; why.
+    Review(String),
+    /// Never; why, in words for the agent.
+    No(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Start {
+    /// The program that will run, as an executable's name.
+    pub app: String,
+    /// What Windows is told to open, and with what.
+    pub file: String,
+    pub argument: Option<String>,
+    /// For the user, whole: `C:\…\page.html in msedge.exe`.
+    pub shown: String,
+    pub verdict: Verdict,
+}
+
+/// Everyday names whose program is called something else.
+const KNOWN: &[(&str, &str)] = &[("edge", "msedge.exe"), ("microsoft edge", "msedge.exe"), ("chrome", "chrome.exe"), ("google chrome", "chrome.exe"), ("firefox", "firefox.exe"), ("word", "winword.exe"),
+    ("excel", "excel.exe"), ("powerpoint", "powerpnt.exe"), ("outlook", "outlook.exe"), ("onenote", "onenote.exe"), ("teams", "ms-teams.exe"), ("notepad", "notepad.exe"),
+    ("paint", "mspaint.exe"), ("calculator", "calc.exe"), ("file explorer", "explorer.exe"), ("explorer", "explorer.exe")];
+const DOCUMENTS: &[&str] = &["txt", "md", "log", "csv", "tsv", "json", "xml", "yaml", "yml", "html", "htm", "pdf", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "one", "vsdx",
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "heic", "mp3", "wav", "m4a", "mp4", "mov", "mkv", "avi", "eml", "msg", "ics", "vcf", "epub", "tex", "zip"];
+/// These run something, or can.
+const RUNS: &[&str] = &["exe", "com", "scr", "pif", "msi", "msp", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url",
+    "reg", "inf", "cpl", "msc", "jar", "py", "pyw", "sh", "docm", "xlsm", "xlam", "pptm", "dotm", "iso", "img", "vhd", "vhdx", "gadget", "application", "library-ms", "search-ms", "settingcontent-ms"];
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or("")
+}
+
+fn extension(path: &str) -> String {
+    // Windows ignores dots and spaces at the end: `setup.exe. ` is setup.exe.
+    let name = file_name(path).trim_end_matches(['.', ' ']);
+    name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
+}
+
+/// A path of a local drive, whole: `C:\…`. Network paths would send the user's sign-in to that machine.
+fn local(path: &str) -> bool {
+    let b = path.as_bytes();
+    b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/') && !path[2..].contains([':', '*', '?', '"', '<', '>', '|']) && !path.split(['\\', '/']).any(|part| part == "..") && !path.chars().any(char::is_control)
+}
+
+fn address(text: &str) -> bool {
+    text.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) && text.len() > 11 && text.len() < 2000 && !text.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '<' | '>' | '\\' | '^' | '`'))
+        // `https://bank.com@evil.example` goes to evil.example.
+        && !text[8..].split(['/', '?', '#']).next().unwrap_or("").contains('@')
+}
+
+/// `{app?, target?, newWindow?}` → what would be started and whether it may be.
+pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[String], only: &[String]) -> Start {
+    let text = |k: &str| a[k].as_str().unwrap_or("").trim().to_string();
+    let (app, mut target) = (text("app"), text("target"));
+    if let Some(path) = target.get(..8).filter(|p| p.eq_ignore_ascii_case("file:///")).map(|_| target[8..].replace("%20", " ").replace('/', "\\")) {
+        target = path;
+    }
+    let mut start = Start { app: String::new(), file: String::new(), argument: None, shown: String::new(), verdict: Verdict::Yes };
+    let no = |mut s: Start, why: String| { s.verdict = Verdict::No(why); s };
+    if app.is_empty() && target.is_empty() {
+        return no(start, "open needs an app, a file or an https address".into());
+    }
+    let mut review: Option<String> = None;
+    let mut folder = false;
+    if !target.is_empty() && !address(&target) {
+        if target.contains("://") {
+            return no(start, format!("only https addresses can be opened, not {target}"));
+        }
+        if !local(&target) {
+            return no(start, format!("give the whole path on this computer (C:\\…), not {target}"));
+        }
+        target = target.replace('/', "\\");
+        let ext = extension(&target);
+        match shell.is_folder(&target) {
+            None => return no(start, format!("there is no file {target}")),
+            Some(true) => folder = true,
+            Some(false) if RUNS.contains(&ext.as_str()) => review = Some(format!("{} can run a program", file_name(&target))),
+            Some(false) if DOCUMENTS.contains(&ext.as_str()) => {}
+            Some(false) => return no(start, format!("{} is not a document PKM may open", file_name(&target))),
+        }
+    }
+    let runs = review.is_some();
+    // The program: the named one, else what Windows opens this with.
+    let program = if app.is_empty() {
+        if folder { shell.program("explorer.exe") } else if runs { Some(target.clone()) } else if address(&target) { shell.handler("https") } else { shell.handler(&format!(".{}", extension(&target))) }
+    } else if local(&app) {
+        if shell.is_folder(&app) != Some(false) || extension(&app) != "exe" {
+            return no(start, format!("there is no program {app}"));
+        }
+        if !shell.installed(&app) {
+            review = Some(format!("{} is not one of the installed programs", file_name(&app)));
+        }
+        Some(app.replace('/', "\\"))
+    } else {
+        let name = app.to_lowercase();
+        let exe = KNOWN.iter().find(|(n, _)| *n == name).map(|(_, e)| e.to_string()).unwrap_or_else(|| if name.ends_with(".exe") { name.clone() } else { format!("{name}.exe") });
+        if exe.contains(['\\', '/', '"', ':', '*', '?', '<', '>', '|']) {
+            return no(start, format!("{app} is not the name of a program"));
+        }
+        match shell.program(&exe) {
+            Some(path) => {
+                if !shell.installed(&path) {
+                    review = Some(format!("{exe} is not one of the ordinary installed programs"));
+                }
+                Some(path)
+            }
+            None => return no(start, format!("the program {app} was not found on this computer")),
+        }
+    };
+    start.app = program.as_deref().map(file_name).unwrap_or("").to_lowercase();
+    let there = WindowInfo { app: start.app.clone(), class: if start.app == "explorer.exe" { "CabinetWClass".into() } else { String::new() }, ..Default::default() };
+    start.shown = match (target.is_empty(), start.app.is_empty()) {
+        (true, _) => program.clone().unwrap_or_default(),
+        (_, true) => target.clone(),
+        _ if runs && app.is_empty() => target.clone(),
+        _ => format!("{target} in {}", start.app),
+    };
+    // The same rules as for its window once it is open.
+    if let Some(why) = policy::refusal(&there, blocked, allowed).or_else(|| policy::outside(&there, only)) {
+        return no(start, why);
+    }
+    match (app.is_empty(), program) {
+        (false, Some(path)) => {
+            let fresh = a["newWindow"] == true && matches!(start.app.as_str(), "msedge.exe" | "chrome.exe" | "brave.exe" | "firefox.exe");
+            let quoted = (!target.is_empty()).then(|| format!("\"{target}\""));
+            start.argument = match (fresh, quoted) {
+                (true, q) => Some(format!("{}new-window {}", if start.app == "firefox.exe" { "-" } else { "--" }, q.unwrap_or_default()).trim_end().into()),
+                (false, q) => q,
+            };
+            start.file = path;
+        }
+        _ => start.file = target,
+    }
+    if let Some(why) = review {
+        start.verdict = Verdict::Review(why);
+    }
+    start
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A computer with Edge, Notepad, VS Code and something from Downloads.
+    struct Pc;
+
+    impl Shell for Pc {
+        fn program(&self, exe: &str) -> Option<String> {
+            Some(match exe {
+                "msedge.exe" => r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                "notepad.exe" => r"C:\Windows\System32\notepad.exe",
+                "explorer.exe" => r"C:\Windows\explorer.exe",
+                "powershell.exe" => r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+                "code.exe" => r"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+                "game.exe" => r"D:\stuff\game.exe",
+                _ => return None,
+            }.into())
+        }
+        fn handler(&self, kind: &str) -> Option<String> {
+            match kind { "https" | ".html" => self.program("msedge.exe"), ".txt" => self.program("notepad.exe"), ".md" => self.program("code.exe"), _ => None }
+        }
+        fn is_folder(&self, path: &str) -> Option<bool> {
+            if path.contains("missing") { None } else { Some(path.ends_with("Documents")) }
+        }
+        fn installed(&self, path: &str) -> bool {
+            path.starts_with(r"C:\Windows\") || path.starts_with(r"C:\Program Files") || path.contains(r"\AppData\Local\Programs\")
+        }
+    }
+
+    fn ask(a: Value) -> Start {
+        decide(&a, &Pc, &["code.exe".into(), "powershell.exe".into()], &[], &[])
+    }
+
+    #[test]
+    fn a_page_a_program_and_an_address_are_opened() {
+        let page = r"C:\Users\someone\Local\pkm-desktop-test.html";
+        let s = ask(json!({ "app": "Microsoft Edge", "target": page, "newWindow": true }));
+        assert_eq!((s.app.as_str(), s.verdict.clone(), s.argument.as_deref()), ("msedge.exe", Verdict::Yes, Some(format!("--new-window \"{page}\"").as_str())));
+        assert!(s.file.ends_with("msedge.exe") && s.shown == format!("{page} in msedge.exe"));
+        let s = ask(json!({ "target": "file:///C:/Users/me/my%20page.html" }));
+        assert_eq!((s.file.as_str(), s.argument, s.verdict), (r"C:\Users\me\my page.html", None, Verdict::Yes), "with the program Windows opens it with");
+        assert_eq!(ask(json!({ "app": "notepad" })).verdict, Verdict::Yes);
+        assert_eq!(ask(json!({ "target": "https://github.com/qizhu8" })).app, "msedge.exe");
+        assert_eq!(ask(json!({ "target": r"C:\Users\me\Documents" })).app, "explorer.exe");
+    }
+
+    #[test]
+    fn the_block_list_and_the_app_limit_decide_about_what_is_started() {
+        let no = |s: Start| matches!(s.verdict, Verdict::No(_));
+        assert!(no(ask(json!({ "app": "powershell" }))) && no(ask(json!({ "app": "code.exe" }))));
+        assert!(no(ask(json!({ "target": r"C:\a\readme.md" }))), "it would open in a blocked program");
+        let limited = |a: Value| decide(&a, &Pc, &[], &[], &["notepad.exe".into()]);
+        assert_eq!(limited(json!({ "app": "Notepad", "target": r"C:\a\b.txt" })).verdict, Verdict::Yes);
+        assert!(no(limited(json!({ "target": "https://example.com" }))) && no(limited(json!({ "target": r"C:\a\b.pdf" }))), "also when nobody knows what would open it");
+    }
+
+    #[test]
+    fn what_can_run_something_needs_the_user_and_odd_targets_are_refused() {
+        for target in [r"C:\Users\me\Downloads\setup.exe", r"C:\a\b.PS1", r"C:\a\b.bat", r"C:\a\b.msi", r"C:\a\b.lnk", r"C:\a\report.docm", r"C:\a\setup.exe. "] {
+            assert!(matches!(ask(json!({ "target": target })).verdict, Verdict::Review(_)), "{target}");
+        }
+        assert!(matches!(ask(json!({ "app": "game" })).verdict, Verdict::Review(_)), "not where programs are installed");
+        assert!(matches!(ask(json!({ "app": r"D:\stuff\game.exe" })).verdict, Verdict::Review(_)));
+        for a in [json!({}), json!({ "target": "http://example.com" }), json!({ "target": "javascript:alert(1)" }), json!({ "target": r"\\server\share\a.txt" }), json!({ "target": "//server/a.txt" }), json!({ "target": "notes.txt" }),
+            json!({ "target": r"C:\missing.txt" }), json!({ "target": r"C:\a\b.xyz" }), json!({ "target": r"C:\a\b.txt:hidden" }), json!({ "app": r"C:\Program Files\..\stuff\game.exe" }), json!({ "target": "https://bank.com@evil.example/" }), json!({ "target": "https://a.com/\" --x" }),
+            json!({ "app": "nothing" }), json!({ "app": "cmd /c calc" }), json!({ "app": "notepad", "target": "C:\\a\\\" --flag.txt" }), json!({ "target": "ms-settings:" })] {
+            assert!(matches!(ask(a.clone()).verdict, Verdict::No(_)), "{a}");
+        }
+    }
+}

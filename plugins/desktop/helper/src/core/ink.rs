@@ -41,6 +41,10 @@ pub enum Icon {
 pub enum Ink {
     Round { rect: Rect, radius: i32, color: Color, alpha: f32 },
     Icon { icon: Icon, rect: Rect, color: Color },
+    /// PKM's own pointer, its tip at `x`, `y`; `alpha`: how much is left of it while it fades.
+    Arrow { x: i32, y: i32, color: Color, alpha: f32 },
+    /// Around a click.
+    Ring { x: i32, y: i32, radius: i32, color: Color, alpha: f32 },
     /// One line, cut with "…". `keys`: draw the word Esc as a key.
     Line { text: String, rect: Rect, size: i32, bold: bool, color: Color, keys: bool, center: bool },
 }
@@ -142,6 +146,38 @@ impl Canvas {
             for x in 0..r.width {
                 self.put(r.x + x, r.y + y, channels(color), mask[(y * r.width + x) as usize] as f32 / 255.0);
             }
+        }
+    }
+
+    /// A pointer with a white edge and a dark one around it, so that it shows on any background. The tip is exactly at `x`, `y`.
+    fn arrow(&mut self, x: i32, y: i32, color: Color, alpha: f32, scale: f32) {
+        const SHAPE: [(f32, f32); 7] = [(0.0, 0.0), (0.0, 20.5), (4.8, 16.0), (8.0, 23.2), (11.2, 21.8), (8.1, 14.7), (14.6, 14.7)];
+        let distance = |px: f32, py: f32| {
+            let (px, py) = (px / scale, py / scale);
+            let (mut inside, mut least) = (false, f32::MAX);
+            for (i, a) in SHAPE.iter().enumerate() {
+                let b = SHAPE[(i + 1) % SHAPE.len()];
+                let (dx, dy, wx, wy) = (b.0 - a.0, b.1 - a.1, px - a.0, py - a.1);
+                let t = ((wx * dx + wy * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                least = least.min((wx - t * dx).hypot(wy - t * dy));
+                if (a.1 > py) != (b.1 > py) && px < (b.0 - a.0) * (py - a.1) / (b.1 - a.1) + a.0 {
+                    inside = !inside;
+                }
+            }
+            if inside { -least } else { least }
+        };
+        let edge = (3.0 * scale).ceil() as i32;
+        let (width, height) = ((15.0 * scale).ceil() as i32 + 2 * edge, (24.0 * scale).ceil() as i32 + 2 * edge);
+        for (grow, paint) in [(2.4, 0x0026_1A1D), (1.6, 0x00FF_FFFF), (0.0, color)] {
+            self.fill(Rect { x: x - edge, y: y - edge, width, height }, paint, alpha, |px, py| (distance(px - edge as f32, py - edge as f32) - grow) * scale);
+        }
+    }
+
+    fn ring(&mut self, x: i32, y: i32, radius: f32, color: Color, alpha: f32, scale: f32) {
+        let r = radius.ceil() as i32 + (3.0 * scale).ceil() as i32;
+        let area = Rect { x: x - r, y: y - r, width: 2 * r + 1, height: 2 * r + 1 };
+        for (half, paint) in [(2.4, 0x00FF_FFFF), (1.5, color)] {
+            self.fill(area, paint, alpha, |px, py| ((px - r as f32 - 0.5).hypot(py - r as f32 - 0.5) - radius).abs() - half * scale);
         }
     }
 
@@ -247,6 +283,8 @@ fn draw(canvas: &mut Canvas, scale: f64, steps: &[Ink], letters: &mut dyn Type) 
         match step {
             Ink::Round { rect, radius, color, alpha } => canvas.round(to_px(*rect), px(*radius) as f32, *color, *alpha),
             Ink::Icon { icon, rect, color } => canvas.icon(*icon, to_px(*rect), *color, scale as f32),
+            Ink::Arrow { x, y, color, alpha } => canvas.arrow(px(*x), px(*y), *color, *alpha, scale as f32),
+            Ink::Ring { x, y, radius, color, alpha } => canvas.ring(px(*x), px(*y), (*radius as f64 * scale) as f32, *color, *alpha, scale as f32),
             Ink::Line { text, rect, size, bold, color, keys, center } => {
                 let (r, border) = (to_px(*rect), px(7));
                 let font = |kind| Font { px: px(*size), bold: *bold, emoji: kind == Kind::Emoji };
@@ -362,6 +400,17 @@ pub mod tests {
             }
         }
         assert_eq!(fit(pieces("abcdef", false), 24, wide)[0].1, "abc…");
+    }
+
+    #[test]
+    fn the_arrows_tip_is_where_it_points() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let at = (18.0 * scale) as i32;
+            let c = compose((60.0 * scale) as i32, (50.0 * scale) as i32, scale, &[Ink::Arrow { x: 18, y: 18, color: super::super::overlay::PURPLE, alpha: 1.0 }], &mut Bars).unwrap();
+            let alpha = |x: i32, y: i32| c.px[c.index(x, y).unwrap() + 3];
+            assert!(alpha(at, at) > 200 && alpha(at + (3.0 * scale) as i32, at + (8.0 * scale) as i32) == 255);
+            assert_eq!(alpha(at - (4.0 * scale) as i32, at - (4.0 * scale) as i32), 0, "nothing before the tip");
+        }
     }
 
     #[test]

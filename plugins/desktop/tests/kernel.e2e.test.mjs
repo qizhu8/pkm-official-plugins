@@ -19,9 +19,8 @@ const platform = `${process.platform}-${process.arch}`;
 const fakeModel = script => `
 const memory = { images: 0, notMemory: 0, calls: 0 };
 const id = (messages, name) => {
-  const last = [...messages].reverse().find(m => m.role === "user" && Array.isArray(m.content));
-  const text = last.content.find(p => p.type === "text").text;
-  return text.split("\\n").find(l => l.includes('"' + name + '"')).split(" ")[0];
+  const text = messages.filter(m => m.role === "user").map(m => typeof m.content === "string" ? m.content : m.content.find(p => p.type === "text").text).join("\\n");
+  return /e\\d+/.exec(text.split("\\n").findLast(l => l.includes('"' + name + '"')))[0];
 };
 const script = [${script}
   () => ({ name: "done", arguments: { status: "done", summary: "Finished." } }),
@@ -71,6 +70,7 @@ function stage(scratch, h, script) {
 
 const SEND = `
   () => ({ name: "act", arguments: { intent: "Open Outlook", actions: [{ type: "focus_app", app: "outlook" }] } }),
+  m => ({ name: "act", arguments: { intent: "Send the reply to Anna", actions: [{ type: "click", element: id(m, "Send") }] } }),
   m => ({ name: "act", arguments: { intent: "Send the reply to Anna", actions: [{ type: "click", element: id(m, "Send") }] } }),`;
 const ASK = `
   () => ({ name: "ask_user", arguments: { question: "Which account?", seen: "someone@example.com", choices: ["someone@example.com", "Another one"], about: "account" } }),
@@ -96,14 +96,14 @@ test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted ta
   const taskId = (started.structuredContent ?? (started.content ? JSON.parse(started.content[0].text) : started)).taskId;
   assert.ok(taskId, JSON.stringify(started));
   // The user (a local client, as PKM's UI) allows it.
-  await call("user.grant", { taskId, decision: "allow", minutes: 15 });
+  await call("user.grant", { taskId, decision: "allow" });
   let task;
   for (const end = Date.now() + 60_000; ; await new Promise(r => setTimeout(r, 100))) {
     task = (await call("tasks.get", { taskId })).task;
     if (["done", "failed", "stopped", "denied"].includes(task.state) || Date.now() > end) break;
   }
   assert.equal(task.state, "done", JSON.stringify({ state: task.state, reason: task.reason, steps: task.steps }));
-  assert.equal(task.grant.by, "user:local");
+  assert.equal(task.allowed.by, "user:local");
   const send = task.steps.find(s => s.intent === "Send the reply to Anna");
   assert.deepEqual([send.status, send.review.level, send.review.decided], ["completed", "countdown", "proceed"]);
   const seen = await k.call("capabilities.call", { capability: "pkm.fake-vision", method: "seen", params: {} });
@@ -125,7 +125,7 @@ test("a question and a step of the user's in the real Needs You: PKM takes both,
   const attention = (method, params, more = {}) => k.call("capabilities.call", { capability: "pkm.attention", method, params, ...more });
   const started = await k.call("tools.call", { name: "pkm.desktop/desktop_task", arguments: { goal: "Collect the invoices" } });
   const { taskId } = started.structuredContent ?? (started.content ? JSON.parse(started.content[0].text) : started);
-  await desktop("user.grant", { taskId, decision: "allow", minutes: 15 });
+  await desktop("user.grant", { taskId, decision: "allow" });
   const item = async kind => {
     for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(r => setTimeout(r, 100))) {
       const found = (await attention("list", { asks: true })).items.find(i => i.owner === "pkm.desktop" && i.ask?.kind === kind);

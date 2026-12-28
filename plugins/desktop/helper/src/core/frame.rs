@@ -11,6 +11,21 @@ pub struct Bgra {
     pub data: Vec<u8>,
 }
 
+impl Bgra {
+    /// The part `r` (image pixels), as far as it is inside.
+    pub fn crop(&self, r: super::Rect) -> Option<Bgra> {
+        let whole = super::Rect { x: 0, y: 0, width: self.width as i32, height: self.height as i32 };
+        let r = whole.intersect(r)?;
+        let (width, height) = (r.width as usize, r.height as usize);
+        let mut data = Vec::with_capacity(width * height * 4);
+        for y in r.y as usize..r.y as usize + height {
+            let start = (y * self.width + r.x as usize) * 4;
+            data.extend_from_slice(&self.data[start..start + width * 4]);
+        }
+        Some(Bgra { width, height, data })
+    }
+}
+
 /// A top-down RGB image.
 pub struct Rgb {
     pub width: usize,
@@ -99,6 +114,16 @@ mod tests {
         assert_eq!(&img.data[..3], &[30, 20, 10]);
         let (small, f) = downscale(&solid(800, 600, [0, 0, 0, 255]), 1280);
         assert_eq!((small.width, f), (800, 1.0));
+    }
+
+    #[test]
+    fn crops_a_part() {
+        let mut img = solid(8, 6, [0, 0, 0, 255]);
+        img.data[(2 * 8 + 3) * 4] = 77;
+        let r = |x, y, width, height| crate::core::Rect { x, y, width, height };
+        let part = img.crop(r(3, 2, 4, 9)).unwrap();
+        assert_eq!((part.width, part.height, part.data[0], part.data.len()), (4, 4, 77, 64));
+        assert!(img.crop(r(8, 0, 5, 5)).is_none());
     }
 
     #[test]

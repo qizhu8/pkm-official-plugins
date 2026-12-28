@@ -1,28 +1,27 @@
 import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
 import { words, type Lang } from "./text.js";
+import { costLine } from "./usage.js";
 
 export type PanelPhase = "looking" | "choosing";
 export interface PanelContent {
   op: "panel";
   stop: string;
   title: string;
+  /** What it cost so far. */
+  usage?: string;
   steps: Array<{ state: "done" | "failed" | "now" | "next"; text: string }>;
 }
 
-/** One line without what looks like a password or code. */
-const line = (s: string) => clean(s, 80);
+/** Whole, without what looks like a password or code: the list wraps and scrolls. */
+const line = (s: string) => clean(s, 500);
 
-/** Only intentions, never actions, typed text, errors or screen contents. */
+/** What is meant and what came of it; never what is typed. Every step: the list shows all of them. */
 export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelContent {
   const w = words(lang);
   // A step handed to the user is not over: it is what waits now.
-  const ended = record.steps.filter(s => s.status !== "running" && s.status !== "handoff");
-  const shown = ended.slice(-3);
-  const omitted = Math.max(0, (shown[0]?.n ?? 1) - 1);
-  const steps: PanelContent["steps"] = shown.map((s, i) => ({
-    state: s.status === "completed" ? "done" : "failed",
-    text: line(`${i === 0 && omitted ? w.panelEarlier.replace("{n}", String(omitted)) + " · " : ""}${s.intent}`),
+  const steps: PanelContent["steps"] = record.steps.filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
+    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`),
   }));
   const running = [...record.steps].reverse().find(s => s.status === "running");
   const now = record.request ? `${w.panelYourTurn}${lang === "en" ? ": " : "："}${shortOf(record.request, lang)}`
@@ -34,7 +33,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelC
     : w.panelYourTurn;
   steps.push({ state: "now", text: line(now) || w.panelChoosing });
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next) });
-  return { op: "panel", stop: w.panelStop, title: line(record.goal), steps };
+  return { op: "panel", stop: w.panelStop, title: clean(record.goal, 2000), ...(record.usage?.calls ? { usage: costLine(record.usage, record.steps, record.model ?? "", lang) } : {}), steps };
 }
 
 /** Latest-value throttle: panel failures and slow replies never hold up desktop work. */

@@ -21,6 +21,11 @@ pub fn matches(pattern: &str, w: &WindowInfo) -> bool {
     app.trim_end_matches(".exe") == p || w.title.to_lowercase().contains(&p)
 }
 
+/// A sign-in, administrator or lock prompt of Windows: only the user can answer it, and nothing goes on before.
+pub fn prompt(w: &WindowInfo) -> bool {
+    ALWAYS.iter().take(4).any(|a| w.app.eq_ignore_ascii_case(a))
+}
+
 /// Why the agent may not act on this window (None: it may).
 pub fn refusal(w: &WindowInfo, blocked: &[String], allowed: &[String]) -> Option<String> {
     if w.own {
@@ -50,6 +55,16 @@ pub fn refusal(w: &WindowInfo, blocked: &[String], allowed: &[String]) -> Option
 const DIALOG_HOSTS: &[&str] = &["pickerhost.exe", "printdialog.exe"];
 /// explorer.exe is also the taskbar, the desktop and the task switcher, which reach every app: naming it means folders.
 const FOLDER_WINDOWS: &[&str] = &["cabinetwclass", "explorewclass"];
+
+/// The desktop and the taskbars: they are on every screen, so being in front says nothing about where the work is.
+pub fn everywhere(w: &WindowInfo) -> bool {
+    w.own || matches!(w.class.to_lowercase().as_str(), "progman" | "workerw" | "shell_traywnd" | "shell_secondarytraywnd")
+}
+
+/// Parts of Windows that open where Windows wants (Start, search, notifications): they cannot be moved.
+pub fn fixed(w: &WindowInfo) -> bool {
+    everywhere(w) || matches!(w.app.to_lowercase().as_str(), "startmenuexperiencehost.exe" | "searchhost.exe" | "searchapp.exe" | "shellexperiencehost.exe" | "shellhost.exe" | "textinputhost.exe")
+}
 
 /// Why a task limited to the programs `only` may not act on this window (None: it may, or there is no limit). Decided by
 /// the executable; a window title never counts, and an unknown window is outside.

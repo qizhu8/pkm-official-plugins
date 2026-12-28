@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "桌面操控"
   },
-  "description": "Optional (Preview, Windows): PKM Chat uses your screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Screen images go only to the model you chose and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.5.0",
+  "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+  "version": "0.6.0-beta.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -40,7 +40,15 @@
         "major": 1,
         "optional": true
       },
-      "pkm.kernel": 1
+      "pkm.kernel": 1,
+      "pkm.chat": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.portal": {
+        "major": 1,
+        "optional": true
+      }
     }
   },
   "privileges": [
@@ -86,7 +94,7 @@
     "tools": [
       {
         "name": "desktop_task",
-        "description": "Do a task on the user's Windows computer with its screen, mouse and keyboard, while the user watches (Desktop Control, Preview). Returns at once with a taskId; the user must allow the session on their screen first. Use desktop_task_status to follow it. Write the goal in plain words, with every detail the task needs; never include passwords. Sending, posting, paying, deleting and installing are reviewed by the user.",
+        "description": "Do a task on the user's Windows computer with its screen, mouse and keyboard, while the user watches (Desktop Control, Preview). Returns at once with a taskId; the user must allow this task on their screen first, and it ends when the task is done. Use desktop_task_status to follow it. Write the goal in plain words, with every detail the task needs; never include passwords. Sending, posting, paying, deleting and installing are reviewed by the user.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -116,7 +124,7 @@
       },
       {
         "name": "desktop_task_status",
-        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, or a question waits), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed. waitSeconds (0-100) waits for a change.",
+        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; and what it used (steps, pictures, tokens). waitSeconds (0-100) waits for a change.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -190,10 +198,32 @@
     ],
     "settings": [
       {
-        "key": "grantMinutes",
-        "title": "How long a session you allow lasts by default (minutes)",
+        "key": "workMinutes",
+        "title": "A task may work this long before PKM asks you whether to keep going (minutes; waiting for you does not count)",
         "titles": {
-          "zh-hans": "你允许的会话默认持续多久（分钟）"
+          "zh-hans": "任务操作多久后，PKM 先问你再继续（分钟；等你的时间不算）"
+        },
+        "type": "integer",
+        "default": 30,
+        "minimum": 5,
+        "maximum": 480
+      },
+      {
+        "key": "maxTokens",
+        "title": "A task may use this many tokens before PKM asks you whether to keep going",
+        "titles": {
+          "zh-hans": "任务用满多少 token 后，PKM 先问你再继续"
+        },
+        "type": "integer",
+        "default": 200000,
+        "minimum": 20000,
+        "maximum": 5000000
+      },
+      {
+        "key": "grantMinutes",
+        "title": "How long you allow an agent that has no fixed task, unless you choose another time on the card (minutes)",
+        "titles": {
+          "zh-hans": "没有固定任务的智能体默认允许使用多久（分钟；卡片上可以另选）"
         },
         "type": "integer",
         "default": 30,
@@ -297,9 +327,9 @@
       },
       {
         "key": "model",
-        "title": "Model for desktop tasks (provider/model id); empty: Copilot through VS Code, else another model that can see images",
+        "title": "Model for desktop tasks (provider/model id); empty: the cheapest good one that can see images, from Copilot through VS Code if it is there",
         "titles": {
-          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：通过 VS Code 使用 Copilot，否则使用其他能看图的模型"
+          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：选能看图且最便宜的合适模型，优先通过 VS Code 使用 Copilot"
         },
         "type": "string",
         "default": "",
@@ -307,9 +337,9 @@
       },
       {
         "key": "maxSteps",
-        "title": "Most steps one task may take",
+        "title": "A task may do this many steps before PKM asks you whether to keep going",
         "titles": {
-          "zh-hans": "一个任务最多步数"
+          "zh-hans": "任务做满多少步后，PKM 先问你再继续"
         },
         "type": "integer",
         "default": 60,
@@ -321,8 +351,8 @@
   "setup": {
     "gives": [
       {
-        "en": "PKM Chat can do tasks on this Windows computer with its screen, mouse and keyboard while you watch: you allow each session on the screen, for a limited time.",
-        "zh-hans": "PKM Chat 可以在你观看时用这台 Windows 电脑的屏幕、鼠标和键盘完成任务：每次会话都由你在屏幕上允许，并有时限。"
+        "en": "PKM Chat can do tasks on this Windows computer with its screens, mouse and keyboard while you watch. You allow each task on the screen; it ends when the task is done.",
+        "zh-hans": "PKM Chat 可以在你观看时用这台 Windows 电脑的屏幕、鼠标和键盘完成任务。每个任务都由你在屏幕上允许，任务完成就结束。"
       },
       {
         "en": "You stay in charge: moving the mouse pauses it at once, Esc twice or Ctrl+Alt+Space stops it; sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are always yours.",
@@ -334,12 +364,12 @@
       "zh-hans": "一个单独的助手程序（本插件中的 pkm-desktop-helper.exe）在 PKM 沙箱之外查看屏幕并使用鼠标和键盘——沙箱本身做不到这些。它不联网，也不保存任何东西；屏幕画面只发给你选择的模型。"
     },
     "next": {
-      "en": "Installing adds the plugin and its helper (about 1 MB). Nothing runs until a PKM Chat task asks and you click Allow on your screen.",
-      "zh-hans": "安装会添加插件及其助手（约 1 MB）。在 PKM Chat 任务请求并且你在屏幕上点击“允许”之前，什么都不会运行。"
+      "en": "Installing adds the plugin and its helper (about 2 MB). Nothing runs until a PKM Chat task asks and you click Allow on your screen.",
+      "zh-hans": "安装会添加插件及其助手（约 2 MB）。在 PKM Chat 任务请求并且你在屏幕上点击“允许”之前，什么都不会运行。"
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "b5d1f4dcdf9d2b72f56bc62d011f53930a70f035045ada84b85da7ce7119f41e",
-    "dist/index.js": "0dc3bfbbe16799135f770088f09c2a895b3e646793437cdfeb2bf936491ff905"
+    "bin/win32-x64/pkm-desktop-helper.exe": "2a1e787a756d076c363272768ce0a708632142a9eec7d39b53384c355c0f2d28",
+    "dist/index.js": "0f0732a451cc2d6c2074ad6bae64c51466709fb689769175150d59c9ab42dfe5"
   }
 }

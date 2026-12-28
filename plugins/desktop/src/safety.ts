@@ -13,7 +13,7 @@ export interface Probe {
   window?: { app?: string; title?: string; elevated?: boolean; self?: boolean } | null;
   element?: { role?: string; name?: string; password?: boolean } | null;
 }
-export interface Review { level: "ok" | ConfirmKind; kind?: SensitiveKind; label?: string; why?: string }
+export interface Review { level: "ok" | ConfirmKind; kind?: SensitiveKind; label?: string; why?: string; /** It is about starting `label`. */ open?: boolean }
 
 const WORDS: Array<[SensitiveKind, RegExp]> = [
   ["delete-permanent", /\b(delete permanently|permanently delete|empty (the )?recycle bin|shred|erase all|wipe)\b|永久删除|彻底删除|清空回收站/i],
@@ -48,11 +48,14 @@ function strongest(kinds: Array<SensitiveKind | null>): SensitiveKind | null {
 
 const POINTER_CLICK = new Set(["click", "double_click", "triple_click"]);
 
+/** What the helper says about an `open`: whether it needs the user, and what would be started. */
+export interface Opening { level: "ok" | "review" | "refused"; why?: string | null; app?: string; shown?: string }
+
 /**
  * Review one batch. `probes[i]` is what is under pointer action `i` (window and element); `focused` is the element
  * that receives typing and keys; `foreground` the active window.
  */
-export function review(actions: ActionV2[], intent: string, probes: Array<Probe | null>, focused: Probe["element"], foreground: Probe["window"]): Review {
+export function review(actions: ActionV2[], intent: string, probes: Array<Probe | null>, focused: Probe["element"], foreground: Probe["window"], openings: Opening[] = []): Review {
   const seen: SensitiveKind[] = [];
   const why: string[] = [];
   actions.forEach((a, i) => {
@@ -75,6 +78,9 @@ export function review(actions: ActionV2[], intent: string, probes: Array<Probe 
       }
     }
   });
+  // A program that is not an ordinary installed one, a script, an installer: only the user lets it start.
+  const start = openings.find(o => o.level === "review");
+  if (start) return { level: "approve", kind: "unknown", label: start.shown ?? intent, why: start.why ?? undefined, open: true };
   const declared = kindOf(intent);
   const found = strongest(seen);
   if (!found) {

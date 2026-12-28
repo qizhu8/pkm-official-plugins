@@ -10,6 +10,7 @@ pub mod held;
 pub mod ink;
 pub mod keys;
 pub mod motion;
+pub mod open;
 // Only the Windows backend draws.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod overlay;
@@ -17,9 +18,12 @@ pub mod overlay;
 pub mod panel;
 pub mod policy;
 pub mod report;
+pub mod screens;
 pub mod sim;
 pub mod teams;
 pub mod teams_sim;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod unseen;
 
 use serde::Serialize;
 
@@ -43,6 +47,15 @@ impl Rect {
     }
     pub fn center(&self) -> Point {
         Point { x: self.x + self.width / 2, y: self.y + self.height / 2 }
+    }
+    pub fn intersect(&self, o: Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(o.x), self.y.max(o.y));
+        let (width, height) = ((self.x + self.width).min(o.x + o.width) - x, (self.y + self.height).min(o.y + o.height) - y);
+        (width > 0 && height > 0).then_some(Rect { x, y, width, height })
+    }
+    pub fn union(&self, o: Rect) -> Rect {
+        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
+        Rect { x, y, width: (self.x + self.width).max(o.x + o.width) - x, height: (self.y + self.height).max(o.y + o.height) - y }
     }
 }
 
@@ -105,6 +118,9 @@ pub struct Element {
     pub password: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// `on`, `off`, `mixed`, `selected`, `expanded`, `collapsed`: what a picture would show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none", rename = "automationId")]
     pub automation_id: Option<String>,
 }
@@ -117,12 +133,28 @@ pub struct Node {
     pub parent: Option<usize>,
 }
 
+/// The window in front.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Front {
+    pub id: isize,
+    pub rect: Rect,
+    /// With its open menus, lists and dialogs, which may reach beyond it.
+    pub area: Rect,
+}
+
 /// The desktop: what the engine needs from a platform. Coordinates are screen pixels (physical, virtual-screen space).
-pub trait Desktop: Send {
-    /// The captured monitor (primary) in screen pixels.
-    fn screen(&self) -> Rect;
-    /// The whole captured monitor as top-down BGRA.
-    fn capture(&mut self) -> Result<frame::Bgra, String>;
+pub trait Desktop: Send + open::Shell {
+    /// The screens there are now (`screens::numbered`); none while all are off.
+    fn monitors(&self) -> Vec<screens::Monitor>;
+    /// A part of the virtual desktop as top-down BGRA; the agent's screen is the only one ever asked for.
+    fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String>;
+    fn front(&self) -> Option<Front>;
+    /// The open windows, front to back.
+    fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
+    /// Puts a window at `to`, on another screen; it stays maximized if it was.
+    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String>;
+    /// The pointer arrived at `p`: exactly there, before a button is pressed.
+    fn settle(&mut self, _p: Point) {}
     fn cursor(&self) -> Point;
     fn foreground(&self) -> WindowInfo;
     fn window_at(&self, p: Point) -> WindowInfo;
@@ -136,8 +168,10 @@ pub trait Desktop: Send {
     fn text(&mut self, text: &str);
     /// The open windows of `app` (exe name or title words), front to back, each with a handle for `raise`.
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)>;
-    /// Bring a window of `find_windows` to the front.
+    /// Bring a window of `find_windows` or `windows` to the front.
     fn raise(&mut self, window: isize) -> Result<(), String>;
+    /// Let Windows start a program or open a file or address (`open::decide` said yes).
+    fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String>;
     /// The scripted fake desktop behind this one, if it is that (test scenes).
     fn as_sim(&mut self) -> Option<&mut sim::SimDesktop> {
         None

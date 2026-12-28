@@ -4,7 +4,11 @@
  *   needs-grant → running ⇄ paused (you took over, lock, idle, Pause, a question) · confirm (a review) · handoff (your turn)
  *               → done | failed | stopped | denied
  *
- * The grant is decided by the user only: a physical click on the overlay card (the helper ignores injected clicks) or a
+ * There are two kinds. A **task** has a goal: the user allows it, and it ends when it is done; after an amount of work or
+ * tokens it asks before it goes on (`MoreSpec`). A **session** (`pkm.computer` v2 without a goal) has none, so it is
+ * allowed until a time.
+ *
+ * The permission is given by the user only: a physical click on the overlay card (the helper ignores injected clicks) or a
  * click in PKM's UI (a view call stamped `userAction`, or pkm.chat relaying its view's click). Pause/stop may come from
  * anyone; resume and review decisions only from the user. What only the user can do or answer is one request at a time
  * (request.ts): while it waits, nothing is sent to the desktop and nothing is looked at, here and in the helper. Everything the agent did is kept as text (no pixels) in the
@@ -13,13 +17,14 @@
 import type { BlobRef, PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2, type ActV2Result, type ConfirmKind, type Expectation, type SensitiveKind, type UiTree } from "@pkm/sdk/contracts/computer-v2";
 import { randomUUID } from "node:crypto";
-import { appLines } from "./apps.js";
 import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { panel, PanelSender, type PanelPhase } from "./panel.js";
-import { chatAsks, clean, clearNeed, lineOf, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
-import { review, type Probe, type Review } from "./safety.js";
-import { fill, overlayLabels, words, type Lang } from "./text.js";
+import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
+import { review, type Opening, type Probe, type Review } from "./safety.js";
+import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js";
+import { add, costLine, NOTHING, total, type Usage } from "./usage.js";
+import type { Who } from "./who.js";
 
 export type TaskState = "needs-grant" | "running" | "paused" | "confirm" | "handoff" | "done" | "failed" | "stopped" | "denied";
 export const FINAL: TaskState[] = ["done", "failed", "stopped", "denied"];
@@ -33,13 +38,21 @@ export interface StepRecord {
   review?: { level: Review["level"]; kind?: SensitiveKind; decided?: "proceed" | "stop" | "timeout"; by?: string };
   error?: string;
   app?: string;
+  /** What the model needed to decide this step; `picture`: it saw one. */
+  usage?: { tokens: number; picture: boolean; about: boolean };
 }
 
-export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop"; text?: string }
+export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop" | "limit"; text?: string }
 export interface ConfirmView { confirmId: string; kind: ConfirmKind; sensitive: SensitiveKind; label: string; why?: string; deadline?: number }
+
+/** A screen of the user's, as the helper lists it. */
+export interface Display { id: string; number: number; place: string; x: number; y: number; width: number; height: number; scale: number; primary: boolean; current?: boolean; windows?: string[] }
 
 export interface TaskRecord {
   id: string;
+  kind: "task" | "session";
+  /** Who asked, as on the card. */
+  who?: { name: string; kind: Who["kind"] };
   /** The plugin that asked for it (`tasks.start`); the goal and context are its words. */
   asker?: Asker;
   goal: string;
@@ -51,7 +64,13 @@ export interface TaskRecord {
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
+  /** The user's permission. A task's lasts until it ends; `until`: it came with "the next tasks too". */
+  allowed?: { at: number; by: string; until?: number };
+  /** A session's time (never on a task). */
   grant?: { minutes: number; expiresAt: number; by: string };
+  /** What the model used, and how much it may before PKM asks. */
+  usage: Usage;
+  limits?: { tokens: number; minutes: number; steps: number };
   /** The global approval of the grant (Activity › Approvals, the VS Code notice, PKM.approvalBanner) while it is asked. */
   approvalId?: string | null;
   next?: string;
@@ -68,28 +87,36 @@ export interface TaskRecord {
 }
 
 export interface Settings {
-  grantMinutes: number; countdownSeconds: number; idleMinutes: number; speed: string; blockedApps: string[]; allowedApps: string[];
+  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; speed: string; blockedApps: string[]; allowedApps: string[];
   model: string; maxSteps: number; waitMinutes: number;
 }
 export const DEFAULTS: Settings = {
-  grantMinutes: 30, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30,
+  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30,
   blockedApps: ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe",
     "SecHealthUI.exe", "SystemSettings.exe", "Code.exe", "1Password", "Bitwarden", "KeePass", "LastPass", "Dashlane", "Credential Manager", "bank",
     "银行", "PayPal", "支付宝"],
 };
 
 export interface Frame {
-  ref: BlobRef;
+  /** The picture; none when the model only gets the elements. */
+  ref?: BlobRef;
   seq: number;
   width: number;
   height: number;
   scale: number;
-  foreground: { app: string; title: string; pid: number; elevated: boolean; self?: boolean };
+  foreground: { app: string; title: string; pid: number; elevated: boolean; self?: boolean; /** Why PKM does nothing in it, and reads nothing there. */ refused?: string };
+  screens?: Display[];
+  /** The active window is on this screen, where the agent does not work. */
+  elsewhere?: number;
+  tookMs?: number;
   changed: number;
   idleMs: number;
   cursor?: { x: number; y: number };
   uiTree?: UiTree;
 }
+
+/** What a look at the screen brings: a picture of the active window, the whole screen, a part of the last picture, or none. */
+export interface Glance { what: "none" | "window" | "screen" | "area"; x?: number; y?: number; width?: number; height?: number; maxEdge?: number }
 
 /** Timing knobs (tests shorten them). */
 export interface Timing {
@@ -98,29 +125,40 @@ export interface Timing {
   remindMs?: number; waitMs?: number;
   /** After "Done": how long a page may take before the step counts as not done. */
   recheckMs?: number;
+  /** One minute of the settings and of a session. */
+  minuteMs?: number;
+  /** How long the screen says what came of a task. */
+  noticeMs?: number;
   /** How long PKM Chat has to ask for a step of a task it started, before this plugin does. */
   chatMs?: number;
 }
 
 /** So many actions refused by the app limit since the user last let the task go on: it is their turn. */
 const MAX_OUTSIDE = 3;
+/** So many times in a row the agent tried to work in a window PKM never touches: it cannot do the task. */
+const MAX_BLOCKED = 5;
 /** So many times the user is asked for one step: once, and twice more when it was not done. */
 const MAX_ASKED = 3;
 
 /** What the user answered to a request. `none`: go on without an answer. */
-interface Answer { action: "done" | "text" | "none" | "stop" | "timeout" | "end"; text?: string; by: string; from?: Place }
+interface Answer { action: "done" | "keep" | "text" | "none" | "stop" | "timeout" | "end"; text?: string; by: string; from?: Place }
 /** The helper's words for a step it hands over → ours. */
-const HANDED: Record<string, DoKind> = { password: "password", elevated: "admin", "blocked-app": "blocked-app", "secure-desktop": "secure-screen" };
-const LEFT: Partial<Record<DoKind, Left>> = { password: "password", admin: "admin", "secure-screen": "secure", "blocked-app": "front" };
+const HANDED: Record<string, DoKind> = { password: "password", elevated: "admin", "secure-desktop": "secure-screen" };
+const LEFT: Partial<Record<DoKind, Left>> = { password: "password", admin: "admin", "secure-screen": "secure" };
 const isSecure = (error: unknown) => /^secure-desktop/.test((error as Error)?.message ?? "");
 
-const summarize = (a: ActionV2): string => {
+/** The action of our own agent that `pkm.computer` v2 does not have. */
+export interface OpenAction { type: "open"; app?: string; target?: string; newWindow?: boolean }
+export type Action = ActionV2 | OpenAction;
+
+const summarize = (a: Action): string => {
   const at = "element" in a && (a as { element?: string }).element ? (a as { element: string }).element : "x" in a ? `${Math.round((a as { x: number }).x)},${Math.round((a as { y: number }).y)}` : "";
   switch (a.type) {
     case "type": return `type ${[...a.text].length} characters`;
     case "keypress": return `keys ${a.keys.join("+")}`;
     case "key_down": case "key_up": return `${a.type} ${a.key}`;
     case "focus_app": return `focus ${a.app}`;
+    case "open": return `open ${[a.target, a.app].filter(Boolean).join(" in ")}`;
     case "wait": return `wait ${a.ms} ms`;
     case "drag": return `drag ${a.path.length} points`;
     case "handoff": return `handoff: ${a.reason}`;
@@ -130,18 +168,66 @@ const summarize = (a: ActionV2): string => {
   }
 };
 
-/** The grant card: what the user allows, on their screen. Also drawn, unseen, before a task asks (`check`). */
-export function grantCard(lang: Lang, ask: { goal: string; apps?: string[]; asker?: Asker; model: string; minutes: number }) {
-  const w = words(lang);
-  const options = [...new Set([ask.minutes, 15, 120])].filter(m => m >= 5 && m <= 480);
-  const [first, ...more] = appLines(ask.apps ?? []);
-  return { card: "grant", kind: "grant", title: fill(w.grantTitle, { minutes: ask.minutes }), lines: [
-    ...(ask.asker ? [fill(w.grantAsker, { plugin: shownName(ask.asker) })] : []),
-    fill(w.grantTask, { goal: ask.goal.slice(0, 140) }),
-    ...(first ? [fill(w.grantAppsOnly, { apps: first }), ...more, w.grantAppsRest] : [w.grantApps]),
-    fill(w.grantModel, { model: ask.model }), w.grantStop,
-  ], buttons: [...options.map((m, i) => ({ id: `allow:${m}`, label: fill(w.allowFor, { minutes: m }), primary: i === 0 })), { id: "deny", label: w.deny }] };
+export interface GrantAsk {
+  kind: "task" | "session";
+  goal: string;
+  apps?: string[];
+  who?: string;
+  model: string;
+  settings: Pick<Settings, "grantMinutes" | "workMinutes" | "maxTokens">;
+  displays?: Display[];
+  /** Offer to allow the next tasks of the same one too. */
+  next?: { short: string; until: number };
+  now?: number;
+  minuteMs?: number;
 }
+
+const sessionTimes = (minutes: number) => [...new Set([minutes, 15, 60, 120])].filter(m => m >= 5 && m <= 480).sort((a, b) => a - b);
+
+/**
+ * The permission card: everything the user has to know before the click. A task is allowed until it ends; a session until a
+ * time. Also drawn, unseen, before anybody is asked (`check`).
+ */
+export function grantCard(lang: Lang, ask: GrantAsk) {
+  const w = words(lang), { settings } = ask, now = ask.now ?? Date.now(), minute = ask.minuteMs ?? 60_000;
+  const text = (t: string) => ({ style: "text", text: t }), note = (t: string) => ({ style: "note", text: t });
+  const screens = (ask.displays?.length ?? 0) > 1 ? [{ style: "choice", id: "screen", text: w.grantScreen, value: "auto", items: [{ id: "auto", label: w.grantScreenAuto },
+    ...ask.displays!.map(d => ({ id: String(d.number), label: `${d.number}${w.places[d.place] ? ` (${w.places[d.place]})` : ""}` }))] }] : [];
+  const apps = text(ask.apps?.length ? fill(w.grantAppsOnly, { apps: ask.apps.join(", ") }) : w.grantApps);
+  const base = { card: "grant", kind: "grant", copy: w.copy, copied: w.copied, buttons: [{ id: "allow", label: w.allow, primary: true }, { id: "deny", label: w.deny }] };
+  if (ask.kind === "session") {
+    const who = ask.who ?? "PKM";
+    return { ...base, caption: words(lang).ask.feature, title: fill(w.sessionTitle, { who, time: clock(now + settings.grantMinutes * minute, lang) }), rows: [
+      text(fill(w.sessionFor, { goal: ask.goal })), { style: "choice", id: "minutes", text: w.sessionUntil, value: String(settings.grantMinutes), items: sessionTimes(settings.grantMinutes).map(m => ({ id: String(m), label: clock(now + m * minute, lang) })) },
+      apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(w.grantStop)] };
+  }
+  return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
+    { style: "task", text: ask.goal }, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
+    note(fill(w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
+    ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(w.grantStop)] };
+}
+
+interface Decision { allow: boolean; by: string; minutes?: number; screen?: number; next?: boolean }
+
+/** What a task gets from outside itself. */
+export interface Around {
+  displays?: Display[];
+  /** Where the user had the task list, by screen layout; and to keep it. */
+  places?: Record<string, unknown>;
+  keepPlace?: (layout: string, place: unknown) => void;
+  who?: Who;
+  /** The user allowed the next tasks of the same asker until then: this one is not asked about. */
+  until?: number | null;
+  /** They do so now, on this card. */
+  allowNext?: (until: number) => void;
+  /** The user said no on the card. */
+  refused?: () => void;
+}
+
+interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
+
+/** A review of a step the model decided without a picture: it has to look first, then say it again. */
+export const NEEDS_PICTURE = "needs-picture";
 
 export class DesktopTask {
   readonly record: TaskRecord;
@@ -150,9 +236,21 @@ export class DesktopTask {
   private tree: UiTree | null = null;
   private waiters = new Set<() => void>();
   private offEvents: () => void = () => {};
-  private grantDecision: ((d: { allow: boolean; minutes?: number; by: string }) => void) | null = null;
+  private grantDecision: ((d: Decision) => void) | null = null;
   private confirmDecision: ((d: { decision: "proceed" | "stop"; by: string }) => void) | null = null;
-  private expiryTimer: NodeJS.Timeout | null = null;
+  private expiryTimers: NodeJS.Timeout[] = [];
+  /** How long it has worked (waiting for the user does not count), and since when it works now. */
+  private worked = 0;
+  private working: number | null = null;
+  private limits = { tokens: 0, ms: 0, steps: 0 };
+  private warned = false;
+  private blocked = 0;
+  /** The last look: what the model saw of the screen. */
+  private pictured = false;
+  private notice: Promise<void> = Promise.resolve();
+  private readonly minute: number;
+  /** How long the overlay was out of PKM's own pictures, all of them. */
+  private looks = { n: 0, ms: 0 };
   private stopRequested: string | null = null;
   private outside = 0;
   /** The request that waits, and how to answer it. */
@@ -171,15 +269,17 @@ export class DesktopTask {
   constructor(
     private readonly ctx: PluginContext,
     readonly link: HelperLink,
-    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker },
+    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session" },
     private readonly settings: Settings,
     private readonly lang: Lang,
     private readonly timing: Timing,
     private readonly onChange: (task: DesktopTask, durable: boolean) => void,
     /** PKM Chat started it: it may ask for the user's steps in Needs You itself. */
     private readonly fromChat = false,
+    private readonly around: Around = {},
   ) {
-    this.record = { id: randomUUID(), ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.minute = timing.minuteMs ?? 60_000;
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -217,77 +317,124 @@ export class DesktopTask {
   }
 
   private setState(state: TaskState, extra: Partial<TaskRecord> = {}, durable = false) {
+    const now = Date.now();
+    if (this.working !== null) this.worked += now - this.working;
+    this.working = state === "running" ? now : null;
     Object.assign(this.record, { state }, extra);
     this.changed(durable || FINAL.includes(state));
   }
 
-  // ---- grant ------------------------------------------------------------------------------------------------------
+  // ---- permission ---------------------------------------------------------------------------------------------------
 
-  /** Show the grant card on the screen and wait for the user's decision. */
+  private get who(): string | undefined { return this.record.asker ? shownName(this.record.asker) : this.around.who?.name; }
+
+  /** Show the permission card on the screen and wait for the user's decision: the only question before it works. */
   async requestGrant(model: string): Promise<boolean> {
-    const w = words(this.lang);
-    const minutes = this.settings.grantMinutes;
-    const limit = this.record.apps ?? [];
+    const limit = this.record.apps ?? [], task = this.record.kind === "task";
     this.record.model = model;
-    const decided = new Promise<{ allow: boolean; minutes?: number; by: string }>(resolve => { this.grantDecision = resolve; });
-    await this.link.request("card", grantCard(this.lang, { goal: this.record.goal, apps: limit, asker: this.record.asker, model, minutes }));
-    await this.link.request("overlay", { state: "grant", text: fill(w.grantTitle, { minutes }) }).catch(() => undefined);
+    this.limits = { tokens: this.settings.maxTokens, ms: this.settings.workMinutes * this.minute, steps: this.settings.maxSteps };
+    if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps };
+    const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
+    const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
+    const d = task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
+    if (!d.allow) {
+      if (/^(user|approval):/.test(d.by)) this.around.refused?.();
+      if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
+      return false;
+    }
+    if (next && d.next) this.around.allowNext!(next.until);
+    const begun = await this.link.request<{ only?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit,
+      speed: this.settings.speed, title: this.record.goal.slice(0, 2000), labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(d.screen ? { screen: d.screen } : {}) });
+    if ((begun?.only ?? 0) !== limit.length) {
+      await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
+      return false;
+    }
+    const allowed = { at: Date.now(), by: d.by, ...(this.around.until ? { until: this.around.until } : {}) };
+    let grant: TaskRecord["grant"];
+    if (!task) {
+      const minutes = d.minutes ?? this.settings.grantMinutes;
+      grant = { minutes, expiresAt: Date.now() + minutes * this.minute, by: d.by };
+    }
+    this.setState("running", { allowed, ...(grant ? { grant } : {}), startedAt: Date.now() }, true);
+    if (grant) this.scheduleEnd();
+    return true;
+  }
+
+  private async askGrant(ask: GrantAsk): Promise<Decision> {
+    const decided = new Promise<Decision>(resolve => { this.grantDecision = resolve; });
+    await this.link.request("card", grantCard(this.lang, ask));
     // The same request as one global approval: decided on the screen, in PKM Chat's card, in Activity › Approvals or in
     // the VS Code notice — whichever comes first (the others are withdrawn).
-    this.record.approvalId = await this.askApproval(minutes, model).catch(error => { this.ctx.log.warn(`grant approval: ${(error as Error).message}`); return null; });
+    this.record.approvalId = await this.askApproval(ask).catch(error => { this.ctx.log.warn(`grant approval: ${(error as Error).message}`); return null; });
     this.onChange(this, true);
-    const timeout = new Promise<{ allow: boolean; by: string }>(resolve => setTimeout(() => resolve({ allow: false, by: "timeout" }), this.timing.grantTimeoutMs).unref?.());
+    const timeout = new Promise<Decision>(resolve => setTimeout(() => resolve({ allow: false, by: "timeout" }), this.timing.grantTimeoutMs).unref?.());
     const stopped = this.waitFinal().then(() => ({ allow: false, by: "stopped" }));
-    const d: { allow: boolean; minutes?: number; by: string } = await Promise.race([decided, timeout, stopped]);
+    const d: Decision = await Promise.race([decided, timeout, stopped]);
     this.grantDecision = null;
     await this.link.request("card.hide", { card: "grant" }).catch(() => undefined);
     const approval = this.record.approvalId;
     this.record.approvalId = null;
     if (approval && !d.by.startsWith("approval")) await this.ctx.call("pkm.approvals", "cancel", { id: approval }).catch(() => undefined);
-    if (!d.allow) {
-      if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
-      return false;
-    }
-    const chosen = d.minutes ?? minutes;
-    const expiresAt = Date.now() + chosen * 60_000;
-    const begun = await this.link.request<{ only?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit,
-      speed: this.settings.speed, title: this.record.goal.slice(0, 80), labels: overlayLabels(this.lang) });
-    if ((begun?.only ?? 0) !== limit.length) {
-      await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
-      return false;
-    }
-    this.expiryTimer = setTimeout(() => void this.end("stopped", `the time you allowed ended${this.open ? `; not done: ${shortOf(this.open.request, this.lang)}` : ""}`), chosen * 60_000);
-    this.expiryTimer.unref?.();
-    this.setState("running", { grant: { minutes: chosen, expiresAt, by: d.by }, startedAt: Date.now() }, true);
+    return d;
+  }
+
+  /** A session has a time: told two minutes before, longer with one click, and over then. */
+  private scheduleEnd() {
+    this.expiryTimers.forEach(clearTimeout);
+    const g = this.record.grant;
+    if (!g) return;
+    const later = (at: number, run: () => void) => { const t = setTimeout(run, Math.max(0, at - Date.now())); t.unref?.(); return t; };
+    this.expiryTimers = [later(g.expiresAt - 2 * this.minute, () => void this.sayEnd()), later(g.expiresAt, () => void this.end("stopped", `the time you allowed ended${this.open ? `; not done: ${shortOf(this.open.request, this.lang)}` : ""}`))];
+  }
+  private async sayEnd() {
+    const g = this.record.grant, w = words(this.lang);
+    // An open question stays on the screen: it is what waits.
+    if (!g || this.final || this.open || this.record.confirm) return;
+    await this.link.request("card", { card: "soon", kind: "soon", caption: w.ask.feature, title: fill(w.soonTitle, { who: this.who ?? "PKM", time: clock(g.expiresAt, this.lang) }), rows: [],
+      buttons: [{ id: "more", label: fill(w.soonMore, { time: clock(g.expiresAt + g.minutes * this.minute, this.lang) }), primary: true }, { id: "end", label: w.soonEnd }] }).catch(() => undefined);
+  }
+  /** The user's click: the same time again. */
+  async extend(by: string) {
+    const g = this.record.grant;
+    if (!g || this.final) return false;
+    this.record.grant = { ...g, expiresAt: g.expiresAt + g.minutes * this.minute };
+    this.ctx.log.info?.(`desktop session ${this.id}: longer, by ${by}`);
+    this.scheduleEnd();
+    this.changed(true);
+    await this.link.request("card.hide", { card: "soon" }).catch(() => undefined);
     return true;
   }
 
-  /** The grant as a pending approval: what will happen, in plain words, for this task (pkm.approvals). */
-  private async askApproval(minutes: number, model: string): Promise<string | null> {
+  /** The permission as a pending approval: what will happen, in plain words, for this task (pkm.approvals). */
+  private async askApproval(ask: GrantAsk): Promise<string | null> {
     const [en, zh] = [words("en"), words("zh-hans")];
-    const goal = this.record.goal.slice(0, 140);
-    const apps = this.record.apps?.length ? this.record.apps.join(", ") : null;
-    const appsLine = (w: ReturnType<typeof words>) => apps ? `${fill(w.grantAppsOnly, { apps })} · ${w.grantAppsRest}` : w.grantApps;
-    const by = this.record.asker && shownName(this.record.asker);
-    const title = `${by ? `${by} asks: ` : ""}Desktop Control wants to control this computer for ${minutes} min: ${goal}`.slice(0, 480);
+    const goal = this.record.goal.slice(0, 300), task = ask.kind === "task", minutes = this.settings.grantMinutes;
+    const who = this.who, kind = this.around.who?.kind;
+    const until = (lang: Lang) => clock(Date.now() + minutes * this.minute, lang);
+    const title = (w: typeof en, lang: Lang) => (task ? `${w.grantTitle} ${goal}` : fill(w.sessionTitle, { who: who ?? "PKM", time: until(lang) })).slice(0, 480);
+    const lines = (w: typeof en, lang: Lang) => [...(who && task ? [fill(w.grantFrom, { who })] : []), ...(task ? [] : [fill(w.sessionFor, { goal })]), this.record.apps?.length ? fill(w.grantAppsOnly, { apps: this.record.apps.join(", ") }) : w.grantApps,
+      fill(w.grantModel, { model: ask.model }), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, w.grantStop].join(lang === "en" ? " " : "");
+    const by = this.record.asker ? "plugin" : kind === "machine" ? "remote" : "agent", name = who ?? ask.model;
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
-      title, action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, minutes }, operationId: `grant:${this.record.id}`,
+      title: title(en, "en"), action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, ...(task ? {} : { minutes }) }, operationId: `grant:${this.record.id}`,
       timeoutMs: Math.max(1000, this.timing.grantTimeoutMs),
       detail: {
-        title: { en: title, "zh-hans": `${by ? `${by} 请求：` : ""}桌面控制想要操控这台电脑 ${minutes} 分钟：${goal}`.slice(0, 480) },
-        feature: { en: "Desktop Control", "zh-hans": "桌面控制" },
-        action: { en: [...(by ? [fill(en.grantAsker, { plugin: by })] : []), fill(en.grantTask, { goal }), appsLine(en), fill(en.grantModel, { model }), en.grantStop].join(" · "),
-          "zh-hans": [...(by ? [fill(zh.grantAsker, { plugin: by })] : []), fill(zh.grantTask, { goal }), appsLine(zh), fill(zh.grantModel, { model }), zh.grantStop].join(" · ") },
+        title: { en: title(en, "en"), "zh-hans": title(zh, "zh-hans") },
+        feature: { en: "Desktop Control", "zh-hans": "桌面操控" },
+        action: { en: lines(en, "en"), "zh-hans": lines(zh, "zh-hans") },
         kind: "command", grant: "execute", target: { en: "this computer's screen, mouse and keyboard", "zh-hans": "这台电脑的屏幕、鼠标和键盘" },
-        askedBy: by ? { kind: "plugin", name: by, names: { en: by, "zh-hans": by } } : { kind: "agent", name: model, names: { en: model, "zh-hans": model } }, task: { kind: "adhoc" }, minutes,
+        // How long it lasts: a task until it ends, a session for a time.
+        ...(task ? { lasts: "until-ended", endIn: { en: "the task list on your screen (it also ends when the task is done)", "zh-hans": "屏幕上的任务列表（任务完成时也会结束）" } } : { lasts: "minutes", lastsMinutes: minutes }),
+        askedBy: { kind: by, name, names: { en: name, "zh-hans": name } }, task: { kind: "adhoc" },
       } });
     return a?.id ?? null;
   }
 
-  /** The user's grant decision (a click in PKM's UI). */
-  decideGrant(allow: boolean, minutes: number | undefined, by: string): boolean {
+  /** The user's decision (a click in PKM's UI). `minutes`: only a session has them. */
+  decideGrant(allow: boolean, by: string, more: { minutes?: number; screen?: number; next?: boolean } = {}): boolean {
     if (!this.grantDecision) return false;
-    this.grantDecision({ allow, minutes: minutes && minutes >= 5 && minutes <= 480 ? minutes : undefined, by });
+    const { minutes, screen } = more;
+    this.grantDecision({ allow, by, ...(minutes && minutes >= 5 && minutes <= 480 ? { minutes } : {}), ...(screen && this.around.displays?.some(d => d.number === screen) ? { screen } : {}), ...(more.next === true ? { next: true } : {}) });
     return true;
   }
 
@@ -307,7 +454,7 @@ export class DesktopTask {
       case "takeover":
         if (this.record.state === "running" || this.record.state === "confirm") {
           this.confirmDecision?.({ decision: "stop", by: "user:takeover" });
-          this.setState("paused", { banner: { kind: "takeover", text: w.takeover }, reason: String(e.reason ?? "mouse") });
+          this.setState("paused", { banner: { kind: "takeover", text: e.reason === "screen-gone" ? w.screenGone : w.takeover }, reason: String(e.reason ?? "mouse") });
         } else if (this.handing && !this.open) {
           this.tookOver = true;
         }
@@ -323,15 +470,24 @@ export class DesktopTask {
       case "stop":
         void this.end("stopped", `you stopped it (${String(e.reason ?? "stop")})`);
         break;
+      case "place":
+        this.around.keepPlace?.(String(e.layout ?? ""), e.place);
+        break;
       case "resume":
-        // The shortcut is no answer to a question.
-        if (this.open?.request.type !== "answer") void this.resume(`user:${String(e.by ?? "overlay")}`);
+        // The shortcut is no answer to a question, and touching the task list is no click on Done.
+        if (!this.open || this.open.request.type === "do" && e.by !== "list") void this.resume(`user:${String(e.by ?? "overlay")}`);
         break;
       case "card": {
         const card = String(e.card ?? ""), button = String(e.button ?? "");
         if (card === "grant") {
-          if (button === "deny") this.decideGrant(false, undefined, "user:screen");
-          else if (button.startsWith("allow:")) this.decideGrant(true, Number(button.slice(6)), "user:screen");
+          const o = (e.options ?? {}) as { screen?: string; minutes?: string; next?: boolean };
+          if (button === "deny") this.decideGrant(false, "user:screen");
+          else if (button === "allow") this.decideGrant(true, "user:screen", { minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true });
+        } else if (card === "soon") {
+          if (button === "more") void this.extend("user:screen");
+          else void this.link.request("card.hide", { card }).catch(() => undefined);
+        } else if (card === "ended") {
+          void this.link.request("card.hide", { card }).catch(() => undefined);
         } else if (card === "idle" && button === "resume") {
           void this.resume("user:screen");
         } else if (this.open?.request.id === card) {
@@ -364,13 +520,13 @@ export class DesktopTask {
   async resume(by: string) {
     if (this.open) {
       const { settle, request } = this.open;
-      settle({ action: request.type === "do" ? "done" : "none", by, from: { place: "computer" } });
+      settle({ action: request.type === "do" ? "done" : request.type === "more" ? "keep" : "none", by, from: { place: "computer" } });
       return true;
     }
     if (this.handing) return false;
     if (this.record.state !== "paused" && this.record.state !== "handoff") return false;
     if (this.record.grant && Date.now() >= this.record.grant.expiresAt) return false;
-    if (!by.startsWith("agent:")) this.outside = 0;
+    if (!by.startsWith("agent:")) this.outside = this.blocked = 0;
     await this.link.request("control", { action: "resume" }).catch(() => undefined);
     await this.link.request("card.hide", { card: "*" }).catch(() => undefined);
     this.setState("running", { banner: null, reason: `resumed by ${by}` });
@@ -401,7 +557,7 @@ export class DesktopTask {
 
   async end(state: "done" | "failed" | "stopped" | "denied", reason: string, summary?: string) {
     if (this.final) return;
-    if (this.expiryTimer) clearTimeout(this.expiryTimer);
+    this.expiryTimers.forEach(clearTimeout);
     this.confirmDecision?.({ decision: "stop", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
@@ -409,7 +565,68 @@ export class DesktopTask {
     await this.link.request("control", { action: "stop" }, 3000).catch(() => undefined);
     await this.link.request("session.end", {}, 3000).catch(() => undefined);
     await this.releaseFrame();
-    this.offEvents();
+    if (this.looks.n) this.ctx.log.info?.(`desktop task ${this.id}: ${this.looks.n} looks at the screen, ${Math.round(this.looks.ms / this.looks.n)} ms each`);
+    if (this.record.startedAt !== undefined) this.notice = this.sayResult();
+    void this.notice.then(() => this.offEvents());
+  }
+
+  /** What came of it, for some seconds on the screen; PKM Chat and the tools have it too. */
+  private async sayResult() {
+    const r = this.record, w = words(this.lang), text = clean(r.result?.summary ?? r.reason, 400);
+    const line = fill(r.state === "done" ? w.endDone : r.state === "failed" ? w.endFailed : w.endStopped, { text });
+    const ms = this.timing.noticeMs ?? 8000;
+    if (!ms || !this.link.alive) return;
+    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [{ style: "note", text: costLine(r.usage, r.steps, r.model ?? "", this.lang) }].filter(() => r.usage.calls > 0),
+      buttons: [{ id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
+    if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
+    await this.link.request("card.hide", { card: "*" }, 2000).catch(() => undefined);
+  }
+  /** Resolves when the screen has said the result: the helper may end then. */
+  said(): Promise<void> { return this.notice; }
+
+  // ---- what it may use --------------------------------------------------------------------------------------------
+
+  /** One call of the model. `step`: the step it decided, once there is one. */
+  spend(u: Usage) {
+    this.record.usage = add(this.record.usage, u);
+    this.spent = add(this.spent, u);
+    this.changed();
+  }
+  private spent: Usage = { ...NOTHING };
+  /** 80 % of the tokens are used: the model is told once. */
+  nearLimit(): boolean {
+    if (this.warned || !this.limits.tokens || total(this.record.usage) - this.tokensBefore < 0.8 * (this.limits.tokens - this.tokensBefore)) return false;
+    return this.warned = true;
+  }
+  private tokensBefore = 0;
+  private get workedMs() { return this.worked + (this.working === null ? 0 : Date.now() - this.working); }
+
+  /** The first limit that is reached, with what was done and what is left. */
+  reached(): MoreSpec | null {
+    const tokens = total(this.record.usage), ms = this.workedMs, { step } = this.record;
+    const why = tokens >= this.limits.tokens ? "tokens" : ms >= this.limits.ms ? "time" : step >= this.limits.steps ? "steps" : null;
+    if (!why) return null;
+    const done = this.record.steps.filter(s => s.status === "completed").map(s => clean(s.intent, 120)).slice(-6);
+    return { type: "more", why, n: why === "tokens" ? tokens : why === "time" ? Math.round(ms / this.minute) : step, done, ...(this.record.next ? { left: clean(this.record.next, 200) } : {}) };
+  }
+
+  /** "Not finished yet": nothing goes on without the user's click. Whether it does. */
+  async askMore(spec: MoreSpec): Promise<boolean> {
+    const a = await this.ask(spec, 1);
+    if (a.action === "keep") {
+      this.tokensBefore = total(this.record.usage);
+      this.limits = { tokens: this.tokensBefore + this.settings.maxTokens, ms: this.workedMs + this.settings.workMinutes * this.minute, steps: this.record.step + this.settings.maxSteps };
+      this.warned = false;
+      await this.link.request("control", { action: "resume" }).catch(() => undefined);
+      if (this.final) return false;
+      this.setState("running", { banner: null, reason: `goes on by ${a.by}` });
+      return true;
+    }
+    if (a.action !== "end") {
+      const m = moreWords(spec, this.lang), summary = [m.why, m.done, m.left].join(this.lang === "en" ? " " : "");
+      await this.end("stopped", a.action === "stop" ? "not finished; you stopped it" : "not finished; nobody said whether to keep going", summary);
+    }
+    return false;
   }
 
   // ---- observe ----------------------------------------------------------------------------------------------------
@@ -422,7 +639,7 @@ export class DesktopTask {
   }
 
   /** A fresh frame as a memory-only blob (the previous one is released), with the UI tree of the foreground window. */
-  async observe(options: { uiTree?: boolean; maxEdge?: number; settleMs?: number } = {}): Promise<Frame> {
+  async observe(options: LookOptions = {}): Promise<Frame> {
     if (this.open || this.handing) throw new Error("the user does a step now; PKM does not look at the screen until they are done");
     try {
       return await this.look(options);
@@ -432,15 +649,19 @@ export class DesktopTask {
     }
   }
 
-  private async look(options: { uiTree?: boolean; maxEdge?: number; settleMs?: number } = {}): Promise<Frame> {
+  private async look(options: LookOptions = {}): Promise<Frame> {
     this.setPanelPhase("looking");
-    const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0,
+    const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0, ...(options.image ? { image: options.image } : {}), ...(options.screen ? { screen: options.screen } : {}),
       uiTree: options.uiTree === false ? null : { maxNodes: 150, depth: 12 } }, 20_000);
-    const bytes = Buffer.from(String(r.image), "base64");
     await this.releaseFrame();
-    const ref = await this.ctx.blobs.create(bytes, { memory: true, ttlMs: 60_000 });
-    this.heldImage = ref;
-    this.frame = { ref: { ...ref, mime: "image/jpeg" } as BlobRef, seq: r.seq, width: r.width, height: r.height, scale: r.scale, foreground: r.foreground,
+    let ref: BlobRef | undefined;
+    if (r.image) {
+      ref = { ...await this.ctx.blobs.create(Buffer.from(String(r.image), "base64"), { memory: true, ttlMs: 60_000 }), mime: "image/jpeg" } as BlobRef;
+      this.heldImage = ref;
+    }
+    if (typeof r.tookMs === "number") { this.looks.n++; this.looks.ms += r.tookMs; }
+    this.pictured = !!ref;
+    this.frame = { ref, seq: r.seq, width: r.width, height: r.height, scale: r.scale, foreground: r.foreground, screens: r.screens, elsewhere: r.elsewhere, tookMs: r.tookMs,
       changed: r.changed, idleMs: r.idleMs ?? 0, cursor: r.cursor, uiTree: r.uiTree };
     if (r.uiTree) this.tree = r.uiTree;
     return this.frame;
@@ -456,14 +677,14 @@ export class DesktopTask {
   async idlePause() {
     const w = words(this.lang);
     await this.link.request("control", { action: "pause" }).catch(() => undefined);
-    await this.link.request("card", { card: "idle", kind: "idle", title: w.idleTitle, lines: [], buttons: [{ id: "resume", label: w.resume, primary: true }] }).catch(() => undefined);
+    await this.link.request("card", { card: "idle", kind: "idle", caption: w.ask.feature, title: w.idleTitle, rows: [{ style: "text", text: fill(w.idleText, { minutes: this.settings.idleMinutes }) }], buttons: [{ id: "resume", label: w.resume, primary: true }] }).catch(() => undefined);
     this.setState("paused", { banner: { kind: "idle", text: w.idleTitle }, reason: "idle" });
   }
 
   // ---- act --------------------------------------------------------------------------------------------------------
 
-  /** Element targets → frame points (from the last UI tree), with the element's name to verify when it runs. */
-  private resolve(actions: ActionV2[]): { actions: Array<Record<string, unknown>>; error?: string } {
+  /** Element targets → their middle on the desktop (from the last UI tree), with the element's name to verify when it runs. */
+  private resolve(actions: Action[]): { actions: Array<Record<string, unknown>>; error?: string } {
     const nodes = new Map((this.tree?.nodes ?? []).map(n => [n.id, n]));
     const out: Array<Record<string, unknown>> = [];
     for (const a of actions) {
@@ -472,22 +693,28 @@ export class DesktopTask {
       const node = nodes.get(el);
       if (!node) return { actions: out, error: `stale-target: ${el} is not in the latest screen; look again` };
       const { element: _, ...rest } = a as unknown as Record<string, unknown>;
-      out.push({ ...rest, x: node.rect.x + node.rect.width / 2, y: node.rect.y + node.rect.height / 2, verify: { name: node.name, role: node.role } });
+      const at = (node as { at?: { x: number; y: number } }).at;
+      out.push({ ...rest, ...(at ? { ...at, space: "screen" } : { x: node.rect.x + node.rect.width / 2, y: node.rect.y + node.rect.height / 2 }), verify: { name: node.name, role: node.role } });
     }
     return { actions: out };
   }
 
-  async act(actions: ActionV2[], intent: string, expect?: Expectation[], next?: string): Promise<ActV2Result> {
+  /** `ownAgent`: PKM's own loop, which may use `open` and works without pictures; then a review waits for one. */
+  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false): Promise<ActV2Result> {
     this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
-    const problems = checkParamsV2("act", { sessionId: this.id, actions, intent }, bounds);
+    const known = ownAgent && Array.isArray(actions) ? actions.filter(a => a?.type !== "open") : actions;
+    const problems = Array.isArray(known) && !known.length && actions.length ? [] : checkParamsV2("act", { sessionId: this.id, actions: known, intent }, bounds);
     if (problems.length) return { status: "failed", results: [], reason: problems.join("; ") };
     if (this.record.state !== "running" || this.open || this.handing) return { status: "paused", results: [], reason: `the task is ${this.record.state}` };
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
     const resolved = this.resolve(actions);
     if (resolved.error) return { status: "failed", results: [], reason: resolved.error };
-    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent: withoutTyped(intent, actions), actions: actions.map(summarize), status: "running", app: frame.foreground.app };
+    const pointed = resolved.actions.some(a => (typeof a.x === "number" || Array.isArray(a.path)) && a.space !== "screen");
+    if (ownAgent && pointed && !this.pictured) return { status: "failed", results: [], reason: `${NEEDS_PICTURE}: x and y are pixels of a picture, and you have none of the screen as it is now; the next message has one` };
+    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent: withoutTyped(intent, actions), actions: actions.map(summarize), status: "running", app: frame.foreground.app,
+      ...(this.spent.calls ? { usage: { tokens: total(this.spent), picture: this.pictured, about: this.spent.about } } : {}) };
     this.record.steps.push(step);
     if (this.record.steps.length > 400) this.record.steps.splice(0, this.record.steps.length - 400);
     this.changed();
@@ -501,9 +728,18 @@ export class DesktopTask {
     // What is under each pointer action, and what receives typing.
     const pointerIndex = resolved.actions.map((a, i) => (typeof a.x === "number" && a.type !== "annotate" ? i : -1)).filter(i => i >= 0);
     const probe = await this.link.request<{ targets: Probe[]; focused: Probe["element"]; foreground: Probe["window"] }>("probe",
-      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y })) }).catch(() => ({ targets: [], focused: null, foreground: null }));
+      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space })) }).catch(() => ({ targets: [], focused: null, foreground: null }));
     const probes: Array<Probe | null> = resolved.actions.map((_, i) => { const k = pointerIndex.indexOf(i); return k >= 0 ? probe.targets[k] ?? null : null; });
-    const verdict = review(actions, intent, probes, probe.focused, probe.foreground ?? frame.foreground);
+    const openings = await Promise.all(actions.flatMap(a => a.type === "open" ? [this.link.request<Opening>("open.check", { app: a.app, target: a.target }).catch((e: Error): Opening => ({ level: "refused", why: e.message }))] : []));
+    const verdict = review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings);
+    if (verdict.level !== "ok" && ownAgent && !this.pictured && !verdict.open) {
+      // Whoever sends, deletes or pays has seen the screen as it is now.
+      this.record.steps.pop();
+      this.record.step--;
+      this.changed();
+      return { status: "failed", results: [], reason: `${NEEDS_PICTURE}: this step is one the user reviews, so look at the picture in the next message first; if it is still right, say the same step again` };
+    }
+    this.spent = { ...NOTHING };
     if (verdict.level !== "ok") {
       step.review = { level: verdict.level, kind: verdict.kind };
       const decided = await this.confirm(verdict, resolved.actions, pointerIndex);
@@ -514,6 +750,7 @@ export class DesktopTask {
         return finish({ status: takeover ? "interrupted" : "paused", results: [], reason: takeover ? "you took over before it ran" : "you stopped it; nothing ran" });
       }
       if (this.record.state !== "running") return finish({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
+      if (verdict.open) for (const a of resolved.actions) if (a.type === "open") a.reviewed = true;
     }
 
     const policy = await this.authorize(intent, actions, frame.foreground.app);
@@ -521,11 +758,20 @@ export class DesktopTask {
 
     const r = await this.link.request<any>("act", { actions: resolved.actions, speed: this.record.speed }, 120_000)
       .catch((e: Error) => ({ status: "failed", results: [], reason: e.message }));
-    // The helper answers `denied` only for the app limit.
-    if (r.status === "denied" && ++this.outside >= MAX_OUTSIDE) {
+    // A window PKM never touches is in front: nothing for the user to do, the agent goes to the right one. If it never
+    // does, it cannot do the task, and says so.
+    if (r.status === "blocked") {
+      r.status = "denied";
+      if (++this.blocked >= MAX_BLOCKED) {
+        finish({ status: "denied", results: r.results ?? [], reason: r.reason });
+        await this.end("failed", `could not go on: ${r.reason}`, String(r.reason));
+        return { status: "failed", results: [], reason: "the task ended" };
+      }
+    } else if (r.status === "denied" && ++this.outside >= MAX_OUTSIDE) {
       const reason = `${r.reason}; refused ${this.outside} times`;
       Object.assign(r, { status: "handoff", reason, handoff: { kind: "app-limit", reason } });
     }
+    if (r.status === "completed") this.blocked = 0;
     const result: ActV2Result = { status: r.status, results: r.results ?? [], reason: r.reason ?? undefined, ...(r.handoff ? { handoff: r.handoff } : {}) };
     if (result.status === "handoff") {
       const kind = String(r.handoff?.kind ?? ""), window = r.handoff?.window ?? (await this.inFront())?.window;
@@ -569,6 +815,12 @@ export class DesktopTask {
   async handed(): Promise<string> { return (await this.handing) ?? ""; }
 
   private async handOverNow(spec: DoSpec, step?: StepRecord): Promise<string> {
+    // A card that cannot say what to do is no help: an honest end is.
+    if (!canSay(spec)) {
+      const reason = step?.error ?? step?.intent ?? shortOf(spec, "en");
+      await this.end("failed", `could not do a step, and cannot say what you should do: ${reason}`, reason);
+      return "the task ended";
+    }
     // Asked for again without anything done in between: the step was not done after all.
     const what = `${spec.kind} ${spec.steps ? "" : spec.window?.app ?? ""}`, again = this.asked.kind === what;
     let times = again ? this.asked.times : 0;
@@ -583,7 +835,7 @@ export class DesktopTask {
       const a = await this.ask(spec, times, missing);
       if (a.action !== "done") return this.ended(a, spec);
       this.tookOver = false;
-      this.outside = 0;
+      this.outside = this.blocked = 0;
       missing = await this.leftToDo(spec);
       if (this.final) return "the task ended";
       if (missing) continue;
@@ -619,7 +871,7 @@ export class DesktopTask {
   }
 
   /** Show a request on the screen and in Needs You until somebody answers, the time is over or the task ends. */
-  private async ask(spec: DoSpec | AnswerSpec, attempt: number, missing?: Left): Promise<Answer> {
+  private async ask(spec: DoSpec | AnswerSpec | MoreSpec, attempt: number, missing?: Left): Promise<Answer> {
     const wait = this.timing.waitMs ?? this.settings.waitMinutes * 60_000;
     const until = Math.min(Date.now() + wait, this.record.grant?.expiresAt ?? Infinity);
     const request: UserRequest = { ...spec, id: `r${randomUUID().slice(0, 8)}`, attempt, ...(missing ? { missing } : {}), askedAt: Date.now(), until };
@@ -628,8 +880,8 @@ export class DesktopTask {
       this.open = { request, settle: a => { if (this.open?.request === request) { this.open = null; resolve(a); } } };
     });
     const isDo = request.type === "do";
-    this.setState(isDo ? "handoff" : "paused", { request, reason: isDo ? request.kind : "agent:ask_user",
-      banner: { kind: isDo ? "handoff" : "user", text: lineOf(request, this.lang) } }, true);
+    this.setState(isDo ? "handoff" : "paused", { request, reason: isDo ? request.kind : request.type === "more" ? `limit:${request.why}` : "agent:ask_user",
+      banner: { kind: isDo ? "handoff" : request.type === "more" ? "limit" : "user", text: lineOf(request, this.lang) } }, true);
     await this.releaseFrame();
     // From here the helper sends nothing and looks at nothing, and the user's own mouse and keys are not a takeover.
     await this.link.request("control", { action: "handoff" }).catch(() => undefined);
@@ -658,7 +910,7 @@ export class DesktopTask {
     this.record.request = null;
     this.changed();
     await this.link.request("card.hide", { card: request.id }).catch(() => undefined);
-    this.needs = this.needs.then(() => clearNeed(this.ctx, this.id, ["done", "text", "none", "stop"].includes(a.action) ? a.from ?? { place: "computer" } : undefined));
+    this.needs = this.needs.then(() => clearNeed(this.ctx, this.id, ["done", "keep", "text", "none", "stop"].includes(a.action) ? a.from ?? { place: "computer" } : undefined));
     return a;
   }
 
@@ -671,6 +923,7 @@ export class DesktopTask {
     const r = open.request, choice = /^choice-(\d)$/.exec(action);
     if (action === "stop") open.settle({ action: "stop", by, from });
     else if (r.type === "do" && action === "done") open.settle({ action: "done", by, from });
+    else if (r.type === "more" && action === "keep") open.settle({ action: "keep", by, from });
     else if (r.type === "answer" && choice && r.choices[Number(choice[1])]) open.settle({ action: "text", text: r.choices[Number(choice[1])], by, from });
     else if (r.type === "answer" && action === "text" && clean(text, 2000)) open.settle({ action: "text", text: clean(text, 2000), by, from });
     else return false;
@@ -683,18 +936,18 @@ export class DesktopTask {
     this.changed();
     const once = async (): Promise<Left | undefined> => {
       try {
-        let frame = await this.look({ settleMs: 200 });
+        let frame = await this.look({ settleMs: 200, image: { what: "none" } });
         const secret = spec.kind === "password" || spec.kind === "code" || spec.kind === "sign-in";
         const field = () => (frame.uiTree?.nodes ?? []).some(n => n.password && n.enabled !== false);
         // "Done" may have been clicked in PKM: then PKM is in front, and the window of the step behind it.
         if (secret && !field() && spec.window?.title && frame.foreground.title !== spec.window.title) {
           const r = await this.link.request<{ status?: string }>("act", { actions: [{ type: "focus_app", app: spec.window.title }], speed: this.record.speed }).catch(() => null);
-          if (r?.status === "completed") frame = await this.look({ settleMs: 200 });
+          if (r?.status === "completed") frame = await this.look({ settleMs: 200, image: { what: "none" } });
         }
         if (secret && field()) return "password";
         const at = await this.inFront();
-        // Outside the app limit the agent is refused anyway; going on is the user's decision.
-        if (at?.refused && spec.window && at.window.app === spec.window.app && spec.kind !== "password" && spec.kind !== "app-limit") return at.elevated ? "admin" : "front";
+        // Another window PKM never touches may stay in front: PKM goes to the one it needs.
+        if (at?.refused && spec.kind === "admin" && spec.window && at.window.app === spec.window.app) return "admin";
         return undefined;
       } catch (error) {
         if (isSecure(error)) return "secure";
@@ -710,7 +963,7 @@ export class DesktopTask {
     return this.final ? left : once();
   }
 
-  private async authorize(intent: string, actions: ActionV2[], app: string): Promise<string | null> {
+  private async authorize(intent: string, actions: Action[], app: string): Promise<string | null> {
     try {
       const r = await this.ctx.call<{ decision: string; reasons?: string[] }>("pkm.authorize", "check", { action: "computer.act", resource: `desktop:${app || "screen"}`,
         readOnly: true, arguments: { intent, actions: actions.map(summarize) } }, { deadlineMs: 3000 });
@@ -731,9 +984,9 @@ export class DesktopTask {
     const target = pointers.length ? actions[pointers[pointers.length - 1]] : null;
     const view: ConfirmView = { confirmId, kind: v.level as ConfirmKind, sensitive: v.kind ?? "unknown", label: v.label ?? label, why: v.why, deadline };
     const decided = new Promise<{ decision: "proceed" | "stop"; by: string }>(resolve => { this.confirmDecision = resolve; });
-    await this.link.request("card", { card: confirmId, kind: v.level, deadline,
-      title: countdown ? fill(w.countdownTitle, { label, seconds: Math.round(ms / 1000) }) : fill(w.approveTitle, { label }),
-      lines: [v.label ?? "", ...(v.why ? [v.why] : [])].filter(Boolean).slice(0, 3),
+    await this.link.request("card", { card: confirmId, kind: v.level, deadline, copy: w.copy, copied: w.copied, caption: w.ask.feature,
+      title: v.open ? fill(w.openReview, { what: v.label ?? "" }) : countdown ? fill(w.countdownTitle, { label, seconds: Math.round(ms / 1000) }) : fill(w.approveTitle, { label }),
+      rows: [...(v.open || !v.label ? [] : [{ style: "text", text: v.label }]), ...(v.why ? [{ style: "note", text: v.why }] : [])],
       buttons: countdown ? [{ id: "stop", label: w.stop }, { id: "proceed", label: w.sendNow, primary: true }]
         : [{ id: "proceed", label: w.allowOnce, primary: true }, { id: "stop", label: w.deny }],
       ...(target ? { near: { x: target.x, y: target.y } } : {}) }).catch(() => undefined);
@@ -775,7 +1028,9 @@ export class DesktopTask {
     const needsFrame = expect.some(e => !("settleMs" in e));
     if (!needsFrame) return null;
     const before = this.frame?.seq;
-    const frame = await this.observe({ uiTree: true });
+    const pictured = this.pictured;
+    const frame = await this.observe({ uiTree: true, ...(this.record.kind === "task" ? { image: { what: "none" as const } } : {}) });
+    this.pictured &&= pictured;
     for (const e of expect) {
       if ("windowTitle" in e && !frame.foreground.title.toLowerCase().includes(e.windowTitle.toLowerCase())) return `the window is “${frame.foreground.title}”, not “${e.windowTitle}”`;
       if ("screenChanges" in e && frame.changed < 0.002 && before !== undefined) return "the screen did not change";
