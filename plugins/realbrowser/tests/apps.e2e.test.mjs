@@ -20,6 +20,21 @@ test("which pages are the app, sign-in, or neither", async () => {
     ["file:///etc/passwd", "other"], ["about:blank", "loading"], ["", "loading"]]) assert.equal(kindOf(SITES.teams, url), kind, url);
 });
 
+test("a browser that needs too much memory stays closed until the user opens it", async () => {
+  const { PluginApps } = await load("apps");
+  const stored = { apps: { "pkm.x": { site: "teams", browser: "b", allowedAt: 1, wanted: true } }, made: {} }, launched = [];
+  const ctx = { store: { get: async () => ({ value: stored }), commit: async () => undefined }, publish: async () => undefined, log: { warn() {} } };
+  const window = { id: "w", identity: { id: "b" }, options: { headless: true }, tabs: new Map(), close: async () => { running = null; }, sync: async () => undefined, listTabs: () => [{ url: "https://teams.cloud.microsoft/", active: true }] };
+  let running = window;
+  const apps = new PluginApps({ ctx: () => ctx, identities: () => [{ id: "b", name: "B" }], running: () => running, launch: async () => { launched.push(1); return running = window; }, memory: async () => null, revoke() {}, audit() {} });
+  await apps.load();
+  await apps.stop(window, 3.2e9);
+  const s = await apps.state("pkm.x", false);
+  assert.deepEqual([s.window, s.stopped.bytes, apps.keeps("b"), launched.length], ["closed", 3.2e9, false, 0]);
+  await apps.open("pkm.x");
+  assert.deepEqual([(await apps.state("pkm.x", false)).stopped, apps.keeps("b"), launched.length], [undefined, true, 1]);
+});
+
 test("one site, one yes, reads only on the app's page", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
   const scratch = scratchDir("pkm-rb-app-"), teams = await fakeTeams(scratch, { signIn: "redirect" }), proxy = await startProxy({ hosts: teams.hosts });
   const display = process.env.DISPLAY;
@@ -68,6 +83,20 @@ test("one site, one yes, reads only on the app's page", { skip: !engine.executab
   await assert.rejects(app("run", { script: "() => { throw new Error('the salary is 72000') }" }), error => /the read failed: Error/.test(error.message) && !/salary/.test(error.message));
   await assert.rejects(as("user")("cookies.export", { id: own.id }), /user|only/i);
 
+  // Nobody looks: the page counts as hidden and draws nothing. While its picture is shown in PKM it is awake.
+  const seen = async () => (await app("run", { script: "() => document.visibilityState" })).result;
+  assert.equal(await seen(), "hidden");
+  const shown = (await rb("state")).windows[0].windowId;
+  await rb("view.frame", { window: shown, width: 800, height: 600 });
+  await until(async () => await seen() === "visible");
+  await rb("view.stop", { window: shown });
+  await until(async () => await seen() === "hidden");
+  // Teams' own way to say "read", from the page, its worker and its service worker: none leaves the browser.
+  await until(async () => (await app("state")).readMarksStopped === 3);
+  assert.equal(teams.log.some(l => l.includes("consumptionhorizon")), false);
+  const { memory } = await app("state", { memory: true });
+  assert.ok(memory.bytes > 50e6 && !memory.rough && memory.processes.some(p => p.type === "renderer"), JSON.stringify(memory));
+
   // Other sites are not even asked for; pages in a new tab go.
   await app("run", { script: "() => { location.href = 'https://evil.test/steal?x=1'; }" });
   await until(async () => (await app("state")).blocked);
@@ -99,6 +128,12 @@ test("one site, one yes, reads only on the app's page", { skip: !engine.executab
   // No screen here: said in a way the plugin can tell from other failures, and the hidden one goes on.
   await assert.rejects(app("show"), error => error.data?.reason === "NO_DISPLAY");
   assert.deepEqual([(await app("state")).window, (await app("state")).page], ["hidden", "app"]);
+
+  // Ended for a while, and back.
+  await app("rest");
+  await until(async () => (await app("state")).page === "loading");
+  await app("open");
+  await until(async () => (await app("state")).page === "app");
 
   // Deleted by the user: the permission is gone with it.
   await rb("identities.delete", { id: own.id });

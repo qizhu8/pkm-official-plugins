@@ -7,7 +7,7 @@ import { Connection, leaks } from "../dist/index.js";
 const MINUTE = 60_000, LIST = () => ({ page: true, lines: 3, chats: 3, account: "Sam", open: 0, left: "" });
 
 function world({ store = {}, installed = true } = {}) {
-  const w = { now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { page: false, lines: 0, chats: 0, account: "", open: 0, left: "" }, looks: [], chats: [], report: null, memory: 0.7e9, cpu: 0 };
+  const w = { now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { page: false, lines: 0, chats: 0, account: "", open: 0, left: "" }, looks: [], chats: [], report: null, memory: 0.7e9, cpu: 0, pushes: [], raised: [] };
   const browser = {
     state: ({ memory } = {}) => ({ ...w.b, ...(memory && w.b.window !== "closed" ? { memory: { bytes: w.memory, commit: null, rough: false, processes: [{ type: "renderer", bytes: w.memory }] }, cpuSeconds: w.cpu } : {}), ...(w.b.window === "closed" ? {} : { since: w.since }) }),
     browsers: () => ({ browsers: [{ id: "a", name: "Work" }, { id: "t", name: "My Teams" }] }),
@@ -23,7 +23,11 @@ function world({ store = {}, installed = true } = {}) {
     id: "pkm.teams", dataDir: "/", log: { warn: m => w.calls.push(`log ${m}`) },
     providers: async () => ({ providers: installed ? [{}] : [] }),
     publish: async () => undefined,
-    call: async (_c, method, params) => { if (method !== "state" && method !== "run") w.calls.push(method); return browser[method](params); },
+    call: async (capability, method, params) => {
+      if (capability === "pkm.attention") { if (method === "raise") w.raised.push(params.item); else if (method === "clear" && w.raised.length && w.raised.at(-1) !== "cleared") w.raised.push("cleared"); return {}; }
+      if (capability === "pkm.notify.phone") { w.pushes.push(params); return { state: "delivered" }; }
+      if (capability === "pkm.settings") return { value: "auto" };
+      if (method !== "state" && method !== "run") w.calls.push(method); return browser[method](params); },
     timers: { set: async name => { w.timers.add(name); }, cancel: async name => { w.timers.delete(name); } },
     store: {
       get: async key => ({ value: structuredClone(w.store[key] ?? null) }),
@@ -159,4 +163,123 @@ test("a result that holds something private is not shown", async () => {
   assert.ok(!w.calls.some(c => /contoso/.test(c)), "not in the log either");
   w.report = plain();
   assert.match((await w.c.check()).text, /chat-list-item ×20/);
+});
+
+// ---- the chosen chats ----------------------------------------------------------------------------------------------------------
+const CHATS = [{ id: "19:g@thread.v2", kind: "group", name: "Launch", at: 1, unread: false }, { id: "19:p@unq.gbl.spaces", kind: "person", name: "Kim", at: 1, unread: false }];
+async function listening(...chosen) {
+  const w = world();
+  w.list = LIST();
+  w.chats = CHATS;
+  await w.connected();
+  await w.run(120);
+  for (const c of chosen) await w.c.listen(c.id, true);
+  w.looks = chosen.map(c => ({ id: c.id, at: w.now - 1000, read: 0, mine: false, from: "Ada" }));
+  await w.run(30);
+  /** A message now; `read` when the user read it at once elsewhere. */
+  w.message = (c, more = {}) => { w.looks = w.looks.map(l => l.id === c.id ? { ...l, at: w.now, from: "Ada", mine: false, ...(more.readNow ? { read: w.now } : {}), ...more } : l); };
+  w.heard = async () => (await w.c.state()).heard.map(h => `${h.from} ${h.name}`);
+  return w;
+}
+
+test("what was there when a chat was switched on is not news; a new message is, once, on the phone without its text", async () => {
+  const [group, person] = CHATS, w = await listening(group, person);
+  assert.deepEqual([await w.heard(), w.pushes], [[], []]);
+  w.message(group);
+  await w.run(5);
+  assert.deepEqual(await w.heard(), [], "whoever reads along is not told what they see");
+  await w.run(40);
+  assert.deepEqual([await w.heard(), w.pushes.map(p => [p.title, p.body])], [["Ada Launch"], [["Teams", "Ada wrote in “Launch”"]]]);
+  assert.deepEqual([w.raised.at(-1).count, JSON.stringify(w.raised).includes("Ada"), JSON.stringify(w.raised).includes("Launch")], [1, false, false], "agents can read marks: no names there");
+  assert.ok(!JSON.stringify(w.pushes).includes("19:"));
+  await w.c.listener.seen();
+  assert.equal(w.raised.at(-1), "cleared");
+  w.message(person);
+  await w.run(40);
+  assert.equal(w.pushes.at(-1).body, "New message from Kim");
+});
+
+test("one's own message, one read elsewhere and one found late are no news; a busy chat rings once", async () => {
+  const [group] = CHATS, w = await listening(group);
+  w.message(group, { mine: true }); await w.run(40);
+  w.message(group, { readNow: true }); await w.run(40);
+  assert.deepEqual(await w.heard(), []);
+  for (let i = 0; i < 6; i++) { w.message(group); await w.run(60); }
+  assert.deepEqual([(await w.heard()).length, w.pushes.length], [6, 1]);
+  // Read, then a new one: that rings again.
+  w.message(group, { readNow: true }); await w.run(40);
+  w.message(group); await w.run(40);
+  assert.equal(w.pushes.length, 2);
+  const before = (await w.heard()).length;
+  w.message(group, { from: "Late" }); w.now += 13 * 60 * MINUTE; await w.run(40); // the computer slept
+  assert.deepEqual([(await w.heard()).length, w.pushes.length], [before, 2]);
+});
+
+test("a chat switched off, seven days, and disconnecting delete what was kept", async () => {
+  const [group, person] = CHATS, w = await listening(group, person);
+  w.message(group); w.message(person); await w.run(60);
+  assert.equal((await w.heard()).length, 2);
+  await w.c.listen(group.id, false);
+  assert.ok(!JSON.stringify(w.store).includes("Launch"));
+  w.now += 8 * 24 * 60 * MINUTE;
+  await w.run(40);
+  assert.deepEqual(await w.heard(), []);
+  await w.c.disconnect();
+  assert.ok(!/Kim|19:/.test(JSON.stringify(w.store)));
+});
+
+test("Teams stores its data differently: said after three minutes, and over when it is as before", async () => {
+  const w = await listening(CHATS[0]);
+  w.odd = "no store of chats";
+  assert.equal(await w.run(150), "on", "perhaps only a start");
+  assert.equal(await w.run(60), "changed");
+  assert.equal(w.raised.at(-1).key, "pkm.teams/changed");
+  await assert.rejects(w.c.chats(), /not ready/);
+  w.odd = "";
+  assert.equal(await w.run(70), "on");
+});
+
+test("a chat that Teams opened is left, also later; one that cannot be left does not stop the rest", async () => {
+  const w = world();
+  w.list = { ...LIST(), open: 3, left: "20c3" };
+  await w.connected();
+  assert.equal(await w.run(3), "starting");
+  w.list = LIST();
+  assert.equal(await w.run(3), "on");
+  assert.equal(w.store.connection.quiet, "left");
+  w.list = { ...LIST(), open: 3 };
+  assert.equal(await w.run(40), "on");
+  assert.equal(w.store.connection.quiet, "no way out");
+});
+
+test("PKM closed Teams for its memory: it stays closed until the user opens it", async () => {
+  const w = await listening();
+  const opens = w.count("open");
+  Object.assign(w.b, { window: "closed", page: null, stopped: { at: w.now, bytes: 3.2e9 } });
+  assert.equal(await w.run(600), "stopped");
+  assert.deepEqual([w.count("open"), (await w.c.state()).needed], [opens, 3.2e9]);
+  delete w.b.stopped;
+  await w.c.reopen();
+  assert.equal(await w.run(5), "on");
+});
+
+test("the check has memory after 10 and 60 minutes, and what ending Teams for a minute saves and costs", async () => {
+  const w = world();
+  w.list = LIST();
+  await w.connected();
+  w.cpu = 59;
+  await w.run(5 * 60);
+  w.memory = 0.9e9; w.cpu = 62;
+  await w.run(56 * 60);
+  assert.deepEqual(w.store.connection.diary.notes.map(n => Math.round(n.minute)), [1, 4, 10, 30, 60]);
+  assert.ok((await w.c.state()).wait > 0);
+  w.run1 = async () => { for (let i = 0; i < 400 && !w.store.connection.rest; i++) { if (w.b.page === "loading" && !w.back) { w.memory = 0.3e9; w.back = w.now + 61_000; } if (w.back && w.now >= w.back) { w.b.page = "app"; w.memory = 0.9e9; w.cpu = 80; } await w.run(1); } };
+  await w.run1();
+  const { rest } = w.store.connection;
+  assert.deepEqual([rest.bytes, rest.cpu, rest.ms < 10_000], [0.3e9, 18, true], JSON.stringify(rest));
+  w.report = { page: {}, databases: [], stores: [], shapes: {}, facts: {}, marks: [] };
+  const { text } = await w.c.check();
+  assert.match(text, /^memory after 10 minutes: 900 MB private, processor 0\.\d % of one core/m);
+  assert.match(text, /^Teams ended for a minute: the browser alone 300 MB private, back after \d\.\d s and 18 s of processor time$/m);
+  assert.equal((await w.c.state()).wait, 0);
 });

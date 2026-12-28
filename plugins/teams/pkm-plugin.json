@@ -5,7 +5,7 @@
   "names": {
     "zh-hans": "Teams"
   },
-  "description": "Optional (Preview): choose Microsoft Teams chats, and PKM tells you when something new is in them, also on your phone with Phone notifications. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. It opens no chat, marks nothing as read and writes nothing. Off by default, every chat off; needs Real Browser. No bot, app registration or admin.",
+  "description": "Optional (Preview): choose Microsoft Teams chats, and PKM tells you when something new is in them, also on your phone with Phone notifications. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. It marks nothing as read and writes nothing. Off by default, every chat off; needs Real Browser. No bot, app registration or admin.",
   "version": "0.5.0-beta.1",
   "apiVersion": 3,
   "runtime": "node",
@@ -68,10 +68,10 @@
   },
   "files": {
     "dist/index.js": "41ecfaea6b563ba311742759eb0d1d48ebea70ee342cd9a40328ba2608f9c3fd",
-    "ui/app.js": "5c4ca3c8c6ca17d4ead535456764d993660408992ec6bdf0b49f90839c364720",
-    "ui/index.html": "62c62c0fae5c83672e6baa874fb9aedad4608dc6890e5d19fa6012662da188fc",
-    "ui/locales/en.js": "ba130b19ddfa2ab5ad13a2cde031d2768ee657e5e59cc3d3268d543364cf4995",
-    "ui/locales/zh-hans.js": "0818283d8c4e946e8168da123c2acce9010a55c515bc1b79bd4c5136f3d69a5a",
+    "ui/app.js": "350249456325ceaac3e40a6415a46fb690c05144f8af2c23d9b3b5973b3cc0e4",
+    "ui/index.html": "7832c27746e044ad70fda486888905def4df856e7eca7211b753fc3c664bbf30",
+    "ui/locales/en.js": "92c1ec68a66e9044433f1c871255e4e195d68c7cfc188594babee2b9a78fe195",
+    "ui/locales/zh-hans.js": "78829759181e6a1fb3822992b10c77350223297e2eecd710ee965f6fd959dbe5",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

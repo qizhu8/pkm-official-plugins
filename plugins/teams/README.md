@@ -1,43 +1,53 @@
 # Teams (`pkm.teams`, Preview)
 
-PKM opens Microsoft Teams on the web in a hidden browser of its own, signed in as you. You can go on working: your own Teams
-window, mouse, keyboard and clipboard are never used.
+Choose Microsoft Teams chats, and PKM tells you when something new is in them: who wrote and where, not what. On this computer and,
+with **Phone notifications**, on your phone.
 
-**This version only connects and checks what PKM can read.** It listens to no chat, writes nothing and opens no chat. Next comes
-the list of your chats, where you switch on the ones PKM listens to.
+PKM opens Teams on the web in a hidden browser of its own, signed in as you. You can go on working: your own Teams window, mouse,
+keyboard and clipboard are never used.
 
 ## Set up
 
-1. Install **Real Browser** (0.9.0 or later) and **Teams** (Settings › Plugins).
-2. Settings › Teams › **Connect Teams**, and allow it once in Needs You.
+1. Install **Real Browser** (0.9.1 or later) and **Teams** (Settings › Plugins).
+2. Settings › Teams › **Connect Teams**, and allow it in Needs You. It stays allowed until you disconnect.
+3. Switch on the chats PKM listens to. All are off at first. Search, or show only people, groups, meetings or channels.
 
-On Windows with Edge and a work account this should be all: Edge signs in by itself. If Teams asks for something, PKM shows the
-window once; sign in there, and it closes by itself. Then the page shows which account it is. Another one: Details › **Use another
-account**, change it in the window and close the window.
+On Windows with Edge and a work account Teams signs in by itself. If it asks for something, PKM shows the window once; sign in there,
+and it closes by itself. The page shows which account it is. Another one: Details › **Use another account**.
 
-Then press **Check what PKM can read** and **Copy**, and send the text to PKM's developers. It has counts, field names and kinds of
-values, such as "text 3–80". It has no names, messages, addresses or ids; PKM looks at it once more and does not show it if a line
-looks like one.
+For the phone, set up **Phone notifications**. The first time, it asks you whether Teams may send.
+
+## How it tells you
+
+- After about 15 to 45 seconds, and only if you have not read the message yourself by then.
+- Once for a chat until you read it, or after 10 minutes. A busy group does not ring all the time.
+- Your own messages are not news. Neither is what came more than 12 hours ago, while the computer slept.
 
 ## What you should know
 
-- **What it can see**: the Teams page as you would see it. Only this plugin can read it, only while Teams itself is shown (not on a
-  sign-in page). Agents and other plugins cannot use this browser, and nobody gets its cookies or passwords.
+- **The names of all your chats** are read only while you have this page open, shown only there, and not kept. Kept are the chats you
+  switched on (id, name) and for 7 days who wrote where and when. No message text. **Clear** and **Disconnect** delete it.
+- **Agents and other plugins** get none of it. They can see that something is new, not who or where.
+- **It writes nothing and marks nothing as read.** Teams itself may open your last chat when it starts. PKM's page is hidden then,
+  leaves that chat at once, and stops the message that would tell others "Seen".
 - **The computer must be on and awake.** Locked is fine.
-- **It needs memory**, like a browser window with Teams. Settings › Teams › Details shows how much.
-- **Rules.** Your organization may not allow programs to use Teams, and Microsoft may require a licence for programs that work
-  without the user. See [Microsoft's page](https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License) and ask
-  your organization.
+- **Memory**: like a browser window with Teams; Details shows it. If it grows far over what it needs, PKM starts it again, at most once in
+  6 hours. If that does not help, PKM closes it and says so.
+- **A Teams update can stop it.** Then the page says that Teams changed; PKM does not guess.
+- **Rules.** Your organization may not allow programs to use Teams, and Microsoft may require a licence for programs that work without
+  the user. See [Microsoft's page](https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License) and ask your
+  organization.
 
 **Disconnect** closes the hidden browser and gives it back. It stays in *My browser* with its sign-in; delete it there to sign out.
 
-## From 0.3.x
+## In a test version
 
-`pkm status` in your own chat is gone in this version: it needed your own Teams window. It comes back through the hidden browser.
-After the update Teams is off, and its old records are deleted.
+**Check what PKM can read** gives a text to copy for PKM's developers: counts, field names and kinds of values. No names, messages,
+addresses or ids. It also has the memory at 1, 4, 10, 30 and 60 minutes. After an hour PKM ends Teams once for a minute, to see
+what that saves. So press it about 70 minutes after connecting.
 
 ## For developers
 
-[DESIGN.md](DESIGN.md). `src/service.ts`: the connection; `src/check.ts`: what runs in the page, reads only. The browser is
-`pkm.realbrowser.app` of Real Browser. Tests: `npm test`; with `PKM_REPO`, a real kernel and a real hidden browser on a fake Teams
-(`tests/support/fake-teams.mjs`). `PKM_SHOW_CHECK=1` prints the check. The control room of 0.3.x is in the history (`bfd1a44`).
+[DESIGN.md](DESIGN.md). `src/service.ts`: the connection; `src/listen.ts`: the chosen chats; `src/read.ts` and `src/check.ts`: what runs
+in the page. The browser is `pkm.realbrowser.app` of Real Browser. Tests: `npm test`; with `PKM_REPO`, a real kernel and a real hidden
+browser on a fake Teams (`tests/support/fake-teams.mjs`). `PKM_SHOW_CHECK=1` prints the check.

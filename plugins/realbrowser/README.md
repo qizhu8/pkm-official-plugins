@@ -224,10 +224,11 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
   `cleanup.plan|purge`.
 - `pkm.realbrowser.app` v1 (`src/apps.ts`): for other plugins of PKM (`pkm.*`), each for one browser and one site of the list in the
   code (`teams`). `ask {site, browser?}` puts a card in Needs You (action `realbrowser.app`); without `browser` one is made after
-  the yes, with Edge where it is installed. `state {memory?}`, `browsers` (names, to choose), `open` (hidden, kept open), `show` (as a
-  window), `close`, `end`, `run {script, args, timeoutMs}`: the text of a function, in an isolated world of the page, only while the app
+  the yes, with Edge where it is installed. `state {memory?}` (`memory`: private memory by process, `readMarksStopped`, `stopped`: closed for its memory), `browsers` (names, to choose), `open` (hidden, kept open), `show` (as a
+  window), `close`, `rest` (an empty page until `open`), `end`, `run {script, args, timeoutMs}`: the text of a function, in an isolated world of the page, only while the app
   is shown; at most 400 kB of plain data, refused with a token in it. Event `realbrowser.app.changed {plugin}`. Pages outside the
-  site and its sign-in are stopped before a request; new tabs are closed; agents, grants and `pkm.computer` are refused.
+  site and its sign-in are stopped before a request; requests that mark something as read are answered here and not sent, also those of
+  workers; the window is minimized, so its page counts as hidden, except while its picture is shown in PKM; new tabs are closed; agents, grants and `pkm.computer` are refused.
 - `pkm.cleanup` v1 (multi) — `plan` → `{ items: [{ id: engine|identities|recordings, bytes, count? }] }`,
   `purge { items }`; the marketplace's uninstall dialog offers these separately, with sizes.
 

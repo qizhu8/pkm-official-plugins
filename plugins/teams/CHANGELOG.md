@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- **Choose your chats, and PKM tells you what is new in them**: who wrote and where, on this computer and on your phone with Phone
+  notifications. All chats are off until you switch one on. No message text is shown, sent or kept.
+- Teams' page is really hidden now: it draws nothing, leaves the chat that Teams opens by itself, and does not tell others "Seen".
+- Details show since when it is allowed, and the memory without what processes share.
+
 ## 0.4.0
 
 - **PKM no longer uses your Teams window.** It opens Teams on the web in a hidden browser of its own (Real Browser 0.9.0), so you can

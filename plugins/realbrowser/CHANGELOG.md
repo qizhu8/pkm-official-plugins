@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+- **The memory shown is what the browser uses itself.** The number on Windows counted memory its processes share again for each
+  process, several times too much, so hidden browsers could be restarted for nothing.
+- The hidden browser of another plugin (Teams) draws nothing while nobody looks and has 7 processes fewer in Edge. Its limit follows what
+  its page needs; it is restarted at most once in 6 hours, and closed with a message when that does not help.
+- Requests to you say how long your yes lasts (needs the next version of PKM).
+
 ## 0.9.0
 
 - **A browser for another PKM plugin** (`pkm.realbrowser.app`), first for Teams. You allow it once. It runs without a window, opens
