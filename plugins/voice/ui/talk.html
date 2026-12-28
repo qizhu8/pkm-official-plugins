@@ -15,7 +15,15 @@
     .tk-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
     .tk-grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
     .tk-link { user-select: all; overflow-wrap: anywhere; }
-    ul { margin: 0; padding-inline-start: 1.3em; }
+    .vm-list { display: grid; gap: var(--pkm-gap-m); margin: 0; padding: 0; list-style: none; min-width: 0; }
+    .vm-list > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--pkm-gap-s); min-width: 0; }
+    .vm-text { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+    .vm-text p { margin: 4px 0 0; }
+    .vm-do { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
+    .vm-more > summary { cursor: pointer; width: fit-content; }
+    .tk-rules { margin: 0; padding-inline-start: 1.3em; }
+    summary { cursor: pointer; overflow-wrap: anywhere; }
+    details[open] > .vm-list { margin-top: var(--pkm-gap-m); }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -34,8 +42,9 @@
           <div class="tk-row"><button id="open" class="pkm-btn primary"><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span data-i18n="tk.open"></span></button><span id="opened" class="pkm-muted" role="status"></span></div>
           <div id="linkRow" class="tk-row" hidden><span id="link" class="tk-link tk-grow pkm-muted"></span><button id="copy" class="pkm-btn" data-i18n="tk.copy"></button></div>
         </div>
-        <div id="get" class="pkm-card tk-row" hidden><p id="getText" class="tk-grow"></p><button id="getButton" class="pkm-btn"></button></div>
-        <ul class="pkm-muted">
+        <details id="hearing" class="pkm-card"><summary id="hearingText"></summary><ul id="listens"></ul></details>
+        <details id="speaking" class="pkm-card"><summary id="speakingText"></summary><ul id="voices"></ul></details>
+        <ul class="tk-rules pkm-muted">
           <li data-i18n="tk.rule.mic"></li>
           <li data-i18n="tk.rule.click"></li>
           <li data-i18n="tk.rule.cost"></li>
@@ -44,6 +53,7 @@
       </div>
     </div>
   </div>
+  <script src="models.js"></script>
   <script src="talk.js"></script>
 </body>
 </html>

@@ -11,10 +11,6 @@
     const s = state, c = s?.active;
     $("now").hidden = $("chip").hidden = !c;
     if (c) { $("chip").textContent = t("tk.on"); $("nowText").textContent = t("tk.now", { name: c.name, time: minutes(c.seconds) }); }
-    $("get").hidden = !s || s.listen.installed;
-    $("getText").textContent = s?.listen.available ? t("tk.get.text") : t("vo.local.none");
-    $("getButton").hidden = !s?.listen.available;
-    $("getButton").textContent = s ? t("tk.get", { n: s.listen.megabytes }) : "";
     $("last").hidden = !s?.last || !!c;
     if (s?.last) $("last").textContent = t(s.last.usage ? "tk.last" : "tk.last.free", { name: s.last.name, time: minutes(s.last.seconds), n: s.last.usage ? (s.last.usage.input + s.last.usage.output).toLocaleString() : "" });
   }
@@ -58,11 +54,20 @@
   };
   $("copy").onclick = () => PKM.copy(url);
   $("end").onclick = async () => { try { state = await call("call.end"); } catch (error) { PKM.toast(error.message, { icon: "error" }); } render(); };
-  $("getButton").onclick = () => parent.postMessage({ type: "pkm.open", route: "shell/setup", surface: "pkm.voice" }, "*");
   addEventListener("message", e => { if (e.source === parent && e.data?.type === "pkm.surface") { wanted = String(e.data.surface ?? ""); fill(); void load(); } });
   addEventListener("pkm:locale", fill);
-  PKM.events(["voice.*"], () => void refresh());
-  PKM.onShow(() => { void refresh(); void load(); });
+  let first = true;
+  const what = (state, use) => state.models.filter(m => m.use === use && m.installed).sort((a, b) => b.inUse - a.inUse);
+  VoiceModels.mount($("listens"), "listen", s => {
+    const now = what(s, "listen")[0];
+    $("hearingText").textContent = now ? t("tk.hears", { names: VoiceModels.short(now.languages) }) : t("tk.hears.not");
+    // Nothing to hear with: what to do is on top, not behind a click.
+    if (first && !now) $("hearing").open = true;
+    first = false;
+  });
+  VoiceModels.mount($("voices"), "voice", s => { const all = [...new Set([...(s.system?.languages ?? []), ...what(s, "voice").flatMap(m => m.languages)])]; $("speakingText").textContent = all.length ? t("tk.speaks", { names: VoiceModels.short(all) }) : t("tk.speaks.not"); });
+  PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });
+  PKM.onShow(() => { void refresh(); void load(); void VoiceModels.load(); });
   setInterval(() => { if (state?.active && !document.hidden) void refresh(); }, 5000);
-  fill(); void refresh(); void load();
+  fill(); void refresh(); void load(); void VoiceModels.load();
 })();

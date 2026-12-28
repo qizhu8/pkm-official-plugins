@@ -92,8 +92,8 @@ export class Announcer {
     const at = this.time(), m = this.deps.manners(), items = this.waiting.filter(i => at - i.at < OLD[i.kind]);
     this.waiting = [];
     if (!items.length || !m.on || m.silent || within(m.quiet, this.minute())) return;
-    const { text, lang } = joined(items);
-    await this.speak({ id: this.id(), sentences: [text], lang, kind: "announcement", keys: items.map(i => i.key) });
+    const { sentences, lang } = joined(items);
+    await this.speak({ id: this.id(), sentences, lang, kind: "announcement", keys: items.map(i => i.key) });
   }
   private id() { return `v${++this.count}-${Math.random().toString(36).slice(2, 8)}`; }
 

@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "语音"
   },
-  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. Voices of Windows or macOS, or a local voice; the speech model is a download.",
-  "version": "0.2.0",
+  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+  "version": "0.3.0-beta.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -29,10 +29,6 @@
         "optional": true
       },
       "pkm.attention": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.settings": {
         "major": 1,
         "optional": true
       },
@@ -133,17 +129,46 @@
         "kind": "download",
         "required": false,
         "title": {
-          "en": "Local voice (optional)",
-          "zh-hans": "本地语音（可选）"
+          "en": "A voice (optional)",
+          "zh-hans": "声音（可选）"
         },
         "description": {
-          "en": "One voice for Chinese, English and both in one sentence. Needed only where the computer has no voice of its own, or if you like it better. From huggingface.co and registry.npmjs.org, checked against fixed checksums.",
-          "zh-hans": "同一个声音说中文、英文和中英混合的句子。只有电脑没有自带语音，或你更喜欢它时才需要。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。"
+          "en": "Windows and macOS have voices of their own; get one where there is none for your language, or if you like it better. From huggingface.co and registry.npmjs.org, checked against fixed checksums.",
+          "zh-hans": "Windows 和 macOS 自带声音；没有你的语言，或者你更喜欢下载的声音时才需要。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。"
         },
-        "downloadBytes": 148935794,
-        "diskBytes": 175000000,
         "seconds": 60,
-        "cpu": "low"
+        "cpu": "low",
+        "choices": [
+          {
+            "id": "matcha",
+            "title": {
+              "en": "Chinese and English",
+              "zh-hans": "中文和英文"
+            },
+            "recommended": true,
+            "downloadBytes": 148935794,
+            "diskBytes": 176000000,
+            "seconds": 60,
+            "description": {
+              "en": "Matcha-TTS, Apache-2.0. Also both languages in one sentence.",
+              "zh-hans": "Matcha-TTS，Apache-2.0。一句话里也可以中英混合。"
+            }
+          },
+          {
+            "id": "supertonic",
+            "title": {
+              "en": "Japanese, Korean, French, Spanish, German, English and 25 more (no Chinese)",
+              "zh-hans": "日文、韩文、法文、西班牙文、德文、英文等 31 种语言（没有中文）"
+            },
+            "downloadBytes": 157253323,
+            "diskBytes": 186000000,
+            "seconds": 60,
+            "description": {
+              "en": "Supertonic 3 by Supertone, licence OpenRAIL-M. Its rules forbid, among others, to break the law, to deceive or harm people and to imitate somebody without consent. By getting it you agree to them: huggingface.co/Supertone/supertonic-3",
+              "zh-hans": "Supertone 的 Supertonic 3，OpenRAIL-M 许可。规则禁止违法、欺骗或伤害他人、未经同意模仿他人等用途。安装即表示同意：huggingface.co/Supertone/supertonic-3"
+            }
+          }
+        ]
       },
       {
         "id": "listen",
@@ -154,13 +179,56 @@
           "zh-hans": "语音识别（可选）"
         },
         "description": {
-          "en": "To talk instead of type in a call. One model for Chinese, English and both in one sentence, and a detector for the end of a sentence. From huggingface.co and registry.npmjs.org, checked against fixed checksums. On a server you also need the local voice above to hear answers.",
-          "zh-hans": "通话时用说的代替打字。一个模型听懂中文、英文和中英混合的句子，另一个判断一句话是否说完。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。在服务器上还需要上面的本地语音才能听到回答。"
+          "en": "To talk instead of type in a call. Choose by language. From huggingface.co and registry.npmjs.org, checked against fixed checksums. On a server you also need a voice above to hear answers.",
+          "zh-hans": "通话时用说的代替打字。按语言选择。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。在服务器上还需要上面的声音才能听到回答。"
         },
-        "downloadBytes": 189894339,
-        "diskBytes": 215000000,
         "seconds": 60,
-        "cpu": "low"
+        "cpu": "low",
+        "choices": [
+          {
+            "id": "x-asr",
+            "title": {
+              "en": "Chinese and English",
+              "zh-hans": "中文和英文"
+            },
+            "recommended": true,
+            "downloadBytes": 189894339,
+            "diskBytes": 224000000,
+            "seconds": 60,
+            "description": {
+              "en": "X-ASR, Apache-2.0. Also both languages in one sentence.",
+              "zh-hans": "X-ASR，Apache-2.0。一句话里也可以中英混合。"
+            }
+          },
+          {
+            "id": "sense-voice",
+            "title": {
+              "en": "Japanese, Korean, Cantonese, Chinese, English",
+              "zh-hans": "日文、韩文、粤语、中文、英文"
+            },
+            "downloadBytes": 253750312,
+            "diskBytes": 299000000,
+            "seconds": 60,
+            "description": {
+              "en": "SenseVoice Small by FunAudioLLM (Alibaba Group), FunASR Model License 1.1.",
+              "zh-hans": "FunAudioLLM（阿里巴巴集团）的 SenseVoice Small，FunASR 模型许可 1.1。"
+            }
+          },
+          {
+            "id": "parakeet",
+            "title": {
+              "en": "English, French, Spanish, German, Italian, Portuguese, Russian and 18 more languages of Europe",
+              "zh-hans": "英文、法文、西班牙文、德文、意大利文、葡萄牙文、俄文等 25 种欧洲语言"
+            },
+            "downloadBytes": 685807968,
+            "diskBytes": 809000000,
+            "seconds": 180,
+            "description": {
+              "en": "Parakeet TDT 0.6B v3 by NVIDIA, CC-BY-4.0. Needs about 1.5 GB of memory during a call.",
+              "zh-hans": "NVIDIA 的 Parakeet TDT 0.6B v3，CC-BY-4.0。通话时约需 1.5 GB 内存。"
+            }
+          }
+        ]
       }
     ],
     "changes": [
@@ -193,8 +261,8 @@
       "memoryMb": 1000,
       "cpu": "medium",
       "text": {
-        "en": "Up to 450 MB while the local voice speaks; about 550 MB more during a call.",
-        "zh-hans": "本地语音说话时最多 450 MB；通话时另需约 550 MB。"
+        "en": "Up to 450 MB while a downloaded voice speaks; about 650 MB more during a call, 1.5 GB more with the model for the languages of Europe.",
+        "zh-hans": "下载的声音说话时最多 450 MB；通话时另需约 650 MB，用欧洲语言模型时约 1.5 GB。"
       }
     },
     "keeps": [
@@ -272,21 +340,22 @@
     ]
   },
   "files": {
-    "dist/engine.js": "8c1893cd080f876617825fd0684b6416db5cde503782fd4f77ca7ddfb4a9970e",
-    "dist/index.js": "7ec337c85d452ced1f4aee4722f75d1dd1b33e1a08037c9d822feff1151530ce",
+    "dist/engine.js": "0b1f76df20556764356ef9ef3f86d2de36ab76f26d9961bc9eb585d02f642e48",
+    "dist/index.js": "43941e0535867a4cb8adc9ee9cf27e61635a64748ff107bea9fd5f7fb65bdc50",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
-    "ui/app.js": "bd9b02b2b424dce70828a00f27c27a796f67339e7df7c1f1f6d7112203988b49",
+    "ui/app.js": "fa4368fa363f8ab7a0aa6267a8ecdea03719d37afb3db95cbaed197b8d6af8ea",
     "ui/call-mic.js": "6462d12624a88a62033926202030e618030c57cca2657142ec38e4b388eeecbb",
     "ui/call.html": "0577f78bb517dc61f1f2f165c7759ecaf796e82f56df636431e46ede4693d596",
-    "ui/call.js": "21dfb4967ce939a9eb90e43327467294c4532e0b5258f68b1bcc132791795aea",
-    "ui/index.html": "c3ad2031d76a8b85dcc4cb0c01e1f30caedea027ea61139ce88c33d01073d0c4",
-    "ui/locales/en.js": "dc2bb8888c71380c05c408833df7aa5e3e4d256ef3ff457df430be4c7dfa4fb9",
-    "ui/locales/zh-hans.js": "1e92620f465a6a573059f1c5af4ec4548a873041ca2a50b877338d1d8a6dd90e",
+    "ui/call.js": "25f2a8a81da9422bc64fd11286568649f6829353c1ae589d81045c1743eca596",
+    "ui/index.html": "36fe5e1a8a89f4dbedb3625cec870edfbed56dae86c0ac91ab63870d5af49299",
+    "ui/locales/en.js": "8f4e1234fc6d7cdc3e5b8b58dc585895af9416389e069698b0996f486a87f009",
+    "ui/locales/zh-hans.js": "15cd365717907659b4301b46c33683fc56bc9aafccb222913f54782541565fa7",
+    "ui/models.js": "f2abd234726e5cc01bed0801c6dce2ca5374b9317ed401243b45c0223181e43d",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/talk.html": "6a477ce95ee8f090de24457569e17ab11bcbc28c8331e316594160748abd6764",
-    "ui/talk.js": "ca9a8c8b45d1a9b532689b09ab0f983dfb524d49d5d8647ee6cf43ed49bd7fca"
+    "ui/talk.html": "e0c44d85e2be7e6906950c6e993a2374daa0b940ae4cb3c313db8a070e028566",
+    "ui/talk.js": "02b80185297b2221913e499f32377aef0b501c193fc37b4dfe864e100e6395af"
   }
 }

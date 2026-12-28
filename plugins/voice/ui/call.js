@@ -126,8 +126,9 @@
     const view = new DataView(data), json = view.getUint32(4, true), m = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 8, json)));
     if (m.t === "sound") sound(m.id, m.rate, new Uint8Array(data.slice(8 + json)));
   }
-  const WHY = { ear: "ca.earStopped", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm" };
-  const why = m => WHY[m.reason] ? t(WHY[m.reason]) : m.text || t("ca.failed");
+  const language = code => { try { return new Intl.DisplayNames([PKM.i18n.locale], { type: "language" }).of(code) ?? code; } catch { return code; } };
+  const WHY = { ear: "ca.earStopped", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor" };
+  const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "" }) : m.text || t("ca.failed");
   function hear(m) {
     switch (m.t) {
       case "hello":
@@ -154,7 +155,15 @@
       case "pending": $("pending").hidden = !m.text; $("pendingText").textContent = m.text ? t("ca.pending", { text: m.text }) : ""; return;
       case "needs-you": $("needs").hidden = !m.on; return down();
       case "usage": S.usage = m; return cost();
-      case "ear": S.ear = m.on; closeMic(); break;
+      case "ear":
+        // Another model was chosen, or the last one removed. A page that had no microphone asks for it now.
+        S.ear = m.on;
+        if (!m.on) { closeMic(); problem(t("ca.noEar")); }
+        else if (!stream && audio && !S.ended) void openMic().then(() => { problem(""); tell(); render(); }, error => problem(error.name === "NotAllowedError" ? t("ca.mic.denied") : t("ca.mic.none")));
+        else problem("");
+        tell();
+        break;
+      case "voice": S.voice = m.on; if (!m.on) problem(t("ca.noVoice")); break;
       case "problem": problem(why(m)); return;
       case "refused-call": finish(); problem(why(m)); break;
       case "ended": finish(); S.usage = m.usage ?? S.usage; break;

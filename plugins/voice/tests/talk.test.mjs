@@ -2,7 +2,7 @@
 // never happens by voice.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Call, Conversation, delays, echo, Listener, lookOf, pauseFor, TurnTaker, WINDOW } from "../dist/index.js";
+import { Call, Conversation, delays, echo, Listener, lookOf, NoVoice, pauseFor, tidy, TurnTaker, WINDOW } from "../dist/index.js";
 
 const settle = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 /** A conversation with a scripted partner: `answers` are lists of events, or functions. */
@@ -26,7 +26,7 @@ test("the end of a sentence: sooner after a whole one, later after \"and\" or a 
 });
 
 test("the ear: the words are read during the pause, a long talk in parts, the button needs no pause", async () => {
-  const out = [], sizes = [], ear = mode => new Listener({ voice: w => w[0] > 0, recognize: async s => { sizes.push(s.length); return "one two three four five."; }, on: e => out.push(e), now: () => 0 }, mode);
+  const out = [], sizes = [], ear = mode => new Listener({ voice: w => w[0] > 0, recognize: async s => { sizes.push(s.length); return { text: "one two three four five.", lang: "en" }; }, on: e => out.push(e), now: () => 0 }, mode);
   const sound = (l, v, n) => { for (let i = 0; i < n; i++) l.push(new Float32Array(WINDOW).fill(v)); };
   const free = ear("free");
   sound(free, 1, 30); await settle(); sound(free, 0, 9); await settle(); sound(free, 0, 14); await settle();
@@ -40,6 +40,7 @@ test("the ear: the words are read during the pause, a long talk in parts, the bu
   hold.hold(true); sound(hold, 0, 10); hold.hold(false); await settle();
   assert.equal(out.at(-1).text, "", "silence is not given to the recognizer");
   assert.ok(Math.max(...sizes) < 60 * WINDOW);
+  assert.deepEqual(["検索する と、おそらく", "你好 。 这个 plugin 很好", "두 개 이상"].map(tidy), ["検索すると、おそらく", "你好。这个 plugin 很好", "두 개 이상"]);
 });
 
 test("two or three sentences are said, the rest is on the screen; no code, lists or links; what came before the tools is not the answer", async () => {
@@ -90,7 +91,7 @@ test("long work: one holding sentence, no promise; what needs a click is said on
 function call(kind, options = {}) {
   const w = { sent: [], asked: [], pushed: 0, ear: {} };
   const callee = { kind, name: "X", link: null, async *ask(t) { w.asked.push(t); if (kind === "chat") { yield text("Fine. "); yield end(); } }, heard: on => { w.others = on; }, usage: async () => ({ input: 7, output: 3 }), close() {} };
-  w.call = new Call(callee, { ear: { start: async () => {}, listen: on => { w.hear = on; return { push: () => w.pushed++, mode() {}, hold() {}, speaking: s => { w.loud = s; }, drop() {}, close() { w.closed = true; } }; } }, voice: { speak: async (t, _g, on) => { on(Buffer.alloc(4), 16_000); }, hush() {} } }, options);
+  w.call = new Call(callee, { ear: () => options.deaf ? null : ({ start: async () => {}, listen: on => { w.hear = on; w.ears = (w.ears ?? 0) + 1; return { push: () => w.pushed++, mode() {}, hold() {}, speaking: s => { w.loud = s; }, drop() {}, close() { w.closed = true; } }; } }), voice: { speak: async (t, lang, _g, on) => { (w.langs ??= []).push(lang); if (options.mute?.includes(lang)) throw new NoVoice(lang); on(Buffer.alloc(4), 16_000); }, hush() {}, ready: async () => true } }, options);
   w.page = { send: (m, bytes) => w.sent.push(bytes ? { ...m, bytes: bytes.length } : m) };
   w.types = t => w.sent.filter(m => m.t === t);
   return w;
@@ -133,4 +134,26 @@ test("a room without the button: what was understood is shown first and can be t
 
 test("the colors for the page are only colors", () => {
   assert.deepEqual(lookOf({ kind: "vscode-light", vars: { "--vscode-foreground": "#333", "--vscode-x": "url(http://a)", "--pkm-accent": "rgb(1, 2, 3)", "color": "red", "--vscode-y": "red;}" } }), { kind: "vscode-light", vars: { "--vscode-foreground": "#333", "--pkm-accent": "rgb(1, 2, 3)" } });
+});
+
+test("another recognizer in a running call: the call goes on with it; without one the page is told; a language without a voice too", async () => {
+  const w = call("chat", { mute: ["ko"] });
+  await w.call.start("free"); w.call.attach(w.page);
+  const first = w.hear;
+  first({ ev: "start" });
+  await w.call.renew();
+  assert.deepEqual([w.ears, w.closed, w.types("ear").at(-1).on, w.types("state").at(-1).state], [2, true, true, "listening"]);
+  first(final("From the old one")); await settle();
+  assert.deepEqual(w.asked, [], "the old one is not heard any more");
+  // The recognizer tells the language: a short word is taken for what it is.
+  w.hear({ ...final("東京"), lang: "ja" }); await settle(10);
+  assert.equal(w.asked.at(-1), "東京");
+  w.hear({ ...final("회의가 언제입니까"), lang: "ko" }); await settle(10);
+  w.others("Ada", "회의는 오후 세 시입니다.", true); await settle(10);
+  assert.deepEqual([w.types("problem").at(-1).reason, w.types("problem").at(-1).lang], ["no-voice", "ko"]);
+  await w.call.end();
+  const deaf = call("chat", { deaf: true });
+  await deaf.call.start("hold"); deaf.call.attach(deaf.page); await deaf.call.renew();
+  assert.equal(deaf.types("ear").at(-1).on, false);
+  await deaf.call.end();
 });

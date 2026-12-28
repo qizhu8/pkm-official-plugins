@@ -5,16 +5,18 @@
  *
  * A meeting (step 4) needs another page and another ear only: `heard` takes words from anywhere.
  */
+import { type Lang, NO_SPACES, voiceLanguage } from "./core/language.js";
 import { Conversation, type ConversationEvent, type ConversationOptions, type Mouth } from "./core/conversation.js";
 import type { Ear, EarEvent } from "./engine/client.js";
 import type { Callee } from "./minds.js";
+import { NoVoice } from "./voices.js";
 
 export type Mode = "hold" | "free";
 export interface CallPage { send(message: object, bytes?: Uint8Array): void }
-/** How the call listens and speaks. `ear`: null when listening is not set up (then the user types). */
+/** How the call listens and speaks. `ear` gives the recognizer in use now, null when none is set up (then the user types). */
 export interface CallTools {
-  ear: { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: Mode): Ear } | null;
-  voice: { speak(text: string, group: string, on: (pcm: Buffer, rate: number) => void): Promise<unknown>; hush(group: string): void } | null;
+  ear(): { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: Mode): Ear } | null;
+  voice: { speak(text: string, lang: Lang, group: string, on: (pcm: Buffer, rate: number) => void): Promise<unknown>; hush(group: string): void; ready(): Promise<boolean> };
 }
 /** One answer, in ms from the end of the user's speech. Parts: `pause` (until PKM is sure that it was the end), `read` (recognizer), `model` (Chat and model, first words), `sentence` (the first sentence is complete), `voice` (its sound is made), `play` (it is heard). */
 export interface Timing { pause: number; read: number; model?: number; sentence?: number; voice?: number; play?: number; total?: number; /** The holding sentence was heard before. */ held?: boolean; typed?: boolean }
@@ -47,10 +49,11 @@ export class Call {
   private timing: (Timing & { from: number; said?: string }) | null = null;
 
   constructor(readonly callee: Callee, private readonly with_: CallTools, private readonly options: ConversationOptions & { takeBackMs?: number; onEnd?(): void } = {}) {
-    const mouth: Mouth = { say: (id, text, line) => this.say(id, text, line), quiet: () => this.quiet() };
+    const mouth: Mouth = { say: (id, text, line, lang) => this.say(id, text, line, lang), quiet: () => this.quiet() };
     this.talk = new Conversation(callee, mouth, e => this.event(e), options);
     callee.heard?.((who, text, asked) => { this.talk.incoming(who, text, asked); if (asked) this.talk.answered(); this.state(); });
   }
+  get listens() { return this.ear !== null; }
   get seconds() { return Math.round((Date.now() - this.began) / 1000); }
 
   /** The page is there (again): it gets everything that was said. */
@@ -60,13 +63,27 @@ export class Call {
 
   async start(mode: Mode): Promise<void> {
     this.mode = mode;
-    if (this.with_.ear) try { await this.openEar(); } catch (error) { this.problem((error as Error).message); }
+    if (this.with_.ear()) try { await this.openEar(); } catch (error) { this.problem((error as Error).message); }
   }
   private async openEar() {
-    const id = ++this.earId;
-    await this.with_.ear!.start();
+    const id = ++this.earId, ear = this.with_.ear();
+    if (!ear) return;
+    await ear.start();
     if (this.ended || id !== this.earId) return;
-    this.ear = this.with_.ear!.listen(e => { if (id === this.earId) this.hears(e); }, this.mode);
+    this.ear = ear.listen(e => { if (id === this.earId) this.hears(e); }, this.mode);
+  }
+
+  /** Another model was chosen, or the one in use was removed: the call goes on with what is there now. */
+  async renew(): Promise<void> {
+    if (this.ended) return;
+    const old = this.ear;
+    this.ear = null; this.earId++; this.restarts = 0;
+    if (this.hearing) { this.hearing = false; this.talk.heard(""); }
+    old?.close();
+    try { await this.openEar(); } catch (error) { this.problem((error as Error).message); }
+    if (this.ended) return;
+    this.send({ t: "ear", on: !!this.ear }); this.send({ t: "voice", on: await this.with_.voice.ready() });
+    this.state();
   }
 
   // ---- from the page ----------------------------------------------------------------------------------------------
@@ -112,12 +129,12 @@ export class Call {
         const text = join(this.pending?.text, e.text), ms = this.options.takeBackMs ?? TAKE_BACK_MS;
         this.pending = { text, timer: setTimeout(() => { this.pending = null; this.send({ t: "pending", text: null }); this.heard(text); }, ms) };
         this.send({ t: "pending", text, ms });
-      } else this.heard(e.text);
+      } else this.heard(e.text, e.lang);
       this.state();
     }
   }
   /** Words from anywhere. */
-  heard(text: string) { if (!this.ended) { this.talk.heard(text); this.state(); } }
+  heard(text: string, lang?: Lang) { if (!this.ended) { this.talk.heard(text, true, lang); this.state(); } }
   private async again() {
     this.ear = null; this.hearing = false;
     if (this.restarts++ < RESTARTS) try { await this.openEar(); return this.state(); } catch { /* told below */ }
@@ -127,7 +144,7 @@ export class Call {
   }
 
   // ---- what is said -------------------------------------------------------------------------------------------------
-  private say(id: string, text: string, line: string) {
+  private say(id: string, text: string, line: string, context: Lang) {
     const epoch = this.epoch, group = `call-${this.began}-${epoch}`, began = performance.now(), t = this.timing;
     // The first sentence of the answer itself, not the holding one.
     if (t && t.said === undefined && this.talk.marks.sentence === undefined && this.talk.marks.text !== undefined) {
@@ -144,13 +161,13 @@ export class Call {
         if (first) { first = false; if (t && t.said === id) t.voice = Math.round(performance.now() - began); if (!this.aloud) { this.aloud = true; this.ear?.speaking(true); } }
         this.send({ t: "sound", id, rate }, pcm);
       };
-      try { await this.with_.voice?.speak(text, group, sound); } catch (error) { if (epoch === this.epoch) this.problem((error as Error).message); }
+      try { await this.with_.voice.speak(text, voiceLanguage(text, context), group, sound); } catch (error) { if (epoch === this.epoch) this.problem((error as Error).message, error instanceof NoVoice ? "no-voice" : undefined, error instanceof NoVoice ? error.lang : undefined); }
       if (epoch === this.epoch) this.send({ t: "said", id });
     });
     this.state();
   }
   private quiet() {
-    this.with_.voice?.hush(`call-${this.began}-${this.epoch}`);
+    this.with_.voice.hush(`call-${this.began}-${this.epoch}`);
     this.epoch++;
     this.listenLoudly(true);
     this.send({ t: "quiet" });
@@ -171,7 +188,7 @@ export class Call {
       this.state();
     }
   }
-  private problem(text: string, reason?: string) { this.send({ t: "problem", text: text.slice(0, 400), ...(reason ? { reason } : {}) }); }
+  private problem(text: string, reason?: string, lang?: Lang) { this.send({ t: "problem", text: text.slice(0, 400), ...(reason ? { reason } : {}), ...(lang ? { lang } : {}) }); }
   get now(): CallState { return this.hearing ? "hearing" : this.talk.speaking ? "speaking" : this.busy ? "thinking" : "listening"; }
   private state() {
     const next = JSON.stringify({ t: "state", state: this.now, ...(this.now === "thinking" && this.tools.length ? { tools: this.tools.slice(0, 4) } : {}) });
@@ -190,7 +207,7 @@ export class Call {
     this.options.onEnd?.();
   }
 }
-const join = (a: string | undefined, b: string) => !a ? b : !b.trim() ? a : /[\u4e00-\u9fff，。！？]$/.test(a) ? a + b.trim() : `${a} ${b.trim()}`;
+const join = (a: string | undefined, b: string) => !a ? b : !b.trim() ? a : NO_SPACES.test(a.slice(-1)) ? a + b.trim() : `${a} ${b.trim()}`;
 
 /** p50 and p90 of each part, for the page and the measurement. */
 export function delays(timings: Timing[]): Record<string, { p50: number; p90: number }> {

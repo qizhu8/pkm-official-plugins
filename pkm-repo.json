@@ -52,7 +52,7 @@
     {
       "id": "voice",
       "name": "Voice (Preview)",
-      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. With the voice of Windows or macOS, or a local voice; listening is a download. Everything runs on your own machines, no cloud.",
+      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "plugins": [
         "pkm.voice"
       ]
