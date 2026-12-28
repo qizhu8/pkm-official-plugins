@@ -123,7 +123,9 @@ rest, in one list of steps; steps in the page say *in Real Browser*. The agent n
 when such a window shows that site already. An ordinary Edge or Chrome window is worked in with the mouse, as before.
 
 - **In a tab of its own, in the background.** Your tabs, the tab in front and the focus stay. No mouse, no pictures: you can go on
-  using the computer, and moving the mouse pauses nothing then. Pause, Stop and Esc twice hold before the next call.
+  using the computer, and moving the mouse pauses nothing then. **Esc twice does not stop it either**, since you press Esc for other
+  things meanwhile: Stop in the task list or in PKM Chat does, before the next call, and Pause holds it. The card and the list say so.
+  In steps on the screen Esc twice stops as always.
 - **You are asked once, on this task's card**: which browser, which sites, from which folders files may be uploaded. Real Browser is
   told who asked for the task, and asks nothing itself.
 - **If you click or type in the job's tab** it pauses at that step (*You are using this tab*) until Resume, and reads the page again.

@@ -41,7 +41,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelC
   steps.push({ state: "now", text: line(now) || w.panelChoosing });
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next) });
   else if (job && job.only === undefined && job.items[at + 1]?.state === "open") steps.push({ state: "next", text: line(job.items[at + 1].name) });
-  return { op: "panel", stop: w.panelStop, title: job ? `${job.title}: ${progress(job, lang)}${at >= 0 ? ` · ${job.items[at].name}` : ""}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
+  return { op: "panel", stop: record.way === "browser" ? w.web.panelStop : w.panelStop, title: job ? `${job.title}: ${progress(job, lang)}${at >= 0 ? ` · ${job.items[at].name}` : ""}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
 }
 
 /** Latest-value throttle: panel failures and slow replies never hold up desktop work. */

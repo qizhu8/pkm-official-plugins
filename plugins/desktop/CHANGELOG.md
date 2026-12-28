@@ -3,7 +3,8 @@
 ## 0.6.0-beta.5
 
 - **Works in Real Browser** (0.9.2-beta.4 or later, optional): pages of its windows without the mouse and without pictures, in a tab of the
-  task's own, and on the screen for the rest, in one task with one list of steps and one permission. You can keep using the computer.
+  task's own, and on the screen for the rest, in one task with one list of steps and one permission. You can keep using the computer: in the page neither the mouse nor Esc
+  interrupts it, only Pause and Stop.
 - **The same steps for a table** (`job {title, rows, steps}`): 43 uploads as one job without a model. It stops at the first difference,
   and never submits a row twice, also not after a restart.
 - **Review with what is really sent**: short lines read back from the page, with *OK, Submit*, *Not this one* and *OK for the rest of this job*;

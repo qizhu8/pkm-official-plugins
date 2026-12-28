@@ -102,6 +102,10 @@ pub struct EscEsc {
 }
 
 impl EscEsc {
+    /// The last one was for something else.
+    pub fn forget(&mut self) {
+        self.last = None;
+    }
     pub fn press(&mut self, now: u64) -> bool {
         let twice = self.last.is_some_and(|t| now.saturating_sub(t) <= 600);
         self.last = if twice { None } else { Some(now) };

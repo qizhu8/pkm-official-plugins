@@ -58,6 +58,7 @@ test("43 uploads: one permission with the whole table, one review, OK for the re
   assert.deepEqual(submits.map(([, p]) => values(p)), ROWS.map(x => [`${x.name}.tsv`, `${x.name}-1k`, String(x.judges)]));
   assert.deepEqual([end.usage.calls, job.model.state.calls, (await state(job)).looks], [0, 0, 0], "no model and no picture");
   assert.match(end.result.summary, /^43 of 43 done\.$/);
+  for (let i = 0; i < 100 && job.browser.jobs.size; i++) await wait(20);
   assert.equal(job.browser.jobs.size, 0, "Real Browser is let go");
   assert.equal(await job.browser.own.evaluate(() => document.title), "Task groups");
   // The same job again, e.g. after PKM was restarted in the middle: nothing is submitted a second time.
@@ -149,14 +150,17 @@ test("a submit whose result nobody can see is never repeated, neither now nor wh
   assert.deepEqual(second.job.items.map(i => i.state), ["check", "done"]);
 });
 
-test("moving the mouse pauses nothing; Pause and Stop hold before the next call", { skip }, async t => {
+test("moving the mouse and Esc twice interrupt nothing; Pause and Stop hold before the next call", { skip }, async t => {
   const job = await begin(t, ROWS.slice(0, 2));
   const id = await job.begin();
-  await job.allow();
+  assert.match(texts(await job.allow()), /click Stop in the task list or in PKM Chat; Esc does not stop it/);
   await job.helper().request("sim.physical", { kind: "mouse", dx: 300 });
   const r = await job.review();
   await job.helper().request("sim.physical", { kind: "key", in: "notepad.exe" });
+  await job.helper().request("sim.physical", { kind: "esc" });
+  await wait(250);
   assert.equal((await job.task(id)).state, "confirm");
+  assert.equal((await state(job)).overlay.panel.stop, "Only Stop ends this, not Esc");
   assert.equal((await state(job)).overlay.where.edge, null, "no frame: the screen is the user's");
   await job.helper().request("sim.physical", { kind: "card", card: "status", button: "pause" });
   await job.until(id, x => x.state === "paused");

@@ -49,6 +49,16 @@ test("one task in a page and on the screen: no pictures and no mouse in the page
   assert.deepEqual(pictures.slice(0, 4), [false, false, false, false]);
 });
 
+test("Esc twice stops as soon as the task is on the screen again, and not before", { skip }, async t => {
+  const env = await begin(t, [web("Read", undefined, { read: true }), async () => { await env.helper().request("sim.physical", { kind: "esc" }); return { name: "look", arguments: { what: "window" } }; },
+    async () => { await env.helper().request("sim.physical", { kind: "esc" }); return done(); }], "Look at the groups", { web: { url: `https://${SITE}/groups` } });
+  assert.match(env.grant.rows.map(r => r.text).join("\n"), /Esc twice stops\.\nWhile it works in Real Browser[^\n]*only Stop ends it, not Esc/);
+  const end = await env.over();
+  assert.equal(end.state, "stopped");
+  assert.match(end.reason, /esc-esc/);
+  assert.equal(env.model.state.sent.length, 3, "the first one did nothing");
+});
+
 test("what goes wrong in the page is told; what sends is not pressed by an ordinary step; act does not reach into the page", { skip }, async t => {
   const env = await begin(t, [
     web("Open", [{ do: "click", name: "Actions" }]), web("Open", [{ do: "click", name: "Actions", in: "219747" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal" }, { do: "click", name: "Submit" }]),

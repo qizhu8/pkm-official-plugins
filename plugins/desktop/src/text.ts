@@ -80,7 +80,8 @@ const EN = {
   web: {
     where: "Web pages: in Real Browser “{browser}”, in a tab of its own, on {sites}", files: "Files it may upload: only from {folders}", rows: "{n} rows", earlier: "{n} of them were done in an earlier run and are left out.",
     noModel: "The same steps for each row. No model decides, no pictures are taken, and your mouse is not used. Where the page is different, PKM stops and asks you.",
-    reviews: "Before it submits a row, PKM shows you what will be sent.", stop: "To stop: Stop in the task list, or press Esc twice. You can keep using the computer.",
+    reviews: "Before it submits a row, PKM shows you what will be sent.", stop: "You can keep using the computer. To end the job click Stop in the task list or in PKM Chat; Esc does not stop it.",
+    stopMixed: "While it works in Real Browser you can keep using the computer; then only Stop ends it, not Esc.", panelStop: "Only Stop ends this, not Esc",
     way: " · in Real Browser", waits: "Waiting for your OK",
     reviewTitle: "Is this right? “{button}”{item}", reviewFrom: "Read from the page just now: Real Browser “{browser}”, {site}. If something changes there, PKM asks again.",
     ok: "OK, {button}", notThis: "Not this one", rest: "OK for the rest of this job",
@@ -212,7 +213,8 @@ const ZH: typeof EN = {
   web: {
     where: "网页：在真实浏览器“{browser}”中自己的标签页里，网站 {sites}", files: "可以上传的文件：只有 {folders} 里的", rows: "共 {n} 行", earlier: "其中 {n} 行之前已经做过，这次不做。",
     noModel: "每一行做同样的步骤。不由模型决定，不截取画面，也不用你的鼠标。页面有不同时，PKM 停下来问你。",
-    reviews: "提交每一行之前，PKM 都给你看将要发送的内容。", stop: "要停止：点任务列表里的“停止”，或连按两次 Esc。你可以照常使用电脑。",
+    reviews: "提交每一行之前，PKM 都给你看将要发送的内容。", stop: "你可以照常使用电脑。要结束任务，请点任务列表或 PKM Chat 里的“停止”；按 Esc 不会停止它。",
+    stopMixed: "它在真实浏览器中工作时，你可以照常使用电脑；这时只有“停止”能结束它，Esc 不能。", panelStop: "只有“停止”能结束，Esc 不能",
     way: " · 在真实浏览器中", waits: "等你确认",
     reviewTitle: "这样对吗？“{button}”{item}", reviewFrom: "刚从页面上读到：真实浏览器“{browser}”，{site}。如果那里有变化，PKM 会重新问你。",
     ok: "确认，{button}", notThis: "这一个不要", rest: "本次任务剩下的都可以",

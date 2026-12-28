@@ -73,6 +73,8 @@ export interface TaskRecord {
   goal: string;
   /** The items the goal is for, with what came of them. */
   job?: Job;
+  /** It works in Real Browser now: the mouse and keyboard are the user's, and Esc twice does not stop it. */
+  way?: "browser";
   /** The window of Real Browser this task may work in. */
   web?: { browser: string; sites: string[]; folders: string[] };
   context?: string;
@@ -251,7 +253,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
     note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
-    ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w))] };
+    ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
 
 interface Decision { allow: boolean; by: string; minutes?: number; screen?: number; next?: boolean }
@@ -1464,6 +1466,9 @@ export class DesktopTask {
   async way(way: "browser" | "screen") {
     if (this.wayNow === way) return;
     this.wayNow = way;
+    if (way === "browser") this.record.way = way; else delete this.record.way;
+    // What the list says about stopping is right before it is so.
+    this.changed();
     await this.link.request("control", { action: "way", value: way }).catch(() => undefined);
   }
   private wayNow: "browser" | "screen" = "screen";

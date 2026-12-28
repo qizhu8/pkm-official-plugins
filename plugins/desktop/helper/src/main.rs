@@ -510,6 +510,12 @@ impl Shared {
             }
             return;
         }
+        // While PKM works in Real Browser only, the user's Esc is for what they do meanwhile. Stop is in the list.
+        let elsewhere = lock(&self.session).elsewhere;
+        if vk == VK_ESCAPE && elsewhere {
+            lock(&self.esc).forget();
+            return;
+        }
         if vk == VK_ESCAPE && lock(&self.esc).press(now) {
             self.stop("esc-esc");
             return;
