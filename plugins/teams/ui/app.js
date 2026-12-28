@@ -390,7 +390,7 @@
     const w = waits();
     PATCH($("tabs"), TABS.map(id => el("button", { key: id, id: `tab-${id}`, type: "button", role: "tab", "aria-selected": String(tab === id), "aria-controls": "page", tabIndex: tab === id ? 0 : -1, onclick: () => go(id), onkeydown: keys }, el("span", { textContent: t(`tm.tab.${id}`) }), w[id] ? [" ", el("span", { className: "pkm-count", textContent: String(w[id]), "aria-label": t("tm.tab.waits", { n: w[id] }) })] : "")));
     const away = AWAY.includes(state.phase) && state.known && tab !== "general";
-    PATCH($("page"), [away ? el("p", { key: "away", className: "tm-small", role: "status", textContent: t("tm.reconnecting") }) : "", ...VIEW[tab]()]);
+    PATCH($("page"), [away ? el("p", { key: "away", className: "tm-small", role: "status", textContent: t("tm.reconnecting") }) : "", state.oldBrowser ? el("p", { key: "old", className: "tm-small", textContent: t("tm.oldBrowser") }) : "", ...VIEW[tab]()]);
     const attr = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); }, text = (e, v) => { if (e.textContent !== v) e.textContent = v; };
     attr($("page"), "aria-labelledby", `tab-${tab}`);
     text($("chip"), t(`tm.chip.${state.phase}`));

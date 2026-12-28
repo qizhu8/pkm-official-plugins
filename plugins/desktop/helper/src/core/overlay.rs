@@ -157,6 +157,8 @@ pub enum Cmd {
     /// Something took the mouse away in the middle: it stays where it was.
     LetGo,
     /// The agent acted: the task list need not be out of its way any more.
+    /// PKM opens a program now: its window may come up on another screen before PKM brings it here.
+    Opening(bool),
     Back,
     /// The screens changed (size, scale, taskbar, plugged in or out), or the agent works on another one now.
     Screen,
@@ -168,6 +170,8 @@ pub enum Cmd {
     Copied,
     Card(Value),
     HideCard(String),
+    /// The card's countdown ends then; none: it stands still.
+    Deadline(String, Option<u64>),
     /// The agent's pointer is gone.
     NoPointer,
     /// The agent presses a button.
@@ -244,6 +248,7 @@ pub struct View {
     hover: bool,
     copied: bool,
     arrow: Arrow,
+    opening: bool,
     label: String,
     note_until: u64,
     /// The time of the last command or timer: pictures are made right after it.
@@ -440,7 +445,8 @@ impl View {
         if !self.on() || self.state == "grant" {
             return Vec::new();
         }
-        let (key, fallback) = if self.waits() { ("awayPaused", "PKM waits on screen {screen} · Press Esc twice to stop") } else { ("away", "PKM is working on screen {screen} · Press Esc twice to stop") };
+        let (key, fallback) = if self.waits() { ("awayPaused", "PKM waits on screen {screen} · Press Esc twice to stop") }
+            else if self.opening { ("awayOpening", "PKM opens a window and brings it to screen {screen} · Press Esc twice to stop") } else { ("away", "PKM is working on screen {screen} · Press Esc twice to stop") };
         let (here, list) = (&self.scene.spots[self.scene.agent], self.list_on());
         let side = self.labels["places"][here.place].as_str().map(|p| format!(" ({p})")).unwrap_or_default();
         let text = self.label(key, fallback).replace("{screen}", &format!("{}{side}", here.number));
@@ -498,6 +504,11 @@ impl View {
             Cmd::Fold => {
                 (self.place.expanded, self.row) = (!self.place.expanded, None);
                 ops.extend(self.arrange());
+            }
+            Cmd::Opening(on) => {
+                if std::mem::replace(&mut self.opening, on) != on {
+                    ops.extend(self.away_ops());
+                }
             }
             Cmd::Back => {
                 if std::mem::take(&mut self.place.squeezed) {
@@ -602,6 +613,12 @@ impl View {
                 ops.extend([self.place_card(), Op::Repaint(Win::Card), timer]);
                 ops.extend(self.arrange());
             }
+            Cmd::Deadline(id, at) => {
+                if self.card["card"].as_str() == Some(id.as_str()) {
+                    self.card["deadline"] = at.map_or(Value::Null, Value::from);
+                    ops.extend([Op::Repaint(Win::Card), if at.is_some() { Op::Timer(Win::Card, 100) } else { Op::StopTimer(Win::Card) }]);
+                }
+            }
             Cmd::HideCard(id) => {
                 if id == "*" || self.card["card"].as_str() == Some(id.as_str()) {
                     self.card = Value::Null;
@@ -698,7 +715,7 @@ impl View {
 
     /// The states in which the agent waits for the user.
     fn waits(&self) -> bool {
-        matches!(self.state.as_str(), "paused" | "confirm" | "handoff" | "grant")
+        matches!(self.state.as_str(), "waiting" | "paused" | "confirm" | "handoff" | "grant")
     }
 
     fn spot_near(&self, p: Point) -> Spot {
@@ -1072,6 +1089,12 @@ impl View {
         }
         row.push(("stop".into(), stop.clone(), false, wide(&stop)));
         row.push(("fold".into(), String::new(), false, 30));
+        // While it waits both make sense: pause for good, or go on at once. The others stay where they are under the mouse.
+        if self.state == "waiting" {
+            let resume = self.label("resume", "Resume");
+            let b = ("resume".to_string(), resume.clone(), true, wide(&resume));
+            if self.place.dock.side() { row.push(b) } else { row.insert(0, b) }
+        }
         let total: i32 = row.iter().map(|b| b.3 + APART).sum::<i32>() - APART;
         // Beside the stop key; in a side list below everything it says.
         let (mut x, y) = if !self.place.dock.side() { (width - 8 - total, (HEAD - BUTTON) / 2) } else {
@@ -1706,6 +1729,11 @@ mod tests {
         assert_eq!(v.away()[0].1, "PKM 正在屏幕 3 (右) 上操作 · 连按两次 Esc 停止");
         v.apply(Cmd::Status("paused".into(), String::new(), String::new(), Value::Null), at.clone(), 0);
         assert!(v.away()[0].1.contains("等你"));
+        v.apply(Cmd::Status("working".into(), "w".into(), "t".into(), Value::Null), at.clone(), 0);
+        assert_eq!(v.apply(Cmd::Opening(true), at.clone(), 0)[0], Op::Layer(Win::Away(0)));
+        assert_eq!(v.away()[0].1, "PKM opens a window and brings it to screen 3 (右) · Press Esc twice to stop");
+        assert!(v.apply(Cmd::Opening(true), at.clone(), 0).is_empty());
+        v.apply(Cmd::Opening(false), at.clone(), 0);
         let line = View::away_rect(v.away()[0].0, &v.away()[0].1);
         v.pointed(Point { x: 9000, y: 9000 });
         assert_eq!(v.pointed(line.center()), [Op::Layer(Win::Away(0))], "more transparent under the user's pointer");

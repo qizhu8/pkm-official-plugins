@@ -1,7 +1,7 @@
 import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
 import { words, type Lang } from "./text.js";
-import { costLine } from "./usage.js";
+import { used } from "./usage.js";
 
 export type PanelPhase = "looking" | "choosing";
 export interface PanelContent {
@@ -21,19 +21,19 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang): PanelC
   const w = words(lang);
   // A step handed to the user is not over: it is what waits now.
   const steps: PanelContent["steps"] = record.steps.filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
-    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`),
+    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + (s.moved ? w.movedHere : ""),
   }));
   const running = [...record.steps].reverse().find(s => s.status === "running");
   const now = record.request ? `${w.panelYourTurn}${lang === "en" ? ": " : "："}${shortOf(record.request, lang)}`
     : record.state === "confirm" ? w.panelDecision
-    : record.state === "paused" ? w.panelPaused
+    : record.state === "paused" ? record.banner?.auto ? record.banner.text ?? w.waits : w.panelPaused
     // They said it is done: PKM looks whether it is.
     : record.state === "handoff" ? w.panelLooking
-    : record.state === "running" ? running?.intent || (phase === "looking" ? w.panelLooking : w.panelChoosing)
+    : record.state === "running" ? running && `${running.intent}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
     : w.panelYourTurn;
   steps.push({ state: "now", text: line(now) || w.panelChoosing });
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next) });
-  return { op: "panel", stop: w.panelStop, title: clean(record.goal, 2000), ...(record.usage?.calls ? { usage: costLine(record.usage, record.steps, record.model ?? "", lang) } : {}), steps };
+  return { op: "panel", stop: w.panelStop, title: clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps };
 }
 
 /** Latest-value throttle: panel failures and slow replies never hold up desktop work. */

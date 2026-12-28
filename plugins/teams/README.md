@@ -16,7 +16,7 @@ a model. A test keeps this promise.
 
 ## Set up
 
-1. Install **Real Browser** (0.9.1 or later) and **Teams** (Settings › Plugins). You agree there that Teams may pass on your answers.
+1. Install **Real Browser** (0.9.2 or later) and **Teams** (Settings › Plugins). You agree there that Teams may pass on your answers.
 2. Open the Teams page: **Work › Teams** (before PKM 5.1.43: Settings › Teams), press **Connect Teams**, and allow it in Needs You. It stays allowed until you disconnect.
 3. Switch on what you want: your own chat under **General**, other chats under **Auto reply**. The first time PKM shall write something, it asks once more: reading does not include writing.
 

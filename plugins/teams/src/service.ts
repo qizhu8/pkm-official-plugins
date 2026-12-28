@@ -60,6 +60,7 @@ interface Kept { on: boolean; since: number; account?: string; starts: Start[]; 
   /** Looks less often. */
   rare?: boolean }
 interface Browser {
+  version?: string;
   access: "off" | "asked" | "allowed" | "denied"; browser: { id: string; name: string } | null; window: "closed" | "hidden" | "yours"; page: "app" | "sign-in" | "other" | "loading" | null;
   since?: number; forSignIn?: boolean; blocked?: boolean; readMarksStopped?: number; allowedAt?: number; stopped?: { at: number; bytes: number | null }; memory?: Memory | null; write?: "off" | "asked" | "allowed" | "denied"; writeSince?: number; sendsStopped?: number; skipped?: number; bytes?: number; cpuSeconds?: number | null;
 }
@@ -73,6 +74,13 @@ export type Phase = "off" | "asked" | "starting" | "on" | "asleep" | "sign-in" |
 export interface Options { now?: () => number; /** Tests: only `step` moves on. */ manual?: boolean; platform?: string; sleep?: (ms: number) => Promise<void> }
 export class TeamsError extends Error { constructor(readonly reason: string, message: string) { super(message); } }
 
+/** Older ones have too small a page for Teams, and may start the installed Teams. */
+const BROWSER = "0.9.2-beta.2";
+/** 1.2.3 counts as newer than 1.2.3-beta.9. A Real Browser that does not say its version is older. */
+export function enough(have: string | undefined, need = BROWSER): boolean {
+  const n = (v: string) => { const m = /^(\d+)\.(\d+)\.(\d+)(?:-\w+\.(\d+))?/.exec(v); return m ? [m[1], m[2], m[3], m[4] ?? Infinity].map(Number) : [0, 0, 0, 0]; }, a = n(have ?? ""), b = n(need), i = a.findIndex((x, i) => x !== b[i]);
+  return i < 0 || a[i] > b[i];
+}
 const FRESH = (): Kept => ({ on: false, since: 0, starts: [] });
 
 export class Connection {
@@ -648,7 +656,7 @@ export class Connection {
       else browser = "missing";
     }
     const last = kept.starts.filter(s => s.hidden && s.end === "list").at(-1), b = this.seen, asleep = this.phase === "asleep", ready = asleep || b?.window === "hidden" && b.page === "app";
-    return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, open: b?.window === "yours", uses: b?.browser?.name ?? "",
+    return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, open: b?.window === "yours", uses: b?.browser?.name ?? "", oldBrowser: !!b && !enough(b.version),
       canCheck: kept.on && ready && !this.resting, canList: (this.phase === "on" || asleep) && !this.resting, every: kept.every ?? 0, nextLook: asleep ? this.asleep : null, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
@@ -904,7 +912,7 @@ function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number,
       ...DIARY.map(m => { const n = kept.diary?.notes.find(n => n.minute >= m), f = kept.full?.find(n => n.minute >= m); return `after ${m} minutes: ${!kept.measure ? "not measured" : n ? `${mb(n)}, processor ${n.cpu === null ? "unknown" : `${(n.cpu * 100).toFixed(1)} % of one core since the line before`}, loaded ${some(n.loaded)}; ${n.processes}` : "not yet"}${f ? ` | with everything loaded: ${mb(f)}, processor ${f.cpu === null ? "unknown" : `${(f.cpu * 100).toFixed(1)} %`}, loaded ${some(f.loaded)}` : ""}`; })]),
     ...part("Two ways to run", ways(kept)),
     ...part("Left bar and page", r.bar ?? []),
-    ...part("What PKM opened and wrote", [`permission: ${b.write ?? "unknown"}, requests to send that were stopped outside of a write: ${b.sendsStopped ?? 0}`,
+    ...part("What PKM opened and wrote", [`Real Browser: ${b.version ?? "older than 0.9.2"}`, `permission: ${b.write ?? "unknown"}, requests to send that were stopped outside of a write: ${b.sendsStopped ?? 0}`,
       ...notes.map(n => `${Math.round((now - n.at) / 60_000)} minutes ago, ${lineOf(n)}`)]),
     ...part("Not seen by others", [`a chat that Teams opened by itself: ${kept.quiet ?? "unknown"}`, `read marks Teams wanted to send, stopped by PKM: ${b.readMarksStopped ?? 0}`, `marks sent because the user asked: ${marks.wished}; unread put back: ${marks.restored}, not possible: ${marks.failed}`, `another site was stopped: ${b.blocked ? "yes" : "no"}`]),
     ...part("Page", flat(r.page)), ...part("Can the list be made", flat(r.facts)), ...part("Databases", r.databases), ...part("Stores", r.stores),

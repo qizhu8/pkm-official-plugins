@@ -89,7 +89,8 @@ test("connect, check, and nobody else gets in", { skip, timeout: 240_000 }, asyn
   // The check itself shows the own chat in the hidden page, and leaves it too. It writes nothing.
   const did = teams.log.filter(l => /\/(opened|quiet|clicked|room)/.test(l)).map(l => l.replace(/^POST teams\.cloud\.microsoft\//, ""));
   assert.deepEqual([did[0], did.at(-1), [...new Set(did)].sort()], ["opened?visible=hidden", "quiet?20c3", ["opened?visible=hidden", "quiet?20c3", "room"]], "opened, and left again each time; nothing is clicked in the user's name");
-  for (const fact of [/^writing: the own chat opened: yes$/m, /^writing: boxes, Send buttons, message panes: 1, 1, 1$/m, /^writing: chat headers, with this chat's id: 1, yes$/m, /^writing: the box: empty$/m, /^permission: off, /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
+  assert.equal(s.oldBrowser, false);
+  for (const fact of [/^way to the own chat, address: yes, .*headers 1 \(this\), .*boxes 1, Send 1, box empty$/m, /^way to the own chat, more: no, chat-button/m, /^opened, newest channel: yes/m, /^menu of a chat's line: .*chat-menu-mark-as-unread/m, /^Real Browser: \d/m, /^permission: off, /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
   assert.deepEqual(teams.sent, []);
   assert.deepEqual(teams.log.filter(l => /consumptionhorizon/.test(l)), []);
 

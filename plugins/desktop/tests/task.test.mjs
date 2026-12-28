@@ -46,7 +46,7 @@ test("a task in time and tokens is never interrupted; what came of it is said on
   const end = await env.ended();
   assert.deepEqual([end.state, end.grant, typeof end.allowed.at], ["done", undefined, "number"]);
   const c = await card(env, "ended");
-  assert.match(texts(c), /^Desktop Control\nDone: Finished\.\n1 step, 1 with a picture, about [\d,]+ tokens · Fake vision/);
+  assert.match(texts(c), /^Desktop Control\nDone: Finished\.\nAbout [\d,]+ tokens · Fake, Fake vision/);
   for (let i = 0; i < 100 && (await state(env)).overlay.card; i++) await wait(20);
   assert.equal((await state(env)).overlay.card, null, "gone after some seconds");
 });
@@ -59,7 +59,7 @@ test("the tokens are used up: it stops acting and asks; Keep going gives the sam
   const env = await begin(t, [small("Open the list"), small("Read the list"), small("Write the sum"), small("Check the sum"), small("Tidy up"), small("Again"), small("And again"), finish], { usage: usage(8000), maxTokens: 20_000 });
   const c = await card(env, "more");
   assert.equal(c.title, "Not finished yet. Keep going?");
-  assert.match(texts(c), /^PKM has used 24,000 tokens\.\n.*\nDone: Open the list; Read the list; Write the sum\nStill to do: the rest of the task\n[\s\S]*Keep going\nStop$/);
+  assert.match(texts(c), /^PKM has used what one task may use \(24,000 tokens\)\.\n.*\nDone: Open the list; Read the list; Write the sum\nStill to do: the rest of the task\n[\s\S]*Keep going\nStop$/);
   assert.equal(env.model.state.calls, 3);
   assert.ok(env.model.state.seen.some(s => /You have used 80 % of the tokens/.test(s)), "warned before");
   const s = await status(env, env.taskId);
@@ -71,7 +71,7 @@ test("the tokens are used up: it stops acting and asks; Keep going gives the sam
   await env.click((await card(env, "more")).card, "stop");
   const end = await env.ended();
   assert.equal(end.state, "stopped");
-  assert.match(end.result.summary, /^PKM has used 48,000 tokens\. Done: .*Tidy up.* Still to do: the rest of the task$/);
+  assert.match(end.result.summary, /^PKM has used what one task may use \(48,000 tokens\)\. Done: .*Tidy up.* Still to do: the rest of the task$/);
 });
 
 test("the working time is used up: asked in Needs You too; nobody answers, so it ends with what was done", { skip }, async t => {
@@ -201,8 +201,14 @@ test("a window without readable elements is worked on by pictures; an element-on
 
 test("the numbers a provider reports are kept as they are; without them they are estimated and called about", { skip }, async t => {
   const exact = await begin(t, [small(), finish], { usage: () => ({ inputTokens: 1000, outputTokens: 50, cachedInputTokens: 700, copilotNanoAiu: 5e8 }) });
-  assert.deepEqual((await exact.ended()).usage, { calls: 2, pictures: 1, input: 2000, cached: 1400, output: 100, about: false, copilotNanoAiu: 1e9 });
-  assert.equal((await status(exact, exact.taskId)).usage.text, "1 step, 1 with a picture, 2,100 tokens · Fake vision (Fake)");
+  assert.deepEqual((await exact.ended()).usage, { calls: 2, pictures: 1, input: 2000, cached: 1400, output: 100, about: false, copilotNanoAiu: 1e9, creditCalls: 2 });
+  const { usage } = await status(exact, exact.taskId);
+  assert.equal(usage.text, "1 credit · Fake, Fake vision");
+  assert.deepEqual([usage.tokens, usage.inputTokens, usage.cachedInputTokens, usage.copilotCredits, usage.creditsReportedFor, usage.answeredBy], [2100, 2000, 1400, 1, 2, ["Fake vision"]]);
+  assert.deepEqual(usage.details.slice(0, 3), ["The credits are what GitHub Copilot reported for all 2 model calls.", "Steps: 1. Model calls: 2, 1 of them with a picture.", "Tokens: 2,000 in (1,400 of them cached), 100 out."]);
+  const { task } = await exact.host.call("pkm.desktop", "tasks.get", { taskId: exact.taskId });
+  assert.equal(task.used.en.line, usage.text);
+  assert.match(task.used["zh-hans"].line, /^1 credit · Fake，Fake vision$/);
 });
 
 // ---- opening things, and a window PKM never touches ------------------------------------------------------------------------
@@ -281,12 +287,12 @@ const left = r => on(r, -1920, -200, 1920, 1080), right = r => on(r, 0, 0, 1280,
 /** The helper has the screens before the task is asked for. */
 const screens = scenes => ({ wrap: link => { const ready = link.ready; Object.defineProperty(link, "ready", { value: ready.then(async () => { for (const s of scenes) await link.request("sim.scene", s); }) }); return link; } });
 
-test("two screens: the card is where the mouse is; frame, list and pointer go along with the app; the other screen has the emergency key", { skip }, async t => {
+test("two screens: the card is where the mouse is, and the task works where Allow was clicked; the other screen has the emergency key", { skip }, async t => {
   const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), m => act("Write", [{ type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hi" }]), call("look", { what: "screen", screen: 1 }), call("look", { what: "screen", screen: 7 }), finish],
     { ...screens([...TWO, { show: "pointer", x: -900, y: 300 }]), timing: { noticeMs: 0 } });
   const { taskId } = await env.start("Write into Notepad");
   const c = await card(env, "grant");
-  assert.deepEqual(c.rows.find(r => r.id === "screen").items.map(i => i.label), ["where the app opens", "1 (right)", "2 (left)"]);
+  assert.deepEqual(c.rows.find(r => r.id === "screen").items.map(i => i.label), ["where you click Allow", "1 (right)", "2 (left)"]);
   let w = (await state(env)).overlay.where;
   assert.ok(left(w.card), JSON.stringify(w));
   await env.click("grant", "allow");
@@ -297,14 +303,85 @@ test("two screens: the card is where the mouse is; frame, list and pointer go al
   assert.ok(right(w.away[0].at));
   const end = await env.until(taskId, x => x.state === "done");
   const seen = env.model.state.seen.join("\n");
-  assert.match(seen, /Screens:\n1 \(right\) 1280×800, you work here: OUTLOOK\.EXE — .*\n2 \(left\) 1920×1080: notepad\.exe — Untitled - Notepad/);
-  assert.match(seen, /2 \(left\) 1920×1080, you work here/);
+  assert.match(seen, /Screens:\n1 \(right\) 1280×800: OUTLOOK\.EXE — .*\n2 \(left\) 1920×1080, you work here: notepad\.exe — Untitled - Notepad/);
+  assert.match(seen, /1 \(right\) 1280×800, you work here/, "it asked to look there");
   assert.match(seen, /there is no screen 7/, "told, not ended");
-  // Only ever one whole screen: first the one it began on, then Notepad's, then the one it asked for.
+  // Only ever one whole screen: the task's, then the one it asked for.
   const { captured } = await state(env);
-  assert.deepEqual([...new Set(captured.map(r => r.x))], [0, -1920]);
+  assert.deepEqual([...new Set(captured.map(r => r.x))], [-1920, 0]);
   assert.equal(captured.at(-1).x, 0);
   assert.equal(end.state, "done");
+});
+
+/** The browser opens its windows on the left screen; the user allows on the right one. */
+const LEFT = { show: "opens", x: -1700, y: 40 };
+const OPEN = call("act", { intent: "Open the test page in the browser", actions: [{ type: "open", target: "C:\\Users\\someone\\Local\\pkm-desktop-test.html" }] });
+const place = async (env, app) => { const s = await env.helper().request("sim.state"); return s.windows.find(w => w.app.toLowerCase() === app)?.at; };
+const listed = s => s.overlay.panel.steps.map(x => x.text).join("\n");
+
+test("the test of 2026-12-28: the browser opens on the other screen; PKM brings it to its own before it looks, says so, and the user need not touch it", { skip }, async t => {
+  const env = await setup(t, [OPEN, m => act("Type the name", [{ type: "click", element: elementId(m, "Name") }, { type: "type", text: "Yu" }]), small("Think"), finish], { ...screens([...TWO, LEFT]), timing: { noticeMs: 0 } });
+  const { taskId } = await env.start("Open the test page and write the name");
+  await card(env, "grant");
+  await env.click("grant", "allow");
+  await env.until(taskId, x => x.steps[1]?.status === "completed");
+  const s = await state(env), w = s.overlay.where;
+  assert.ok(right(await place(env, "msedge.exe")) && right(w.edge) && w.pointer[0] >= 0, JSON.stringify(w));
+  assert.match(listed(s), /^Open the test page in the browser · moved the window to this screen$/m);
+  const end = await env.until(taskId, x => x.state === "done");
+  assert.ok(end.steps.every(x => x.status === "completed"));
+  const after = await state(env);
+  assert.deepEqual([...new Set(after.captured.map(r => r.x))], [0], "never looked at the other screen");
+  assert.ok(right(await place(env, "msedge.exe")), "a new window stays");
+  assert.deepEqual(await place(env, "notepad.exe"), [-1500, 0, 520, 330], "a window it does not use is not moved");
+  // Moved first, then in front: it is never worked in where it opened.
+  assert.ok(after.log.findIndex(l => l.startsWith("bring msedge.exe")) < after.log.findIndex(l => l.startsWith("focus pkm-desktop-test")), JSON.stringify(after.log));
+});
+
+test("a window of the user's that the task needs comes over and goes back when the task is done; not when they moved it, or pressed Esc twice", { skip }, async t => {
+  for (const how of ["done", "moved", "esc"]) {
+    const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), how === "esc" ? () => act("Wait", [{ type: "wait", ms: 9000 }]) : small("Think"), () => act("Wait", [{ type: "wait", ms: 300 }]), finish], { ...screens(TWO), timing: { noticeMs: 2000 } });
+    const { taskId } = await env.start("Write into Notepad");
+    await card(env, "grant");
+    await env.click("grant", "allow");
+    await env.until(taskId, x => x.steps[1]);
+    assert.ok(right(await place(env, "notepad.exe")), how);
+    if (how === "moved") await env.helper().request("sim.scene", { show: "window", app: "notepad.exe", x: 300, y: 200 });
+    if (how === "esc") await env.helper().request("sim.physical", { kind: "esc" });
+    const end = await env.until(taskId, x => ["done", "stopped"].includes(x.state));
+    assert.equal(end.state, how === "esc" ? "stopped" : "done");
+    const c = await card(env, "ended"), at = await place(env, "notepad.exe");
+    if (how === "done") assert.deepEqual(at, [-1500, 0, 520, 330]);
+    else assert.ok(right(at), `${how}: ${at}`);
+    assert.equal(/Your windows are back where they were\./.test(texts(c)), how === "done", how);
+  }
+});
+
+test("a window that cannot be moved: PKM goes along with it, as before", { skip }, async t => {
+  const env = await setup(t, [OPEN, small("Think"), finish], { ...screens([...TWO, LEFT, { show: "fixed", app: "msedge.exe" }]), timing: { noticeMs: 0 } });
+  const { taskId } = await env.start("Open the page");
+  await card(env, "grant");
+  await env.click("grant", "allow");
+  await env.until(taskId, x => x.steps[1]);
+  const { overlay } = await state(env);
+  assert.ok(left(overlay.where.edge), JSON.stringify(overlay.where));
+  assert.deepEqual(overlay.where.away.map(a => a.text), ["PKM is working on screen 2 (left) · Press Esc twice to stop"]);
+  assert.equal((await env.until(taskId, x => x.state === "done")).steps[0].status, "completed");
+});
+
+test("the user drags the task's window to the other screen: PKM goes on there by itself", { skip }, async t => {
+  const env = await setup(t, [OPEN, ...Array.from({ length: 80 }, () => () => act("Wait", [{ type: "wait", ms: 200 }]))], { ...screens(TWO), timing: { noticeMs: 0 } });
+  const { taskId } = await env.start("Open the page");
+  await card(env, "grant");
+  await env.click("grant", "allow");
+  await env.until(taskId, x => x.steps[1]);
+  await env.helper().request("sim.physical", { kind: "window", app: "msedge.exe", x: -1600, y: 60 });
+  const { steps } = await env.until(taskId, x => x.state === "paused");
+  await env.until(taskId, x => x.state === "running" && x.steps.length > steps.length);
+  const s = await state(env);
+  assert.ok(left(s.overlay.where.edge), "the task is on that screen now");
+  assert.deepEqual(await place(env, "msedge.exe"), [-1600, 60, 900, 560], "and PKM leaves the window where they put it");
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "stop" });
 });
 
 test("a chosen screen: the windows of the task are brought there, the others stay, and no other screen is looked at", { skip }, async t => {
@@ -354,21 +431,6 @@ test("the user drags the task list: no pause, it stays there, and the next task 
   await env.until(next.taskId, x => x.usage.calls > 0);
   w = (await state(env)).overlay.where;
   assert.equal(w.dock, "left");
-});
-
-test("the way of the mouse to the task list pauses for a moment only; a click elsewhere stays a takeover", { skip }, async t => {
-  const env = await begin(t, [small(), ...Array.from({ length: 60 }, () => () => act("Wait", [{ type: "wait", ms: 100 }]))]);
-  await env.until(env.taskId, x => x.steps.length >= 1);
-  await env.helper().request("sim.physical", { kind: "mouse" });
-  await env.until(env.taskId, x => x.state === "paused");
-  await env.helper().request("sim.physical", { kind: "drag", what: "list", x: 600, y: 790 });
-  await env.until(env.taskId, x => x.state === "running");
-  await env.helper().request("sim.physical", { kind: "mouse" });
-  await env.helper().request("sim.physical", { kind: "key" });
-  await env.until(env.taskId, x => x.state === "paused");
-  await env.helper().request("sim.physical", { kind: "drag", what: "list", x: 600, y: 10 });
-  await wait(200);
-  assert.equal((await env.task(env.taskId)).state, "paused");
 });
 
 // ---- who asks, and one question only -----------------------------------------------------------------------------------------

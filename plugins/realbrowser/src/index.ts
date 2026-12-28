@@ -28,6 +28,7 @@ import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
 import { browserSetup, engineFor } from "./setup.js";
+import { checkUpload, UploadFolders } from "./uploads.js";
 import { appApi, PluginApps, type Host } from "./apps.js";
 
 interface Settings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
@@ -44,6 +45,8 @@ let store: IdentityStore;
 let audit: Audit;
 const grants = new Grants();
 const siteApprovals = new SiteApprovals();
+const uploadFolders = new UploadFolders();
+const UPLOAD_MINUTES = 60;
 const windows = new Map<string, BrowserWindow>();
 const starting = new Map<string, Promise<BrowserWindow>>();
 /** Tabs the user has (login, MFA, captcha, payment, or an agent's handoff): agents wait until the user resumes. */
@@ -69,7 +72,7 @@ const appHost: Host = {
   },
   running: id => [...windows.values()].find(w => w.identity.id === id && w.alive),
   launch: (ctx, p, by) => launch(ctx, p, by),
-  revoke: id => { grants.revoke({ identityId: id }); siteApprovals.remove(id); void refreshIndicators(); },
+  revoke: id => { grants.revoke({ identityId: id }); siteApprovals.remove(id); uploadFolders.forget(id); void refreshIndicators(); },
   memory: w => measure(w.cdp),
   audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
 };
@@ -689,6 +692,37 @@ async function accessDecided(ctx: PluginContext, approval: { id?: string; state?
   await ctx.publish("realbrowser.access.changed", { identityId: ask.identityId }, { durable: false }).catch(() => undefined);
 }
 
+/** Files of the user's, by path: the browser reads them itself. A folder is allowed once for this browser and site, for an hour. */
+async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo, d: Driver, selector: string, files: Array<{ path?: unknown }>, approval?: string) {
+  const checked = files.map(f => checkUpload(f?.path)), bad = checked.find(c => !c.ok);
+  if (bad && !bad.ok) throw fail(bad.why);
+  const good = checked as Array<{ ok: true; file: string; folder: string }>, folder = good[0].folder, { url } = await d.info(), site = siteOf(url);
+  if (good.some(c => c.folder !== folder)) throw fail("path: files of one folder at a time");
+  if (!site) throw fail("upload by path works on a web page only");
+  // A link that leads elsewhere: judged by where it leads. (Not readable for this plugin: the browser says below what it got.)
+  for (const c of good) { let real: string; try { real = fs.realpathSync(c.file); } catch { continue; } const at = checkUpload(real); if (!at.ok) throw fail(at.why); if (path.dirname(real) !== folder && fs.realpathSync(folder) !== path.dirname(real)) throw fail("path: a link to another folder"); }
+  if (!uploadFolders.has(w.identity.id, site, folder)) {
+    const who = actorOf(call).replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
+    const decision = await ctx.call<AuthorizeResult>("pkm.authorize", "check", {
+      action: "realbrowser.upload", resource: site, readOnly: false, arguments: { identity: w.identity.id, site, folder, minutes: UPLOAD_MINUTES }, ...(approval ? { approval } : {}),
+      request: { title: `Upload files from ${folder} to ${site} for ${UPLOAD_MINUTES} min`.slice(0, 480), detail: { windowId: w.id, identity: w.identity.name, actor: actorOf(call), site, folder, first: path.basename(good[0].file),
+        action: { en: `${who} can then give any file of this folder (not of folders in it) to ${site} in "${w.identity.name}". PKM and the model do not see what is in the files.`,
+          "zh-hans": `${who} 之后可以把这个文件夹里的任何文件（不含子文件夹）在“${w.identity.name}”中上传到 ${site}。PKM 和模型看不到文件内容。` }, lasts: "minutes", lastsMinutes: UPLOAD_MINUTES } },
+      details: { windowId: w.id, actor: actorOf(call) } });
+    audit.append({ actor: actorOf(call), op: "upload-folder", identity: w.identity.id, window: w.id, outcome: decision.decision === "allow" ? "approved" : decision.decision === "deny" ? "denied" : "approval-required", detail: { site, folder } });
+    if (decision.decision !== "allow") return { status: decision.decision === "deny" ? "denied" : "approval-required", code: decision.decision === "deny" ? "UPLOAD_DENIED" : "APPROVAL_REQUIRED",
+      reason: decision.decision === "deny" ? "the user does not let agents upload from this folder" : "uploading from this folder needs the user's approval", ...(decision.approval ? { approvalId: decision.approval.id } : {}),
+      hint: decision.decision === "deny" ? "do not ask again" : "once the user approved, call upload again with approval: <approvalId>" };
+    uploadFolders.allow(w.identity.id, site, folder, UPLOAD_MINUTES);
+  }
+  await d.setFiles(selector, good.map(c => c.file));
+  const got = await d.filesOf(selector);
+  if (got.length !== good.length) throw fail("the page's file field did not take the files");
+  if (got.some(f => f.size === 0)) throw fail(`the browser could not read ${got.filter(f => f.size === 0).map(f => f.name).join(", ")}: is it there, and not empty?`);
+  audit.append({ actor: actorOf(call), op: "upload", identity: w.identity.id, window: w.id, outcome: "done", detail: { site, files: got.map(f => f.name) } });
+  return { status: "completed", uploaded: got.map(f => f.name), files: got };
+}
+
 /** Agent tools (MCP through the kernel gateway). Each one checks the grant and is audited. */
 function agentTools() {
   const tool = (name: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => Promise<any>) =>
@@ -822,14 +856,15 @@ function agentTools() {
       const { driver: d } = driverOf(w, p.tab);
       return d.read(p.what === "links" ? "links" : "text", Math.min(Number(p.maxChars) || 50_000, 500_000), p.selector);
     }),
-    upload: tool("upload", async (p, ctx) => {
+    upload: tool("upload", async (p, ctx, call) => {
       const w = windowOf(p.window);
       need(w, "control");
       const { driver: d } = driverOf(w, p.tab);
       const selector = p.ref !== undefined ? refSelector(p.ref) : p.selector;
       if (typeof selector !== "string") throw fail("upload needs the file input's ref or selector");
       const files = Array.isArray(p.files) ? p.files : [];
-      if (!files.length || files.length > 10) throw fail("files: 1-10 entries of { name, base64 } or { name, blob }");
+      if (!files.length || files.length > 10) throw fail("files: 1-10 entries of { path }, { name, base64 } or { name, blob }");
+      if (files.some((f: any) => f?.path !== undefined)) return uploadByPath(ctx, w, call, d, selector, files, p.approval);
       const dir = path.join(w.dir, "uploads", randomUUID());
       fs.mkdirSync(dir, { recursive: true });
       const paths: string[] = [];
@@ -1558,7 +1593,7 @@ function userApi() {
     }),
     "grants.revoke": u("grants.revoke", async (p, ctx, call) => {
       const n = grants.revoke({ id: p.id, identityId: p.identityId, windowId: p.windowId });
-      if (p.identityId) siteApprovals.remove(p.identityId);
+      if (p.identityId) { siteApprovals.remove(p.identityId); uploadFolders.forget(p.identityId); }
       for (const [id, c] of captures) if (!grants.find(windows.get(c.windowId)?.identity.id ?? "", c.windowId, "audio")) { captures.delete(id); await c.capture.stop().catch(() => undefined); }
       audit.append({ actor: actorOf(call), op: "revoke", identity: p.identityId, window: p.windowId, outcome: "done", detail: { revoked: n } });
       await refreshIndicators();

@@ -16,6 +16,7 @@ pub mod open;
 pub mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod panel;
+pub mod placement;
 pub mod policy;
 pub mod report;
 pub mod screens;
@@ -24,6 +25,7 @@ pub mod teams;
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod unseen;
+pub mod user;
 
 use serde::Serialize;
 
@@ -151,8 +153,11 @@ pub trait Desktop: Send + open::Shell {
     fn front(&self) -> Option<Front>;
     /// The open windows, front to back.
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
-    /// Puts a window at `to`, on another screen; it stays maximized if it was.
-    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String>;
+    /// How a window is on the screen now.
+    fn placed(&self, window: isize) -> Option<placement::Placed>;
+    /// Puts a window that is not maximized at `to` and says where it is then. Nothing is activated; `size`: it can take another one.
+    fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String>;
+    fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String>;
     /// The pointer arrived at `p`: exactly there, before a button is pressed.
     fn settle(&mut self, _p: Point) {}
     fn cursor(&self) -> Point;

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.0-beta.3
+
+- **Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.** No Resume any more: it goes on when the mouse is
+  still for a second, or two seconds after your last click or key. While the pointer is on a card or the task list it waits.
+  *Pause* still stays until *Resume*. Setting *Continue by itself* (on).
+- **It looks again before it goes on**, and plans again if the screen changed. A step you allowed that did not run yet is done once,
+  without a second question, if everything is as you saw it. If it may have been sent it is never repeated. Being interrupted no
+  longer ends a task.
+- A countdown stands still while you move the mouse, so its buttons can be reached.
+- If you keep interrupting, PKM waits until you are away for 10 seconds. If you work in the window it uses, it asks once whether you
+  take over.
+- An optical mouse that trembles where it lies no longer counts as you.
+- Agents that work through `pkm.computer` v2 wait for the user in the same way, instead of getting an error.
+- Desktop helper rebuilt and re-pinned.
+
+## 0.6.0-beta.2
+
+- **PKM brings windows to its screen itself.** A task has one screen: where you clicked *Allow*, or the one you chose. What PKM opens
+  on another one is moved there before it goes on, and the task list says so. Your own windows are moved only when the task
+  needs them, and go back when it is done. A page gets a new browser window when your browser is only open on other screens.
+- If you drag a window of the task to another screen, PKM goes on there after two quiet seconds, without *Resume*. Everything else you do
+  pauses it as before.
+- While a program starts, the line on the other screen says that its window will be brought away from there. The card says *where you
+  click Allow* instead of *where the app opens*.
+- **What a task used is told in Copilot credits**, as GitHub Copilot reports them, with the model: *1.24 credits · GitHub Copilot, Auto*. Tokens,
+  calls and pictures are in the details. `desktop_task_status.usage` has `copilotCredits`, `creditsReportedFor`, `answeredBy` and `details`.
+- Desktop helper rebuilt and re-pinned.
+
 ## 0.6.0
 
 - **Several screens.** PKM works on the screen with the window it uses and goes along when its app opens on another one. Cards

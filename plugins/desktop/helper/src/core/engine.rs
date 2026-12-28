@@ -61,7 +61,13 @@ pub struct Context<'a> {
     pub on_press: &'a dyn Fn(),
     /// The target it is about to click (None hides it).
     pub on_target: &'a dyn Fn(Option<Rect>),
-    /// `focus_app` brought a window up: go along with it, or bring it to the chosen screen.
+    /// The screen of the task: a page opens in a new window when the browser only has windows on other screens.
+    pub home: Option<Rect>,
+    /// `open` starts this program now; the windows there are before.
+    pub opening: &'a dyn Fn(&str, Vec<isize>),
+    /// The task opened this window or needs it: it comes to its screen, before it comes to the front.
+    pub bring: &'a dyn Fn(&mut dyn Desktop, isize),
+    /// A window came to the front: work on the screen it is on.
     pub arrived: &'a dyn Fn(&mut dyn Desktop),
     /// PKM's task list gets out of the way of these points; it is when this returns.
     pub make_way: &'a dyn Fn(&[Point]),
@@ -97,6 +103,8 @@ struct Run<'a, 'd> {
     ctx: &'a Context<'a>,
     held_keys: Vec<Key>,
     held_buttons: Vec<Button>,
+    /// Something of this action reached another program: a button, the wheel, a key, a character, a start.
+    sent: bool,
 }
 
 impl Run<'_, '_> {
@@ -221,6 +229,7 @@ impl Run<'_, '_> {
             self.check()?;
             self.pointer_ok(p)?;
             (self.ctx.on_press)();
+            self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
             self.desktop.button(b, false);
@@ -302,6 +311,7 @@ impl Run<'_, '_> {
                 }
                 let (dx, dy) = (a["dx"].as_f64().unwrap_or(0.0), a["dy"].as_f64().unwrap_or(0.0));
                 // Models give pixels; the wheel moves in notches of ~100 px (120 units).
+                self.sent = true;
                 self.desktop.wheel((dx * 1.2).round() as i32, (-dy * 1.2).round() as i32);
                 self.wait(60)
             }
@@ -314,6 +324,7 @@ impl Run<'_, '_> {
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
                 (self.ctx.on_press)();
+                self.sent = true;
                 self.desktop.button(Button::Left, true);
                 self.held_buttons.push(Button::Left);
                 if let Err(halt) = self.drag_along(&screen[1..]) {
@@ -331,6 +342,7 @@ impl Run<'_, '_> {
                 let text = a["text"].as_str().unwrap_or("");
                 let delay = self.ctx.speed.char_delay();
                 if delay == 0 && !self.limited() {
+                    self.sent = true;
                     self.desktop.text(text);
                     return self.check();
                 }
@@ -338,6 +350,7 @@ impl Run<'_, '_> {
                 for c in text.chars() {
                     self.check()?;
                     self.focus_ok(&mut seen, true)?;
+                    self.sent = true;
                     self.desktop.text(c.encode_utf8(&mut buf));
                     self.wait(delay)?;
                 }
@@ -359,6 +372,7 @@ impl Run<'_, '_> {
                     if !start {
                         self.focus_ok(&mut seen, typing)?;
                     }
+                    self.sent = true;
                     self.desktop.key(*k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(*k);
                 }
@@ -374,12 +388,14 @@ impl Run<'_, '_> {
                 if kind == "key_down" {
                     self.chord_ok(&self.held_keys.iter().copied().chain([k]).collect::<Vec<_>>())?;
                     self.keyboard_ok(false)?;
+                    self.sent = true;
                     self.desktop.key(k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(k);
                 } else {
                     if self.limited() && !self.held_keys.contains(&k) {
                         self.keyboard_ok(false)?;
                     }
+                    self.sent = true;
                     self.desktop.key(k, false).map_err(Halt::Failed)?;
                     self.held_keys.retain(|x| *x != k);
                 }
@@ -395,6 +411,8 @@ impl Run<'_, '_> {
                     return Err(Halt::Failed(format!("no open window of {app}")));
                 };
                 self.window_ok(info)?;
+                (self.ctx.bring)(self.desktop, *window);
+                self.check()?;
                 self.desktop.raise(*window).map_err(Halt::Failed)?;
                 self.wait(150)?;
                 (self.ctx.arrived)(self.desktop);
@@ -409,7 +427,7 @@ impl Run<'_, '_> {
 
     /// Starts a program, a document or an address, and brings its window to the front on the agent's screen.
     fn open(&mut self, a: &Value) -> Result<(), Halt> {
-        let what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
+        let mut what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
         match what.verdict {
             Verdict::Yes => {}
             Verdict::Review(_) if a["reviewed"] == true => {}
@@ -417,16 +435,28 @@ impl Run<'_, '_> {
             Verdict::No(why) => return Err(if policy::outside(&WindowInfo { app: what.app.clone(), ..Default::default() }, self.ctx.only).is_some() { Halt::Outside(why) } else { Halt::Failed(why) }),
         }
         let (before, front) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
+        // The browser windows the user has on other screens stay as they are: the page gets a window of its own.
+        let there: Vec<Rect> = before.iter().filter(|(_, w, _)| w.app.eq_ignore_ascii_case(&what.app)).map(|(.., r)| *r).collect();
+        if open::has_new_window(&what.app) && !there.is_empty() && self.ctx.home.is_some_and(|home| !there.iter().any(|r| home.contains(r.center()))) {
+            let mut own = a.clone();
+            own["newWindow"] = json!(true);
+            what = open::decide(&own, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
+        }
+        (self.ctx.opening)(&what.app, before.iter().map(|(id, ..)| *id).collect());
+        self.sent = true;
         self.desktop.start(&what.file, what.argument.as_deref()).map_err(Halt::Failed)?;
         // A new window, or one of the same program that came to the front (a new tab): whichever program shows it.
-        for round in 0..100u32 {
-            self.wait(100)?;
+        for round in 0..200u32 {
+            self.wait(50)?;
             let (now, active) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
             let may = |w: &WindowInfo| self.window_ok(w).is_ok() && !policy::everywhere(w);
             let new = now.iter().find(|(id, w, _)| may(w) && !before.iter().any(|(old, ..)| old == id));
             let same = |w: &WindowInfo| !what.app.is_empty() && w.app.eq_ignore_ascii_case(&what.app);
-            let known = now.iter().find(|(id, w, _)| may(w) && same(w) && (Some(*id) == active && active != front || round >= 10));
+            let another_page = |id: &isize, w: &WindowInfo| before.iter().any(|(old, was, _)| old == id && was.title != w.title);
+            let known = now.iter().find(|(id, w, _)| may(w) && same(w) && (Some(*id) == active && active != front || another_page(id, w) || round >= 20));
             if let Some((id, ..)) = new.or(known) {
+                (self.ctx.bring)(self.desktop, *id);
+                self.check()?;
                 self.desktop.raise(*id).map_err(Halt::Failed)?;
                 self.wait(150)?;
                 (self.ctx.arrived)(self.desktop);
@@ -455,10 +485,11 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new() };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
+        run.sent = false;
         match run.one(a) {
             Ok(()) => results.push(json!({ "index": index, "type": kind, "status": "done" })),
             Err(halt) => {
@@ -477,7 +508,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     }
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
-                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error }));
+                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent }));
                 for (rest, b) in actions.iter().enumerate().skip(index + 1) {
                     results.push(json!({ "index": rest, "type": b["type"].as_str().unwrap_or("?"), "status": "skipped" }));
                 }
@@ -503,7 +534,7 @@ mod tests {
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
-            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]
@@ -597,6 +628,30 @@ mod tests {
         let c = Context { only: &only, ..ctx(&i, &[]) };
         assert_eq!(run(&mut d, &[json!({ "type": "open", "target": "https://example.com" })], &c).status, "denied");
         assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "notepad", "target": r"C:\a\b.txt" })], &c).status, "completed");
+    }
+
+    #[test]
+    fn a_page_gets_its_own_window_when_the_browser_is_only_on_another_screen() {
+        let i = Interrupt::default();
+        let page = json!({ "type": "open", "target": "https://example.com/a" });
+        let home = Some(Rect { x: 0, y: 0, width: 1280, height: 800 });
+        let started = |x: Option<i32>, home| {
+            let mut d = SimDesktop::scene();
+            if let Some(x) = x {
+                d.show_password_dialog();
+                d.place("msedge.exe", x, 50);
+            }
+            let (order, known) = (std::cell::RefCell::new(Vec::new()), d.windows().len());
+            let c = Context { home, opening: &|app, before| order.borrow_mut().push(format!("open {app} {}", before.len() == known)), bring: &|d, id| order.borrow_mut().push(format!("bring {}", d.front().unwrap().id != id)),
+                arrived: &|_| order.borrow_mut().push("arrived".into()), ..ctx(&i, &[]) };
+            assert_eq!(run(&mut d, std::slice::from_ref(&page), &c).status, "completed");
+            assert_eq!(order.borrow().join(", "), "open msedge.exe true, bring true, arrived", "moved before it comes to the front");
+            d.log.iter().find(|l| l.starts_with("start")).cloned().unwrap()
+        };
+        assert_eq!(started(None, home), "start a");
+        assert_eq!(started(Some(100), home), "start a", "a tab in the window that is here");
+        assert_eq!(started(Some(3000), home), "start msedge.exe --new-window \"https://example.com/a\"");
+        assert_eq!(started(Some(3000), None), "start a");
     }
 
     #[test]

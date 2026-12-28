@@ -11,6 +11,7 @@ PKM.i18n.register("zh-hans", {
   "tm.fresh": "{n} 项新内容",
   "tm.close": "收起",
   "tm.first": "请先连接 Teams。",
+  "tm.oldBrowser": "请同时更新“真实浏览器”（设置 › 插件）。用现在的旧版本，可能无法发送。",
   "tm.reconnecting": "正在重新连接 Teams，大约一分钟。你可以继续操作，你的选择会在连接后生效。",
   "tm.connect": "连接 Teams",
   "tm.own": "使用我的浏览器“{name}”",

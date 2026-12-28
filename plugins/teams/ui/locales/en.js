@@ -11,6 +11,7 @@ PKM.i18n.register("en", {
   "tm.fresh": "{n} new",
   "tm.close": "Close",
   "tm.first": "Connect Teams first.",
+  "tm.oldBrowser": "Update Real Browser too (Settings › Plugins). With this older one, sending may not work.",
   "tm.reconnecting": "Reconnecting to Teams, about a minute. You can go on; what you choose is done then.",
   "tm.connect": "Connect Teams",
   "tm.own": "Use my browser “{name}”",

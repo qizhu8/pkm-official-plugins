@@ -17,13 +17,13 @@ import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
 import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } from "./asker.js";
-import { DEFAULTS, DesktopTask, grantCard, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
+import { DEFAULTS, DesktopTask, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, lineOf, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
 import { OWN_CHAT, PRIVILEGE as TEAMS, TeamsAccess } from "./teams.js";
 import { systemLang, words, type Lang } from "./text.js";
-import { costLine, total } from "./usage.js";
+import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
 
 export { review } from "./safety.js";
@@ -169,7 +169,7 @@ export function createPlugin(options: Options = {}) {
     const task = await open(goal, s, choice.label, who, fromChat);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label)) await runTask(ctx, task, choice, lang);
+        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang);
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -209,7 +209,7 @@ export function createPlugin(options: Options = {}) {
     const last = r.steps[r.steps.length - 1];
     const waiting = {
       "needs-grant": "Waiting for the user to allow it on their screen.",
-      paused: r.request?.type === "more" ? `Not finished: ${lineOf(r.request, "en")} It goes on only when the user clicks Keep going, on their screen or in PKM.` : r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
+      paused: r.request?.type === "more" ? `Not finished: ${lineOf(r.request, "en")} It goes on only when the user clicks Keep going, on their screen or in PKM.` : r.banner?.auto ? "The user uses the mouse or keyboard just now; the task goes on by itself when they stop. Nothing for you to do." : r.banner?.kind === "takeover" ? "The user took over (moved the mouse or typed); it waits until they click Resume."
         : r.request?.type === "answer" ? r.request.userOnly
           ? `Only the user may answer this, on their screen or in PKM › Needs You: “${r.request.question}” Tell them it waits; do not answer it for them.`
           : `The task asks: “${r.request.question}”${r.request.choices.length ? ` (${r.request.choices.join(" · ")})` : ""} The user can answer on their screen or in PKM › Needs You; if you know the answer, pass it with desktop_task_steer.` : `Paused (${r.reason ?? "paused"}); the user resumes it.`,
@@ -222,7 +222,10 @@ export function createPlugin(options: Options = {}) {
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
       ...(r.usage.calls ? { usage: { steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
-        outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: costLine(r.usage, r.steps, r.model ?? "", "en") } } : {}),
+        outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
+        // Null: GitHub Copilot did not report them for every call. Absent: the model is not billed in credits.
+        ...(r.source?.copilot || r.usage.creditCalls ? { copilotCredits: (r.usage.creditCalls ?? 0) >= r.usage.calls ? r.usage.copilotNanoAiu! / 1e9 : null, creditsReportedFor: r.usage.creditCalls ?? 0 } : {}),
+        ...(r.source ? { source: r.source.name, answeredBy: r.answered ?? null } : {}) } } : {}),
       ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
   }
 
@@ -301,7 +304,7 @@ export function createPlugin(options: Options = {}) {
         if (!goal) throw new Error("goal is required");
         const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps },
           isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), await whoAsks(ctx, info ?? {} as CallInfo, lang));
-        return { ...summary(task), message: words("en").grantStop };
+        return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };
       },
       desktop_task_status: async (args: any, _c, info) => {
         const task = find(args?.taskId);
@@ -353,7 +356,7 @@ export function createPlugin(options: Options = {}) {
           const live = [...tasks.values()].map(t => t.view());
           const { entries } = await ctx.store.list<TaskRecord>({ prefix: "task:", limit: 50 }).catch(() => ({ entries: [] as Array<{ key: string; value: TaskRecord }> }));
           const seen = new Set(live.map(t => t.id));
-          return { tasks: [...live, ...entries.map(e => e.value).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
+          return { tasks: [...live, ...entries.map(e => withUsed(e.value)).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
         },
         /** The user's own Teams chat (teams.ts). */
         "teams.state": async (_args: any, _c, info) => {
@@ -438,16 +441,18 @@ export function createPlugin(options: Options = {}) {
           sessions.set(task.id, task);
           const granted = task.requestGrant(model);
           await Promise.race([granted, new Promise(r => setTimeout(r, remaining(info, 120_000)).unref?.())]);
-          return { sessionId: task.id, state: task.state === "running" ? "active" : task.final ? "ended" : "needs-grant", displays: [],
+          return { sessionId: task.id, state: task.state === "running" || task.waitsForUser ? "active" : task.final ? "ended" : "needs-grant", displays: [],
             expiresAt: task.record.grant?.expiresAt ?? null };
         },
         observe: async (args: any) => {
           const task = find(args?.sessionId);
+          // The user moves the mouse just now: it waits for them.
+          if (task.waitsForUser) await task.myTurn();
           if (task.state !== "running") throw new Error(`the session is ${task.state}`);
           const f = await task.observe({ uiTree: args?.uiTree !== false, maxEdge: args?.maxEdge, image: { what: "screen" } });
           return { frame: f.ref, seq: f.seq, width: f.width, height: f.height, scale: f.scale, cursor: f.cursor, foreground: f.foreground, uiTree: f.uiTree, changed: f.changed };
         },
-        "ui.tree": async (args: any) => (await find(args?.sessionId).observe({ uiTree: true, image: { what: "none" } })).uiTree,
+        "ui.tree": async (args: any) => { const task = find(args?.sessionId); if (task.waitsForUser) await task.myTurn(); return (await task.observe({ uiTree: true, image: { what: "none" } })).uiTree; },
         act: async (args: any) => find(args?.sessionId).act((args?.actions ?? []) as ActionV2[], String(args?.intent ?? ""), args?.expect),
         control: async (args: any, _c, info) => {
           const task = find(args?.sessionId);
@@ -455,7 +460,7 @@ export function createPlugin(options: Options = {}) {
           else if (args?.op === "pause") await task.pause(info.caller ?? "client");
           else if (args?.op === "stop") await task.end("stopped", "stopped by the caller");
           else if (args?.op === "speed") await task.setSpeed(String(args?.value));
-          return { state: task.state };
+          return { state: task.waitsForUser ? "running" : task.state };
         },
         "confirm.decide": (args: any, _c, info) => ({ decided: find(args?.sessionId).decideConfirm(String(args?.confirmId), args?.decision === "proceed" ? "proceed" : "stop", needUser(info, args)) }),
         "session.close": async (args: any) => {
@@ -474,7 +479,7 @@ export { panel, PanelSender } from "./panel.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
-export { bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
-export { callUsage, costLine, estimateInput, pictureTokens } from "./usage.js";
+export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
+export { add, callUsage, estimateInput, pictureTokens, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
 export { NextTasks, Refused } from "./who.js";

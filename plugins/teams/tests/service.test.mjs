@@ -2,7 +2,7 @@
 // What works, with a real browser and kernel, is in kernel.e2e.test.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Connection, leaks } from "../dist/index.js";
+import { Connection, enough, leaks } from "../dist/index.js";
 
 const MINUTE = 60_000, LIST = () => ({ page: true, lines: 3, chats: 3, account: "Sam", open: 0, left: "" });
 
@@ -52,6 +52,10 @@ test("from 0.3.1: everything of the old way is gone, and nothing is connected", 
   await w.c.start();
   assert.deepEqual([w.store, [...w.timers], (await w.c.state()).phase, w.calls.filter(c => c !== "trust.list")], [{ form: 4 }, [], "off", ["browsers"]]);
   assert.deepEqual((await w.c.state()).own.map(b => b.name), ["My Teams"]);
+});
+
+test("an older Real Browser is noticed, a newer one is not", () => {
+  assert.deepEqual([undefined, "0.9.1-beta.2", "0.9.2-beta.1", "0.9.2-beta.2", "0.9.2-beta.10", "0.9.2", "0.10.0-beta.1", "1.0.0"].map(v => enough(v)), [false, false, false, true, true, true, true, true]);
 });
 
 test("without the browser plugin it says so", async () => {

@@ -1,7 +1,7 @@
 // L0: the review rules, the line protocol and the tree text — no helper, no kernel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bestModel, chooseModel, exitWords, Lines, review, startWords, tidyActions, TreeView, Wire } from "../dist/index.js";
+import { add, answeredBy, bestModel, callUsage, chooseModel, exitWords, Lines, review, startWords, tidyActions, TreeView, used, Wire } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -191,4 +191,36 @@ test("panel: latest value arrives at most five times a second and stops after cl
   sender.update({ title: "after end" });
   await new Promise(r => setTimeout(r, 250));
   assert.equal(sent.length, 2);
+});
+
+test("what a task used, in the user's unit: credits as Copilot reports them, tokens for other models, nothing invented", () => {
+  const usage = { calls: 6, pictures: 4, input: 14_960, cached: 9820, output: 299, about: false }, steps = [{ usage: { picture: true } }, {}, {}, {}], limits = { tokens: 200_000 };
+  const auto = { copilot: true, name: "GitHub Copilot", model: "Auto", routed: true };
+  const line = (more, lang = "en") => used({ usage, steps, limits, source: auto, ...more }, lang);
+  const paid = { ...usage, copilotNanoAiu: 1_240_000_000, creditCalls: 6 };
+  assert.equal(line({ usage: paid }).line, "1.24 credits · GitHub Copilot, Auto");
+  assert.deepEqual(line({ usage: paid }).details, ["Auto: Copilot chooses the model. It does not say which one it was.", "The credits are what GitHub Copilot reported for all 6 model calls.",
+    "Steps: 4. Model calls: 6, 4 of them with a picture.", "Tokens: 14,960 in (9,820 of them cached), 299 out.", "That is 8 % of what a task may use (200,000 tokens)."]);
+  assert.equal(line({ usage: { ...paid, copilotNanoAiu: 12_345_678 }, answered: ["GPT-6.1 Terra"] }).line, "0.0123 credits · GitHub Copilot, GPT-6.1 Terra (chosen by Auto)");
+  assert.equal(line({ usage: { ...paid, creditCalls: 4 } }).line, "At least 1.24 credits · GitHub Copilot, Auto");
+  assert.match(line({ usage: { ...paid, creditCalls: 4 } }).details[1], /credits for 4 of 6 model calls/);
+  assert.equal(line({}).line, "Credits not reported · GitHub Copilot, Auto");
+  assert.match(line({}).details[1], /does not guess/);
+  assert.equal(line({ usage: { ...paid, copilotNanoAiu: 0 } }).line, "0 credits · GitHub Copilot, Auto", "an included model");
+  assert.equal(line({ usage: { ...usage, about: true }, source: { copilot: false, name: "Azure", model: "GPT-5", routed: false } }).line, "About 15,300 tokens · Azure, GPT-5");
+  assert.equal(line({ usage: paid }, "zh-hans").line, "1.24 credits · GitHub Copilot，Auto");
+  const call = nano => callUsage({ usage: { inputTokens: 10, outputTokens: 1, ...(nano === undefined ? {} : { copilotNanoAiu: nano }) } }, 0, false);
+  assert.deepEqual([add(call(5), call(0)).creditCalls, add(call(5), call()).creditCalls, call().creditCalls], [2, 1, undefined]);
+});
+
+test("the model that answered is named only when the source says it", () => {
+  const model = (id, label, more = {}) => ({ id, label, contextWindow: 1, maxOutputTokens: 1, status: "active", capabilities: { tools: true, vision: true, reasoning: null }, pricing: { tier: "unknown" }, ...more });
+  const source = (provider, models) => ({ provider, label: "VS Code models", model: models[0], reason: null, models });
+  const code = chooseModel([source("pkm.model-vscode-lm", [model("vscode:copilot:auto", "Auto · copilot", { routed: true })])], "");
+  assert.deepEqual([code.label, code.source], ["Auto · copilot (VS Code models)", { copilot: true, name: "GitHub Copilot", model: "Auto", routed: true }]);
+  assert.equal(answeredBy(code, "vscode:copilot:auto"), undefined, "VS Code gives back what was asked for");
+  const direct = chooseModel([source("pkm.model-copilot", [model("auto", "Auto", { routed: true }), model("gpt-6.1-terra", "GPT-6.1 Terra")])], "");
+  assert.deepEqual([answeredBy(direct, "gpt-6.1-terra"), answeredBy(direct, "new-one"), answeredBy(direct, "auto"), answeredBy(direct, undefined)], ["GPT-6.1 Terra", "new-one", undefined, undefined]);
+  const own = chooseModel([{ ...source("pkm.model-openai", [model("azure/gpt-5", "GPT-5")]), label: "Azure" }], "");
+  assert.deepEqual([own.source.copilot, own.source.name, answeredBy(own, "azure/gpt-5")], [false, "Azure", "GPT-5"]);
 });

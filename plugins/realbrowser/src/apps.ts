@@ -609,7 +609,7 @@ export function appApi(apps: PluginApps, host: Host) {
   };
   const after = (plugin: string) => apps.state(plugin, false);
   return {
-    state: m((plugin, p) => apps.state(plugin, p.memory === true)),
+    state: m(async (plugin, p) => ({ ...await apps.state(plugin, p.memory === true), version: host.ctx().manifest.version })),
     /** The user's browsers, to choose one: names only. */
     browsers: m(async plugin => ({ browsers: host.identities().filter(i => !i.burn && [null, plugin].includes(apps.ownerOf(i.id))).map(i => ({ id: i.id, name: i.name })) })),
     ask: m(async (plugin, p, name) => apps.ask(plugin, await name(), p)),
