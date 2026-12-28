@@ -75,6 +75,8 @@ export class PluginApps {
   private forSignIn = new Set<string>();
   private stopped = new Set<string>();
   private told = new Set<string>();
+  /** Asked and refused, until it asks again. */
+  private denied = new Set<string>();
 
   constructor(private readonly host: Host) {}
 
@@ -180,7 +182,7 @@ export class PluginApps {
   }
   private async settle(plugin: string): Promise<{ access: "off" | "asked" | "allowed" | "denied"; app?: App }> {
     const apps = await this.all(), app = apps[plugin];
-    if (!app) return { access: "off" };
+    if (!app) return { access: this.denied.has(plugin) ? "denied" : "off" };
     if (app.browser && !this.host.identities().some(i => i.id === app.browser)) { delete apps[plugin]; await this.save(); return { access: "off" }; }
     if (app.allowedAt) return { access: "allowed", app };
     const { state } = await this.host.ctx().call<{ state: string }>("pkm.approvals", "get", { id: app.approval }, { deadlineMs: 10_000 }).catch(() => ({ state: "gone" }));
@@ -196,6 +198,7 @@ export class PluginApps {
     }
     delete apps[plugin];
     await this.save();
+    this.denied.add(plugin);
     return { access: "denied" };
   }
   private async allowed(plugin: string): Promise<App & { browser: string }> {
@@ -225,6 +228,7 @@ export class PluginApps {
     if (wanted && this.ownerOf(wanted.id) && this.ownerOf(wanted.id) !== plugin) throw refuse("INVALID_ARGUMENT", "another plugin uses this browser");
     if ((now.access === "asked" || now.access === "allowed") && (wanted?.id ?? null) === (now.app!.browser === this.kept!.made[plugin] ? null : now.app!.browser)) return { access: now.access };
     if (now.app) await this.end(plugin);
+    this.denied.delete(plugin);
     const ctx = this.host.ctx(), browser = wanted?.name ?? site.name, by = `${name} (${plugin})`;
     const title = { en: `${by} wants a browser of its own for ${site.name}`, "zh-hans": `${by} 想要一个专用浏览器来打开 ${site.name}` };
     const approval = await ctx.call<{ id: string }>("pkm.approvals", "request", {

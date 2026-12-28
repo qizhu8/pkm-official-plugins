@@ -813,7 +813,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "9a1d952aa2d65be216bb26870ce49b0a2f1e0987248d6e221db5e3cd72874afc",
+    "dist/index.js": "8e4f516321e2de54c4e0e49376a2f36936cbbfcc42b5b439d88f076543cc22cf",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "ui/app.js": "8e534d1363b97c0dbcc4dab9873958dde6715ded56cd61314cf6a30cf5a4a220",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",

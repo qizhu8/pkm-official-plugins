@@ -16,7 +16,7 @@ export const WORDS = `teams react web client manager conversation conversations 
  list item items tree header pane viewport body content title name author time timestamp unread read status icon badge count filter filters search section sections pinned favorites favorite recent recentchats
  mutedchats meetingchats teamsandchannels quickviews userdefined muted hidden app apps bar button menu more options new send compose editor ck ckeditor input box left rail right side slot wrapper container layout virtual
  loader loading avatar image attachment attachments reaction reactions summary mention mentions link preview card day divider last first entity entities sync store db cache settings config tenant home orgid
- primary secondary main self owner admin member members general type text html richtext control event call en us gb de fr zh cn hans hant ja ko es it pt br v1 v2 v3 true false idna me trigger ms searchux dnd live region`
+ primary secondary main self owner admin member members general type text html richtext control event call en us gb de fr zh cn hans hant ja ko es it pt br v1 v2 v3 true false idna me trigger ms searchux dnd live region id by key index`
   .split(/\s+/);
 
 export interface Report {
@@ -62,6 +62,8 @@ export async function inspect(words: string[]): Promise<Report> {
 
   // ---- shapes of records
   interface Seen { n: number; kinds: Map<string, number>; min: number; max: number }
+  // A key is a field's name when it looks like one and many records have it. Ids and the like count as one key, `*`.
+  const isName = (k: string) => /^[a-z_$][A-Za-z_$]*\d{0,2}$/.test(k) && k.length <= 40;
   const shape = (records: unknown[]): string[] => {
     const fields = new Map<string, Seen>(), children = new Map<string, Map<string, number>>(), parents = new Map<string, number>();
     const walk = (v: unknown, path: string, depth: number) => {
@@ -71,7 +73,8 @@ export async function inspect(words: string[]): Promise<Report> {
       parents.set(path, (parents.get(path) ?? 0) + 1);
       const keys = children.get(path) ?? new Map<string, number>();
       children.set(path, keys);
-      for (const [k, x] of Object.entries(v).slice(0, 300)) {
+      for (const [key, x] of Object.entries(v).slice(0, 300)) {
+        const k = isName(key) ? key : "*";
         keys.set(k, (keys.get(k) ?? 0) + 1);
         if (keys.size > 400) break;
         note(x, `${path}.${k}`);
@@ -88,17 +91,17 @@ export async function inspect(words: string[]): Promise<Report> {
       if (size >= 0) { f.min = Math.min(f.min, size); f.max = Math.max(f.max, size); }
     };
     for (const r of records) walk(r, "", 0);
-    // A key is a field's name when it looks like one and many records have it. Where keys are data, only their number is told.
-    const isName = (k: string) => /^[a-z_$][A-Za-z_$]*\d{0,2}$/.test(k) && k.length <= 40;
     const out: string[] = [];
     const tell = (path: string, label: string, depth: number) => {
       const keys = children.get(path);
       if (!keys) return;
-      const total = parents.get(path) ?? 1, need = Math.max(3, Math.min(10, Math.ceil(total * 0.02)));
-      const usual = [...keys.values()].some(n => n > total / 2);
-      const names = [...keys].filter(([k, n]) => isName(k) && (n >= need || total < 3 && known.has(k.toLowerCase())));
-      const data = keys.size > 120 || keys.size > 15 && !usual || names.length < keys.size / 3;
-      for (const [k] of data ? names.filter(([, n]) => n > total * 0.5) : names) {
+      const total = parents.get(path) ?? 1, need = Math.max(3, Math.ceil(total * 0.05));
+      const usual = [...keys].some(([k, n]) => k !== "*" && n > total / 2);
+      const names = [...keys].filter(([k, n]) => k === "*" || n >= need || total < 3 && known.has(k.toLowerCase()));
+      // Ids beside words, very many keys, or none that most records have: the keys are data, such as people.
+      const data = keys.has("*") || keys.size > 120 || keys.size > 15 && !usual || names.length < keys.size / 3;
+      const told = data ? names.filter(([k, n]) => k === "*" || n > total * 0.5 || known.has(k.toLowerCase())) : names;
+      for (const [k] of told) {
         const at = `${path}.${k}`, f = fields.get(at)!, shown = label ? `${label}.${k}` : k;
         const kinds = [...f.kinds].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([kind, n]) => `${kind} ${n}`).join(", ");
         out.push(`${shown}: in ${f.n} of ${total}: ${kinds}${f.max > 0 && f.min !== Infinity ? ` (size ${f.min}–${f.max})` : ""}`);
@@ -109,8 +112,8 @@ export async function inspect(words: string[]): Promise<Report> {
           tell(`${at}[]`, `${shown}[]`, depth + 1);
         }
       }
-      const rest = keys.size - names.length;
-      if (rest > 0) out.push(`${label || "record"}: ${rest} more keys, not shown${data ? " (keys are data)" : ""}`);
+      const rest = keys.size - told.length;
+      if (rest > 0) out.push(`${label || "record"}: ${rest} more keys, not shown`);
     };
     tell("", "", 0);
     return out.slice(0, 160);
