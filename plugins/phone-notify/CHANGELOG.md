@@ -3,7 +3,7 @@
 ## 0.4.2
 
 - What you muted in Needs You no longer comes to your phone, also not in the count of *PKM needs you* and not as an approval
-  pushed by itself. It still waits in PKM, under Muted. Needs PKM 5.1.43; with an older PKM nothing changes.
+  pushed by itself. It still waits in PKM, under Muted. Needs PKM 5.1.42; with an older PKM nothing changes.
 
 ## 0.4.1
 

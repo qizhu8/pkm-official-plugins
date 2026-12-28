@@ -54,7 +54,7 @@ Sources page; Settings can allow or block new sources instead). Your own Mine ma
 source: mute, highest level, critical alerts (as in Settings, ask, allow, never), group, quiet hours, devices, and which
 people it may also notify. Revoke forgets it (its next push asks again); Block refuses it.
 
-What you mute in Needs You (PKM 5.1.43) is neither pushed nor counted; it still waits in PKM, under Muted.
+What you mute in Needs You (PKM 5.1.42) is neither pushed nor counted; it still waits in PKM, under Muted.
 
 **Something waits for you: no link.** PKM does not open on a phone, so *PKM needs you* and approvals say where to answer
 instead. To ask from the phone what waits, use the Teams plugin (`pkm status` in your own chat). Its answers come here when it

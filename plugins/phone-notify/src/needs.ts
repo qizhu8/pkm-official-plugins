@@ -10,7 +10,7 @@ import { needsAlert } from "./rules.js";
 
 const KEY = "needs", TIMER = "needs", WAITING = "waiting-approval:", GAP_MS = 5 * 60_000;
 interface Pager { told: string[]; since: Record<string, number>; at: number }
-interface AttentionList { items?: Item[]; /** What the user muted (PKM 5.1.43); a muted request names its approvals. */ mutes?: Array<{ id: string; approvals?: string[] }> }
+interface AttentionList { items?: Item[]; /** What the user muted (PKM 5.1.42); a muted request names its approvals. */ mutes?: Array<{ id: string; approvals?: string[] }> }
 interface Item { key: string; ref?: string; openedAt?: string; requiresAction?: boolean; approvalId?: string }
 
 /** The attention list, without what the user muted: PKM leaves muted items out, muted approvals are named in `mutes`. */
