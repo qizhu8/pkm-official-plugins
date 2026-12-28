@@ -1,11 +1,13 @@
 /**
- * The chats the user switched on, and what is new in them: "Only tell me". Kept: the chosen chats (id, name, kind), and for
- * seven days who wrote where and when. Never a text, and never the chats that are off.
+ * The chats, channels and threads the user switched on, and what is new in them. Kept: the chosen ones (id, name, kind, how; of a
+ * thread its first words as its name), and for seven days who wrote where and when. No other text, and never the chats that are off.
  */
 import { createHash } from "node:crypto";
 import type { PluginContext } from "@pkm/sdk";
 import { attentionOf } from "@pkm/sdk/contracts/attention";
+import type { Messages } from "./page.js";
 import type { Chat, Kind, Look } from "./read.js";
+import type { Auto } from "./rules.js";
 
 const NEW = "pkm.teams/new", KEEP_MS = 7 * 86_400_000, MOST = 500, MOST_CHOSEN = 100;
 /** Told only when it is still unread after this: whoever reads along in Teams is not told what they see. */
@@ -14,9 +16,19 @@ const UNREAD_MS = 12_000;
 const QUIET_MS = 10 * 60_000;
 /** Found this late (the computer slept): not news any more. */
 const LATE_MS = 12 * 60 * 60_000;
+const BLIND_MS = 3 * 60_000;
 
-export interface Chosen { name: string; kind: Kind; since: number; /** Answers are drafted too; else only told. */ draft?: boolean; /** Time of the last message that is dealt with. */ last?: number; /** A new one was seen at. */ fresh?: number; /** The last notice, and its message. */ told?: { at: number; message: number } }
-export interface Heard { chat: string; name: string; kind: Kind; from: string; at: number }
+export type Mode = "tell" | "draft" | "auto";
+/** What the user may set for one of them. `mention`: only what mentions the user; `all`: or the channel, the team, everybody. `scope`: of a channel all threads, or the user's. */
+export interface How { mode: Mode; mention: boolean; all: boolean; scope: "mine" | "all"; auto?: Auto }
+/** Before 0.5.0-beta.2 there was only "tell": then all of it is missing. */
+export interface Chosen extends Partial<How> { name: string; kind: Kind; since: number; /** Time of the last message that is dealt with. */ last?: number; /** A new one was seen at. */ fresh?: number; /** The last notice, and its message. */ told?: { at: number; message: number } }
+/** `chat`: the chosen one. `to`: where an answer goes, in a channel its thread. */
+export interface Heard { chat: string; to?: string; name: string; kind: Kind; from: string; at: number }
+export const THREAD = ";messageid=";
+export const baseOf = (id: string) => id.split(THREAD)[0];
+/** In busy places only mentions, until the user says otherwise. A thread was chosen by hand: all of it. */
+export const usual = (kind: Kind, thread: boolean): How => ({ mode: "tell", mention: kind !== "person" && !thread, all: false, scope: "mine" });
 type Lang = "en" | "zh-hans";
 const SAY = {
   en: (h: Heard) => h.kind === "person" ? `New message from ${h.name || h.from || "somebody"}` : `${h.from || "Somebody"} wrote in “${h.name}”`,
@@ -29,20 +41,24 @@ export class Listener {
 
   private async all() { return this.kept ??= (await this.ctx.store.get<NonNullable<Listener["kept"]>>("listen")).value ?? { chosen: {}, heard: [], seen: 0 }; }
   private save = () => this.ctx.store.commit({ changes: [{ key: "listen", value: this.kept }] });
-  async ids() { return Object.keys((await this.all()).chosen); }
+  /** Of the chats and channels to look at. */
+  async ids() { return [...new Set(Object.keys((await this.all()).chosen).map(baseOf))]; }
+  /** How the user wants it at a place: of a thread its own choice, else that of its channel. */
+  async at(to: string): Promise<{ id: string; how: How; name: string; kind: Kind } | null> {
+    const { chosen } = await this.all(), id = chosen[to] ? to : baseOf(to), c = chosen[id];
+    return c ? { id, name: c.name, kind: c.kind, how: howOf(c) } : null;
+  }
 
-  /** Which of the chosen ones get drafts. */
-  async drafted() { return Object.entries((await this.all()).chosen).filter(([, c]) => c.draft).map(([id]) => id); }
-  async put(id: string, chat: Chat | null, draft = false) {
+  /** `chat` null: off. Else with what is to change. */
+  async put(id: string, chat: { name: string; kind: Kind } | null, how: Partial<How> = {}) {
     const k = await this.all();
     if (!chat) {
       delete k.chosen[id];
       k.heard = k.heard.filter(h => h.chat !== id);
-    } else if (!k.chosen[id]) {
-      if (Object.keys(k.chosen).length >= MOST_CHOSEN) throw new Error(`at most ${MOST_CHOSEN} chats`);
-      k.chosen[id] = { name: chat.name, kind: chat.kind, since: this.now(), ...(draft ? { draft } : {}) };
-    } else if (draft) k.chosen[id].draft = true;
-    else delete k.chosen[id].draft;
+    } else {
+      if (!k.chosen[id] && Object.keys(k.chosen).length >= MOST_CHOSEN) throw new Error(`at most ${MOST_CHOSEN} chats`);
+      k.chosen[id] = { ...(k.chosen[id] ?? { ...chat, since: this.now(), ...usual(chat.kind, id.includes(THREAD)) }), ...how };
+    }
     await this.save();
     await this.notice();
   }
@@ -59,25 +75,45 @@ export class Listener {
   /** The user looks at the page. */
   async seen() { const k = await this.all(); if (k.heard.some(h => h.at > k.seen)) { k.seen = this.now(); await this.save(); } await this.notice(); }
 
-  /** Gives back what is new in chats with drafts. */
-  async hear(looks: Look[]): Promise<Heard[]> {
+  /** Gives back what is new where an answer is to be written. `detail`: who wrote since then, without texts; read only where it matters. */
+  async hear(looks: Look[], detail: (id: string, after: number) => Promise<Messages>): Promise<Heard[]> {
     const k = await this.all(), now = this.now(), told: Heard[] = [], draft: Heard[] = [];
     let some = false;
-    for (const l of looks) {
-      const c = k.chosen[l.id];
-      if (!c || !l.at) continue;
-      const done = () => { c.last = l.at; delete c.fresh; some = true; };
+    for (const [id, c] of Object.entries(k.chosen)) {
+      const l = looks.find(x => x.id === baseOf(id));
+      if (!l?.at) continue;
+      const how = howOf(c), channel = c.kind === "channel", done = (at = l.at) => { c.last = at; delete c.fresh; some = true; };
       if (c.last === undefined) { done(); continue; }
       if (l.at <= c.last) { if (c.fresh) { delete c.fresh; some = true; } continue; }
-      if (l.mine || l.read >= l.at || now - l.at > LATE_MS) { done(); continue; }
+      // In a channel the newest message may be in another thread than the one that matters.
+      if (!channel && l.mine || l.read >= l.at || now - l.at > LATE_MS) { done(); continue; }
       if (!c.fresh) { c.fresh = now; some = true; continue; }
       if (now - c.fresh < UNREAD_MS) continue;
-      done();
-      const h: Heard = { chat: l.id, name: c.name, kind: c.kind, from: l.from, at: l.at };
-      k.heard.unshift(h);
-      if (c.draft) draft.push(h);
+      let news: Heard[] = [{ chat: id, name: c.name, kind: c.kind, from: l.from, at: l.at }];
+      if (channel || how.mention) {
+        const m = await detail(id, Math.max(c.last, l.read)).catch((): Messages => ({ ok: false, why: "failed" }));
+        // Who is mentioned cannot be seen: after a while one notice too many is better than none.
+        if (!m.ok) { if (now - c.fresh < BLIND_MS) continue; how.mode = "tell"; }
+        else {
+        const own = new Set(m.threads?.filter(t => t.mine).map(t => t.root)), last = new Map<string, Heard>();
+        for (const x of m.list) {
+          if (x.mine || now - x.id > LATE_MS || how.mention && !(x.me || how.all && x.all)) continue;
+          if (channel && !id.includes(THREAD) && (k.chosen[`${id}${THREAD}${x.root}`] || how.scope === "mine" && !own.has(x.root!) && !x.me)) continue;
+          const to = channel ? `${baseOf(id)}${THREAD}${x.root}` : id;
+          last.set(to, { chat: id, ...(to === id ? {} : { to }), name: c.name, kind: c.kind, from: x.from || l.from, at: x.id });
+        }
+        // Whoever wrote there after it has seen it.
+        news = [...last].filter(([, h]) => !m.list.some(x => x.mine && x.id > h.at && (!x.root || h.to === undefined || h.to.endsWith(`${THREAD}${x.root}`)))).map(([, h]) => h).slice(-5);
+        done(Math.max(l.at, m.newest?.id ?? 0));
+        if (!news.length) continue;
+        }
+      }
+      if (c.fresh) done();
+      const h = news.at(-1)!;
+      k.heard.unshift(...news);
+      if (how.mode !== "tell") draft.push(...news);
       const quiet = c.told && l.read < c.told.message && now - c.told.at < QUIET_MS;
-      if (!quiet) { c.told = { at: now, message: l.at }; told.push(h); }
+      if (!quiet) { c.told = { at: now, message: h.at }; told.push(h); }
     }
     const old = k.heard.length;
     k.heard = k.heard.filter(h => now - h.at < KEEP_MS).slice(0, MOST);
@@ -105,6 +141,7 @@ export class Listener {
 
   async state() {
     const k = await this.all();
-    return { chosen: Object.entries(k.chosen).map(([id, c]) => ({ id, name: c.name, kind: c.kind, mode: c.draft ? "draft" : "tell" })), heard: k.heard.slice(0, 50).map(({ chat: _, ...h }) => h) };
+    return { chosen: Object.entries(k.chosen).map(([id, c]) => ({ id, name: c.name, kind: c.kind, thread: id.includes(THREAD), ...howOf(c) })), heard: k.heard.slice(0, 50).map(({ chat: _, to: _t, ...h }) => h) };
   }
 }
+const howOf = (c: Chosen): How => ({ mode: c.mode ?? "tell", mention: c.mention === true, all: c.all === true, scope: c.scope ?? "all", ...(c.auto ? { auto: c.auto } : {}) });

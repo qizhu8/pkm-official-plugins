@@ -7,14 +7,18 @@
 import { runDetached, type PluginContext } from "@pkm/sdk";
 import pkg from "../package.json" with { type: "json" };
 import { inspect, leaks, WORDS, type Report } from "./check.js";
-import { Listener } from "./listen.js";
+import { baseOf, Listener, THREAD, usual, type How, type Mode } from "./listen.js";
+import { Model } from "./model.js";
+import { noteFolders } from "./notes.js";
+import { AUTO, SIGN, type Auto } from "./rules.js";
+import { Summaries, type Span } from "./summary.js";
 import { attentionOf } from "@pkm/sdk/contracts/attention";
 import { Drafts } from "./draft.js";
 import { OWN, OwnChat } from "./own.js";
-import { messages, type Messages } from "./page.js";
+import { counts, messages, older, type Messages } from "./page.js";
 import { MARK } from "./text.js";
 import { Writer, type WriteNote, type Written } from "./write.js";
-import { chats, QUIET_PAGES, ready, type Chat, type Reading, type Ready } from "./read.js";
+import { chats, QUIET_PAGES, ready, type Look, type Reading, type Ready } from "./read.js";
 
 const TIMER = "look", LOOK_MS = 60_000, LISTEN_MS = 15_000, OWN_MS = 5_000, SOON_MS = 1000;
 /** On a sign-in page for this long: Teams wants something of the user. Single sign-on passes through in seconds. */
@@ -80,6 +84,8 @@ export class Connection {
   readonly listener: Listener;
   readonly drafts: Drafts;
   readonly own: OwnChat;
+  readonly model: Model;
+  readonly summaries: Summaries;
   private readonly writer: Writer;
   /** A chat is open in the hidden page for us: `step` keeps away from it. */
   private using: Promise<unknown> | null = null;
@@ -94,15 +100,35 @@ export class Connection {
     this.listener = new Listener(ctx, this.now, () => this.changed());
     const sleep = o.sleep ?? ((ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); }));
     this.writer = new Writer({ ctx, now: this.now, sleep, browser: (method, params, deadlineMs) => this.browser(method, params, deadlineMs), run: (fn, args, timeoutMs) => this.run(fn as (...a: any[]) => Promise<any>, args, timeoutMs) });
+    this.model = new Model(ctx, this.now, () => this.changed());
     this.drafts = new Drafts(ctx, this.now, {
-      read: (chat, open) => open ? this.alone(async () => { try { await this.writer.open(chat); await sleep(2500); return await this.stored(chat); } finally { await this.writer.leave(); } }) : this.stored(chat),
-      look: async chat => { const r = await this.run<Reading>(chats, [[chat]], 15_000); return r.ok ? r.looks[0] ?? null : null; },
+      read: (chat, open, most) => open ? this.alone(async () => { try { await this.writer.open(chat); await sleep(2500); return await this.stored(chat, most); } finally { await this.writer.leave(); } }) : this.stored(chat, most),
+      look: async chat => { const r = await this.run<Reading>(chats, [[baseOf(chat)]], 15_000); return r.ok ? (await this.looksAt([chat], r.looks))[0] ?? null : null; },
       send: (chat, text, newerThan) => this.alone(() => this.writer.send(chat, text, { newerThan })),
       account: async () => (await this.all()).account ?? "",
-    }, () => this.changed());
+      how: async chat => (await this.listener.at(chat))?.how ?? null,
+    }, this.model, () => this.changed());
+    this.summaries = new Summaries(ctx, this.now, {
+      read: (chat, after) => this.run<Messages>(messages, [{ id: chat, mode: "all", after }], 60_000),
+      places: async () => { const { looks } = await this.read(await this.listener.ids()); return (await this.listener.state()).chosen.map(c => ({ id: c.id, name: c.name, read: looks.find(l => l.id === baseOf(c.id))?.read ?? 0 })); },
+    }, this.model, () => this.changed());
     this.own = new OwnChat(ctx, this.now, text => this.alone(() => this.writer.send(OWN, text)), () => this.changed());
   }
-  private stored = (id: string) => this.run<Messages>(messages, [{ id, mode: "last", after: 0, most: 8 }], 15_000);
+  private stored = (id: string, most = 8) => this.run<Messages>(messages, [{ id, mode: "last", after: 0, most }], 15_000);
+  private since = (id: string, after: number) => this.run<Messages>(messages, [{ id, mode: "new", after }], 15_000);
+  /** What is newest in each of these. Of a thread: in it, not in its channel. */
+  private async looksAt(ids: string[], looks: Look[]): Promise<Look[]> {
+    const out: Look[] = [];
+    for (const id of ids) {
+      const l = looks.find(x => x.id === baseOf(id));
+      if (!l) continue;
+      if (id === l.id) { out.push(l); continue; }
+      const m = await this.since(id, Number.MAX_SAFE_INTEGER);
+      // Read in the channel is not read in each of its threads.
+      if (m.ok && m.newest) out.push({ id, at: m.newest.id, mine: m.newest.mine, read: 0, from: "" });
+    }
+    return out;
+  }
   /** The hidden page for one thing at a time. */
   private async alone<T>(work: () => Promise<T>): Promise<T> {
     while (this.using || this.stepping) await (this.using ?? this.stepping)?.catch(() => undefined);
@@ -184,6 +210,7 @@ export class Connection {
   private async off() {
     await this.listener.clear();
     await this.drafts.clear();
+    await this.summaries.clear();
     await this.own.clear();
     this.resting = null;
     this.kept = FRESH();
@@ -282,16 +309,18 @@ export class Connection {
           return this.soon(LOOK_MS);
         }
         if (this.oddSince) { this.oddSince = 0; await attentionOf(this.ctx).clear(CHANGED); }
-        const news = await this.listener.hear(read.looks);
+        const news = await this.listener.hear(read.looks, this.since);
         this.go("on");
-        for (const h of news) this.drafts.want(h.chat, h.name, h.kind, h.at);
-        const next = await this.drafts.follow(read.looks);
-        if (next) this.later(() => this.drafts.make(next));
+        for (const h of news) this.drafts.want(h);
+        const places = await this.drafts.places(), { make, fire } = await this.drafts.follow(await this.looksAt(places, read.looks));
+        if (fire) this.later(() => this.drafts.fire(fire));
+        else if (make) this.later(() => this.drafts.make(make));
+        if (await this.summaries.due()) this.later(() => this.summaries.make("", "day", true));
         const own = await this.ownChat(b);
         if (own) return this.soon(whole < START_MS ? SOON_MS * 2 : OWN_MS);
         if (BETA && whole > REST_AT * 60_000 && !kept.rest && kept.diary?.notes.length) return this.takeRest(b, now);
         // At first often: a chat may open, or the account be known, a little later than the list.
-        return this.soon(whole < START_MS ? SOON_MS * 2 : ids.length ? LISTEN_MS : LOOK_MS);
+        return this.soon(whole < START_MS ? SOON_MS * 2 : ids.length ? make ? SOON_MS * 2 : LISTEN_MS : LOOK_MS);
       }
       if (whole > NO_LIST_MS) { await this.count(kept, b, "no list", whole); return this.go("no-list"); }
     } else if (b.page === "sign-in" && here >= SIGN_IN_MS) {
@@ -420,7 +449,7 @@ export class Connection {
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
       others: await this.others(), canWrite: BETA && this.phase === "on" && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test,
-      wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, ...await this.listener.state(), ...await this.own.state(), ...await this.drafts.state() };
+      wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, ...await this.listener.state(), ...await this.own.state(), ...await this.drafts.state(), ...await this.summaries.state(), ...await this.model.state() };
   }
 
   /** Has the user other computers with PKM? Asked at most once a minute. */
@@ -439,20 +468,57 @@ export class Connection {
     return { chats: read.chats, total: read.total };
   }
   private async read(ids: string[] | null) {
-    if (this.phase !== "on" || this.resting) throw new TeamsError("not-open", "Teams is not ready in PKM now");
+    await this.ready();
     const read = await this.run<Reading>(chats, [ids], 60_000);
     if (!read.ok) throw new TeamsError("changed", `Teams stores its chats differently: ${read.why}`);
     return read;
   }
-  async listen(id: string, mode: "off" | "tell" | "draft") {
-    if (mode !== "draft") await this.drafts.clear(id);
-    if (mode === "off") return this.listener.put(id, null);
-    if (mode === "draft" && !await this.mayWrite() && this.seen?.write === "denied") throw new TeamsError("not-allowed", "You did not allow sending");
-    // The name comes from Teams, not from the page that asks.
-    const chat = (await this.read(null)).chats.find((c: Chat) => c.id === id);
-    if (!chat) throw new TeamsError("no-chat", "Teams does not have this chat any more");
-    await this.listener.put(id, { ...chat, name: chat.name || "?" }, mode === "draft" && chat.kind !== "channel");
+  /** The threads of a channel, for the page where the user chooses. Read now, given to that page, and not kept. */
+  async threads(id: string) {
+    await this.ready();
+    const m = await this.run<Messages>(messages, [{ id: baseOf(id), mode: "threads", after: 0 }], 30_000);
+    if (!m.ok) throw new TeamsError("changed", `Teams stores its messages differently: ${m.why}`);
+    return { threads: m.threads ?? [] };
+  }
+  /** How the user wants one chat, channel or thread. `confirm`: they read what "by itself" means. */
+  async listen(id: string, p: Record<string, unknown>) {
+    const mode = (["tell", "draft", "auto"] as Mode[]).find(m => m === p.mode), before = await this.listener.at(id), here = before?.id === id ? before : null;
+    if (p.mode === "off") { await this.drafts.clear(id); return this.listener.put(id, null); }
+    if (mode === "auto" && !await this.drafts.agreed()) { if (p.confirm !== true) throw new TeamsError("confirm", "First say yes to automatic answers"); await this.drafts.agree(); }
+    if (mode && mode !== "tell" && !await this.mayWrite() && this.seen?.write === "denied") throw new TeamsError("not-allowed", "You did not allow sending");
+    let chat = here ? { name: here.name, kind: here.kind } : null;
+    if (!chat) {
+      // The name comes from Teams, not from the page that asks.
+      const c = (await this.read(null)).chats.find(c => c.id === baseOf(id)), root = Number(id.split(THREAD)[1]);
+      if (!c) throw new TeamsError("no-chat", "Teams does not have this chat any more");
+      const thread = root ? (await this.threads(id)).threads.find(t => t.root === root) : null;
+      if (root && !thread) throw new TeamsError("no-chat", "Teams does not have this thread any more");
+      chat = { kind: c.kind, name: thread ? `${c.name || "?"} › ${thread.title.slice(0, 60) || "…"}` : c.name || "?" };
+    }
+    const how: Partial<How> = { ...(mode ? { mode } : {}), ...(typeof p.mention === "boolean" ? { mention: p.mention } : {}), ...(typeof p.all === "boolean" ? { all: p.all } : {}), ...(p.scope === "mine" || p.scope === "all" ? { scope: p.scope } : {}) };
+    if (mode === "auto" && !here?.how.auto || p.auto) how.auto = await this.autoOf(p.auto, here?.how.auto);
+    if (mode === "tell" || how.auto || mode && mode !== here?.how.mode) await this.drafts.clear(id);
+    await this.listener.put(id, chat, how);
     this.soon(0);
+  }
+  private async autoOf(v: unknown, before?: Auto): Promise<Auto> {
+    const a = (v ?? {}) as Record<string, unknown>, text = (x: unknown, most: number, or: string) => typeof x === "string" ? x.replace(/[\p{Cc}]+/gu, " ").trim().slice(0, most) : or, num = (x: unknown, min: number, max: number, or: number) => typeof x === "number" && Number.isFinite(x) ? Math.min(Math.max(Math.round(x), min), max) : or;
+    const o = before ?? { ...AUTO, sign: await this.chinese() ? SIGN["zh-hans"] : SIGN.en };
+    const folders = Array.isArray(a.folders) ? a.folders.map(String) : null, known = folders?.length ? await noteFolders(this.ctx) : [];
+    return { instruction: text(a.instruction, 600, o.instruction), sign: text(a.sign, 80, o.sign), waitSec: num(a.waitSec, 10, 1800, o.waitSec), perHour: num(a.perHour, 1, 20, o.perHour), folders: folders ? folders.filter(f => known.includes(f)).slice(0, 5) : o.folders };
+  }
+  private chinese = async () => /^zh/i.test(String((await this.ctx.call<{ value?: unknown }>("pkm.settings", "get", { key: "pkm.settings/uiLanguage", default: "auto" }, { deadlineMs: 5000 }).catch(() => ({ value: "en" }))).value));
+  private async ready() { if (this.phase !== "on" || this.resting) throw new TeamsError("not-open", "Teams is not ready in PKM now"); }
+
+  /** `older`: shows the chat in the hidden page first and moves up in it, so that Teams loads more. */
+  async summarize(id: string, span: Span, load = false) {
+    await this.ready();
+    this.later(async () => {
+      if (load && id) await this.alone(async () => {
+        try { const { problem } = await this.writer.open(id); if (!problem) for (let i = 0; i < 5 && await this.run(older, [], 10_000); i++) await (this.o.sleep ?? ((ms: number) => new Promise<void>(r => { setTimeout(r, ms); })))(2000); } finally { await this.writer.leave(); }
+      });
+      await this.summaries.make(id, span);
+    });
   }
 
   private async places(): Promise<Record<string, string | number>> {
@@ -465,6 +531,8 @@ export class Connection {
       await new Promise(resolve => { setTimeout(resolve, this.o.manual ? 0 : 2500); });
       const m = await this.stored(OWN);
       out["writing: messages of the own chat in the data"] = m.ok ? `${m.stored}, with text ${m.list.filter(x => x.text).length}, known as the user's ${m.list.filter(x => x.mine).length} of the last ${m.list.length}` : `no: ${m.why}`;
+      // How messages, mentions and threads are stored.
+      for (const [k, v] of Object.entries(await this.run(counts, [], 60_000))) out[k] = v;
     } catch (error) { out["writing: the own chat opened"] = `no: ${(error as { reason?: string }).reason ?? "failed"}`; } finally { await this.writer.leave(); }
     return out;
   }
@@ -496,7 +564,7 @@ export class Connection {
 /** Only what a report may hold, whatever the page gave. */
 function tidy(r: Report): Report {
   const list = (v: unknown) => Array.isArray(v) ? v.slice(0, 200).map(String) : [];
-  const flat = (v: unknown) => Object.fromEntries(Object.entries((v ?? {}) as object).slice(0, 80).map(([k, x]) => [k, typeof x === "number" || typeof x === "boolean" ? x : String(x)]));
+  const flat = (v: unknown) => Object.fromEntries(Object.entries((v ?? {}) as object).slice(0, 160).map(([k, x]) => [k, typeof x === "number" || typeof x === "boolean" ? x : String(x)]));
   return { page: flat(r?.page), databases: list(r?.databases), stores: list(r?.stores), marks: list(r?.marks), facts: flat(r?.facts) as Report["facts"],
     shapes: Object.fromEntries(["conversations", "folders", "replychains", "people"].map(k => [k, list(r?.shapes?.[k])])) };
 }
