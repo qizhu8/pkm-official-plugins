@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 42,
+  "sequence": 43,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -624,6 +624,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.6.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "1c9b5cc4d8ace1c1316ec698a556529d91d9066e07e77847684c798c812b9e59",
+            "size": 808277,
+            "path": "artifacts/pkm.desktop-0.6.0-beta.2.tgz"
+          },
+          "manifestSha256": "6dfd5b997f6a717b23b4f731b5bac53114b791c203a20bf8fa10bb66a6bd8a13",
+          "changelog": "- **PKM brings windows to its screen itself.** A task has one screen: where you clicked *Allow*, or the one you chose. What PKM opens\n  on another one is moved there before it goes on, and the task list says so. Your own windows are moved only when the task\n  needs them, and go back when it is done. A page gets a new browser window when your browser is only open on other screens.\n- If you drag a window of the task to another screen, PKM goes on there after two quiet seconds, without *Resume*. Everything else you do\n  pauses it as before.\n- While a program starts, the line on the other screen says that its window will be brought away from there. The card says *where you\n  click Allow* instead of *where the app opens*.\n- **What a task used is told in Copilot credits**, as GitHub Copilot reports them, with the model: *1.24 credits · GitHub Copilot, Auto*. Tokens,\n  calls and pictures are in the details. `desktop_task_status.usage` has `copilotCredits`, `creditsReportedFor`, `answeredBy` and `details`.\n- Desktop helper rebuilt and re-pinned.",
+          "publishedAt": "2026-12-28T21:15:02.980Z"
+        },
         {
           "version": "0.6.0-beta.1",
           "channel": "prerelease",
@@ -1406,6 +1424,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.8.0-beta.2",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.6.0-beta.2"
+          },
+          "changelog": "pkm.desktop 0.6.0-beta.2"
+        },
+        {
           "version": "1.8.0-beta.1",
           "channel": "prerelease",
           "plugins": {
@@ -1584,5 +1610,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T19:33:15.697Z"
+  "generatedAt": "2026-12-28T21:15:02.980Z"
 }
