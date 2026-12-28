@@ -5,14 +5,17 @@
  * - The user allows it once, on PKM's approval card, for one browser: a new one made for it, or one they chose.
  * - Hidden, its page opens only that app and Microsoft's sign-in pages. Everything else is stopped before it is sent.
  * - `run` gives the plugin's own code to the page, in a world of its own the page cannot see, and only while the app itself
- *   is shown, never on a sign-in page. Answers are small, plain data, and refused when a sign-in token is in them. Cookies,
+ *   is shown, never on a sign-in page. It cannot send anything there: gate.ts stops the app's own request for that.
+ * - Sending needs a second yes of the user (`ask.write`). Then `write.*` lets one message out at a time: the plugin says chat and
+ *   text first, this file types exactly that text, and only that message passes. Answers are small, plain data, and refused when a sign-in token is in them. Cookies,
  *   the profile, pictures of the page and other browsers are not to be had here.
  * - Agents cannot use such a browser, whatever the user granted before.
  * - One process per profile. When the user opens it as a window, the hidden one goes; when that window closes, it comes back.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import type { CdpEvent } from "./cdp.js";
+import { judge, type Write } from "./gate.js";
 import type { Memory } from "./memory.js";
 import type { Identity } from "./model.js";
 import type { BrowserWindow } from "./window.js";
@@ -26,13 +29,15 @@ export interface Site {
   signIn: string[];
   /** Requests that would tell others that the user read something: never sent from the hidden page. */
   readMarks: string[];
+  /** The requests that send something: see gate.ts. */
+  sends: string[];
   /** Where the user ends it. */
   place: { en: string; "zh-hans": string };
 }
 const START_TEAMS = "https://teams.cloud.microsoft/";
 export const SITES: Record<string, Site> = {
   teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"],
-    readMarks: ["*consumptionhorizon*"], place: { en: "Settings › Teams", "zh-hans": "设置 › Teams" } },
+    readMarks: ["*consumptionhorizon*"], sends: ["*/conversations/*/messages*"], place: { en: "Settings › Teams", "zh-hans": "设置 › Teams" } },
 };
 export type PageKind = "app" | "sign-in" | "other" | "loading";
 export function kindOf(site: Site, url: string): PageKind {
@@ -46,9 +51,10 @@ export function kindOf(site: Site, url: string): PageKind {
 
 /** A JSON Web Token, or a long bearer-like code: no read of an app needs one. */
 const TOKEN = /eyJ[\w-]{8,}\.[\w-]{8,}|[\w+/-]{200,}/;
-const MAX_SCRIPT = 200_000, MAX_RESULT = 400_000, MAX_RUN_MS = 60_000, ASK_MS = 15 * 60_000;
+const MAX_SCRIPT = 200_000, MAX_RESULT = 400_000, MAX_RUN_MS = 60_000, ASK_MS = 15 * 60_000, WRITE_MS = 90_000, MAX_TEXT = 4000;
 
-export interface App { site: string; /** None yet: it is made when the user allowed it. */ browser: string | null; approval?: string; allowedAt?: number; /** To be kept open. */ wanted?: boolean; /** PKM closed it: it needed too much memory. */ stopped?: { at: number; bytes: number | null } }
+export interface App { site: string; /** None yet: it is made when the user allowed it. */ browser: string | null; approval?: string; allowedAt?: number; /** To be kept open. */ wanted?: boolean; /** PKM closed it: it needed too much memory. */ stopped?: { at: number; bytes: number | null }; /** It may send messages too. */ write?: { approval?: string; allowedAt?: number } }
+export type WriteAccess = "off" | "asked" | "allowed" | "denied";
 /** By plugin. `made`: the browser made for it, used again when it asks again. */
 interface Kept { apps: Record<string, App>; made: Record<string, string> }
 
@@ -128,6 +134,8 @@ export class PluginApps {
     // A restarted one keeps its id.
     this.blocked.delete(w.id);
     this.unread.delete(w.id);
+    this.sendsStopped.delete(w.id);
+    this.writes.delete(w.id);
     const cookies = this.carried.get(identity);
     this.carried.delete(identity);
     if (cookies) await w.setCookies(cookies).catch(() => undefined);
@@ -149,21 +157,24 @@ export class PluginApps {
 
   /** Hidden pages go nowhere but to the app and its sign-in; a page they open in a new tab is closed. */
   private async guard(w: BrowserWindow, site: Site) {
-    const marks = site.readMarks.map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks];
-    const isMark = site.readMarks.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*"), "i"));
-
+    const marks = [...site.readMarks, ...site.sends].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks];
+    const like = (list: string[]) => list.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*"), "i")), isMark = like(site.readMarks), isSend = like(site.sends);
     const send = (method: string, params: Record<string, unknown>, session?: string) => w.cdp.send(method, params, session, 10_000).catch(() => undefined);
     w.cdp.on((e: CdpEvent) => {
       if (e.method === "Fetch.requestPaused") {
         const { requestId, request, frameId } = e.params;
+        const answer = (responseCode: number, body: string) => {
+          const origin = String(request.headers?.Origin ?? request.headers?.origin ?? "");
+          void send("Fetch.fulfillRequest", { requestId, responseCode, body: Buffer.from(body).toString("base64"), responseHeaders: [{ name: "content-type", value: "application/json" },
+            ...(origin ? [{ name: "access-control-allow-origin", value: origin }, { name: "access-control-allow-credentials", value: "true" }] : [])] }, e.sessionId);
+        };
         if (isMark.some(r => r.test(String(request?.url ?? "")))) {
           this.unread.set(w.id, (this.unread.get(w.id) ?? 0) + 1);
           // Answered here as if it had worked, so that the app does not try again and again.
-          const origin = String(request.headers?.Origin ?? request.headers?.origin ?? "");
-          void send("Fetch.fulfillRequest", { requestId, responseCode: 200, body: Buffer.from("{}").toString("base64"), responseHeaders: [{ name: "content-type", value: "application/json" },
-            ...(origin ? [{ name: "access-control-allow-origin", value: origin }, { name: "access-control-allow-credentials", value: "true" }] : [])] }, e.sessionId);
+          answer(200, "{}");
           return;
         }
+        if (isSend.some(r => r.test(String(request?.url ?? "")))) { void this.sending(w, e, answer); return; }
         const main = w.tabs.has(frameId), kind = kindOf(site, String(request?.url ?? ""));
         if (!main || kind === "app" || kind === "sign-in") void send("Fetch.continueRequest", { requestId }, e.sessionId);
         else {
@@ -179,6 +190,43 @@ export class PluginApps {
     // A page's own workers send through the page; service and shared workers on their own.
     await w.guardWorkers(session => send("Fetch.enable", { patterns: marks }, session));
   }
+  /** The app wants to send something: gate.ts decides. What passes is followed until its server has answered. */
+  private async sending(w: BrowserWindow, e: CdpEvent, answer: (code: number, body: string) => void) {
+    const { requestId, request, responseStatusCode, responseErrorReason } = e.params, write = this.writes.get(w.id) ?? null;
+    const go = (method: string, params: Record<string, unknown> = {}) => w.cdp.send<any>(method, { requestId, ...params }, e.sessionId, 10_000).catch(() => null);
+    const parts = request.postDataEntries as Array<{ bytes?: string }> | undefined;
+    const body = parts?.length ? Buffer.concat(parts.map(p => Buffer.from(p.bytes ?? "", "base64"))).toString("utf8") : request.postData ?? null;
+    if (responseStatusCode !== undefined || responseErrorReason) {
+      // Only of the message that passed.
+      if (write) {
+        const status: number = responseStatusCode ?? 0;
+        write.status = status;
+        if (status >= 200 && status < 300) {
+          const r = await go("Fetch.getResponseBody");
+          try { const at = Number(JSON.parse(r.base64Encoded ? Buffer.from(r.body, "base64").toString("utf8") : r.body).OriginalArrivalTime); if (at > 1.2e12) write.message = at; } catch { /* the plugin looks in the app's data */ }
+        }
+      }
+      await go("Fetch.continueRequest");
+      return;
+    }
+    const v = judge(write, String(request.method), String(request.url), body, Date.now());
+    if (v.do === "read") return void go("Fetch.continueRequest");
+    if (v.do === "quiet") return answer(201, JSON.stringify({ OriginalArrivalTime: Date.now() }));
+    if (v.do === "stop") {
+      if (write) { write.stopped++; write.why ??= v.why; }
+      this.sendsStopped.set(w.id, (this.sendsStopped.get(w.id) ?? 0) + 1);
+      return answer(403, "{}");
+    }
+    if (v.do !== "pass") return;
+    write!.passed++;
+    write!.key = v.key;
+    await go("Fetch.continueRequest", { interceptResponse: true });
+  }
+  private writes = new Map<string, Write>();
+  private sendsStopped = new Map<string, number>();
+  /** A message is on its way: no restart now. */
+  writing(w: BrowserWindow) { const x = this.writes.get(w.id); return !!x && Date.now() < x.until; }
+
   /** Read marks that were not sent, by window. */
   private unread = new Map<string, number>();
   private collected = new Set<string>();
@@ -218,6 +266,19 @@ export class PluginApps {
   async decided(approval: string | undefined) {
     const found = Object.entries(await this.all()).find(([, a]) => a.approval && a.approval === approval);
     if (found) { await this.access(found[0]); this.changed(found[0]); }
+    const writer = Object.entries(await this.all()).find(([, a]) => a.write?.approval && a.write.approval === approval);
+    if (writer) { await this.writeAccess(writer[1]); this.changed(writer[0]); }
+  }
+  /** The second permission: sending. */
+  private async writeAccess(app: App | undefined): Promise<WriteAccess> {
+    if (!app?.allowedAt || !app.write) return "off";
+    if (app.write.allowedAt) return "allowed";
+    if (!app.write.approval) return "denied";
+    const { state } = await this.host.ctx().call<{ state: string }>("pkm.approvals", "get", { id: app.write.approval }, { deadlineMs: 10_000 }).catch(() => ({ state: "gone" }));
+    if (state === "pending") return "asked";
+    app.write = state === "approved" ? { allowedAt: Date.now() } : {};
+    await this.save();
+    return state === "approved" ? "allowed" : "denied";
   }
   private access(plugin: string) {
     // One at a time: an allowed one may just be getting its browser.
@@ -259,8 +320,8 @@ export class PluginApps {
     if (!app || !browser) return { access, browser: null, window: "closed", page: null };
     if (w) await w.sync().catch(() => undefined);
     const page = w ? kindOf(SITES[app.site], w.listTabs().find(t => t.active)?.url ?? "") : null;
-    return { access, ...(app.allowedAt ? { allowedAt: app.allowedAt } : {}), ...(app.stopped ? { stopped: app.stopped } : {}), browser: { id: browser.id, name: browser.name }, window: !w ? "closed" : w.options.headless ? "hidden" : "yours", page,
-      ...(w ? { since: w.startedAt, forSignIn: this.forSignIn.has(w.id), blocked: this.blocked.has(w.id), readMarksStopped: this.unread.get(w.id) ?? 0 } : {}), ...(w && memory ? { memory: await this.host.memory(w).catch(() => null), cpuSeconds: await cpuSeconds(w) } : {}) };
+    return { access, ...(app.allowedAt ? { allowedAt: app.allowedAt } : {}), ...(app.stopped ? { stopped: app.stopped } : {}), write: await this.writeAccess(app), ...(app.write?.allowedAt ? { writeSince: app.write.allowedAt } : {}), browser: { id: browser.id, name: browser.name }, window: !w ? "closed" : w.options.headless ? "hidden" : "yours", page,
+      ...(w ? { since: w.startedAt, forSignIn: this.forSignIn.has(w.id), blocked: this.blocked.has(w.id), readMarksStopped: this.unread.get(w.id) ?? 0, sendsStopped: this.sendsStopped.get(w.id) ?? 0 } : {}), ...(w && memory ? { memory: await this.host.memory(w).catch(() => null), cpuSeconds: await cpuSeconds(w) } : {}) };
   }
 
   /** Ask the user. `browser`: one of theirs; without it one is made for this app once they allowed it. */
@@ -291,6 +352,94 @@ export class PluginApps {
     await this.save();
     return { access: "asked" as const };
   }
+
+  /** Ask the user whether it may send too. */
+  async askWrite(plugin: string, name: string) {
+    const app = await this.allowed(plugin), site = SITES[app.site], now = await this.writeAccess(app);
+    if (now === "asked" || now === "allowed") return { write: now };
+    const by = `${name} (${plugin})`, title = { en: `${by} wants to send messages in ${site.name} as you`, "zh-hans": `${by} 想以你的名义在 ${site.name} 里发送消息` };
+    const approval = await this.host.ctx().call<{ id: string }>("pkm.approvals", "request", {
+      title: title.en, action: "realbrowser.app.write", resource: app.browser, arguments: { plugin, site: app.site, write: true }, operationId: `app-write:${plugin}:${Date.now()}`, timeoutMs: ASK_MS,
+      detail: {
+        title, feature: { en: "Real Browser", "zh-hans": "真实浏览器" }, kind: "send", grant: "write", lasts: "until-ended", endIn: site.place,
+        action: {
+          en: `${name} may send messages that you approve one by one, and PKM's answers in your own chat while you have that switched on. Real Browser lets out one message at a time, only to the chat and with the text ${name} said before. No files, nothing changed or deleted. Until you end it in ${site.place.en}.`,
+          "zh-hans": `${name} 可以发送你逐条确认的消息；在你开启时，也可以在你自己的聊天里发送 PKM 的回答。真实浏览器每次只放行一条消息，而且聊天和文字必须与 ${name} 事先说明的一致。不发送文件，不修改也不删除任何内容。直到你在“${site.place["zh-hans"]}”中结束为止。`,
+        },
+        target: { en: site.name, "zh-hans": site.name }, askedBy: { kind: "plugin", name: by, names: { en: by, "zh-hans": by } }, task: { kind: "adhoc" },
+      } });
+    app.write = { approval: approval.id };
+    await this.save();
+    return { write: "asked" as const };
+  }
+  /** Reading stays allowed. */
+  async endWrite(plugin: string) {
+    const app = (await this.all())[plugin];
+    if (!app?.write) return;
+    if (app.write.approval) await this.host.ctx().call("pkm.approvals", "cancel", { id: app.write.approval }, { deadlineMs: 5000 }).catch(() => undefined);
+    delete app.write;
+    if (app.browser) { const w = this.host.running(app.browser); if (w) this.writes.delete(w.id); }
+    await this.save();
+  }
+
+  private async hidden(plugin: string) {
+    const app = await this.allowed(plugin), w = this.host.running(app.browser);
+    if (!w || !w.options.headless) throw refuse("NOT_READY", w ? "the user has this browser open" : "the browser is not open");
+    return { app, w };
+  }
+  /** One message: to whom and what. From now on it can leave, for a short time; nothing else can. */
+  async startWrite(plugin: string, p: { to?: unknown; text?: unknown }) {
+    const { app, w } = await this.hidden(plugin);
+    if (await this.writeAccess(app) !== "allowed") throw refuse("NOT_ALLOWED", "the user did not allow sending, or ended it");
+    if (typeof p.to !== "string" || !p.to || p.to.length > 300 || typeof p.text !== "string" || !p.text.trim() || p.text.length > MAX_TEXT || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(p.text)) throw refuse("INVALID_ARGUMENT", "to and text (plain, at most 4000 characters) are required");
+    if (this.writing(w)) throw refuse("NOT_READY", "another message is on its way");
+    const id = randomUUID();
+    this.writes.set(w.id, { id, to: p.to, text: p.text, until: Date.now() + WRITE_MS, passed: 0, stopped: 0 });
+    return { id };
+  }
+  private async write(plugin: string, id: unknown) {
+    const { w } = await this.hidden(plugin), write = this.writes.get(w.id);
+    if (!write || write.id !== id) throw refuse("NOT_READY", "this write is over");
+    return { w, write };
+  }
+  /** Types the text into what the plugin gave the focus in the page. A line break is Shift+Enter: Enter alone would send. */
+  async typeWrite(plugin: string, id: unknown) {
+    const { w, write } = await this.write(plugin, id), { sessionId } = w.sessionOf();
+    const enter = (type: string, more = {}) => w.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 8, ...more }, sessionId, 5000);
+    for (const [n, line] of write.text.split("\n").entries()) {
+      if (n) { await enter("rawKeyDown"); await enter("char", { text: "\r" }); await enter("keyUp"); }
+      if (line) await w.cdp.send("Input.insertText", { text: line }, sessionId, 5000);
+    }
+  }
+  /** Empties what has the focus: for the plugin to take its own text back. */
+  async clearWrite(plugin: string, id: unknown) {
+    const { w } = await this.write(plugin, id), { sessionId } = w.sessionOf();
+    const key = (type: string, key: string, code: string, vk: number, more = {}) => w.cdp.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, ...more }, sessionId, 5000);
+    await key("rawKeyDown", "a", "KeyA", 65, { modifiers: 2, commands: ["selectAll"] });
+    await key("keyUp", "a", "KeyA", 65, { modifiers: 2 });
+    await new Promise(r => setTimeout(r, 150));
+    await key("rawKeyDown", "Backspace", "Backspace", 8, { commands: ["deleteBackward"] });
+    await key("keyUp", "Backspace", "Backspace", 8);
+  }
+  /** What became of it. `end`: nothing can leave any more. */
+  async stateWrite(plugin: string, id: unknown, end: boolean) {
+    const { w, write } = await this.write(plugin, id), { passed, stopped, why, status, message } = write;
+    if (end) {
+      this.writes.delete(w.id);
+      this.host.audit({ actor: `plugin:${plugin}`, op: "app.write", identity: w.identity.id, window: w.id, outcome: status && status < 300 ? "done" : passed ? "unknown" : "not sent",
+        detail: { chat: createHash("sha256").update(write.to).digest("hex").slice(0, 16), text: createHash("sha256").update(write.text).digest("hex").slice(0, 16), characters: write.text.length, passed, stopped, ...(status !== undefined ? { status } : {}), ...(why ? { why } : {}) } });
+    }
+    return { passed, stopped, why: why ?? null, status: status ?? null, message: message ?? null };
+  }
+  /** The hidden page counts as shown for a while: an app may build a part of itself only then. */
+  async wake(plugin: string, on: boolean) {
+    const { w } = await this.hidden(plugin);
+    clearTimeout(this.waking.get(w.id));
+    this.waking.delete(w.id);
+    if (on) { const t = setTimeout(() => void w.stayAwake(false).catch(() => undefined), WRITE_MS); t.unref?.(); this.waking.set(w.id, t); }
+    await w.stayAwake(on);
+  }
+  private waking = new Map<string, NodeJS.Timeout>();
 
   /** Hidden and kept open. A window the user has open stays theirs; one PKM opened for signing in is put away. */
   open(plugin: string) {
@@ -356,6 +505,7 @@ export class PluginApps {
     if (!app) return;
     delete apps[plugin];
     await this.save();
+    for (const id of [app.write?.approval]) if (id) await this.host.ctx().call("pkm.approvals", "cancel", { id }, { deadlineMs: 5000 }).catch(() => undefined);
     if (app.approval) await this.host.ctx().call("pkm.approvals", "cancel", { id: app.approval }, { deadlineMs: 5000 }).catch(() => undefined);
   }
 
@@ -406,6 +556,13 @@ export function appApi(apps: PluginApps, host: Host) {
     show: m(async plugin => { await apps.show(plugin); return after(plugin); }),
     close: m(async plugin => { await apps.close(plugin); return after(plugin); }),
     end: m(async plugin => { await apps.end(plugin); return after(plugin); }),
+    "ask.write": m(async (plugin, _p, name) => apps.askWrite(plugin, await name())),
+    "end.write": m(async plugin => { await apps.endWrite(plugin); return after(plugin); }),
+    wake: m(async (plugin, p) => { await apps.wake(plugin, p.on === true); return {}; }),
+    "write.start": m(async (plugin, p) => apps.startWrite(plugin, p)),
+    "write.type": m(async (plugin, p) => { await apps.typeWrite(plugin, p.id); return {}; }),
+    "write.clear": m(async (plugin, p) => { await apps.clearWrite(plugin, p.id); return {}; }),
+    "write.state": m(async (plugin, p) => apps.stateWrite(plugin, p.id, p.end === true)),
     run: m(async (plugin, p) => ({ result: await apps.run(plugin, p) })),
   };
 }

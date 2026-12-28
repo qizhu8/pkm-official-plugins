@@ -248,6 +248,9 @@ export class BrowserWindow {
 
   /** Set for a hidden window that is minimized while nobody looks: its page counts as hidden, so it draws nothing. */
   sleeps = false;
+  private awake = false;
+  /** Not minimized although nobody looks, for a moment. */
+  async stayAwake(on: boolean) { this.awake = on; if (this.sleeps) await this.minimize(!on && !this.showing); }
   async minimize(on: boolean) {
     const targetId = this.activeTarget ?? [...this.tabs.keys()][0];
     const { windowId } = await this.cdp.send("Browser.getWindowForTarget", { targetId }, undefined, 5000);
@@ -258,7 +261,7 @@ export class BrowserWindow {
   show(on: boolean) {
     if (this.showing === on) return;
     this.showing = on;
-    if (this.sleeps) void this.minimize(!on).catch(() => undefined);
+    if (this.sleeps) void this.minimize(!on && !this.awake).catch(() => undefined);
     if (on) {
       this.hold("Page", "view");
       for (const s of this.pageSessions()) this.listen(s);

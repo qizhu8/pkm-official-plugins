@@ -15,7 +15,7 @@ const QUIET_MS = 10 * 60_000;
 /** Found this late (the computer slept): not news any more. */
 const LATE_MS = 12 * 60 * 60_000;
 
-export interface Chosen { name: string; kind: Kind; since: number; /** Time of the last message that is dealt with. */ last?: number; /** A new one was seen at. */ fresh?: number; /** The last notice, and its message. */ told?: { at: number; message: number } }
+export interface Chosen { name: string; kind: Kind; since: number; /** Answers are drafted too; else only told. */ draft?: boolean; /** Time of the last message that is dealt with. */ last?: number; /** A new one was seen at. */ fresh?: number; /** The last notice, and its message. */ told?: { at: number; message: number } }
 export interface Heard { chat: string; name: string; kind: Kind; from: string; at: number }
 type Lang = "en" | "zh-hans";
 const SAY = {
@@ -31,15 +31,18 @@ export class Listener {
   private save = () => this.ctx.store.commit({ changes: [{ key: "listen", value: this.kept }] });
   async ids() { return Object.keys((await this.all()).chosen); }
 
-  async put(id: string, chat: Chat | null) {
+  /** Which of the chosen ones get drafts. */
+  async drafted() { return Object.entries((await this.all()).chosen).filter(([, c]) => c.draft).map(([id]) => id); }
+  async put(id: string, chat: Chat | null, draft = false) {
     const k = await this.all();
     if (!chat) {
       delete k.chosen[id];
       k.heard = k.heard.filter(h => h.chat !== id);
     } else if (!k.chosen[id]) {
       if (Object.keys(k.chosen).length >= MOST_CHOSEN) throw new Error(`at most ${MOST_CHOSEN} chats`);
-      k.chosen[id] = { name: chat.name, kind: chat.kind, since: this.now() };
-    }
+      k.chosen[id] = { name: chat.name, kind: chat.kind, since: this.now(), ...(draft ? { draft } : {}) };
+    } else if (draft) k.chosen[id].draft = true;
+    else delete k.chosen[id].draft;
     await this.save();
     await this.notice();
   }
@@ -56,8 +59,9 @@ export class Listener {
   /** The user looks at the page. */
   async seen() { const k = await this.all(); if (k.heard.some(h => h.at > k.seen)) { k.seen = this.now(); await this.save(); } await this.notice(); }
 
-  async hear(looks: Look[]) {
-    const k = await this.all(), now = this.now(), told: Heard[] = [];
+  /** Gives back what is new in chats with drafts. */
+  async hear(looks: Look[]): Promise<Heard[]> {
+    const k = await this.all(), now = this.now(), told: Heard[] = [], draft: Heard[] = [];
     let some = false;
     for (const l of looks) {
       const c = k.chosen[l.id];
@@ -71,15 +75,17 @@ export class Listener {
       done();
       const h: Heard = { chat: l.id, name: c.name, kind: c.kind, from: l.from, at: l.at };
       k.heard.unshift(h);
+      if (c.draft) draft.push(h);
       const quiet = c.told && l.read < c.told.message && now - c.told.at < QUIET_MS;
       if (!quiet) { c.told = { at: now, message: l.at }; told.push(h); }
     }
     const old = k.heard.length;
     k.heard = k.heard.filter(h => now - h.at < KEEP_MS).slice(0, MOST);
-    if (!some && k.heard.length === old) return;
+    if (!some && k.heard.length === old) return draft;
     await this.save();
     if (told.length) { await this.notice(); for (const h of told.slice(0, 3)) await this.phone(h); }
     this.changed();
+    return draft;
   }
 
   /** The mark on the Teams page, for what came since the user looked. Other plugins and agents can read such marks: only a number. */
@@ -99,6 +105,6 @@ export class Listener {
 
   async state() {
     const k = await this.all();
-    return { chosen: Object.entries(k.chosen).map(([id, c]) => ({ id, name: c.name, kind: c.kind })), heard: k.heard.slice(0, 50).map(({ chat: _, ...h }) => h) };
+    return { chosen: Object.entries(k.chosen).map(([id, c]) => ({ id, name: c.name, kind: c.kind, mode: c.draft ? "draft" : "tell" })), heard: k.heard.slice(0, 50).map(({ chat: _, ...h }) => h) };
   }
 }

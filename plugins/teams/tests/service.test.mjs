@@ -173,7 +173,7 @@ async function listening(...chosen) {
   w.chats = CHATS;
   await w.connected();
   await w.run(120);
-  for (const c of chosen) await w.c.listen(c.id, true);
+  for (const c of chosen) await w.c.listen(c.id, "tell");
   w.looks = chosen.map(c => ({ id: c.id, at: w.now - 1000, read: 0, mine: false, from: "Ada" }));
   await w.run(30);
   /** A message now; `read` when the user read it at once elsewhere. */
@@ -219,7 +219,7 @@ test("a chat switched off, seven days, and disconnecting delete what was kept", 
   const [group, person] = CHATS, w = await listening(group, person);
   w.message(group); w.message(person); await w.run(60);
   assert.equal((await w.heard()).length, 2);
-  await w.c.listen(group.id, false);
+  await w.c.listen(group.id, "off");
   assert.ok(!JSON.stringify(w.store).includes("Launch"));
   w.now += 8 * 24 * 60 * MINUTE;
   await w.run(40);

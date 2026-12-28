@@ -5,14 +5,18 @@
   "names": {
     "zh-hans": "Teams"
   },
-  "description": "Optional (Preview): choose Microsoft Teams chats, and PKM tells you when something new is in them, also on your phone with Phone notifications. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. It marks nothing as read and writes nothing. Off by default, every chat off; needs Real Browser. No bot, app registration or admin.",
-  "version": "0.5.0-beta.1",
+  "description": "Optional (Preview): Microsoft Teams with PKM. Write “pkm” in your own Teams chat, from your phone, and PKM answers there how your computers are and what waits for you, and takes your answer. Choose chats, and PKM tells you what is new in them or drafts an answer that you send. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. Everything is off until you switch it on; needs Real Browser. No bot, app registration or admin.",
+  "version": "0.5.0-beta.2",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
   "provides": {
     "capabilities": {
-      "pkm.teams": 1
+      "pkm.teams": 1,
+      "pkm.attention.owner": {
+        "major": 1,
+        "multi": true
+      }
     }
   },
   "requires": {
@@ -26,7 +30,27 @@
         "major": 1,
         "optional": true
       },
+      "pkm.needs": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.model": {
+        "major": 1,
+        "optional": true
+      },
       "pkm.notify.phone": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.portal": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.monitor": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.sync": {
         "major": 1,
         "optional": true
       },
@@ -36,6 +60,9 @@
       }
     }
   },
+  "privileges": [
+    "needs.answer"
+  ],
   "resources": {
     "memoryMb": 128
   },
@@ -51,6 +78,53 @@
     ]
   },
   "contributes": {
+    "tools": [
+      {
+        "name": "teams_status",
+        "description": "Internal: one of the user's own computers asks this one how it is, for an answer in Teams (called by PKM's Portal only; refused otherwise).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "since": {
+              "type": "number"
+            }
+          }
+        },
+        "authorizes": true,
+        "mcpDeferred": true
+      },
+      {
+        "name": "teams_answer",
+        "description": "Internal: one of the user's own computers passes on the user's answer to a request that waits here (called by PKM's Portal only; refused otherwise).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "choice": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "choice",
+            "id"
+          ]
+        },
+        "authorizes": true,
+        "mcpDeferred": true
+      }
+    ],
     "views": [
       {
         "id": "teams",
@@ -67,7 +141,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "7c392c58bd7f7257792651c6a8b531a849ec51562dfcaeccb3e9f474f70a591b",
+    "dist/index.js": "0b0d3803c92424552dbfbb2ae009276da878353e02fac299c560e1381c070adc",
     "ui/app.js": "350249456325ceaac3e40a6415a46fb690c05144f8af2c23d9b3b5973b3cc0e4",
     "ui/index.html": "7832c27746e044ad70fda486888905def4df856e7eca7211b753fc3c664bbf30",
     "ui/locales/en.js": "92c1ec68a66e9044433f1c871255e4e195d68c7cfc188594babee2b9a78fe195",

@@ -52,7 +52,7 @@ function page(big) {
     await put(f, "folders", [{ id: "a1b2c3~Favorites", name: "Project Falcon", folderType: "UserDefined", conversations: chats.slice(0, 2).map(x => ({ id: x.id })) }]);
     const p = await open(`Teams:profiles:react-web-client:${tenant}:${user}:en-us`, { profiles: "mri" });
     await put(p, "profiles", [{ mri: `8:orgid:${guid(90)}`, displayName: "Kim Falcon", email: "kim@example.com", jobTitle: "Merger" }, ...[70, 71, 72].map(n => ({ mri: `8:orgid:${guid(n)}`, displayName: "Zhang Wei", email: "z@example.com" }))]);
-    const m = await open(`Teams:replychain-manager:react-web-client:${tenant}:${user}:en-us`, { replychains: "replyChainId", "replychains-3": "replyChainId" });
+    const m = await open(`Teams:replychain-manager:react-web-client:${tenant}:${user}:en-us`, { replychains: "replyChainId", "replychains-3": ["conversationId", "replyChainId"] });
     await put(m, "replychains-3", chats.slice(0, 12).map(x => ({ replyChainId: x.lastMessage?.id ?? "1", conversationId: x.id, messageMap: { [`8:orgid:${user}_7421`]: { id: "1", content: "the merger", creator: `8:orgid:${user}` } } })));
     localStorage.setItem("msal.token", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2VjcmV0LXNpZ25hdHVyZQ");
     const tree = document.getElementById("tree");
@@ -76,12 +76,47 @@ function page(big) {
     };
     const worker = new Worker("/worker.js");
     await navigator.serviceWorker?.register("/sw.js").then(() => navigator.serviceWorker.ready).catch(() => undefined);
+    // The app Chat: the list, a chat's own page with a box and a Send button, and what Teams sends while one types.
+    const conv = (id, what = "") => `/api/chatsvc/emea/v1/users/ME/conversations/${encodeURIComponent(id)}/messages${what}`;
+    const store = async (id, m, mine, more = {}) => {
+      const x = chats.find(c => c.id === id), at = Number(m.id);
+      const whole = { messagetype: "RichText/Html", ...m, creator: `8:orgid:${mine ? user : guid(77)}`, imDisplayName: mine ? "Alice Zhang" : "Wei Zhang" };
+      Object.assign(x, { lastMessageTimeUtc: at, lastMessage: whole, ...more });
+      await put(c, "conversations", [x]);
+      await put(m2, "replychains-3", [{ replyChainId: String(at), conversationId: id, messageMap: { [`8:orgid:${user}_${at}`]: whole } }]);
+    };
+    const m2 = m;
+    const list = document.getElementById("tree");
+    const line = id => { const e = document.createElement("div"); e.setAttribute("role", "treeitem"); e.innerHTML = `<span data-tid="chat-list-item-title" id="title-chat-list-item_${id}">Alice Zhang</span>`; e.onclick = () => room(id); return e; };
+    document.getElementById("86fcd49b-61a2-4701-b771-54728cd291fb").addEventListener("click", () => { list.replaceChildren(...["48:notes", ...chats.filter(x => x.id.startsWith("19:")).slice(0, 30).map(x => x.id)].map(line)); });
+    const room = async id => {
+      const how = await (await fetch("/how")).json();
+      void fetch("/room", { method: "POST" });
+      main.innerHTML = `<div id="chat-header-${how.changed ? "x" : id}">Alice Zhang</div><div id="message-pane-layout-1"></div><div data-tid="chat-pane-compose-message-footer"><div id="new-message-${how.changed ? "x" : id}" data-tid="ckeditor" role="textbox" contenteditable="true"></div><button data-tid="newMessageCommands-send" disabled></button></div>`;
+      const box = main.querySelector("[contenteditable]"), send = main.querySelector("button");
+      const post = (to, body, by = "") => fetch(conv(to) + by, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      box.oninput = () => {
+        send.disabled = !box.innerText.trim();
+        void post(id, { content: "", messagetype: "Control/Typing" });
+        void post("48:drafts", { content: box.innerHTML, messagetype: "RichText/Html", conversation: id });
+      };
+      if (how.draft) setTimeout(() => { box.innerHTML = `<p>${how.draft}</p>`; send.disabled = false; }, 600);
+      send.onclick = async () => {
+        const html = how.alter ? `<p>${box.innerHTML} and more</p>` : `<p>${box.innerHTML}</p>`, key = String(Math.random()).slice(2);
+        box.innerHTML = ""; send.disabled = true;
+        for (let n = 0; n < (how.twice ? 2 : 1); n++) {
+          const r = await post(id, { content: html, messagetype: "RichText/Html", clientmessageid: key + n, properties: how.attach ? { files: '[{"name":"x"}]' } : { files: "[]", mentions: [] } }, n % 2 ? "" : "?viasw").catch(() => null);
+          if (r?.ok) { const { OriginalArrivalTime: at } = await r.json(); if (!how.lost) setTimeout(() => void store(id, { id: String(at), content: html, clientmessageid: key }, true), how.late ?? 100); }
+        }
+      };
+    };
     for (const id of ["20c3440d-c67e-4420-9f80-0e50c39693df", "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"]) document.getElementById(id)?.addEventListener("click", () => { main.innerHTML = ""; document.getElementById("tree").innerHTML = ""; void fetch("/quiet?" + id.slice(0, 4), { method: "POST" }); });
     setTimeout(openChat, 300);
     // What happens in Teams meanwhile: the test says it, the page stores it.
     setInterval(async () => {
       for (const e of await (await fetch("/happens")).json()) {
         const x = chats.find(c => c.id.startsWith(e.id)), at = Date.now();
+        if (e.html !== undefined) { await store(x.id, { id: String(at), content: e.html }, e.mine !== false); await new Promise(r => setTimeout(r, 5)); continue; }
         Object.assign(x, { lastMessageTimeUtc: at, lastMessage: { ...x.lastMessage, id: String(at), imdisplayname: e.from, from: `8:orgid:${e.mine ? user : guid(77)}`, content: "<p>the salary</p>" }, ...(e.read ? { properties: { consumptionhorizon: `${at};${at};0` } } : {}) });
         const d = e.break ? null : c;
         if (d) await put(d, "conversations", [x]);
@@ -110,16 +145,32 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60 } = {}) {
     if (req.url === "/happens") { const now = JSON.stringify(server.events); server.events = []; res.setHeader("content-type", "application/json"); log.pop(); return res.end(now); }
     if (req.url.endsWith(".js")) { res.setHeader("content-type", "text/javascript"); return res.end(req.url === "/worker.js" ? "onmessage = e => fetch(e.data, { method: 'PUT', body: '{}' })"
       : "addEventListener('install', () => skipWaiting()); addEventListener('activate', e => e.waitUntil(clients.claim())); addEventListener('fetch', e => { if (e.request.url.includes('viasw')) e.respondWith(fetch(e.request)); });"); }
-    if (/^\/(opened|quiet|api|favicon)/.test(req.url)) return res.end("{}");
-    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><button id="20c3440d-c67e-4420-9f80-0e50c39693df"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c"></button><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats})</script>`);
+    if (req.url === "/how") { log.pop(); res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(server.how)); }
+    const to = /\/conversations\/([^/]+)\/messages/.exec(req.url)?.[1];
+    if (to && req.method === "POST") {
+      let body = "";
+      req.on("data", d => { body += d; }).on("end", () => {
+        server.sent.push({ to: decodeURIComponent(to), ...JSON.parse(body) });
+        if (server.how.hang) return;
+        res.statusCode = server.how.status ?? 201;
+        res.setHeader("content-type", "application/json");
+        setTimeout(() => res.end(JSON.stringify({ OriginalArrivalTime: Date.now() })), server.how.slow ?? 0);
+      });
+      return;
+    }
+    if (/^\/(opened|quiet|room|api|favicon)/.test(req.url)) return res.end("{}");
+    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><button id="86fcd49b-61a2-4701-b771-54728cd291fb"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c"></button><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats})</script>`);
   });
-  Object.assign(server, { signIn, chats, events: [] });
+  Object.assign(server, { signIn, chats, events: [], how: {}, sent: [] });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port, at = { host: "127.0.0.1", port };
   return {
     port, log, url: "https://teams.cloud.microsoft/", hosts: { "teams.cloud.microsoft": at, "login.microsoftonline.com": at, "evil.test": at },
     /** A message in a chat, by the start of its id. `mine`, `read`; `break`: Teams stores everything otherwise. */
     happens: e => { server.events.push(e); },
+    /** What Teams' server got, and how Teams behaves: `draft` (the user's own text in the box), `alter`, `attach`, `twice`, `slow`, `hang`, `status`, `late`, `lost`, `changed`. */
+    get sent() { return server.sent; },
+    how: h => { server.how = h; server.sent = []; },
     signIn: how => { server.signIn = how; },
     close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }),
   };

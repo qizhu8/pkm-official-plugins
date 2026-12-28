@@ -4,14 +4,19 @@
  *
  * `step` looks at what is, and does the next thing. It runs every second while something is under way, else once a minute.
  */
-import type { PluginContext } from "@pkm/sdk";
+import { runDetached, type PluginContext } from "@pkm/sdk";
 import pkg from "../package.json" with { type: "json" };
 import { inspect, leaks, WORDS, type Report } from "./check.js";
 import { Listener } from "./listen.js";
 import { attentionOf } from "@pkm/sdk/contracts/attention";
+import { Drafts } from "./draft.js";
+import { OWN, OwnChat } from "./own.js";
+import { messages, type Messages } from "./page.js";
+import { MARK } from "./text.js";
+import { Writer, type WriteNote, type Written } from "./write.js";
 import { chats, QUIET_PAGES, ready, type Chat, type Reading, type Ready } from "./read.js";
 
-const TIMER = "look", LOOK_MS = 60_000, LISTEN_MS = 15_000, SOON_MS = 1000;
+const TIMER = "look", LOOK_MS = 60_000, LISTEN_MS = 15_000, OWN_MS = 5_000, SOON_MS = 1000;
 /** On a sign-in page for this long: Teams wants something of the user. Single sign-on passes through in seconds. */
 const SIGN_IN_MS = 15_000;
 /** In Teams for this long: the user is done in the window PKM opened, and it goes away. */
@@ -35,7 +40,7 @@ interface Kept { on: boolean; since: number; account?: string; starts: Start[]; 
   rest?: { bytes: number; ms: number; cpu: number } | "failed"; quiet?: string }
 interface Browser {
   access: "off" | "asked" | "allowed" | "denied"; browser: { id: string; name: string } | null; window: "closed" | "hidden" | "yours"; page: "app" | "sign-in" | "other" | "loading" | null;
-  since?: number; forSignIn?: boolean; blocked?: boolean; readMarksStopped?: number; allowedAt?: number; stopped?: { at: number; bytes: number | null }; memory?: Memory | null; cpuSeconds?: number | null;
+  since?: number; forSignIn?: boolean; blocked?: boolean; readMarksStopped?: number; allowedAt?: number; stopped?: { at: number; bytes: number | null }; memory?: Memory | null; write?: "off" | "asked" | "allowed" | "denied"; writeSince?: number; sendsStopped?: number; cpuSeconds?: number | null;
 }
 /**
  * `off`; `asked`: waits for the user's yes; `starting`; `on`: Teams shows its chats; `sign-in`: Teams wants the user;
@@ -44,7 +49,7 @@ interface Browser {
  */
 export type Phase = "off" | "asked" | "starting" | "on" | "sign-in" | "window" | "refused" | "no-list" | "changed" | "stopped" | "failed";
 
-export interface Options { now?: () => number; /** Tests: only `step` moves on. */ manual?: boolean; platform?: string }
+export interface Options { now?: () => number; /** Tests: only `step` moves on. */ manual?: boolean; platform?: string; sleep?: (ms: number) => Promise<void> }
 export class TeamsError extends Error { constructor(readonly reason: string, message: string) { super(message); } }
 
 const FRESH = (): Kept => ({ on: false, since: 0, starts: [] });
@@ -73,6 +78,13 @@ export class Connection {
   private oddSince = 0;
   private resting: { since: number; bytes: number; cpu: number; back?: number } | null = null;
   readonly listener: Listener;
+  readonly drafts: Drafts;
+  readonly own: OwnChat;
+  private readonly writer: Writer;
+  /** A chat is open in the hidden page for us: `step` keeps away from it. */
+  private using: Promise<unknown> | null = null;
+  private work: Promise<unknown> = Promise.resolve();
+  private test: { at: number; result: Written } | null = null;
   private stepping: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
@@ -80,7 +92,29 @@ export class Connection {
   constructor(readonly ctx: PluginContext, private readonly o: Options = {}) {
     this.now = o.now ?? Date.now;
     this.listener = new Listener(ctx, this.now, () => this.changed());
+    const sleep = o.sleep ?? ((ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); }));
+    this.writer = new Writer({ ctx, now: this.now, sleep, browser: (method, params, deadlineMs) => this.browser(method, params, deadlineMs), run: (fn, args, timeoutMs) => this.run(fn as (...a: any[]) => Promise<any>, args, timeoutMs) });
+    this.drafts = new Drafts(ctx, this.now, {
+      read: (chat, open) => open ? this.alone(async () => { try { await this.writer.open(chat); await sleep(2500); return await this.stored(chat); } finally { await this.writer.leave(); } }) : this.stored(chat),
+      look: async chat => { const r = await this.run<Reading>(chats, [[chat]], 15_000); return r.ok ? r.looks[0] ?? null : null; },
+      send: (chat, text, newerThan) => this.alone(() => this.writer.send(chat, text, { newerThan })),
+      account: async () => (await this.all()).account ?? "",
+    }, () => this.changed());
+    this.own = new OwnChat(ctx, this.now, text => this.alone(() => this.writer.send(OWN, text)), () => this.changed());
   }
+  private stored = (id: string) => this.run<Messages>(messages, [{ id, mode: "last", after: 0, most: 8 }], 15_000);
+  /** The hidden page for one thing at a time. */
+  private async alone<T>(work: () => Promise<T>): Promise<T> {
+    while (this.using || this.stepping) await (this.using ?? this.stepping)?.catch(() => undefined);
+    if (this.phase !== "on" || this.resting) throw Object.assign(new Error("Teams is not ready in PKM now"), { reason: "NOT_READY" });
+    const now = work();
+    this.using = now;
+    try { return await now; } finally { this.using = null; this.soon(SOON_MS); }
+  }
+  /** Work of PKM's own, one after the other, not as part of whatever call led here. */
+  private later(work: () => Promise<unknown>) { this.work = this.work.then(() => runDetached(async () => { await work(); })).catch(error => this.ctx.log.warn(`Teams: ${String((error as Error).message).slice(0, 200)}`)); }
+  /** Tests: until nothing is under way. */
+  async settled() { await this.work; await this.using; }
 
   private browser = <T>(method: string, params: Record<string, unknown> = {}, deadlineMs = 90_000) => this.ctx.call<T>("pkm.realbrowser.app", method, params, { deadlineMs });
   private async run<T>(fn: (...args: any[]) => Promise<T>, args: unknown[], timeoutMs: number): Promise<T> {
@@ -149,6 +183,8 @@ export class Connection {
   }
   private async off() {
     await this.listener.clear();
+    await this.drafts.clear();
+    await this.own.clear();
     this.resting = null;
     this.kept = FRESH();
     await this.save();
@@ -178,6 +214,7 @@ export class Connection {
   // ---- the next thing ---------------------------------------------------------------------------------------------------------
 
   step(): Promise<void> {
+    if (this.using) return Promise.resolve();
     return this.stepping ??= this.next().catch(error => {
       this.ctx.log.warn(`Teams: ${(error as Error).message}`);
       this.go("failed", String((error as Error).message).slice(0, 200));
@@ -245,8 +282,13 @@ export class Connection {
           return this.soon(LOOK_MS);
         }
         if (this.oddSince) { this.oddSince = 0; await attentionOf(this.ctx).clear(CHANGED); }
-        await this.listener.hear(read.looks);
+        const news = await this.listener.hear(read.looks);
         this.go("on");
+        for (const h of news) this.drafts.want(h.chat, h.name, h.kind, h.at);
+        const next = await this.drafts.follow(read.looks);
+        if (next) this.later(() => this.drafts.make(next));
+        const own = await this.ownChat(b);
+        if (own) return this.soon(whole < START_MS ? SOON_MS * 2 : OWN_MS);
         if (BETA && whole > REST_AT * 60_000 && !kept.rest && kept.diary?.notes.length) return this.takeRest(b, now);
         // At first often: a chat may open, or the account be known, a little later than the list.
         return this.soon(whole < START_MS ? SOON_MS * 2 : ids.length ? LISTEN_MS : LOOK_MS);
@@ -262,6 +304,49 @@ export class Connection {
     } else if (whole > NO_LIST_MS && b.page !== "sign-in") { await this.count(kept, b, "other page", whole); return this.go("no-list"); }
     if (this.phase !== "on" || b.page !== "app") this.go("starting");
     this.soon();
+  }
+
+  /** Looks for commands in the user's own chat. True while it is switched on. */
+  private async ownChat(b: Browser): Promise<boolean> {
+    if (await this.own.asking() && b.write !== "asked") {
+      await this.own.wait(false);
+      if (b.write === "allowed") await this.switchOwn(true);
+    }
+    if (!await this.own.on()) return false;
+    if (b.write !== "allowed") { await this.own.turn(false); return false; }
+    const m = await this.run<Messages>(messages, [{ id: OWN, mode: "commands", after: await this.own.cursor() }], 15_000).catch(() => null);
+    if (m?.ok && m.newest && m.newest.id > await this.own.cursor()) { const { list, newest } = m; this.later(() => this.own.take(list, newest.id)); }
+    return true;
+  }
+  /** The user switches the own chat on or off. The first time PKM asks for the permission to write. */
+  async switchOwn(on: boolean) {
+    if (!on) { await this.own.wait(false); return this.own.turn(false); }
+    if (this.phase !== "on") throw new TeamsError("not-open", "Teams is not ready in PKM now");
+    if (!await this.mayWrite()) return this.own.wait(true);
+    const m = await this.run<Messages>(messages, [{ id: OWN, mode: "commands", after: Number.MAX_SAFE_INTEGER }], 15_000);
+    if (!m.ok) throw new TeamsError("changed", `Teams stores its messages differently: ${m.why}`);
+    await this.own.turn(true, m.newest?.id ?? 0);
+    this.soon(0);
+  }
+  /** Asks for it when it is not there yet. */
+  private async mayWrite(): Promise<boolean> {
+    try {
+      const { write } = await this.browser<{ write: string }>("ask.write");
+      if (this.seen) this.seen.write = write as Browser["write"];
+      this.changed();
+      return write === "allowed";
+    } catch (error) {
+      if (/method|not implemented|unknown/i.test((error as Error).message)) throw new TeamsError("old-browser", "Update Real Browser first (Settings › Plugins)");
+      throw error;
+    }
+  }
+  /** The first real writing: to the user's own chat. */
+  async sendTest() {
+    if (!await this.mayWrite()) return;
+    this.test = null;
+    const result = await this.alone(() => this.writer.send(OWN, `${MARK}test ${new Date(this.now()).toLocaleTimeString("en-GB")} ✓`)).catch((error): Written => ({ state: "not-sent", why: (error as { reason?: string }).reason === "NOT_READY" ? "not-ready" : "failed" }));
+    this.test = { at: this.now(), result };
+    this.changed();
   }
 
   // ---- what it costs, for the check ---------------------------------------------------------------------------------------------
@@ -334,7 +419,8 @@ export class Connection {
       canCheck: BETA && kept.on && ready && !this.resting, canList: this.phase === "on" && !this.resting, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
-      wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, ...await this.listener.state() };
+      canWrite: BETA && this.phase === "on" && !this.resting, write: b?.write ?? "off", writeSince: b?.writeSince ?? null, test: this.test,
+      wait: BETA && kept.on && !kept.rest ? Math.max(1, Math.ceil(REST_AT + 3 - (b?.since ? this.minutes(b, this.now()) : 0))) : 0, ...await this.listener.state(), ...await this.own.state(), ...await this.drafts.state() };
   }
 
   // ---- the chats ----------------------------------------------------------------------------------------------------------------
@@ -351,17 +437,35 @@ export class Connection {
     if (!read.ok) throw new TeamsError("changed", `Teams stores its chats differently: ${read.why}`);
     return read;
   }
-  async listen(id: string, on: boolean) {
-    if (!on) return this.listener.put(id, null);
+  async listen(id: string, mode: "off" | "tell" | "draft") {
+    if (mode !== "draft") await this.drafts.clear(id);
+    if (mode === "off") return this.listener.put(id, null);
+    if (mode === "draft" && !await this.mayWrite() && this.seen?.write === "denied") throw new TeamsError("not-allowed", "You did not allow sending");
     // The name comes from Teams, not from the page that asks.
     const chat = (await this.read(null)).chats.find((c: Chat) => c.id === id);
     if (!chat) throw new TeamsError("no-chat", "Teams does not have this chat any more");
-    await this.listener.put(id, { ...chat, name: chat.name || "?" });
+    await this.listener.put(id, { ...chat, name: chat.name || "?" }, mode === "draft" && chat.kind !== "channel");
     this.soon(0);
+  }
+
+  private async places(): Promise<Record<string, string | number>> {
+    const out: Record<string, string | number> = {};
+    try {
+      const at = this.now(), { parts: p, woke, problem, part } = await this.writer.open(OWN);
+      Object.assign(out, { "writing: the own chat opened": problem ? `no: ${problem}${part ? `, ${part}` : ""}` : "yes", "writing: seconds": Math.round((this.now() - at) / 100) / 10, "writing: the page had to count as shown": woke ? "yes" : "no",
+        "writing: Chat button, lines of the list, lines of this chat": `${p.chatApp}, ${p.lines}, ${p.line}`, "writing: chat headers, with this chat's id": `${p.headers}, ${p.header ? "yes" : "no"}`,
+        "writing: boxes, Send buttons, message panes": `${p.boxes}, ${p.sends}, ${p.panes}`, "writing: the box": p.box === "other" ? "has something in it" : p.box, "writing: Send is on while the box is empty": p.sendOn ? "yes" : "no" });
+      await new Promise(resolve => { setTimeout(resolve, this.o.manual ? 0 : 2500); });
+      const m = await this.stored(OWN);
+      out["writing: messages of the own chat in the data"] = m.ok ? `${m.stored}, with text ${m.list.filter(x => x.text).length}, known as the user's ${m.list.filter(x => x.mine).length} of the last ${m.list.length}` : `no: ${m.why}`;
+    } catch (error) { out["writing: the own chat opened"] = `no: ${(error as { reason?: string }).reason ?? "failed"}`; } finally { await this.writer.leave(); }
+    return out;
   }
 
   /** The check: a text to copy. It holds no name, text, id or address; what looks like one stops it. */
   async check(): Promise<{ text: string }> {
+    // First: whether the parts for writing are there, in the user's own chat. Nothing is written.
+    const places = await this.alone(() => this.places());
     const kept = await this.all();
     const b = this.seen = await this.browser<Browser>("state", { memory: true }, 30_000);
     if (b.window !== "hidden" || b.page !== "app") throw new TeamsError("not-open", "Teams is not open in PKM now");
@@ -372,12 +476,13 @@ export class Connection {
       for (const kind of ["person", "group", "meeting", "channel"]) report.facts[`${kind}: chats, without a name, unread`] = [list.chats, list.chats.filter(c => !c.name), list.chats.filter(c => c.unread)].map(l => l.filter(c => c.kind === kind).length).join(", ");
       report.facts["without a name, active within a year"] = list.chats.filter(c => !c.name && c.at > this.now() - 365 * 86_400_000).length;
     }
+    Object.assign(report.facts, places);
     const bad = leaks(report);
     if (bad.length) {
       this.ctx.log.warn(`Teams check: ${bad.length} lines did not look like structure`);
       throw new TeamsError("not-plain", `The result is not shown: ${bad.length} lines did not look like plain structure. Tell PKM's developers this number.`);
     }
-    return { text: textOf(report, kept, b, pkg.version, this.now()) };
+    return { text: textOf(report, kept, b, pkg.version, this.now(), this.writer.notes) };
   }
 }
 
@@ -390,7 +495,7 @@ function tidy(r: Report): Report {
 }
 
 const mb = (m: { bytes: number; commit?: number | null; rough?: boolean } | null | undefined) => m ? `${Math.round(m.bytes / 1e6)} MB${m.rough ? " (too high: shared memory counted in every process)" : " private"}${m.commit ? `, ${Math.round(m.commit / 1e6)} MB asked for` : ""}` : "unknown";
-function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number): string {
+function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number, notes: WriteNote[]): string {
   const part = (title: string, lines: string[]) => [`## ${title}`, ...(lines.length ? lines : ["nothing found"]), ""];
   const flat = (o: Record<string, unknown>) => Object.entries(o).map(([k, v]) => `${k}: ${v}`);
   return [
@@ -400,6 +505,8 @@ function textOf(r: Report, kept: Kept, b: Browser, version: string, now: number)
       `now, ${Math.round((now - (b.since ?? now)) / 60_000)} minutes after the start: ${mb(b.memory)}`,
       ...DIARY.map(m => { const n = kept.diary?.notes.find(n => n.minute >= m); return `memory after ${m} minutes: ${n ? `${mb(n)}, processor ${n.cpu === null ? "unknown" : `${(n.cpu * 100).toFixed(1)} % of one core since the line before`}; ${n.processes}` : "not yet"}`; }),
       `Teams ended for a minute: ${!kept.rest ? "not yet" : kept.rest === "failed" ? "did not work" : `the browser alone ${mb({ bytes: kept.rest.bytes })}, back after ${(kept.rest.ms / 1000).toFixed(1)} s and ${Math.round(kept.rest.cpu)} s of processor time`}`]),
+    ...part("Messages PKM wrote", [`permission: ${b.write ?? "unknown"}, requests to send that were stopped outside of a write: ${b.sendsStopped ?? 0}`,
+      ...notes.map(n => `${n.own ? "own chat" : "another chat"}: ${n.state}${n.why ? `, ${n.why}` : ""}${n.part ? ` (${n.part})` : ""}; ${n.steps.map(([s, ms]) => `${s} ${(ms / 1000).toFixed(1)} s`).join(", ")}; let out ${n.passed}, stopped ${n.stopped}, answer ${n.status ?? "none"}, found in the data ${n.seen}${n.woke ? ", page shown" : ""}`)]),
     ...part("Not seen by others", [`a chat that Teams opened by itself: ${kept.quiet ?? "unknown"}`, `read marks Teams wanted to send, stopped by PKM: ${b.readMarksStopped ?? 0}`, `another site was stopped: ${b.blocked ? "yes" : "no"}`]),
     ...part("Page", flat(r.page)), ...part("Can the list be made", flat(r.facts)), ...part("Databases", r.databases), ...part("Stores", r.stores),
     ...Object.entries(r.shapes).flatMap(([name, lines]) => part(`Fields of ${name}`, lines)), ...part("Parts of the page", r.marks),

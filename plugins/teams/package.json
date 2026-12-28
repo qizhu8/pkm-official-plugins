@@ -1,7 +1,7 @@
 {
   "name": "@pkm/plugin-teams",
-  "version": "0.5.0-beta.1",
-  "description": "Choose Microsoft Teams chats and be told when something new is in them, through a hidden browser of PKM's own.",
+  "version": "0.5.0-beta.2",
+  "description": "Microsoft Teams with PKM: the own chat as a remote control, news and drafts for chosen chats, through a hidden browser of PKM's own.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -13,7 +13,7 @@
   },
   "pkm": {
     "optional": true,
-    "minKernel": "0.1.0",
+    "minKernel": "0.2.0",
     "platforms": [
       "any"
     ]

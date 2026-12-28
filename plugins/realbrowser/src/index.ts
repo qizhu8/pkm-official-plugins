@@ -313,7 +313,7 @@ async function tendApp(ctx: PluginContext, w: BrowserWindow) {
   if (settle) m.settled = bytes;
   m.overSince = bytes !== null && bytes > appLimit(m.settled ?? null) ? m.overSince ?? now : null;
   const what = judgeApp(m, now);
-  if (what === "keep" || !await mayInterrupt(w)) return;
+  if (what === "keep" || apps.writing(w) || !await mayInterrupt(w)) return;
   notes.set(w.identity.id, { at: now, what: what === "stop" ? "too-large" : "restarted", bytes });
   if (what === "stop") return apps.stop(w, bytes);
   m.lastRestart = now;

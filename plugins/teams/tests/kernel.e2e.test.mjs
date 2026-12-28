@@ -77,7 +77,10 @@ test("connect, check, and nobody else gets in", { skip, timeout: 240_000 }, asyn
     /^visible: false$/m, /^chat headers: 0$/m, /^a chat that Teams opened by itself: left$/m, /^read marks Teams wanted to send, stopped by PKM: 3$/m, /^now, 0 minutes after the start: \d+ MB private/m, /Teams:conversation-manager:react-web-client:\?/, /conversations: 68 records, key id, 1 indexes/, /replychains-#: 12 records/, /^displayName: in 4 of 4: text 4/m, /its keys are person id 8:orgid/, /^chatTitle\.shortTitle: in \d+ of/m,
     /^messageMap\.\*\.content: in 12 of 12: text 12/m, /^lastMessage\.imdisplayname: in \d+ of \d+: text/m, /^chats: chat id 19:…@thread\.tacv2 \/ /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
   // Teams opened a chat by itself: on a hidden page, left at once for the page Calls; and nobody was told that it was read.
-  assert.deepEqual(teams.log.filter(l => /\/(opened|quiet|clicked)/.test(l)), ["POST teams.cloud.microsoft/opened?visible=hidden", "POST teams.cloud.microsoft/quiet?20c3"]);
+  // The check itself shows the own chat in the hidden page, and leaves it too. It writes nothing.
+  assert.deepEqual(teams.log.filter(l => /\/(opened|quiet|clicked|room)/.test(l)), ["POST teams.cloud.microsoft/opened?visible=hidden", "POST teams.cloud.microsoft/quiet?20c3", "POST teams.cloud.microsoft/room", "POST teams.cloud.microsoft/quiet?20c3"]);
+  for (const fact of [/^writing: the own chat opened: yes$/m, /^writing: boxes, Send buttons, message panes: 1, 1, 1$/m, /^writing: chat headers, with this chat's id: 1, yes$/m, /^writing: the box: empty$/m, /^permission: off, /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
+  assert.deepEqual(teams.sent, []);
   assert.deepEqual(teams.log.filter(l => /consumptionhorizon/.test(l)), []);
 
   // Agents and the user's older grants do not reach it; the user can.
@@ -117,10 +120,10 @@ test("choose chats, and be told what is new in them", { skip, timeout: 240_000 }
   let s = await tm("state");
   assert.deepEqual([s.chosen, s.heard], [[], []], "all off");
   const group = by("Alice Zhang 3") ?? chats.find(c => c.id.startsWith("19:a1b2c33@")), person = by("Alice Zhang 1"), other = by("Alice Zhang 2");
-  await tm("listen", { id: group.id, on: true });
-  s = await tm("listen", { id: person.id, on: true });
+  await tm("listen", { id: group.id, mode: "tell" });
+  s = await tm("listen", { id: person.id, mode: "tell" });
   assert.deepEqual(s.chosen.map(c => c.name).sort(), [group.name, person.name].sort());
-  await assert.rejects(tm("listen", { id: "19:invented@thread.v2", on: true }), /does not have this chat/);
+  await assert.rejects(tm("listen", { id: "19:invented@thread.v2", mode: "tell" }), /does not have this chat/);
   await new Promise(r => setTimeout(r, 4000));
   // In a chosen one; in one that is off; one's own; one that was read elsewhere at once.
   teams.happens({ id: group.id, from: "Wei Zhang" });
@@ -150,6 +153,55 @@ test("choose chats, and be told what is new in them", { skip, timeout: 240_000 }
   assert.deepEqual(s.heard, []);
   s = await tm("disconnect");
   assert.deepEqual([s.chosen, s.heard], [[], []]);
+});
+
+test("writing: a second yes, exactly one message, and nothing that is not certain is sent again", { skip, timeout: 280_000 }, async t => {
+  const { teams, rb, tm, own, allow, phase, kernel } = await setup(t, {});
+  await tm("connect", { browser: own.id });
+  await allow();
+  await phase("on");
+  const texts = () => teams.sent.map(m => `${m.to}: ${m.content.replace(/<[^>]*>/g, "")}`), result = async () => (await tm("state")).test?.result;
+  const test = async how => { teams.how(how); await tm("test"); return result(); };
+  // Without the second yes nothing can leave, whatever a script in the page does.
+  teams.how({});
+  let s = await tm("test");
+  assert.deepEqual([s.write, s.test], ["asked", null]);
+  const card = await until("the second question", async () => (await kernel().call("approvals.list", { state: "pending" })).approvals.find(a => a.action === "realbrowser.app.write"));
+  assert.match(card.title, /^Teams \(pkm\.teams\) wants to send messages in Microsoft Teams as you$/);
+  assert.equal(card.detail.lasts, "until-ended");
+  await kernel().call("approvals.decide", { id: card.id, decision: "approve" });
+  await until("the permission", async () => (await tm("state")).write === "allowed");
+
+  assert.equal((await test({})).state, "sent");
+  assert.equal(teams.sent.length, 1);
+  assert.match(texts()[0], /^48:notes: PKM: test \d\d:\d\d:\d\d ✓$/);
+  assert.equal(teams.sent.some(m => /Typing/.test(m.messagetype) || m.to === "48:drafts"), false, "nobody sees that PKM types, and no draft is synced");
+  // Nothing is open afterwards.
+  assert.match(teams.log.filter(l => /\/(room|quiet)/.test(l)).at(-1), /quiet/);
+
+  assert.deepEqual([(await test({ slow: 4000, late: 3000 })).state, teams.sent.length], ["sent", 1]);
+  let r = await test({ draft: "my own half sentence" });
+  assert.deepEqual([r.state, r.why, teams.sent.length], ["not-sent", "draft", 0], "what the user has in the box stays");
+  r = await test({ alter: true });
+  assert.deepEqual([r.state, r.why, r.part, teams.sent.length], ["not-sent", "stopped", "another text", 0]);
+  r = await test({ attach: true });
+  assert.deepEqual([r.state, r.part, teams.sent.length], ["not-sent", "something is attached", 0]);
+  assert.deepEqual([(await test({ twice: true })).state, teams.sent.length], ["sent", 1]);
+  r = await test({ status: 403 });
+  assert.deepEqual([r.state, r.why, teams.sent.length], ["not-sent", "failed", 1]);
+  r = await test({ changed: true });
+  assert.deepEqual([r.state, r.why, r.part, teams.sent.length], ["not-sent", "changed", "the chat's id", 0]);
+  r = await test({ hang: true });
+  assert.deepEqual([r.state, teams.sent.length], ["unknown", 1]);
+  await new Promise(x => setTimeout(x, 5000));
+  assert.equal(teams.sent.length, 1, "never again by itself");
+  const { text } = await tm("check");
+  assert.match(text, /^own chat: unknown; list \d+\.\d s, open .*let out 1, stopped 0, answer none, found in the data 0/m);
+  for (const secret of [...SECRETS, "half sentence", "test 1"]) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `"${secret}" is in the check`);
+
+  // Given back: nothing leaves, reading goes on.
+  await kernel().call("plugins.disable", { id: "pkm.teams" }).catch(() => undefined);
+  assert.equal((await rb("state")).identities.find(i => i.id === own.id).usedBy, "pkm.teams");
 });
 
 test("a sign-in opens a window once, which goes by itself; a refusal without a window is said", { skip, timeout: 240_000 }, async t => {
