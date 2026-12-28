@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-teams",
-  "version": "0.4.0-beta.1",
+  "version": "0.4.0",
   "description": "Microsoft Teams for PKM through a hidden browser of its own: connect, and check what can be read.",
   "type": "module",
   "private": true,

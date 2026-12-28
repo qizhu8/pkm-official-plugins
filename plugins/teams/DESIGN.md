@@ -1,6 +1,6 @@
 # Teams for PKM: design
 
-Status: the connection and the check are built (0.4.0-beta.1). Everything under *Next* waits for the check's result on a real
+Status: the connection and the check are built (0.4.0). Everything under *Next* waits for the check's result on a real
 account. What is said about Teams' own data comes from two open-source projects and is not verified yet.
 
 **What it is.** Teams on the web in a hidden browser that PKM owns (Real Browser, `pkm.realbrowser.app`), signed in as the user. A

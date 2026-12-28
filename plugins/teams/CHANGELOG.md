@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0-beta.1
+## 0.4.0
 
 - **PKM no longer uses your Teams window.** It opens Teams on the web in a hidden browser of its own (Real Browser 0.9.0), so you can
   go on working. One button: Connect Teams. A window appears only when Teams asks for something.

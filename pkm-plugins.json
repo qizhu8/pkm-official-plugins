@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 33,
+  "sequence": 34,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.9.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "0f72858dafeedfc99a011f10c9f43179da7fa77d84fc0b036fde3368c7655383",
+            "size": 302797,
+            "path": "artifacts/pkm.realbrowser-0.9.0.tgz"
+          },
+          "manifestSha256": "73c847e41d0fa4a85c5c9fa50b3630b2e7ec7c7eabd705bac0bdd6f4563d2cc0",
+          "changelog": "- **A browser for another PKM plugin** (`pkm.realbrowser.app`), first for Teams. You allow it once. It runs without a window, opens\n  only that app and Microsoft's sign-in, and only that plugin can read its page. Agents and other plugins cannot use it. Open it\n  as a window at any time: the hidden one makes room and comes back when you close it.",
+          "publishedAt": "2026-12-28T00:48:45.632Z"
+        },
         {
           "version": "0.8.1",
           "minKernel": "0.1.0",
@@ -909,9 +926,26 @@
     {
       "id": "pkm.teams",
       "name": "Teams",
-      "description": "Optional (Preview): write “pkm status” in your own Microsoft Teams chat, from your phone, and PKM answers there: your computers, what runs, what is wrong and what waits for you. View only, off by default. It reads and writes only that chat, in the Teams app you are signed in to on a Windows computer that is on, with Desktop Control. No bot, app registration or admin.",
+      "description": "Optional (Preview): Microsoft Teams for PKM. PKM opens Teams in a hidden browser of its own, signed in as you, and never touches your Teams window. This version connects and checks what PKM can read; choosing the chats PKM listens to comes next. Off by default; needs Real Browser. No bot, app registration or admin.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.4.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "9b25c8f1ff06c6300d44a8a6a867aa98d52bf93f92cc47f5b948d54aad541d5e",
+            "size": 129919,
+            "path": "artifacts/pkm.teams-0.4.0.tgz"
+          },
+          "manifestSha256": "e57525362714ab8da6ab690bf30a166007713c7672c0fd5989683dd00094a68c",
+          "changelog": "- **PKM no longer uses your Teams window.** It opens Teams on the web in a hidden browser of its own (Real Browser 0.9.0), so you can\n  go on working. One button: Connect Teams. A window appears only when Teams asks for something.\n- Settings show the account it is connected with, and **Check what PKM can read**: counts and field names to copy, no names or\n  messages. The next version is built on its result.\n- **`pkm status` in your own chat is gone for now**, with the permission for Desktop Control. After the update Teams is off.",
+          "publishedAt": "2026-12-28T00:48:45.632Z"
+        },
         {
           "version": "0.3.1",
           "minKernel": "0.3.0",
@@ -992,6 +1026,13 @@
       "name": "Browser",
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.12.0",
+          "plugins": {
+            "pkm.realbrowser": "0.9.0"
+          },
+          "changelog": "pkm.realbrowser 0.9.0"
+        },
         {
           "version": "1.11.0",
           "plugins": {
@@ -1331,5 +1372,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T00:32:57.402Z"
+  "generatedAt": "2026-12-28T00:48:45.632Z"
 }
