@@ -47,16 +47,25 @@ covers more apps than the card named. After *Don't allow*, another machine canno
 
 ## Several screens
 
-- PKM works on **one screen at a time**: the one with the window it uses. When its app opens on another screen, it changes
-  over, and frame, task list and pointer go along. The model gets the list of screens (number, size, titles of the windows
-  on each) and can ask to see another one, but pictures and window contents only of the screen it works on.
-- With more than one screen the permission card has one more line, *Screen: where the app opens · 1 (left) · 2 (right)*. With a
-  number PKM brings the windows of its task there and works only there. The numbers follow Windows' display names; they are
-  meant to be the ones of Settings › Display › Identify.
-- **Cards appear on the screen where your mouse is.** On each screen without the task list, a small line says *PKM is working on
-  screen 2 · Press Esc twice to stop*; clicks go through it.
-- Screens may differ in size, scaling and rotation and lie left of or above the main one. When one is plugged in or out or
-  the laptop is closed, nothing is clicked at an old place: PKM looks again. If the chosen screen is gone, it pauses and says so.
+- **A task has one screen**: the one where you clicked *Allow*, or the one you chose on the card (*Screen: where you click Allow · 1
+  (left) · 2 (right)*, only with more than one screen). Frame, task list and pointer are there, and the model gets pictures and
+  window contents of that screen only; of the others the list (number, size, titles of the windows). It can ask to see another one,
+  unless you chose.
+- **You never have to drag a window over.** A window PKM opens on another screen is brought to the task's screen, before PKM looks at it
+  or works in it: as large as it looked (screens may have different scales), smaller if it would not fit, maximized again if it was.
+  The task list says *moved the window to this screen*.
+- **Your own windows stay where they are, unless the task needs one** (*open Outlook*). That one comes over, and goes back exactly to
+  where it was when the task is done; not if you moved it since, and not after an emergency stop. If your browser only has windows on
+  other screens, a page gets a new window instead. New windows stay when the task ends.
+- A window that cannot be moved, or goes back by itself twice: PKM goes along to its screen; not when you chose a screen.
+- **You put a window of the task on another screen**: PKM goes on there by itself after two seconds without input, and never moves that
+  window again. Only dragging it by its title with the mouse counts, as Windows reports it. Any click, wheel or key, a drag on the
+  same screen, a window that is not the task's, or a touchpad Windows does not name pauses until *Resume*, as always.
+- **Cards appear on the screen where your mouse is.** On each other screen a small line says *PKM is working on screen 2 · Press Esc
+  twice to stop*, and while a program starts, that its window will be brought away from there; clicks go through it. The numbers
+  follow Windows' display names; they are meant to be the ones of Settings › Display › Identify.
+- When a screen is plugged in or out or the laptop is closed, nothing is clicked at an old place: PKM looks again. If the chosen screen
+  is gone, it pauses and says so.
 
 ## Task list
 
@@ -151,8 +160,11 @@ window that came up meanwhile.
 
 ## What it costs
 
-Each step is one call of the model. The card and `desktop_task_status` say what a task used (*9 steps, 4 with a picture, about
-38,000 tokens*; "about" when the model does not report it), and each step's tokens. The limit is 200,000 tokens per task; the
+Each step is one call of the model. The task list, the last card and PKM Chat's card say it in one line: the **Copilot credits** that
+GitHub Copilot reported for the calls, and the model (*1.24 credits · GitHub Copilot, Auto*). Calls, pictures, tokens and the share of
+the task's limit are in the details of PKM Chat's card and in `desktop_task_status`. Nothing is guessed: if Copilot reports credits for only
+some calls it says *at least*, for none *Credits not reported*. Models that are not billed through Copilot show their tokens. With *Auto*
+the model is named only if Copilot says which one answered; through VS Code it does not. The limit is 200,000 tokens per task; the
 model is told at 80 %. Three tasks, replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
 width × height / 750; `tests/cost.test.mjs`; the windows are modelled after real ones):
 
@@ -180,10 +192,12 @@ file of `desktop.helpers` for this platform, re-checking its SHA-256 at every st
 the plugin or PKM).
 
 Helper protocol: one JSON message per line on stdin/stdout — `hello` (with the screens), `check` (draws a card unseen),
-`session.begin` (`screen`: only this one; `places`: where the user had the task list), `observe` (`image {what: none|window|screen|area}`,
+`session.begin` (`screen`: only this one, else the one with the pointer; `places`: where the user had the task list), `observe` (`image {what: none|window|screen|area}`,
 `screen`: look at this one), `probe`, `open.check` (what `open` would start and whether it may), `act`, `panel` (`{stop, title, steps: [{state: done|failed|now|next, text}]}`), `card`, `card.hide`,
-`overlay`, `control` (`handoff`: the user is at work, look at nothing until `resume`), `session.end`, `exit`; events `ready`, `takeover`,
-`stop`, `resume`, `card` (with the `options` chosen on it), `place` (the user moved or opened the task list), `lock`, `unlock`, `warning`, `error`. `--backend sim` runs a scripted fake desktop (tests,
+`overlay`, `control` (`handoff`: the user is at work, look at nothing until `resume`), `session.end` (`putBack`: the user's windows
+where they were), `exit`; events `ready`, `takeover`,
+`stop`, `resume`, `card` (with the `options` chosen on it), `place` (the user moved or opened the task list), `moved` (PKM brought a
+window to the task's screen), `goes-on` (the user put a window on another screen; `resume` by `drag` follows), `lock`, `unlock`, `warning`, `error`. `--backend sim` runs a scripted fake desktop (tests,
 Linux); `--release` only lets go of modifier keys and mouse buttons that are down.
 
 The overlay is plain data in `helper/src/core/overlay.rs`: commands and timers go in, window operations and drawing steps
@@ -222,7 +236,7 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 | Tool | |
 |---|---|
 | `desktop_task {goal, context?, apps?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. |
-| `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, result, `usage` (steps, pictures, tokens); waits up to 100 s for a change. |
+| `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, result, `usage` (`text` in one line, `details`, steps, pictures, tokens, `copilotCredits`, `answeredBy`); waits up to 100 s for a change. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it also answers a question the task asked, when the status says `youMayAnswer`. |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
 
@@ -301,6 +315,11 @@ line and list, dragged to the left edge and scrolled, *Your turn*, the countdown
 a second screen, in English and Chinese; `open` with Notepad and a text file. Wine reports the place of a second monitor wrongly,
 so clicks on it were not tried.
 
+**Run under Wine 9.22** (0.6.0-beta.2, a test build that takes the left and right half of one screen for two, by hand): Notepad opens on
+the left and is brought to the right within half a second; the user's own Notepad comes over, made narrower to fit, and goes back
+exactly; dragged by its title to the other half, the task goes on there after two seconds. Wine does not send Windows' events for a
+moved window; its events for the captured mouse stood in for them.
+
 **Run under Wine 9.22** (0.4.0, the shipped `win32-x64` program at 100 % and 200 %, on a white and a black page; by hand):
 the task bar and both request cards in English and Chinese, with long texts and odd messages; real clicks on *Done*, *Move
 card* and *Stop*; the active window stays active; no image and no pause while a step is the user's; the overlay is not in
@@ -312,10 +331,9 @@ clicks, movement, keys and posted messages from another program (refused on the 
 focus and typing in Notepad, errors put into the overlay on purpose, and a whole task on PKM 5.1.35's Windows kernel,
 also with the helper ended by `taskkill`.
 
-**Not run on real Windows yet** (0.6.0; 0.5.0 was used on a real PC with one of two screens): several real monitors with their numbers,
-scaling and rotation, windows moved between them, a screen unplugged; dragging and scrolling the task list with a touchpad;
-leaving the overlay out of PKM's pictures without flicker (Wine only hides it), and the user's own screenshots; `open` with Edge
-and the default programs; bringing a window to the front from VS Code.
+**Not run on real Windows yet** (0.6.0-beta.1 did a whole task on a real PC with two screens): bringing windows over between real
+screens, also with different scales and maximized ones, and back; going on after the user dragged a window (Edge, Notepad);
+screens with other rotation, a screen unplugged; a touchpad; leaving the overlay out of PKM's pictures without flicker.
 
 **To watch on the first real run**: Windows must keep PKM's mark on the agent's own input. If it does not, the agent
 pauses itself at its first step; the log then says "paused by … input without a device, … ms after its own input".

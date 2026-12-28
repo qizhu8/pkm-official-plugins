@@ -17,6 +17,7 @@ mod crash;
 #[cfg(windows)]
 mod win;
 
+use crate::core::drag::UserDrag;
 use crate::core::engine::{self, Mapping};
 use crate::core::frame;
 use crate::core::guard::{EscEsc, InputFrom, Interrupt, MouseMotion, Stop};
@@ -24,6 +25,7 @@ use crate::core::held::{self, Held};
 use crate::core::motion::Speed;
 use crate::core::open::{self, Shell, Verdict};
 use crate::core::overlay::{Cmd, Scene, View, Win};
+use crate::core::placement::{self, Placed};
 use crate::core::report::{self, lock};
 use crate::core::screens::{self, Ahead, Monitor, Step, Workplace};
 use crate::core::{now_ms, policy, Desktop, Point, Rect, WindowInfo};
@@ -52,6 +54,8 @@ pub trait Overlay: Send + Sync {
     /// The agent is about to point at `targets`: the task list is out of the way when this returns, until `back`.
     fn make_way(&self, targets: &[Point]);
     fn back(&self);
+    /// PKM opens a program: the lines on the other screens say that its window will be brought away from there.
+    fn opening(&self, on: bool);
     /// The user drags the task list or a card now.
     fn held(&self) -> bool;
     /// Where the user had the task list with which screens (`{<layout>: place}`).
@@ -125,6 +129,9 @@ impl Overlay for Recorded {
     }
     fn back(&self) {
         self.apply(Cmd::Back);
+    }
+    fn opening(&self, on: bool) {
+        self.apply(Cmd::Opening(on));
     }
     fn held(&self) -> bool {
         lock(&self.view).0.is_held()
@@ -237,6 +244,10 @@ pub struct Shared {
     /// When a mouse movement, and nothing else, paused the agent.
     moved_at: AtomicU64,
     watch: Mutex<(EscEsc, MouseMotion)>,
+    /// The user puts a window of the task on another screen.
+    drag: Mutex<UserDrag>,
+    /// The screen it was on when they took it.
+    drag_from: Mutex<String>,
     /// The last picture's mapping (its px ↔ screen px).
     mapping: Mutex<Mapping>,
     /// The window the agent worked in when the user was asked something: it comes back if they answered in PKM, which is then
@@ -321,6 +332,7 @@ impl Shared {
             s.paused = true;
         }
         self.interrupt.raise(Stop::Takeover);
+        self.overlay.opening(false);
         self.overlay.point(None);
         self.overlay.target(None);
         self.status_text("paused");
@@ -376,14 +388,90 @@ impl Shared {
         if from == InputFrom::Device {
             self.last_physical.store(now, Ordering::SeqCst);
         }
-        if over_overlay || now < self.grace_until.load(Ordering::SeqCst) {
+        if over_overlay {
+            if button_or_wheel {
+                self.drag_over();
+            }
+            return;
+        }
+        if now < self.grace_until.load(Ordering::SeqCst) {
             return;
         }
         let moved = lock(&self.watch).1.delta(dx, dy, now);
         if moved || button_or_wheel {
             self.last_physical.store(now, Ordering::SeqCst);
+            let running = self.runs();
             self.taken_over(if button_or_wheel { "click" } else { "mouse" }, from);
+            if !button_or_wheel {
+                self.note_drag(|d| d.moved(now, running));
+            }
         }
+    }
+
+    /// Whether the agent has the computer now.
+    fn runs(&self) -> bool {
+        let s = lock(&self.session);
+        s.active && !s.paused
+    }
+
+    /// A button went down or the wheel turned, before `physical_mouse` hears of it. `left`: only the left button.
+    pub fn physical_press(&self, left: bool, from: InputFrom) {
+        let (now, running) = (now_ms(), self.runs());
+        self.note_drag(|d| d.pressed(now, left && from == InputFrom::Device, running));
+    }
+
+    fn note_drag(&self, change: impl FnOnce(&mut UserDrag)) {
+        let waited = {
+            let mut d = lock(&self.drag);
+            let before = d.waits();
+            change(&mut d);
+            before && !d.waits()
+        };
+        if waited {
+            self.emit(json!({ "event": "goes-on", "soon": false }));
+        }
+    }
+
+    fn drag_over(&self) {
+        self.note_drag(UserDrag::over);
+    }
+
+    /// Windows starts (`begins`) or ends to move or resize a window by its frame. Never waits for the desktop: called by the
+    /// thread that watches the user's input.
+    pub fn window_moves(self: &Arc<Self>, begins: bool, id: isize, info: &WindowInfo, rect: Rect, monitors: &[Monitor]) {
+        let now = now_ms();
+        let at = screens::of_window(monitors, rect).map(|m| m.name.clone()).unwrap_or_default();
+        let ours = lock(&self.session).active && self.may(info) && lock(&self.workplace).0.belongs(id, &info.app);
+        if begins {
+            if lock(&self.drag).started(now, id, ours) {
+                *lock(&self.drag_from) = at;
+                // Right after Allow or Resume their hand does not count yet; this does.
+                self.pause(json!({ "event": "takeover", "reason": "mouse" }));
+            }
+            return;
+        }
+        let elsewhere = at != *lock(&self.drag_from);
+        let theirs = lock(&self.drag).ended(now, id, elsewhere);
+        // By the agent's own mouse too: a task may be to put a window somewhere.
+        if !ours || !theirs && !self.busy.load(Ordering::SeqCst) || !theirs && !elsewhere {
+            return;
+        }
+        lock(&self.workplace).0.put_by_user(monitors, id, rect);
+        // The frame and the list go along; their hand is on the title.
+        self.overlay.screens(monitors, &at, Point { x: rect.x + 40, y: rect.y + 10 });
+        if !theirs || !elsewhere {
+            return;
+        }
+        self.emit(json!({ "event": "goes-on", "soon": true }));
+        let shared = self.clone();
+        std::thread::spawn(move || {
+            while lock(&shared.drag).waits() {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                if lock(&shared.drag).quiet(now_ms()) {
+                    shared.emit(json!({ "event": "resume", "by": "drag" }));
+                }
+            }
+        });
     }
 
     /// The user's key press (`from`: never ours): Esc twice stops, Ctrl+Alt+Space stops, Ctrl+Alt+P pauses or resumes
@@ -392,6 +480,7 @@ impl Shared {
         use crate::core::keys::*;
         let now = now_ms();
         self.last_physical.store(now, Ordering::SeqCst);
+        self.drag_over();
         if ctrl && alt && vk == VK_SPACE {
             let active = lock(&self.session).active;
             if active { self.stop("shortcut") } else { self.emit(json!({ "event": "shortcut" })) }
@@ -417,7 +506,7 @@ impl Shared {
     }
 
     /// Whether the task may work in this window.
-    fn may(&self, w: &WindowInfo) -> bool {
+    pub fn may(&self, w: &WindowInfo) -> bool {
         let s = lock(&self.session);
         !w.own && !policy::everywhere(w) && policy::refusal(w, &s.blocked, &s.allowed).is_none() && policy::outside(w, &s.only).is_none()
     }
@@ -436,6 +525,17 @@ impl Shared {
         }
     }
 
+    /// The user had the computer until now: where they put things is right.
+    fn had_by_user(&self) {
+        let paused = { let s = lock(&self.session); s.active && s.paused };
+        let Ok(desktop) = self.desktop.try_lock() else { return };
+        if paused {
+            let windows: Vec<_> = desktop.windows().into_iter().map(|(id, w, r)| (id, w.app, r)).collect();
+            lock(&self.workplace).0.resumed(&desktop.monitors(), &windows, desktop.front().map(|f| f.id));
+            self.arrange(desktop.as_ref());
+        }
+    }
+
     /// Tell the overlay where the screens are and which one is the agent's.
     fn arrange(&self, desktop: &dyn Desktop) {
         let monitors = desktop.monitors();
@@ -444,45 +544,86 @@ impl Shared {
         self.overlay.screens(&monitors, &agent, desktop.cursor());
     }
 
-    /// Before a look, and after the agent brought a window up: go along with the window it works in, or bring that window
-    /// to the screen the user chose. The screen it works on now; an error when only the user can say how to go on.
+    /// The window in front, as far as the task goes, and its program.
+    fn ahead(&self, desktop: &dyn Desktop) -> (Option<Ahead>, String) {
+        let info = desktop.foreground();
+        let front = desktop.front().map(|f| Ahead { id: f.id, rect: f.rect, movable: !policy::fixed(&info), usable: self.may(&info) });
+        (front, info.app)
+    }
+
+    /// Before a look, and after the agent brought a window up: work on the task's screen and bring there what belongs to the
+    /// task; go along with what cannot be moved. The screen it works on now; an error when only the user can say how to go on.
     fn follow(&self, desktop: &mut dyn Desktop) -> Result<Monitor, String> {
         let monitors = desktop.monitors();
-        let info = desktop.foreground();
-        let (blocked, allowed, only) = {
-            let s = lock(&self.session);
-            (s.blocked.clone(), s.allowed.clone(), s.only.clone())
-        };
-        let ahead = |desktop: &dyn Desktop| desktop.front().map(|f| Ahead { id: f.id, rect: f.rect, movable: !policy::fixed(&info),
-            usable: !policy::everywhere(&info) && policy::refusal(&info, &blocked, &allowed).is_none() && policy::outside(&info, &only).is_none() });
-        let front = ahead(desktop);
-        let step = {
-            let mut w = lock(&self.workplace);
-            w.1 = monitors.clone();
-            w.0.follow(&monitors, front)
-        };
-        match step {
-            Step::Stay => {}
-            Step::Changed => self.arrange(desktop),
-            Step::Bring(window, to) => {
-                // It stays where it is, unseen, when Windows does not let it be moved; the model is told where it is.
-                if let Err(e) = desktop.bring(window, to) {
-                    self.emit(json!({ "event": "warning", "warning": format!("a window could not be brought to the chosen screen: {e}") }));
+        for _ in 0..3 {
+            let (front, app) = self.ahead(desktop);
+            let step = {
+                let mut w = lock(&self.workplace);
+                w.1 = monitors.clone();
+                w.0.follow(&monitors, front, &app)
+            };
+            match step {
+                Step::Stay => break,
+                Step::Changed => {
+                    self.arrange(desktop);
+                    break;
                 }
-                let front = ahead(desktop);
-                lock(&self.workplace).0.brought(&monitors, front);
-            }
-            Step::Gone => {
-                self.arrange(desktop);
-                self.pause(json!({ "event": "takeover", "reason": "screen-gone" }));
-                return Err("screen-gone: the screen this task works on is not there any more; the user decides how it goes on".into());
+                Step::Bring(window) => self.bring(desktop, window),
+                Step::Gone => {
+                    self.arrange(desktop);
+                    self.pause(json!({ "event": "takeover", "reason": "screen-gone" }));
+                    return Err("screen-gone: the screen this task works on is not there any more; the user decides how it goes on".into());
+                }
             }
         }
         lock(&self.workplace).0.current(&monitors).cloned().ok_or_else(|| "no screen is on".to_string())
     }
 
+    /// PKM opened this window or needs it.
+    fn uses(&self, desktop: &mut dyn Desktop, id: isize) {
+        let monitors = desktop.monitors();
+        let Some((_, info, rect)) = desktop.windows().into_iter().find(|(w, ..)| *w == id) else { return };
+        let wants = {
+            let mut w = lock(&self.workplace);
+            w.0.uses(id);
+            w.0.wants_home(&monitors, &Ahead { id, rect, usable: self.may(&info), movable: !policy::fixed(&info) })
+        };
+        if wants {
+            self.bring(desktop, id);
+        }
+    }
+
+    /// Brings a window of the task to its screen.
+    fn bring(&self, desktop: &mut dyn Desktop, id: isize) {
+        let monitors = desktop.monitors();
+        // The user took over in this moment: their hand may be on this window.
+        if self.interrupt.get() != Stop::None {
+            return;
+        }
+        let Some(home) = lock(&self.workplace).0.home(&monitors).cloned() else { return };
+        let moved = placement::carry(desktop, &monitors, id, &home);
+        if let Err(e) = &moved {
+            self.emit(json!({ "event": "warning", "warning": format!("a window could not be brought to screen {}: {e}", home.number) }));
+        }
+        let done = moved.is_ok();
+        lock(&self.workplace).0.brought(&monitors, id, moved.ok());
+        self.arrange(desktop);
+        if done {
+            self.emit(json!({ "event": "moved", "screen": home.number }));
+        }
+    }
+
+    /// The task is over: the user's own windows go back to where they were, unless somebody touched them since. How many.
+    fn put_back(&self) -> usize {
+        let mut desktop = lock(&self.desktop);
+        let monitors = desktop.monitors();
+        let moved: Vec<(isize, Placed, Placed)> = lock(&self.workplace).0.to_put_back();
+        moved.into_iter().filter(|(id, left, origin)| placement::put_back(desktop.as_mut(), &monitors, *id, *left, *origin)).count()
+    }
+
     /// A physical click on a card button or the status bar. `options`: what is chosen on the card.
     pub fn overlay_click(&self, card: &str, button: &str, options: Value) {
+        self.drag_over();
         self.last_physical.store(now_ms(), Ordering::SeqCst);
         if card == "status" {
             match button {
@@ -502,6 +643,7 @@ impl Shared {
 
     /// Windows session changes: `lock` pauses; `unlock` is only reported.
     pub fn session_event(&self, what: &str) {
+        self.drag_over();
         if what == "lock" {
             self.pause(json!({ "event": "lock" }));
         } else {
@@ -704,9 +846,14 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             let actions: Vec<Value> = p["actions"].as_array().cloned().unwrap_or_default();
             let speed = p["speed"].as_str().and_then(Speed::parse).unwrap_or_else(|| shared.speed());
             let map = *lock(&shared.mapping);
-            let (monitors, within) = {
-                let w = lock(&shared.workplace);
-                (w.1.clone(), w.0.chosen(&w.1).map(|m| m.bounds))
+            // Waiting and opening bring nothing to the front that was not asked for.
+            let hands = actions.iter().any(|a| !matches!(a["type"].as_str().unwrap_or(""), "wait" | "annotate" | "annotate_clear" | "open" | "focus_app" | "handoff"));
+            let (monitors, within, home) = {
+                let mut w = lock(&shared.workplace);
+                if hands {
+                    w.0.acts();
+                }
+                (w.1.clone(), w.0.chosen(&w.1).map(|m| m.bounds), w.0.home(&w.1).map(|m| m.bounds))
             };
             let overlay = &shared.overlay;
             for a in actions.iter().filter(|a| a["type"] == "annotate") {
@@ -715,7 +862,8 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             }
             let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
                 point: &|pt| overlay.point(Some(pt)), on_drag: &|pt| overlay.drag(pt), on_press: &|| overlay.press(), on_target: &|r| overlay.target(r),
-                arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
+                home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
+                bring: &|desktop, id| shared.uses(desktop, id), arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             let outcome = {
                 let mut desktop = lock(&shared.desktop);
@@ -728,6 +876,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             shared.release_held();
         }
         shared.overlay.target(None);
+        shared.overlay.opening(false);
         shared.overlay.back();
         shared.busy.store(false, Ordering::SeqCst);
         shared.emit(match reply {
@@ -773,6 +922,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             }
             shared.interrupt.clear();
             *lock(&shared.working) = None;
+            *lock(&shared.drag) = UserDrag::default();
             *lock(&shared.hashes) = None;
             shared.last_physical.store(now_ms(), Ordering::SeqCst);
             shared.grace_until.store(now_ms() + GRACE_MS, Ordering::SeqCst);
@@ -829,12 +979,14 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "control" => {
             match p["action"].as_str().unwrap_or("") {
                 "pause" => {
+                    shared.drag_over();
                     shared.asking(true);
                     shared.pause(json!({ "event": "paused", "by": "pkm" }));
                     shared.interrupt.raise(Stop::Pause);
                 }
                 // Before the user is asked to do or answer something. No event: PKM asked for it.
                 "handoff" => {
+                    shared.drag_over();
                     shared.asking(true);
                     {
                         let mut s = lock(&shared.session);
@@ -846,6 +998,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     shared.status_text("handoff");
                 }
                 "resume" => {
+                    lock(&shared.drag).over();
+                    shared.had_by_user();
                     {
                         let mut s = lock(&shared.session);
                         (s.paused, s.handed) = (false, false);
@@ -862,6 +1016,10 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(json!({ "ok": true }))
         }
         "session.end" => {
+            lock(&shared.drag).over();
+            // `putBack`: PKM's own end of the task. After an emergency stop nothing on the screen moves any more, nor while the
+            // user has the computer.
+            let back = p["putBack"] == true && { let s = lock(&shared.session); s.active && (!s.paused || s.handed) };
             {
                 let mut s = lock(&shared.session);
                 s.active = false;
@@ -869,7 +1027,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 s.handed = false;
             }
             shared.quit();
-            Ok(json!({ "ended": true }))
+            let back = if back { shared.put_back() } else { 0 };
+            Ok(json!({ "ended": true, "putBack": back }))
         }
         "sim.physical" if shared.backend == "sim" => {
             use crate::core::keys::{VK_ESCAPE, VK_SPACE};
@@ -890,12 +1049,33 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     choice if choice == "copy" || choice.starts_with("option:") || choice.starts_with("scroll:") => shared.overlay.pick(choice),
                     button => shared.overlay_click(p["card"].as_str().unwrap_or(""), button, shared.overlay.options()),
                 },
+                "press" => {
+                    shared.physical_press(true, from);
+                    shared.physical_mouse(0, 0, true, false, from);
+                }
                 "key" => shared.physical_key(b'A' as u16, false, false, from),
                 "drag" => {
                     let (what, at) = (p["what"].as_str().unwrap_or("list"), Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 });
                     let place = shared.overlay.drag_to(what, at);
                     if what == "list" { shared.list_placed(place); }
                     shared.list_touched();
+                }
+                // The user takes a window by its title: the way there, the press, Windows' two events, and where they let go.
+                "window" => {
+                    if p["reach"] != false {
+                        shared.physical_mouse(40, 0, false, false, from);
+                    }
+                    shared.physical_press(true, from);
+                    shared.physical_mouse(0, 0, true, false, from);
+                    let (app, to) = (p["app"].as_str().unwrap_or("").to_string(), (p["x"].as_i64().unwrap_or(0) as i32, p["y"].as_i64().unwrap_or(0) as i32));
+                    let find = |d: &dyn Desktop| d.windows().into_iter().find(|(_, w, _)| w.app.eq_ignore_ascii_case(&app));
+                    let (monitors, Some((id, info, rect))) = ({ let d = lock(&shared.desktop); (d.monitors(), find(d.as_ref())) }) else { return Some(Err(format!("no window of {app}"))) };
+                    shared.window_moves(true, id, &info, rect, &monitors);
+                    if let Some(sim) = lock(&shared.desktop).as_sim() {
+                        sim.place(&app, to.0, to.1);
+                    }
+                    shared.physical_mouse(400, 0, false, false, from);
+                    shared.window_moves(false, id, &info, Rect { x: to.0, y: to.1, ..rect }, &monitors);
                 }
                 "lock" => shared.session_event("lock"),
                 other => return Some(Err(format!("unknown physical input {other}"))),
@@ -909,7 +1089,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "sim.state" if shared.backend == "sim" => {
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone())).unwrap_or_default();
-            Ok(json!({ "overlay": shared.overlay.snapshot(), "log": log, "looks": looks, "captured": captured, "busy": shared.busy.load(Ordering::SeqCst) }))
+            let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
+            Ok(json!({ "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "captured": captured, "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         "sim.fault" if shared.backend == "sim" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -935,7 +1116,9 @@ impl Desktop for SimBox {
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String> { self.0.capture(area) }
     fn front(&self) -> Option<crate::core::Front> { self.0.front() }
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
-    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String> { self.0.bring(window, to) }
+    fn placed(&self, window: isize) -> Option<Placed> { self.0.placed(window) }
+    fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String> { self.0.set_place(window, to, size) }
+    fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String> { self.0.set_maximized(window, on) }
     fn cursor(&self) -> Point { self.0.cursor() }
     fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
@@ -966,22 +1149,13 @@ impl Shell for SimBox {
     fn installed(&self, path: &str) -> bool { self.0.installed(path) }
 }
 
-/// Where a task starts to work: the screen the user chose; else the one with a window it may use, the active one first.
+/// Where a task works: the screen the user chose, else the one where they clicked Allow (their mouse is still there).
 fn begin_on(shared: &Shared, desktop: &dyn Desktop, chosen: Option<u32>) {
     let monitors = desktop.monitors();
-    let (blocked, allowed, only) = {
-        let s = lock(&shared.session);
-        (s.blocked.clone(), s.allowed.clone(), s.only.clone())
-    };
-    let may = |w: &WindowInfo| !w.own && !policy::everywhere(w) && policy::refusal(w, &blocked, &allowed).is_none() && policy::outside(w, &only).is_none();
-    let info = desktop.foreground();
     let front = desktop.front();
-    let active = front.filter(|_| may(&info)).map(|f| f.rect);
-    // With an app limit the app may be open behind something else already.
-    let start = active.or_else(|| (!only.is_empty()).then(|| desktop.windows().into_iter().find(|(_, w, _)| may(w)).map(|(_, _, r)| r)).flatten())
-        .and_then(|r| screens::of_window(&monitors, r));
-    let front = front.map(|f| Ahead { id: f.id, rect: f.rect, usable: true, movable: true });
-    *lock(&shared.workplace) = (Workplace::begin(&monitors, chosen, start, front), monitors.clone());
+    let ahead = front.map(|f| Ahead { id: f.id, rect: f.rect, usable: true, movable: true });
+    let windows = desktop.windows().into_iter().map(|(id, ..)| id).chain(front.map(|f| f.id)).collect();
+    *lock(&shared.workplace) = (Workplace::begin(&monitors, chosen, screens::at(&monitors, desktop.cursor()), ahead, windows), monitors.clone());
     shared.arrange(desktop);
 }
 
@@ -1007,6 +1181,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             }).collect());
         }
         "window" => sim.place(p["app"].as_str().unwrap_or(""), p["x"].as_i64().unwrap_or(0) as i32, p["y"].as_i64().unwrap_or(0) as i32),
+        // Where the next programs open their windows.
+        "opens" => sim.opens_at = Some(Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 }),
         "fixed" => sim.fixed.push(p["app"].as_str().unwrap_or("").into()),
         "pointer" => sim.cursor = Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 },
         "unplug" => sim.unplug(p["number"].as_u64().unwrap_or(0) as u32),
@@ -1139,7 +1315,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
-        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), moved_at: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
+        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), moved_at: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())), drag: Mutex::default(), drag_from: Mutex::default(),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, unwatched: None,
     };
     #[cfg(windows)]

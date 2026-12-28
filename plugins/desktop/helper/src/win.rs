@@ -14,6 +14,7 @@ use crate::core::ink::{compose, Font, Type};
 use crate::core::keys::{self, Key};
 use crate::core::open::Shell;
 use crate::core::overlay::{Cmd, Color, Draw, Op, Scene, Style, View, Win, PINK, PURPLE};
+use crate::core::placement::Placed;
 use crate::core::report::{self, lock};
 use crate::core::screens::{self, Monitor};
 use crate::core::unseen::{self, Curtain};
@@ -548,29 +549,64 @@ impl Desktop for WinDesktop {
         visible(|h| unsafe { GetWindowTextLengthW(h) > 0 && GetAncestor(h, GA_ROOTOWNER) == h }).into_iter().map(|h| (h.0 as isize, window_info(h), bounds_of(h))).collect()
     }
 
-    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String> {
+    fn placed(&self, window: isize) -> Option<Placed> {
         let hwnd = HWND(window as _);
-        let monitor = |p: Point| unsafe { MonitorFromPoint(POINT { x: p.x, y: p.y }, MONITOR_DEFAULTTONEAREST) };
-        let target = monitor(to.center());
         unsafe {
-            let maximized = IsZoomed(hwnd).as_bool();
-            if maximized {
-                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            let resizable = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
-            let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | if resizable { SET_WINDOW_POS_FLAGS(0) } else { SWP_NOSIZE };
-            // Twice: on the way to a screen with another scale many programs change their own size.
-            for _ in 0..2 {
-                SetWindowPos(hwnd, None, to.x, to.y, to.width, to.height, flags).map_err(|e| e.to_string())?;
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            if maximized {
-                let _ = ShowWindowAsync(hwnd, SW_MAXIMIZE);
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) == target { Ok(()) } else { Err("Windows did not move it".into()) }
+            IsWindowVisible(hwnd).as_bool().then(|| Placed { rect: bounds_of(hwnd), maximized: IsZoomed(hwnd).as_bool(), minimized: IsIconic(hwnd).as_bool(),
+                resizable: GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 })
         }
+    }
+
+    fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String> {
+        let hwnd = HWND(window as _);
+        let flags = SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | if size { SET_WINDOW_POS_FLAGS(0) } else { SWP_NOSIZE };
+        let mut frame = RECT::default();
+        unsafe {
+            GetWindowRect(hwnd, &mut frame).map_err(|e| e.to_string())?;
+            // `to` is what shows; the window also has invisible edges to resize it, wider on a larger scale.
+            let (now, frame) = (bounds_of(hwnd), rect_of(frame));
+            if now == to {
+                return Ok(now);
+            }
+            SetWindowPos(hwnd, None, to.x - (now.x - frame.x), to.y - (now.y - frame.y), to.width + frame.width - now.width, to.height + frame.height - now.height, flags).map_err(|e| e.to_string())?;
+        }
+        // The window's own program does it, and may answer with another size: until nothing changes any more.
+        let (mut last, mut same) = (bounds_of(hwnd), 0);
+        for _ in 0..25 {
+            std::thread::sleep(Duration::from_millis(12));
+            let now = bounds_of(hwnd);
+            same = if now == last { same + 1 } else { 0 };
+            last = now;
+            if now == to && same >= 1 || now != to && same >= 8 {
+                break;
+            }
+        }
+        Ok(last)
+    }
+
+    fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String> {
+        let hwnd = HWND(window as _);
+        unsafe {
+            let front = GetForegroundWindow();
+            // Not SW_RESTORE: that would also activate it.
+            let _ = ShowWindowAsync(hwnd, if on { SW_MAXIMIZE } else { SW_SHOWNOACTIVATE });
+            for _ in 0..25 {
+                std::thread::sleep(Duration::from_millis(12));
+                if IsZoomed(hwnd).as_bool() == on {
+                    break;
+                }
+            }
+            // Its program still draws and places it.
+            std::thread::sleep(Duration::from_millis(40));
+            if IsZoomed(hwnd).as_bool() != on {
+                return Err("Windows did not change its size".into());
+            }
+            // Maximizing activates; the window that was in front stays there.
+            if on && !front.0.is_null() && front != hwnd && GetForegroundWindow() == hwnd {
+                let _ = self.raise(front.0 as isize);
+            }
+        }
+        Ok(())
     }
 
     /// The pointer is exactly at `p` before a button is pressed there: rounding in Windows, or a pointer that is slow to
@@ -797,6 +833,9 @@ impl Overlay for WinOverlay {
     }
     fn back(&self) {
         let _ = self.push(Job::Do(Cmd::Back));
+    }
+    fn opening(&self, on: bool) {
+        let _ = self.push(Job::Do(Cmd::Opening(on)));
     }
     fn held(&self) -> bool {
         HELD.load(Ordering::SeqCst)
@@ -1421,6 +1460,7 @@ fn raw_input(lparam: LPARAM) {
                 return;
             }
             let flags = m.Anonymous.Anonymous.usButtonFlags as u32;
+            // A press, any button; bit 0: the left one.
             let button = flags & 0x0155 != 0 || flags & (RI_MOUSE_WHEEL as u32 | RI_MOUSE_HWHEEL as u32) != 0;
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
@@ -1428,6 +1468,9 @@ fn raw_input(lparam: LPARAM) {
             tell(change(|v| (v.pointed(Point { x: p.x, y: p.y }), ())));
             if from == InputFrom::Device && over && flags & 0x03FF != 0 {
                 LAST_PHYSICAL_BUTTON.store(now_ms(), Ordering::SeqCst);
+            }
+            if button && !over {
+                shared.physical_press(flags & 0x0155 == 0x0001, from);
             }
             shared.physical_mouse(m.lLastX, m.lLastY, button, over, from);
         } else if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
@@ -1439,6 +1482,20 @@ fn raw_input(lparam: LPARAM) {
             let down = |vk: u16| GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0;
             shared.physical_key(k.VKey, down(keys::VK_CONTROL), down(keys::VK_MENU), from);
         }
+    }
+}
+
+/// Windows moves or resizes a window by its frame, or is done with it. Told to this thread, after the press that began it.
+unsafe extern "system" fn moves(_: HWINEVENTHOOK, event: u32, hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
+    let done = report::guard(|| {
+        let Some(shared) = SHARED.get() else { return };
+        let hwnd = unsafe { GetAncestor(hwnd, GA_ROOT) };
+        if !hwnd.0.is_null() {
+            shared.window_moves(event == EVENT_SYSTEM_MOVESIZESTART, hwnd.0 as isize, &window_info(hwnd), bounds_of(hwnd), &monitors());
+        }
+    });
+    if let Err(e) = done {
+        overlay_failed(&e);
     }
 }
 
@@ -1630,6 +1687,11 @@ fn set_up() -> Result<Started, String> {
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
         ];
         let unwatched = RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32).err().map(|e| e.to_string());
+        // Without it, a window the user moves pauses the task like everything else they do.
+        let hook = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(moves), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        if hook.is_invalid() {
+            warnings.push("PKM is not told when you move a window".into());
+        }
         if let Err(e) = WTSRegisterSessionNotification(sink, NOTIFY_FOR_THIS_SESSION) {
             warnings.push(format!("locking the PC will not pause a task: {e}"));
         }

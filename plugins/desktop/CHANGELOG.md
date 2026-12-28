@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0-beta.2
+
+- **PKM brings windows to its screen itself.** A task has one screen: where you clicked *Allow*, or the one you chose. What PKM opens
+  on another one is moved there before it goes on, and the task list says so. Your own windows are moved only when the task
+  needs them, and go back when it is done. A page gets a new browser window when your browser is only open on other screens.
+- If you drag a window of the task to another screen, PKM goes on there after two quiet seconds, without *Resume*. Everything else you do
+  pauses it as before.
+- While a program starts, the line on the other screen says that its window will be brought away from there. The card says *where you
+  click Allow* instead of *where the app opens*.
+- **What a task used is told in Copilot credits**, as GitHub Copilot reports them, with the model: *1.24 credits · GitHub Copilot, Auto*. Tokens,
+  calls and pictures are in the details. `desktop_task_status.usage` has `copilotCredits`, `creditsReportedFor`, `answeredBy` and `details`.
+- Desktop helper rebuilt and re-pinned.
+
 ## 0.6.0
 
 - **Several screens.** PKM works on the screen with the window it uses and goes along when its app opens on another one. Cards

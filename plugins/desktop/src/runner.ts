@@ -19,9 +19,10 @@ import { ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestion, shortOf } fr
 import { Talk } from "./talk.js";
 import { tidyActions } from "./tidy.js";
 import { TreeView, type Line } from "./tree.js";
-import { callUsage, estimateInput } from "./usage.js";
+import { callUsage, estimateInput, type Source } from "./usage.js";
 
-export interface ModelChoice { provider: string; model: string; label: string }
+/** `source`: for the user, what is billed and who picks the model; `names`: the source's models by id. */
+export interface ModelChoice { provider: string; model: string; label: string; source?: Source; names?: Record<string, string> }
 
 const KIND_ORDER = ["vscode-lm", "copilot", "openai-compatible", "azure-openai", "other"];
 
@@ -41,6 +42,20 @@ function price(m: ModelInfo): number {
 const tiny = (m: ModelInfo) => /nano|lite|tiny/i.test(`${m.id} ${m.label}`);
 /** The cheapest one that is good enough; without prices the source's own order. */
 export const bestModel = (models: ModelInfo[]) => models.filter(sees).map((m, i) => ({ m, i })).sort((a, b) => Number(tiny(a.m)) - Number(tiny(b.m)) || (price(a.m) === price(b.m) ? 0 : price(a.m) - price(b.m)) || a.i - b.i)[0]?.m ?? null;
+
+/** Copilot's models come through its own source or through VS Code (`vscode:copilot:…`, whose names end with the vendor). */
+const viaCopilot = (provider: string, id: string) => provider === "pkm.model-copilot" || /^vscode:copilot:/i.test(id);
+const nameOf = (m: ModelInfo) => (m.label || m.id).replace(/ · copilot$/i, "");
+function chosen(s: ModelSource, m: ModelInfo, label: string): ModelChoice {
+  const copilot = viaCopilot(s.provider, m.id);
+  return { provider: s.provider, model: m.id, label, source: { copilot, name: copilot ? "GitHub Copilot" : s.label, model: nameOf(m), routed: m.routed === true || copilot && /(^|:)auto$/i.test(m.id) },
+    names: Object.fromEntries(s.models.map(x => [x.id, nameOf(x)])) };
+}
+/** The model that really answered: only what the source says, and never the name of the one that picks. */
+export function answeredBy(choice: ModelChoice, model: unknown): string | undefined {
+  if (typeof model !== "string" || !model || model === choice.model && choice.source?.routed) return undefined;
+  return choice.names?.[model] ?? (model === choice.model ? choice.source?.model : clean(model, 80));
+}
 
 const sees = (m: ModelInfo) => !!m.capabilities?.vision && m.capabilities?.tools !== false;
 const short = (text: string) => text.length > 200 ? `${text.slice(0, 199)}…` : text;
@@ -84,10 +99,10 @@ export function chooseModel(sources: ModelSource[], preferred: string): ModelCho
     }
     if (!sees(model)) throw new Error(`the model ${preferred} cannot see images; desktop tasks need one that can`);
     if (source.reason) throw new Error(`the model ${preferred} chosen for desktop tasks cannot be used: ${source.reason}`);
-    return { provider, model: id, label: model.label || id };
+    return chosen(source, model, model.label || id);
   }
   const first = sources.find(s => s.model);
-  if (first?.model) return { provider: first.provider, model: first.model.id, label: `${first.model.label || first.model.id} (${first.label})` };
+  if (first?.model) return chosen(first, first.model, `${first.model.label || first.model.id} (${first.label})`);
   throw new Error(`no model that can see images is available. ${sources.length ? sources.map(s => `${s.label}: ${s.reason}`).join("; ") : "No model source is installed or enabled"}. `
     + "Open PKM in VS Code with GitHub Copilot, or add a model account that supports images");
 }
@@ -100,7 +115,7 @@ Call exactly one tool each turn:
 - done: the goal is reached or cannot be reached; say in the user's language what you did.
 - ask_user: only the user knows or decides it. seen: the one value on the screen it is about.
 - handoff: only the user can do it: sign-in, password, code, captcha, admin prompt, a permission, or a step in a blocked app the task really needs. steps: exactly what to do.
-Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. A blocked window in front (often PKM itself in VS Code) does not matter: do nothing in it.
+Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. Both bring the window to your screen by themselves: never drag it there. A blocked window in front (often PKM itself in VS Code) does not matter: do nothing in it.
 Ask before you guess an account, a user name or a recipient. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. Stop as soon as the goal is reached.`;
 
 const N = { type: "number" }, S = { type: "string" };
@@ -217,7 +232,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       wasThere = frame.foreground.app;
       const w = frame.foreground, picture: ContentPart | undefined = frame.ref ? { type: "image", image: frame.ref, mime: "image/jpeg" } : undefined;
       const messages = talk.look({
-        window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it` : ""}`,
+        window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : ""}`,
         screens: screensText(frame), full: () => tree.full(), since: before => tree.since(before), lines: [...lines],
         notes: [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])],
         ...(picture ? { picture, shows: `Picture ${frame.width}×${frame.height}: ${want?.glance.what === "area" ? "the part you asked for" : want?.glance.what === "screen" ? "the screen" : "the active window"}` } : {}),
@@ -235,7 +250,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       } finally {
         await task.releaseFrame();
       }
-      task.spend(callUsage(result, estimateInput(messages, TOOLS, picture ? frame : undefined), !!picture));
+      task.spend(callUsage(result, estimateInput(messages, TOOLS, picture ? frame : undefined), !!picture), answeredBy(choice, result.model));
       if (task.final) return;
       const call = result.toolCalls?.[0];
       if (!call) {
@@ -279,6 +294,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           const { actions, error } = withRealIds(tidyActions(args.actions), tree), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
           const r = error ? { status: "failed", reason: error } : await task.act(actions, intent, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined, true);
           outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;
+          // The user took over while it started: it is there, or comes.
+          if (r.status === "interrupted" && actions.some(a => a?.type === "open")) outcome += "; it was already being opened: look for its window before you open it again";
           if (r.status === "handoff") { outcome += `; ${await task.handed()}`; want = { why: "user", glance: WINDOW }; }
           else if (r.reason?.startsWith(NEEDS_PICTURE)) { outcome = `not done: ${r.reason.slice(NEEDS_PICTURE.length + 2)}`; want = { why: "review", glance: WINDOW }; }
           else if (r.status !== "completed") want = { why: "went-wrong", glance: WINDOW };

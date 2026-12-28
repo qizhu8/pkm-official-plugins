@@ -24,6 +24,8 @@ const EN = {
   copy: "Copy", copied: "Copied",
   /** On the screens without the task list; {screen}: "2 (right)". */
   away: "PKM is working on screen {screen} · Press Esc twice to stop",
+  /** While a program starts: its window may come up there first. */
+  awayOpening: "PKM opens a window and brings it to screen {screen} · Press Esc twice to stop",
   awayPaused: "PKM waits on screen {screen} · Press Esc twice to stop",
   places: { left: "left", middle: "middle", right: "right", top: "top", bottom: "bottom" } as Record<string, string>,
 
@@ -33,7 +35,7 @@ const EN = {
   grantFrom: "Asked by {who}",
   grantApps: "Apps: any, except the ones you blocked",
   grantAppsOnly: "Apps: only {apps}. These may open others.",
-  grantScreen: "Screen:", grantScreenAuto: "where the app opens",
+  grantScreen: "Screen:", grantScreenAuto: "where you click Allow",
   grantModel: "The model {model} gets pictures and texts from the screen. PKM does not store the pictures.",
   grantEnds: "It ends when the task is done. After {minutes} minutes of work or {tokens} tokens, PKM asks you before it goes on.",
   grantNext: "Also allow the next tasks of {who} until {time}",
@@ -52,14 +54,25 @@ const EN = {
   openReview: "Open {what}?",
   idleTitle: "Are you still there?", idleText: "Nobody has used the mouse or keyboard for {minutes} minutes, so PKM paused. Click Resume to go on.",
   takeover: "You moved the mouse. PKM paused",
+  /** Behind a step: PKM brought its window from another screen. */
+  movedHere: " · moved the window to this screen",
+  goesOn: "You moved the window. PKM goes on there in a moment",
+  wentBack: "Your windows are back where they were.",
   screenGone: "The screen PKM worked on is gone. PKM paused",
-  cost: "{steps} steps, {pictures} with a picture, {about}{tokens} tokens · {model}",
-  costOne: "1 step, {pictures} with a picture, {about}{tokens} tokens · {model}",
+  /** What a task used (usage.ts). */
+  used: {
+    credits: "{n} credits", credit: "1 credit", atLeast: "At least {n} credits", atLeastOne: "At least 1 credit", notTold: "Credits not reported", tokens: "{about}{n} tokens", comma: ", ",
+    byAuto: "{model} (chosen by Auto)", autoUnknown: "Auto: Copilot chooses the model. It does not say which one it was.",
+    toldAll: "The credits are what GitHub Copilot reported for all {calls} model calls.", toldSome: "GitHub Copilot reported credits for {n} of {calls} model calls. The others are not counted.",
+    toldNone: "GitHub Copilot reported no credits for these calls, and PKM does not guess them.",
+    calls: "Steps: {steps}. Model calls: {calls}, {pictures} of them with a picture.", counts: "Tokens: {about}{input} in ({cached} of them cached), {output} out.",
+    share: "That is {share} % of what a task may use ({limit} tokens).",
+  },
   about: "about ",
   endDone: "Done: {text}", endFailed: "Not done: {text}", endStopped: "Stopped: {text}",
   /** The limit of work or tokens is reached. */
   more: {
-    title: "Not finished yet. Keep going?", why: { time: "PKM has worked for {n} minutes.", tokens: "PKM has used {n} tokens.", steps: "PKM has done {n} steps." } as Record<string, string>,
+    title: "Not finished yet. Keep going?", why: { time: "PKM has worked for {n} minutes.", tokens: "PKM has used what one task may use ({n} tokens).", steps: "PKM has done {n} steps." } as Record<string, string>,
     done: "Done: {done}", nothing: "Done: nothing yet", left: "Still to do: {left}", rest: "the rest of the task", again: "“Keep going” gives the same amount again.", keep: "Keep going", short: "say whether PKM should keep going",
   },
   /** What only the user can do or answer (request.ts). */
@@ -113,6 +126,7 @@ const ZH: typeof EN = {
   hint: "连按两次 Esc 停止",
   copy: "复制", copied: "已复制",
   away: "PKM 正在屏幕 {screen} 上操作 · 连按两次 Esc 停止",
+  awayOpening: "PKM 正在打开窗口，会把它移到屏幕 {screen} · 连按两次 Esc 停止",
   awayPaused: "PKM 在屏幕 {screen} 上等你 · 连按两次 Esc 停止",
   places: { left: "左", middle: "中", right: "右", top: "上", bottom: "下" },
 
@@ -121,7 +135,7 @@ const ZH: typeof EN = {
   grantFrom: "请求方：{who}",
   grantApps: "应用：除了你屏蔽的，都可以用",
   grantAppsOnly: "应用：只用 {apps}。这些应用可能会打开别的应用。",
-  grantScreen: "屏幕：", grantScreenAuto: "应用打开的那个",
+  grantScreen: "屏幕：", grantScreenAuto: "你点“允许”的那块",
   grantModel: "模型 {model} 会收到屏幕上的画面和文字。PKM 不保存画面。",
   grantEnds: "任务完成就结束。操作满 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
   grantNext: "{time} 之前，{who}的后续任务也允许",
@@ -139,13 +153,22 @@ const ZH: typeof EN = {
   openReview: "打开 {what}？",
   idleTitle: "你还在吗？", idleText: "已有 {minutes} 分钟没人用鼠标或键盘，PKM 先暂停了。点“继续”接着做。",
   takeover: "你动了鼠标，PKM 已暂停",
+  movedHere: " · 已把窗口移到这块屏幕",
+  goesOn: "你移动了窗口，PKM 马上在那里继续",
+  wentBack: "你的窗口已回到原来的位置。",
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
-  cost: "{steps} 步，{pictures} 步用了画面，{about}{tokens} 个 token · {model}",
-  costOne: "1 步，{pictures} 步用了画面，{about}{tokens} 个 token · {model}",
+  used: {
+    credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", tokens: "{about}{n} 个 token", comma: "，",
+    byAuto: "{model}（由 Auto 选择）", autoUnknown: "Auto：由 Copilot 选择模型，它没有说明用了哪一个。",
+    toldAll: "credits 是 GitHub Copilot 对全部 {calls} 次模型调用报告的数字。", toldSome: "{calls} 次模型调用中，GitHub Copilot 报告了 {n} 次的 credits，其余没有计入。",
+    toldNone: "GitHub Copilot 没有报告这些调用的 credits，PKM 不作猜测。",
+    calls: "步骤：{steps}。模型调用：{calls} 次，其中 {pictures} 次带画面。", counts: "Token：{about}输入 {input}（其中 {cached} 来自缓存），输出 {output}。",
+    share: "占一个任务可用量的 {share}%（{limit} 个 token）。",
+  },
   about: "约 ",
   endDone: "已完成：{text}", endFailed: "没有完成：{text}", endStopped: "已停止：{text}",
   more: {
-    title: "还没做完，继续吗？", why: { time: "PKM 已操作了 {n} 分钟。", tokens: "PKM 已用了 {n} 个 token。", steps: "PKM 已做了 {n} 步。" },
+    title: "还没做完，继续吗？", why: { time: "PKM 已操作了 {n} 分钟。", tokens: "PKM 已用满一个任务可用的量（{n} 个 token）。", steps: "PKM 已做了 {n} 步。" },
     done: "已完成：{done}", nothing: "已完成：还没有", left: "还要做：{left}", rest: "任务的其余部分", again: "点“继续”，再给同样多。", keep: "继续", short: "请决定 PKM 是否继续",
   },
   ask: {
@@ -195,7 +218,7 @@ export function fill(template: string, vars: Record<string, string | number>): s
 /** Labels the helper shows on the task list and the other screens. */
 export function overlayLabels(lang: Lang) {
   const w = words(lang);
-  return { working: w.working, paused: w.paused, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayPaused: w.awayPaused, places: w.places };
+  return { working: w.working, paused: w.paused, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, places: w.places };
 }
 
 export const number = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "zh-CN");

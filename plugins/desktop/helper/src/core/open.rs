@@ -48,6 +48,11 @@ const DOCUMENTS: &[&str] = &["txt", "md", "log", "csv", "tsv", "json", "xml", "y
 const RUNS: &[&str] = &["exe", "com", "scr", "pif", "msi", "msp", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url",
     "reg", "inf", "cpl", "msc", "jar", "py", "pyw", "sh", "docm", "xlsm", "xlam", "pptm", "dotm", "iso", "img", "vhd", "vhdx", "gadget", "application", "library-ms", "search-ms", "settingcontent-ms"];
 
+/// Browsers that open a page in a window of its own when asked to; else it becomes a tab of a window that is there.
+pub fn has_new_window(app: &str) -> bool {
+    matches!(app, "msedge.exe" | "chrome.exe" | "brave.exe" | "firefox.exe")
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or("")
 }
@@ -141,9 +146,9 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
     if let Some(why) = policy::refusal(&there, blocked, allowed).or_else(|| policy::outside(&there, only)) {
         return no(start, why);
     }
-    match (app.is_empty(), program) {
+    let fresh = a["newWindow"] == true && has_new_window(&start.app);
+    match (app.is_empty() && !fresh, program) {
         (false, Some(path)) => {
-            let fresh = a["newWindow"] == true && matches!(start.app.as_str(), "msedge.exe" | "chrome.exe" | "brave.exe" | "firefox.exe");
             let quoted = (!target.is_empty()).then(|| format!("\"{target}\""));
             start.argument = match (fresh, quoted) {
                 (true, q) => Some(format!("{}new-window {}", if start.app == "firefox.exe" { "-" } else { "--" }, q.unwrap_or_default()).trim_end().into()),

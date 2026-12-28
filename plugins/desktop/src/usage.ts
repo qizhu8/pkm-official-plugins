@@ -1,6 +1,7 @@
 /**
- * What a task costs: the tokens of every model call, as the model's provider reports them. Where a provider reports
- * nothing, they are estimated by the rule PKM Chat uses too (bytes / 4), and the sum is called "about".
+ * What a task costs: the Copilot credits and the tokens of every model call, as the model's provider reports them. Tokens a
+ * provider does not report are estimated by the rule PKM Chat uses too (bytes / 4), and the sum is called "about". Credits
+ * are never estimated: each model has its own rates, and PKM has no table of them.
  */
 import type { ChatMessage, ChatResult, ToolDefinition } from "@pkm/sdk/contracts/model";
 import { fill, number, words, type Lang } from "./text.js";
@@ -15,9 +16,13 @@ export interface Usage {
   output: number;
   /** At least one call was estimated. */
   about: boolean;
-  /** Copilot credits (nano AIU), when the provider says them. */
+  /** Copilot credits (nano AIU; 1e9 = 1 credit) of the calls whose provider said them, and how many calls those are. */
   copilotNanoAiu?: number;
+  creditCalls?: number;
 }
+/** The model as the user knows it. `copilot`: billed through GitHub Copilot. `routed`: the service picks one for each call. */
+export interface Source { copilot: boolean; name: string; model: string; routed: boolean }
+export interface Used { line: string; details: string[] }
 export const NOTHING: Usage = { calls: 0, pictures: 0, input: 0, cached: 0, output: 0, about: false };
 export const total = (u: Pick<Usage, "input" | "output">) => u.input + u.output;
 
@@ -37,14 +42,33 @@ export function callUsage(result: Pick<ChatResult, "usage" | "text" | "toolCalls
   const input = reported(u?.inputTokens) ? u!.inputTokens : estimate;
   const output = reported(u?.outputTokens) ? u!.outputTokens : Math.ceil((bytes(result.text ?? "") + bytes(result.toolCalls ?? [])) / 4);
   return { calls: 1, pictures: picture ? 1 : 0, input, cached: Math.min(input, reported(u?.cachedInputTokens) ? u!.cachedInputTokens! : 0), output,
-    about: !reported(u?.inputTokens) || !reported(u?.outputTokens), ...(reported(u?.copilotNanoAiu) ? { copilotNanoAiu: u!.copilotNanoAiu } : {}) };
+    about: !reported(u?.inputTokens) || !reported(u?.outputTokens), ...(Number.isFinite(u?.copilotNanoAiu) && u!.copilotNanoAiu! >= 0 ? { copilotNanoAiu: u!.copilotNanoAiu, creditCalls: 1 } : {}) };
 }
 
 export const add = (a: Usage, b: Usage): Usage => ({ calls: a.calls + b.calls, pictures: a.pictures + b.pictures, input: a.input + b.input, cached: a.cached + b.cached, output: a.output + b.output, about: a.about || b.about,
-  ...(a.copilotNanoAiu || b.copilotNanoAiu ? { copilotNanoAiu: (a.copilotNanoAiu ?? 0) + (b.copilotNanoAiu ?? 0) } : {}) });
+  ...(a.creditCalls || b.creditCalls ? { copilotNanoAiu: (a.copilotNanoAiu ?? 0) + (b.copilotNanoAiu ?? 0), creditCalls: (a.creditCalls ?? 0) + (b.creditCalls ?? 0) } : {}) });
 
-/** "9 steps, 4 with a picture, about 38,000 tokens · GPT-5 mini"; `steps`: steps with a picture count, not calls. */
-export function costLine(u: Usage, steps: Array<{ usage?: { picture?: boolean } }>, model: string, lang: Lang): string {
-  const w = words(lang), tokens = total(u);
-  return fill(steps.length === 1 ? w.costOne : w.cost, { steps: steps.length, pictures: steps.filter(s => s.usage?.picture).length, about: u.about ? w.about : "", tokens: number(u.about ? Math.round(tokens / 100) * 100 : tokens, lang), model });
+/** As PKM Chat writes them: small amounts with three digits. */
+export const credits = (nano: number, lang: Lang) => new Intl.NumberFormat(lang === "en" ? "en-US" : "zh-CN", nano < 1e9 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(nano / 1e9);
+
+/**
+ * "1.24 credits · GitHub Copilot, Auto" for the user, and everything behind it. `answered`: the models that really answered,
+ * as far as the source says them; `limit`: the tokens one task may use.
+ */
+export function used(r: { usage: Usage; steps: Array<{ usage?: { picture?: boolean } }>; source?: Source; answered?: string[]; model?: string; limits?: { tokens: number } }, lang: Lang): Used {
+  const w = words(lang).used, u = r.usage, tokens = total(u), n = (v: number) => number(v, lang), answered = r.answered?.join(", ") ?? "";
+  const source = r.source ?? { copilot: false, name: "", model: r.model ?? "", routed: false };
+  const known = source.routed ? answered : answered || source.model;
+  const who = [source.name, known ? (source.routed ? fill(w.byAuto, { model: known }) : known) : source.model].filter(Boolean).join(w.comma);
+  const told = u.creditCalls ?? 0, amount = credits(u.copilotNanoAiu ?? 0, lang), one = u.copilotNanoAiu === 1e9;
+  const about = u.about ? words(lang).about : "", shown = n(u.about ? Math.round(tokens / 100) * 100 : tokens);
+  const cost = told >= u.calls ? fill(one ? w.credit : w.credits, { n: amount }) : told ? fill(one ? w.atLeastOne : w.atLeast, { n: amount }) : source.copilot ? w.notTold : fill(w.tokens, { about, n: shown });
+  const share = r.limits?.tokens ? Math.round(tokens / r.limits.tokens * 100) : 0;
+  return { line: `${cost[0].toUpperCase()}${cost.slice(1)} · ${who}`, details: [
+    ...(source.routed && !answered ? [w.autoUnknown] : []),
+    ...(told ? [fill(told >= u.calls ? w.toldAll : w.toldSome, { n: told, calls: u.calls })] : source.copilot ? [w.toldNone] : []),
+    fill(w.calls, { steps: r.steps.length, calls: u.calls, pictures: u.pictures }),
+    fill(w.counts, { about, input: n(u.input), cached: n(u.cached), output: n(u.output) }),
+    ...(share && share <= 100 ? [fill(w.share, { share, limit: n(r.limits!.tokens) })] : []),
+  ] };
 }

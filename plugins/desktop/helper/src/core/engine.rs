@@ -61,7 +61,13 @@ pub struct Context<'a> {
     pub on_press: &'a dyn Fn(),
     /// The target it is about to click (None hides it).
     pub on_target: &'a dyn Fn(Option<Rect>),
-    /// `focus_app` brought a window up: go along with it, or bring it to the chosen screen.
+    /// The screen of the task: a page opens in a new window when the browser only has windows on other screens.
+    pub home: Option<Rect>,
+    /// `open` starts this program now; the windows there are before.
+    pub opening: &'a dyn Fn(&str, Vec<isize>),
+    /// The task opened this window or needs it: it comes to its screen, before it comes to the front.
+    pub bring: &'a dyn Fn(&mut dyn Desktop, isize),
+    /// A window came to the front: work on the screen it is on.
     pub arrived: &'a dyn Fn(&mut dyn Desktop),
     /// PKM's task list gets out of the way of these points; it is when this returns.
     pub make_way: &'a dyn Fn(&[Point]),
@@ -395,6 +401,8 @@ impl Run<'_, '_> {
                     return Err(Halt::Failed(format!("no open window of {app}")));
                 };
                 self.window_ok(info)?;
+                (self.ctx.bring)(self.desktop, *window);
+                self.check()?;
                 self.desktop.raise(*window).map_err(Halt::Failed)?;
                 self.wait(150)?;
                 (self.ctx.arrived)(self.desktop);
@@ -409,7 +417,7 @@ impl Run<'_, '_> {
 
     /// Starts a program, a document or an address, and brings its window to the front on the agent's screen.
     fn open(&mut self, a: &Value) -> Result<(), Halt> {
-        let what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
+        let mut what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
         match what.verdict {
             Verdict::Yes => {}
             Verdict::Review(_) if a["reviewed"] == true => {}
@@ -417,16 +425,27 @@ impl Run<'_, '_> {
             Verdict::No(why) => return Err(if policy::outside(&WindowInfo { app: what.app.clone(), ..Default::default() }, self.ctx.only).is_some() { Halt::Outside(why) } else { Halt::Failed(why) }),
         }
         let (before, front) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
+        // The browser windows the user has on other screens stay as they are: the page gets a window of its own.
+        let there: Vec<Rect> = before.iter().filter(|(_, w, _)| w.app.eq_ignore_ascii_case(&what.app)).map(|(.., r)| *r).collect();
+        if open::has_new_window(&what.app) && !there.is_empty() && self.ctx.home.is_some_and(|home| !there.iter().any(|r| home.contains(r.center()))) {
+            let mut own = a.clone();
+            own["newWindow"] = json!(true);
+            what = open::decide(&own, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
+        }
+        (self.ctx.opening)(&what.app, before.iter().map(|(id, ..)| *id).collect());
         self.desktop.start(&what.file, what.argument.as_deref()).map_err(Halt::Failed)?;
         // A new window, or one of the same program that came to the front (a new tab): whichever program shows it.
-        for round in 0..100u32 {
-            self.wait(100)?;
+        for round in 0..200u32 {
+            self.wait(50)?;
             let (now, active) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
             let may = |w: &WindowInfo| self.window_ok(w).is_ok() && !policy::everywhere(w);
             let new = now.iter().find(|(id, w, _)| may(w) && !before.iter().any(|(old, ..)| old == id));
             let same = |w: &WindowInfo| !what.app.is_empty() && w.app.eq_ignore_ascii_case(&what.app);
-            let known = now.iter().find(|(id, w, _)| may(w) && same(w) && (Some(*id) == active && active != front || round >= 10));
+            let another_page = |id: &isize, w: &WindowInfo| before.iter().any(|(old, was, _)| old == id && was.title != w.title);
+            let known = now.iter().find(|(id, w, _)| may(w) && same(w) && (Some(*id) == active && active != front || another_page(id, w) || round >= 20));
             if let Some((id, ..)) = new.or(known) {
+                (self.ctx.bring)(self.desktop, *id);
+                self.check()?;
                 self.desktop.raise(*id).map_err(Halt::Failed)?;
                 self.wait(150)?;
                 (self.ctx.arrived)(self.desktop);
@@ -503,7 +522,7 @@ mod tests {
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
-            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]
@@ -597,6 +616,30 @@ mod tests {
         let c = Context { only: &only, ..ctx(&i, &[]) };
         assert_eq!(run(&mut d, &[json!({ "type": "open", "target": "https://example.com" })], &c).status, "denied");
         assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "notepad", "target": r"C:\a\b.txt" })], &c).status, "completed");
+    }
+
+    #[test]
+    fn a_page_gets_its_own_window_when_the_browser_is_only_on_another_screen() {
+        let i = Interrupt::default();
+        let page = json!({ "type": "open", "target": "https://example.com/a" });
+        let home = Some(Rect { x: 0, y: 0, width: 1280, height: 800 });
+        let started = |x: Option<i32>, home| {
+            let mut d = SimDesktop::scene();
+            if let Some(x) = x {
+                d.show_password_dialog();
+                d.place("msedge.exe", x, 50);
+            }
+            let (order, known) = (std::cell::RefCell::new(Vec::new()), d.windows().len());
+            let c = Context { home, opening: &|app, before| order.borrow_mut().push(format!("open {app} {}", before.len() == known)), bring: &|d, id| order.borrow_mut().push(format!("bring {}", d.front().unwrap().id != id)),
+                arrived: &|_| order.borrow_mut().push("arrived".into()), ..ctx(&i, &[]) };
+            assert_eq!(run(&mut d, std::slice::from_ref(&page), &c).status, "completed");
+            assert_eq!(order.borrow().join(", "), "open msedge.exe true, bring true, arrived", "moved before it comes to the front");
+            d.log.iter().find(|l| l.starts_with("start")).cloned().unwrap()
+        };
+        assert_eq!(started(None, home), "start a");
+        assert_eq!(started(Some(100), home), "start a", "a tab in the window that is here");
+        assert_eq!(started(Some(3000), home), "start msedge.exe --new-window \"https://example.com/a\"");
+        assert_eq!(started(Some(3000), None), "start a");
     }
 
     #[test]

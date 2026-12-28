@@ -3,6 +3,7 @@
 
 use super::frame::Bgra;
 use super::keys::Key;
+use super::placement::Placed;
 use super::screens::{self, Monitor};
 use super::{Button, Desktop, Element, Front, Node, Point, Rect, WindowInfo};
 
@@ -21,12 +22,21 @@ pub struct SimWindow {
     pub owner: Option<super::Owner>,
     /// So many of its elements are in the tree (None: all).
     pub shown: Option<usize>,
+    /// Its place when it is not maximized, while it is.
+    pub normal: Option<Rect>,
+    pub resizable: bool,
+    /// It does not become smaller.
+    pub least: (i32, i32),
 }
 
 pub struct SimDesktop {
     pub monitors: Vec<Monitor>,
     /// Windows' own windows that cannot be brought to another screen: their app names.
     pub fixed: Vec<String>,
+    /// Where the next programs open their windows (None: near the upper left of the primary screen).
+    pub opens_at: Option<Point>,
+    /// Windows change their size themselves when they come to a screen with another scale, as most programs do.
+    pub own_size: bool,
     /// What was captured: only ever the agent's screen.
     pub captured: Vec<Rect>,
     /// Top-level windows, the first is in front (foreground).
@@ -51,7 +61,7 @@ fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
 }
 
 fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
-    SimWindow { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst), app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None, shown: None }
+    SimWindow { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst), app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None, shown: None, normal: None, resizable: true, least: (0, 0) }
 }
 
 impl SimDesktop {
@@ -75,7 +85,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { monitors: vec![one], fixed: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, looks: Default::default() }
     }
 
@@ -243,13 +253,48 @@ impl Desktop for SimDesktop {
         self.windows.iter().map(|w| (w.id, Self::info(w), w.rect)).collect()
     }
 
-    fn bring(&mut self, window: isize, to: Rect) -> Result<(), String> {
+    fn placed(&self, window: isize) -> Option<Placed> {
+        let w = self.windows.iter().find(|w| w.id == window)?;
+        Some(Placed { rect: w.rect, maximized: w.normal.is_some(), minimized: false, resizable: w.resizable })
+    }
+
+    fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String> {
         let i = self.windows.iter().position(|w| w.id == window).ok_or("no such window")?;
         if self.fixed.contains(&self.windows[i].app) {
             return Err("Windows does not let this window be moved".into());
         }
-        self.log.push(format!("bring {} to {},{}", self.windows[i].app, to.x, to.y));
+        let scale = |d: &Self, r: Rect| screens::of_window(&d.monitors, r).map_or(1.0, |m| m.scale);
+        let before = scale(self, self.windows[i].rect);
+        if self.windows[i].rect != to {
+            self.log.push(format!("bring {} to {},{}", self.windows[i].app, to.x, to.y));
+        }
         self.put(i, to.x, to.y);
+        let w = &mut self.windows[i];
+        if size && w.resizable {
+            (w.rect.width, w.rect.height) = (to.width.max(w.least.0), to.height.max(w.least.1));
+        }
+        let factor = scale(self, self.windows[i].rect) / before;
+        if self.own_size && factor != 1.0 && self.windows[i].resizable {
+            let r = &mut self.windows[i].rect;
+            (r.width, r.height) = ((r.width as f64 * factor) as i32, (r.height as f64 * factor) as i32);
+        }
+        Ok(self.windows[i].rect)
+    }
+
+    fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String> {
+        let monitors = self.monitors.clone();
+        let w = self.windows.iter_mut().find(|w| w.id == window).ok_or("no such window")?;
+        match (on, w.normal) {
+            (true, None) => {
+                w.normal = Some(w.rect);
+                w.rect = screens::of_window(&monitors, w.rect).map_or(w.rect, |m| m.work);
+            }
+            (false, Some(normal)) => {
+                w.rect = normal;
+                w.normal = None;
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -405,6 +450,9 @@ impl Desktop for SimDesktop {
         let mut w = win(&app, &format!("{page} - {}", app.trim_end_matches(".exe")), Rect { x: 120, y: 90, width: 900, height: 560 }, [255, 255, 255], vec![el("edit", "Address", 130, 100, 700, 28), el("button", "Continue", 140, 300, 120, 30), el("edit", "Name", 140, 240, 300, 28), el("check box", "Remember me", 140, 340, 200, 24)]);
         w.elements[0].value = Some(argument.unwrap_or(file).into());
         self.windows.insert(1.min(self.windows.len()), w);
+        if let Some(p) = self.opens_at {
+            self.put(1.min(self.windows.len() - 1), p.x, p.y);
+        }
         Ok(())
     }
 

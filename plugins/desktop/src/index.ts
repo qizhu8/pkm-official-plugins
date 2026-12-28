@@ -17,13 +17,13 @@ import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
 import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } from "./asker.js";
-import { DEFAULTS, DesktopTask, grantCard, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
+import { DEFAULTS, DesktopTask, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, lineOf, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
 import { OWN_CHAT, PRIVILEGE as TEAMS, TeamsAccess } from "./teams.js";
 import { systemLang, words, type Lang } from "./text.js";
-import { costLine, total } from "./usage.js";
+import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
 
 export { review } from "./safety.js";
@@ -169,7 +169,7 @@ export function createPlugin(options: Options = {}) {
     const task = await open(goal, s, choice.label, who, fromChat);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label)) await runTask(ctx, task, choice, lang);
+        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang);
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -222,7 +222,10 @@ export function createPlugin(options: Options = {}) {
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
       ...(r.usage.calls ? { usage: { steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
-        outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: costLine(r.usage, r.steps, r.model ?? "", "en") } } : {}),
+        outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
+        // Null: GitHub Copilot did not report them for every call. Absent: the model is not billed in credits.
+        ...(r.source?.copilot || r.usage.creditCalls ? { copilotCredits: (r.usage.creditCalls ?? 0) >= r.usage.calls ? r.usage.copilotNanoAiu! / 1e9 : null, creditsReportedFor: r.usage.creditCalls ?? 0 } : {}),
+        ...(r.source ? { source: r.source.name, answeredBy: r.answered ?? null } : {}) } } : {}),
       ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
   }
 
@@ -353,7 +356,7 @@ export function createPlugin(options: Options = {}) {
           const live = [...tasks.values()].map(t => t.view());
           const { entries } = await ctx.store.list<TaskRecord>({ prefix: "task:", limit: 50 }).catch(() => ({ entries: [] as Array<{ key: string; value: TaskRecord }> }));
           const seen = new Set(live.map(t => t.id));
-          return { tasks: [...live, ...entries.map(e => e.value).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
+          return { tasks: [...live, ...entries.map(e => withUsed(e.value)).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
         },
         /** The user's own Teams chat (teams.ts). */
         "teams.state": async (_args: any, _c, info) => {
@@ -474,7 +477,7 @@ export { panel, PanelSender } from "./panel.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
-export { bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
-export { callUsage, costLine, estimateInput, pictureTokens } from "./usage.js";
+export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
+export { add, callUsage, estimateInput, pictureTokens, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
 export { NextTasks, Refused } from "./who.js";
