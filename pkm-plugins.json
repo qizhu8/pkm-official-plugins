@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 44,
+  "sequence": 45,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -641,6 +641,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.6.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "2056ea75c5a578d295c28c5a198e1fddc155abc5d0cddc73ee21de5f702dff55",
+            "size": 800777,
+            "path": "artifacts/pkm.desktop-0.6.0-beta.3.tgz"
+          },
+          "manifestSha256": "1b770e488bf2261e3d35e2acb8a2b5c9b63853bdc491e93687e4bd383010c6ce",
+          "changelog": "- **Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.** No Resume any more: it goes on when the mouse is\n  still for a second, or two seconds after your last click or key. While the pointer is on a card or the task list it waits.\n  *Pause* still stays until *Resume*. Setting *Continue by itself* (on).\n- **It looks again before it goes on**, and plans again if the screen changed. A step you allowed that did not run yet is done once,\n  without a second question, if everything is as you saw it. If it may have been sent it is never repeated. Being interrupted no\n  longer ends a task.\n- A countdown stands still while you move the mouse, so its buttons can be reached.\n- If you keep interrupting, PKM waits until you are away for 10 seconds. If you work in the window it uses, it asks once whether you\n  take over.\n- An optical mouse that trembles where it lies no longer counts as you.\n- Agents that work through `pkm.computer` v2 wait for the user in the same way, instead of getting an error.\n- Desktop helper rebuilt and re-pinned.",
+          "publishedAt": "2026-12-28T22:38:06.640Z"
+        },
         {
           "version": "0.6.0-beta.2",
           "channel": "prerelease",
@@ -1449,6 +1467,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.8.0-beta.3",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.6.0-beta.3"
+          },
+          "changelog": "pkm.desktop 0.6.0-beta.3"
+        },
+        {
           "version": "1.8.0-beta.2",
           "channel": "prerelease",
           "plugins": {
@@ -1635,5 +1661,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T22:35:07.828Z"
+  "generatedAt": "2026-12-28T22:38:06.640Z"
 }
