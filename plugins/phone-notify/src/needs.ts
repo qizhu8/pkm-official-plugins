@@ -10,16 +10,28 @@ import { needsAlert } from "./rules.js";
 
 const KEY = "needs", TIMER = "needs", WAITING = "waiting-approval:", GAP_MS = 5 * 60_000;
 interface Pager { told: string[]; since: Record<string, number>; at: number }
+interface AttentionList { items?: Item[]; /** What the user muted (PKM 5.1.43); a muted request names its approvals. */ mutes?: Array<{ id: string; approvals?: string[] }> }
 interface Item { key: string; ref?: string; openedAt?: string; requiresAction?: boolean; approvalId?: string }
+
+/** The attention list, without what the user muted: PKM leaves muted items out, muted approvals are named in `mutes`. */
+async function attention(ctx: PluginContext): Promise<{ items: Item[]; muted: Set<string> } | null> {
+  const list = await ctx.call<AttentionList>("pkm.attention", "list", {}, { deadlineMs: 10_000 }).catch(() => null);
+  return list && { items: list.items ?? [], muted: new Set((list.mutes ?? []).flatMap(m => m.approvals ?? [])) };
+}
+/** The user muted this approval: it waits on, but the phone does not tell of it. */
+export const isMuted = async (ctx: PluginContext, approvalId: string): Promise<boolean> => !!(await attention(ctx))?.muted.has(approvalId);
 
 async function open(ctx: PluginContext, approvals: boolean): Promise<string[]> {
   const ids = new Set<string>();
-  const list = await ctx.call<{ items?: Item[] }>("pkm.attention", "list", {}, { deadlineMs: 10_000 }).catch(() => null);
+  const list = await attention(ctx), muted = list?.muted ?? new Set<string>();
   for (const i of list?.items ?? []) {
     if (!i.requiresAction || (i.approvalId && !approvals)) continue;
     ids.add(i.approvalId ? `approval:${i.approvalId}` : `${i.key}#${i.ref ?? i.openedAt ?? ""}`);
   }
-  if (approvals) for (const e of (await ctx.store.list<{ at: number }>({ prefix: WAITING, limit: 500 })).entries) ids.add(`approval:${e.key.slice(WAITING.length)}`);
+  if (approvals) for (const e of (await ctx.store.list<{ at: number }>({ prefix: WAITING, limit: 500 })).entries) {
+    const id = e.key.slice(WAITING.length);
+    if (muted.has(id)) ids.delete(`approval:${id}`); else ids.add(`approval:${id}`);
+  }
   return [...ids];
 }
 

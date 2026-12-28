@@ -9,7 +9,7 @@
  * - `phone_sync`: internal, between the user's Mine machines (through pkm.portal plugin.call).
  */
 import { definePlugin, PkmCallError, requestPermission, setupProvider, SetupError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
-import { lookAtNeeds, lookSoon, noteApproval } from "./needs.js";
+import { isMuted, lookAtNeeds, lookSoon, noteApproval } from "./needs.js";
 import { isLevel, normalizeServer, egressOf, PUBLIC_SERVER, type Level } from "./bark.js";
 import { validWindow } from "./limits.js";
 import type { Config, Source } from "./model.js";
@@ -183,7 +183,7 @@ async function onApproval(event: PkmEvent, ctx: PluginContext) {
   if (a.state !== "pending") { await ctx.store.commit({ changes: [{ key: `due:${a.id}`, value: null }] }); return; }
   if (a.owner === ctx.id || !(await ruleEnabled(phone, "approvals"))) return;
   const delay = ((await phone.model.rules()).approvals.delayMinutes ?? 0) * 60_000;
-  if (!delay) { await phone.alert(approvalAlert(a)); return; }
+  if (!delay) { if (!(await isMuted(ctx, a.id))) await phone.alert(approvalAlert(a)); return; }
   await ctx.store.commit({ changes: [{ key: `due:${a.id}`, value: { at: Date.now() + delay, approval: a } }] });
   await armDue(ctx);
 }
@@ -201,6 +201,7 @@ async function fireDue(ctx: PluginContext) {
     if (e.value.at > Date.now()) continue;
     await ctx.store.commit({ changes: [{ key: e.key, value: null }] });
     // Still pending: a decision, an expiry or a withdrawal would have removed this entry (onApproval).
+    if (await isMuted(ctx, e.value.approval.id)) continue;
     await phone.alert(approvalAlert(e.value.approval));
   }
   await armDue(ctx);

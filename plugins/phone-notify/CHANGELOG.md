@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- What you muted in Needs You no longer comes to your phone, also not in the count of *PKM needs you* and not as an approval
+  pushed by itself. It still waits in PKM, under Muted. Needs PKM 5.1.43; with an older PKM nothing changes.
+
 ## 0.4.1
 
 - *PKM needs you* and approvals no longer link to Teams: Teams 0.3.0 has no cards. They say where to answer, as before 0.4.0.

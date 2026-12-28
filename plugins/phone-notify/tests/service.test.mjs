@@ -379,6 +379,28 @@ test("a machine that refuses My devices is not asked again on every Portal chang
   assert.equal(calls, first + 3);
 });
 
+test("what the user muted is neither pushed nor counted, as an item, as an approval and as an approval's own push", async t => {
+  let items = [], mutes = [];
+  const w = await world(t), call = w.ctx.call;
+  w.ctx.call = (cap, method, ...rest) => cap === "pkm.attention" ? Promise.resolve({ items, ...(mutes.length ? { mutes } : {}) }) : call.call(w.ctx, cap, method, ...rest);
+  await w.phone.addByInput("mine", "iPhone", `${w.bark.url}/${KEY}`);
+  const look = () => internals.lookAtNeeds(w.ctx, w.phone), sent = () => w.bark.pushes.filter(p => /PKM needs you/.test(p.title));
+  const approval = (id, state = "pending") => definition.events["pkm.approval.changed"]({ kind: "event", payload: { id, state, owner: "pkm.chat", title: "Run it" } }, w.ctx);
+  await approval("ap1"); await approval("ap2");
+  mutes = [{ id: "approval:00ff", approvals: ["ap1", "ap2"] }, { id: "item:pkm.chat/goal:c1" }];
+  await look(); w.advance(3 * 60_000); await look();
+  assert.equal(sent().length, 0, "nothing else waits");
+  items = [{ key: "pkm.chat/question:c2", ref: "r2", requiresAction: true }];
+  await look(); w.advance(6 * 60_000); await look();
+  assert.deepEqual([sent().length, sent()[0].badge], [1, 1], "only what is not muted");
+  await w.phone.model.setRule("approvals", { ...(await w.phone.model.rules()).approvals, enabled: true, delayMinutes: 0 });
+  const before = w.bark.pushes.length;
+  await approval("ap1");
+  assert.equal(w.bark.pushes.length, before, "its own push neither");
+  mutes = []; await approval("ap1");
+  assert.equal(w.bark.pushes.length, before + 1);
+});
+
 test("PKM needs you: one push for everything that still waits after the delay, without any content; again only for something new", async t => {
   let items = [];
   const w = await world(t);
