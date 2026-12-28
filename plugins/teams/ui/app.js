@@ -375,7 +375,7 @@
   function faults() {
     const s = state, r = s.test?.result;
     return [el("div", { className: "tm-row" }, button("test", t("tm.test"), id => act(id, "test"), { disabled: !s.canWrite, wait: t("tm.draft.sending") }), button("copyFault", t("tm.copyDetails"), () => PKM.copy(s.details, { toast: t("tm.copied") }), { disabled: !s.details })),
-      r ? r.state === "sent" ? el("p", { role: "status", textContent: t("tm.test.sent") }) : trouble("testFailed", r.state === "unknown" ? t("tm.own.unknown") : t("tm.test.failed", { why: reason(r) }), s.test.details) : s.write === "asked" && !s.ownAsking ? el("p", { role: "status", textContent: t("tm.is.asked") }) : "",
+      r ? r.state === "sent" ? el("p", { role: "status", textContent: t("tm.test.sent") }) : trouble("testFailed", r.state === "unknown" ? t("tm.own.unknown") : t("tm.test.failed", { why: reason(r) }), r.details) : s.write === "asked" && !s.ownAsking ? el("p", { role: "status", textContent: t("tm.is.asked") }) : "",
       small(t("tm.check.text")), el("div", { className: "tm-row" }, button("check", t("tm.check"), id => act(id, "check", {}, r => { ui.check = r.text; }), { disabled: !s.canCheck, wait: t("tm.checking") }), s.wait ? small(t("tm.check.wait", { n: s.wait })) : button("measure", t("tm.measure"), id => act(id, "measure"), { disabled: !WORKS.includes(s.phase) })),
       s.wait ? "" : small(t("tm.measure.text")),
       ui.check ? [el("pre", { className: "tm-result", tabIndex: 0, textContent: ui.check }), el("div", { className: "tm-row" }, button("copy", t("tm.copy"), () => PKM.copy(ui.check, { toast: t("tm.copied") })))] : ""];

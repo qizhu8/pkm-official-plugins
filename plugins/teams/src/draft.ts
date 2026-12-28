@@ -209,7 +209,7 @@ export class Drafts {
     const k = await this.all(), d = k.drafts.find(x => x.id === id && x.state === "due");
     if (!d) return;
     const how = await this.t.how(d.chat), auto = how?.mode === "auto" ? how.auto : undefined;
-    const ask = async (asked: Why) => { this.miss({ chat: d.chat, name: d.name, kind: d.kind, basis: d.basis, who: d.who ?? "", q: d.q ?? "", state: "draft", why: asked }); Object.assign(d, { state: "ready", due: undefined, asked, text: auto?.sign && d.text.endsWith(`\n${auto.sign}`) ? d.text.slice(0, -auto.sign.length - 1) : d.text }); await this.save(); };
+    const ask = async (asked: Why) => { Object.assign(d, { state: "ready", due: undefined, asked, text: auto?.sign && d.text.endsWith(`\n${auto.sign}`) ? d.text.slice(0, -auto.sign.length - 1) : d.text }); this.missDraft(d); await this.save(); };
     if (!auto) return ask("yours");
     if (k.stopped) return ask("stopped");
     if (quietNow(...(k.quiet ?? QUIET), new Date(this.now()))) return ask("quiet");
@@ -244,8 +244,9 @@ export class Drafts {
     return r.why === "newer" ? { state: "outdated" } : { state: r.state, ...(r.why ? { why: r.why } : {}) };
   }
   /** The user holds back what would go out by itself: it stays as a draft. */
-  async hold(id: string) { const d = (await this.all()).drafts.find(x => x.id === id && x.state === "due"); if (d) { Object.assign(d, { state: "ready", due: undefined, asked: "yours" }); await this.save(); } }
-  async stop(on: boolean) { const k = await this.all(); k.stopped = on; for (const d of k.drafts) if (on && d.state === "due") Object.assign(d, { state: "ready", due: undefined, asked: "stopped" }); await this.save(); }
+  async hold(id: string) { const d = (await this.all()).drafts.find(x => x.id === id && x.state === "due"); if (d) { Object.assign(d, { state: "ready", due: undefined, asked: "yours" }); this.missDraft(d); await this.save(); } }
+  private missDraft(d: Draft) { this.miss({ chat: d.chat, name: d.name, kind: d.kind, basis: d.basis, who: d.who ?? "", q: d.q ?? "", state: "draft", why: d.asked ?? "unsure" }); }
+  async stop(on: boolean) { const k = await this.all(); k.stopped = on; for (const d of k.drafts) if (on && d.state === "due") { Object.assign(d, { state: "ready", due: undefined, asked: "stopped" }); this.missDraft(d); } await this.save(); }
   async quiet(from: string, to: string) { const ok = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s); if (ok(from) && ok(to)) { (await this.all()).quiet = [from, to]; await this.save(); } }
   async agree() { (await this.all()).agreed = true; await this.save(); }
   async agreed() { return (await this.all()).agreed === true; }

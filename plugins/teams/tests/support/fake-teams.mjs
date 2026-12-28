@@ -132,7 +132,7 @@ function page(big, heavy, o) {
       showList();
       void room(decodeURIComponent(r[2]));
     };
-    addEventListener("hashchange", route);
+    if (o.routes === true) addEventListener("hashchange", route);
     // What the server has of a chat: it comes to this computer only when the chat is opened, the newest twenty first, older ones when one goes up.
     const history1 = id => { const n = o.history?.[Object.keys(o.history ?? {}).find(k => id.startsWith(k))] ?? 0, x = chats.find(c => c.id === id); return Array.from({ length: n }, (_, i) => ({ id: String((x.lastMessage ? Number(x.lastMessage.id) : now) - (n - 1 - i) * 60_000), content: i === n - 1 && x.lastMessage ? x.lastMessage.content : `<p>Old line ${i}</p>`, messagetype: "RichText/Html", creator: `8:orgid:${guid(77)}`, imDisplayName: "Wei Zhang", parentMessageId: String((x.lastMessage ? Number(x.lastMessage.id) : now) - (n - 1 - i) * 60_000) })); };
     const loaded = {};

@@ -219,11 +219,11 @@ export class Connection {
     this.changed();
     try {
       return await this.alone(() => this.keepingUnread(id, async (): Promise<Loaded> => {
-        const { problem, part, tries, parts } = await this.writer.open(id, { read: true });
+       try {
+        const { problem, part, tries } = await this.writer.open(id, { read: true });
         note.tries = tries;
         const end = (r: { state: "loaded" | "not-loaded"; why?: string; part?: Part; said?: string }): Loaded => { this.writer.end(note, r); return r.state === "loaded" ? { missing: false } : { missing: true, why: r.why, part: r.part, details: lineOf(note) }; };
         if (problem) return end({ state: "not-loaded", why: problem, part });
-        void parts;
         let now = await state(), quiet = 0;
         for (const until = this.now() + LOAD_MS; !enough(now) && this.now() < until && quiet < 4;) {
           const before = `${now.kept.n} ${now.kept.oldest}`, up = now.kept.newest >= last - 2000 && now.kept.n > 0;
@@ -235,6 +235,7 @@ export class Connection {
         const got = now.kept.n - first.kept.n;
         if (!enough(now) && now.kept.n && now.kept.newest >= last - 2000) { this.bottom.set(id, now.kept.oldest); return end({ state: "loaded", said: `${got} more, no older ones came` }); }
         return enough(now) ? end({ state: "loaded", said: `${got} more` }) : end({ state: "not-loaded", why: "no-messages", said: `${now.kept.n} stored` });
+       } finally { await this.writer.leave(); }
       }));
     } catch (error) {
       this.writer.end(note, { state: "not-loaded", why: (error as { reason?: string }).reason === "NOT_READY" ? "not-ready" : "failed", said: String((error as Error).message).replace(/19:\S+/g, "…").slice(0, 120) });
