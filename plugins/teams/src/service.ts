@@ -33,6 +33,8 @@ const START_MS = 90_000, NO_LIST_MS = 3 * 60_000, CONNECTING_MS = 15 * 60_000, O
 const CHANGED_MS = 3 * 60_000;
 /** So long at most for one chat to give its older messages. */
 const LOAD_MS = 45_000;
+/** After this long the check opens no further chats: the page waits five minutes for it. */
+const CHECK_MS = 150_000;
 /** `missing`: messages that are needed could not be had. */
 export interface Loaded { missing: boolean; why?: string; part?: Part; details?: string }
 const CHANGED = "pkm.teams/changed";
@@ -802,7 +804,7 @@ export class Connection {
 
   /** For the check: the left bar, each way to the own chat, and the newest chat of each kind. Nothing is written. */
   private async places(): Promise<Record<string, string | number>> {
-    const out: Record<string, string | number> = {}, sec = (from: number) => `${((this.now() - from) / 1000).toFixed(1)} s`;
+    const out: Record<string, string | number> = {}, begun = this.now(), sec = (from: number) => `${((this.now() - from) / 1000).toFixed(1)} s`;
     let first: (typeof WAYS)[number] | null = null;
     for (const way of WAYS) {
       const at = this.now();
@@ -821,6 +823,7 @@ export class Connection {
     const channel = newest.find(c => c.kind === "channel"), t = channel && await this.run<Messages>(messages, [{ id: channel.id, mode: "threads", after: 0 }], 30_000).catch(() => null);
     if (channel && t?.ok && t.threads?.[0]) targets.push(["newest thread there", `${channel.id}${THREAD}${t.threads[0].root}`]);
     for (const [name, id] of targets) {
+      if (this.now() - begun > CHECK_MS) { out[`opened, ${name}`] = "not tried: the check took too long"; continue; }
       const at = this.now(), before = await count(id);
       try {
         const way = await this.writer.best(), o = await this.keepingUnread(id, () => this.writer.open(id, { only: way })), p = o.parts;

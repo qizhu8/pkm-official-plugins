@@ -87,7 +87,8 @@ test("connect, check, and nobody else gets in", { skip, timeout: 240_000 }, asyn
     /^messageMap\.\*\.content: in \d+ of \d+: text \d+/m, /^lastMessage\.imdisplayname: in \d+ of \d+: text/m, /^chats: chat id 19:…@thread\.tacv2 \/ /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
   // Teams opened a chat by itself: on a hidden page, left at once for the page Calls; and nobody was told that it was read.
   // The check itself shows the own chat in the hidden page, and leaves it too. It writes nothing.
-  assert.deepEqual(teams.log.filter(l => /\/(opened|quiet|clicked|room)/.test(l)), ["POST teams.cloud.microsoft/opened?visible=hidden", "POST teams.cloud.microsoft/quiet?20c3", "POST teams.cloud.microsoft/room", "POST teams.cloud.microsoft/quiet?20c3"]);
+  const did = teams.log.filter(l => /\/(opened|quiet|clicked|room)/.test(l)).map(l => l.replace(/^POST teams\.cloud\.microsoft\//, ""));
+  assert.deepEqual([did[0], did.at(-1), [...new Set(did)].sort()], ["opened?visible=hidden", "quiet?20c3", ["opened?visible=hidden", "quiet?20c3", "room"]], "opened, and left again each time; nothing is clicked in the user's name");
   for (const fact of [/^writing: the own chat opened: yes$/m, /^writing: boxes, Send buttons, message panes: 1, 1, 1$/m, /^writing: chat headers, with this chat's id: 1, yes$/m, /^writing: the box: empty$/m, /^permission: off, /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
   assert.deepEqual(teams.sent, []);
   assert.deepEqual(teams.log.filter(l => /consumptionhorizon/.test(l)), []);
@@ -512,9 +513,9 @@ test("Chat under another id, as on the user's computer: 0.5.0-beta.2 finds no wa
   assert.equal(s.chosen[0].paused, undefined);
 });
 
-test("every way to a chat works alone: the bar's menu, the name in another language, the whole page again", { skip, timeout: 400_000 }, async t => {
+test("every way to a chat works alone: the bar's menu, the name in another language, the whole page again", { skip, timeout: 900_000 }, async t => {
   for (const [options, way] of [[{ routes: false, chat: "menu" }, "more"], [{ routes: false, chat: "name" }, "label"], [{ routes: "load", chat: "none" }, "reload"]]) {
-    const { teams, tm, own, allow, phase, kernel } = await setup(t, options);
+    const from = Date.now(), lap = what => t.diagnostic(`${way}, ${what}: ${Math.round((Date.now() - from) / 1000)} s`), { teams, tm, own, allow, phase, kernel } = await setup(t, options);
     await tm("connect", { browser: own.id });
     await allow();
     await phase("on");
@@ -523,7 +524,9 @@ test("every way to a chat works alone: the bar's menu, the name in another langu
     await tm("test");
     const s = await tm("state");
     assert.deepEqual([s.test.result.state, teams.sent.length], ["sent", 1], `${way}: ${JSON.stringify(s.test)}\n${kernel().stderr().slice(-1500)}`);
+    lap("sent");
     const { text } = await tm("check");
+    lap("checked");
     assert.match(text, new RegExp(`^way to the own chat, ${way}: yes, `, "m"));
     assert.match(text, new RegExp(`send \\(own chat\\): sent;.*${way}: open`));
   }

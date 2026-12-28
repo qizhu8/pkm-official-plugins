@@ -145,7 +145,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "79cbf58ae18fd4642d969e10bf5135ac188c8916bb3419fb4e93b02f356e7c02",
+    "dist/index.js": "0930c97b3e37db12572a174788feb6868b13f250cc13a3ae5b76ddd19db6ce14",
     "ui/app.js": "f101c565b50ba02a6c2e6edc51720b4e0a489673266dbaa3ad2024f6aaa250ea",
     "ui/dom.js": "3f2b3b39cf38db851f61b366a01a919e450232597345f2fa65d63d8f0593bb70",
     "ui/index.html": "4e77a5c7329096f033df4055b54232d4cd7164debef0008cc6c186d2878d6f49",
