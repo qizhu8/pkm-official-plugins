@@ -221,6 +221,11 @@ export class Driver {
     if (!result?.objectId) throw new Error(`no element matches ${selector}`);
     await this.send("DOM.setFileInputFiles", { files, objectId: result.objectId });
   }
+  /** What the file field holds now. */
+  async filesOf(selector: string): Promise<Array<{ name: string; size: number }>> {
+    const { result } = await this.send("Runtime.evaluate", { expression: `JSON.stringify([...(document.querySelector(${JSON.stringify(selector)})?.files ?? [])].map(f => ({ name: f.name, size: f.size })))` });
+    return JSON.parse(String(result?.value ?? "[]"));
+  }
 }
 
 /** `ref` from a snapshot → a selector. */

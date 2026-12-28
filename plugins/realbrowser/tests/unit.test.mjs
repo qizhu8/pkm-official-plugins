@@ -21,6 +21,27 @@ const scratch = t => {
 const identity = (over = {}) => ({ id: "abc", name: "Test", createdAt: 0, updatedAt: 0, burn: false, proxy: null, emulation: {},
   audio: { mute: false, microphone: "ask", camera: "ask", sites: [] }, engine: "bundled", ...over });
 
+test("upload by path: a plain local file of an ordinary folder only; the folder counts for one site, one browser, one hour", async () => {
+  const { checkUpload, UploadFolders } = await load("uploads");
+  const win = v => checkUpload(v, "win32"), nix = v => checkUpload(v, "linux");
+  assert.deepEqual(win("C:\\Users\\me\\OneDrive - Work\\First1k\\Smart_Dutch.tsv"), { ok: true, file: "C:\\Users\\me\\OneDrive - Work\\First1k\\Smart_Dutch.tsv", folder: "C:\\Users\\me\\OneDrive - Work\\First1k" });
+  assert.equal(win("C:/Users/me/docs/a.tsv").folder, "C:\\Users\\me\\docs");
+  assert.equal(nix("/home/me/docs/a.tsv").folder, "/home/me/docs");
+  for (const bad of ["\\\\server\\share\\a.tsv", "//server/share/a.tsv", "\\\\?\\C:\\x\\a.tsv", "a.tsv", "C:a.tsv", "\\x\\a.tsv", "C:\\a.tsv", "C:\\Users\\me\\docs\\..\\.ssh\\id", "C:\\Users\\me\\docs\\a.tsv:x",
+    "C:\\Users\\me\\AppData\\Local\\a.db", "C:\\Windows\\win.ini", "C:\\ProgramData\\x\\a", "C:\\Users\\me\\.ssh\\config", "C:\\Users\\me\\PKM\\.pkm\\a", "C:\\Users\\me\\docs\\.env", "C:\\Users\\me\\docs\\NUL", "C:\\Users\\me\\docs\\a.tsv ", "", null, 7])
+    assert.equal(win(bad).ok, false, String(bad));
+  for (const bad of ["/etc/passwd", "/home/me/.ssh/id_rsa", "/home/me/docs/id_ed25519", "/a.txt", "docs/a.txt", "/home/me/../me/a.txt", "/home/me/a\n.txt"]) assert.equal(nix(bad).ok, false, bad);
+  let now = 0;
+  const f = new UploadFolders(() => now);
+  f.allow("b1", "site.test", "C:\\Docs", 60);
+  assert.deepEqual([f.has("b1", "site.test", "c:\\docs"), f.has("b1", "other.test", "C:\\Docs"), f.has("b2", "site.test", "C:\\Docs"), f.has("b1", "site.test", "C:\\Docs\\in")], [true, false, false, false]);
+  now = 61 * 60_000;
+  assert.equal(f.has("b1", "site.test", "C:\\Docs"), false);
+  f.allow("b1", "site.test", "C:\\Docs", 60);
+  f.forget("b1");
+  assert.equal(f.has("b1", "site.test", "C:\\Docs"), false);
+});
+
 test("country presets, emulation commands and the consistency check", async () => {
   const e = await load("emulation");
   const de = e.presetFor("DE");
