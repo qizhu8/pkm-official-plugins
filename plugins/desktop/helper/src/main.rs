@@ -22,7 +22,7 @@ use crate::core::frame;
 use crate::core::guard::{EscEsc, InputFrom, Interrupt, MouseMotion, Stop};
 use crate::core::held::{self, Held};
 use crate::core::motion::Speed;
-use crate::core::overlay::{Cmd, Scene, View};
+use crate::core::overlay::{Cmd, Scene, View, Win};
 use crate::core::report::{self, lock};
 use crate::core::screens::{self, Ahead, Monitor, Step, Workplace};
 use crate::core::{now_ms, policy, Desktop, Point, Rect, WindowInfo};
@@ -35,6 +35,8 @@ use std::sync::{mpsc, Arc, Mutex};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// After Allow or Resume, the user's hand is still on the mouse: 1.5 s before movement counts as taking over.
 const GRACE_MS: u64 = 1500;
+/// So long after a movement of the mouse paused the agent, touching the task list still means that it was on the way there.
+const REACH_MS: u64 = 4000;
 /// Exit codes of our own: the thread that draws and watches the user's input ended; the desktop cannot be used at all.
 pub const EXIT_BROKEN: i32 = 70;
 const EXIT_NO_DESKTOP: i32 = 71;
@@ -46,8 +48,13 @@ pub trait Overlay: Send + Sync {
     fn status(&self, state: &str, text: &str, title: &str, labels: &Value);
     /// The panel's content `{stop, title, steps: [{state, text}]}`, always all of it; `off` ends it.
     fn panel(&self, content: &Value) -> Result<(), String>;
-    /// The agent is about to point at `targets`: the panel gets out of the way. Returns the ms to wait before asking again.
-    fn make_way(&self, targets: &[Point]) -> u64;
+    /// The agent is about to point at `targets`: the task list is out of the way when this returns, until `back`.
+    fn make_way(&self, targets: &[Point]);
+    fn back(&self);
+    /// The user drags the task list or a card now.
+    fn held(&self) -> bool;
+    /// Where the user had the task list with which screens (`{<layout>: place}`).
+    fn places(&self, kept: &Value);
     /// A card `{card, title, lines, buttons: [{id, label, primary?}], deadline?}` (grant, countdown, approval, handoff,
     /// "still there?"). Physical clicks on its buttons become `{event: "card", card, button}`.
     /// Returns once the card is on the screen, or with why it is not.
@@ -69,6 +76,10 @@ pub trait Overlay: Send + Sync {
     fn hit(&self, p: Point) -> bool;
     /// Tests: a click on a choice of the card, and what is chosen now.
     fn pick(&self, _id: &str) {}
+    /// Tests: the user drags the task list (`list`) or the card to a place.
+    fn drag_to(&self, _what: &str, _at: Point) -> Value {
+        Value::Null
+    }
     fn options(&self) -> Value {
         Value::Null
     }
@@ -106,8 +117,19 @@ impl Overlay for Recorded {
         lock(&self.state)["panel"] = content.clone();
         Ok(())
     }
-    fn make_way(&self, _targets: &[Point]) -> u64 {
-        0
+    fn make_way(&self, targets: &[Point]) {
+        let mut v = lock(&self.view);
+        let scene = v.1.clone();
+        v.0.make_way(targets, scene, now_ms());
+    }
+    fn back(&self) {
+        self.apply(Cmd::Back);
+    }
+    fn held(&self) -> bool {
+        lock(&self.view).0.is_held()
+    }
+    fn places(&self, kept: &Value) {
+        self.apply(Cmd::Places(kept.clone()));
     }
     fn card(&self, card: &Value) -> Result<(), String> {
         self.apply(Cmd::Card(card.clone()));
@@ -162,6 +184,15 @@ impl Overlay for Recorded {
     fn options(&self) -> Value {
         lock(&self.view).0.options()
     }
+    fn drag_to(&self, what: &str, at: Point) -> Value {
+        let (list, card) = { let w = lock(&self.view).0.whereabouts(); (w["panel"].clone(), w["card"].clone()) };
+        let r = if what == "list" { list } else { card };
+        let from = Point { x: r[0].as_i64().unwrap_or(0) as i32 + 40, y: r[1].as_i64().unwrap_or(0) as i32 + 10 };
+        self.apply(Cmd::Grab(if what == "list" { Win::Panel } else { Win::Card }, from));
+        self.apply(Cmd::DragTo(at));
+        self.apply(Cmd::Drop(at));
+        lock(&self.view).0.place_value()
+    }
     fn snapshot(&self) -> Value {
         let mut s = lock(&self.state).clone();
         s["where"] = lock(&self.view).0.whereabouts();
@@ -202,6 +233,8 @@ pub struct Shared {
     pub(crate) last_sent: AtomicU64,
     /// Physical input does not count as taking over until then: the hand that just clicked Allow or Resume.
     grace_until: AtomicU64,
+    /// When a mouse movement, and nothing else, paused the agent.
+    moved_at: AtomicU64,
     watch: Mutex<(EscEsc, MouseMotion)>,
     /// The last picture's mapping (its px ↔ screen px).
     mapping: Mutex<Mapping>,
@@ -298,7 +331,28 @@ impl Shared {
             event["device"] = json!(false);
             event["sinceOwnMs"] = json!(now_ms().saturating_sub(self.last_sent.load(Ordering::SeqCst)));
         }
+        let (paused, handed) = { let s = lock(&self.session); (s.paused, s.handed) };
+        // Another input after the movement: they do more than reach for the task list.
+        if reason != "mouse" || handed { self.moved_at.store(0, Ordering::SeqCst) } else if !paused { self.moved_at.store(now_ms(), Ordering::SeqCst) }
         self.pause(event);
+    }
+
+    /// The user dragged, opened or scrolled the task list (a physical action on it). That is no takeover: when only the
+    /// way of the mouse to it paused the agent, it goes on, and the hand may leave again.
+    pub fn list_touched(&self) {
+        let now = now_ms();
+        self.last_physical.store(now, Ordering::SeqCst);
+        self.grace_until.store(now + GRACE_MS, Ordering::SeqCst);
+        let paused = { let s = lock(&self.session); s.active && s.paused && !s.handed };
+        let moved = self.moved_at.swap(0, Ordering::SeqCst);
+        if paused && now.saturating_sub(moved) < REACH_MS {
+            self.emit(json!({ "event": "resume", "by": "list" }));
+        }
+    }
+
+    /// The user put the task list somewhere, or opened or closed it: PKM keeps that for these screens.
+    pub fn list_placed(&self, place: Value) {
+        self.emit(json!({ "event": "place", "layout": place["layout"], "place": place["place"] }));
     }
 
     fn stop(&self, reason: &str) {
@@ -581,18 +635,14 @@ fn probe(shared: &Shared, p: &Value) -> Value {
     let targets: Vec<Value> = p["points"].as_array().map(|a| a.iter().map(|pt| {
         let at = engine::point_of(&map, pt).unwrap_or(Point { x: i32::MIN / 4, y: i32::MIN / 4 });
         // What counts is the window that will be there when the agent clicks, not a button of the panel.
-        for _ in 0..3 {
-            match shared.overlay.make_way(&[at]) {
-                0 => break,
-                ms => std::thread::sleep(std::time::Duration::from_millis(ms.min(1000))),
-            }
-        }
+        shared.overlay.make_way(&[at]);
         let mut window = serde_json::to_value(desktop.window_at(at)).unwrap_or(Value::Null);
         if shared.overlay.hit(at) {
             window["self"] = json!(true);
         }
         json!({ "window": window, "element": desktop.element_at(at).map(|e| element_json(&map, &e)) })
     }).collect()).unwrap_or_default();
+    shared.overlay.back();
     let window = desktop.foreground();
     let mut foreground = serde_json::to_value(&window).unwrap_or(Value::Null);
     // Why the agent may not use it: after the user did a step, PKM looks whether the way is free.
@@ -635,7 +685,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             }
             let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
                 point: &|pt| overlay.point(Some(pt)), on_drag: &|pt| overlay.drag(pt), on_press: &|| overlay.press(), on_target: &|r| overlay.target(r),
-                arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets),
+                arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             let outcome = {
                 let mut desktop = lock(&shared.desktop);
@@ -648,6 +698,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             shared.release_held();
         }
         shared.overlay.target(None);
+        shared.overlay.back();
         shared.busy.store(false, Ordering::SeqCst);
         shared.emit(match reply {
             Ok(result) => json!({ "id": id, "ok": true, "result": result }),
@@ -682,6 +733,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only,
                     speed: p["speed"].as_str().and_then(Speed::parse), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
+            }
+            if p["places"].is_object() {
+                shared.overlay.places(&p["places"]);
             }
             {
                 let desktop = lock(&shared.desktop);
@@ -795,6 +849,12 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     button => shared.overlay_click(p["card"].as_str().unwrap_or(""), button, shared.overlay.options()),
                 },
                 "key" => shared.physical_key(b'A' as u16, false, false, from),
+                "drag" => {
+                    let (what, at) = (p["what"].as_str().unwrap_or("list"), Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 });
+                    let place = shared.overlay.drag_to(what, at);
+                    if what == "list" { shared.list_placed(place); }
+                    shared.list_touched();
+                }
                 "lock" => shared.session_event("lock"),
                 other => return Some(Err(format!("unknown physical input {other}"))),
             }
@@ -1028,7 +1088,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
-        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
+        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), grace_until: AtomicU64::new(0), moved_at: AtomicU64::new(0), watch: Mutex::new((EscEsc::default(), MouseMotion::default())),
         mapping: Mutex::new(Mapping::default()), workplace: Mutex::default(), backend, unwatched: None,
     };
     #[cfg(windows)]

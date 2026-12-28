@@ -62,8 +62,10 @@ pub struct Context<'a> {
     pub on_target: &'a dyn Fn(Option<Rect>),
     /// `focus_app` brought a window up: go along with it, or bring it to the chosen screen.
     pub arrived: &'a dyn Fn(&mut dyn Desktop),
-    /// PKM's panel gets out of the way of these points; the ms to wait before asking again (0: go on).
-    pub make_way: &'a dyn Fn(&[Point]) -> u64,
+    /// PKM's task list gets out of the way of these points; it is when this returns.
+    pub make_way: &'a dyn Fn(&[Point]),
+    /// The user drags the task list or a card: their mouse is theirs until they let go, and it is no takeover.
+    pub held: &'a dyn Fn() -> bool,
     pub sleep: &'a dyn Fn(u64),
 }
 
@@ -96,9 +98,12 @@ struct Run<'a, 'd> {
 
 impl Run<'_, '_> {
     fn check(&self) -> Result<(), Halt> {
-        match self.ctx.interrupt.get() {
-            Stop::None => Ok(()),
-            why => Err(Halt::Interrupted(why)),
+        loop {
+            match self.ctx.interrupt.get() {
+                Stop::None if (self.ctx.held)() => (self.ctx.sleep)(20),
+                Stop::None => return Ok(()),
+                why => return Err(Halt::Interrupted(why)),
+            }
         }
     }
 
@@ -262,16 +267,10 @@ impl Run<'_, '_> {
     fn clear_the_way(&self, a: &Value) -> Result<(), Halt> {
         let path = a["path"].as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(a));
         let targets: Vec<Point> = path.iter().filter_map(|p| point_of(&self.ctx.map, p)).collect();
-        if targets.is_empty() {
-            return Ok(());
+        if !targets.is_empty() {
+            (self.ctx.make_way)(&targets);
         }
-        for _ in 0..3 {
-            match (self.ctx.make_way)(&targets) {
-                0 => break,
-                ms => self.wait(ms.min(1000))?,
-            }
-        }
-        Ok(())
+        self.check()
     }
 
     fn one(&mut self, a: &Value) -> Result<(), Halt> {
@@ -465,7 +464,7 @@ mod tests {
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
-            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, arrived: &|_| {}, make_way: &|_| 0, sleep: &|_| {} }
+            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]
@@ -473,13 +472,12 @@ mod tests {
         let mut d = SimDesktop::scene();
         let (i, before) = (Interrupt::default(), d.cursor());
         let asked = std::cell::RefCell::new(Vec::new());
-        let (moved, slept) = (std::cell::Cell::new(false), std::cell::Cell::new(0));
-        let c = Context { make_way: &|t| { assert!(!moved.get()); asked.borrow_mut().push(t.to_vec()); if asked.borrow().len() == 1 { 250 } else { 0 } },
-            point: &|_| { moved.set(true); 0 }, sleep: &|ms| if !moved.get() { slept.set(slept.get() + ms) }, ..ctx(&i, &[]) };
+        let moved = std::cell::Cell::new(false);
+        let c = Context { make_way: &|t| { assert!(!moved.get()); asked.borrow_mut().push(t.to_vec()); }, point: &|_| { moved.set(true); 0 }, ..ctx(&i, &[]) };
         let to = Point { x: before.x + 40, y: before.y };
         run(&mut d, &[json!({ "type": "move", "x": to.x, "y": to.y })], &c);
-        assert_eq!(*asked.borrow(), [vec![to], vec![to]], "asked again after the time it gave");
-        assert!(slept.get() >= 250 && moved.get());
+        assert_eq!(*asked.borrow(), [vec![to]]);
+        assert!(moved.get());
         asked.borrow_mut().clear();
         moved.set(false);
         run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] }), json!({ "type": "wait", "ms": 1 })], &c);
@@ -635,6 +633,18 @@ mod tests {
         assert!(run(&mut d, &[at(100, 100)], &c).reason.unwrap().contains("the user chose"));
         d.monitors.pop();
         assert!(run(&mut d, &[at(-100, 700)], &c).reason.unwrap().starts_with("stale-target: the screens changed"));
+    }
+
+    #[test]
+    fn it_waits_while_the_user_drags_the_task_list() {
+        let mut d = SimDesktop::scene();
+        let i = Interrupt::default();
+        let left = std::cell::Cell::new(5);
+        let c = Context { held: &|| left.get() > 0, sleep: &|_| left.set(left.get() - 1), ..ctx(&i, &[]) };
+        assert_eq!(run(&mut d, &[json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c).status, "completed");
+        assert_eq!(left.get().min(0), left.get(), "only once they let go");
+        let c = Context { held: &|| true, sleep: &|_| i.raise(Stop::Stop), ..ctx(&i, &[]) };
+        assert_eq!(run(&mut d, &[json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c).status, "paused", "Esc twice works also then");
     }
 
     #[test]
