@@ -38,7 +38,9 @@ export function judge(w: Write | null, method: string, url: string, body: string
   if (/^48:(?!notes$)/.test(chat) || /^(Control|Event)\//i.test(String(b?.messagetype ?? ""))) return { do: "quiet" };
   if (!w || now > w.until) return { do: "stop", why: "no write under way" };
   if (!/^POST$/i.test(method) || rest.replace(/\/$/, "")) return { do: "stop", why: "not a new message" };
-  if (chat !== w.to) return { do: "stop", why: "another chat" };
+  // A thread of a channel is a chat of its own (`<channel>;messageid=<first post>`), or named in the message.
+  const [base, root] = w.to.split(";messageid=");
+  if (chat !== w.to && !(root && chat === base && String(b?.rootMessageId ?? b?.parentMessageId ?? b?.properties?.rootMessageId ?? "") === root)) return { do: "stop", why: root && chat === base ? "not in the thread" : "another chat" };
   if (typeof b?.content !== "string") return { do: "stop", why: "the message has another form" };
   if (plainOf(b.content) !== plainOf(w.text.replace(/&/g, "&amp;").replace(/</g, "&lt;"))) return { do: "stop", why: "another text" };
   if (filled(b.amsreferences) || ["files", "mentions", "cards", "links"].some(k => filled(b.properties?.[k]))) return { do: "stop", why: "something is attached" };

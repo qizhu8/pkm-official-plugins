@@ -567,6 +567,9 @@ test("what leaves a plugin's browser: one message, to that chat, with exactly th
     "no write under way": [null, "POST", url(chat), body()], "a second message": [{ ...w(), passed: 1, key: "6" }, "POST", url(chat), body()], "another chat": [w(), "POST", url("19:other@thread.v2"), body()],
     "another text": [w(), "POST", url(chat), body({ content: "<p>Hi</p>" })], "not a new message": [w(), "PUT", `${url(chat)}/17`, body()], "the message has another form": [w(), "POST", url(chat), "what?"],
     "something is attached": [w(), "POST", url(chat), body({ properties: { files: '[{"a":1}]' } })] })) assert.equal(of(...args), why);
+  const thread = { ...w(), to: "19:c@thread.tacv2;messageid=17" };
+  assert.deepEqual([of(thread, "POST", url("19:c@thread.tacv2;messageid=17"), body()), of(thread, "POST", url("19:c@thread.tacv2"), body({ rootMessageId: "17" })), of(thread, "POST", url("19:c@thread.tacv2"), body()), of(thread, "POST", url("19:c@thread.tacv2;messageid=18"), body())],
+    ["pass", "pass", "not in the thread", "another chat"], "a reply never becomes a new post");
   assert.equal(of(w(), "POST", url(chat), body(), 101), "no write under way", "late");
   assert.equal(of(w(), "DELETE", `${url(chat)}/17`, null), "not a new message");
   assert.deepEqual([of(null, "GET", url(chat), null), of(null, "POST", url(chat), '{"messagetype":"Control/Typing"}'), of(null, "POST", url("48:drafts"), body()), of(null, "POST", url("48:notes"), body())], ["read", "quiet", "quiet", "no write under way"]);

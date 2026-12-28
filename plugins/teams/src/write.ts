@@ -43,7 +43,8 @@ export class Writer {
   /** Shows a chat in the hidden page. Nobody is told that it was read: Real Browser does not let that out. */
   async open(id: string, step: (name: string) => void = () => undefined): Promise<{ parts: Parts; woke: boolean; problem?: "no-line" | "changed"; part?: string }> {
     let p: Parts = await this.at(id), woke = false;
-    if (!(p.header && p.boxes)) {
+    const thread = id.includes(";messageid="), there = (x: Parts) => x.header && (thread ? x.post : x.boxes === 1);
+    if (!there(p)) {
       const wake = async () => { if (!woke) { woke = true; await this.t.browser("wake", { on: true }).catch(() => undefined); } };
       if (!p.line) {
         if (p.chatApp !== 1) return { parts: p, woke, problem: "changed", part: "the Chat button" };
@@ -55,11 +56,17 @@ export class Writer {
       }
       step("list");
       await this.at(id, "", "", "open");
-      p = await this.until(OPEN_MS, () => this.at(id), x => x.header && x.boxes === 1 && x.sends === 1);
-      if (!p.header || p.boxes !== 1) { await wake(); await this.at(id, "", "", "open"); p = await this.until(OPEN_MS, () => this.at(id), x => x.header && x.boxes === 1); }
+      p = await this.until(OPEN_MS, () => this.at(id), x => there(x) && (thread || x.sends === 1));
+      if (!there(p)) { await wake(); await this.at(id, "", "", "open"); p = await this.until(OPEN_MS, () => this.at(id), there); }
     }
     if (!p.header) return { parts: p, woke, problem: "changed", part: p.headers ? "the chat's id" : "the chat's header" };
-    if (p.boxes !== 1) return { parts: p, woke, problem: "changed", part: "the box" };
+    if (thread && !p.post) return { parts: p, woke, problem: "no-line" };
+    if (thread && !p.boxes) {
+      if (p.replies !== 1) return { parts: p, woke, problem: "changed", part: "the button to reply" };
+      await this.at(id, "", "", "reply");
+      p = await this.until(LIST_MS, () => this.at(id), x => x.boxes === 1);
+    }
+    if (p.boxes !== 1) return { parts: p, woke, problem: "changed", part: thread ? "the reply box" : "the box" };
     step("open");
     return { parts: p, woke };
   }
