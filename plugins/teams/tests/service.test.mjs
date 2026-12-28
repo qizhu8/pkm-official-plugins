@@ -65,7 +65,7 @@ test("no chats within three minutes is said, and the check works then too", asyn
   assert.equal(w.store.connection.starts.at(-1).end, "no list");
   assert.equal(w.count("show"), 0, "no window for that");
   w.list = LIST();
-  assert.equal(await w.run(1), "on");
+  assert.equal(await w.run(8), "on");
   assert.equal((await w.c.state()).account, "Sam");
 });
 
@@ -89,7 +89,7 @@ test("a sign-in page that passes by itself opens no window; one that stays opens
   w.lands = "app";
   w.list = LIST();
   assert.equal(await w.run(5), "sign-in");
-  assert.equal(await w.run(8), "on");
+  assert.equal(await w.run(16), "on");
   assert.equal(w.b.window, "hidden");
 });
 
@@ -97,7 +97,7 @@ test("later sign-outs wait for the user, without a window from nowhere", async (
   const w = world();
   w.list = LIST();
   await w.connected();
-  assert.equal(await w.run(5), "on");
+  assert.equal(await w.run(12), "on");
   await w.run(20 * 60);
   w.b.page = "sign-in";
   assert.equal(await w.run(60), "sign-in");
@@ -108,14 +108,14 @@ test("changing the account: the window stays until the user closes it", async ()
   const w = world();
   w.list = LIST();
   await w.connected();
-  await w.run(3);
+  await w.run(10);
   await w.c.show(true);
   w.b.page = "app";
   assert.equal(await w.run(120), "window");
   assert.equal((await w.c.state()).account, "");
   w.b.window = "closed";
   w.list.account = "Kim";
-  assert.equal(await w.run(4), "on");
+  assert.equal(await w.run(12), "on");
   assert.equal((await w.c.state()).account, "Kim");
 });
 
@@ -137,14 +137,14 @@ test("a browser that keeps closing is not started all the time, and a restart of
   w.broken = false;
   w.list = LIST();
   await w.fresh().start();
-  assert.equal(await w.run(3), "on");
+  assert.equal(await w.run(10), "on");
 });
 
 test("the permission taken back: it ends", async () => {
   const w = world();
   w.list = LIST();
   await w.connected();
-  await w.run(3);
+  await w.run(10);
   w.b.access = "off";
   assert.equal(await w.run(1), "off");
   assert.deepEqual([[...w.timers], w.store.connection.on, w.store.connection.account], [[], false, undefined]);
@@ -157,7 +157,7 @@ test("a result that holds something private is not shown", async () => {
   const w = world();
   w.list = LIST();
   await w.connected();
-  await w.run(3);
+  await w.run(10);
   w.report = { ...plain(), marks: ["sam@contoso.com"] };
   await assert.rejects(w.c.check(), error => error.reason === "not-plain" && !/contoso/.test(error.message));
   assert.ok(!w.calls.some(c => /contoso/.test(c)), "not in the log either");
@@ -245,7 +245,8 @@ test("a chat that Teams opened is left, also later; one that cannot be left does
   await w.connected();
   assert.equal(await w.run(3), "starting");
   w.list = LIST();
-  assert.equal(await w.run(3), "on");
+  assert.equal(await w.run(4), "starting", "another one may open");
+  assert.equal(await w.run(5), "on");
   assert.equal(w.store.connection.quiet, "left");
   w.list = { ...LIST(), open: 3 };
   assert.equal(await w.run(40), "on");
@@ -260,7 +261,7 @@ test("PKM closed Teams for its memory: it stays closed until the user opens it",
   assert.deepEqual([w.count("open"), (await w.c.state()).needed], [opens, 3.2e9]);
   delete w.b.stopped;
   await w.c.reopen();
-  assert.equal(await w.run(5), "on");
+  assert.equal(await w.run(12), "on");
 });
 
 test("the check has memory after 10 and 60 minutes, and what ending Teams for a minute saves and costs", async () => {

@@ -16,6 +16,8 @@ const TIMER = "look", LOOK_MS = 60_000, LISTEN_MS = 15_000, SOON_MS = 1000;
 const SIGN_IN_MS = 15_000;
 /** In Teams for this long: the user is done in the window PKM opened, and it goes away. */
 const DONE_MS = 8_000;
+/** Teams' page is there for this long and no chat is open: it will not open one by itself any more. */
+const QUIET_MS = 6_000;
 const START_MS = 90_000, NO_LIST_MS = 3 * 60_000, CONNECTING_MS = 15 * 60_000, OPEN_AGAIN_MS = [5_000, 30_000, 5 * 60_000], MEMORY_MS = 10 * 60_000;
 /** Teams stores its data in another way than PKM knows, for this long: not just a start. */
 const CHANGED_MS = 3 * 60_000;
@@ -66,6 +68,8 @@ export class Connection {
   private memory: number | null = null;
   /** A chat was open in the page and could not be left. */
   private stuck = 0;
+  /** Since when the page of this start is there without an open chat. */
+  private quiet = { start: 0, since: 0 };
   private oddSince = 0;
   private resting: { since: number; bytes: number; cpu: number; back?: number } | null = null;
   readonly listener: Listener;
@@ -227,6 +231,8 @@ export class Connection {
         if (quiet !== kept.quiet) { kept.quiet = quiet; await this.save(); }
         if (r.open && ++this.stuck < 10) return this.soon();
         if (!r.open) this.stuck = 0;
+        if (this.quiet.start !== b.since || r.open && r.left) this.quiet = { start: b.since ?? 0, since: now };
+        if (now - this.quiet.since < QUIET_MS) return this.soon();
         const ids = await this.listener.ids(), read = await this.run<Reading>(chats, [ids], 15_000).catch((error): Reading => ({ ok: false, why: String((error as Error).message).slice(0, 100) }));
         if (!read.ok) {
           this.oddSince ||= now;
