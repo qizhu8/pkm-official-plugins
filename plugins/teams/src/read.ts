@@ -33,7 +33,7 @@ export async function ready(pages: string[]): Promise<Ready> {
   const label = document.getElementById("idna-me-control-avatar-trigger")?.getAttribute("aria-label") ?? "";
   const address = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(label)?.[0] ?? "";
   const button = (id: string) => document.getElementById(id) ?? document.querySelector<HTMLElement>(`[data-tid$="${id}"]`);
-  const open = document.querySelectorAll("[id^=chat-header-], [id^=message-pane-layout-], [id^=new-message-]").length;
+  const open = document.querySelectorAll("[id^=chat-header-], [id^=channel-header-], [id^=message-pane-layout-], [id^=new-message-]").length;
   let left = "";
   if (open) for (const id of pages) {
     const e = button(id);

@@ -144,7 +144,7 @@ export class Drafts {
     if (quietNow(...(k.quiet ?? QUIET), new Date(this.now()))) return "quiet";
     if ((k.sent ?? []).filter(s => s.chat.split(";")[0] === base && this.now() - s.at < 3_600_000).length >= auto.perHour) return "often";
     if (inARow(list, own) >= 2) return "row";
-    for (const m of news) { const why = askBecause(m); if (why) return why; }
+    for (const m of news) if (this.now() - m.id < KEEP_MS) { const why = askBecause(m); if (why) return why; }
     return null;
   }
   private async write(list: Message[], chat: string, auto?: Auto): Promise<(Used & { text: string; asked?: Why; said?: string; notes?: string[] }) | null> {

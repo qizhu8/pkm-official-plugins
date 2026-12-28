@@ -79,21 +79,33 @@ function page(big) {
     // The app Chat: the list, a chat's own page with a box and a Send button, and what Teams sends while one types.
     const conv = (id, what = "") => `/api/chatsvc/emea/v1/users/ME/conversations/${encodeURIComponent(id)}/messages${what}`;
     const store = async (id, m, mine, more = {}) => {
-      const x = chats.find(c => c.id === id), at = Number(m.id);
-      const whole = { messagetype: "RichText/Html", ...m, creator: `8:orgid:${mine ? user : guid(77)}`, imDisplayName: mine ? "Alice Zhang" : "Wei Zhang" };
+      // A reply in a channel goes to `<channel>;messageid=<first post>`.
+      const [base, root] = id.split(";messageid="), x = chats.find(c => c.id === base), at = Number(m.id);
+      const whole = { messagetype: "RichText/Html", ...m, creator: `8:orgid:${mine ? user : guid(77)}`, imDisplayName: mine ? "Alice Zhang" : "Wei Zhang", ...(/tacv2/.test(base) ? { parentMessageId: root ?? m.id } : {}) };
       Object.assign(x, { lastMessageTimeUtc: at, lastMessage: whole, ...more });
       await put(c, "conversations", [x]);
-      await put(m2, "replychains-3", [{ replyChainId: String(at), conversationId: id, messageMap: { [`8:orgid:${user}_${at}`]: whole } }]);
+      await put(m2, "replychains-3", [{ replyChainId: `${root ?? at}${root ? `-${at}` : ""}`, conversationId: base, messageMap: { [`8:orgid:${user}_${at}`]: whole } }]);
+      if (/tacv2/.test(base) && !(posts[base] ??= []).includes(root ?? m.id)) posts[base].push(root ?? m.id);
     };
-    const m2 = m;
+    const m2 = m, posts = {};
     const list = document.getElementById("tree");
     const line = id => { const e = document.createElement("div"); e.setAttribute("role", "treeitem"); e.innerHTML = `<span data-tid="chat-list-item-title" id="title-chat-list-item_${id}">Alice Zhang</span>`; e.onclick = () => room(id); return e; };
     document.getElementById("86fcd49b-61a2-4701-b771-54728cd291fb").addEventListener("click", () => { list.replaceChildren(...["48:notes", ...chats.filter(x => x.id.startsWith("19:")).slice(0, 30).map(x => x.id)].map(line)); });
     const room = async id => {
       const how = await (await fetch("/how")).json();
       void fetch("/room", { method: "POST" });
+      if (/tacv2/.test(id)) return channelRoom(id, how);
       main.innerHTML = `<div id="chat-header-${how.changed ? "x" : id}">Alice Zhang</div><div id="message-pane-layout-1"></div><div data-tid="chat-pane-compose-message-footer"><div id="new-message-${how.changed ? "x" : id}" data-tid="ckeditor" role="textbox" contenteditable="true"></div><button data-tid="newMessageCommands-send" disabled></button></div>`;
-      const box = main.querySelector("[contenteditable]"), send = main.querySelector("button");
+      compose(id, how, main.querySelector("[contenteditable]"), main.querySelector("button"));
+    };
+    // A channel: a box for a new post, and under each post a button that opens the box for a reply.
+    const channelRoom = (id, how) => {
+      const footer = `<div data-tid="ckeditor" role="textbox" contenteditable="true"></div><button data-tid="sendMessageCommands-send" disabled></button>`;
+      main.innerHTML = `<div id="channel-header-${id}">Contoso</div><div data-tid="channel-pane-viewport">${(posts[id] ?? []).map(p => `<div role="group" data-tid="channel-pane-message"><div data-mid="${p}">The merger</div><button data-tid="reply-summary">2 replies</button><button data-tid="response-surface-reply" data-root="${p}">Reply</button><div class="answer"></div></div>`).join("")}</div><div id="new-post">${footer}</div>`;
+      compose(id, how, main.querySelector("#new-post [contenteditable]"), main.querySelector("#new-post button"));
+      for (const b of main.querySelectorAll("[data-root]")) b.onclick = () => { const a = b.parentElement.querySelector(".answer"); a.innerHTML = footer; b.remove(); compose(how.post ? id : `${id};messageid=${b.dataset.root}`, how, a.querySelector("[contenteditable]"), a.querySelector("button")); };
+    };
+    const compose = (id, how, box, send) => {
       const post = (to, body, by = "") => fetch(conv(to) + by, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       box.oninput = () => {
         send.disabled = !box.innerText.trim();
@@ -116,7 +128,7 @@ function page(big) {
     setInterval(async () => {
       for (const e of await (await fetch("/happens")).json()) {
         const x = chats.find(c => c.id.startsWith(e.id)), at = Date.now();
-        if (e.html !== undefined) { await store(x.id, { id: String(at), content: e.html }, e.mine !== false); await new Promise(r => setTimeout(r, 5)); continue; }
+        if (e.html !== undefined) { await store(e.root ? `${x.id};messageid=${e.root}` : x.id, { id: String(at), content: e.html, properties: { mentions: e.mention ? JSON.stringify([{ "@type": "http://schema.skype.com/Mention", itemid: 0, mri: e.mention === "me" ? `8:orgid:${user}` : x.id, mentionType: e.mention === "me" ? "person" : "channel" }]) : "[]" } }, e.mine !== false); await new Promise(r => setTimeout(r, 5)); continue; }
         Object.assign(x, { lastMessageTimeUtc: at, lastMessage: { ...x.lastMessage, id: String(at), imdisplayname: e.from, from: `8:orgid:${e.mine ? user : guid(77)}`, content: "<p>the salary</p>" }, ...(e.read ? { properties: { consumptionhorizon: `${at};${at};0` } } : {}) });
         const d = e.break ? null : c;
         if (d) await put(d, "conversations", [x]);
