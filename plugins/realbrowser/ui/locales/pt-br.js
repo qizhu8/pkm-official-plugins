@@ -106,7 +106,7 @@ PKM.i18n.register("pt-br", {
   "rb.browsers": "Navegadores",
   "rb.new": "Novo navegador",
   "rb.more": "Mais",
-  "rb.empty": "Navegadores extras para você e seus agentes, cada um com seus próprios logins.",
+  "rb.empty": "Navegadores extras para você e seus agentes, separados do seu normal.",
   "rb.open": "Abrir",
   "rb.opening": "Abrindo…",
   "rb.close": "Fechar",
@@ -140,5 +140,13 @@ PKM.i18n.register("pt-br", {
   "rb.stop": "Parar agentes",
   "rb.grant": "Permitir agentes",
   "rb.details": "Detalhes",
-  "rb.fact.engine": "Abre com"
+  "rb.fact.engine": "Abre com",
+  "rb.program.change": "Abrir com outro navegador",
+  "rb.program.signsIn": "O Edge entra sozinho com sua conta do Windows. Em um computador de trabalho, é a conta da sua empresa.",
+  "rb.program.title": "Abrir “{name}” com {to}?",
+  "rb.program.fresh": "Os logins não vão junto: o {to} começa sem eles. O {from} mantém os dele para quando você voltar.",
+  "rb.program.switch": "Trocar",
+  "rb.program.reopen": "Fechar e abrir de novo",
+  "rb.agents.mean": "Os agentes poderão usar em seu nome todos os sites em que este navegador está conectado.",
+  "rb.agents.meanEdge": "O Edge entra com sua conta do Windows: em um computador de trabalho, eles também acessam os sites e dados da sua empresa."
 });

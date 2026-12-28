@@ -54,7 +54,9 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   assert.equal(json(await tool("windows", {})).windows[0].tabs, 1, "without a grant, no tab URLs");
   // 0.7.0: PKM asks the user with one global approval (Activity › Approvals, the notice, the Browser view's banner).
   const access = await k.call("approvals.get", { id: refusal.needs.approvalId });
-  assert.match(access.title, /wants to use your browser “Tokyo” for 30 min$/);
+  assert.match(access.title, /wants to use your browser “Tokyo” for 30 min, with your sign-ins$/);
+  assert.match(access.detail.action.en, /every site this browser is signed in to, as you/, "what a yes means");
+  assert.match(access.detail.action["zh-hans"], /以你的名义使用这个浏览器已登录的所有网站/);
   assert.deepEqual([access.action, access.resource, access.state], ["realbrowser.access", tokyo.id, "pending"]);
   assert.match(refusal.error, /PKM asked them \(approval [0-9a-f]+/);
   assert.equal(JSON.parse((await tool("navigate", { url: "http://site.test/env.html" })).content[0].text).needs.approvalId, access.id, "asked once while pending");
@@ -287,4 +289,59 @@ test("a hidden browser restarted for its memory is the same one afterwards: wind
   assert.deepEqual([s.grants.length, s.identities[0].note.what], [1, "restarted"]);
   await rb("close", { window: w.windowId });
   assert.equal((await rb("state")).grants.length, 0, "closed by the user: its grants end");
+});
+
+// Programs encrypt their cookies with keys of their own: Chrome opening a profile of Edge deletes Edge's sign-ins for good.
+test("every program has its own profile: switching leaves sign-ins where they are, also for browsers from before", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
+  const scratch = scratchDir("pkm-rb-prog-"), before = process.env.PATH, bin = path.join(scratch, "bin");
+  t.after(() => { process.env.PATH = before; fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
+  const site = await startSite();
+  t.after(() => site.close());
+  fs.mkdirSync(bin);
+  for (const name of ["microsoft-edge", "google-chrome"]) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${engine.executable}" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${before}`;
+  const root = path.join(scratch, "root"), home = path.join(root, ".pkm/kernel/data/pkm.realbrowser/identities");
+  let k = await startKernel(root);
+  t.after(() => k.stop());
+  await (await firstParty(k, scratch))(pluginDir);
+  const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
+  const me = async id => (await rb("state")).identities.find(i => i.id === id);
+  const cookie = async id => (await rb("cookies.list", { id })).cookies.find(c => c.name === "session")?.valueLength ?? null;
+  const signIn = (id, value) => rb("cookies.set", { id, cookie: { name: "session", value, domain: "127.0.0.1", path: "/", expires: Math.floor(Date.now() / 1000) + 3600 } });
+  const print = dir => fs.readdirSync(dir, { recursive: true }).map(f => path.join(dir, String(f))).filter(f => fs.statSync(f).isFile()).map(f => `${f} ${fs.statSync(f).mtimeMs} ${fs.statSync(f).size}`).sort().join("\n");
+
+  assert.deepEqual((await rb("state")).programs.map(p => [p.id, p.name]), [["chrome", "Google Chrome"], ["edge", "Microsoft Edge"], ["bundled", "Chrome for Testing"]], "installed ones by name, the download last");
+  const { id } = await rb("identities.create", { name: "Teams", program: "edge" });
+  const w = await rb("launch", { identity: id, headless: true, url: site.url("/env.html") });
+  await signIn(id, "edge-sign-in");
+  await assert.rejects(rb("identities.program", { id, program: "chrome" }), /close the browser first/);
+  // Open: closed and opened again, in the other program, with its page.
+  const moved = await rb("identities.program", { id, program: "chrome", reopen: true });
+  assert.equal(moved.program.name, "Google Chrome");
+  const now = (await rb("state")).windows;
+  assert.ok(now.length === 1 && now[0].windowId !== w.windowId && now[0].headless);
+  for (let n = 0; n < 50 && !/env\.html/.test((await rb("state")).windows[0].tabs[0].url); n++) await new Promise(r => setTimeout(r, 100));
+  assert.match((await rb("state")).windows[0].tabs[0].url, /env\.html$/);
+  assert.equal(await cookie(id), null, "the sign-in did not come along");
+  await signIn(id, "chrome");
+  const edges = print(path.join(home, id, "profile"));
+  await rb("close", { window: now[0].windowId });
+  assert.equal(await cookie(id), "chrome".length);
+  assert.equal(print(path.join(home, id, "profile")), edges, "nothing of Edge's profile was touched meanwhile");
+  assert.deepEqual((await me(id)).profiles, ["chrome", "edge"]);
+  await rb("identities.program", { id, program: "edge" });
+  assert.equal(await cookie(id), "edge-sign-in".length, "switching back finds the old ones");
+
+  // A browser as 0.8.0 left it: one folder, no owner noted, switched to Chrome in its list but signed in with Edge.
+  await k.stop();
+  const file = path.join(home, id, "identity.json"), { program: _p, profileOf: _o, ...old } = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.rmSync(path.join(home, id, "profile-chrome"), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ ...old, engine: "system", systemBrowser: path.join(bin, "google-chrome") }));
+  fs.writeFileSync(path.join(home, id, "profile", "Last Version"), "159.0.4402.72");
+  const untouched = print(path.join(home, id, "profile"));
+  k = await startKernel(root);
+  assert.equal(await cookie(id), null, "Chrome opened a profile of its own");
+  assert.equal(print(path.join(home, id, "profile")), untouched, "the update and Chrome left Edge's profile as it was");
+  await rb("identities.program", { id, program: "edge" });
+  assert.equal(await cookie(id), "edge-sign-in".length);
 });

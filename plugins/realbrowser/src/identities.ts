@@ -55,7 +55,15 @@ export class IdentityStore {
   constructor(dataDir: string) { this.dir = path.join(dataDir, "identities"); }
 
   private file(id: string) { return path.join(this.dir, id, "identity.json"); }
-  profileDir(id: string) { return path.join(this.dir, id, "profile"); }
+  /** The Chromium profile of an identity for the program that opens it (or `program`): one each, never shared. */
+  profileDir(id: string, program?: string): string {
+    let i: Identity | null = null;
+    try { i = JSON.parse(fs.readFileSync(this.file(id), "utf8")); } catch { /* being created */ }
+    const p = program ?? i?.program;
+    return path.join(this.dir, id, !p || !i?.profileOf || i.profileOf === p ? "profile" : `profile-${p}`);
+  }
+  /** Every profile folder there is, by folder name. */
+  profiles(id: string): string[] { return fs.readdirSync(path.join(this.dir, id)).filter(n => n === "profile" || n.startsWith("profile-")); }
 
   list(): Identity[] {
     let names: string[];
@@ -90,6 +98,7 @@ export class IdentityStore {
     if (patch.bookmarksBar !== undefined && typeof patch.bookmarksBar !== "boolean") problems.push("bookmarksBar is true or false");
     if (patch.engine !== undefined && patch.engine !== "bundled" && patch.engine !== "system") problems.push("engine is bundled or system");
     if (patch.systemBrowser !== undefined && (typeof patch.systemBrowser !== "string" || patch.systemBrowser.length > 1024)) problems.push("systemBrowser must be a path");
+    for (const key of ["program", "profileOf"] as const) if (patch[key] !== undefined && !/^[a-z][a-z0-9-]{0,40}$/.test(String(patch[key]))) problems.push(`${key} must be a program id`);
     if (problems.length) throw new Error(problems.join("; "));
   }
 
@@ -101,6 +110,7 @@ export class IdentityStore {
       id: randomUUID().slice(0, 8) + "-" + now.toString(36), name: validateName(spec.name), createdAt: now, updatedAt: now,
       burn: !!spec.burn, proxy: spec.proxy ? { ...spec.proxy, hasPassword: !!spec.proxy.hasPassword } : null, emulation: { ...(spec.emulation ?? {}) },
       audio: { ...DEFAULT_AUDIO, ...(spec.audio ?? {}) }, engine: spec.engine ?? "bundled", ...(spec.systemBrowser ? { systemBrowser: spec.systemBrowser } : {}),
+      ...(spec.program ? { program: spec.program } : {}), ...(spec.profileOf ? { profileOf: spec.profileOf } : {}),
     };
     fs.mkdirSync(this.profileDir(identity.id), { recursive: true, mode: 0o700 });
     this.write(identity);
@@ -121,6 +131,8 @@ export class IdentityStore {
       ...(patch.permissions !== undefined ? { permissions: patch.permissions.map(({ origin, name, setting }) => ({ origin, name, setting })) } : {}),
       ...(patch.bookmarksBar !== undefined ? { bookmarksBar: patch.bookmarksBar } : {}),
       ...(patch.systemBrowser !== undefined ? { systemBrowser: patch.systemBrowser } : {}),
+      ...(patch.program !== undefined ? { program: patch.program } : {}),
+      ...(patch.profileOf !== undefined ? { profileOf: patch.profileOf } : {}),
       ...(patch.lastCheck !== undefined ? { lastCheck: patch.lastCheck } : {}),
       id, updatedAt: Date.now(),
     };
@@ -134,8 +146,7 @@ export class IdentityStore {
   clone(id: string, name?: string): Identity {
     const source = this.get(id);
     const copy = this.create({ ...source, name: name ?? `${source.name} (copy)`, burn: false, lastCheck: undefined });
-    const from = this.profileDir(id), to = this.profileDir(copy.id);
-    if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true, force: true, filter: src => !LOCKS.has(path.basename(src)) });
+    for (const name of this.profiles(id)) fs.cpSync(path.join(this.dir, id, name), path.join(this.dir, copy.id, name), { recursive: true, force: true, filter: src => !LOCKS.has(path.basename(src)) });
     const marks = path.join(this.dir, id, "bookmarks.json");
     if (fs.existsSync(marks)) fs.copyFileSync(marks, path.join(this.dir, copy.id, "bookmarks.json"));
     return copy;
@@ -152,7 +163,7 @@ export class IdentityStore {
   /** Remove everything a profile stores about sites (keep the identity's settings). */
   wipeProfile(id: string): void {
     this.get(id);
-    fs.rmSync(this.profileDir(id), { recursive: true, force: true });
+    for (const name of this.profiles(id)) fs.rmSync(path.join(this.dir, id, name), { recursive: true, force: true });
     fs.mkdirSync(this.profileDir(id), { recursive: true, mode: 0o700 });
   }
 }

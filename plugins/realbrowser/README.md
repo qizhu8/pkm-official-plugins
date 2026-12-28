@@ -39,7 +39,17 @@ to install it.
   from `storage.googleapis.com` **only after you confirm its size** (`engine.download {confirmBytes}` must equal the
   pinned size), verified, unpacked into the plugin's data (`engine/<version>-<platform>/`). It is for computers without
   a browser: where Edge, Chrome or Chromium is installed (`systemBrowsers()`: Edge first on Windows, else Chrome first)
-  new identities use it (`engine: "system"`; without `systemBrowser` the first one found), and there is nothing to set up.
+  new identities use it, and there is nothing to set up.
+- **Programs and profiles** (`src/programs.ts`): an identity has a `program` (`edge`, `chrome`, `chromium`, `bundled`), chosen at
+  creation and changed with `identities.program {id, program, reopen?}`. Every program has its own profile folder: `profile` belongs to
+  `profileOf`, the others are `profile-<program>`. They are never shared: each program encrypts its cookies with its own key and
+  drops the ones it cannot read (Edge 159 → Chrome 159 → Edge on a Linux key store: signed out in both; on Windows
+  Chrome's app-bound encryption ties the key to the program). Profiles from before 0.8.1 get their owner noted once, from the
+  version that opened them last (`Last Version`).
+- **Edge and the Windows account**: on Windows Edge signs a new profile in with the Windows account ("implicit
+  sign-in", at work the company account). Only machine-wide policies turn it off (`ImplicitSignInEnabled`, `BrowserSignin`,
+  `AADWebSiteSSOUsingThisProfileEnabled`: "Per Profile: No"); there is no documented flag, so PKM offers no switch, says it, and does not
+  suggest Edge for a browser meant to be separate. Chrome does the like only when a policy says so (`CloudAPAuthEnabled`, off when unset).
 
 ## Privileges and trust
 
@@ -204,7 +214,7 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
 ## Capabilities
 
 - `pkm.realbrowser` v1 — the view's API, **user only** (`user:*` actors): `state`, `engine.status|download|remove`,
-  `identities.create|update|rename|clone|delete|preset`, `proxy.parse|set|check`, `consistency`, `launch`, `close`,
+  `identities.create|update|program|rename|clone|delete|preset`, `proxy.parse|set|check`, `consistency`, `launch`, `close`,
   `mute`, `cookies.export|import|clear|count`, `grants.list|grant|revoke` (`grant {…, sites?: "ask" | "any" | [sites]}`),
   `sites.list|add|remove`, `layout.set`, `identities.holds`, `window.current|front|memory|restart`,
   `view.frame|input|navigate|tab|fit|selection|stop`, `cookies.list|value|set|delete|preview`, `site.clear`,
@@ -232,7 +242,8 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 ```
 <plugin data>/engine/<version>-<platform>/        the engine (+ .pkm-engine.json)
 <plugin data>/identities/<id>/identity.json       settings (no secrets)
-<plugin data>/identities/<id>/profile/            Chromium profile
+<plugin data>/identities/<id>/profile/            Chromium profile of the program that opened it first
+<plugin data>/identities/<id>/profile-<program>/  the profile of another program it was switched to
 <plugin data>/identities/<id>/bookmarks.json      the identity's bookmarks
 <plugin data>/identities/<id>/activity.json       pages visited and downloads (2000 / 200 newest)
 <plugin data>/layout.json                         the view: inspector open or closed, its width
@@ -249,11 +260,11 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 `PKM_PLUGIN_HOST`, `PKM_UI_SHELL`; default: this monorepo's builds) and the engine, downloaded once by the plugin's own
 code into `$PKM_REALBROWSER_ENGINE_CACHE` (default `~/.cache/pkm-realbrowser-test`; Linux x64): `install` (consent and
 cleanup), `browser` (an app that waits for a service, shared, dedicated and nested worker and a cross-site frame, with and
-without an emulation; a hidden browser restarted for its memory; no DevTools domain enabled for an unwatched window; proxy routing, emulation, cookies, MCP agent flow, new-site approvals, credential_fill), `audio` (tone capture; the live microphone: queued, live, text-to-speech through a fixture `pkm.speech` provider; no
+without an emulation; a hidden browser restarted for its memory; one profile per program, also for a browser from 0.8.0; no DevTools domain enabled for an unwatched window; proxy routing, emulation, cookies, MCP agent flow, new-site approvals, credential_fill), `audio` (tone capture; the live microphone: queued, live, text-to-speech through a fixture `pkm.speech` provider; no
 fixed sleeps — every step waits for what the page or recording shows), `lifecycle` (one browser per identity, SIGKILL
 of the kernel leaves no browser, cleanup at the next start),
 `ui` (My browser as its user meets it: nothing to set up with Edge, a name and one click, the own window in words, agents,
-turning a country off, every part at 340 px, delete, a paired device; a computer without a desktop or browser; uninstall; `PKM_SCREENSHOTS=<dir>` saves screenshots;
+turning a country off, every part at 340 px, delete, a paired device; which program opens it, switching, what Edge does by itself; a computer without a desktop or browser; uninstall; `PKM_SCREENSHOTS=<dir>` saves screenshots;
 needs Playwright), `inspector` (against local pages that set cookies, storage and an IndexedDB database: the fitted
 page wide / narrow / full panel, no blank frames, keys, IME text and Escape; tabs: +, Ctrl+T, target=_blank,
 Ctrl+1, drag, Ctrl+W, Ctrl+Shift+T; an MCP agent's call on a tab shown on it and in the timeline; bookmarks: Ctrl+D, bar,

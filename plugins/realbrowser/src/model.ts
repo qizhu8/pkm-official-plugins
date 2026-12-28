@@ -59,6 +59,10 @@ export interface Identity {
   /** `bundled` (Chromium for Testing in the plugin's data) or `system` (an installed Chrome/Edge/Chromium). */
   engine: "bundled" | "system";
   systemBrowser?: string;
+  /** The program that opens it: edge, chrome, chromium, bundled (or other-…); without it, from the two above (programs.ts). */
+  program?: string;
+  /** Whose the folder `profile` is: the program that first opened it. The others have `profile-<program>`. */
+  profileOf?: string;
   /** Per-site permission choices besides microphone and camera (geolocation, notifications, …), applied at launch. */
   permissions?: SitePermissionChoice[];
   /** Show the bookmarks bar under the address field (default true). */

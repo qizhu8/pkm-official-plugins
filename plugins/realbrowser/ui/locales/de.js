@@ -106,7 +106,7 @@ PKM.i18n.register("de", {
   "rb.browsers": "Browser",
   "rb.new": "Neuer Browser",
   "rb.more": "Mehr",
-  "rb.empty": "Zusätzliche Browser für Sie und Ihre Agenten, jeder mit eigenen Anmeldungen.",
+  "rb.empty": "Zusätzliche Browser für Sie und Ihre Agenten, getrennt von Ihrem normalen.",
   "rb.open": "Öffnen",
   "rb.opening": "Wird geöffnet…",
   "rb.close": "Schließen",
@@ -140,5 +140,13 @@ PKM.i18n.register("de", {
   "rb.stop": "Agenten stoppen",
   "rb.grant": "Agenten erlauben",
   "rb.details": "Details",
-  "rb.fact.engine": "Öffnet mit"
+  "rb.fact.engine": "Öffnet mit",
+  "rb.program.change": "Mit einem anderen Browser öffnen",
+  "rb.program.signsIn": "Edge meldet sich von selbst mit Ihrem Windows-Konto an. Auf einem Firmencomputer ist das Ihr Firmenkonto.",
+  "rb.program.title": "„{name}“ mit {to} öffnen?",
+  "rb.program.fresh": "Anmeldungen kommen nicht mit: {to} beginnt ohne sie. {from} behält seine, falls Sie zurückwechseln.",
+  "rb.program.switch": "Wechseln",
+  "rb.program.reopen": "Schließen und neu öffnen",
+  "rb.agents.mean": "Agenten können dann jede Website, bei der dieser Browser angemeldet ist, in Ihrem Namen benutzen.",
+  "rb.agents.meanEdge": "Edge meldet sich mit Ihrem Windows-Konto an: Auf einem Firmencomputer erreichen sie auch die Websites und Daten Ihrer Firma."
 });

@@ -490,6 +490,42 @@ test("installed browsers: Edge first on Windows, none twice", async t => {
   assert.deepEqual(e.systemBrowsers("win32", { PROGRAMFILES: dir, "PROGRAMFILES(X86)": dir }).map(b => b.kind), ["edge", "chrome"]);
 });
 
+test("programs: whose a profile is, what opens a new browser, and one profile folder each", async t => {
+  const p = await load("programs"), { IdentityStore } = await load("identities"), dir = scratch(t);
+  const edge = { kind: "edge", path: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" }, chrome = { kind: "chrome", path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" };
+  assert.deepEqual(p.programs(dir, [edge, { ...edge, path: "D:\\msedge.exe" }, chrome]).map(x => x.id), ["edge", "chrome", "bundled"], "each once, the download last");
+  // Edge signs in with the Windows account by itself: not for a browser that is meant to be separate.
+  const fresh = (separate, list, platform) => p.programForNew(dir, separate, list, platform);
+  assert.deepEqual([fresh(false, [edge, chrome], "win32"), fresh(true, [edge, chrome], "win32"), fresh(true, [edge], "win32"), fresh(true, [edge], "linux"), fresh(false, [], "win32")], ["edge", "chrome", "bundled", "edge", "bundled"]);
+  // The version a profile was left with says whether Edge or a Chrome opened it last.
+  const profile = v => { const d = path.join(dir, `p-${v}`); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "Last Version"), v); return d; };
+  for (const [v, who] of [["159.0.4402.72", "edge"], ["159.0.8154.112", "not-edge"], ["120.0.2210.61", "edge"], ["120.0.6099.71", "not-edge"], ["junk", null]]) assert.equal(p.lastOpenedBy(profile(v)), who, v);
+  const adopt = (i, v) => p.adopt(dir, { engine: "system", ...i }, profile(v), [edge, chrome]);
+  assert.deepEqual(adopt({ systemBrowser: edge.path }, "159.0.4402.72"), { profileOf: "edge", program: "edge" });
+  assert.deepEqual(adopt({}, "159.0.4402.72"), { profileOf: "edge", program: "edge" }, "automatic");
+  assert.deepEqual(adopt({ systemBrowser: chrome.path }, "159.0.4402.72"), { profileOf: "edge", program: "chrome" }, "switched in 0.8.0, not opened since: Edge's sign-ins are safe");
+  assert.deepEqual(adopt({ systemBrowser: edge.path }, "159.0.8154.112"), { profileOf: "chrome", program: "edge" });
+  assert.deepEqual(adopt({ engine: "bundled" }, "159.0.4402.72"), { profileOf: "edge", program: "edge" }, "Edge stood in for an engine that was never downloaded");
+  assert.equal(p.programId({ engine: "system", systemBrowser: "C:\\gone\\chrome.exe" }, [edge]), "chrome", "a program that is gone is not another one");
+
+  const store = new IdentityStore(dir), i = store.create({ name: "Teams", engine: "system" }), at = (...a) => path.basename(store.profileDir(i.id, ...a));
+  assert.equal(at("chrome"), "profile", "nobody's yet");
+  store.update(i.id, { program: "edge", profileOf: "edge" });
+  assert.deepEqual([at(), at("chrome"), at("bundled")], ["profile", "profile-chrome", "profile-bundled"]);
+  store.update(i.id, { program: "chrome" });
+  assert.equal(at(), "profile-chrome");
+  assert.throws(() => store.update(i.id, { program: "../x" }), /program id/);
+  fs.mkdirSync(store.profileDir(i.id), { recursive: true });
+  const copy = store.clone(i.id);
+  assert.deepEqual([store.profiles(copy.id).sort(), copy.program, copy.profileOf], [["profile", "profile-chrome"], "chrome", "edge"], "a copy has them all");
+
+  // The account the browser itself is signed in with.
+  const state = name => fs.writeFileSync(path.join(store.profileDir(i.id), "Local State"), JSON.stringify({ profile: { info_cache: { Default: { user_name: name } } } }));
+  assert.equal(p.accountOf(store.profileDir(i.id)), null);
+  state("ada@contoso.example");
+  assert.equal(p.accountOf(store.profileDir(i.id)), "ada@contoso.example");
+});
+
 test("the texts: a browser is called a browser (en, zh-hans), and every language has the first steps", async () => {
   const texts = f => { let out; new Function("PKM", fs.readFileSync(new URL(`../ui/locales/${f}`, import.meta.url), "utf8"))({ i18n: { register: (_l, c) => { out = c; } } }); return out; };
   for (const [f, word] of [["en.js", /identit/i], ["zh-hans.js", /身份(?!登录)/]]) assert.deepEqual(Object.entries(texts(f)).filter(([, v]) => word.test(v)), [], f);
