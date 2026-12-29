@@ -82,6 +82,8 @@ pub trait Overlay: Send + Sync {
     fn drag(&self, p: Point);
     /// The element the agent is about to click.
     fn target(&self, r: Option<Rect>);
+    /// Windows' own notification with its short sound; none: it goes. A click on it becomes `{event: "notify", note}`.
+    fn notify(&self, note: Option<(&str, &str, &str)>) -> Result<(), String>;
     fn annotate(&self, shape: &str, at: Point, text: &str, ttl_ms: u64);
     /// Whether the screen point is on one of the overlay's clickable windows (cards, the panel's buttons).
     fn hit(&self, p: Point) -> bool;
@@ -213,6 +215,16 @@ impl Overlay for Recorded {
     fn target(&self, r: Option<Rect>) {
         lock(&self.state)["target"] = r.map_or(Value::Null, |r| json!([r.x, r.y, r.width, r.height]));
         self.apply(Cmd::Target(r));
+    }
+    fn notify(&self, note: Option<(&str, &str, &str)>) -> Result<(), String> {
+        let mut s = lock(&self.state);
+        if let Some((id, title, text)) = note {
+            let mut all = s["notes"].as_array().cloned().unwrap_or_default();
+            all.push(json!({ "note": id, "title": title, "text": text }));
+            s["notes"] = json!(all);
+        }
+        s["note"] = note.map_or(Value::Null, |n| json!(n.0));
+        Ok(())
     }
     fn annotate(&self, shape: &str, at: Point, text: &str, _ttl: u64) {
         lock(&self.state)["annotation"] = json!({ "shape": shape, "x": at.x, "y": at.y, "text": text });
@@ -1140,6 +1152,10 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             None => shared.overlay.picture(None).map(|()| json!({ "shown": false })),
             Some(data) => base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string()).and_then(|j| crate::core::ink::Picture::read(&j)).map(|picture| marked(picture, &p["mark"])).and_then(|picture| shared.overlay.picture(Some(picture))).map(|()| json!({ "shown": true })),
         },
+        "notify" => {
+            let note = p["note"].as_str().map(|id| (id, p["title"].as_str().unwrap_or("PKM"), p["text"].as_str().unwrap_or("")));
+            shared.overlay.notify(note).map(|()| json!({ "shown": note.is_some() }))
+        }
         "card" => {
             // Where the user's pointer is now. The desktop is in use only while the agent acts, and then nobody is asked.
             if let Ok(desktop) = shared.desktop.try_lock() {
@@ -1297,6 +1313,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 }
                 "shortcut" => shared.physical_key(VK_SPACE, true, true, None, from),
                 "resume" => shared.physical_key(crate::core::keys::VK_P, true, true, None, from),
+                "notify" => shared.emit(json!({ "event": "notify", "note": p["note"] })),
                 "card" => match p["button"].as_str().unwrap_or("") {
                     "fold" => shared.overlay.pick("fold"),
                     choice if choice == "copy" || choice.starts_with("option:") || choice.starts_with("scroll:") => shared.overlay.pick(choice),

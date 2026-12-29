@@ -37,7 +37,7 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
   const fail = (code, words) => { throw new Error(`${code}: ${words}`); };
   const job = (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); const j = jobs.get(p.job); if (!j) fail("NO_JOB", p.job); return j; };
   /** What is asked before anything is done. */
-  const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : fake.state === "login" ? { status: "handoff", kind: "login" } : { status: fake.state };
+  const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : ["login", "captcha", "mfa"].includes(fake.state) ? { status: "handoff", kind: fake.state } : { status: fake.state };
   const method = (name, fn) => async (p = {}, ctx, info) => { fake.context = ctx; calls.push([name, p, info.origin ?? null]); await fake.before[name]?.(p); return fn(p, info); };
   /** Another page comes while it is looked at. */
   const calm = async f => { for (let i = 0; ; i++) try { return await f(); } catch (error) { if (i > 20 || !/context was destroyed|navigation/.test(error.message)) throw error; await new Promise(r => setTimeout(r, 25)); } };

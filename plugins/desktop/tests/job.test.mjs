@@ -52,10 +52,11 @@ test("the screen shows the progress of the job, the item and its step", { skip }
 
 test("several items in a row that do not work end the job; what was sent is never called failed", { skip }, async t => {
   const send = m => act("Send the reply to Anna", [{ type: "click", element: elementId(m, "Send") }]);
-  const env = await setup(t, [send, done("failed", "no message that it went out"), ...["a", "b", "c", "d"].map(() => done("failed", "not found"))], { countdownMs: 50 });
+  const env = await setup(t, [send, done("failed", "no message that it went out"), ...["a", "b", "c", "d"].map(() => done("failed", "not found"))], {});
   const { taskId } = await env.start("Answer {item}", { job: { title: "Answers", items: ["1", "2", "3", "4", "5"] } });
   await card(env, "grant");
   await env.click("grant", "allow");
+  await env.click((await env.until(taskId, x => x.confirm)).confirm.confirmId, "proceed");
   const end = await over(env, taskId);
   assert.deepEqual([end.state, end.job.items.map(i => i.state)], ["failed", ["check", "failed", "failed", "failed", "open"]]);
   assert.match(end.result.summary, /^Stopped: 3 items in a row did not work\. 0 of 5 done\. Please check: 1 /);

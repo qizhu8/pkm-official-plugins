@@ -402,3 +402,30 @@ test("how a job is done is kept as a tree of purposes: a repair is another form 
   await j.host.call("pkm.desktop", "ways.forget", user);
   assert.deepEqual(await list(), []);
 });
+
+test("a sign-in or a check for humans in the page is theirs: said at once, once, in Needs You and by a notification that leads there; PKM sees by itself when it is done", { skip, timeout: 60_000 }, async t => {
+  for (const state of ["login", "captcha"]) {
+    const j = await job(t, PARCELS, parcels("a", "b"), PARCEL, { timing: { thereMs: 0 } });
+    let once = false;
+    j.browser.before.upload = p => { if (/b\.csv$/.test(p.files[0]) && !once) { once = true; j.browser.state = state; } };
+    const taskId = await j.start();
+    await j.yes(await j.next(taskId));
+    const x = await j.until(taskId, y => y.request), { overlay } = await j.helper().request("sim.state");
+    assert.deepEqual([x.state, x.request.type, x.request.attempt], ["handoff", "do", 1]);
+    const mine = overlay.notes.filter(n => n.note === x.request.id);
+    assert.equal(mine.length, 1, JSON.stringify(overlay.notes));
+    assert.match(mine[0].text, state === "login" ? /sign in/ : /captcha/);
+    assert.equal(overlay.status.state, "handoff");
+    await j.helper().request("sim.physical", { kind: "notify", note: x.request.id });
+    for (let i = 0; i < 100 && !j.browser.calls.some(([m, p]) => m === "show" && p.by === "user:notification"); i++) await wait(10);
+    assert.ok(j.browser.calls.some(([m, p]) => m === "show" && p.by === "user:notification"));
+    const posted = j.browser.posted.length;
+    await wait(200);
+    assert.equal(j.browser.posted.length, posted, "nothing goes on meanwhile");
+    j.browser.state = "ok";
+    const end = await j.until(taskId, y => y.endedAt, 20_000);
+    assert.equal(end.state, "done", JSON.stringify([end.reason, end.request]));
+    assert.deepEqual(j.browser.posted.map(p => p.file), ["a.csv", "b.csv"]);
+    assert.equal((await j.helper().request("sim.state")).overlay.note ?? null, null, "answered: it is gone");
+  }
+});

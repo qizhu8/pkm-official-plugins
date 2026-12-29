@@ -72,7 +72,7 @@ export function createPlugin(options: Options = {}) {
   /** It is over, and its list is still on the screen with the result. */
   let ended: DesktopTask | null = null;
   const sessions = new Map<string, DesktopTask>();
-  const timing: Timing = { grantTimeoutMs: 5 * 60_000, approveTimeoutMs: 2 * 60_000, ...options.timing };
+  const timing: Timing = { grantTimeoutMs: 5 * 60_000, ...options.timing };
   const lang = options.lang ?? systemLang();
   /** Jobs whose items an agent starts one by one, by asker and title. */
   const jobs = new Map<string, Job>();
@@ -308,7 +308,7 @@ export function createPlugin(options: Options = {}) {
       handoff: `The user must do a step themselves: ${r.banner?.text ?? ""}`,
     } as Record<string, string>;
     const q = r.request;
-    return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}),
+    return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}), ...(task.timesAsked.count ? { asked: { times: task.timesAsked.count, slowestSeconds: Math.round(task.timesAsked.slowest / 100) / 10 } } : {}),
       ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : q.type === "more" ? { type: "keep-going", why: q.why, done: q.done, left: q.left } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, ...i }) => i) } } : {}),

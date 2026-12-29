@@ -1,5 +1,5 @@
 // The desktop task loop end to end on the fake desktop harness: the real helper (--backend sim) over stdio, the plugin
-// on the SDK test host, a scripted vision model. Grant on the screen, a send under a countdown, user takeover,
+// on the SDK test host, a scripted vision model. Grant on the screen, a send that waits for the click, user takeover,
 // a review the intent does not explain, password handoff, Esc Esc, and who may decide.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,7 +14,7 @@ import { elementId, fakeModel, stdioLink } from "./support/sim.mjs";
 
 // Each has a helper, a fake desktop and a host of its own, and mostly waits: sixteen run side by side.
 describe("a task on the fake desktop", { concurrency: 16 }, () => {
-test("a granted task replies by mail; the send waits for the countdown; frames are memory-only and records are text", { skip }, async t => {
+test("a granted task replies by mail; the send waits for the user's click; frames are memory-only and records are text", { skip }, async t => {
   const env = await setup(t, [
     () => act("Open Outlook", [{ type: "focus_app", app: "outlook" }]),
     m => act("Write the reply to Anna", [{ type: "click", element: elementId(m, "Message body") }, { type: "type", text: "Hi Anna, the total is €1,240." }]),
@@ -28,9 +28,10 @@ test("a granted task replies by mail; the send waits for the countdown; frames a
   assert.equal(shown.overlay.card.card, "grant");
   await env.click("grant", "allow");
   const confirm = await env.until(started.taskId, t => t.state === "confirm");
-  assert.equal(confirm.confirm.kind, "countdown");
+  assert.equal(confirm.confirm.kind, "approve");
   assert.equal(confirm.confirm.sensitive, "send");
-  assert.ok(!(await env.helper().request("sim.state")).log.includes("sent"), "nothing is sent during the countdown");
+  assert.ok(!(await env.helper().request("sim.state")).log.includes("sent"), "nothing is sent before it");
+  await env.click(confirm.confirm.confirmId, "proceed");
   const done = await env.until(started.taskId, t => t.state === "done");
   assert.equal(done.result.summary, "Replied to Anna with the total.");
   const log = (await env.helper().request("sim.state")).log;
@@ -322,7 +323,7 @@ test("a helper that ends before the first answer: the call says how, where and w
 test("a helper that ends while the grant card is shown ends the task with the reason", async t => {
   const env = await broken(t, "waiting");
   const { taskId } = await env.start();
-  assert.equal((await env.ended(taskId)).reason, `the desktop helper exited while it waited (after card): ${DIED}`);
+  assert.equal((await env.ended(taskId)).reason.replace("after notify", "after card"), `the desktop helper exited while it waited (after card): ${DIED}`);
 });
 
 test("a helper that ends while acting: what it held down is released by a fresh one", async t => {

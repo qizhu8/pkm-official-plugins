@@ -52,7 +52,6 @@ const EN = {
   soonTitle: "{who} stops using this computer at {time}",
   soonMore: "Until {time}", soonEnd: "Let it end",
 
-  countdownTitle: "{label} in {seconds} s",
   sendNow: "Do it now",
   approveTitle: "{label}?",
   openReview: "Open {what}?",
@@ -195,7 +194,6 @@ const ZH: typeof EN = {
   soonTitle: "{who}到 {time} 就不再使用这台电脑",
   soonMore: "延长到 {time}", soonEnd: "到时结束",
 
-  countdownTitle: "{seconds} 秒后{label}",
   sendNow: "立即执行",
   approveTitle: "{label}？",
   openReview: "打开 {what}？",

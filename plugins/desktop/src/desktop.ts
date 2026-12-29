@@ -28,6 +28,7 @@ import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
 import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
+import { Calls } from "./calls.js";
 import { Watch } from "./watch.js";
 import type { Review as Lines } from "./routine.js";
 import { Blind, HIDDEN_TAB } from "./blind.js";
@@ -124,11 +125,11 @@ export interface TaskRecord {
 }
 
 export interface Settings {
-  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; keepWays: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
+  grantMinutes: number; workMinutes: number; maxTokens: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; keepWays: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
   model: string; maxSteps: number; waitMinutes: number;
 }
 export const DEFAULTS: Settings = {
-  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30, continueByItself: true, showPage: "window", keepWays: true,
+  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30, continueByItself: true, showPage: "window", keepWays: true,
   blockedApps: ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe",
     "SecHealthUI.exe", "SystemSettings.exe", "Code.exe", "1Password", "Bitwarden", "KeePass", "LastPass", "Dashlane", "Credential Manager", "bank",
     "银行", "PayPal", "支付宝"],
@@ -157,7 +158,7 @@ export interface Glance { what: "none" | "window" | "screen" | "area"; x?: numbe
 
 /** Timing knobs (tests shorten them). */
 export interface Timing {
-  grantTimeoutMs: number; approveTimeoutMs: number; countdownMs?: number;
+  grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;
   /** A request that waits: shown again once after `remindMs`; the task ends after `waitMs` (default: the setting). */
   remindMs?: number; waitMs?: number;
   /** After "Done": how long a page may take before the step counts as not done. */
@@ -450,7 +451,10 @@ export class DesktopTask {
 
   private async askGrant(ask: GrantAsk): Promise<Decision> {
     const decided = new Promise<Decision>(resolve => { this.grantDecision = resolve; });
+    const known = Date.now();
     await this.link.request("card", grantCard(this.lang, ask));
+    // Their own task from PKM Chat: they are here and wait for the card.
+    if (!this.fromChat) this.calls.waits("grant", `${words(this.lang).grantTitle} ${clean(ask.job?.title ?? ask.goal, 120)}`, known);
     // The same request as one global approval: decided on the screen, in PKM Chat's card, in Activity › Approvals or in
     // the VS Code notice — whichever comes first (the others are withdrawn).
     this.record.approvalId = await this.askJob(ask).catch(error => { this.ctx.log.warn(`grant approval: ${(error as Error).message}`); return null; });
@@ -459,6 +463,7 @@ export class DesktopTask {
     const stopped = this.waitFinal().then(() => ({ allow: false, by: "stopped" }));
     const d: Decision = await Promise.race([decided, timeout, stopped]);
     this.grantDecision = null;
+    this.calls.over(d.by !== "timeout" && d.by !== "stopped");
     await this.link.request("card.hide", { card: "grant" }).catch(() => undefined);
     const approval = this.record.approvalId;
     this.record.approvalId = null;
@@ -576,10 +581,8 @@ export class DesktopTask {
         this.userBusy = e.busy ? { long: e.long === true, own: e.own === true } : null;
         if (e.busy) {
           this.disturbed = true;
-          this.held?.(true);
           if (this.record.state === "running" || this.waitsForUser) this.goOn("");
         } else {
-          this.held?.(false);
           void this.hideYours();
           if (this.waitsForUser) this.goOn("the user left the computer alone");
         }
@@ -610,6 +613,9 @@ export class DesktopTask {
         break;
       case "tool":
         void this.watch?.clicked(String(e.id ?? ""), "user:screen");
+        break;
+      case "notify":
+        void this.comesThere();
         break;
       case "place":
         this.around.keepPlace?.(String(e.layout ?? ""), e.place);
@@ -713,6 +719,7 @@ export class DesktopTask {
       if (job.only === undefined) summary = `${summary ?? reason} ${jobOutcome(job, this.lang)}`;
     }
     this.expiryTimers.forEach(clearTimeout);
+    this.calls.over();
     this.confirmDecision?.({ decision: "stop", by: "end" });
     this.sendDecision?.({ answer: "end", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
@@ -843,8 +850,6 @@ export class DesktopTask {
   }
   /** Something came in between since PKM last looked: what it plans is checked against the screen before it is done. */
   private disturbed = false;
-  /** A countdown stands still while the user moves the mouse. */
-  private held: ((busy: boolean) => void) | null = null;
   /** The card that asks whether the user takes over is on the screen. */
   private yours = false;
   private async hideYours() {
@@ -1360,6 +1365,12 @@ export class DesktopTask {
     return "the task ended";
   }
 
+  private lastAsk = "";
+  /** What waits for the user is said at once (calls.ts). */
+  private readonly calls = new Calls(() => this.link, "PKM", error => this.ctx.log.warn(`the notification: ${error.message}`), () => this.timing.thereMs);
+  get timesAsked() { return this.calls.asked; }
+  /** The user clicked the notification: where they are needed comes to the front. The card and the list are on top already. */
+  private async comesThere() { if (this.web?.tab && this.wayNow === "browser") await this.web.show("user:notification").catch(() => undefined); }
   /** Show a request on the screen and in Needs You until somebody answers, the time is over or the task ends. */
   private async ask(spec: DoSpec | AnswerSpec | MoreSpec, attempt: number, missing?: Left): Promise<Answer> {
     const wait = this.timing.waitMs ?? this.settings.waitMinutes * 60_000;
@@ -1388,6 +1399,7 @@ export class DesktopTask {
       if (!waits()) return;
       await this.link.request("card", requestCard(request, this.lang, listed)).catch(error => this.ctx.log.warn(`the request card: ${(error as Error).message}`));
     };
+    this.calls.waits(attempt > 1 ? this.lastAsk : this.lastAsk = request.id, lineOf(request, this.lang), request.askedAt);
     if (isDo && this.fromChat) {
       // PKM Chat asks for the steps of its own tasks in Needs You: twice would be one too many.
       later(this.timing.chatMs ?? 6000, () => void show());
@@ -1396,6 +1408,7 @@ export class DesktopTask {
     later(this.timing.remindMs ?? 5 * 60_000, () => { request.reminded = true; this.changed(true); void show(); });
     later(until - Date.now(), () => this.open?.settle({ action: "timeout", by: "timeout" }));
     const a = await answered;
+    this.calls.over(a.action !== "timeout" && a.action !== "end" && a.by !== "page");
     timers.forEach(clearTimeout);
     this.record.request = null;
     this.changed();
@@ -1404,11 +1417,18 @@ export class DesktopTask {
     return a;
   }
 
-  get request(): UserRequest | null { return this.open?.request ?? null; }
+  /** A review of a step on the screen, as Needs You shows it. */
+  private reviewing: UserRequest | null = null;
+  get request(): UserRequest | null { return this.open?.request ?? this.reviewing; }
 
   /** An answer to the request `id`; false when it is not open any more or this is no answer to it. Callers check who answers. */
   answer(id: string, action: string, text: string | undefined, by: string, from?: Place): boolean {
     const open = this.open;
+    if (this.reviewing?.id === id && ["choice-0", "choice-1", "stop"].includes(action)) {
+      if (action === "stop") void this.end("stopped", "you stopped it");
+      else this.confirmDecision?.({ decision: action === "choice-0" ? "proceed" : "stop", by });
+      return true;
+    }
     if (!open || open.request.id !== id) return false;
     const r = open.request, choice = /^choice-(\d)$/.exec(action);
     if (action === "stop") open.settle({ action: "stop", by, from });
@@ -1469,39 +1489,30 @@ export class DesktopTask {
     const w = words(this.lang);
     const confirmId = `c${randomUUID().slice(0, 8)}`;
     const label = w.sensitive[v.kind ?? "unknown"] ?? v.kind ?? "";
-    const countdown = v.level === "countdown";
-    const ms = this.timing.countdownMs ?? this.settings.countdownSeconds * 1000;
-    const deadline = countdown ? Date.now() + ms : undefined;
+    const wait = this.timing.approveTimeoutMs ?? this.settings.waitMinutes * 60_000, title = (l: Lang) => { const t = words(l), what = v.label ?? t.sensitive[v.kind ?? "unknown"] ?? ""; return v.open ? fill(t.openReview, { what }) : fill(t.approveTitle, { label: t.sensitive[v.kind ?? "unknown"] ?? "" }); };
     const target = pointers.length ? actions[pointers[pointers.length - 1]] : null;
-    const view: ConfirmView = { confirmId, kind: v.level as ConfirmKind, sensitive: v.kind ?? "unknown", label: v.label ?? label, why: v.why, deadline };
+    const view: ConfirmView = { confirmId, kind: v.level as ConfirmKind, sensitive: v.kind ?? "unknown", label: v.label ?? label, why: v.why };
     const decided = new Promise<{ decision: "proceed" | "stop"; by: string }>(resolve => { this.confirmDecision = resolve; });
-    await this.link.request("card", { card: confirmId, kind: v.level, deadline, copy: w.copy, copied: w.copied, caption: w.ask.feature,
-      title: v.open ? fill(w.openReview, { what: v.label ?? "" }) : countdown ? fill(w.countdownTitle, { label, seconds: Math.round(ms / 1000) }) : fill(w.approveTitle, { label }),
+    // In Needs You, too: so it reaches a phone, and says there that only this computer can answer it.
+    const asked: UserRequest = { type: "answer", question: `${title(this.lang)}${v.label ? ` ${v.label}` : ""}`.slice(0, 480), about: "permission", permission: true, userOnly: true, choices: [w.allowOnce, w.deny], id: confirmId, attempt: 1, askedAt: Date.now(), until: Date.now() + wait };
+    this.reviewing = asked;
+    this.setState("confirm", { confirm: view });
+    await this.link.request("card", { card: confirmId, kind: v.level, copy: w.copy, copied: w.copied, caption: w.ask.feature, title: title(this.lang),
       rows: [...(v.open || !v.label ? [] : [{ style: "text", text: v.label }]), ...(v.why ? [{ style: "note", text: v.why }] : [])],
-      buttons: countdown ? [{ id: "stop", label: w.stop }, { id: "proceed", label: w.sendNow, primary: true }]
-        : [{ id: "proceed", label: w.allowOnce, primary: true }, { id: "stop", label: w.deny }],
+      buttons: [{ id: "proceed", label: w.allowOnce, primary: true }, { id: "stop", label: w.deny }],
       ...(target ? { near: { x: target.x, y: target.y } } : {}) }).catch(() => undefined);
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
-    this.setState("confirm", { confirm: view });
+    this.calls.waits(confirmId, asked.type === "answer" ? asked.question : "", asked.askedAt);
+    this.needs = this.needs.then(async () => { if (this.reviewing === asked) await raiseNeed(this.ctx, needsItem(this.id, this.record.goal, asked)); });
     const late = later<{ decision: "proceed" | "stop"; by: string }>();
-    let timer: NodeJS.Timeout | undefined;
-    const count = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => late.resolve(countdown ? { decision: "proceed", by: "countdown" } : { decision: "stop", by: "timeout" }), countdown ? ms : this.timing.approveTimeoutMs);
-      timer.unref?.();
-    };
-    // The way to the card's buttons is a movement of the mouse too: the countdown stands still for it, and starts over.
-    if (countdown) this.held = busy => {
-      if (busy) clearTimeout(timer); else count();
-      view.deadline = busy ? undefined : Date.now() + ms;
-      this.changed();
-      void this.link.request("card.deadline", { card: confirmId, deadline: view.deadline ?? null }).catch(() => undefined);
-    };
-    count();
-    if (this.userBusy) this.held?.(true);
+    // No answer: nothing is sent, and the task stops where it is.
+    const timer = setTimeout(() => late.resolve({ decision: "stop", by: "timeout" }), wait);
+    timer.unref?.();
     const d = await Promise.race([decided, late.promise]);
     clearTimeout(timer);
-    this.held = null;
+    this.reviewing = null;
+    this.calls.over(d.by !== "timeout");
+    this.needs = this.needs.then(() => clearNeed(this.ctx, this.id, { place: "computer" }));
     this.confirmDecision = null;
     await this.link.request("card.hide", { card: confirmId }).catch(() => undefined);
     this.record.confirm = null;
@@ -1557,11 +1568,38 @@ export class DesktopTask {
     return null;
   }
 
+  /**
+   * A sign-in, a code, a check for humans or a payment in the job's page: theirs, and never PKM's. They are called at once; PKM sees
+   * by itself when it is done, or they say so, and it reads the page anew.
+   */
+  private async pageNeedsThem(kind: string, text: string) {
+    const spec: DoSpec = { type: "do", kind: ({ login: "sign-in", mfa: "code", captcha: "captcha" } as Record<string, DoSpec["kind"]>)[kind] ?? "other", steps: [text] };
+    await this.web!.inView("task:handoff").catch(() => undefined);
+    for (let attempt = 1; !this.final; attempt++) {
+      let waits = true;
+      const still = () => this.web!.see().then(p => p.status === "handoff", () => true);
+      void (async () => {
+        while (waits && !this.final) {
+          await new Promise(r => setTimeout(r, this.timing.tabMs ?? 2000));
+          if (waits && !(await still())) this.open?.settle({ action: "done", by: "page" });
+        }
+      })();
+      const a = await this.ask(spec, attempt);
+      waits = false;
+      if (a.action !== "done") { await this.ended(a, spec); return; }
+      if (await still()) continue;
+      await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
+      this.goOn("the page is free again");
+      return;
+    }
+  }
+
   /** The tab is the user's now: until Resume, until it is shown again, or until the page is another. */
   private async tabWaits(r: Stop) {
     const w = words(this.lang).web, { browser } = this.record.web!;
     const text = fill(r.status === "user" ? w.using : r.status === "hidden" ? w.hidden : w.handoff[(r as { kind?: string }).kind ?? ""] ?? w.handoff.login, { browser });
     if (this.record.state !== "running") return;
+    if (r.status === "handoff") return this.pageNeedsThem((r as { kind?: string }).kind ?? "login", text);
     await this.link.request("control", { action: "pause" }).catch(() => undefined);
     if (r.status === "user") this.theirHand = true;
     this.setState("paused", { banner: { kind: r.status === "user" ? "tab" : "hidden", text }, reason: r.status === "user" ? "tab" : r.status }, true);
@@ -1570,7 +1608,7 @@ export class DesktopTask {
     while (!this.final && (this.record.state as TaskState) === "paused" && this.record.banner === mine) {
       await this.waitChange(this.timing.tabMs ?? 2000);
       if (r.status === "user" || this.final || this.record.banner !== mine) continue;
-      const state = r.status === "hidden" ? await this.web!.look().catch(() => "hidden" as TabState) : (await this.web!.see().then(p => p.status, () => "handoff"));
+      const state: string = r.status === "hidden" ? await this.web!.look().catch(() => "hidden" as TabState) : (await this.web!.see().then(p => p.status, () => "handoff"));
       if (state === r.status || state === "handoff") continue;
       await this.link.request("control", { action: "resume" }).catch(() => undefined);
       this.goOn("the tab is PKM's again");
@@ -1618,7 +1656,7 @@ export class DesktopTask {
       if (d.decision !== "approval-required") return d.decision === "allow" ? { answer: "once", by: "rule" } : { answer: "denied", by: (d.reasons ?? []).join("; ") };
       asked = { state: "asked", approval: d.approval?.id };
     }
-    const confirmId = `c${randomUUID().slice(0, 8)}`, rest = !!this.record.job && this.record.job.items.some(i => i.state === "open");
+    const known = Date.now(), confirmId = `c${randomUUID().slice(0, 8)}`, rest = !!this.record.job && this.record.job.items.some(i => i.state === "open");
     const answered = new Promise<Sent>(resolve => { this.sendDecision = resolve; });
     this.sendAsked = asked;
     this.setState("confirm", { confirm: { confirmId, kind: "approve", sensitive: "submit", label: title(this.lang), lines: r.lines, rest, approvalId: asked.approval ?? null } }, true);
@@ -1628,6 +1666,7 @@ export class DesktopTask {
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
     // What they are asked about comes into view, without taking the focus from where they are.
     if (!r.app && this.watch) await this.web!.inView("task:review");
+    this.calls.waits(confirmId, title(this.lang), known);
     const over = Date.now() + (this.timing.waitMs ?? this.settings.waitMinutes * 60_000);
     let a: Sent | null = null;
     while (!a) {
@@ -1637,6 +1676,7 @@ export class DesktopTask {
       if (!a && !(await same().catch(() => true))) a = { answer: "changed", by: "page" };
     }
     this.sendDecision = null;
+    this.calls.over(!["timeout", "changed", "end"].includes(a.answer));
     const approval = this.record.confirm?.approvalId, byApproval = a.by.startsWith("approval:");
     await this.link.request("card.hide", { card: confirmId }).catch(() => undefined);
     this.record.confirm = null;

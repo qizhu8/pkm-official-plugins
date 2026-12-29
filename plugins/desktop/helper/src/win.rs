@@ -954,6 +954,8 @@ enum Job {
     Point(Point, Option<u64>, Sender<u64>),
     /// Take the whole overlay off the screen, or put it back.
     Hide(bool, Sender<Done>),
+    /// Its id, title and text; none: it goes.
+    Notify(Option<(String, String, String)>, Sender<Done>),
     /// Where the list is, as Windows says it.
     Where(Sender<Value>),
 }
@@ -1045,6 +1047,9 @@ impl Overlay for WinOverlay {
     }
     fn target(&self, r: Option<Rect>) {
         let _ = self.push(Job::Do(Cmd::Target(r)));
+    }
+    fn notify(&self, note: Option<(&str, &str, &str)>) -> Result<(), String> {
+        self.ask(|reply| Job::Notify(note.map(|(id, title, text)| (id.into(), title.into(), text.into())), reply))?
     }
     fn annotate(&self, shape: &str, at: Point, text: &str, ttl_ms: u64) {
         let _ = self.push(Job::Do(Cmd::Annotate(shape.into(), at, text.into(), ttl_ms)));
@@ -1756,6 +1761,39 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     })
 }
 
+/// The icon of a notification that is shown, and its id.
+static NOTE: Mutex<Option<String>> = Mutex::new(None);
+static SINK: AtomicIsize = AtomicIsize::new(0);
+const NOTE_MESSAGE: u32 = WM_APP + 9;
+
+/// A notification of Windows: its sound, its quiet hours and its history. Its icon in the task bar is there only as long.
+fn notify(note: Option<(String, String, String)>) -> Done {
+    let mut data = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: HWND(SINK.load(Ordering::SeqCst) as _), uID: 1, ..Default::default() };
+    let mut shown = lock(&NOTE);
+    unsafe {
+        if shown.take().is_some() {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+        }
+        let Some((id, title, text)) = note else { return Ok(()) };
+        fn put(to: &mut [u16], text: &str) {
+            let most = to.len() - 1;
+            text.encode_utf16().take(most).enumerate().for_each(|(i, c)| to[i] = c);
+        }
+        put(&mut data.szInfoTitle, &title);
+        put(&mut data.szInfo, &text);
+        put(&mut data.szTip, "PKM Desktop Control");
+        data.uFlags = NIF_INFO | NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        data.uCallbackMessage = NOTE_MESSAGE;
+        data.hIcon = LoadIconW(None, IDI_INFORMATION).unwrap_or_default();
+        data.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+        if !Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
+            return Err("Windows did not take the notification".into());
+        }
+        *shown = Some(id);
+    }
+    Ok(())
+}
+
 /// The overlay hit an internal error: the user may not see what happens, so PKM ends the task.
 fn overlay_failed(error: &str) {
     static TOLD: AtomicU64 = AtomicU64::new(0);
@@ -1768,6 +1806,15 @@ fn overlay_failed(error: &str) {
 
 fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        // A click on the notification, or on its icon.
+        NOTE_MESSAGE => {
+            if matches!(lparam.0 as u32 & 0xffff, NIN_BALLOONUSERCLICK | WM_LBUTTONUP) {
+                if let (Some(shared), Some(id)) = (SHARED.get(), lock(&NOTE).clone()) {
+                    shared.emit(json!({ "event": "notify", "note": id }));
+                }
+            }
+            LRESULT(0)
+        }
         WM_INPUT => {
             raw_input(lparam);
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -1944,6 +1991,7 @@ fn set_up() -> Result<Started, String> {
         // Raw Input and session changes go to a hidden window of this thread.
         let sink = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("PKM Desktop Control"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)
             .map_err(|e| format!("Windows did not create the input window: {e}"))?;
+        SINK.store(sink.0 as isize, Ordering::SeqCst);
         let devices = [
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
@@ -2003,6 +2051,7 @@ fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>
                 Job::Show(card, reply) => (Some(reply), report::guard(|| show(card))),
                 Job::Panel(content, reply) => (Some(reply), report::guard(|| show_panel(content))),
                 Job::Check(card, reply) => (Some(reply), report::guard(|| check(card))),
+                Job::Notify(note, reply) => (Some(reply), report::guard(|| notify(note))),
                 Job::Hide(hidden, reply) => (Some(reply), report::guard(|| hide(hidden))),
             };
             if let Err(e) = &done {

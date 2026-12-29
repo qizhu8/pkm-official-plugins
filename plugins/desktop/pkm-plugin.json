@@ -450,17 +450,6 @@
         "maximum": 480
       },
       {
-        "key": "countdownSeconds",
-        "title": "Countdown before sending or posting (seconds); stop it with the Stop button or by moving the mouse",
-        "titles": {
-          "zh-hans": "发送或发布前的倒计时（秒）；点“停止”或移动鼠标即可停下"
-        },
-        "type": "integer",
-        "default": 5,
-        "minimum": 3,
-        "maximum": 15
-      },
-      {
         "key": "continueByItself",
         "title": "When you use the mouse or keyboard during a task, PKM waits and goes on by itself when you stop. Off: it goes on only after you click Resume",
         "titles": {
