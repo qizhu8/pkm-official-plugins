@@ -238,7 +238,7 @@ export class Service {
         }
         if (v instanceof LocalVoice) return v.stream(text, group, { speed, lang, voice }, (pcm, rate) => out({ pcm, rate })); out(await v.speak(text, { speed, lang }));
       },
-      hush: group => { for (const v of this.locals) v.engine.hush(group); }, ready: () => this.canSpeak(), warm: () => { const v = this.speaking() !== "system" ? this.voicesHere()[0] : null; if (v instanceof NaturalVoice && !v.off) void v.engine.start().catch(() => undefined); } } };
+      hush: group => { for (const v of this.locals) v.engine.hush(group); }, ready: () => this.canSpeak(), warm: () => { const v = this.speaking() !== "system" ? this.voicesHere()[0] : null; if (v instanceof NaturalVoice && !v.off) void v.engine.soon().catch(() => undefined); } } };
   }
   /** Why another voice speaks than the chosen one: shown in Settings and, once, in the call. */
   private fallback: Why | null = null;

@@ -1,6 +1,7 @@
 // The natural voices on this computer's graphics card, without PKM: the plugin's own code, the program started directly.
 //   PROGRAM=<pkm-natural> MODELS=<folder with qwen3-tts.gguf, voxcpm2.gguf> node bench/natural.mjs say <texts.json> <out> [model/speaker …]
 //     texts: [{ id, lang, text }]; writes <out>/<model>-<speaker>/<id>.wav and prints what it took
+//     REST=7000: so many ms between the sentences, as in a call: the card has to wake up
 //   RUNTIME, EARS=<folder with parakeet, sensevoice> node bench/natural.mjs errors <texts.json> <out>     lets recognizers write it down
 //   … node bench/natural.mjs design <designs.json> <out>     { id: description }: candidates for the recordings in assets/ (made once, by us)
 //   … node bench/natural.mjs samples        makes assets/sample-*.adpcm
@@ -55,7 +56,7 @@ if (mode === "say") for (const model of [...new Set(list.map(s => s.model))]) {
   for (const s of list.filter(x => x.model === model)) {
     const dir = path.join(out, `${model}-${s.id}`), rows = []; fs.mkdirSync(dir, { recursive: true });
     for (const t of JSON.parse(fs.readFileSync(texts, "utf8"))) {
-      v.again(); const parts = []; let rate = 0, first = 0; const at = performance.now();
+      v.again(); if (process.env.REST) await new Promise(r => setTimeout(r, Number(process.env.REST))); const parts = []; let rate = 0, first = 0; const at = performance.now();
       const left = await v.stream(t.text, "bench", { speed: 1, lang: t.lang, voice: `${model}/${s.id}` }, (pcm, r) => { first ||= performance.now() - at; rate = r; parts.push(pcm); });
       const pcm = Buffer.concat(parts), ms = performance.now() - at, sound = pcm.length / 2 / (rate || 1) * 1000; peak = Math.max(peak, used() - before);
       rows.push({ first, share: ms / sound }); if (!parts.length) rows.pop(); if (left) console.log(`  ${s.id}/${t.id}: left (${left.why})`);

@@ -137,8 +137,27 @@ export class Program {
     this.timer.unref?.();
   }
 
+  /**
+   * A sentence will come soon: somebody talks in a call, or waits for the answer. A card that has nothing to do for two or
+   * three seconds slows down, and its next first sound comes a quarter of a second later. So it gets a tiny task (40 ms) now
+   * and then, for at most ten seconds.
+   */
+  async soon(): Promise<void> {
+    this.expected = Date.now() + 10_000;
+    await this.start();
+    const w = this.what();
+    if (this.nudging || !w) return;
+    const nudge = () => {
+      if (Date.now() > this.expected || this.state !== "ready") { clearInterval(this.nudging!); this.nudging = null; }
+      else if (!this.waiting.size) this.ask({ op: "say", ...w.warm, mostMs: 1 }, undefined, undefined, undefined, "nudge").catch(() => undefined);
+    };
+    this.nudging = setInterval(nudge, 1300); this.nudging.unref?.();
+    nudge();
+  }
+  private expected = 0;
+  private nudging: NodeJS.Timeout | null = null;
   /** Says it; `on` gets the sound as it is made. */
-  async say(what: Speaking, group: string, on: (p: Piece) => void): Promise<Said> { await this.start(); this.used = Date.now(); return this.ask({ op: "say", ...what }, undefined, undefined, on, group); }
+  async say(what: Speaking, group: string, on: (p: Piece) => void): Promise<Said> { await this.start(); this.expected = 0; this.hush("nudge"); this.used = Date.now(); return this.ask({ op: "say", ...what }, undefined, undefined, on, group); }
   hush(group: string) { for (const [n, w] of this.waiting) if (w.group === group) this.send({ op: "hush", n }); }
   private kill() { const id = this.id; this.state = "off"; if (id) { detached(() => void this.ctx.call("pkm.process", "kill", { process: id, signal: "KILL" }).catch(() => undefined)); this.gone(id); } }
   /** Resolves when the process is gone: only then are its files free, and the card. */

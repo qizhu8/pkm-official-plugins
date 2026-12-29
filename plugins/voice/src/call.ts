@@ -119,9 +119,10 @@ export class Call {
       this.with_.voice.warm?.();
       if (this.pending) clearTimeout(this.pending.timer);
       this.talk.listenUp(); this.state();
-    } else if (e.ev === "partial") this.send({ t: "partial", text: join(this.pending?.text, e.text) });
+    } else if (e.ev === "partial") { this.with_.voice.warm?.(); this.send({ t: "partial", text: join(this.pending?.text, e.text) }); }
     else {
       this.hearing = false;
+      this.with_.voice.warm?.();
       this.send({ t: "partial", text: "" });
       const from = performance.now() - e.asrMs - e.pauseMs;
       if (e.text.trim() || !this.pending) this.timing = { from, pause: e.pauseMs, read: e.asrMs };

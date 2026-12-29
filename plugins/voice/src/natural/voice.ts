@@ -19,7 +19,7 @@ import { idOf, type Speaker, speakerOf, speakersOf } from "../speakers.js";
 export type Why = CardProblem | "cold" | "slow" | "failed";
 export interface Left { text: string; why: Why }
 export interface Times { /** A call waits so long for a voice that wakes up. */ wake: number; /** So much sound before the first is heard: it shows how fast the card is. */ lead: number; /** The longest wait for the first sound. */ first: number; /** After a failure it is left alone for so long. */ rest: number }
-const TIMES: Times = { wake: 1200, lead: 400, first: 1500, rest: 60_000 };
+const TIMES: Times = { wake: 1200, lead: 240, first: 1500, rest: 60_000 };
 /** Slower than this (time to make / time to hear) it would stutter soon. */
 const TOO_SLOW = 0.85;
 const SEED = "7";
@@ -87,7 +87,8 @@ export class NaturalVoice implements Voice {
         if (!firstAt) { firstAt = now; firstMs = made; }
         // How long all after the first piece took, against how long it lasts.
         if (!heardFrom) { if (out.ms < this.times.lead) return; if (made > firstMs && (now - firstAt) / (made - firstMs) > TOO_SLOW * speedLoad(speed)) return behind(); }
-        if (!heardFrom || out.ms >= 600) give(out.take(), p.rate);
+        // Later ones are larger, except when little is left to hear.
+        if (!heardFrom || out.ms >= 600 || sent - (now - heardFrom) < 200) give(out.take(), p.rate);
       }).then((said: Said) => {
         if (over) return;
         give(out.end(), out.rate);
