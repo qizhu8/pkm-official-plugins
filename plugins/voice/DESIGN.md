@@ -230,7 +230,10 @@ in the list, with a sentence that says the rest. Of the 40 "language-locales" on
 measured: nl, uk, sv, cs, nb, da, bg, fi, hr, sk, hu, ro, et. 560 ms, because hands-free the 1120 ms export is at times a second later.
 
 A model that streams gets each piece of sound once (`Along` in `listen.ts`). Its last word comes only with 0.6 s of silence behind it, so at the first
-look into a pause, and when the button goes up, that silence is put there.
+look into a pause, and when the button goes up, that silence is put there. Its first words are often lost
+or wrong when it starts cold ("Apia" became nothing, "The cabbage" became "Cabece"). So hands-free it also gets the second and a half before the first
+word, except while PKM speaks. In 64 sentences of eight languages, given like a microphone, that brought the errors from 15.7 to 11.3 %, and the first two
+words were right in 47 instead of 40. Made-up silence or hiss before a clip brought nothing. With the button there is nothing before it to give.
 
 **Speaking, measured.** 20 of the same sentences spoken and written down again by a recognizer (Parakeet; SenseVoice for ja, ko, zh). This counts the
 recognizer's mistakes too, so it says only: the words are there. **Nobody has listened.**

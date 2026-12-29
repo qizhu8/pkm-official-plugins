@@ -213,15 +213,15 @@
     return [{ label: t("ca.menu.model", { name: s.model ? s.label : t("ca.auto", { name: s.label }) }), icon: "sparkle", items: m.models.map(model), hint: price(m.models.find(x => x.inUse)?.cost) },
       ...(sizes.length ? [{ label: t("ca.context", { n: window_(s.context) }), icon: "book", items: sizes.map(size), hint: [t("ca.context.what"), share ? t("ca.context.full", { n: share }) : ""].filter(Boolean).join(" ") }] : []),
       ...(s.effort ? [{ label: t("ca.effort", { name: effort(s.effort) }), icon: "dashboard", disabled: true, hint: t("ca.effort.what") }] : []),
-      ...(matchMedia("(max-width: 560px)").matches && !$("used").hidden ? ["-", { label: $("usedText").textContent, icon: "graph", disabled: true, hint: details().join("\n") }] : []),
-      "-", { label: t("ca.menu.when"), icon: "info", disabled: true }];
+      ...(!$("used").hidden && !$("used").checkVisibility() ? ["-", { label: $("usedText").textContent, icon: "graph", disabled: true, hint: details().join(" ") }] : []),
+      "-", { label: t("ca.menu.when"), icon: "info", disabled: true, hint: t("ca.menu.stays") }];
   }
   function openMenu(m) {
     $("setup").removeAttribute("aria-busy");
     if (!S.setup || !m.models.length) return problem(t("ca.noModels"));
     const r = $("setup").getBoundingClientRect();
     $("setup").setAttribute("aria-expanded", "true");
-    PKM.menu.context($("setup"), menu(m), { x: r.left, y: r.bottom + 4 }, { className: "ca-models", focusFirst: true, onClose: () => $("setup").setAttribute("aria-expanded", "false") });
+    PKM.menu.context($("setup"), menu(m), { x: r.left, y: r.bottom + 4 }, { focusFirst: true, onClose: () => $("setup").setAttribute("aria-expanded", "false") });
   }
   const down = () => { $("lines").scrollTop = $("lines").scrollHeight; };
   function line(l) {

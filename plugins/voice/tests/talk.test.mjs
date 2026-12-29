@@ -52,10 +52,14 @@ test("the ear with a model that streams: each sound once, words while one speaks
   assert.deepEqual(out.map(e => e.text), [undefined, "1 words", "2 words", "3 words"]);
   sound(0, 9); await settle(); sound(0, 14); await settle();
   assert.deepEqual([out.at(-1).ev, out.at(-1).text, streams.length, streams[0].settled, streams[0].closed, whole.length], ["final", "one two three four five.", 1, 1, true, 0]);
+  // A second and a half before the first word goes in too, but only the usual bit while PKM itself speaks.
+  sound(0, 100); sound(1, 3); const quiet = streams[1].windows; ear.drop();
+  ear.speaking = true; sound(0, 100); sound(1, 7); ear.speaking = false;
+  assert.ok(quiet > 45 && quiet < 52 && streams[2].windows < 22, `${quiet}, ${streams[2].windows}`); ear.drop();
   // The button: settled when it goes up; nothing of the sentence before comes into the next one. A long talk is not cut in a word.
   ear.setMode("hold"); ear.hold(true); sound(1, 1400); out.length = 0; ear.hold(false); await settle();
-  assert.deepEqual([out.map(e => e.ev), streams.length, streams[1].windows, streams[1].settled], [["final"], 2, 1400, 1]);
-  ear.hold(true); sound(1, 5); ear.drop(); assert.equal(streams[2].closed, true);
+  assert.deepEqual([out.map(e => e.ev), streams.length, streams[3].windows, streams[3].settled], [["final"], 4, 1400, 1]);
+  ear.hold(true); sound(1, 5); ear.drop(); assert.equal(streams[4].closed, true);
 });
 
 test("two or three sentences are said, the rest is on the screen; no code, lists or links; what came before the tools is not the answer", async () => {

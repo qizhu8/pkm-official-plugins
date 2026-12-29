@@ -13,7 +13,8 @@ import { TURN, TurnTaker, type TurnOptions } from "../core/turns.js";
 export const RATE = 16_000;
 export const WINDOW = 512;
 const WINDOW_MS = WINDOW / RATE * 1000;
-const PREROLL = Math.ceil(400 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
+/** A model that streams loses the first word when it starts cold; not while PKM speaks, or it would write down PKM's own words. */
+const PREROLL = Math.ceil(400 / WINDOW_MS), RUNUP = Math.ceil(1500 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
 
 /** What the recognizer read; some also tell the language. */
 export interface Read { text: string; lang?: string }
@@ -79,7 +80,7 @@ export class Listener {
     }
     const was = this.taker.talking, event = this.taker.frame(voice, WINDOW_MS, this.speaking);
     if (event === "start") { for (const p of [...this.pre, w]) this.take(p); this.pre = []; this.deps.on({ ev: "start" }); return; }
-    if (!was) { this.pre.push(w); if (this.pre.length > PREROLL) this.pre.shift(); return; }
+    if (!was) { this.pre.push(w); this.pre = this.pre.slice(-(this.deps.along && !this.speaking ? RUNUP : PREROLL)); return; }
     this.take(w);
     if (event === "end") return void this.finish(this.pauseBefore);
     this.pauseBefore = this.taker.pause;
