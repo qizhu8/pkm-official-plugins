@@ -359,7 +359,7 @@ test("the list is open from the first moment, beside the page or on the other sc
 });
 
 test("the open tab of the page is used first, as the card says; the pointer goes to each place in it, and says what it does there", { skip, timeout: 90_000 }, async t => {
-  const at = { x: 40, y: 20, width: 1100, height: 840 }, scene = { show: "browser", title: "Task groups", ...at };
+  const at = { x: 40, y: 20, width: 1100, height: 840 }, scene = { show: "job-page", title: "Task groups", ...at };
   const make = async (more = {}) => {
     const j = await job(t, PARCELS, parcels("a", "b"), PARCEL, { scene, timing: { pace: { follow: 20, fast: 5 } } });
     Object.assign(j.browser, { features: ["draw", "places", "pages", "open"], pid: 1000 + scene.title.length, open: {} }, more);
@@ -370,8 +370,8 @@ test("the open tab of the page is used first, as the card says; the pointer goes
   assert.deepEqual(j.asked().rows.find(r => r.id === "page").items.map(i => i.label), ["in my open tab", "in a new window"]);
   assert.deepEqual([calls("open")[0].where, calls("open")[0].else, calls("show")[0].by], ["open", "window", "user:card"]);
   const o = (await j.helper().request("sim.state")).overlay;
-  assert.deepEqual(o.acts.map(a => a[0]), ["click", "click", "file", "type", "type"], JSON.stringify(o.acts));
-  assert.deepEqual(o.acts.slice(2).map(a => a[1]), ["a.csv", "a", "2"]);
+  assert.deepEqual(o.acts.map(a => a[0]), ["click", "click", "file", "type"], JSON.stringify(o.acts));
+  assert.deepEqual(o.acts.slice(2).map(a => a[1]), ["a.csv", "2"]);
   assert.ok(o.where.mark && o.where.pointer[1] >= at.y + 80 && o.where.pointer[0] > at.x, JSON.stringify(o.where));
   assert.ok(calls("point").filter(p => typeof p.ref === "string").every(p => p.draw === false), "one drawing only");
   await j.yes(first);

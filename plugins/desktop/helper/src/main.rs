@@ -1451,7 +1451,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             }).collect());
         }
         // A browser's window with a job's page, in front.
-        "browser" => sim.browser_page(p["title"].as_str().unwrap_or("Page"), {
+        "job-page" => sim.browser_page(p["title"].as_str().unwrap_or("Page"), {
             let n = |k: &str| p[k].as_i64().unwrap_or(0) as i32;
             Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") }
         }),
