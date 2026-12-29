@@ -148,5 +148,10 @@ PKM.i18n.register("ko", {
   "rb.program.switch": "전환",
   "rb.program.reopen": "닫고 다시 열기",
   "rb.agents.mean": "허용하면 에이전트가 이 브라우저에 로그인된 모든 사이트를 내 이름으로 사용할 수 있습니다.",
-  "rb.agents.meanEdge": "Edge는 Windows 계정으로 로그인합니다. 회사 컴퓨터에서는 회사 사이트와 데이터도 사용할 수 있습니다."
+  "rb.agents.meanEdge": "Edge는 Windows 계정으로 로그인합니다. 회사 컴퓨터에서는 회사 사이트와 데이터도 사용할 수 있습니다.",
+  "rb.may.search": "웹 검색 및 페이지 읽기",
+  "rb.handoff.consent": "쿠키 질문",
+  "rb.op.web_search": "웹 검색",
+  "rb.op.read_pages": "페이지 읽음",
+  "rb.op.takeover": "사용자에게 요청",
 });

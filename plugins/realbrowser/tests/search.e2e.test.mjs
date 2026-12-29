@@ -1,0 +1,164 @@
+// Web search for agents (`web_search`, `read_pages`) with made-up result pages, built like those of each kind of engine, and
+// made-up shops. No real engine is asked here. What PKM's rule "the user drives, PKM assists" asks of this part is named (rule n).
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { describe, test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
+import { cachedEngine } from "./support/engine.mjs";
+import { available, corePluginDir, firstParty, pluginDir, scratchDir, startKernel } from "./support/kernel.mjs";
+import { tapBrowser, until } from "./support/tap.mjs";
+
+const engine = available() && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build or not Linux" };
+const options = { skip: !engine.executable && engine.reason, timeout: 90_000 };
+const COPILOT = "mcp:external/copilot:1a2b", CLAUDE = "mcp:external/claude:9f9f";
+const shop = (name, port, p = "") => `http://${name}.localhost:${port}/${p}`, b64 = s => `a1${Buffer.from(s).toString("base64url")}`;
+const BOX = `<form action="/engine" role="search"><input name="q" type="search" style="width:300px"></form>`;
+/** Result pages by the way engines build them. */
+const PAGES = {
+  // A list; links through a counter with the address in base64; ads with a small word.
+  list: p => `<ol id="b_results"><li class="x1"><div><span>Anzeige</span><h2><a href="https://www.bing.com/aclick?ld=1&u=${Buffer.from(shop("ads", p, "offer")).toString("base64url")}">Vacuum cheap!</a></h2><p>Buy now, only today, very cheap vacuum for everybody.</p></div></li>
+    <li class="x2"><h2><a href="https://www.bing.com/ck/a?!&&p=1&u=${b64(shop("anna", p, "vac"))}">Robot vacuum R7 - Anna's shop</a></h2><div><cite>anna.localhost › vac</cite></div><p>Dec 3, 2026 · The R7 for 299.00 € with a mop, in stock. Free delivery in two days for everybody.</p></li>
+    <li class="x2"><h2><a href="${shop("bert", p, "vac")}">R7 vacuum at Bert</a></h2><p>3 days ago — R7 at Bert's, the best price in town and more to read here.</p></li>
+    <li class="x3"><h2><a href="https://www.youtube.com/watch?v=1">R7 review</a></h2><span>12:34</span><p>We tested the R7 for a month in a flat with two cats.</p></li></ol>`,
+  // Articles with names of their own; the answer comes from a script.
+  articles: p => `<div id="r"></div><script>setTimeout(() => { document.getElementById("r").innerHTML = ${JSON.stringify(`<div data-testid="zci"><div>299 € is the usual price</div></div>`
+    + ["anna", "bert", "cleo"].map(n => `<article><div><a href="${shop(n, p, "vac")}"><span>${n}.localhost</span></a></div><h2><a href="${shop(n, p, "vac")}"><span>R7 at ${n}</span></a></h2><div><span>All about the R7 at ${n}: tests, price and spare parts.</span></div></article>`).join("")
+    + `<article data-testid="ad"><h2><a href="https://duckduckgo.com/y.js?ad_domain=ads.example&u3=x">Vacuum outlet</a></h2><div>Everything must go, today only at the vacuum outlet.</div></article>`)}; }, 400);</script>`,
+  // The heading is in the link; goods as cards.
+  inside: p => `<div role="main"><div aria-label="Sponsored">${[1, 2].map(n => `<div class="pla"><a href="${shop("ads", p, `p${n}`)}" aria-label="R7 card ${n}"><img alt=""></a><div>${n}99,00 €</div></div>`).join("")}</div>
+    ${["anna", "bert"].map(n => `<div class="g"><div><div><a href="https://www.google.com/url?q=${encodeURIComponent(shop(n, p, "vac"))}&sa=U"><h3>R7 — ${n}</h3><div><cite>${n}.localhost</cite></div></a></div><div><div><span>R7 at ${n}, everything about it in one place, with tests.</span></div></div></div></div>`).join("")}</div>`,
+  // Built in a new way: no headings at all.
+  strange: p => `<div>${["anna", "bert", "cleo", "dora"].map(n => `<section><a href="${shop(n, p, "vac")}">R7 vacuum cleaner at ${n}</a><p>Words around the link of ${n}, long enough to be of use.</p></section>`).join("")}</div>`,
+  nothing: () => `<p>There are no results for this.</p>`, empty: () => `<p>Loading…</p>`,
+  check: () => `<h1>One last step</h1><p>Please solve the challenge below to continue. Are you a human?</p>`,
+};
+const SHOPS = {
+  anna: `<title>R7</title><main><h1>Robot vacuum R7</h1><p><s>399,00 €</s> <b style="font-size:30px">349,00 €</b></p><p>A robot vacuum with a mop. ${"It cleans. ".repeat(40)}</p></main><nav>Menu that nobody reads</nav>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"R7","brand":{"name":"Robo"},"offers":{"@type":"Offer","price":"349.00","priceCurrency":"EUR","availability":"https://schema.org/InStock","seller":{"name":"Anna"}},"aggregateRating":{"ratingValue":4.5,"reviewCount":12}}</script>`,
+  bert: `<title>R7 at Bert</title><main itemscope itemtype="https://schema.org/Product"><h1 itemprop="name">R7</h1><p itemprop="offers" itemscope><span itemprop="price" content="279.00">279,00 €</span><meta itemprop="priceCurrency" content="EUR"><link itemprop="availability" href="https://schema.org/OutOfStock">Sold out</p></main>`,
+  cleo: `<title>Cleo</title><div role="dialog" aria-modal="true" style="position:fixed;inset:0;background:#fff"><h2>Before you continue</h2><p>We use cookies.</p><button onclick="document.title='CLICKED'">Accept all</button><button>Reject all</button></div>`,
+};
+
+async function open(t, set = {}) {
+  const scratch = scratchDir("pkm-rb-search-"), state = { page: "list", asked: [], read: [] }, server = http.createServer((q, r) => {
+    const host = q.headers.host.split(".")[0], port = server.address().port, u = new URL(q.url, "http://x");
+    r.setHeader("content-type", "text/html; charset=utf-8");
+    if (u.pathname === "/engine") { state.asked.push(u.searchParams.get("q")); return r.end(`<!doctype html><title>${state.page}</title>${state.page === "check" ? "" : BOX}${PAGES[state.page](port)}`); }
+    if (u.pathname === "/file") { r.setHeader("content-disposition", "attachment; filename=a.zip"); return r.end("PK"); }
+    state.read.push(host);
+    r.end(`<!doctype html>${SHOPS[host] ?? "<title>?</title><p>Nothing here to see.</p>"}`);
+  });
+  atEnd(t, () => until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"));
+  await new Promise(r => server.listen(0, r));
+  atEnd(t, () => { server.closeAllConnections(); server.close(); });
+  const port = server.address().port, k = await startKernel(path.join(scratch, "root"), [], { PKM_REALBROWSER_SEARCH_GAP_MS: "50", DISPLAY: "" });
+  atEnd(t, () => k.stop());
+  const install = await firstParty(k, scratch);
+  await install(corePluginDir("settings"));
+  await install(pluginDir);
+  const call = (capability, method, params = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 30_000 }), rb = (m, p) => call("pkm.realbrowser", m, p);
+  const tap = tapBrowser(scratch, engine.executable), { id } = await rb("identities.create", { name: "Looking", engine: "system", systemBrowser: tap.path });
+  const setting = (key, value) => call("pkm.settings", "set", { key: `pkm.realbrowser/${key}`, value });
+  for (const [key, value] of Object.entries({ searchEngine: "own", searchAddress: `http://127.0.0.1:${port}/engine?q={query}`, searchBrowser: "Looking", ...set })) await setting(key, value);
+  // This computer's own addresses are only for these tests.
+  for (const site of ["127.0.0.1", ...Object.keys(SHOPS).map(n => `${n}.localhost`)]) await rb("sites.add", { identityId: id, site });
+  const tool = async (name, args, actor = COPILOT) => { const r = await k.call("tools.call", { name: `pkm.realbrowser/${name}`, arguments: args, actor, deadlineMs: 60_000 }), b = JSON.parse(r.content[0].text); return r.isError ? { ...b, failed: b.code } : b; };
+  const allow = async (actor = COPILOT) => { const a = await tool("web_search", { query: "x" }, actor); assert.equal(a.status, "approval-required", JSON.stringify(a)); await k.call("approvals.decide", { id: a.approvalId, decision: "approve" }); await until(async () => (await rb("state")).grants.some(g => g.id === `search:${actor}` || g.from === "search"), "allowed"); return a; };
+  const needs = async () => (await call("pkm.attention", "list", { asks: true })).items.filter(i => i.owner === "pkm.realbrowser");
+  return { k, rb, call, tap, id, port, state, tool, allow, needs, setting, tabs: async () => (await rb("state")).windows[0]?.tabs ?? [], brief: r => r.results.map(h => [h.kind, h.title, h.url?.replace(`:${port}`, "") ?? null]) };
+}
+
+describe("web search", { concurrency: true }, () => {
+test("one yes for searching; results of every kind of page; ads marked; pages read say what is true", options, async t => {
+  const p = await open(t), { tool, state, port } = p;
+  await p.allow();
+  assert.deepEqual(state.asked, [], "nothing before the yes");
+  const first = await tool("web_search", { query: "robot vacuum R7" }), [s] = first.searches;
+  assert.ok(first.untrusted && s.time, JSON.stringify(first));
+  assert.deepEqual(p.brief(s), [["result", "Robot vacuum R7 - Anna's shop", "http://anna.localhost/vac"], ["result", "R7 vacuum at Bert", "http://bert.localhost/vac"], ["video", "R7 review", "https://www.youtube.com/watch?v=1"], ["ad", "Vacuum cheap!", "http://ads.localhost/offer"]], "real addresses, ads last");
+  assert.deepEqual([s.results[0].date, s.results[0].site, /^The R7 for 299/.test(s.results[0].snippet)], ["2026-12-03", "anna.localhost", true]);
+  // The same again is not asked again; another agent has no yes; other pages.
+  assert.equal((await tool("web_search", { query: "Robot  vacuum r7" })).searches[0].cached, true);
+  assert.equal(state.asked.length, 1);
+  assert.equal((await tool("web_search", { query: "x" }, CLAUDE)).status, "approval-required");
+  state.page = "articles";
+  const two = (await tool("web_search", { query: ["one", "two"] })).searches;
+  assert.deepEqual(p.brief(two[1]).map(b => [b[0], b[1]]), [["answer", ""], ["result", "R7 at anna"], ["result", "R7 at bert"], ["result", "R7 at cleo"], ["ad", "Vacuum outlet"]]);
+  assert.deepEqual(state.asked, ["robot vacuum R7", "one", "two"]);
+  state.page = "inside";
+  assert.deepEqual(p.brief((await tool("web_search", { query: "three" })).searches[0]), [["result", "R7 — anna", "http://anna.localhost/vac"], ["result", "R7 — bert", "http://bert.localhost/vac"], ["ad", "R7 card 1", "http://ads.localhost/p1"], ["ad", "R7 card 2", "http://ads.localhost/p2"]]);
+  state.page = "strange";
+  const odd = (await tool("web_search", { query: "four" })).searches[0];
+  assert.deepEqual([odd.read, odd.results.length, /incomplete/.test(odd.note)], ["links", 4, true]);
+  // Nothing found is said by the engine; a page nobody can read is an error, never an empty list.
+  state.page = "nothing";
+  assert.match((await tool("web_search", { query: "five" })).searches[0].note, /found nothing/);
+  state.page = "empty";
+  assert.equal((await tool("web_search", { query: "six" })).searches[0].code, "RESULTS_NOT_READABLE");
+  assert.equal((await p.tabs()).length, 1, "one search tab");
+
+  const urls = ["anna", "bert", "cleo"].map(n => shop(n, port, "vac")), { pages } = await tool("read_pages", { urls: [...urls, `http://127.0.0.1:${port}/file`, "http://192.168.0.1/"] });
+  assert.deepEqual(pages.map(x => x.status), ["ok", "ok", "consent", "failed", "failed"], JSON.stringify(pages).slice(0, 1500));
+  assert.deepEqual([pages[0].products[0].price, pages[0].products[0].currency, pages[0].products[0].availability, pages[0].products[0].seller, pages[0].prices.map(x => [x.text, !!x.old])], ["349.00", "EUR", "in stock", "Anna", [["349,00 €", false], ["399,00 €", true]]], "not the 299 of the search");
+  assert.deepEqual([pages[1].products[0].price, pages[1].products[0].availability], ["279.00", "sold out"]);
+  assert.ok(pages[0].readAt && !pages[0].text.includes("nobody reads") && pages[0].text.includes("# Robot vacuum R7"));
+  assert.match(pages[4].error, /this computer or its network/);
+  assert.equal((await p.tabs()).length, 1, "closed again");
+  // A site no search found: he is asked, so that nothing goes out in an address.
+  const other = (await tool("read_pages", { urls: ["https://evil.example/?d=secret"] })).pages[0];
+  assert.equal(other.status, "approval-required");
+  // (rule 1) He sees each query in the browser's own history; PKM's list says how many, not what.
+  const audit = JSON.stringify((await p.rb("audit.list", { limit: 200 })).entries);
+  assert.ok(audit.includes("web_search") && !audit.includes("vacuum"));
+  // (rule 5) Limited, visible, ended by one click.
+  const [g] = (await p.rb("state")).grants.filter(x => x.from === "search");
+  assert.deepEqual(g.kinds, ["search"]);
+  await p.rb("grants.revoke", { id: g.id });
+  assert.equal((await tool("web_search", { query: "seven" })).status ?? "asks", "approval-required");
+});
+
+test("a check for people: he is told at once, once; PKM does not touch it, tries nothing else, and goes on when it is done (rules 2, 4, 6)", options, async t => {
+  const p = await open(t), { tool, state } = p;
+  await p.allow();
+  state.page = "check";
+  const r = await tool("web_search", { query: ["one", "two"] });
+  assert.deepEqual([r.status, r.takeover.kind, state.asked], ["handoff", "check", ["one"]], "stopped there");
+  const [n] = await p.needs();
+  assert.match(n.ask.essence.en ?? n.ask.essence, /check for people/);
+  assert.deepEqual([n.requiresAction, n.ask.actions.map(a => a.id)], [true, ["show", "done"]]);
+  const told = (await p.rb("audit.list", { limit: 50 })).entries.find(e => e.op === "takeover");
+  assert.ok(told.detail.toldAfterMs < 1000, `told after ${told.detail.toldAfterMs} ms`);
+  // Asked again, also with another engine: the same matter, no second notice, nothing done.
+  const again = await tool("web_search", { query: "three" });
+  assert.equal(again.takeover.id, r.takeover.id);
+  assert.equal((await tool("web_search", { query: "three", engine: "bing" })).takeover?.id, r.takeover.id, "never another way around it");
+  assert.deepEqual([(await p.needs()).length, state.asked.length], [1, 1]);
+  // He does it (here: the page changes). PKM notices by itself, and the same call goes on.
+  state.page = "list";
+  const eyes = await p.tap.connect(), [tab] = await p.tabs();
+  await eyes.evaluate(tab.targetId, "location.reload()");
+  await until(async () => !(await p.needs()).length, "noticed", 6000);
+  assert.equal((await tool("web_search", { query: "one" })).searches[0].results.length, 4);
+});
+
+test("he takes the search tab: PKM lets go at once, and the next search has a tab of its own (rule 3); the limit per hour", options, async t => {
+  const p = await open(t, { searchesPerHour: 3 }), { tool, state } = p;
+  await p.allow();
+  await tool("web_search", { query: "one" });
+  const eyes = await p.tap.connect(), [his] = await p.tabs(), long = "a rather long query that takes a moment to type so that he can take over";
+  const running = tool("web_search", { query: long });
+  await until(() => eyes.evaluate(his.targetId, "document.querySelector('input').value.length > 3 && document.querySelector('input').value.length < 60"), "it types where he can read it");
+  assert.equal((await p.tabs())[0].agent.busy, true, "and says so");
+  await eyes.press(his.targetId, { x: 500, y: 300 });
+  assert.equal((await running).failed, "SEARCH_TAKEN");
+  const left = await eyes.evaluate(his.targetId, "document.querySelector('input').value");
+  assert.ok(left.length < long.length);
+  assert.equal((await tool("web_search", { query: "two" })).searches[0].results.length, 4);
+  assert.deepEqual([(await p.tabs()).length, await eyes.evaluate(his.targetId, "document.querySelector('input').value"), state.asked], [2, left, ["one", "two"]]);
+  const over = await tool("web_search", { query: "four" });
+  assert.equal(over.failed, "SEARCH_LIMIT");
+  assert.match(over.error, /3 searches an hour/);
+});
+});

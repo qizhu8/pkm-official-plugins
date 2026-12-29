@@ -148,5 +148,10 @@ PKM.i18n.register("ja", {
   "rb.program.switch": "切り替える",
   "rb.program.reopen": "閉じて開き直す",
   "rb.agents.mean": "許可すると、このブラウザーがサインインしているすべてのサイトを、エージェントがあなたとして使えます。",
-  "rb.agents.meanEdge": "Edge は Windows アカウントでサインインします。会社のコンピューターでは、会社のサイトとデータも使えるようになります。"
+  "rb.agents.meanEdge": "Edge は Windows アカウントでサインインします。会社のコンピューターでは、会社のサイトとデータも使えるようになります。",
+  "rb.may.search": "Web を検索してページを読む",
+  "rb.handoff.consent": "Cookie の確認",
+  "rb.op.web_search": "Web を検索",
+  "rb.op.read_pages": "ページを読み取り",
+  "rb.op.takeover": "あなたに依頼",
 });

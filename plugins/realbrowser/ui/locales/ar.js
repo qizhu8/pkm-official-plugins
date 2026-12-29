@@ -148,5 +148,10 @@ PKM.i18n.register("ar", {
   "rb.program.switch": "تبديل",
   "rb.program.reopen": "إغلاق وفتح من جديد",
   "rb.agents.mean": "عندها يمكن للوكلاء استخدام كل موقع سُجّل الدخول إليه في هذا المتصفح باسمك.",
-  "rb.agents.meanEdge": "يسجّل Edge الدخول بحساب Windows: على كمبيوتر العمل يصلون أيضًا إلى مواقع شركتك وبياناتها."
+  "rb.agents.meanEdge": "يسجّل Edge الدخول بحساب Windows: على كمبيوتر العمل يصلون أيضًا إلى مواقع شركتك وبياناتها.",
+  "rb.may.search": "البحث في الويب وقراءة الصفحات",
+  "rb.handoff.consent": "سؤال ملفات تعريف الارتباط",
+  "rb.op.web_search": "بحث في الويب",
+  "rb.op.read_pages": "قرأ صفحات",
+  "rb.op.takeover": "طلب تدخلك",
 });

@@ -34,11 +34,16 @@ import { asAgent, asPkm, currentCall, newTabPage, orElse, refused, type Call } f
 import { control, tabHidden, WORDS, type By, type Permit } from "./control.js";
 import { Jobs, type JobHost } from "./job.js";
 import { openPages as openTabs, protectedBy } from "./pages.js";
+import { attentionOwner } from "@pkm/sdk/contracts/attention";
+import { Attend, type Need } from "./attend.js";
+import { stopsHere } from "./resultspage.js";
+import { Search, type SearchSettings } from "./search.js";
+import { who as whoIs } from "./label.js";
 import { onlyThis, Permissions } from "./permission.js";
 import { hiddenWindows, pidOf, type HiddenHost } from "./hidden.js";
 import type { Place } from "./badge.js";
 
-interface Settings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
+interface Settings extends SearchSettings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
 
 const fail = (message: string, code?: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), code ? { code } : {}, extra);
 const actorOf = (call: CallInfo) => call.actor ?? (call.caller ? `plugin:${call.caller}` : "user:local");
@@ -573,13 +578,114 @@ function driverOf(w: BrowserWindow, targetId?: string) {
 
 const text = (value: unknown, extra: Array<Record<string, unknown>> = []) => ({ content: [{ type: "text", text: JSON.stringify(value) }, ...extra] });
 
-async function enterHandoff(ctx: PluginContext, w: BrowserWindow, key: string, kind: string, reason: string, d: Driver) {
+/** Needs of a page in the words of attend.ts. */
+const needOf = (kind: string): Need => kind === "captcha" ? "check" : ["consent", "login", "mfa", "payment", "check"].includes(kind) ? kind as Need : "requested";
+async function enterHandoff(ctx: PluginContext, w: BrowserWindow, key: string, kind: string, reason: string, d: Driver, other?: { id: string; name: string }) {
+  const knownAt = Date.now();
   const info = await d.info().catch(() => ({ url: "", title: "" }));
   const h = { kind, reason, url: info.url, at: Date.now() };
   handoffs.set(key, h);
+  // The user is told at once, except when it was him who took the tab.
+  if (kind !== "user") await attend.needed({ window: w.id, tab: key.split(":")[1], url: info.url, kind: needOf(kind), ...(needOf(kind) === "requested" ? { reason } : {}), from: whoIs(currentCall()?.actor ?? "an agent"), knownAt, ...(other ? { other } : {}) });
   await ctx.publish("realbrowser.handoff", { windowId: w.id, tab: key.split(":")[1], ...h }, { durable: false }).catch(() => undefined);
   return h;
 }
+
+const attend = new Attend({
+  ctx: () => current,
+  front: async (window, tab) => { const w = windowOf(window); if (w.options.headless || !w.tabs.has(tab)) return false; await asPkm(() => w.front(tab)); return true; },
+  still: async (window, tab, kind) => {
+    const w = windows.get(window), session = w?.tabs.get(tab)?.sessionId;
+    if (!w?.alive || !w.tabs.has(tab)) return "gone";
+    if (!session || control.isHidden(window, tab) || kind === "requested") return "unknown";
+    return asPkm(async () => {
+      const d = new Driver(w.cdp, session);
+      if (!await d.evaluate(() => document.readyState === "complete" && !!document.body?.innerText.trim())) return "unknown";
+      const stop = await d.evaluate(stopsHere), page = stop ? null : await d.detect();
+      return stop ? needOf(stop.kind === "blocked" ? "check" : stop.kind) : page ? needOf(page.kind) : null;
+    });
+  },
+  over: (window, tab) => { if (handoffs.get(`${window}:${tab}`)?.kind !== "user") handoffs.delete(`${window}:${tab}`); },
+  other: id => search.use(id),
+  audit: e => { const w = windows.get(e.window); audit.append({ actor: "system", op: e.op, identity: w?.identity.id, window: e.window, tab: e.tab, outcome: e.outcome, detail: e.detail }); },
+});
+
+// ---- web search -------------------------------------------------------------------------------------------------------
+
+/** The one yes for searching the web and reading pages, for one agent: an hour here; for a task, a time or always PKM keeps it. */
+const SEARCH_MINUTES = 60;
+const searchYes = new Map<string, number>(), searchAsks = new Map<string, { id: string; state: "pending" | "denied"; at: number }>(), searchBy = new Map<By, { identity: string; actor: string }>();
+const searchFile = (ctx: PluginContext) => path.join(ctx.dataDir, "search.json");
+/** Agents outside share one actor; which of them it is, PKM says as the origin. */
+const askerOf = (call: CallInfo) => call.origin ?? actorOf(call);
+async function maySearch(call: CallInfo, identity: Identity | null, named: string) {
+  const actor = askerOf(call), by = `search:${actor}` as const;
+  if (isUser(call)) return { permit: { by, holds: () => true } };
+  if (identity && grants.find(identity.id, null, "control")) return { permit: { by: "grant" as const, holds: () => !!grants.find(identity.id, null, "control") } };
+  if ((searchYes.get(actor) ?? 0) > Date.now()) return { permit: { by, holds: () => (searchYes.get(actor) ?? 0) > Date.now() } };
+  const line = { action: "realbrowser.search", resource: "web", arguments: { reads: "only", browser: identity && named ? identity.name : "Search" } }, home = identity?.id ?? "";
+  // Also with an older PKM: a rule of the user's may forbid it.
+  if ((await current.call<AuthorizeResult>("pkm.authorize", "check", { ...line, readOnly: false }, { deadlineMs: 5000 }).catch(() => null))?.decision === "deny") throw fail("a rule of the user's does not let you search the web", "ACCESS_DENIED");
+  const covered = await permissions.covers(line.action, line.resource, line.arguments);
+  if (covered) {
+    if (permissions.stoppedHere(home, covered.by)) throw fail("the user stopped agents in this browser; do not ask again now", "ACCESS_ENDED");
+    if (covered.by !== "rule") searchBy.set(covered.by, { identity: home, actor });
+    return { permit: permissions.permit(home, covered.by) };
+  }
+  const asked = searchAsks.get(actor), waiting = (id: string) => ({ reply: { status: "approval-required", approvalId: id, reason: "the user is asked once whether you may search the web and read pages", hint: "call again when they allowed it; until then do something else" } });
+  if (asked?.state === "pending") return waiting(asked.id);
+  if (asked && Date.now() - asked.at < NO_AGAIN_MS) throw fail("the user does not let you search the web; do not ask again now", "ACCESS_DENIED");
+  const name = whoIs(actor), own = identity && named;
+  const where = { en: own ? `In your browser “${identity.name}”, with the sign-ins it has.` : "In a browser of its own named “Search”, without your sign-ins.", "zh-hans": own ? `使用你的浏览器“${identity.name}”及其中的登录状态。` : "使用一个名为“Search”的独立浏览器，不含你的登录。" };
+  const title = `${name} wants to search the web and read pages, for ${SEARCH_MINUTES} min`, a = await current.call<{ id: string }>("pkm.approvals", "request", { ...line, title, timeoutMs: 60 * 60_000,
+    detail: { title: { en: title, "zh-hans": `${name} 想要搜索网页并阅读页面，${SEARCH_MINUTES} 分钟` }, feature: { en: "Real Browser", "zh-hans": "真实浏览器" },
+      action: { en: `${where.en} Any query; you see each one typed. It only reads: nothing is filled in, sent or bought. Checks for people are left to you.`, "zh-hans": `${where["zh-hans"]}任何搜索词都可以，你能看到每次输入。只读：不填写、不发送、不购买。真人验证由你来做。` },
+      kind: "read", grant: "read", askedBy: { kind: "agent", name, names: { en: name, "zh-hans": name } }, lasts: "minutes", lastsMinutes: SEARCH_MINUTES } });
+  searchAsks.set(actor, { id: a.id, state: "pending", at: Date.now() });
+  return waiting(a.id);
+}
+async function searchDecided(ctx: PluginContext, a: { id?: string; state?: string }) {
+  const [actor] = [...searchAsks].find(([, x]) => x.id === a.id) ?? [];
+  if (!actor || !a.state || a.state === "pending") return;
+  if (a.state === "denied") { searchAsks.set(actor, { id: a.id!, state: "denied", at: Date.now() }); return; }
+  searchAsks.delete(actor);
+  if (a.state !== "approved") return;
+  const said = await answered(ctx, a.id);
+  if (said.permission) return;
+  searchYes.set(actor, Date.now() + SEARCH_MINUTES * 60_000);
+  permissions.keeps(said.asker, () => endSearch(actor));
+}
+function endSearch(actor: string) { if (!searchYes.delete(actor)) return; for (const w of windows.values()) leave(w, `search:${actor}`); search.forget(actor); void refreshAccess(); }
+
+const search = new Search(() => current, {
+  settings: async () => settingsOf(current),
+  allowed: maySearch,
+  identity: async (named, make) => {
+    const mine = store.list().filter(i => !apps.ownerOf(i.id));
+    if (named.trim()) {
+      const i = mine.find(i => i.id === named.trim()) ?? mine.find(i => i.name.toLowerCase() === named.trim().toLowerCase());
+      if (!i) throw fail(`the browser "${named.trim()}" the user chose for searching does not exist (Settings › Real Browser)`, "NO_BROWSER");
+      return i;
+    }
+    let id = ""; try { id = JSON.parse(fs.readFileSync(searchFile(current), "utf8")).identity; } catch { /* not made yet */ }
+    const there = mine.find(i => i.id === id);
+    if (there || !make) return there ?? null;
+    const made = store.create({ ...await engineFor(current, false), name: "Search" });
+    fs.writeFileSync(searchFile(current), JSON.stringify({ identity: made.id }), { mode: 0o600 });
+    audit.append({ actor: "system", op: "identity.created", identity: made.id, outcome: "done", detail: { for: "search" } });
+    return made;
+  },
+  window: async (identity, permit, actor) => {
+    const open = [...windows.values()].find(x => x.identity.id === identity.id && x.alive), w = open ?? await asPkm(() => launch(current, { identity: identity.id, headless: !hasDisplay() }, actor));
+    begin(w, currentCall()!, permit);
+    return { w, opened: !open };
+  },
+  driver: (w, tab) => driverOf(w, tab).driver,
+  handoff: async (w, tab, kind, words, _from, other) => { await enterHandoff(current, w, `${w.id}:${tab}`, kind === "check" ? "captcha" : kind, words, driverOf(w, tab).driver, other); return attend.find(w.id, tab)!; },
+  waiting: (w, tab) => attend.find(w.id, tab),
+  site: (w, call, url, approval) => siteCheck(current, w, call, url, approval),
+  siteAllowed: (identity, host) => siteApprovals.has(identity, siteOf(`http://${host}`) ?? host),
+});
 
 type AgentAction = { type: string; [k: string]: any };
 
@@ -988,6 +1094,9 @@ async function driving<T>(actor: string, op: string, w: BrowserWindow | undefine
 /** The call goes on with a window that was not there when it began. */
 function begin(w: BrowserWindow, call: Call, permit: Permit) { call.lease = control.lease(w.id, null, call.actor, call.op, permit); }
 
+/** What the activity says of a call. A search says how many, never what: queries are only in the browser's own history. */
+const detailOf = (name: string, raw: any) => name === "web_search" ? { queries: [raw?.query].flat().length } : name === "read_pages" ? { pages: [raw?.urls].flat().length } : redact(raw ?? {});
+
 /** Agent tools (MCP through the kernel gateway). Each one checks the grant and is audited. */
 function agentTools() {
   const tool = (name: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => Promise<any>) =>
@@ -1006,7 +1115,7 @@ function agentTools() {
       try {
         apps.refuseAgents(identity);
         const out = await driving(actor, name, listing ? undefined : w, target, () => fn(p, ctx, call));
-        if (!["identities", "windows"].includes(name)) audit.append({ actor, op: name, identity: identity ?? (out?.identityId as string | undefined), window: p.window ?? out?.windowId, tab: target, outcome: "ok", detail: redact(raw ?? {}) });
+        if (!["identities", "windows"].includes(name)) audit.append({ actor, op: name, identity: identity ?? (out?.identityId as string | undefined), window: p.window ?? out?.windowId, tab: target, outcome: "ok", detail: detailOf(name, raw) });
         return out && Array.isArray(out.content) ? out : text(out);
       } catch (error) {
         const e = error as Error & { code?: string; needs?: unknown };
@@ -1055,6 +1164,8 @@ function agentTools() {
       const first = ask ?? (!there ? null : there.tab ? { status: "completed", reused: true } : was && !there.empty ? (await newTab(w, p.url), { status: "completed" }) : await act(ctx, w, call, { actions: [{ type: "navigate", url: p.url }], approval: p.approval }));
       return { ...windowSummary(w, true), ...(there?.tab ? { tab: there.tab } : {}), ...(first ? { navigation: first } : {}) };
     }),
+    web_search: tool("web_search", async (p, ctx, call) => search.search(p, ctx, call, askerOf(call))),
+    read_pages: tool("read_pages", async (p, ctx, call) => search.read(p, ctx, call, askerOf(call))),
     close_window: tool("close_window", async p => { const w = windowOf(p.window); await need(w, "control"); if (control.hiddenTabs(w.id).length) throw tabHidden(); await w.close(); return { closed: true }; }),
     tab: tool("tab", async (p, ctx, call) => {
       const w = windowOf(p.window);
@@ -1698,7 +1809,10 @@ function bookmarksApi(u: UserFn) {
 /** What agents may do in the browsers, for the view: grants here, permissions of PKM's in use, and jobs. */
 const grantsShown = () => [...grants.active(),
   ...[...permitted].flatMap(([by, ids]) => [...ids].map(identityId => ({ id: `${by} ${identityId}`, identityId, windowId: null, kinds: ["control"], sites: "ask", expiresAt: null, from: "permission" as const }))),
+  ...[...searchYes].filter(([, until]) => until > Date.now()).map(([actor, until]) => ({ id: `search:${actor}`, identityId: searchIdentity(), windowId: null, kinds: ["search"], sites: "any", expiresAt: until, from: "search" as const })),
+  ...[...searchBy].filter(([by]) => permissions.permit("", by).holds()).map(([by, x]) => ({ id: `${by} search`, identityId: x.identity || searchIdentity(), windowId: null, kinds: ["search"], sites: "any", expiresAt: null, from: "search" as const })),
   ...jobs.shown()];
+const searchIdentity = () => { try { return String(JSON.parse(fs.readFileSync(searchFile(current), "utf8")).identity); } catch { return ""; } };
 /** The user stops agents in a browser, whatever allowed them. */
 function stopAgents(sel: { id?: string; identityId?: string; windowId?: string }): number {
   let n = grants.revoke(sel);
@@ -1706,6 +1820,7 @@ function stopAgents(sel: { id?: string; identityId?: string; windowId?: string }
     if (!("from" in g) || !(sel.id === g.id || sel.identityId === g.identityId || sel.windowId && windows.get(sel.windowId)?.identity.id === g.identityId)) continue;
     n++;
     if (g.from === "job") jobs.stop(g.id);
+    else if (g.id.startsWith("search:")) endSearch(g.id.slice(7));
     else { const by = g.id.split(" ")[0] as By; permissions.stopHere(g.identityId, by); permissionOver(by, g.identityId); }
   }
   return n;
@@ -1926,8 +2041,9 @@ function userApi() {
       return h;
     }),
     "handoff.resume": u("handoff.resume", async p => {
-      const key = `${p.window}:${p.tab}`;
-      const had = handoffs.delete(key);
+      const key = `${p.window}:${p.tab}`, had = handoffs.has(key);
+      await attend.end(String(p.window), String(p.tab), "user");
+      handoffs.delete(key);
       return { resumed: had };
     }),
     // The user hides a tab from agents, or lets them see it again. Nothing else ends it.
@@ -2116,11 +2232,13 @@ export default definePlugin({
     "pkm.approval.changed": async (event: PkmEvent<{ id?: string; owner?: string; state?: string; decidedBy?: string | null }>, ctx) => {
       if (event.payload?.owner !== ctx.id) return;
       await accessDecided(ctx, event.payload);
+      await searchDecided(ctx, event.payload);
       if (event.payload.state !== "pending") await apps.decided(event.payload.id);
     },
   },
   async deactivate() {
     apps.shutdown();
+    attend.stop();
     await jobs.closeAll();
     if (sweeper) clearInterval(sweeper);
     if (tender) clearInterval(tender);
@@ -2152,6 +2270,7 @@ export default definePlugin({
     "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.realbrowser.control": controlApi(),
     "pkm.realbrowser.job": jobs.api(),
+    "pkm.attention.owner": attentionOwner<PluginContext>(a => attend.respond(a)),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {
       plan: async (_p: unknown, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return cleanupPlan(ctx); },

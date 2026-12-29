@@ -57,6 +57,15 @@ export class Frame {
   /** The connection goes to the next version of this plugin, which loads its own extension. */
   async letGo() { const sessionId = this.session; this.session = null; if (sessionId) await this.send("Target.detachFromTarget", { sessionId }, undefined, 1500); }
 
+  /** This tab in sight in its window. The window stays where it is, and the focus with who has it. */
+  async bring(tab: string) {
+    await this.starting;
+    if (this.off) return;
+    if (!this.ids.has(tab)) await this.locate();
+    const id = this.ids.get(tab);
+    if (id !== undefined) await this.ask(`chrome.tabs.update(${id}, { active: true }).then(() => true)`);
+  }
+
   private send<T = any>(method: string, params: Record<string, unknown> = {}, session?: string, ms = WAIT_MS) { return this.w.cdp.send<T>(method, params, session, ms); }
 
   private async start(keep: boolean) {

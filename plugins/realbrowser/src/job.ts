@@ -48,7 +48,7 @@ interface JobTab { window: BrowserWindow; user: boolean; told: TabState; blocked
   /** In a window of its own. */ apart: boolean;
   /** Clicks are made in the page: a real press could take the focus. */ soft: boolean;
   /** A tab that was open already: where it was, to go back to. */ was?: string; taken: boolean;
-  since: number;
+  since: number; needs?: NodeJS.Timeout;
   /** The page itself says that leaving it would lose something. */ leaving?: "asked" | "refused"; marks: Highlight; /** Something is wrong there and the user is told: it stays while they look into it. */ noted: boolean; /** The user's own steps are told (`did`). */ watched: boolean;
   /** What the user pressed himself while the tab was his: he may have done the row. */ pressed?: { label: string; kind: string };
   /** While an action runs: a question of the page or the file dialog it opened. */ doing: { accept?: string; asked?: string; chooser?: number } | null; said: string[] }
@@ -343,7 +343,7 @@ export class Jobs {
             const host = hostOf((await d.info()).url);
             if (host && !job.sites.has(host)) return { status: "site" as const, site: host };
             const found = await d.detect();
-            if (found && (await this.host.takeover()).includes(found.kind)) return { status: "handoff" as const, kind: found.kind };
+            if (found && (await this.host.takeover()).includes(found.kind)) { this.untilDone(job, tab, t, found.kind); return { status: "handoff" as const, kind: found.kind }; }
           }
           return fn(d, t);
         });
@@ -359,6 +359,24 @@ export class Jobs {
     const next = job.turn.then(work, work);
     job.turn = next.catch(() => undefined);
     return next;
+  }
+
+  /** Only the user can go on there, and Desktop Control tells him. When it is done it hears so at once, without asking again and again. */
+  private untilDone(job: Job, tab: string, t: JobTab, kind: string) {
+    if (t.needs) return;
+    t.needs = setInterval(() => void (async () => {
+      const over = !this.live(job) || !t.window.alive || !t.window.tabs.has(tab);
+      const now = over ? null : await asPkm(async () => { const d = this.host.driver(t.window, tab); return await d.evaluate(() => document.readyState === "complete" && !!document.body?.innerText.trim()) ? await d.detect() : { kind }; }).catch(() => ({ kind }));
+      if (now || !t.needs) return;
+      clearInterval(t.needs);
+      t.needs = undefined;
+      if (over) return;
+      // What he did there was his part, not a take-over.
+      t.user = false;
+      t.told = this.stateOf(tab, t);
+      void this.ctx().publish("realbrowser.job.changed", { job: job.id, tab, state: t.told, done: kind }, { durable: false }).catch(() => undefined);
+    })(), 1000);
+    t.needs.unref?.();
   }
 
   /** Something of jobpage.ts in the tab's page. */
