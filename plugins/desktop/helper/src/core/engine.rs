@@ -195,7 +195,9 @@ impl Run<'_, '_> {
         if screens::at(&now, p).is_none() {
             return Err(Halt::Failed("the point is outside the screen".into()));
         }
-        self.window_ok(&self.desktop.window_at(p))?;
+        let window = self.desktop.window_at(p);
+        self.window_ok(&window)?;
+        self.desktop.reads().choose(&window);
         if let Some(expected) = a.get("verify") {
             let name = expected["name"].as_str().unwrap_or("").to_lowercase();
             let found = self.desktop.element_at(p);
@@ -277,6 +279,7 @@ impl Run<'_, '_> {
     fn keyboard_ok(&self, typing: bool) -> Result<WindowInfo, Halt> {
         let window = self.desktop.foreground();
         self.window_ok(&window)?;
+        self.desktop.reads().choose(&window);
         if typing && self.desktop.focused().is_some_and(|e| e.password) {
             return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(window)));
         }

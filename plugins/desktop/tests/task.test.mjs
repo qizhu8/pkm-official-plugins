@@ -16,8 +16,9 @@ const texts = c => [c.caption, c.title, ...(c.rows ?? []).map(r => [r.text, ...(
 const status = (env, taskId) => env.host.callTool("pkm.desktop", "desktop_task_status", { taskId });
 
 /** A task that is allowed. */
-async function begin(t, script, { goal = "Collect the invoices", scene, ...options } = {}) {
+async function begin(t, script, { goal = "Collect the invoices", scene, ready, ...options } = {}) {
   const env = await setup(t, script, options);
+  ready?.(env);
   const { taskId } = await env.start(goal, options.args);
   for (const s of [scene ?? []].flat()) await env.helper().request("sim.scene", s);
   await card(env, "grant");
@@ -229,12 +230,36 @@ test("the second test on the real PC as it was: allowed in PKM, so VS Code is in
   await env.host.call("pkm.desktop", "user.grant", { taskId, decision: "allow" });
   const end = await env.until(taskId, x => ["done", "failed", "stopped", "handoff"].includes(x.state));
   assert.deepEqual([end.state, end.steps.map(s => s.status)], ["done", ["completed", "completed"]], JSON.stringify(end.steps));
-  const { log } = await state(env);
+  const { log, asked } = await state(env);
+  assert.ok(!asked.some(w => /Visual Studio Code/.test(w)), `asked what is in them: ${asked}`);
   assert.ok(!log.some(l => / in Code\.exe$/.test(l)), "nothing was typed or clicked in VS Code");
   assert.ok(log.includes("text in msedge.exe"));
   const first = JSON.stringify(env.model.state.sent[0].messages);
   assert.ok(!Array.isArray(env.model.state.sent[0].messages.at(-1).content) && !first.includes("Terminal"), "and nothing of what is in VS Code went to the model");
   assert.match(first, /Code\.exe.*PKM does nothing in this window/);
+});
+
+test("only windows of the task are asked what is in them: other programs notice it (VS Code then believes a screen reader is running)", { skip }, async t => {
+  const settings = { blockedApps: [] }, scene = [{ show: "vscode" }], code = asked => asked.filter(w => /Visual Studio Code/.test(w));
+  // In front when it begins, and again in the middle, because the user looks at PKM Chat there.
+  let helper;
+  const env = await begin(t, [
+    () => act("Open the editor", [{ type: "focus_app", app: "notepad.exe" }]),
+    async m => { await helper().request("sim.scene", { show: "vscode" }); return act("Write a line", [{ type: "focus_app", app: "notepad.exe" }, { type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hello" }]); },
+    finish], { ...settings, scene, ready: e => { helper = e.helper; } });
+  const end = await env.ended();
+  assert.equal(end.state, "done", JSON.stringify(end.steps));
+  assert.match(JSON.stringify(env.model.state.sent[0].messages), /Code\.exe.*PKM did not read what is in it.*focus_app/);
+  assert.ok(!Array.isArray(env.model.state.sent[0].messages.at(-1).content), "no picture of it either");
+  assert.ok(!env.model.state.sent.some(p => JSON.stringify(p.messages).includes("Terminal")));
+  const { asked, log } = await state(env);
+  assert.deepEqual(code(asked), [], `asked: ${asked}`);
+  assert.ok(asked.some(w => /Notepad/.test(w)) && log.includes("text in notepad.exe"));
+  // The task is about it: then it is read.
+  const other = await begin(t, [() => act("Go to the editor", [{ type: "focus_app", app: "Code.exe" }]), finish], { ...settings, scene });
+  await other.ended();
+  assert.equal(code((await state(other)).asked).length, 1);
+  assert.match(other.all()[1], /Terminal/);
 });
 
 test("keys in a blocked window are refused and never handed to the user; if the agent only ever tries there, it ends and says why", { skip }, async t => {

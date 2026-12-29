@@ -426,9 +426,10 @@ export function createPlugin(options: Options = {}) {
         const task = find(args?.taskId);
         const wait = remaining(info, Math.min(Number(args?.waitSeconds ?? 0), 100) * 1000);
         if (wait > 0 && !task.final) {
-          const before = JSON.stringify([task.state, task.record.step]);
+          // What it needs somebody for, if anything: a step that was done is no reason to answer.
+          const needs = () => { const { state, request, confirm, banner } = task.record; return state === "running" || task.waitsForUser ? "" : JSON.stringify([state, request?.id, confirm?.confirmId, banner?.kind]); };
           const until = Date.now() + wait;
-          while (!task.final && JSON.stringify([task.state, task.record.step]) === before && Date.now() < until) await task.waitChange(until - Date.now());
+          for (let had = needs(), now = had; !task.final && Date.now() < until && (now === had || !now); had = now, now = needs()) await task.waitChange(until - Date.now());
         }
         return summary(task);
       },

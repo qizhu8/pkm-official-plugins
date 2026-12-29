@@ -268,9 +268,10 @@ fn cached_state(e: &IUIAutomationElement) -> Option<&'static str> {
 /// What a text field contains. Never asked of a password field.
 fn text_of(e: &IUIAutomationElement) -> Option<String> {
     unsafe {
+        let web = e.CurrentFrameworkId().is_ok_and(|f| crate::core::reads::web_framework(&f.to_string()));
         let value = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentValue().ok()).map(|v| v.to_string()).filter(|v| !v.is_empty());
         // Editors without a value have a text.
-        value.or_else(|| e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?.GetText(200).ok().map(|t| t.to_string()))
+        value.or_else(|| if web { None } else { Some(e) }?.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?.GetText(200).ok().map(|t| t.to_string()))
             .map(|v| v.chars().take(200).collect())
     }
 }
@@ -291,11 +292,10 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
     }
 }
 
-fn tree(max_nodes: usize, depth: usize) -> Vec<Node> {
+fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
     UIA.with(|uia| {
         let Some(uia) = uia else { return Vec::new() };
         unsafe {
-            let hwnd = GetForegroundWindow();
             let Ok(root) = uia.ElementFromHandle(hwnd) else { return Vec::new() };
             let Ok(request) = uia.CreateCacheRequest() else { return Vec::new() };
             for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
@@ -426,7 +426,24 @@ pub fn release_down() {
     release(&held);
 }
 
-pub struct WinDesktop;
+#[derive(Default)]
+pub struct WinDesktop(crate::core::reads::Reads);
+
+/// Whether a web engine shows something in this window.
+fn web(hwnd: HWND) -> bool {
+    unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+        let is = crate::core::reads::web_class(&class_of(hwnd));
+        if is {
+            unsafe { *(found.0 as *mut bool) = true };
+        }
+        BOOL(!is as i32)
+    }
+    let mut found = crate::core::reads::web_class(&class_of(hwnd));
+    if !found {
+        let _ = unsafe { EnumChildWindows(Some(hwnd), Some(each), LPARAM(&mut found as *mut bool as isize)) };
+    }
+    found
+}
 
 /// The screens there are now.
 pub fn monitors() -> Vec<Monitor> {
@@ -719,7 +736,35 @@ impl Desktop for WinDesktop {
         }
     }
 
+    fn reads(&self) -> &crate::core::reads::Reads {
+        &self.0
+    }
+
+    fn may_ask_front(&self) -> bool {
+        self.0.may(&self.foreground(), || web(unsafe { GetForegroundWindow() }))
+    }
+
+    fn with_windows(&self) -> Vec<u32> {
+        unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+            let found = unsafe { &mut *(found.0 as *mut Vec<u32>) };
+            // Also the app in a store app's frame.
+            for pid in [process_of(hwnd), framed_app(hwnd)] {
+                if pid != 0 && !found.contains(&pid) {
+                    found.push(pid);
+                }
+            }
+            BOOL(1)
+        }
+        let mut found: Vec<u32> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut Vec<u32> as isize)) };
+        found
+    }
+
     fn element_at(&self, p: Point) -> Option<Element> {
+        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: p.x, y: p.y }), GA_ROOT) };
+        if !self.0.may(&self.window_at(p), || web(root)) {
+            return None;
+        }
         UIA.with(|uia| unsafe {
             let e = uia.as_ref()?.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
             // The overlay is no part of what the agent sees.
@@ -729,11 +774,15 @@ impl Desktop for WinDesktop {
     }
 
     fn focused(&self) -> Option<Element> {
+        // The focus is in the window in front, whichever program that is.
+        if !self.may_ask_front() {
+            return None;
+        }
         UIA.with(|uia| unsafe { uia.as_ref()?.GetFocusedElement().ok().map(|e| current_element(&e)) })
     }
 
-    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Vec<Node> {
-        tree(max_nodes, depth)
+    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
+        self.may_ask_front().then(|| tree(unsafe { GetForegroundWindow() }, max_nodes, depth))
     }
 
     fn move_to(&mut self, p: Point) {
@@ -2084,7 +2133,7 @@ pub fn build(common: impl FnOnce(Box<dyn Desktop>, Box<dyn Overlay>) -> Shared) 
     let started = rx.recv().map_err(|_| "the overlay thread ended while it started".to_string())??;
     let overlay = WinOverlay { tid: started.tid, queue };
     let _ = CURTAIN.set(OverlayCurtain { overlay: overlay.clone(), never: started.warnings.iter().any(|w| w.starts_with(IN_IMAGES)) });
-    let mut shared = common(Box::new(WinDesktop), Box::new(overlay));
+    let mut shared = common(Box::new(WinDesktop::default()), Box::new(overlay));
     shared.unwatched = started.unwatched;
     for warning in started.warnings {
         shared.emit(serde_json::json!({ "event": "warning", "warning": warning }));

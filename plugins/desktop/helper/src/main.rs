@@ -668,6 +668,7 @@ impl Shared {
             w.0.uses(id);
             w.0.wants_home(&monitors, &Ahead { id, rect, usable: self.may(&info), movable: !policy::fixed(&info) })
         };
+        desktop.reads().choose(&info);
         if wants {
             self.bring(desktop, id);
         }
@@ -757,7 +758,9 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 60) as usize;
     let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
     let window = desktop.front().map(|f| f.area);
-    let nodes: Vec<Value> = if readable { desktop.ui_tree(max, depth) } else { Vec::new() }.iter().enumerate().map(|(i, n)| {
+    let asked = if readable { desktop.ui_tree(max, depth) } else { Some(Vec::new()) };
+    let unread = asked.is_none();
+    let nodes: Vec<Value> = asked.unwrap_or_default().iter().enumerate().map(|(i, n)| {
         let mut v = element_json(map, &n.element);
         v["id"] = json!(format!("e{i}@s{snapshot}"));
         v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
@@ -767,7 +770,11 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         v
     }).collect();
     let truncated = nodes.len() >= max;
-    json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated })
+    let mut out = json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated });
+    if unread {
+        out["unread"] = json!(true);
+    }
+    out
 }
 
 /// Only the window in front and its elements, without looking at the screen: to see again and again whether something is
@@ -799,7 +806,7 @@ fn shown(mut w: WindowInfo) -> WindowInfo {
 }
 
 /// `image`: what the picture shows. `{what: "none"}` no picture; `"window"` the active window with its menus; `"area"` a part
-/// of the last picture (`x`, `y`, `width`, `height` in its pixels), sharper; else the whole screen the agent works on.
+/// of the last picture (`x`, `y`, `width`, `height` in its pixels), sharper; `own: true` no window that is not the task's; else the whole screen the agent works on.
 fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     let image = &p["image"];
     let what = image["what"].as_str().unwrap_or("screen");
@@ -874,7 +881,9 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }.and_then(|r| screen.bounds.intersect(r)).filter(|r| r.width >= 16 && r.height >= 16).unwrap_or(screen.bounds);
     let mut map = before;
     let mut picture = None;
-    if what != "none" && !(what == "window" && refused.is_some()) {
+    // `own`: only of a window of the task.
+    let others = image["own"] == true && !desktop.may_ask_front();
+    if what != "none" && !(what == "window" && (refused.is_some() || others)) {
         let part = shot.crop(Rect { x: region.x - screen.bounds.x, y: region.y - screen.bounds.y, ..region }).ok_or("the picture would be empty")?;
         // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
         let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
@@ -930,21 +939,31 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
 
 fn probe(shared: &Shared, p: &Value) -> Value {
     let desktop = lock(&shared.desktop);
+    let limits = { let s = lock(&shared.session); (s.blocked.clone(), s.allowed.clone(), s.only.clone()) };
+    let allowed = |w: &WindowInfo| policy::refusal(w, &limits.0, &limits.1).or_else(|| policy::outside(w, &limits.2)).is_none();
     let map = *lock(&shared.mapping);
     let targets: Vec<Value> = p["points"].as_array().map(|a| a.iter().map(|pt| {
         let at = engine::point_of(&map, pt).unwrap_or(Point { x: i32::MIN / 4, y: i32::MIN / 4 });
         // What counts is the window that will be there when the agent clicks, not a button of the panel.
         shared.overlay.make_way(&[at]);
         let info = desktop.window_at(at);
-        let readable = !policy::blind(info.pid);
+        let readable = !policy::blind(info.pid) && allowed(&info);
+        if readable {
+            desktop.reads().choose(&info);
+        }
         let mut window = serde_json::to_value(shown(info)).unwrap_or(Value::Null);
         if shared.overlay.hit(at) {
             window["self"] = json!(true);
         }
-        json!({ "window": window, "element": desktop.element_at(at).filter(|_| readable).map(|e| element_json(&map, &e)) })
+        json!({ "window": window, "element": readable.then(|| desktop.element_at(at)).flatten().map(|e| element_json(&map, &e)) })
     }).collect()).unwrap_or_default();
     shared.overlay.back();
-    let window = shown(desktop.foreground());
+    let front = desktop.foreground();
+    // It is about to get the keys.
+    if p["keys"] == true && allowed(&front) {
+        desktop.reads().choose(&front);
+    }
+    let window = shown(front);
     let mut foreground = serde_json::to_value(&window).unwrap_or(Value::Null);
     // Why the agent may not use it: after the user did a step, PKM looks whether the way is free.
     let s = lock(&shared.session);
@@ -1119,6 +1138,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             }
             {
                 let desktop = lock(&shared.desktop);
+                desktop.reads().begin(desktop.with_windows(), &lock(&shared.session).only);
                 begin_on(shared, desktop.as_ref(), p["screen"].as_u64().map(|n| n as u32));
             }
             shared.overlay.quiet(false);
@@ -1295,6 +1315,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 s.handed = false;
             }
             shared.quit();
+            lock(&shared.desktop).reads().end();
             let back = if back { shared.put_back() } else { 0 };
             Ok(json!({ "ended": true, "putBack": back }))
         }
@@ -1361,9 +1382,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         "sim.state" if shared.backend == "sim" => {
             let mut desktop = lock(&shared.desktop);
-            let (log, looks, captured) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone())).unwrap_or_default();
+            let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "captured": captured, "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         "sim.fault" if shared.backend == "sim" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -1400,7 +1421,9 @@ impl Desktop for SimBox {
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
-    fn ui_tree(&self, m: usize, d: usize) -> Vec<crate::core::Node> { self.0.ui_tree(m, d) }
+    fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
+    fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
+    fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
     fn move_to(&mut self, p: Point) { self.0.move_to(p) }
     fn button(&mut self, b: crate::core::Button, down: bool) {
         held::note(Held::Button(b), down);

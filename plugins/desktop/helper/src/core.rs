@@ -20,6 +20,7 @@ pub mod overlay;
 pub mod panel;
 pub mod placement;
 pub mod policy;
+pub mod reads;
 pub mod report;
 pub mod screens;
 pub mod sim;
@@ -172,9 +173,18 @@ pub trait Desktop: Send + open::Shell {
     fn cursor(&self) -> Point;
     fn foreground(&self) -> WindowInfo;
     fn window_at(&self, p: Point) -> WindowInfo;
+    /// Which windows may be asked for what is in them; the three below ask it first.
+    fn reads(&self) -> &reads::Reads;
+    /// Whether the window in front may be asked.
+    fn may_ask_front(&self) -> bool;
+    /// The processes that have a window, also a hidden or minimized one.
+    fn with_windows(&self) -> Vec<u32> {
+        self.windows().into_iter().map(|(_, w, _)| w.pid).collect()
+    }
     fn element_at(&self, p: Point) -> Option<Element>;
     fn focused(&self) -> Option<Element>;
-    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Vec<Node>;
+    /// None: the window in front is no window of the task and was not asked.
+    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
     fn move_to(&mut self, p: Point);
     fn button(&mut self, b: Button, down: bool);
     fn wheel(&mut self, dx: i32, dy: i32);

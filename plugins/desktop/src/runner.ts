@@ -180,9 +180,9 @@ const WINDOW: Glance = { what: "window", maxEdge: 1024 };
 const LARGER: Glance = { what: "window", maxEdge: 1366 };
 
 /** Whether this look needs a picture, from what the elements say. `last`: the window of the look before. */
-export function needsPicture(frame: Pick<Frame, "foreground" | "elsewhere">, tree: Pick<TreeView, "readable">): boolean {
+export function needsPicture(frame: Pick<Frame, "foreground" | "elsewhere" | "unread">, tree: Pick<TreeView, "readable">): boolean {
   // In a window PKM never touches there is nothing to see for it.
-  return !frame.foreground.refused && !frame.elsewhere && (!tree.readable || !frame.foreground.app);
+  return !frame.foreground.refused && !frame.elsewhere && !frame.unread && (!tree.readable || !frame.foreground.app);
 }
 
 /** What the user said and what is done, for every new start of the conversation. */
@@ -372,7 +372,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         const settleMs = turn > 0 ? 70 : 0;
         const habit = pictured.get(wasThere || shown);
         if ((!want || want.why === "went-wrong") && habit && turn <= habit.until) want = { why: "habit", glance: habit.glance };
-        frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? want.glance : { what: "none" }, screen: want?.screen }));
+        frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? { ...want.glance, ...(want.why === "asked" ? {} : { own: true }) } : { what: "none" }, screen: want?.screen }));
         lines = tree.update(frame.uiTree, frame.foreground.app);
         // Nothing moved: the model saw this already.
         if (want?.why === "went-wrong" && frame.changed < 0.002) want = null;
@@ -381,8 +381,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         // Something is different on the screen, and the elements do not say what.
         else if (!frame.ref && acted && !want && frame.changed > 0.01 && app === shown && tree.since(before) === "(no element changed)") want = { why: "unclear", glance: WINDOW };
         // Another program came to the front that no step named: look at what it is.
-        else if (!frame.ref && wasThere && frame.foreground.app !== wasThere && !frame.foreground.refused) want = { why: "went-wrong", glance: WINDOW };
-        if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere) {
+        else if (!frame.ref && wasThere && frame.foreground.app !== wasThere && !frame.foreground.refused && !frame.unread) want = { why: "went-wrong", glance: WINDOW };
+        if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere && (!frame.unread || want.why === "asked")) {
           // The tree stays: only the picture is added.
           const { uiTree } = frame;
           frame = { ...await task.timed("look", task.observe({ uiTree: true, image: want.glance })) };
@@ -408,7 +408,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       opened = "";
       const w = frame.foreground, picture: ContentPart | undefined = frame.ref ? { type: "image", image: frame.ref, mime: "image/jpeg" } : undefined;
       const messages = talk.look({
-        window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : ""}`,
+        window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
         app: w.app, screens: screensText(frame), full: () => tree.full(), since: before => tree.since(before), lines: [...lines],
         notes: [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])],
         ...(picture ? { picture, shows: `Picture ${frame.width}×${frame.height}: ${want?.glance.what === "area" ? "the part you asked for" : want?.glance.what === "screen" ? "the screen" : "the active window"}` } : {}),

@@ -146,6 +146,8 @@ export interface Frame {
   screens?: Display[];
   /** The active window is on this screen, where the agent does not work. */
   elsewhere?: number;
+  /** In front is no window of the task: PKM did not ask what is in it, and takes no picture of it by itself. */
+  unread?: boolean;
   tookMs?: number;
   changed: number;
   idleMs: number;
@@ -239,6 +241,8 @@ function later<T>() {
   let resolve!: (value: T) => void;
   return { promise: new Promise<T>(r => { resolve = r; }), resolve };
 }
+/** Programs with a web engine in them, which notice that somebody asks what is in their windows (README, "What other programs may notice"). */
+const WEB_APPS = /^(code( - insiders)?|vscodium|cursor|windsurf|chrome|msedge|brave|opera|vivaldi|firefox|slack|discord|ms-teams|teams|olk|notion|obsidian|figma|postman|spotify|signal|whatsapp|github ?desktop|github copilot|claude|chatgpt)\.exe$/i;
 /** How to stop and what the mouse does, in one line. */
 const stopLine = (s: Pick<Settings, "continueByItself">, w: ReturnType<typeof words>) => s.continueByItself ? w.grantStop : w.grantStopOnly;
 const sessionTimes = (minutes: number) => [...new Set([minutes, 15, 60, 120])].filter(m => m >= 5 && m <= 480).sort((a, b) => a - b);
@@ -253,12 +257,14 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
   const screens = (ask.displays?.length ?? 0) > 1 ? [{ style: "choice", id: "screen", text: w.grantScreen, value: "auto", items: [{ id: "auto", label: w.grantScreenAuto },
     ...ask.displays!.map(d => ({ id: String(d.number), label: `${d.number}${w.places[d.place] ? ` (${w.places[d.place]})` : ""}` }))] }] : [];
   const apps = text(ask.apps?.length ? fill(w.grantAppsOnly, { apps: ask.apps.join(", ") }) : w.grantApps);
+  const noticing = ask.apps?.filter(a => WEB_APPS.test(a)) ?? [];
+  const reads = noticing.length ? [note(fill(w.grantReader, { apps: noticing.join(", ") }) + (noticing.some(a => /^code/i.test(a)) ? w.grantReaderCode : ""))] : [];
   const base = { card: "grant", kind: "grant", copy: w.copy, copied: w.copied, buttons: [{ id: "allow", label: w.allow, primary: true }, { id: "deny", label: w.deny }] };
   if (ask.kind === "session") {
     const who = ask.who ?? "PKM";
     return { ...base, caption: words(lang).ask.feature, title: fill(w.sessionTitle, { who, time: clock(now + settings.grantMinutes * minute, lang) }), rows: [
       text(fill(w.sessionFor, { goal: ask.goal })), { style: "choice", id: "minutes", text: w.sessionUntil, value: String(settings.grantMinutes), items: sessionTimes(settings.grantMinutes).map(m => ({ id: String(m), label: clock(now + m * minute, lang) })) },
-      apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
+      apps, ...reads, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
   }
   const web = ask.web ? [...webLines(ask.web, w).map(text), ...(ask.web.open && !ask.web.open.why ? [{ style: "choice", id: "page", text: w.web.pageIn, value: ask.web.in ?? "open", items: [{ id: "open", label: w.web.inOpen }, { id: "window", label: w.web.inWindow }] }] : [])] : [];
   if (ask.job?.steps || ask.job?.learn) {
@@ -269,7 +275,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model }))] : []), ...(learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
-    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
+    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, note(fill(w.grantModel, { model: ask.model })),
     note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
@@ -986,7 +992,7 @@ export class DesktopTask {
     if (typeof r.tookMs === "number") { this.looks.n++; this.looks.ms += r.tookMs; }
     this.pictured = !!ref;
     this.frame = { ref, seq: r.seq, width: r.width, height: r.height, scale: r.scale, foreground: r.foreground, screens: r.screens, elsewhere: r.elsewhere, tookMs: r.tookMs,
-      changed: r.changed, idleMs: r.idleMs ?? 0, cursor: r.cursor, uiTree: r.uiTree };
+      changed: r.changed, idleMs: r.idleMs ?? 0, cursor: r.cursor, uiTree: r.uiTree, unread: r.uiTree?.unread === true };
     if (r.uiTree) this.tree = r.uiTree;
     return this.frame;
   }
@@ -997,7 +1003,7 @@ export class DesktopTask {
     await this.blind.more();
     const r = await this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 700, depth: 25 } }, 20_000);
     this.pictured = false;
-    this.frame = { ...this.frame!, ref: undefined, foreground: r.foreground, uiTree: r.uiTree };
+    this.frame = { ...this.frame!, ref: undefined, foreground: r.foreground, uiTree: r.uiTree, unread: r.uiTree?.unread === true };
     this.tree = r.uiTree;
     view.update(r.uiTree, r.foreground?.app);
   }
@@ -1210,7 +1216,7 @@ export class DesktopTask {
     // What is under each pointer action, and what receives typing.
     const pointerIndex = resolved.actions.map((a, i) => (typeof a.x === "number" && a.type !== "annotate" ? i : -1)).filter(i => i >= 0);
     const probe = await this.link.request<{ targets: Probe[]; focused: Probe["element"]; foreground: Probe["window"] }>("probe",
-      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space })) }).catch(() => ({ targets: [], focused: null, foreground: null }));
+      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space })), keys: resolved.actions.some(a => a.type === "type" || a.type === "keypress") }).catch(() => ({ targets: [], focused: null, foreground: null }));
     const probes: Array<Probe | null> = resolved.actions.map((_, i) => { const k = pointerIndex.indexOf(i); return k >= 0 ? probe.targets[k] ?? null : null; });
     const openings = await Promise.all(actions.flatMap(a => a.type === "open" ? [this.link.request<Opening>("open.check", { app: a.app, target: a.target }).catch((e: Error): Opening => ({ level: "refused", why: e.message }))] : []));
     const verdict = of.reviewed ? { level: "ok" as const, open: undefined } as unknown as Review : review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings, of.more);

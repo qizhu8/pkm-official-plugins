@@ -7,6 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm } from "../../../test-support/pkm.mjs";
 import { simHelper } from "./support/sim.mjs";
 import { uploads } from "./support/upload-tool.mjs";
@@ -23,20 +24,21 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 async function begin(t) {
   const { startKernel, firstParty, scratchDir } = await support("kernel"), h = await kernelHelpers();
   const scratch = fs.realpathSync(scratchDir("pkm-desktop-real-"));
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }));
+  let server, k;
+  // First the kernel, which still writes, then its folder.
+  atEnd(t, async () => { await k?.stop().catch(() => undefined); server?.closeAllConnections(); server?.close(); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
   const html = fs.readFileSync(path.join(here, "tests/support/upload-tool.html"), "utf8").replace("window.sent.push({ id, file,", "navigator.sendBeacon(\"/sent\", JSON.stringify({ id, file, task: $(\"#task\").value, readers: $(\"#readers\").value })); window.sent.push({ id, file,");
-  const sent = [], server = http.createServer((q, r) => {
+  const sent = [];
+  server = http.createServer((q, r) => {
     if (q.url !== "/sent") { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(html); return; }
     let body = "";
     q.on("data", d => { body += d; }).on("end", () => { sent.push(JSON.parse(body)); r.end(); });
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
-  t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}/groups`, folder = path.join(scratch, "Lists"), job = uploads(url, folder, path.posix);
   fs.mkdirSync(folder);
   for (const r of job.rows) fs.writeFileSync(r.file, "a\tb\n");
-  const k = await startKernel(path.join(scratch, "root"));
-  t.after(() => k.stop());
+  k = await startKernel(path.join(scratch, "root"));
   const install = await firstParty(k, scratch), dir = path.join(scratch, "desktop");
   await install(real);
   for (const part of ["dist", "bin", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });

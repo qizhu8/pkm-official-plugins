@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
-import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
+import { forRow, readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
 import { asks, Different, Over, Row, Theirs } from "./rows.js";
 import { plain, proofOf, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
@@ -21,6 +21,8 @@ import type { Web } from "./web.js";
 
 /** So often the model looks at one row; then the user is asked. */
 const REPAIRS = 3;
+/** Steps that put something into the page. */
+const ENTERS = new Set(["fill", "choose", "check", "upload"]);
 export interface Way { site: string; columns: string[]; steps: Step[]; at?: number; /** What the page's own number is called. */ result?: string }
 export type Went = "done" | "over" | { note: string };
 
@@ -50,7 +52,7 @@ export class Lesson {
   async begin(): Promise<Went> {
     this.task.theirHand = false;
     this.values = withParts(this.task.current!.values!);
-    [this.stuck, this.repairs, this.wrong] = [-1, 0, 0];
+    [this.stuck, this.repairs, this.wrong, this.told] = [-1, 0, 0, false];
     this.row = new Row(this.task, this.web, this.lang, this.values, true);
     this.row.watch = this.task.watch;
     if (!(await this.task.myTurn())) return "over";
@@ -148,6 +150,8 @@ export class Lesson {
     return this.taught(steps, actions.findLast(a => a.resume !== undefined)?.resume, aim);
   }
   private loose = false;
+  /** It was told what is missing in this row. */
+  private told = false;
 
   private async taught(plan: Step[], resume: unknown, aim: unknown): Promise<Went | { text: string }> {
     // What gets past a step that did not fit serves the purpose of that step, in another way.
@@ -156,7 +160,17 @@ export class Lesson {
     let text = "completed";
     if (steps.length) {
       if (this.row.sent && steps.some(s => s.do === "submit")) return { text: "not done: the submit of this row was pressed already; it is never pressed again. Look whether it worked" };
-      try { await this.row.run(steps); } catch (error) {
+      // What it wanted to enter and did not get done is said once more before anything is sent. If it submits all the same, the user sees it.
+      const enters = steps.map(s => forRow(s, this.values)).map(s => ENTERS.has(s.do) ? { say: this.row.said(s), name: s.name, value: s.with ?? s.option ?? s.file } : null);
+      const open = (done: typeof enters) => this.row.lost.filter(l => !done.some(e => e && (e.value !== undefined && e.value === l.value || !!e.name && e.name === l.name)));
+      if (!this.told && steps.some(s => s.do === "submit") && open(enters).length) {
+        this.told = true;
+        return { text: `not submitted: a step before it failed, so this was not done: ${open(enters).map(l => l.say).join("; ")}. Do it first (look at the page). If the row is right without it, submit again: the user is shown what is missing` };
+      }
+      try { await this.row.run(steps); this.row.lost = open(enters); } catch (error) {
+        const { done } = this.row;
+        this.row.lost = [...open(enters.slice(0, done)), ...enters.slice(done).filter(e => e !== null).filter(e => !this.row.lost.some(l => l.say === e.say))];
+        this.told = false;
         if (this.task.final || error instanceof Over) return "over";
         if (error instanceof Theirs) return await this.task.itemEnds("done", this.w.byUser) ? "done" : "over";
         if (!(error instanceof Different)) throw error;

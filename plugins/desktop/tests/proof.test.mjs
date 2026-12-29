@@ -24,12 +24,13 @@ async function run(t, html, names, script, { steps } = {}) {
   for (let i = 0; i < 300 && (await state()).overlay.card?.card !== "grant"; i++) await wait(10);
   await env.helper().request("sim.scene", { show: "secure-off" }).catch(() => undefined);
   await env.click("grant", "allow");
-  const answered = new Set();
+  const answered = new Set(), reviews = [];
   for (;;) {
     const x = await env.until(taskId, y => y.endedAt || y.confirm && !answered.has(y.confirm.confirmId) || y.request && !answered.has(y.request.id), 40_000);
-    if (x.endedAt) return { end: x, posted: browser.posted.map(p => p.name), browser, states: Object.fromEntries(x.job.items.map(i => [i.name, i.state])), env };
+    if (x.endedAt) return { end: x, posted: browser.posted.map(p => p.name), browser, reviews, states: Object.fromEntries(x.job.items.map(i => [i.name, i.state])), env };
     const id = x.confirm?.confirmId ?? x.request.id;
     answered.add(id);
+    if (x.confirm) reviews.push(x.confirm.lines);
     await env.click(id, x.confirm ? "rest" : `choice-${x.request.choices.findIndex(c => /Leave|Go on with/.test(c))}`);
   }
 }
@@ -103,4 +104,18 @@ test("exact steps: the text that shows success must be about this row, or on a p
   const good = await run(t, tool("async (n, name) => { await post(name); say('Your order was sent'); }"), ["ink", "paper"], [], { steps: [open, fill, submit("was sent")] });
   honest(good);
   assert.deepEqual(Object.values(good.states), ["done", "done"]);
+});
+
+test("a value could not be entered and the model submits all the same: refused once, and the second time the user sees what is missing", { skip, timeout: 60_000 }, async t => {
+  const html = tool("async (n, name) => { await post(name); keep(name); say(name + ' was ordered'); }").replace("<button>", "<label>Note <input name='note' readonly></label> <button>");
+  let told = "";
+  const env = await run(t, html, ["ink"], [
+    () => web("Fill it in", [{ do: "fill", name: "Item", with: "{name}" }, { do: "fill", name: "Note", with: "urgent" }]),
+    () => web("Send it", [{ do: "submit", name: "Send order" }]),
+    m => { told = said(m); return web("Send it", [{ do: "submit", name: "Send order" }]); },
+    () => done("ink was ordered"),
+  ]);
+  assert.match(told, /not submitted: a step before it failed[^\n]*Note/);
+  assert.deepEqual(env.posted, ["ink"]);
+  assert.ok(env.reviews[0].some(l => l.label === "Not done" && /Note/.test(l.value)), JSON.stringify(env.reviews));
 });

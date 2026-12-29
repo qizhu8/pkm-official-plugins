@@ -279,7 +279,7 @@
                       },
                       "then": {
                         "type": "string",
-                        "description": "submit: a text the page shows only when it worked"
+                        "description": "submit: a text the page shows only when THIS row was taken, so with a value of the row as {column} or * for its number (“{name} was saved”, “Order *”). General words (“Saved”) are refused unless the steps begin with open, because they may be left from the row before"
                       },
                       "shows": {
                         "type": "array",
@@ -343,7 +343,7 @@
       },
       {
         "name": "desktop_task_status",
-        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits for a change.",
+        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits until the task ends or needs somebody, not for each step; ask again when it returns while the task still works.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -609,6 +609,6 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "f381ac853515e824b88945aa2c96ad1c3079e367a79eba110e7e914bbe962236",
-    "dist/index.js": "5bd97fa28eaa4c92ee1246be1341a9be9a1bd1a58a12978ea81d8decf4097deb"
+    "dist/index.js": "39021198163348561621b8e56dc9957a57dd3c52d23e1d67032a2f713f2435a1"
   }
 }
