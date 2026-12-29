@@ -270,7 +270,7 @@
       case "hello":
         code = null; session = m.session; tries = 0; problem("");
         try { sessionStorage.setItem("pkm.call", session); } catch { /* as above */ }
-        S.who = { name: m.name, kind: m.kind }; S.ear = m.ear; S.voice = m.voice; S.free = m.free === true;
+        S.who = { name: m.name, kind: m.kind }; S.ear = m.ear; S.voice = m.voice; S.free = m.free === true; if (!audio) S.resume = m.on === true;
         window.postMessage({ type: "pkm.theme", kind: m.look.kind, vars: m.look.vars, locale: m.locale }, "*");
         if (!m.voice && m.kind !== "test") problem(t("ca.noVoice"));
         // The page was loaded again in a call: a browser wants one click before it gives sound back.
@@ -312,7 +312,7 @@
     }
     render();
   }
-  function finish() { S.stopped = Date.now(); S.ended = true; S.held = false; S.state = "off"; quiet(); closeMic(); void audio?.close(); audio = null; $("partial").textContent = ""; $("needs").hidden = true; asks.pending({}); asks.ask(null); }
+  function finish() { S.stopped = Date.now(); S.ended = true; S.resume = false; S.held = false; S.state = "off"; quiet(); closeMic(); void audio?.close(); audio = null; $("partial").textContent = ""; $("needs").hidden = true; asks.pending({}); asks.ask(null); }
 
   // ---- the user -------------------------------------------------------------------------------------------------------
   $("call").onclick = async () => {

@@ -94,7 +94,6 @@
     } catch (error) { fail(error); } finally { restore(); await refresh(); void VoiceModels.load(); }
   };
   addEventListener("pkm:locale", () => { render(); void refresh(); });
-  VoiceModels.offer($("offer"));
   VoiceModels.mount($("voices"), "voice");
   VoiceModels.mount($("listens"), "listen");
   PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });

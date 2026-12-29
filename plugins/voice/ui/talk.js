@@ -23,6 +23,7 @@
   VoiceModels.offer($("offer"));
   VoiceModels.watch(s => {
     const of = use => s.models.filter(m => m.use === use && m.installed).sort((a, b) => b.inUse - a.inUse), hears = of("listen")[0], speaks = [...new Set([...(s.system?.languages ?? []), ...of("voice").flatMap(m => m.languages)])];
+    $("set-row").hidden = false;
     $("hearingText").textContent = hears ? t("tk.hears", { names: VoiceModels.short(hears.languages) }) : t("tk.hears.not");
     $("speakingText").textContent = speaks.length ? t("tk.speaks", { names: VoiceModels.short(speaks) }) : t("tk.speaks.not");
     $("set").textContent = t(hears ? "tk.set" : "tk.set.first");

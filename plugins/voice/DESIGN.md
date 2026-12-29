@@ -484,8 +484,11 @@ there (both models share the runtime); it asks only when the size grew by more t
 PKM's Manager (PKM Chat, `docs/manager.md`) is who he talks to. It is a Chat, so the call stays as it is; `src/manager.ts`, `src/core/readback.ts` and
 `ui/call-ask.js` add what only it does. With a PKM without a manager nothing changes.
 
+**Where Talk is.** PKM's shell hides the page Talk when `call.manager` answers `there: true`: then the Manager's row has the button. PKM 5.1.45 hides it wherever
+there is a microphone, also without a Manager. There Settings › Voice shows the same card (`ui/talk-card.js`). It asks the shell, not the version number.
+
 - **One message.** Phrases are joined until 3 s after his last word, with a countdown on the page; "that is all" or a click ends it at once. An answer to a
-  question is joined for 1 s: "yes" and then "but row 13" is no yes.
+  question is joined for 1 s: "yes" and then "but row 13" is no yes. A room's 1.5 s to take words back use the same code (`gather`), dictation the same `join`.
 - **Read back.** PKM Chat (code, no model) writes the question from what would be sent. It is cut off the answer and said whole, as a sentence of its own. When the
   page has played its last sample, `manager.read` starts his 20 s. What he says then goes to `manager.answer`, which compares it with a fixed list.
 - **Not PKM's own voice.** While PKM speaks and 0.5 s after, a sound 12 dB quieter than he usually is does not count as his (`core/echo-gate.ts`). "Send it" is also
@@ -514,7 +517,7 @@ upload" heard as "The upload". Each time nothing was sent.
 
 No "no" was taken for a yes, in any noise (660 tries). What was missed was misheard ("发吧" as "爸爸"), not doubted. Certainty changes with the silence
 around a short word, so a doubtful answer is read twice, with other silence around it, and the higher one counts only if both readings are the same: still 17 of
-5,760. The yes rows above are from one reading. A recognizer that tells no certainty reads twice as well.
+5,760. The yes rows above are from one reading. A recognizer that tells no certainty is taken as not sure. Nemotron tells one for each word piece; its yes was not measured.
 
 **Without a page** (not built). Dictation's sound source could carry the call in VS Code. Missing: a call that lives in PKM's shell instead of the page (sound in pieces up,
 PKM's voice and messages down), a small bar with the countdown, the pending message and Hang up, an end when the window goes, and tests in the browser and real
@@ -613,8 +616,7 @@ the 2.3 s have to be looked at on a real one. Chrome's Memory Saver may discard 
 - **The language** reaches SenseVoice in 0.1 ms, without loading. With English chosen it reads Chinese badly: it follows the user, not a guess.
 - One source for the call too: 16 kHz, 16 bit, mono, with start, stop and level. Open there: PKM's own voice in the microphone. The browser removes
   it; Windows does for "communications" where the device can. Else hands-free needs headphones.
-- **Hands-free joins phrases** (not built): a pause neither sends nor processes. Handed over once, when he is done, or after about 3 s of silence with a
-  visible countdown that ends when he speaks.
+- **Hands-free joins phrases** with the Manager (above). In a call with a Chat or a room a pause still ends the sentence.
 
 **Tried in a real VS Code 1.143 connected to its real server, on one very busy Linux machine**, with the real recognizer (PKM:
 `framework/tests/real-vscode/microphone.mjs`): from "Get it" to the question 1.3 to 5.9 s, a later click listens after about 1 s, a broken connection closes

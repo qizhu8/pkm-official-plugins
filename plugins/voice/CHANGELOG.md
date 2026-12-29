@@ -13,6 +13,7 @@
   clear yes, or a click, sends it. Failures are said at once, results in between.
 - With a PKM that has no Manager you call a Chat or a room as before. Where such a PKM does not list the page Talk, the same is in Settings › Voice.
 - The model's effort can be chosen in a call too, where PKM Chat offers it.
+- When the call page is loaded again or the connection changes in the middle of an answer, the call no longer stays at "Speaking".
 - PKM no longer takes its own voice from the loudspeaker for you. A single short word that was read as nothing is read once more.
 
 **Choose who speaks**
@@ -22,7 +23,8 @@
   computer. They are only offered. You can hear a sample first. If the card is missing, too small or busy, PKM says so and downloads nothing.
 - When the card is busy or too slow while PKM speaks, the voice from before goes on without a gap. The card's memory is free again 90 seconds after the
   last sentence, or a few seconds after another program begins to use it.
-- A large download that breaks off goes on where it stopped.
+- A download that breaks off goes on where it stopped. One that gets no answer is asked for again after 30 seconds; before, it could wait for minutes.
+- **Settings › Voice is shorter**: what you have, the rest behind More voices, More languages and More settings.
 - **For other plugins**: `pkm.speech voices` lists everybody with name, languages and how they sound, and `synthesize` takes a `voice`.
 - **PKM asks for one more permission with this update**: to start programs through PKM's own process service. The graphics card is only visible to
   such a program, and only after your click on a natural voice.

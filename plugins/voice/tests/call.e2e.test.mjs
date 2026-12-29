@@ -90,6 +90,8 @@ test("the call with PKM's manager: phrases are one message, read back, his yes s
   await page.getByRole("button", { name: "Start talking" }).click();
   await page.locator("#state", { hasText: "Listening" }).waitFor();
   assert.ok(await page.locator("#free").isChecked(), "nothing to press");
+  // The manager has a model of its own: seen and changed here like any Chat's.
+  await page.locator("#setup", { hasText: "Fake model" }).waitFor();
   hear("Tell the plans", "to leave out Friday.");
   await page.locator("#pendingText", { hasText: "Tell the plans to leave out Friday." }).waitFor();
   assert.match(await page.locator("#pendingIn").innerText(), /^[123]$/);

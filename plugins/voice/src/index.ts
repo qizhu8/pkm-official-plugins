@@ -285,7 +285,7 @@ export class Service {
     // Whom he always talks to: nothing to choose. It cannot be set to act without asking.
     if (raw.kind === "manager") {
       if (!await hasManager(this.ctx)) throw new PkmCallError("failed", "This PKM has no manager yet.", "no-manager");
-      return this.calls.open({ kind: "manager" }, zh ? "管家" : "Manager", lookOf(p.look), str(p.locale, 20) || (zh ? "zh-hans" : "en"));
+      return this.calls.open({ kind: "manager" }, zh ? "PKM 管家" : "PKM's Manager", lookOf(p.look), str(p.locale, 20) || (zh ? "zh-hans" : "en"));
     }
     if (raw.kind !== "room" && raw.kind !== "chat" || raw.kind === "room" && !id) throw new PkmCallError("failed", "target: a Chat or a room", "invalid");
     const who = await this.partners(), at = new Date().toLocaleString(zh ? "zh-CN" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

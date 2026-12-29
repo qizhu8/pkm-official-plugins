@@ -399,6 +399,24 @@ test("a download that breaks off goes on where it stopped; a server that cannot 
   assert.deepEqual(fs.readdirSync(path.join(dir, "voice")), []);
 });
 
+test("a download that gets no answer, or stops in the middle, is asked for again; not for ever", async t => {
+  const dir = fs.mkdtempSync(path.join(here, "tests/.scratch-")), all = Buffer.from("0123456789".repeat(50)), asked = [];
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const never = signal => new Promise((_ok, no) => signal.addEventListener("abort", () => no(signal.reason)));
+  const get = good => (_url, { signal, headers }) => {
+    asked.push(headers?.Range ?? "all");
+    if (!good || asked.length === 1) return never(signal);
+    if (asked.length === 2) return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(all.subarray(0, 100)); signal.addEventListener("abort", () => c.error(signal.reason)); } })));
+    return Promise.resolve(new Response(all.subarray(100), { status: 206 }));
+  };
+  const parts = [{ id: "tts", version: "1", name: "v", licence: "x", source: "y", files: [{ name: "model", url: "https://a/m", bytes: all.length, sha256: createHash("sha256").update(all).digest("hex") }] }], ctx = { dataDir: dir, call: async () => ({}) }, how = good => ({ signal: new AbortController().signal, report() {}, stallMs: 50, fetch: get(good) });
+  await install(ctx, parts, how(true));
+  assert.deepEqual([asked, fs.readFileSync(path.join(dir, "voice/tts-1/model")).equals(all)], [["all", "all", "bytes=100-"], true]);
+  fs.rmSync(path.join(dir, "voice"), { recursive: true }); asked.length = 0;
+  await assert.rejects(install(ctx, parts, how(false)), { code: "ETIMEDOUT" });
+  assert.equal(asked.length, 3);
+});
+
 test("a company's network that does not let the file through is named as such", async t => {
   for (const answer of [() => new Response("blocked", { status: 403 }), () => new Response("<h1>Blocked</h1>", { headers: { "content-type": "text/html; charset=utf-8" } }), () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "SELF_SIGNED_CERT_IN_CHAIN" } }); }]) {
     const w = await world(t, { voice: null, options: { host: null, fetch: async () => answer() } }), setup = (method, p) => w.host.call("pkm.setup", method, p, undefined, { provider: "pkm.voice" });

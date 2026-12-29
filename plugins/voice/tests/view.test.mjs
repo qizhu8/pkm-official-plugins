@@ -78,6 +78,17 @@ test("talking is always reachable: from Settings where PKM lists no Talk and has
   }
 });
 
+test("Talk: the offer to let PKM speak is one click; what is not here yet is fetched in Settings; the manager comes first", { skip: needsBrowser }, async t => {
+  const sets = [], page = await openView(t, ui, { width: 420, file: "talk.html", capability: (_c, method, args) => { if (method === "set") sets.push(args); return method === "models" ? { possible: true, offer: !sets.length, system: null, models: [{ ...MODEL, installed: false }] } : method === "call.partners" ? { ...partners, manager: true } : { active: null }; } });
+  await page.locator("#offer").getByRole("button", { name: "Switch on" }).click();
+  await page.locator("#offer").waitFor({ state: "hidden" });
+  assert.deepEqual(sets, [{ on: true }]);
+  assert.equal(await page.locator("#who").inputValue(), "manager:");
+  await page.evaluate(() => addEventListener("message", e => { if (e.data?.type === "pkm.open") window.went = e.data.route; }));
+  await page.getByRole("button", { name: "Get a language" }).click();
+  await page.waitForFunction(() => window.went === "pkm.voice/voice");
+});
+
 test("Talk with a Chat that has Allow All: one question in PKM before anything opens", { skip: needsBrowser }, async t => {
   const calls = [], page = await openView(t, ui, { width: 900, locale: "en-US", file: "talk.html", capability: (_c, method, args) => method === "call.partners" ? partners : method === "call.open" ? (calls.push(args), args.askFirst ? { url: "http://127.0.0.1:47880/#c=abc" } : { ask: "allow-all", name: "Diary" }) : { active: null, listen: listening.listen } });
   await page.locator("#who option", { hasText: "Weekly report" }).waitFor({ state: "attached" });
@@ -176,7 +187,7 @@ test("natural voices, after the download: who speaks, each with its own Hear it;
   }
 });
 
-test("the sliders: the number moves along, letting go saves and then plays one sample; a hint instead; no raw error; the offer is one click", { skip: needsBrowser }, async t => {
+test("the sliders: the number moves along, letting go saves and then plays one sample; a hint instead; no raw error", { skip: needsBrowser }, async t => {
   const w = await changed(t, MODEL.bytes, { order: [] }), { page } = w, slider = page.locator("#volume");
   await page.locator("#more > summary").click();
   await slider.scrollIntoViewIfNeeded();
@@ -192,9 +203,6 @@ test("the sliders: the number moves along, letting go saves and then plays one s
   w.hint = "silent"; await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight");
   await page.getByText("Silence is on").waitFor();
   assert.equal(await page.locator("#speedNow").innerText(), "1.1×");
-  await page.locator("#offer").getByRole("button", { name: "Switch on" }).click();
-  await page.locator("#offer").waitFor({ state: "hidden" });
-  assert.deepEqual(w.sets.at(-1), { on: true });
   w.fail = "ENOENT: no such file or directory, open 'C:\\\\x'"; await page.locator("#needs").click();
   await page.getByText("That did not work. Try again.").waitFor();
   assert.doesNotMatch(await page.locator("body").innerText(), /ENOENT/);

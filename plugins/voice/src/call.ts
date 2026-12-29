@@ -76,7 +76,7 @@ export class Call {
   get seconds() { return Math.round((Date.now() - this.began) / 1000); }
 
   /** The page is there (again): it gets everything that was said. */
-  attach(page: CallPage) { this.page = page; page.send({ t: "call", lines: this.talk.lines, mode: this.mode, muted: this.muted, seconds: this.seconds, usage: this.usage, ear: !!this.ear, name: this.callee.name, link: this.callee.link, kind: this.callee.kind, waits: this.waits, joins: !!this.back, ask: this.asks }); this.shown = ""; this.state(); }
+  attach(page: CallPage) { if (this.page && this.page !== page) this.detach(this.page); this.page = page; page.send({ t: "call", lines: this.talk.lines, mode: this.mode, muted: this.muted, seconds: this.seconds, usage: this.usage, ear: !!this.ear, name: this.callee.name, link: this.callee.link, kind: this.callee.kind, waits: this.waits, joins: !!this.back, ask: this.asks }); this.shown = ""; this.state(); }
   /** The page is gone: nobody can hear it. */
   detach(page: CallPage) { if (this.page !== page) return; this.page = null; this.back?.close(); this.talk.silence(); this.ear?.drop(); this.hearing = false; }
 
@@ -203,6 +203,8 @@ export class Call {
     this.send({ t: "say", id, line, text });
     this.making = this.making.then(async () => {
       if (epoch !== this.epoch || this.ended) return;
+      // While the page is loaded again nobody hears it, and nobody would tell that it was played.
+      if (!this.page) return this.played(id);
       let first = true;
       const sound = (pcm: Buffer, rate: number) => {
         if (epoch !== this.epoch) return;

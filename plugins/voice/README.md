@@ -1,8 +1,8 @@
 # Voice (`pkm.voice`, Preview)
 
 PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
-reads a reply or a note aloud. And you can **dictate**: click the microphone, and your words appear in the input. With an older PKM, which has no
-microphone there, you can **call** a Chat or a Chatroom room and talk, as on the phone.
+reads a reply or a note aloud. You can **dictate**: click the microphone, and your words appear in the input. And you can **talk** with PKM's
+Manager, a Chat or a room, as on the phone.
 
 There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone opens only when you click it, and you
 see that it is open.
@@ -22,15 +22,14 @@ A sentence is never said by two computers.
 
 ## Languages
 
-Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. Choose by language; **Get it** shows the size and
-uses the model at once. With an older PKM they are in Talk too.
+Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. They show what you have; **More voices** and **More
+languages** open the rest. **Get it** shows the size and uses the model at once. When PKM speaks, how loud, where and the quiet hours are under **More settings**.
 
 | Speaks | Download | |
 | --- | --- | --- |
 | the languages of your computer's own voices (Windows, macOS) | none | more languages: add a voice in the system's settings |
 | Chinese, English, both in one sentence | 137 MB | Matcha |
 | Japanese, Korean, French, Spanish, German, English, Italian, Portuguese, Russian and 22 more; **no Chinese** | 145 MB | Supertonic 3; it has [rules for its use](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) |
-
 | Chinese, English, Japanese, Korean, French, German, Spanish, Italian, Portuguese, Russian: **natural voices** | 2.8 to 3 GB | Qwen3-TTS or VoxCPM2. Need a graphics card with 3 or 5 GB of free memory; VoxCPM2 has [rules for its use](https://huggingface.co/openbmb/VoxCPM2) |
 
 **Who speaks.** Each of these has a few persons (Mei, Lan, Bo and Xi for Chinese and English); press the play button to hear one, and choose. A name always
@@ -87,20 +86,22 @@ only that may use the microphone. Click **Start talking**, then there is nothing
 - What cannot be sent is said at once. A result is told between two sentences.
 - **Your voice decides nothing else.** To allow, submit, pay, delete or sign in, you click.
 
-With an older PKM there is no Talk button.
+## Talk with a Chat or a room
 
-## Talk: a call (older PKM)
+| Your PKM | Where Talk is |
+| --- | --- |
+| has the Manager (from 5.1.46) | only at the Manager, the first row of PKM Chat. In other Chats and rooms you dictate |
+| 5.1.45 | the card **Talk** in Settings › Voice |
+| 5.1.44 and older | the page **Talk**, and the microphone button in a Chat or a room if your PKM has one |
 
-A PKM without the microphone in its inputs (5.1.44 and older) shows the page Talk.
-
-1. **Talk** (or the microphone button in a Chat or a room, with a PKM version that has it). Choose a new Chat, a Chat or a room.
+1. **Talk**. Choose a new Chat, a Chat or a room.
 2. **Talk** opens a page in your normal browser. VS Code gives no microphone to its own pages. With PKM on a server, VS Code forwards
    the page to your computer.
 3. **Start talking.** The browser asks for the microphone once.
 4. Hold the button (or the space bar) and talk. Or switch on **Hands-free**: then PKM notices when you have finished.
 5. PKM answers aloud, in two or three sentences. The rest is on the screen. Talk over it and it stops at once.
 
-- **To be heard**, PKM needs a speech model: *Get it* in Talk (176 MB or more, by language). Without it you type and hear the answers. PKM on a
+- **To be heard**, PKM needs a speech model: *Get it* in Settings › Voice (176 MB or more, by language). Without it you type and hear the answers. PKM on a
   server also needs a downloaded voice.
 - **Test the microphone** (before the call, or in Settings › Voice): choose it, see whether you are loud enough, say one sentence, and read what PKM
   understood. You can play your sentence once; it is not stored. If nothing arrives, the page says what to do. In a call a small bar shows your level.

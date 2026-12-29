@@ -59,6 +59,22 @@ test("what he says in one go is one message; a countdown shows; \"that is all\" 
   await w.call.end();
 });
 
+test("the page is loaded again in the middle of an answer: what nobody heard counts as said, and the call goes on", async () => {
+  const gone = await call([[[], "At four. In room seven."]]);
+  gone.call.typed("When?"); gone.call.detach(gone.page_);
+  await until("the answer", () => gone.call.talk?.lines.length === 2 || gone.messages.length); await wait(40);
+  assert.equal(gone.call.now, "listening");
+  await gone.call.end();
+  // The new page is there before the old connection is known to be closed.
+  const moved = await call([[[], "At four. In room seven."]]), old = [];
+  moved.deaf = true; moved.call.typed("When?"); await until("speaking", () => moved.last("said"));
+  assert.equal(moved.call.now, "speaking");
+  moved.call.attach({ send: m => old.push(m.t) }); await wait(20);
+  assert.equal(moved.call.now, "listening");
+  assert.ok(old.includes("call"));
+  await moved.call.end();
+});
+
 test("read back whole and as a sentence of its own; his answer counts from its end; a clear yes sends it", async () => {
   const w = await call([held]);
   w.says("Tell the upload to skip row 12"); await until("the question", () => w.read);

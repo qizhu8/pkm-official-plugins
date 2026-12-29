@@ -164,7 +164,7 @@ export function* untar(tar: Buffer): Generator<{ name: string; data: Buffer }> {
   }
 }
 
-export interface Fetched { signal: AbortSignal; report(done: number, total: number): void; fetch?: typeof fetch }
+export interface Fetched { signal: AbortSignal; report(done: number, total: number): void; fetch?: typeof fetch; /** Without a byte for so long, it asks again. */ stallMs?: number }
 let installing: Promise<unknown> = Promise.resolve();
 /** Fetch what is missing. A part is there completely, or not at all. One after the other: two models share parts. */
 export function install(ctx: PluginContext, parts: Part[], how: Fetched): Promise<void> {
@@ -172,7 +172,7 @@ export function install(ctx: PluginContext, parts: Part[], how: Fetched): Promis
   installing = work.catch(() => undefined);
   return work;
 }
-async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch }: Fetched): Promise<void> {
+async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch, stallMs = 30_000 }: Fetched): Promise<void> {
   const missing = parts.filter(p => !installed(ctx, p)), total = bytesOf(missing);
   if (!missing.length) return;
   fs.mkdirSync(home(ctx), { recursive: true });
@@ -192,13 +192,14 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
         try {
           // A file of some GB: when the connection breaks, it goes on from there instead of from the beginning.
           for (let tries = 0; ;) {
+            const stalled = new AbortController(), timer = setTimeout(() => stalled.abort(Object.assign(new Error("No answer, the network is silent."), { code: "ETIMEDOUT" })), stallMs);
             try {
-              const response = await get(file.url, { signal, redirect: "follow", ...(size ? { headers: { Range: `bytes=${size}-` } } : {}) });
+              const response = await get(file.url, { signal: AbortSignal.any([signal, stalled.signal]), redirect: "follow", ...(size ? { headers: { Range: `bytes=${size}-` } } : {}) });
               // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
               if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
               if (!response.ok || !response.body || size && response.status !== 206) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
               for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-                signal.throwIfAborted();
+                signal.throwIfAborted(); timer.refresh();
                 size += chunk.byteLength; done += chunk.byteLength; tries = 0;
                 if (size > file.bytes) break;
                 hash.update(chunk); fs.writeSync(out, chunk);
@@ -207,9 +208,9 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
               break;
             } catch (error) {
               const code = (error as { code?: string }).code ?? "";
-              if (signal.aborted || !size || size >= file.bytes || ["BLOCKED", "HTTP", "ENOSPC"].includes(code) || ++tries > 5) throw error;
+              if (signal.aborted || !size && !stalled.signal.aborted || size >= file.bytes || ["BLOCKED", "HTTP", "ENOSPC"].includes(code) || ++tries > (size ? 5 : 2)) throw error;
               await new Promise(r => setTimeout(r, 1000 * tries));
-            }
+            } finally { clearTimeout(timer); }
           }
         } finally { fs.closeSync(out); }
         if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw Object.assign(new Error(`${file.name} is not the published file. It was thrown away.`), { code: "DAMAGED" });

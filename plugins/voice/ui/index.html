@@ -39,7 +39,6 @@
     #more > summary, .vm-rest > summary { cursor: pointer; }
     .vm-list > li > .vm-rest { flex: 1 1 100%; min-width: 0; }
     .vm-more > summary { cursor: pointer; width: fit-content; }
-    .vm-offer { display: flex; align-items: center; gap: var(--pkm-gap-m); flex-wrap: wrap; }
     .vo-link { user-select: all; overflow-wrap: anywhere; }
     .vo-link:empty { display: none; }
     [hidden] { display: none !important; }
@@ -53,11 +52,9 @@
         <span id="chip" class="pkm-chip"></span>
       </div>
       <div class="vo-stack">
-        <div id="offer" class="pkm-card vo-card vm-offer" hidden></div>
         <div class="pkm-card vo-stack vo-card">
           <label class="vo-switch"><input id="on" type="checkbox" role="switch"><strong data-i18n="vo.on"></strong><small class="pkm-muted" data-i18n="vo.on.text"></small></label>
           <p id="where" role="status"></p>
-          <p id="better" class="pkm-muted" data-i18n="vo.better" hidden></p>
           <p id="trouble" class="pkm-form-note warn" hidden></p>
           <div class="vo-row">
             <button id="try" class="pkm-btn primary" data-i18n="vo.try"></button>
@@ -128,6 +125,7 @@
           </div>
           <p class="pkm-muted" data-i18n="vo.quiet.text"></p>
           <p id="mic" class="pkm-muted"></p>
+          <p id="better" class="pkm-muted" data-i18n="vo.better" hidden></p>
         </div>
           </div>
         </details>

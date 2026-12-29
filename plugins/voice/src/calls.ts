@@ -168,7 +168,7 @@ export class Calls {
     // The user calls somebody else: the call before is over.
     if (this.active && this.session !== t.session) await this.hangUp();
     this.deps.warm();
-    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", free: t.target?.kind === "manager", look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
+    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", free: t.target?.kind === "manager", on: !!this.active && !this.active.ended, look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
     this.page = page;
     void this.tellSetup(t);
     if (this.active && !this.active.ended) this.active.attach(page);

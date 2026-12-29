@@ -120,13 +120,15 @@ window.VoiceModels = (() => {
     const actions = running ? [el("span", { className: "pkm-muted", role: "status", textContent: typeof step.detail === "string" ? step.detail : step.detail?.[PKM.i18n.locale] ?? step.detail?.en ?? t("ca.wait") }), button(t("vo.stop"), async () => { await setup("cancel", { step: m.use }); await load(); })]
       : !m.installed ? [button(size(failed ? "vm.again" : "vm.get", m.megabytes), () => get(m))].map(b => Object.assign(b, { disabled: other, title: other ? t("vm.busy") : "" }))
       : [m.inUse ? el("span", { className: "pkm-chip ok", textContent: t("vm.inUse") }) : button(t("vm.use"), () => use(m)), ...(m.system ? [] : [button(t("vm.remove"), () => remove(m))])];
-    const details = m.system ? [] : [el("details", { className: "vm-more", open: open.has(m.id) }, el("summary", { className: "pkm-muted", textContent: t("vm.details") }),
+    // Who speaks: at once for the voice in use, for the others with their details.
+    const persons = m.installed && m.speakers?.length > 1 ? speakers(m) : null;
+    const details = m.system ? [] : [el("details", { className: "vm-more", open: open.has(m.id) }, el("summary", { className: "pkm-muted", textContent: t("vm.details") }), ...(persons && !m.inUse ? [persons] : []),
       el("p", { textContent: and(m.languages.map(name)) }), el("p", { textContent: size("vm.model", m.megabytes, { name: m.name, by: m.by }) }), ...(m.card ? [el("p", { textContent: t("vm.card", { n: m.card.needGb }) })] : []),
       el("p", {}, `${t("vm.licence")}: ${m.licence} · `, link(m.licenceUrl)), el("p", {}, `${t("vm.source")}: `, link(m.source)))];
     const item = el("li", {}, el("div", { className: "vm-text" }, el("strong", { textContent: m.system ? t("vm.system") : m.card ? m.name.split(/ (?:\d|\()/)[0] : short(m.languages) }), ...(m.card ? [el("small", { className: "pkm-muted", textContent: short(m.languages) })] : []), ...(m.system ? [el("small", { className: "pkm-muted", textContent: m.languages.length ? short(m.languages) : "" })] : []),
       ...(m.rough ? [el("small", { className: "pkm-muted", textContent: t("vm.rough") })] : []),
       ...(notes[m.id] ? [el("p", { className: "pkm-form-note warn", role: "alert", textContent: say(notes[m.id]) })] : []),
-      ...(failed && m.card && step.error?.code === "card" ? [el("p", { className: "pkm-form-note err", role: "alert", textContent: say(step.error.message) })] : failed ? [el("p", { className: "pkm-form-note err", role: "alert", textContent: t("vm.failed", { text: step.error?.code === "download" ? step.error.message?.[PKM.i18n.locale] ?? step.error.message?.en ?? "" : t("er.other") }) })] : []), ...(m.installed && m.speakers?.length > 1 ? [speakers(m)] : []), ...details), el("div", { className: "vm-do" }, ...(m.card && !m.installed && !running ? [hear(m, null, true)] : []), ...actions));
+      ...(failed && m.card && step.error?.code === "card" ? [el("p", { className: "pkm-form-note err", role: "alert", textContent: say(step.error.message) })] : failed ? [el("p", { className: "pkm-form-note err", role: "alert", textContent: t("vm.failed", { text: step.error?.code === "download" ? step.error.message?.[PKM.i18n.locale] ?? step.error.message?.en ?? "" : t("er.other") }) })] : []), ...(persons && m.inUse ? [persons] : []), ...details), el("div", { className: "vm-do" }, ...(m.card && !m.installed && !running ? [hear(m, null, true)] : []), ...actions));
     item.dataset.model = m.id;
     return item;
   }
@@ -136,10 +138,10 @@ window.VoiceModels = (() => {
       if (!state) return;
       const open = new Set([...box.querySelectorAll("li")].filter(l => l.querySelector(":scope > .vm-text > details")?.open).map(l => l.dataset.model)), rows = state.models.filter(m => m.use === use);
       if (use === "voice" && state.system) rows.unshift({ id: "system", system: true, use, installed: true, languages: state.system.languages, inUse: state.system.inUse });
-      // What is here, or on its way, is seen at once; what could be fetched is behind one line, and only open while nothing is here.
-      const step = steps[use], here = m => m.system || m.installed || step?.choice === m.id && (step.state === "running" || step.state === "failed"), now = rows.filter(here), rest = state.possible ? rows.filter(m => !here(m)) : [];
+      // What is here, or on its way, is seen at once; what else could be fetched is behind one line. While nothing is here the usual ones are seen.
+      const step = steps[use], here = m => m.system || m.installed || step?.choice === m.id && (step.state === "running" || step.state === "failed"), some = rows.some(here), seen = m => here(m) || !some && state.possible && !m.card, now = rows.filter(seen), rest = state.possible ? rows.filter(m => !seen(m)) : [];
       const more = () => {
-        const cards = rest.filter(m => m.card), fold = el("details", { className: "vm-rest", open: list.more ?? !now.length }, el("summary", { textContent: t(`vm.more.${use}`) }), el("ul", { className: "vm-list vm-inner" }, ...rest.filter(m => !m.card).map(m => row(m, open)), ...(cards.length ? [natural(cards, open)] : [])));
+        const cards = rest.filter(m => m.card), fold = el("details", { className: "vm-rest", open: list.more === true }, el("summary", { textContent: t(`vm.more.${use}`) }), el("ul", { className: "vm-list vm-inner" }, ...rest.filter(m => !m.card).map(m => row(m, open)), ...(cards.length ? [natural(cards, open)] : [])));
         fold.firstChild.onclick = () => { list.more = !fold.open; };
         return el("li", {}, fold);
       };
