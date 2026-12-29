@@ -14,7 +14,7 @@ const WINDOW_MS = WINDOW / RATE * 1000;
 const PREROLL = Math.ceil(400 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
 
 /** What the recognizer read; some also tell the language. */
-export interface Read { text: string; lang?: string }
+export interface Read { text: string; lang?: string; /** The word it was least sure of, 0 to 1. */ sure?: number }
 export interface Heard extends Read { /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
 export interface ListenDeps {
   voice(window: Float32Array): boolean;
@@ -99,9 +99,9 @@ export class Listener {
     const turn = this.turn, before = this.busy ?? Promise.resolve();
     const work = before.then(async () => {
       if (turn !== this.turn) return;
-      const windows = this.sound.length, { text, lang } = await this.deps.recognize(this.samples(windows));
+      const windows = this.sound.length, { text, lang, sure } = await this.deps.recognize(this.samples(windows));
       if (turn !== this.turn || windows < this.read.windows) return;
-      this.read = { windows, text, lang };
+      this.read = { windows, text, lang, sure };
       this.taker.words = join(this.done, text);
       if (this.taker.words) this.deps.on({ ev: "partial", text: this.taker.words });
     }).catch(() => undefined).finally(() => { if (this.busy === work) this.busy = null; });
@@ -129,12 +129,12 @@ export class Listener {
     await this.busy;
     if (turn !== this.turn) return;
     // Everything up to the pause was read during the pause: that is the text.
-    const { text, lang } = quiet && this.read.windows >= windows - quiet ? this.read : await this.deps.recognize(sound).catch(() => this.read);
+    const { text, lang, sure } = quiet && this.read.windows >= windows - quiet ? this.read : await this.deps.recognize(sound).catch(() => this.read);
     if (turn !== this.turn) return;
     const words = join(this.done, text), language = this.lang ?? lang;
     this.turn++;
     this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = false; this.sinceLive = 0;
-    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
+    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), ...(sure !== undefined ? { sure } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
   }
   private now() { return this.deps.now?.() ?? performance.now(); }
 }

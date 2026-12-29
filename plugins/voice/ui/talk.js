@@ -31,7 +31,25 @@
     render();
   }
   async function refresh() { try { state = await call("call.state"); } catch (error) { return VoiceModels.oops(error); } render(); }
-  async function load() { try { who = await call("call.partners"); } catch { who = { chats: [], rooms: [] }; } fill(); }
+  let shown = null;
+  /** With a manager nobody is chosen: one button. The others stay behind "Other…"; an older PKM has only them. */
+  function withManager() {
+    const has = who?.manager === true;
+    if (has !== shown) { shown = has; $("managerCard").hidden = $("otherText").hidden = !has; $("other").open = !has; }
+    // The button in PKM Chat: straight to the call.
+    if (has && wanted === "manager") { wanted = ""; void callManager(); }
+  }
+  async function load() { try { who = await call("call.partners"); } catch { who = { chats: [], rooms: [] }; } fill(); withManager(); }
+  async function callManager() {
+    const restore = PKM.busy($("manager"));
+    try {
+      const page = await VoiceModels.browse("call.open", { target: { kind: "manager" } });
+      url = page.url; $("managerOpened").textContent = t(page.opened ? "tk.opened" : "tk.copyIt");
+      if (!page.opened) $("other").open = true;
+      $("linkRow").hidden = page.opened; $("link").textContent = url;
+    } catch (error) { VoiceModels.oops(error); } finally { restore(); }
+  }
+  $("manager").onclick = callManager;
 
   $("who").onchange = members;
   $("open").onclick = async () => {

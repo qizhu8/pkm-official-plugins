@@ -97,6 +97,12 @@
       },
       {
         "topic": "pkm.chatroom.message"
+      },
+      {
+        "topic": "pkm.chat.reply.end"
+      },
+      {
+        "topic": "chat.manager.say"
       }
     ]
   },
@@ -340,23 +346,24 @@
     ]
   },
   "files": {
-    "dist/engine.js": "0b1f76df20556764356ef9ef3f86d2de36ab76f26d9961bc9eb585d02f642e48",
-    "dist/index.js": "ea73bd34471bd7294b6ad7d9c33d2198288eefc53dc8e2172590352db3327716",
+    "dist/engine.js": "6c2fe357dc6fa23fc0e396bd8e69dbb5bb8eb06a745af9f33cb57e38ab3ae2cb",
+    "dist/index.js": "5754c953754a7032b8e841c94851b49eca3aba5a17fa4a59d1259fd4161b0dd9",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
     "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
+    "ui/call-ask.js": "286f0082fff38a3ff6fea55452f30b7949d9e3527f8f490eda9a83034c59f666",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
-    "ui/call.html": "b4da55588be8ebd198ab6790b4a52fbbd4ec70ab7f386c2830231f587a3b88b7",
-    "ui/call.js": "574698a0988a2c284a23b8bb7578a7a0e86e143d43bdaaddea004329690058ee",
+    "ui/call.html": "11609f480340663c9e6aba5b4c5da2ef1a5c50955e7c4e96f01537b171d60609",
+    "ui/call.js": "e0db867776e54e66119a6e6650c58eed9791ccb7d3c926d71ee864a88200ef58",
     "ui/index.html": "70145e20847944f5ede78b7570ff476c1d115600226393d6b9fc3895cc743024",
-    "ui/locales/en.js": "e08a80864409a9b2966d4ef6189945783cca49cb4c2b321458a8acab625d4f95",
-    "ui/locales/zh-hans.js": "4ac44f0eae911af776de4243fb803c3d66f836a7bd1bfd8848d96b9ce9fe5563",
+    "ui/locales/en.js": "c95ae1cdac54a831bc8ebcd09579212fcf21d8f956b123e94a38e64bc45de972",
+    "ui/locales/zh-hans.js": "d3c64212c9b9acc69c61fbc757bf94ef3cebee16278c99fa638327ed3674217d",
     "ui/models.js": "a640f378d520fa59f8ac269822d234422eb5a2cb311de242499606c457f28c04",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/talk.html": "139daf0b33ce1c8e3261dec7c215cf9dd9cf6e0c9c811821d38d2c4ee4d1e005",
-    "ui/talk.js": "71e29b7259986c59b4694d315c71ad3b88ffa8b916674650b246d3386bbbe2f0"
+    "ui/talk.html": "39ab2b271db08b490b0e6109903deb261bf89dbbb4797d97bb86261544ceca17",
+    "ui/talk.js": "0ffe2c948af448d28d0897cf50b36c23feec3281fcf473c66bc877020f5eb4de"
   }
 }

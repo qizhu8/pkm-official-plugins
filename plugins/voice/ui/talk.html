@@ -36,14 +36,18 @@
         <p data-i18n="tk.what"></p>
         <div id="offer" class="pkm-card vm-offer" hidden></div>
         <div id="now" class="pkm-card tk-row" hidden><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span id="nowText" class="tk-grow"></span><button id="end" class="pkm-btn danger" data-i18n="ca.end"></button></div>
-        <div class="pkm-card tk-stack">
+        <div id="managerCard" class="pkm-card tk-stack" hidden>
+          <p data-i18n="tk.manager.what"></p>
+          <div class="tk-row"><button id="manager" class="pkm-btn primary"><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span data-i18n="tk.manager"></span></button><span id="managerOpened" class="pkm-muted" role="status"></span></div>
+        </div>
+        <details id="other" class="pkm-card" open><summary id="otherText" data-i18n="tk.other" hidden></summary><div class="tk-stack">
           <div class="pkm-form-row">
             <label><span data-i18n="tk.who"></span><select id="who" class="pkm-select"></select></label>
             <label id="memberRow" hidden><span data-i18n="tk.member"></span><select id="member" class="pkm-select"></select></label>
           </div>
           <div class="tk-row"><button id="open" class="pkm-btn primary"><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span data-i18n="tk.open"></span></button><span id="opened" class="pkm-muted" role="status"></span></div>
           <div id="linkRow" class="tk-row" hidden><span id="link" class="tk-link tk-grow pkm-muted"></span><button id="copy" class="pkm-btn" data-i18n="tk.copy"></button></div>
-        </div>
+        </div></details>
         <details id="hearing" class="pkm-card"><summary id="hearingText"></summary><ul id="listens"></ul></details>
         <details id="speaking" class="pkm-card"><summary id="speakingText"></summary><ul id="voices"></ul></details>
         <ul class="tk-rules pkm-muted">

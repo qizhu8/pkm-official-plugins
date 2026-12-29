@@ -46,6 +46,8 @@
     .ca-type { display: flex; gap: var(--pkm-gap-s); }
     .ca-type input { flex: 1; min-width: 0; }
     .ca-note { display: flex; gap: var(--pkm-gap-s); align-items: center; justify-content: center; flex-wrap: wrap; }
+    .ca-ask { display: grid; gap: var(--pkm-gap-s); max-height: 34vh; overflow-y: auto; }
+    .ca-ask ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--pkm-gap-s); overflow-wrap: anywhere; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -81,7 +83,11 @@
     </section>
     <div id="lines" class="ca-lines" role="log" data-i18n-aria-label="ca.lines"></div>
     <footer id="foot" class="ca-foot" hidden>
-      <p id="pending" class="ca-note" hidden><span id="pendingText"></span><button id="takeBack" class="pkm-btn" data-i18n="ca.takeBack"></button></p>
+      <p id="pending" class="ca-note" hidden><span id="pendingText"></span><span id="pendingIn" class="pkm-chip" aria-hidden="true" hidden></span><button id="done" class="pkm-btn primary" data-i18n="ca.done" hidden></button><button id="takeBack" class="pkm-btn" data-i18n="ca.takeBack"></button></p>
+      <div id="ask" class="pkm-card ca-ask" role="group" data-i18n-aria-label="ca.ask" hidden>
+        <ul id="askItems"></ul>
+        <div class="ca-row"><button id="askSend" class="pkm-btn primary" data-i18n="ca.ask.send"></button><button id="askDrop" class="pkm-btn" data-i18n="ca.ask.drop"></button><span id="askIn" class="pkm-muted" role="status"></span></div>
+      </div>
       <div class="ca-row"><button id="hold" class="pkm-btn primary" aria-pressed="false"><span class="codicon codicon-mic" aria-hidden="true"></span><span data-i18n="ca.hold"></span></button></div>
       <div class="ca-row">
         <label id="freeRow" class="pkm-check"><input id="free" type="checkbox" role="switch"><span data-i18n="ca.free"></span></label>
@@ -93,6 +99,7 @@
     </footer>
   </main>
   <script src="call-level.js"></script>
+  <script src="call-ask.js"></script>
   <script src="call.js"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 import { type PkmEvent, type PluginContext } from "@pkm/sdk";
 import type { Mind, MindEvent } from "./core/conversation.js";
 
-export type Target = { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
+export type Target = /** The one Chat that is always there (`manager.ts`). */ { kind: "manager" } | { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
 export interface Callee extends Mind {
   readonly name: string;
   readonly kind: "chat" | "room";

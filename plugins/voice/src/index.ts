@@ -16,6 +16,7 @@ import { plain } from "./core/text.js";
 import { Calls, lookOf } from "./calls.js";
 import type { CallTools } from "./call.js";
 import { Engine } from "./engine/client.js";
+import { hasManager, ManagerCallee } from "./manager.js";
 import { actsUnasked, ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
 import { Here, type Machine, machines, OtherMachine, Windows } from "./outputs.js";
 import { bytesOf, catalog, install, installed, mb, type Model, modelOf, MODELS, partsOf, pathsFor, possible, remove, type Use } from "./parts.js";
@@ -37,7 +38,7 @@ const DEFAULTS: Settings = { on: false, silent: false, needs: true, done: true, 
 interface Source { id: string; label: string; state: "pending" | "allowed" | "blocked"; approval?: string }
 const PER_MINUTE = 6;
 
-export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; /** Pretend engines, by model: these count as installed. */ engines?: Partial<Record<Model["id"], Engine>>; takeBackMs?: number; holdMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
+export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; /** Pretend engines, by model: these count as installed. */ engines?: Partial<Record<Model["id"], Engine>>; takeBackMs?: number; holdMs?: number; /** Hands-free with the manager: the silence that ends a message. */ gatherMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
 let options: Options = {};
 /** For tests. */
 export const useOptions = (o: Options) => { options = o; };
@@ -45,6 +46,9 @@ export { Announcer, within } from "./core/announcer.js";
 export { firstSentence, joined, secret, toRead } from "./core/brief.js";
 export { codeOf, languageOf, speaksLanguage, voiceLanguage, weigh } from "./core/language.js";
 export { phrase } from "./core/phrases.js";
+export { lastSentence, ReadBack, saysDone } from "./core/readback.js";
+export { leastSure } from "./engine/sure.js";
+export { ManagerCallee } from "./manager.js";
 export { plain, Sentences } from "./core/text.js";
 export { speakNumbers } from "./core/numbers.js";
 export { Front } from "./engine/front.js";
@@ -88,7 +92,7 @@ export class Service {
     const engine = (m: Model) => options.engines?.[m.id] ?? new Engine(path.join(dist, "engine.js"), () => pathsFor(ctx, m), line => ctx.log.warn(line));
     this.locals = MODELS.filter(m => m.use === "voice").map(m => new LocalVoice(m, engine(m)));
     for (const m of MODELS) if (m.use === "listen") this.ears.set(m.id, engine(m));
-    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), hear: pcm => this.hear(pcm), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs });
+    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), hear: pcm => this.hear(pcm), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs, joinMs: options.gatherMs });
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
       { can: lang => !!this.localFor(lang), wav: async (text, lang) => toWav(await this.localFor(lang)!.speak(text, { speed: this.settings.speed, lang })).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
@@ -195,15 +199,20 @@ export class Service {
   }
   /** Who can be called now. */
   async partners() {
-    const [chats, rooms] = await Promise.all([
+    const [chats, rooms, manager] = await Promise.all([
       this.ctx.call<any>("pkm.chat", "list", {}).then(r => (r.chats as any[]).filter(c => !c.trashedAt && !c.worker).slice(0, 60).map(c => ({ id: String(c.id), title: String(c.title ?? "") })), () => null),
       this.ctx.call<any>("pkm.chatroom", "rooms.overview", {}).then(r => Promise.all((r.connections as any[]).slice(0, 20).map(async c => ({ id: String(c.connection), name: String(c.room), members: (await this.ctx.call<{ members: Member[] }>("pkm.chatroom", "members.list", { connection: c.connection }).catch(() => ({ members: [] as Member[] }))).members
-        .filter(m => m.participantId !== c.participantId && nameOf(m) !== c.user && m.present !== false).map(m => ({ name: nameOf(m), agent: m.kind === "agent" })) }))), () => [])]);
-    return { chats, rooms };
+        .filter(m => m.participantId !== c.participantId && nameOf(m) !== c.user && m.present !== false).map(m => ({ name: nameOf(m), agent: m.kind === "agent" })) }))), () => []), hasManager(this.ctx)]);
+    return { chats, rooms, manager };
   }
   async openCall(p: Record<string, unknown>) {
     await this.seen(p.locale);
     const raw = (p.target ?? {}) as { kind?: unknown; id?: unknown; member?: unknown }, id = str(raw.id, 200), zh = (this.uiLang() ?? (String(p.locale ?? "").startsWith("zh") ? "zh" : "en")) === "zh";
+    // Whom he always talks to: nothing to choose. It cannot be set to act without asking.
+    if (raw.kind === "manager") {
+      if (!await hasManager(this.ctx)) throw new PkmCallError("failed", "This PKM has no manager yet.", "no-manager");
+      return this.calls.open({ kind: "manager" }, zh ? "管家" : "Manager", lookOf(p.look), str(p.locale, 20) || (zh ? "zh-hans" : "en"));
+    }
     if (raw.kind !== "room" && raw.kind !== "chat" || raw.kind === "room" && !id) throw new PkmCallError("failed", "target: a Chat or a room", "invalid");
     const who = await this.partners(), at = new Date().toLocaleString(zh ? "zh-CN" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     if (raw.kind === "chat" && !who.chats) throw new PkmCallError("failed", "PKM Chat is not there.", "no-chat");
@@ -387,7 +396,7 @@ export class Service {
   }
   /** What every PKM window shows while something is said. */
   /** What a Chat answers in a call was just said there. */
-  inCallWith(chatId: unknown) { const c = this.calls.active?.callee; return c instanceof ChatCallee && c.id === chatId; }
+  inCallWith(chatId: unknown) { const c = this.calls.active?.callee; return (c instanceof ChatCallee || c instanceof ManagerCallee) && c.id === chatId; }
   brief() { const now = this.announcer.now; return { now, silent: this.settings.silent, on: this.settings.on }; }
   async dispose() { this.announcer.silence(); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop())]); }
 }
@@ -562,6 +571,8 @@ export default definePlugin({
   events: {
     "attention.changed": event((s, e) => s.settings.needs && e.kind === "event" ? s.events.needs() : undefined),
     "pkm.chatroom.message": (e: PkmEvent) => RoomCallee.event(e),
+    "pkm.chat.reply.end": (e: PkmEvent) => ManagerCallee.event(e),
+    "chat.manager.say": (e: PkmEvent) => ManagerCallee.event(e),
     "pkm.approval.changed": async (e, ctx) => { const s = await serviceOf(ctx), a = e.payload as { owner?: string; state?: string } | undefined;
       // A member's answer in a room is a message for others: it may wait for the user.
       if (e.kind === "event" && a?.owner === "pkm.outbound" && a.state === "pending" && s.calls.active?.callee.kind === "room") s.calls.active.talk.needsClick();

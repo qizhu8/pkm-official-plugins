@@ -10,6 +10,7 @@ import { Decoder, encode } from "./frames.js";
 import { Front } from "./front.js";
 import { weigh } from "../core/language.js";
 import { TURN } from "../core/turns.js";
+import { leastSure } from "./sure.js";
 import { Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 
 /** `asr` and `tts`: a folder and how the model in it is loaded. */
@@ -57,7 +58,9 @@ function recognize(samples: Float32Array): Promise<Read> {
     const stream = addon.createOfflineStream(recognizer);
     addon.acceptWaveformOffline(stream, { samples, sampleRate: RATE });
     const r = JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, stream)), lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1];
-    return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}) };
+    const again = async () => { const s = addon.createOfflineStream(recognizer), more = new Float32Array(samples.length + RATE * 0.3); more.set(samples, RATE * 0.15); addon.acceptWaveformOffline(s, { samples: more, sampleRate: RATE }); return String(JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, s)).text ?? ""); };
+    const sure = await leastSure(r, samples.length / RATE, again);
+    return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}), ...(sure !== undefined ? { sure } : {}) };
   });
   reading = work.catch(() => undefined);
   return work;
