@@ -58,14 +58,7 @@ window.VoiceModels = (() => {
   const use = async (m, on = true) => {
     state = await call("models.use", { id: m.id, ...(on ? {} : { on }) });
     void load();
-    if (m.use === "voice") { const hint = await sample(); if (hint) PKM.toast(hint); }
   };
-  /** One short sentence, so that one hears what was just changed. The newest counts. Gives a hint when nothing may be said now. */
-  let samples = 0;
-  async function sample() {
-    const n = ++samples;
-    try { const r = await call("sample", { locale: PKM.i18n.locale }); return n !== samples ? null : r.hint ? t(`vo.sample.${r.hint}`) : r.ended === "nowhere" ? t("vo.nowhere") : ""; } catch (error) { return n === samples ? plain(error) : null; }
-  }
   /** PKM's colors here, for a page in the browser. */
   function look() {
     const style = document.documentElement.style, vars = {};
@@ -78,18 +71,6 @@ window.VoiceModels = (() => {
     if (ask) return { ask, name };
     return { url, opened: await PKM.call("browser", "", undefined, { url }).then(r => r?.opened === true, () => false) };
   }
-  /** PKM can speak now and the user was never told: one sentence, one click. */
-  function offer(box) {
-    lists.push({ paint() {
-      box.hidden = !state?.offer;
-      if (box.hidden || box.childElementCount && box.lang === PKM.i18n.locale) return;
-      box.lang = PKM.i18n.locale;
-      const answer = patch => async () => { await call("set", patch); if (patch.on) PKM.toast(t("vo.offer.done")); await fresh(); };
-      box.replaceChildren(el("span", { className: "codicon codicon-unmute", ariaHidden: "true" }), el("span", { className: "vm-text", textContent: t("vo.offer") }), el("span", { className: "vm-do" }, button(t("vo.offer.yes"), answer({ on: true }), "pkm-btn primary"), button(t("vo.offer.no"), answer({ offer: false }))));
-    } });
-    lists.at(-1).paint();
-  }
-
   const paint = () => { for (const l of lists) l.paint(); };
   /** One short sentence of this speaker. Before the download: what the model said once, recorded. */
   function hear(m, speaker, label) {
@@ -157,5 +138,5 @@ window.VoiceModels = (() => {
   /** Called with the state after every change. */
   const watch = on => { lists.push({ paint() { if (state) on(state); } }); };
   addEventListener("pkm:locale", () => { for (const l of lists) l.paint(); });
-  return { mount, watch, load, short, name, plain, oops, sample, browse, offer };
+  return { mount, watch, load, short, name, plain, oops, browse };
 })();

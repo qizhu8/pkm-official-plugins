@@ -10,8 +10,8 @@ let rest = Buffer.alloc(0), heard = 0;
 const ears = new Map();
 const send = (m, bytes = Buffer.alloc(0)) => { const j = Buffer.from(JSON.stringify(m)), h = Buffer.alloc(8); h.writeUInt32LE(4 + j.length + bytes.length, 0); h.writeUInt32LE(j.length, 4); process.stdout.write(Buffer.concat([h, j, bytes])); };
 const waits = new Map(); let asks = 0;
-const give = (id, text, sure = 1) => send({ ev: "final", id, text, audioMs: 900, pauseMs: 0, asrMs: 5, sure });
-const final = (id, text) => { if (!ears.get(id)?.second || !text) return give(id, text); const n = `q${++asks}`; waits.set(n, r => give(id, r?.text ?? text, r ? r.sure : 1)); send({ ev: "second", id, second: n, first: { text, sure: 1 } }, Buffer.alloc(40_000)); };
+const give = (id, text, sure = 1, readings) => send({ ev: "final", id, text, audioMs: 900, pauseMs: 0, asrMs: 5, sure, ...(readings ? { readings } : {}) });
+const final = (id, text) => { if (!ears.get(id)?.second || !text) return give(id, text); const n = `q${++asks}`; waits.set(n, r => give(id, r?.text ?? text, r ? r.sure : 1, r?.readings)); send({ ev: "second", id, second: n, first: { text, sure: 1 } }, Buffer.alloc(40_000)); };
 process.stdin.on("data", chunk => {
   rest = Buffer.concat([rest, chunk]);
   while (rest.length >= 4 && rest.length >= 4 + rest.readUInt32LE(0)) {

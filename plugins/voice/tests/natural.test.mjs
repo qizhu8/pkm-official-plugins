@@ -17,7 +17,7 @@ after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 const until = async (what, check, ms = 8000) => { for (const end = Date.now() + ms; ;) { const v = await check(); if (v) return v; if (Date.now() > end) assert.fail(`no ${what} in time`); await new Promise(r => setTimeout(r, 10)); } };
 /** What NVIDIA's tool answers from now on: free and all memory in MB, how busy in percent. */
 const card = (free, total, busy) => { fs.writeFileSync(`${smi}.new`, `#!/bin/sh\necho "00000000:41:00.0, Card, ${free}, ${total}, ${busy}"\n`, { mode: 0o755 }); fs.renameSync(`${smi}.new`, smi); };
-process.env.PKM_VOICE_SMI = smi; process.env.PKM_FAKE_LOG = seen;
+process.env.PKM_VOICE_SMI = smi; process.env.PKM_VOICE_CARD_MS = "20"; process.env.PKM_FAKE_LOG = seen;
 const asked = () => fs.existsSync(seen) ? fs.readFileSync(seen, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : [];
 /** The service with a natural voice chosen, and Matcha (a pretend engine) as the voice from before. */
 async function world(t, more = {}, gpu = "nvidia") {
@@ -170,7 +170,7 @@ test("who speaks is a choice that stays; Hear it plays that speaker, before the 
   await w.say("Hello.");
   assert.equal(asked().filter(m => m.op === "say").at(-1).options.voice_id, "ryan");
   assert.equal((await w.call("models")).models.find(m => m.id === "qwen3-tts").speaker, "ryan");
-  const played = [], window = async () => { const id = await until("offer", () => w.s.announcer.now?.id); assert.equal((await w.call("take", { id, window: "w", can: { audio: true, langs: [] } })).taken, true); const { piece } = await w.call("piece", { id, window: "w", index: 0 }); played.push(piece); await w.call("report", { id, window: "w", state: "started", index: 0 }); await w.call("report", { id, window: "w", state: "done", index: 0 }); };
+  const played = [], window = async () => { const id = await until("offer", () => w.s.aloud.now?.id); assert.equal((await w.call("take", { id, window: "w", can: { audio: true, langs: [] } })).taken, true); const { piece } = await w.call("piece", { id, window: "w", index: 0 }); played.push(piece); await w.call("report", { id, window: "w", state: "started", index: 0 }); await w.call("report", { id, window: "w", state: "done", index: 0 }); };
   const [r] = await Promise.all([w.call("hear", { id: "qwen3-tts", speaker: "vivian", locale: "zh-CN" }), window()]);
   assert.equal(r.ended, "done");
   assert.deepEqual([asked().filter(m => m.op === "say").at(-1).options.voice_id, asked().filter(m => m.op === "say").at(-1).language], ["vivian", "zh"]);
@@ -179,4 +179,23 @@ test("who speaks is a choice that stays; Hear it plays that speaker, before the 
   Object.assign(w, without);
   const n = asked().length, [x] = await Promise.all([without.call("hear", { id: "voxcpm2", locale: "en" }), window()]);
   assert.deepEqual([x.ended, asked().length, Buffer.from(played.at(-1).wav, "base64").length > 60_000], ["done", n, true]);
+});
+
+test("the card is asked by one process for everybody, at most every ten seconds, and not at all when nobody talks", { skip }, async t => {
+  delete process.env.PKM_VOICE_CARD_MS;
+  t.after(() => { process.env.PKM_VOICE_CARD_MS = "20"; });
+  const w = await world(t, { models: ["qwen3-tts", "voxcpm2", "qwen3-asr", "gemma-4"], idle: { idle: 400, watch: 30 } }), runs = path.join(scratch, "runs"), n = () => fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").length : 0;
+  fs.writeFileSync(smi, `#!/bin/sh\nprintf x >> "${runs}"\necho "00000000:41:00.0, Card, 7000, 8000, 3"\n`, { mode: 0o755 });
+  // The page is looked at again and again: no question at all.
+  for (let i = 0; i < 20; i++) await Promise.all([w.call("models"), w.call("state")]);
+  assert.equal(n(), 0);
+  await w.call("card", { id: "qwen3-tts" }, { userAction: true }); await w.call("models.use", { id: "qwen3-tts" });
+  assert.equal(n(), 1, "his click");
+  // Three programs start, and each looks after the card every 30 ms.
+  w.s.better.start(); w.s.tidy.start(); await w.say("Hello.");
+  await until("all three", () => [w.natural, w.s.better, w.s.tidy].every(x => x.engine.state === "ready"));
+  assert.equal(n(), 1);
+  // Nobody talks: all of them end by themselves.
+  await until("their end", () => [w.natural, w.s.better, w.s.tidy].every(x => x.engine.state === "off"));
+  assert.equal(n(), 1);
 });

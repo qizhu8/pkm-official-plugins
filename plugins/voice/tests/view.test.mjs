@@ -7,13 +7,9 @@ import { fileURLToPath } from "node:url";
 import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../ui");
-const settings = { on: true, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, voice: "auto", where: "auto", chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }] };
+const settings = { lend: true, speed: 1, volume: 0.6, voice: "auto" };
 const listening = { active: null, last: null, listens: [] };
-const STATES = {
-  server: { settings, now: null, problem: null, needsClick: false, here: null, noVoice: [], machines: [], sources: [{ id: "plugin:pkm.teams", label: "pkm.teams", state: "allowed" }, { id: "mcp:external", label: "external", state: "pending" }], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: null },
-  linked: { settings, now: { id: "v", text: "语气研究问：目标对吗？", kind: "announcement", index: 0, total: 1, paused: false, where: "machine:DESKTOP" }, problem: null, needsClick: false, here: null, noVoice: [], machines: [{ hostId: "pc", alias: "DESKTOP", os: "win32", online: true }], sources: [], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: 300 },
-  windows: { settings: { ...settings, silent: true, chats: [] }, now: null, problem: null, needsClick: false, here: { voices: [{ name: "Huihui", langs: ["zh-CN"] }], problem: null }, noVoice: [], machines: [], sources: [], call: listening, quietNow: false, microphone: "known", firstSoundMs: 700 },
-};
+const NOW = { settings, now: null, problem: null, needsClick: false, here: null, noVoice: [], call: listening, firstSoundMs: null }, STATES = { server: NOW, windows: { ...NOW, here: { problem: null } } };
 async function shots(page, name, width, height = 1500) {
   if (!process.env.PKM_UI_SHOTS) return;
   await page.setViewportSize({ width, height });
@@ -27,24 +23,17 @@ async function shots(page, name, width, height = 1500) {
     await page.screenshot({ path: path.join(process.env.PKM_UI_SHOTS, `${name}-${kind}.png`), fullPage: true });
   }
 }
-for (const [name, state, locale, width, where] of [["server", STATES.server, "en-US", 900, /from an open PKM window/], ["linked", STATES.linked, "zh-CN", 340, /声音从 DESKTOP 出来/], ["windows", STATES.windows, "en-US", 340, /from this computer, even when no PKM window is open/], ["off", { ...STATES.windows, settings: { ...settings, on: false } }, "zh-CN", 900, /声音从这台电脑出来/]])
-  test(`the page: ${name}, ${width} px`, { skip: needsBrowser }, async t => {
-    const calls = [], page = await openView(t, ui, { width, locale, capability: (_c, method, args) => { calls.push([method, args]); return method === "chats" ? { chats: [{ id: "c1", title: "x" }, { id: "c2", title: "Diary" }] } : state; } });
-    await page.waitForFunction(() => document.getElementById("where").textContent);
-    assert.match(await page.locator("#where").innerText(), where);
-    assert.equal(await overflow(page), 0);
-    await shots(page, `${name}-short`, width);
-    // The rest is behind one line; somebody who asks to speak is not.
-    assert.equal(await page.locator("#place").isVisible(), false);
-    assert.equal(await page.locator("#sources").isVisible(), name === "server");
+for (const [locale, width] of [["en-US", 900], ["zh-CN", 340]])
+  test(`the page, ${width} px: when PKM speaks and listens, and nothing that would let it speak by itself`, { skip: needsBrowser }, async t => {
+    const calls = [], page = await openView(t, ui, { width, locale, capability: (_c, method, args) => { calls.push([method, args]); return NOW; } });
     await page.locator("#more > summary").click();
-    assert.equal(await page.locator("#machinesRow").isVisible(), !!state.here);
-    if (name === "server") {
-      await page.locator("#addChat").selectOption("c2");
-      await page.locator("#needs").click();
-      assert.deepEqual(calls.filter(c => c[0] === "set").map(c => c[1]), [{ chat: { id: "c2", title: "Diary", on: true } }, { needs: false }]);
-    }
-    await shots(page, name, width);
+    const text = await page.locator("body").innerText();
+    assert.match(text, width > 600 ? /speaks and listens only in a call, and when you click a microphone/ : /只在通话中说话和听你说/);
+    assert.doesNotMatch(text, /Let PKM speak|Say something|Silence|Quiet hours|needs you|让 PKM 说话|说一句|静音|安静时段/);
+    await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight"); await page.waitForTimeout(100);
+    assert.deepEqual([calls.filter(c => c[0] === "set").map(c => c[1]), calls.filter(c => !["set", "state", "models", "vscode.state", "status"].includes(c[0]))].map(x => JSON.stringify(x)), ['[{"speed":1.1}]', "[]"], "a slider makes no sound");
+    assert.equal(await overflow(page), 0);
+    await shots(page, `page-${width}`, width);
   });
 
 const partners = { chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }], rooms: [{ id: "r1", name: "Design", members: [{ name: "Bob", agent: false }, { name: "Ada", agent: true }] }] };
@@ -67,7 +56,7 @@ for (const [width, locale] of [[900, "en-US"], [340, "zh-CN"]])
 test("talking is always reachable: from Settings where PKM lists no Talk and has no Manager; else it is not shown twice", { skip: needsBrowser }, async t => {
   for (const [talk, manager, shown] of [[false, false, true], [true, false, false], [false, true, false]]) {
     const calls = [], page = await openView(t, ui, { width: 420, locale: talk ? "en-US" : "zh-CN", call: name => name === "speak" ? { available: true, talk } : {}, capability: (_c, method, args) => { calls.push([method, args]); return method === "chats" ? { chats: [] } : method === "call.partners" ? { ...partners, manager } : method === "call.open" ? { url: "http://127.0.0.1:47880/#c=abc" } : STATES.server; } });
-    await page.waitForFunction(() => document.getElementById("where").textContent);
+    await page.locator("#farCard").waitFor({ state: "attached" });
     if (!shown) { await page.waitForTimeout(400); assert.equal(await page.locator("#talkCard").isVisible(), false, `${talk} ${manager}`); continue; }
     await page.locator("#who").selectOption("chat:c1");
     await page.locator("#open").click();
@@ -78,11 +67,9 @@ test("talking is always reachable: from Settings where PKM lists no Talk and has
   }
 });
 
-test("Talk: the offer to let PKM speak is one click; what is not here yet is fetched in Settings; the manager comes first", { skip: needsBrowser }, async t => {
-  const sets = [], page = await openView(t, ui, { width: 420, file: "talk.html", capability: (_c, method, args) => { if (method === "set") sets.push(args); return method === "models" ? { possible: true, offer: !sets.length, system: null, models: [{ ...MODEL, installed: false }] } : method === "call.partners" ? { ...partners, manager: true } : { active: null }; } });
-  await page.locator("#offer").getByRole("button", { name: "Switch on" }).click();
-  await page.locator("#offer").waitFor({ state: "hidden" });
-  assert.deepEqual(sets, [{ on: true }]);
+test("Talk: what is not here yet is fetched in Settings; the manager comes first", { skip: needsBrowser }, async t => {
+  const page = await openView(t, ui, { width: 420, file: "talk.html", capability: (_c, method) => method === "models" ? { possible: true, system: null, models: [{ ...MODEL, installed: false }] } : method === "call.partners" ? { ...partners, manager: true } : { active: null } });
+  await page.waitForFunction(() => document.getElementById("who").value === "manager:");
   assert.equal(await page.locator("#who").inputValue(), "manager:");
   await page.evaluate(() => addEventListener("message", e => { if (e.data?.type === "pkm.open") window.went = e.data.route; }));
   await page.getByRole("button", { name: "Get a language" }).click();
@@ -142,7 +129,7 @@ const natural = (more = {}, card = {}) => [["qwen3-tts", "Qwen3-TTS 1.7B CustomV
   card: { there: true, needGb, ...card }, speakers: names.map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, warm, gentle", "zh-hans": "女声，温柔" } })), speaker: names[0].toLowerCase(), ...more[id] }));
 /** Settings › Voice with the two natural voices; `answer` says what the plugin tells about the card. */
 async function withNatural(t, { more, card, answer = { ok: true }, locale = "en-US", width = 900 } = {}) {
-  const w = { calls: [], models: natural(more, card) }, matcha = { ...MODEL, id: "matcha", use: "voice", installed: true, inUse: !w.models.some(m => m.inUse), name: "Matcha-TTS", speakers: ["Mei", "Lan", "Bo", "Xi"].map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, low, calm", "zh-hans": "女声，低沉从容" } })), speaker: "mei" }, all = () => ({ possible: true, offer: false, system: null, models: [matcha, ...w.models] });
+  const w = { calls: [], models: natural(more, card) }, matcha = { ...MODEL, id: "matcha", use: "voice", installed: true, inUse: !w.models.some(m => m.inUse), name: "Matcha-TTS", speakers: ["Mei", "Lan", "Bo", "Xi"].map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, low, calm", "zh-hans": "女声，低沉从容" } })), speaker: "mei" }, all = () => ({ possible: true, system: null, models: [matcha, ...w.models] });
   w.page = await openView(t, ui, { width, locale, capability: (c, method, args) => {
     if (c === "pkm.setup") { if (method === "run") w.calls.push(["run", args.choice]); return { steps: [] }; }
     if (["card", "hear", "speaker"].includes(method)) w.calls.push([method, args.id, args.speaker]);
@@ -160,7 +147,7 @@ test("understanding with a graphics card: one short row that is recommended, one
     if (c === "pkm.setup") return { steps: [] };
     if (method === "set") { sets.push(args); return { ...STATES.windows, settings: { ...STATES.windows.settings, ...args } }; }
     if (method === "models.use") used.push(args);
-    const models = { possible: true, offer: false, system: null, models: [{ ...MODEL, installed: true, inUse: !installed, helps: installed }, { ...MODEL, id: "sense-voice", installed: true, inUse: false }, { ...card, id: "qwen3-asr", use: "listen", name: "Qwen3-ASR 1.7B (8 bit)", installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "gemma-4", use: "write", name: "Gemma 4 E4B (4 bit)", megabytes: 4221, installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "qwen4-35b", use: "think", name: "Qwen4 35B-A3B (4 bit)", megabytes: 35_190, installed, inUse: installed, card: { there, needGb: 23 } }] };
+    const models = { possible: true, system: null, models: [{ ...MODEL, installed: true, inUse: !installed, helps: installed }, { ...MODEL, id: "sense-voice", installed: true, inUse: false }, { ...card, id: "qwen3-asr", use: "listen", name: "Qwen3-ASR 1.7B (8 bit)", installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "gemma-4", use: "write", name: "Gemma 4 E4B (4 bit)", megabytes: 4221, installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "qwen4-35b", use: "think", name: "Qwen4 35B-A3B (4 bit)", megabytes: 35_190, installed, inUse: installed, card: { there, needGb: 23 } }] };
     return method === "models" ? models : method === "chats" ? { chats: [] } : { ...STATES.windows, ...models };
   } });
   const fresh = await open(true, false), row = fresh.locator('#listens li[data-model="qwen3-asr"]');
@@ -219,7 +206,7 @@ test("natural voices, after the download: who speaks, each with its own Hear it;
   }
 });
 
-test("the sliders: the number moves along, letting go saves and then plays one sample; a hint instead; no raw error", { skip: needsBrowser }, async t => {
+test("the sliders: the number moves along, letting go saves, without a sound; no raw error", { skip: needsBrowser }, async t => {
   const w = await changed(t, MODEL.bytes, { order: [] }), { page } = w, slider = page.locator("#volume");
   await page.locator("#more > summary").click();
   await slider.scrollIntoViewIfNeeded();
@@ -231,11 +218,10 @@ test("the sliders: the number moves along, letting go saves and then plays one s
   assert.deepEqual(w.order, [], "nothing while dragging");
   await page.mouse.up();
   await page.waitForTimeout(200);
-  assert.deepEqual(w.order, ["set", "sample"]);
-  w.hint = "silent"; await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight");
-  await page.getByText("Silence is on").waitFor();
+  assert.deepEqual(w.order, ["set"]);
+  await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator("#speedNow").innerText(), "1.1×");
-  w.fail = "ENOENT: no such file or directory, open 'C:\\\\x'"; await page.locator("#needs").click();
+  w.fail = "ENOENT: no such file or directory, open 'C:\\\\x'"; await page.locator("#speed").press("ArrowRight");
   await page.getByText("That did not work. Try again.").waitFor();
   assert.doesNotMatch(await page.locator("body").innerText(), /ENOENT/);
 });
@@ -274,7 +260,7 @@ test("his other computer with a graphics card: one switch, where he is heard, wh
     const page = await openView(t, ui, { width, locale, capability: (c, method, args) => {
       if (c === "pkm.setup") return { steps: [] };
       if (method === "far") { asked.push(args); far = args.on === false ? { ...none, offers: [offer] } : { ...none, chosen: { ...chosen, voice: args.voice ?? true } }; }
-      return method === "models" ? { possible: true, offer: false, system: null, models: [] } : method === "chats" ? { chats: [] } : { ...STATES.windows, far };
+      return method === "models" ? { possible: true, system: null, models: [] } : method === "chats" ? { chats: [] } : { ...STATES.windows, far };
     } }), box = page.locator("#farCard"), again = async f => { far = f; await page.evaluate(() => dispatchEvent(new Event("pkm:locale"))); };
     await box.waitFor();
     assert.match(await box.innerText(), zh ? /用 A6000-CG2 来听和说[\s\S]*全程加密/ : /Listen and speak with A6000-CG2[\s\S]*encrypted/);

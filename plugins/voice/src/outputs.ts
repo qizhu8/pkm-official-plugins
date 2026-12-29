@@ -1,18 +1,12 @@
 /**
- * Where the sound comes out. Three ways, all behind the same interface:
- *
- * - `here`: this computer itself, without any window. The main way when PKM runs on the user's own Windows or macOS.
- * - `machine`: PKM on this server hands the words to PKM on the user's computer (Portal, only machines marked Mine),
- *   which says them there. The main way for a server: no window is needed.
- * - `window`: a PKM tab in VS Code or the browser. It is on the user's computer also when PKM is not.
- *
- * Never twice: an output that answers anything but `not-here` ends the search (`announcer.ts`), and a window has to ask
- * for the words by an id that is given out once.
+ * Where a text the user clicked is read aloud: `here`, by this computer itself, or in the `window` he clicked in, which is on his computer
+ * also when PKM is not. Never twice: an output that answers anything but `not-here` ends the search (`core/aloud.ts`), and a window has to
+ * ask for the words by an id that is given out once. The sound of a call goes to its own page (`call.ts`).
  */
 import type { PluginContext } from "@pkm/sdk";
-import type { Ended, Output, Speech } from "./core/announcer.js";
+import type { Ended, Output, Speech } from "./core/aloud.js";
 import type { Player } from "./voices.js";
-import { codeOf, type Lang, voiceLanguage, weigh } from "./core/language.js";
+import { codeOf, type Lang, voiceLanguage } from "./core/language.js";
 import { NoVoice } from "./voices.js";
 import { louder, msOf, type Pcm } from "./wav.js";
 
@@ -148,32 +142,5 @@ export async function machines(ctx: PluginContext): Promise<Machine[]> {
       ctx.call<{ peerTrust: Record<string, { ownership: string }> }>("pkm.portal", "trust.list", {}, { deadlineMs: 5000 })]);
     return nodes.flatMap(n => { const hostId = n.identity?.hostId ?? n.hostId; return hostId && hostId !== self?.hostId && trust.peerTrust[hostId]?.ownership === "mine" ? [{ hostId, alias: n.identity?.alias ?? n.alias ?? hostId, os: n.identity?.os ?? n.os, online: n.presence === "online" }] : []; });
   } catch { return []; }
-}
-export type PeerAnswer = { state: "taken" | "off" | "silent" | "quiet" | "no-voice" | "known" };
-export class OtherMachine implements Output {
-  readonly id: string;
-  constructor(private readonly ctx: PluginContext, private readonly machine: Machine) { this.id = `machine:${machine.alias}`; }
-  private async call(args: Record<string, unknown>): Promise<PeerAnswer> {
-    const r = await this.ctx.call<{ result: { content?: Array<{ text?: string }> } }>("pkm.portal", "plugin.call", { node: this.machine.hostId, tool: "voice_say", arguments: args, waitMs: 8000 }, { deadlineMs: 12_000 });
-    return JSON.parse(r.result?.content?.[0]?.text ?? "{}");
-  }
-  async play(speech: Speech, { signal }: Control): Promise<Ended> {
-    let answer: PeerAnswer;
-    try { answer = await this.call({ op: "say", id: speech.id, sentences: speech.sentences, lang: speech.lang, kind: speech.kind, keys: speech.keys, ...(speech.title ? { title: speech.title } : {}) }); }
-    // No answer in time: it may be speaking right now. Better silence than twice.
-    catch (error) { return (error as { outcome?: string }).outcome === "dispatched-unresolved" ? "unknown" : "not-here"; }
-    if (answer.state === "off" || answer.state === "no-voice") return "not-here";
-    // Quiet hours and Silence of that computer count: the user is there.
-    if (answer.state !== "taken") return "done";
-    if (signal.aborted) { void this.call({ op: "stop", id: speech.id }).catch(() => undefined); return "stopped"; }
-    // That machine has its own line; about as long as it speaks, Stop here reaches it.
-    const ms = speech.sentences.reduce((n, s) => n + 600 + weigh(s) * 220, 0);
-    return new Promise(resolve => {
-      const end = (e: Ended) => { clearTimeout(t); signal.removeEventListener("abort", stop); resolve(e); };
-      const stop = () => { void this.call({ op: "stop", id: speech.id }).catch(() => undefined); end("stopped"); };
-      const t = setTimeout(() => end("done"), Math.min(ms, 30 * 60_000));
-      signal.addEventListener("abort", stop, { once: true });
-    });
-  }
 }
 export { msOf };

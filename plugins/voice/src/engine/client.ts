@@ -11,8 +11,8 @@ import type { Speaker } from "../speakers.js";
 export interface Sound { pcm: Buffer; rate: number; ms: number; madeMs: number }
 export type EarEvent = { ev: "start" } | /** The process ended: no more from this one. */ { ev: "gone" } | /** All that was said before `flush` has its text. */ { ev: "flushed" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
 export interface Ear { push(pcm16: Uint8Array): void; mode(mode: "free" | "hold"): void; hold(down: boolean): void; /** PKM's own voice is playing. */ speaking(on: boolean): void; drop(): void; /** The end, without waiting for a pause: answered by `flushed`. */ flush(): void; /** What to expect from now on; "auto": the model finds out. For all ears of this model. */ language(lang: string): void; close(): void }
-/** The models take about two seconds to load: worth keeping for the next sentence, not for the next hour. */
-const IDLE_MS = 90_000;
+/** The models take about two seconds to load: worth keeping for the next sentence. */
+const IDLE_MS = 15_000;
 const outside = new AsyncResource("pkm.voice.engine");
 /** Reads a sentence again, better; null: it cannot now. */
 export type Second = (pcm: Buffer, first: Read) => Promise<Read | null>;
@@ -22,6 +22,8 @@ export class Engine {
   state: "off" | "starting" | "ready" | "failed" = "off";
   problem: string | null = null;
   readyMs = 0;
+  /** Somebody is in a call: it stays although nothing is said for a while. */
+  wanted: () => boolean = () => false;
   private child: ChildProcess | null = null;
   private ready: Promise<void> | null = null;
   private next = 1;
@@ -93,7 +95,7 @@ export class Engine {
   /** Used now: stop only after a while without use, and never during a call. */
   private touch() {
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => { if (this.ears.size || this.waiting.size) return this.touch(); this.stop(); }, IDLE_MS);
+    this.idle = setTimeout(() => { if (this.ears.size || this.waiting.size || this.wanted()) return this.touch(); this.stop(); }, IDLE_MS);
     this.idle.unref?.();
   }
 

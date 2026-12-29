@@ -20,7 +20,6 @@
   $("set").onclick = () => parent.postMessage({ type: "pkm.open", route: "pkm.voice/voice" }, "*");
   addEventListener("message", e => { if (e.source === parent && e.data?.type === "pkm.surface") { card.want(String(e.data.surface ?? "")); void card.load(); } });
   addEventListener("pkm:locale", render);
-  VoiceModels.offer($("offer"));
   VoiceModels.watch(s => {
     const of = use => s.models.filter(m => m.use === use && m.installed).sort((a, b) => b.inUse - a.inUse), hears = of("listen")[0], speaks = [...new Set([...(s.system?.languages ?? []), ...of("voice").flatMap(m => m.languages)])];
     $("set-row").hidden = false;

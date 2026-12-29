@@ -6,7 +6,7 @@ import type { Lang } from "../core/language.js";
 import { Terms } from "../core/terms.js";
 import { encode } from "../engine/frames.js";
 import type { Read } from "../engine/listen.js";
-import { readAgain } from "../hearing.js";
+import { readAgain, readShort } from "../hearing.js";
 import type { CardEar } from "../natural/ear.js";
 import { type Coder, fromAdpcm, toAdpcm } from "../natural/shape.js";
 import type { Tidy } from "../natural/tidy.js";
@@ -20,7 +20,7 @@ export const POLL_MS = 1500;
 const MOST_PARTS = 12, KEPT_MS = 20_000, SPOKEN_MS = 60_000, MOST_SAYING = 8;
 export interface Can { ear: boolean; tidy: boolean; voice: { name: string; languages: readonly string[] } | null; /** It has a card, whatever is set up. */ card: boolean }
 export interface Lender {
-  allowed(): boolean; can(): Promise<Can>; better(): CardEar | null; tidy(): Tidy | null; wakeVoice(): void;
+  allowed(): boolean; can(): Promise<Can>; better(): CardEar | null; tidy(): Tidy | null; wakeVoice(): void; /** He talks there: the programs stay for a minute more. */ awake(): void; asleep(): void;
   /** A sentence with the natural voice; `null`: all of it was said. `patient`: nobody waits for its first sound. */
   speak(text: string, how: { lang: Lang; speed: number; patient: boolean }, group: string, on: (pcm: Buffer, rate: number) => void): Promise<Left | null>; hush(group: string): void;
 }
@@ -48,7 +48,8 @@ export class Lend {
     for (const [k, v] of this.parts) if (now - v.at > KEPT_MS) this.parts.delete(k);
     for (const [k, v] of this.said) if (now - v.at > SPOKEN_MS) { w.hush(k); this.said.delete(k); }
     switch (m.op) {
-      case "wake": w.better()?.start(); w.tidy()?.start(); if (m.voice === true) w.wakeVoice(); return { head: { can: await w.can() } };
+      case "over": w.asleep(); return { head: {} };
+      case "wake": w.awake(); w.better()?.start(); w.tidy()?.start(); if (m.voice === true) w.wakeVoice(); return { head: { can: await w.can() } };
       case "hear": {
         const part = Number(m.part), of = Number(m.of);
         if (!(Number.isInteger(part) && of >= 1 && of <= MOST_PARTS && part >= 0 && part < of)) return { head: {} };
@@ -58,7 +59,8 @@ export class Lend {
         this.parts.delete(id);
         const f = m.first ?? {}, first: Read = { text: String(f.text ?? "").slice(0, 4000), ...(typeof f.lang === "string" ? { lang: f.lang } : {}), ...(typeof f.sure === "number" ? { sure: f.sure } : {}) };
         const names = Array.isArray(m.names) ? m.names.filter((n: unknown): n is string => typeof n === "string").slice(0, 200) : [];
-        return { head: { read: await readAgain(w.better(), w.tidy(), fromAdpcm(Buffer.concat(have.list)), first, new Terms(names), String(m.wishes ?? "").slice(0, 1500), Math.min(5000, Math.max(200, Number(m.wait) || 1500))) } };
+        const pcm = fromAdpcm(Buffer.concat(have.list)), wait = Math.min(5000, Math.max(200, Number(m.wait) || 1500));
+        return { head: { read: m.answer === true ? await readShort(w.better(), pcm, first, wait) : await readAgain(w.better(), w.tidy(), pcm, first, new Terms(names), String(m.wishes ?? "").slice(0, 1500), wait) } };
       }
       case "say": {
         const text = String(m.text ?? "").slice(0, 600), s: Saying = { pieces: [], odd: Buffer.alloc(0), coder: { value: 0, index: 0 }, over: false, left: null, wake: () => undefined, at: now };

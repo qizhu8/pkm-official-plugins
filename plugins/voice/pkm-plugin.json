@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "语音"
   },
-  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.4.0-beta.7",
+  "description": "Optional (Preview): talk with PKM. Call it from PKM Chat: a page opens in your browser, and it speaks and listens there. Or click the microphone in an input and your words appear in it. It reads a reply aloud when you click for it, and by itself it says nothing. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+  "version": "0.4.0-beta.8",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -27,7 +27,6 @@
   "requires": {
     "capabilities": {
       "pkm.kernel": 1,
-      "pkm.approvals": 1,
       "pkm.process": {
         "major": 1,
         "optional": true
@@ -37,10 +36,6 @@
         "optional": true
       },
       "pkm.gc": {
-        "major": 1,
-        "optional": true
-      },
-      "pkm.attention": {
         "major": 1,
         "optional": true
       },
@@ -60,7 +55,6 @@
     }
   },
   "privileges": [
-    "approvals",
     "process"
   ],
   "permissions": {
@@ -90,24 +84,7 @@
     ],
     "subscribe": [
       {
-        "topic": "attention.changed",
-        "wake": true
-      },
-      {
-        "topic": "pkm.approval.changed",
-        "wake": true
-      },
-      {
-        "topic": "chat.session.idle",
-        "wake": true
-      },
-      {
-        "topic": "workflows.actions.run",
-        "wake": true
-      },
-      {
-        "topic": "agent.session.message",
-        "wake": true
+        "topic": "pkm.approval.changed"
       },
       {
         "topic": "pkm.chatroom.message"
@@ -123,25 +100,25 @@
   "setup": {
     "gives": [
       {
-        "en": "PKM tells you aloud when something needs you, or when a long Chat or a job finished or failed.",
-        "zh-hans": "有事需要你，或者较长的对话、作业完成或失败时，PKM 会说出来。"
+        "en": "Talk with PKM in a call: a page opens in your browser. It speaks and listens only there.",
+        "zh-hans": "和 PKM 通话：在浏览器里打开一个页面。只有在那里它才说话和听你说。"
       },
       {
-        "en": "It reads a reply or a text aloud, with Pause, Stop and speed.",
-        "zh-hans": "朗读回复或文字，可以暂停、停止、调整速度。"
+        "en": "Dictate: click the microphone in PKM Chat's input, your words appear in it.",
+        "zh-hans": "语音输入：点一下 PKM 对话输入框里的麦克风，你说的话就会变成文字。"
       },
       {
-        "en": "Dictate: click the microphone in PKM Chat's input, your words appear in it. An older PKM has the page Talk instead: a call with a Chat, in your browser.",
-        "zh-hans": "语音输入：点一下 PKM 对话输入框里的麦克风，你说的话就会变成文字。较早的 PKM 用“通话”页面代替：在浏览器里和一个对话说话。"
+        "en": "It reads a reply aloud when you click its loudspeaker.",
+        "zh-hans": "点一下回复下面的喇叭，它就朗读这条回复。"
       }
     ],
     "why": {
-      "en": "Everything is spoken and heard on your own machines. No cloud. The microphone opens only when you click it, and you see that it is open.",
-      "zh-hans": "听和说都在你自己的机器上完成，不用云服务。只有你点了麦克风它才会打开，开着时看得见。"
+      "en": "Everything is spoken and heard on your own machines. No cloud. Outside of a call PKM says nothing by itself, and the microphone opens only when you click it.",
+      "zh-hans": "听和说都在你自己的机器上完成，不用云服务。不在通话时 PKM 不会自己说话，只有你点了麦克风它才会打开。"
     },
     "next": {
-      "en": "Settings › Voice: switch it on and press Say something. In PKM Chat: click the microphone and speak. An older PKM: Talk.",
-      "zh-hans": "在 设置 › 语音 里打开它，再按“说一句”。在 PKM 对话里点一下麦克风，直接说话。较早的 PKM 请用“通话”。"
+      "en": "In PKM Chat: click the phone beside the microphone and speak. An older PKM: Talk.",
+      "zh-hans": "在 PKM 对话里点麦克风旁边的电话，直接说话。较早的 PKM 请用“通话”。"
     },
     "steps": [
       {
@@ -376,8 +353,8 @@
         "kind": "view",
         "id": "voice",
         "text": {
-          "en": "Settings › Voice: what PKM says, when, where and how.",
-          "zh-hans": "设置 › 语音：PKM 说什么、什么时候说、在哪里说、怎么说。"
+          "en": "Settings › Voice: which voice speaks in a call, and what PKM understands.",
+          "zh-hans": "设置 › 语音：通话时用哪个声音，PKM 听得懂什么。"
         }
       },
       {
@@ -391,8 +368,8 @@
       {
         "kind": "background",
         "text": {
-          "en": "Nothing runs until something is said or you click the microphone. The voice and listening end about two minutes later.",
-          "zh-hans": "没有要说的、你也没点麦克风时，什么都不运行。用完约两分钟后，语音进程结束。"
+          "en": "Nothing runs outside of a call, unless you click a microphone or have a text read. Seconds after that the models end.",
+          "zh-hans": "不在通话、你也没点麦克风或朗读时，什么都不运行。用完几秒后，模型就退出。"
         }
       }
     ],
@@ -446,37 +423,9 @@
         "titles": {
           "zh-hans": "语音：停止说话"
         }
-      },
-      {
-        "id": "silence",
-        "title": "Voice: Silence on or off",
-        "titles": {
-          "zh-hans": "语音：静音开或关"
-        }
       }
     ],
     "tools": [
-      {
-        "name": "voice_say",
-        "description": "Internal: PKM on another of the user's own machines lets this computer speak (called by PKM's Portal only; refused otherwise).",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "op": {
-              "type": "string",
-              "enum": [
-                "say",
-                "stop"
-              ]
-            }
-          },
-          "required": [
-            "op"
-          ]
-        },
-        "authorizes": true,
-        "mcpDeferred": true
-      },
       {
         "name": "voice_far",
         "description": "Internal: PKM on another of the user's own machines uses this computer's graphics card to listen and speak (called by PKM's Portal only; refused otherwise).",
@@ -510,26 +459,26 @@
     "assets/vox-m1.wav": "7eaa842fa15e7fba5833c18de6e2993efc16b80e3ca8b02fd5a6d9c4456e1b5a",
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
-    "dist/engine.js": "277f8124123c5a0bc8a1219bb9ce21c85b52aebb8907ce81cf7866e6099a7c65",
-    "dist/index.js": "8d5ed6b6268f60e44c057599a94e79acbcdef315d070ae1327d0fc9256fa7cd4",
+    "dist/engine.js": "f3760814dafc6328b95ed32a85cc5b80745cc2daec647325bf4e9b6ce0f0875e",
+    "dist/index.js": "d22a266c0fd18b247edc95da4d6267e317a9e834bc6d2da3276759528f32a7b0",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
-    "ui/app.js": "be987b29b5b0caadee70ace957c2eae7b3e46817c9cd0c39e8d60413a50f8b7b",
+    "ui/app.js": "a94539c6d5ded1e75f2167d3246654e22ea8d15539fd3b1f3eb727acdcf51805",
     "ui/call-ask.js": "34a6d6676282a1598f76867eb1dad6b46cc9f3bae6793cff2c0685303a7ea6f6",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "a367701a3cf4919e631fd2eda8942f3614ea182725c5a8531711430fda7e9109",
     "ui/call.js": "55a89f99d1729ada2887632a0da076c954bca772208022b33fec07af5dfdd0d6",
-    "ui/index.html": "5bb5e88828652c1375164a165efe4b4b9736ec4c3ba136629bcf84a9126db6ce",
-    "ui/locales/en.js": "0484dc2744df028c64d0a5bfe38be436cf7536f5567e430979a8809e7c0772ec",
-    "ui/locales/zh-hans.js": "84d632a0cffeb8e5f5b81fc5d9e776a4b30b47a5ba42bc9d064949d825a79561",
-    "ui/models.js": "96be099f30f8aec4c3798fbb8c2f04e46cc26987413a5ff69a68af2cf091796c",
+    "ui/index.html": "6b05cb57e9cbbf032f9018bb0f2cb9b198d1f28c903a78bab5f988e339c24d9f",
+    "ui/locales/en.js": "bec80e5ae57a8bf63178c18fb2d4009f1fdd95fd4a9ea64ba17748f83d90bee4",
+    "ui/locales/zh-hans.js": "4b45912d7ec6363da095f65678b81f240bee4453e223dce93303c80402f67101",
+    "ui/models.js": "1946e4be1d8b907cd61aba13f0d698cfcdee62de585f63b956d91b86227dbd03",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
     "ui/talk-card.js": "8fa165983595079a1c9e2b14cda45a854fb20cb6749d0979fb8ca89f30bee521",
-    "ui/talk.html": "13c44ea3ed7b07a44c2ea7ebf76ede1af95c8e6923375ed753260b02bb623862",
-    "ui/talk.js": "989e4a17b35da4986b83879ec87946625677b754286247b0d1301574a1088822",
+    "ui/talk.html": "a08bb0907d112064c433e18647278f1f867d263a57d665a21104e0bfb9d9e747",
+    "ui/talk.js": "a7e01dd83c88a847c7e744da7a4e18c59200c84e7785b6f284a535ed7f108fc1",
     "ui/vscode-card.js": "a586b1b696f3aec15e4ca9697d974366b0532922dec2e4831da89aace467a702"
   }
 }

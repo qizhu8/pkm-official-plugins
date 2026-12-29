@@ -90,7 +90,7 @@ export class Far {
   need(more: number) {
     this.open += more;
     if (more > 0) void (this.at ? Promise.resolve() : this.look()).then(() => this.wake());
-    if (this.open <= 0) this.voiceToo = false;
+    if (this.open <= 0) { this.voiceToo = false; if (this.up) void this.do({ op: "over" }, 2000).catch(() => undefined); }
     this.watch();
   }
   /** Somebody waits for an answer that is spoken. */
@@ -102,13 +102,13 @@ export class Far {
   }
 
   /** The better text, already put right there. null: this computer's own counts. */
-  async read(pcm: Buffer, first: Read, names: readonly string[], wishes: string, wait: number): Promise<Read | null> {
+  async read(pcm: Buffer, first: Read, names: readonly string[], wishes: string, wait: number, answer = false): Promise<Read | null> {
     if (!this.up || !this.can.ear) return null;
     const small = toAdpcm(pcm.subarray(0, pcm.length & ~3)), of = Math.max(1, Math.ceil(small.length / PIECE)), id = `${this.prefix}-${this.next++}`, until = Date.now() + wait;
     try {
-      const all = await Promise.all(Array.from({ length: of }, (_, part) => this.do({ op: "hear", id, part, of, first, names: names.slice(0, NAMES), wishes, wait: Math.max(200, wait - 150) }, until - Date.now(), small.subarray(part * PIECE, (part + 1) * PIECE))));
+      const all = await Promise.all(Array.from({ length: of }, (_, part) => this.do({ op: "hear", id, part, of, first, names: names.slice(0, NAMES), wishes, wait: Math.max(200, wait - 150), ...(answer ? { answer } : {}) }, until - Date.now(), small.subarray(part * PIECE, (part + 1) * PIECE))));
       const read = all.map(a => a.m.read).find(r => r !== undefined);
-      return typeof read?.text === "string" && read.text.trim() ? { text: read.text, ...(typeof read.lang === "string" ? { lang: read.lang } : {}), ...(typeof read.sure === "number" ? { sure: read.sure } : {}) } : null;
+      return typeof read?.text === "string" && read.text.trim() ? { text: read.text, ...(typeof read.lang === "string" ? { lang: read.lang } : {}), ...(typeof read.sure === "number" ? { sure: read.sure } : {}), ...(Array.isArray(read.readings) ? { readings: read.readings.map(String).slice(0, 2) } : {}) } : null;
     } catch (error) { this.lost(error); return null; }
   }
 

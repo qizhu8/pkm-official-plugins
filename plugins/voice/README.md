@@ -1,29 +1,22 @@
 # Voice (`pkm.voice`, Preview)
 
-PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
-reads a reply or a note aloud. You can **dictate**: click the microphone, and your words appear in the input. And you can **talk** with
-PKM itself, a Chat or a room, as on the phone.
+**Talk** with PKM itself, a Chat or a room, as on the phone. **Dictate**: click the microphone, and your words appear in the input.
 
-There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone opens only when you click it, and you
-see that it is open.
+PKM speaks and listens **only in a call**. By itself it says nothing: what needs you or is finished stays on the screen (Needs You, the dot, the notification). Outside of a call
+it listens only while you have clicked a microphone, and reads a text only when you click its loudspeaker. Otherwise no model of it runs.
+
+There is no cloud: speaking and listening run on your own machines and cost nothing. You always see that the microphone is open.
 
 ## Set up
 
-1. Install **Voice** (Settings › Plugins). Nothing is said until you switch it on.
-2. Settings › Voice › **Let PKM speak**, then **Say something**. When you change the volume, the speed or the voice, you hear a short sentence at once.
-
-| PKM runs on | Who speaks |
-| --- | --- |
-| your Windows or macOS computer | the computer's own voice, also when no PKM or VS Code window is open. No download |
-| a server, and Voice is also on in PKM on your computer | your computer. The server sends only the words. Both machines must be marked **Mine** in Portal Connections |
-| a server only | an open PKM window in VS Code or the browser (needs a PKM version with this part). Click in it once after opening it; then it may be in the background |
-
-A sentence is never said by two computers.
+1. Install **Voice** (Settings › Plugins).
+2. Settings › Voice: get a model that understands you. Windows and macOS have voices of their own; elsewhere get one, too.
+3. In PKM Chat, click the phone beside the microphone and speak.
 
 ## Languages
 
 Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. They show what you have; **More voices** and **More
-languages** open the rest. **Get it** shows the size and uses the model at once. When PKM speaks, how loud, where and the quiet hours are under **More settings**.
+languages** open the rest. **Get it** shows the size and uses the model at once. How loud and how fast PKM speaks is under **More settings**.
 
 | Speaks | Download | |
 | --- | --- | --- |
@@ -36,7 +29,7 @@ languages** open the rest. **Get it** shows the size and uses the model at once.
 sounds the same. The persons of Matcha are one voice changed by fixed filters, the others are different voices.
 
 **Natural voices** can be heard before the download. PKM looks at the graphics card first and downloads nothing if it is missing, too small or in use. While
-it is busy or too slow, the voice from before speaks. The memory of the card is free again 90 seconds after the last sentence.
+it is busy or too slow, the voice from before speaks. The memory of the card is free again about 15 seconds after the call.
 
 | Understands | Download | Memory in a call |
 | --- | --- | --- |
@@ -55,7 +48,7 @@ and English mix (numbers in [DESIGN.md](DESIGN.md)).
   A Chinese sentence with English words stays with one voice. If nobody speaks the language, the page says so and the sentence is only shown.
 - **Better at Chinese with English words** needs a graphics card with 4 GB of free memory. It reads each finished sentence again and is told the words PKM knows:
   technical words, and the names of your Chats, their folders and rooms. One of the others shows the words at once, and its text counts when the card is
-  busy or too slow. The memory of the card is free again 90 seconds after the last sentence.
+  busy or too slow. The memory of the card is free again about 15 seconds after the call.
 - **Put right what was heard** also needs a graphics card (4 GB free). A small language model takes out "um" and words said twice, and puts misheard words and
   punctuation right. It may only put in words PKM knows and that sound like what was heard, and it cannot change a number. **More settings › How your words are written**
   takes your wishes ("write pkm as PKM"). If it is late, the text stays as it was heard. Both rows together need about 7 GB of the card's memory. No model outside your computer is ever asked.
@@ -152,30 +145,17 @@ the cloud. What you say, your Chats' names and what PKM looks up for you then st
   changes it, never a word that is said. In a room each member has its own model, so there you see the member's name.
 - Beside it: the length of the call, its tokens, and its Copilot credits when the model reports them. Point at them for the details. Closing the page hangs up after 20 seconds.
 
-## What PKM says
+## Read aloud
 
-- **Something needs you**: who asks and what. For an approval only its title.
-- **A Chat or a job finished or failed**: Chats that took longer than a minute, and everything that failed.
-- **Every reply of a Chat you choose.** None until you add one.
-- **Other plugins and agents**, after your yes, once for each. At most six sentences a minute.
-
-Several things at once become one sentence: "Three tasks are finished."
-
-**Read aloud** is the loudspeaker button at a reply in PKM Chat and at a note, paper or skill in Knowledge (needs a PKM version with
-that button). Code, tables and formulas are named, not read. Links and markup are left out.
-
-## When it is quiet
-
-- In quiet hours (22:00 to 08:00 at first). Nothing is said later; it is on the screen.
-- While another program uses the microphone, for example in a call. PKM can tell this only on Windows. Elsewhere use **Silence**.
-- After **Silence**, until you switch it back. **Stop** ends only what is being said. Both are also commands (Ctrl+K).
+The loudspeaker under a reply in PKM Chat, and the one above a note, paper or skill in Knowledge, reads that text in the window where you clicked. The bar at the bottom pauses and stops it. Code, tables and formulas are named, not
+read. Links and markup are left out.
 
 ## What you should know
 
-- Sound is never stored. What you dictate is text in the input until you send or delete it; what you say in a call is stored as text, in the Chat or the room. Announcements are not stored. Sentences that look like they contain a key or a password are not said.
+- Sound is never stored. What you dictate is text in the input until you send or delete it; what you say in a call is stored as text, in the Chat or the room. What is read aloud is not stored. Sentences that look like they contain a key or a password are not said.
 - Anyone near your loudspeaker hears it.
-- Agents and other plugins cannot start a call, open the microphone, make PKM read a text, switch the voice on, or lift the silence.
-- The voice runs only while it is needed and ends one to two minutes later.
+- Agents and other plugins cannot start a call, open the microphone, make PKM say or read something, or use its voices and its hearing outside of a call without your click.
+- The models start with a call, a dictation or a click, and end about 15 seconds after it. In a call the graphics card is looked at every ten seconds at most.
 - Settings › Voice › **Remove** deletes a model.
 - The call page is served on this computer only (127.0.0.1). Its address works once.
 
@@ -191,9 +171,8 @@ sentence, after every start and update, on every computer. Changing between pers
 spoke: another one while the graphics card is busy (each person of a natural voice has a fixed stand-in among Matcha's), or when that person does not
 speak the language.
 
-`pkm.voice` v1 `announce { text, kind?: "needs" | "failed" | "done" | "say", key? }` → `{ state }`: `queued`, `waiting-for-you` (the user is
-asked, once), `blocked`, `off`, `silent`, `quiet`, `limited`, or `known` (the same `key` within ten minutes). Everything else in
-`pkm.voice` is for the user and PKM's windows.
+`synthesize` and `transcribe` work only for what the user started: his click behind the call (also a recipe he ran), or a call he is in. Else they fail with `not-asked`: an
+agent, a schedule or a plugin by itself gets no sound. `pkm.voice` is for the user and PKM's windows; its old `announce` says nothing and answers `off`.
 
 What is downloaded, by whom, and its licence (also in **Details** of each row): sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); X-ASR zh-en
 (Apache-2.0); SenseVoice Small by FunAudioLLM, Alibaba Group (FunASR Model License 1.1); Parakeet TDT 0.6B v3 by NVIDIA (CC-BY-4.0);
@@ -205,7 +184,7 @@ Clean-up: Gemma 4 E4B by Google (Apache-2.0), as a 4-bit file made by Unsloth. I
 Natural voices: Qwen3-TTS 1.7B CustomVoice by Qwen, Alibaba Group (Apache-2.0) and VoxCPM2 by OpenBMB (Apache-2.0; no impersonation, fraud or
 disinformation, and what it says for others is to be labelled as made by a machine), both as 8-bit files of the audio.cpp project. The program that runs them,
 `pkm-natural`, is audio.cpp 0.9.9 (Apache-2.0) built by us from source with [native/](native/build.sh); it lies in this repository under `binaries/`.
-`bench/manager.mjs` a call with PKM itself, `bench/sure.mjs` how certain a yes must be, `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
+`bench/manager.mjs` a call with PKM itself, `bench/sure.mjs` how certain a yes must be, `bench/call.mjs` a call,
 `bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
 `bench/microphone.mjs` how loud a speaker must be, `bench/natural.mjs` the natural voices, `bench/persons.py` how alike the persons are, `bench/ear/` how well technical words are understood.
 [DESIGN.md](DESIGN.md) has the decisions.

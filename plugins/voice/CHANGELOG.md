@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0-beta.8
+
+**PKM speaks and listens only in a call**
+- By itself it says nothing any more: no "needs you", no "finished", no reports outside of a call. "Let PKM speak", quiet hours and the rest of it are gone from Settings › Voice, and what was
+  switched on is switched off with this update. All of it is still on the screen, as before.
+- It listens only in a call and while you have clicked a microphone. A reply or a note is read aloud only when you click its loudspeaker.
+- Outside of that nothing runs: the models end about 15 seconds after a call. Other plugins and agents get no voice without your click.
+
+**Your short answers**
+- While PKM waits for your yes or no, it listens for exactly that: "发送" is no longer "Psome.". Of 300 recorded yeses 252 count at once instead of 210, and 6 instead of 40 are lost. If it is
+  not sure, it says so to PKM instead of a wrong word.
+
+**Fixed**
+- Voice started `nvidia-smi` many times a second. Now once in ten seconds at most, only while somebody talks.
+
 ## 0.4.0-beta.7
 
 **Your other computer listens and speaks for this one**
