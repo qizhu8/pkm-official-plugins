@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-beta.8
+
+- The same as 0.6.0-beta.7, packaged anew.
+
 ## 0.6.0-beta.7
 
 - **The task list is really there.** It shrank to a thin bar whenever a card was open on its screen, chose its screen by where you had clicked
