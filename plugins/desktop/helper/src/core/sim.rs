@@ -564,7 +564,7 @@ impl super::open::Shell for SimDesktop {
             "msedge.exe" => r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".into(),
             "notepad.exe" => r"C:\Windows\System32\notepad.exe".into(),
             "explorer.exe" => r"C:\Windows\explorer.exe".into(),
-            "code.exe" => r"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe".into(),
+            "code.exe" => r"C:\Program Files\Microsoft VS Code\Code.exe".into(),
             _ => return None,
         })
     }

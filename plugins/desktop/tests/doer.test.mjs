@@ -24,7 +24,7 @@ const UPLOAD = { id: "upload", name: "Enter the lists", kind: "do", start, once:
 async function begin(t, html, script = [], more = {}) {
   const browser = await site(t, html);
   const caller = id => ({ manifest: { schema: "pkm.plugin/v3", id, name: id, description: "stand-in", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js", requires: { capabilities: { "pkm.job.doer": 1 } }, files: {} }, definition: {} });
-  const env = await setup(t, script, { plugins: [browser.plugin, caller("pkm.workflows"), caller("test.other")], ...more, timing: { tabMs: 40, noticeMs: 0, thereMs: 0, ...more.timing } });
+  const env = await setup(t, script, { stubs: more.screen === false ? {} : { "pkm.kernel": { plugins: () => ({ plugins: [{ id: "pkm.desktop", grantedPrivileges: ["approvals.screen"] }] }) } }, plugins: [browser.plugin, caller("pkm.workflows"), caller("test.other")], ...more, timing: { tabMs: 40, noticeMs: 0, thereMs: 0, ...more.timing } });
   const call = (method, params) => env.host.call("pkm.job.doer", method, params, "pkm.workflows");
   const until = async (run, so, ms = 25_000) => { for (const end = Date.now() + ms; ; await wait(20)) { const r = await call("get", { run }); if (so(r)) return r; if (Date.now() > end) throw new Error(`timed out: ${JSON.stringify(r).slice(0, 1500)}`); } };
   const over = r => ["done", "stopped", "failed", "gone"].includes(r.state), overlay = async () => (await env.helper().request("sim.state")).overlay;
@@ -54,8 +54,7 @@ test("only PKM's Jobs gives work; the first way is looked through, the rest goes
   // The way that came back is what the job keeps: given again, no model is needed and nothing is asked.
   const again = { ...p, run: "j1.2", action: { ...UPLOAD, way: end.way.tree }, rows: rows("hill", "bridge") };
   await env.call("start", again);
-  // Here no kernel says that the job's permission covers it (jobs.e2e.test.mjs has one that does), so he looks once.
-  await yes(env, await env.until("j1.2", r => env.over(r) || r.waits?.kind === "review"));
+  // He said it for the rest of the job, and this is the same job.
   const two = await env.until("j1.2", env.over);
   assert.deepEqual([two.state, two.rows.map(r => r.state), env.model.state.calls, two.counts.who.model ?? 0], ["done", ["done", "done"], 4, 0], JSON.stringify(two));
 });
@@ -83,6 +82,60 @@ test("what differs is told to the job at once with both values; his word there o
     assert.deepEqual(env.browser.posted.map(x => x.file).sort(), choice === "right" ? ["bad-south.csv", "north.csv", "west.csv"] : ["north.csv", "west.csv"]);
     assert.equal(env.host.attention?.().length ?? 0, 0, "the job has the entry in Needs You, not this plugin");
   }
+});
+
+test("one row at a time: the next one begins when the job has heard of the one before; a job that does not ask any more gets no further row", { skip, timeout: 60_000 }, async t => {
+  const env = await begin(t, PARCELS, FIRST, { timing: { unheardMs: 1200 } }), posted = async n => { for (let i = 0; i < 1000 && env.browser.posted.length < n; i++) await wait(10); assert.equal(env.browser.posted.length, n); };
+  await env.call("start", { job: "o", run: "o.1", title: "Lists", action: UPLOAD, rows: rows("north", "south", "west"), mode: "do" });
+  await env.screen();
+  await yes(env, await env.until("o.1", r => r.waits?.kind === "review"));
+  await posted(1);
+  await wait(500);
+  await posted(1);
+  assert.deepEqual((await env.until("o.1", r => r.rows.length)).rows.map(r => [r.key, r.state]), [["r1", "done"]]);
+  await posted(2);
+  await wait(1800);
+  const end = await env.call("get", { run: "o.1" });
+  assert.deepEqual([end.state, end.rows.map(r => [r.key, r.state]), env.browser.posted.length], ["stopped", [["r1", "done"], ["r2", "done"]], 2]);
+});
+
+test("he takes over: a row he did himself is not done again; stopped, what was not sent stays open; a check for humans is his and goes on by itself", { skip, timeout: 90_000 }, async t => {
+  const env = await begin(t, PARCELS, FIRST), asked = async () => { for (let i = 0; i < 300; i++, await wait(20)) { const x = (await env.host.call("pkm.desktop", "tasks.list", {})).tasks.find(x => x.request); if (x) return x.request; } throw new Error("not asked"); };
+  let once = "";
+  env.browser.before.upload = p => { const f = p.files[0].split("\\").pop(); if (once !== f && ["south.csv", "west.csv", "hill.csv"].includes(f)) { once = f; env.browser.state = f === "south.csv" ? "user" : f === "west.csv" ? "captcha" : "ok"; if (f === "hill.csv") return new Promise(r => setTimeout(r, 400)); } };
+  await env.call("start", { job: "h", run: "h.1", title: "Lists", action: UPLOAD, rows: rows("north", "south", "west", "hill"), mode: "do" });
+  await env.screen();
+  await yes(env, await env.until("h.1", r => r.waits?.kind === "review"));
+  const his = await env.until("h.1", r => r.waits?.kind === "busy");
+  assert.match(his.waits.what, /You are using this tab/);
+  const { id: taskId } = (await env.host.call("pkm.desktop", "tasks.list", {})).tasks.find(x => x.state === "paused");
+  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume", userAction: true });
+  const q = await asked();
+  assert.match(q.question, /did you do this row yourself/);
+  await env.click(q.id, "choice-0");
+  const human = await env.until("h.1", r => r.state === "paused");
+  assert.deepEqual([human.takeover.kind, human.rows.map(r => r.state)], ["check", ["done", "done"]]);
+  env.browser.state = "ok";
+  await env.until("h.1", r => r.now?.row === "r4" && once === "hill.csv");
+  await env.call("stop", { job: "h", run: "h.1" });
+  const end = await env.until("h.1", env.over);
+  assert.deepEqual([end.state, end.rows.map(r => [r.key, r.state])], ["stopped", [["r1", "done"], ["r2", "done"], ["r3", "done"]]], JSON.stringify(end));
+  assert.deepEqual(env.browser.posted.map(x => x.file), ["north.csv", "west.csv"]);
+});
+
+test("without the kernel's privilege the card does not offer what the job would ask again; after a while the row makes room, and only the job asks on", { skip, timeout: 60_000 }, async t => {
+  const env = await begin(t, PARCELS, FIRST, { screen: false, timing: { laterMs: 700 } });
+  await env.call("start", { job: "u", run: "u.1", title: "Lists", action: UPLOAD, rows: rows("north", "bad-south", "west"), mode: "do" });
+  await env.screen();
+  await yes(env, await env.until("u.1", r => r.waits?.kind === "review"));
+  await env.until("u.1", r => r.waits?.kind === "answer");
+  const { request } = (await env.host.call("pkm.desktop", "tasks.list", {})).tasks.find(x => x.request);
+  assert.deepEqual([request.choices.length, request.choices.some(c => /Leave/.test(c))], [3, false]);
+  const end = await env.until("u.1", env.over);
+  assert.deepEqual([end.state, end.rows.map(r => r.state), end.rows[1].differs], ["done", ["done", "differs", "done"], { what: "Lines read", is: "190", wanted: "250" }]);
+  // A step that saves files is not begun: that is not possible yet, and it says so.
+  await env.call("start", { job: "u", run: "u.2", title: "Lists", action: { ...UPLOAD, id: "download" }, rows: rows("north"), answers: { folder: "C:\\Out" }, mode: "do" });
+  assert.match((await env.until("u.2", env.over)).error, /cannot save files into a folder yet/);
 });
 
 test("a look reads the tool's own list to its end: what is there with its number and how often, what is not, and never a guess", { skip, timeout: 60_000 }, async t => {

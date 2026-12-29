@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The repository's conformance gate: `pkm-plugin check` (validate, implementation vs manifest, UI kit and translations,
+// The repository's conformance gate: nothing published contains a path with somebody's name (private-paths.mjs), and
+// `pkm-plugin check` (validate, implementation vs manifest, UI kit and translations,
 // install → activate → contributions → providers → disable → uninstall in a throwaway kernel) for every plugin.
 //
 //   PKM_REPO=/path/to/pkm npm run check [-- <plugin folder name> …]
@@ -10,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { privateFiles } from "./private-paths.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkm = process.env.PKM_REPO && path.resolve(process.env.PKM_REPO);
@@ -45,7 +47,9 @@ for (const [capability, list] of providers) {
 for (const name of plugins) {
   console.log(`── ${name}`);
   const r = spawnSync(process.execPath, [bin, "check", "."], { cwd: path.join(repo, "plugins", name), env, stdio: "inherit" });
-  if (r.status !== 0) failed.push(name);
+  const named = privateFiles(repo, path.join(repo, "plugins", name));
+  for (const { file, paths } of named) console.error(`✗ ${file} says whose computer it was built on: ${paths.join(", ")}`);
+  if (r.status !== 0 || named.length) failed.push(name);
 }
 console.log(failed.length ? `✗ ${failed.length} of ${plugins.length} plugin(s) failed: ${failed.join(", ")}` : `✓ ${plugins.length} plugin(s) pass pkm-plugin check`);
 process.exit(failed.length ? 1 : 0);

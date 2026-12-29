@@ -10,7 +10,7 @@ export const bin = simHelper();
 export const skip = bin ? false : "the helper cannot be built here (no cargo)";
 
 /** `timing`: more of the plugin's knobs; `needs`: a stand-in for Needs You (`fakeNeeds`) instead of PKM's settings only; `plugins`: more plugins on the host. */
-export async function setup(t, script, { lang = "en", timing = {}, needs, plugins = [], approveTimeoutMs = 1500, wrap = l => l, usage, ...settings } = {}) {
+export async function setup(t, script, { lang = "en", timing = {}, needs, plugins = [], stubs = {}, approveTimeoutMs = 1500, wrap = l => l, usage, ...settings } = {}) {
   const links = [];
   const definition = createPlugin({
     lang,
@@ -19,7 +19,7 @@ export async function setup(t, script, { lang = "en", timing = {}, needs, plugin
   });
   const model = fakeModel(script, usage);
   const values = () => ({ values: { ...settings } });
-  const host = await createTestHost([{ manifest, definition }, model.plugin, ...(needs ? [needs.plugin(values)] : []), ...plugins], needs ? {} : { "pkm.settings": { values } });
+  const host = await createTestHost([{ manifest, definition }, model.plugin, ...(needs ? [needs.plugin(values)] : []), ...plugins], { ...(needs ? {} : { "pkm.settings": { values } }), ...stubs });
   t.after(async () => { for (const l of links) await l.kill(); await host.dispose(); });
   const helper = () => links[links.length - 1];
   const task = async id => (await host.call("pkm.desktop", "tasks.get", { taskId: id })).task;

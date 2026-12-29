@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0-beta.1
+
+- **Does the rows of PKM's Jobs** (with the PKM that has them). A Job gives a table and, when it was learned already, the way; Desktop Control does
+  one row at a time in Real Browser, with the same proof as before: *done* only when the page says so for this very row, else the job asks you.
+- **PKM may end in the middle, also twice**: what was done is written down before the next row begins, what was just being sent is looked up in
+  the tool's own list. No row is done twice, and neither the first row nor your *OK for the rest of this job* is asked for again.
+- **One place asks**: the job. The card beside the page asks the same question only while the page shows it, and goes when you answered there.
+  A task that ended with PKM no longer looks as if it still waited for you.
+- A job you stop in a row that was not sent says that the row is open, not *to check*.
+- What Desktop Control remembers of jobs has a page with a delete button. The helper no longer contains paths of the computer it was built on.
+- Not yet: saving files into a folder. Such a step says so.
+
 ## 0.6.0-beta.7
 
 - **The task list is really there.** It shrank to a thin bar whenever a card was open on its screen, chose its screen by where you had clicked

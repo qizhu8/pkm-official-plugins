@@ -255,6 +255,24 @@ global shortcut another program registered; the pointer passes over other window
 between the check and Windows delivering the input; letting go of a drag whose start and end are both covered by another
 window that came up meanwhile.
 
+## Rows for PKM's Jobs
+
+With a PKM that has *Jobs* (`pkm.workflows`), Desktop Control is one of those who do the work of a job (capability `pkm.job.doer`; nobody else may
+call it). The job has the table, asks and counts; here are its rows of this round.
+
+- **One row at a time.** What came of a row is on the disk and the job has heard it before the next one begins. When the job does not ask any more for
+  a minute, no further row is begun. If PKM ends, the job is told what was done; a row that was just being sent is *not clear*, and the job
+  looks in the tool's list before anything is done again.
+- **Done, there, not clear, different, not done**: *done* needs the same proof as in every table job. A look only reads, and says *not there* only
+  when it saw the list to its end.
+- **You see one job.** The list on the screen is called like the job and says *2 of 5 in this round*; it goes when the round is over, the
+  result is in the job. Needs You has the job's entry only. A row that is different is asked about in the job and, while the page shows it, on the card: one answer
+  is enough. After a minute the row makes room for the others, and the job asks on.
+- **Your yes belongs to the job**: *OK for the rest of this job* and the way the first row was done also count in its later rounds and after a restart.
+- Pause, taking over the tab and Stop work as in any job. If no window of Real Browser is open, the job asks you to open one, and goes on by itself then.
+- Leaving a row out is offered on the card only where the kernel lets Desktop Control pass on your click (privilege `approvals.screen`); else in the job.
+- Not yet: saving files into a folder.
+
 ## What other programs may notice
 
 To know the elements of a window PKM asks Windows' UI Automation, as screen readers do. Programs with a web engine in them (VS Code, Teams,
