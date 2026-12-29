@@ -56,9 +56,17 @@ export class Lesson {
     this.row = new Row(this.task, this.web, this.lang, this.values, true);
     this.row.watch = this.task.watch;
     if (!(await this.task.myTurn())) return "over";
+    const item = this.task.current!, { save } = this.task.record.job!;
+    if (this.brokeIn !== item) [this.brokeIn, this.broke] = [item, 0];
+    // PKM ended in the middle of it: the file may be there. It is not fetched a second time.
+    if (save && item.had?.length && this.web) {
+      const r = await this.web.files(save.folder!, item.had, true), f = r.status === "ok" && r.files.find(x => x.exists && x.size);
+      delete item.had;
+      if (f) { await this.row.file(item, save.folder!, { name: f.name, size: f.size, lines: f.lines }, undefined, []); return this.saved(); }
+    }
     const { start } = this.task.record.job! as { start?: string };
     // A job of PKM's Jobs looks in the tool's list itself and counts in the end: done is here what the page said for the row.
-    if (this.web && !this.verify && !this.task.ofJob) {
+    if (this.web && !this.verify && !this.task.ofJob && !save) {
       this.verify = new Verify(this.task, this.web, this.lang, start ? null : this.web.plan.url);
       if (this.task.watch && this.task.showPage) await this.task.watch.place();
       await this.task.way("browser");
@@ -67,6 +75,7 @@ export class Lesson {
     }
     if (this.web) {
       await this.task.way("browser");
+      if (save && this.task.watch && this.task.showPage && !this.placed) { this.placed = true; await this.task.watch.place(); }
       const watch = this.task.watch, place = watch && this.task.showPage && !this.web.tab ? await watch.place() : null;
       const r = await this.web.open(this.task.record.job!.start ? put(this.task.record.job!.start!, this.values) : this.web.plan.url);
       if (watch) { watch.first = !this.seen; await watch.arrived(this.web.own && !!place && !place.other); }
@@ -78,10 +87,23 @@ export class Lesson {
     return this.way ? this.repeat(0) : { note: this.table() };
   }
 
+  private placed = false;
+  /** How often this row's download broke off. */
+  private broke = 0;
+  private brokeIn: unknown;
+  /** The row's file came, or it is known why not: the row is over. */
+  private async saved(): Promise<Went> {
+    const { row, task } = this;
+    if (row.got) { task.current!.got = row.got; task.record.job!.result ??= words(this.lang).save.file; }
+    this.seen = true;
+    if (this.way) this.keep(this.way);
+    return await task.itemEnds(row.doubt ? "check" : "done", row.doubt || row.answer) ? "done" : "over";
+  }
+
   /** For the model: the row, and how its values are written. */
   private table(): string {
     const right = this.right ? `\nBefore anything is submitted this must be right (name each as a line in shows, with is): ${this.right}` : "";
-    return `This row of the table:\n${this.columns.map(k => `{${k}} = ${this.values[k]}`).join("\n")}\nPKM repeats what you do here for the other rows, so write a value of the table as its column: with: "{${this.columns.find(c => c !== "name") ?? "name"}}", also inside a text. Name an element by its id. Do only what is needed.${right}\nAfter the submit look what the page says, and call done with proof: the words of the page that say it worked, best with the number it gave.`;
+    return `This row of the table:\n${this.columns.map(k => `{${k}} = ${this.values[k]}`).join("\n")}\nPKM repeats what you do here for the other rows, so write a value of the table as its column: with: "{${this.columns.find(c => c !== "name") ?? "name"}}", also inside a text. Name an element by its id. Do only what is needed.${right}\n${this.task.record.job!.save ? "This job saves one file for each row and changes nothing in the tool: never mark, disable, archive or delete anything. Open what offers the file and set only the options the goal names. The last step is do: download on the element that gives the file; PKM shows the user all options of the dialog, names the file and waits until it is complete. Is the number of lines in the page's text, give after: the words before it. Then the row is over by itself: do not call done." : "After the submit look what the page says, and call done with proof: the words of the page that say it worked, best with the number it gave."}`;
   }
 
   /** The recorded steps from `from` on. */
@@ -92,6 +114,7 @@ export class Lesson {
     this.row = row;
     try {
       await row.run(steps.slice(from));
+      if (row.over) return await this.saved();
       if (row.answer) return await this.over(row.answer, row.got);
       // All of it went through, and nothing shows that it worked: the model may look, and say where it is to be seen.
       this.stuck = steps.length;
@@ -102,7 +125,8 @@ export class Lesson {
       // Pressed, and the page cannot be read: a model sees no more than PKM.
       if (row.sent && !(error instanceof Different && !error.unread)) return await task.itemEnds("check", clean((error as Error).message, 200)) ? "done" : "over";
       if (!(error instanceof Different)) throw error;
-      if (error.refused) return await task.itemEnds("failed", error.message) ? "done" : "over";
+      if (error.broke && ++this.broke <= 2) return this.begin();
+      if (error.refused || error.broke) return await task.itemEnds("failed", error.message) ? "done" : "over";
       this.stuck = from + row.done;
       // A value that is there and is another one: no question of how the page is to be used. The user says whether it is right.
       if (error.value && !row.sent) {
@@ -177,8 +201,12 @@ export class Lesson {
         if (this.task.final || error instanceof Over) return "over";
         if (error instanceof Theirs) return await this.task.itemEnds("done", this.w.byUser) ? "done" : "over";
         if (!(error instanceof Different)) throw error;
-        if (error.refused) return await this.task.itemEnds("failed", error.message) ? "done" : "over";
+        if (error.refused || error.broke && ++this.broke > 2) return await this.task.itemEnds("failed", error.message) ? "done" : "over";
         return { text: `${error.message}. Done: ${this.row.done} of ${steps.length} steps. ${this.row.sent ? "The submit WAS pressed: never do it again; look whether it worked" : "The step that failed was not done; look at the page and go on from there"}` };
+      }
+      if (this.row.over) {
+        this.way = { site: this.web!.plan.url, columns: this.columns, steps: [...this.stuck >= 0 ? this.way!.steps.slice(0, this.stuck) : [], ...this.row.kept] };
+        return this.saved();
       }
       if (this.row.sent) await this.row.settles(); else await this.row.rests();
       if (this.row.sent) text = "completed. The submit was pressed: look what the page says now, then call done with proof";
@@ -204,6 +232,7 @@ export class Lesson {
     const { row, task } = this;
     if (status !== "done") return await task.itemEnds(status === "check" || row.sent ? "check" : "failed", summary) ? "done" : "over";
     const said = clean(proof, 300);
+    if (task.record.job!.save) return this.wrong >= 3 ? await task.itemEnds("failed", this.w.noFile) ? "done" : "over" : this.no("not accepted: no file was saved in this row. Press what gives the file with do: download, or call done with status failed and say why it cannot be done");
     // It said so three times, and nobody saw it: not done, or to check when something was sent.
     if (this.wrong >= 3) return await task.itemEnds(row.pressed ? "check" : "failed", this.w.unseen) ? "done" : "over";
     if ((row.tried || this.way?.steps.some(s => s.do === "submit")) && !row.pressed) return this.no("not accepted: nothing was submitted in this row. Do the rest of it, or call done with status failed and say why it cannot be done");

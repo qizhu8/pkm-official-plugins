@@ -27,6 +27,7 @@ export type Stop = { status: "hidden" } | { status: "user" } | { status: "handof
 export interface Result { status: "done" | "failed" | "skipped"; sent: "yes" | "no" | "unknown"; error?: string }
 export type Did = { status: "ok" | "failed" | "review" | "changed" | "site"; results?: Result[]; index?: number; kind?: string; /** page-dialog: what the page asks. file-dialog: the field that takes the file. */ text?: string; ref?: string; missing?: string[]; said?: string[]; label?: string; site?: string; now?: Array<{ ref: string; value: string }>; url?: string };
 export type Uploaded = { status: "ok"; files: Array<{ name: string; size: number }> } | { status: "folder"; folder: string } | { status: "failed"; error: string };
+export interface Got { status: "ok"; state: "waiting" | "running" | "saved" | "failed"; suggested?: string; received?: number; total?: number; name?: string; size?: number; lines?: number | null; kind?: string; error?: string }
 export const stopped = (r: { status: string }): r is Stop => ["hidden", "user", "handoff", "gone", "ended"].includes(r.status);
 export type WebAction = { type: "click"; ref: string; accept?: string } | { type: "fill"; ref: string; text: string } | { type: "choose"; ref: string; option: string } | { type: "check"; ref: string; on: boolean } | { type: "press"; keys: string[] } | { type: "scroll"; ref: string };
 export interface Reviewed { id: string; approval?: string; by: string; at: number; label: string; values: Array<{ ref: string; value: string }>; shown: Array<{ label: string; value: string; earlier?: boolean }> }
@@ -76,8 +77,8 @@ export class Web {
   async begin(title: string, look = false) { await this.call("begin", { title: title.slice(0, 200), ...(look && this.can("download") ? { look } : {}), windows: [this.plan.window], sites: this.plan.sites, folders: this.plan.folders }); }
 
   /** After the user's yes on the card. */
-  async allow(by: string) {
-    await this.call("allow", { by, at: Date.now() });
+  async allow(by: string, saveTo?: string) {
+    await this.call("allow", { by, at: Date.now(), ...(saveTo ? { saveTo: [saveTo] } : {}) });
     this.live = true;
     const renew = async () => {
       if (!this.live) return;
@@ -150,6 +151,13 @@ export class Web {
   see() { return this.call<({ status: "ok" } & Page) | Stop>("see", { tab: this.tab, limit: 1500 }); }
   do(actions: WebAction[], reviewed?: Reviewed) { return this.call<Did | Stop>("do", { tab: this.tab, actions, ...(reviewed ? { reviewed } : {}) }, 30_000); }
   upload(ref: string, files: string[]) { return this.call<Uploaded | Stop>("upload", { tab: this.tab, ref, files }, 60_000); }
+  /** The folder the user named, and which of these names are taken there. It is not looked into. */
+  files(folder: string, names: string[], lines = false) { return this.call<{ status: "ok"; files: Array<{ name: string; exists: boolean; size?: number; lines?: number | null; bad?: string | null }> }>("files", { folder, names, lines }, 60_000); }
+  saveInto(folder: string, by: string) { return this.call("allow", { by, at: Date.now(), saveTo: [folder] }); }
+  /** The next file this tab begins goes there. `got`: how far it is; `saved` only when all of it is at its place. */
+  expect(folder: string, name: string) { return this.call<{ status: "ok"; expect: string } | { status: "exists"; size?: number } | { status: "folder"; folder: string } | Stop>("expect", { tab: this.tab, folder, name }, 30_000); }
+  got(expect: string, ms: number, name?: string) { return this.call<Got | { status: "site"; site: string } | Stop>("got", { expect, ms, ...(name ? { name } : {}) }, ms + 60_000); }
+  drop(expect: string) { return this.call("drop", { expect }, 5000).catch(() => undefined); }
   wait(ms: number) { return this.call<{ status: "ok"; changed: boolean } | Stop>("wait", { tab: this.tab, ms }, ms + 5000); }
   /** The helper draws PKM's pointer over the page: `page.point`. Null: the user does not see that place, and why does not matter. */
   hand: ((p: Record<string, unknown>) => Promise<{ shown: boolean; ms?: number }>) | null = null;

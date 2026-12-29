@@ -1112,6 +1112,23 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 /// Handle one request; `None` when the reply is sent later (act).
+/// Null for one that cannot be read, or that would take so long that Stop had to wait.
+fn digest_of(file: &std::path::Path) -> Option<String> {
+    use std::{hash::Hasher, io::Read};
+    let mut f = std::fs::File::open(file).ok()?;
+    let size = f.metadata().ok().filter(|m| m.is_file() && m.len() <= 200 << 20)?.len();
+    #[allow(deprecated)]
+    let (mut a, mut b) = (std::hash::SipHasher::new_with_keys(1, 2), std::hash::SipHasher::new_with_keys(3, 4));
+    let mut part = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut part).ok()?;
+        if n == 0 { break; }
+        a.write(&part[..n]);
+        b.write(&part[..n]);
+    }
+    Some(format!("{size:x}-{:016x}{:016x}", a.finish(), b.finish()))
+}
+
 fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Result<Value, String>> {
     Some(match op {
         "hello" => {
@@ -1244,6 +1261,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         // PKM's pointer over the page of a job. First where it goes (`rect` in the page, `view`: how large the page is), framed;
         // then with `act` what it did there. `page: null`: it is gone.
         "page.point" => page_point(shared, p),
+        // What is in a file a job saved, as a number to compare with the others of the job; nothing of it is told.
+        "file.digest" => Ok(json!({ "digest": digest_of(std::path::Path::new(p["file"].as_str().unwrap_or(""))) })),
         // What an `open` would start, before the user is asked or it is done.
         "open.check" => {
             let desktop = lock(&shared.desktop);

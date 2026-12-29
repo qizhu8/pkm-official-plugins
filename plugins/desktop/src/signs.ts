@@ -88,8 +88,8 @@ function fit(e: Element, s: Signs, values: Values, exact: boolean): number | nul
 
 const ENOUGH = 0.6, CLEARLY = 0.12;
 /** The one element these signs mean: it has to fit well, and clearly better than any other. */
-export function find(elements: Element[], signs: Signs, values: Values, doing: keyof typeof FITS | "submit" | "expect"): Element | Miss {
-  const fits = doing === "expect" ? undefined : FITS[doing === "submit" ? "click" : doing], press = doing === "click" || doing === "submit";
+export function find(elements: Element[], signs: Signs, values: Values, doing: keyof typeof FITS | "submit" | "download" | "expect"): Element | Miss {
+  const fits = doing === "expect" ? undefined : FITS[doing === "submit" || doing === "download" ? "click" : doing], press = doing === "click" || doing === "submit" || doing === "download";
   const all = elements.filter(e => !fits || fits(e)).flatMap(e => { const n = fit(e, signs, values, press); return n !== null && n >= ENOUGH ? [{ e, n }] : []; }).sort((a, b) => b.n - a.n);
   if (!all.length) return { why: "none" };
   const near = all.filter(x => all[0].n - x.n < CLEARLY);

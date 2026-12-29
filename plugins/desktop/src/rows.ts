@@ -5,6 +5,7 @@
  * what came of it the row is "to check", for ever.
  */
 import { Gone, type DesktopTask, type Sent, type StepRecord } from "./desktop.js";
+import { changes, extOf, linesFit, numbered, sizeOf, small, type Saved } from "./files.js";
 import { clean } from "./request.js";
 import { forRow, holds, isElement, locate, nameOf, review, same, took, labelled, textAfter, valueOf, within, type Element, type Miss, type Page, type Shown, type Step, type Values } from "./routine.js";
 import { evidence, valuesOf } from "./proof.js";
@@ -12,14 +13,15 @@ import { Verify } from "./verify.js";
 import { columnsIn, find, hasHole, hole, signsOf, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import { Screen } from "./screen.js";
-import { stopped, type Mark, type Stop, type Web, type WebAction } from "./web.js";
+import { mayBe } from "./saving.js";
+import { stopped, type Got, type Mark, type Stop, type Web, type WebAction } from "./web.js";
 
 /** How long something may take to appear, unless the step says otherwise: a menu is there at once, a page takes longer. */
 const WAIT_S = 10, AFTER_SUBMIT_S = 45;
 
 /** The row stops here. `sent`: its submit was pressed, or may have been. */
 export class Different extends Error {
-  constructor(why: string, readonly sent = false, readonly refused = false, /** A value that is there, and another one was expected. */ readonly value?: Odd, /** The page did not answer: nobody can look there now, a model neither. */ readonly unread = false) { super(why); }
+  constructor(why: string, readonly sent = false, readonly refused = false, /** A value that is there, and another one was expected. */ readonly value?: Odd, /** The page did not answer: nobody can look there now, a model neither. */ readonly unread = false, /** A download broke off: nothing changed, so the row is begun once more. */ readonly broke = false) { super(why); }
 }
 /** `at`: the words beside it, or its element. */
 export interface Odd { what: string; is: string; wanted: string; ref?: string }
@@ -38,7 +40,7 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
     while (!task.final && task.nextItem()) {
       if (!begun) { begun = true; await verify?.begin(); }
       const row = task.current!, begins = task.record.job!.steps![0].do === "open";
-      let work = new Row(task, web, lang, row.values!);
+      let work = new Row(task, web, lang, row.values!), broke = 0;
       for (;;) {
         try {
           work.watch = task.watch;
@@ -46,12 +48,15 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
           await work.run(task.record.job!.steps!);
           // Every step went through; whether the row was taken over is seen on the page only.
           if (work.pressed && !work.answer) throw new Different(w.unseen, true);
+          if (work.got) row.got = work.got;
           if (task.watch && !rows++) task.watch.first = false;
-          if (!(await task.itemEnds("done", work.answer))) return;
+          if (!(await task.itemEnds(work.doubt ? "check" : "done", work.doubt || work.answer))) return;
           break;
         } catch (error) {
           if (task.final || error instanceof Over) return;
           if (error instanceof Theirs) { if (!(await task.itemEnds("done", w.byUser))) return; break; }
+          // Nothing changed by it: once more from the beginning, twice at most.
+          if (error instanceof Different && error.broke) { if (broke++ < 2) { work = new Row(task, web, lang, row.values!); continue; } if (!(await task.itemEnds("failed", error.message))) return; break; }
           const e = error as Error, sent = row.sending || e instanceof Different && e.sent, why = clean(e.message, 300);
           // The user's own no is an answer already.
           if (e instanceof Different && e.refused) { if (!(await task.itemEnds("failed", why))) return; break; }
@@ -162,6 +167,11 @@ export class Row {
   private onScreen = false;
   private record: StepRecord | undefined;
   private readonly screen: Screen;
+  private async inWeb<T extends { status: string }>(call: (web: Web) => Promise<T | Stop>): Promise<T | null> {
+    const r = await this.by(() => call(this.web!));
+    if (this.task.final) throw new Over();
+    return r;
+  }
   private get hand(): Pick<Web, "see" | "do" | "upload" | "wait"> { return this.onScreen || !this.web ? this.screen : this.web; }
   private async by<T extends { status: string }>(call: (hand: Pick<Web, "see" | "do" | "upload" | "wait">) => Promise<T | Stop>): Promise<T | null> {
     if (!this.onScreen && this.web) {
@@ -231,6 +241,9 @@ export class Row {
   /** The page was loaded for this row; and what it said when the row began. */
   loaded = false;
   start: string | null = null;
+  /** The row's file was asked for and it is known what came: the row is over. `doubt`: what speaks against it. */
+  over = false;
+  doubt = "";
   /** The number or code the page gave this row. */
   got = "";
   /** Its submit was pressed, and nobody saw yet whether it worked. */
@@ -281,7 +294,7 @@ export class Row {
 
   private keep(t: Step) {
     const { id: _, fixed: _f, shows: _s, found: _e, ...step } = t, e = this.hit;
-    if (step.do === "submit") return;
+    if (step.do === "submit" || step.do === "download") return;
     for (const k of ["text", "after", "value", "in", "name", "app", "target", "accept"] as const) if (step[k] && !t.fixed) step[k] = hole(step[k]!, this.values);
     this.kept.push(e ? { ...step, name: clean(step.name ?? hole(called(e), this.values), 200) || e.role, signs: [signsOf(e, this.values)] } : step);
   }
@@ -427,7 +440,8 @@ export class Row {
           return;
         }
       }
-      case "submit": return this.submit(s, record, t);
+      case "submit": if (this.task.record.job?.save) throw new Different(fill(this.w.onlySaves, { name: s.name ?? "" })); return this.submit(s, record, t);
+      case "download": return this.download(s, record, t);
       case "upload": {
         this.asColumn(t, t.file);
         for (;;) {
@@ -449,6 +463,7 @@ export class Row {
       default: {
         for (;;) {
           const { found } = await this.element(s);
+          if (this.task.record.job?.save && (s.do === "choose" ? changes(s.option!) : !(s.do === "check" && s.on === false) && s.do !== "fill" && changes(called(found)))) throw new Different(fill(this.w.onlySaves, { name: s.do === "choose" ? s.option! : called(found) }));
           if (s.do === "click") this.asColumn(t, t.name && hasHole(t.name) ? undefined : found.name, true);
           else this.asColumn(t, s.do === "fill" ? t.with : s.do === "choose" ? t.option : undefined);
           if (s.do === "fill" && s.had && !same(valueOf(found), s.had)) await this.until(SETTLE_S, p => { const e = this.look(p, s); return isElement(e) && same(valueOf(e), s.had!) ? true : null; }, STILL_MS);
@@ -526,6 +541,141 @@ export class Row {
   /** Goes on where another one stopped in this row. */
   after(row: Row | undefined) { if (row) [this.lost, this.entered, this.before, this.asked, this.pressed, this.right, this.tried, this.loaded, this.start] = [row.lost, row.entered, row.before, row.asked, row.pressed, row.right, row.tried, row.loaded, row.start]; }
 
+  /** What the page has for a review; what is not there, or another value than it must be, stops the row. */
+  private reader() {
+    let odd: Odd | undefined;
+    const say = { missing: (label: string) => fill(this.w.noSee, { label }), differs: (label: string, is: string, wanted: string) => { odd = { what: label, is, wanted }; return fill(this.w.isNot, { label, is: is || this.w.empty, wanted }); }, was: (label: string, was: string) => fill(this.w.was, { label, was }), right: this.isRight, planned: (label: string, wanted: string) => fill(this.w.planned, { label, wanted }) };
+    return { say, read: (s: Step, page: Page, button: Element) => { const r = review(s, page, button, say, this.values); if (typeof r === "string") throw new Different(r, false, false, odd?.is ? odd : undefined); return r; } };
+  }
+
+  /**
+   * Presses what gives this row's file and waits until all of it is at its place. The options of the dialog are shown before the first one;
+   * his yes is for all rows that have the same. Nothing in the tool changes by it, so what broke off may be done again.
+   */
+  private async download(s: Step, record: StepRecord, t: Step): Promise<void> {
+    const { task, web } = this, job = task.record.job, save = job?.save, item = task.current;
+    if (!save?.folder || !save.files || !item || !web || this.onScreen) throw new Different(this.w.noSave);
+    const { read, say } = this.reader(), folder = save.folder, planned = save.files[job!.items.indexOf(item)];
+    let learned: Step | null = null, allowed = "";
+    for (let round = 0, tries = { since: 0, n: 0 }; round < 3; ) {
+      this.fresh = null;
+      const { page, found } = await this.element(s), home = found.in?.find(a => ["dialog", "form"].includes(a.role));
+      const options = page.elements.filter(e => (e.value !== undefined || e.checked !== undefined) && e.type !== "password" && !!home && e.in?.some(a => a.role === home.role && a.name === home.name));
+      const bad = changes(called(found)) ? found : options.find(e => e.checked && changes(called(e)));
+      if (bad) throw new Different(fill(bad === found ? this.w.onlySaves : this.w.wouldChange, { name: called(bad) }));
+      if (this.learning && !learned || !this.learning && !t.shows?.some(x => x.signs)) {
+        const l = this.lesson(t, page, found), known = new Set(l.shows!.map(x => JSON.stringify(x.signs)));
+        // Every option, also those nobody touched; of a choice with buttons only the one that is on.
+        const rest = options.filter(e => e.role !== "radio" || e.checked).map((e): Shown => ({ label: called(e) || e.role, signs: signsOf(e, this.values), was: hole(valueOf(e), this.values) })).filter(x => !known.has(JSON.stringify(x.signs)));
+        const { then: _t, same: _s, ...more } = l;
+        if (this.learning) { learned = { ...more, do: "download", shows: [...l.shows!, ...rest].slice(0, 40), ...(t.after ? { after: t.after } : {}), ...(t.value ? { value: hole(t.value, this.values) } : {}), ...(t.seconds ? { seconds: t.seconds } : {}), ...(t.accept ? { accept: t.accept } : {}) }; [s, t] = [forRow(learned, this.values), learned]; }
+        else { t.shows = [...t.shows ?? [], ...rest].slice(0, 40); s = forRow(t, this.values); }
+      }
+      const r = read(s, page, found), raw = JSON.stringify(r.lines), shown = r.lines.map(l => ({ ...l, value: l.value === "true" ? this.w.on : l.value === "false" ? this.w.off : l.value }));
+      const still = async () => { const p = await this.hand.see(); if (p.status !== "ok") return true; const e = this.look(p, s), now = isElement(e) ? review(s, p, e, say, this.values) : ""; return typeof now !== "string" && JSON.stringify(now.lines) === raw; };
+      if (allowed !== raw) {
+        await web.point([...r.values.map(v => v.ref), found.ref], "review");
+        const d = await task.mayISend({ ...r, saves: true, scope: JSON.stringify((t.shows ?? []).map(x => x.label)), lines: [...shown, { label: this.w.savedAs, value: planned }, { label: this.w.inFolder, value: folder }] }, record, still);
+        if (task.final || d.answer === "end") throw new Over();
+        if (d.answer === "changed") { round++; continue; }
+        if (d.answer !== "once" && d.answer !== "rest") throw new Different(d.answer === "timeout" ? this.w.noAnswer : d.answer === "no" ? this.w.notOk : clean(d.by, 200) || this.w.notOk, false, true);
+        // He said that another option is right: it is, for the rows that come.
+        if (r.other) for (const x of t.shows ?? []) { const e = x.signs && find(page.elements, x.signs, this.values, "expect"); if (e && isElement(e) && x.was !== undefined) x.was = hole(valueOf(e), this.values); }
+        allowed = raw;
+      }
+      if (!(await task.myTurn())) throw new Over();
+      let name = planned, n = 1;
+      const notes: string[] = [], next = async () => { name = numbered(planned, ++n); await this.names(item, folder, name); };
+      await this.names(item, folder, name);
+      let waits = await this.inWeb(w => w.expect(folder, name));
+      while (waits?.status === "exists") { await next(); waits = await this.inWeb(w => w.expect(folder, name)); }
+      if (!waits) continue;
+      if (waits.status !== "ok") throw new Different(fill(this.w.noFolder, { folder }));
+      const { expect } = waits;
+      let kept = false;
+      try {
+        await web.point(found.ref, "click", Math.min(this.pace.ms, 600));
+        await this.did("click");
+        const said = this.saidLines(s, page.text), at = page.url.split("#")[0], did = await this.inWeb(w => w.do([{ type: "click", ref: r.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${task.id}:${record.n}:${round}:${n}:${tries.n}`, by: "user:job", at: Date.now(), label: r.button, values: r.values, shown: r.lines }));
+        if (!did) continue;
+        if (did.kind === "page-dialog") throw new Different(this.learning ? `the page asks: “${clean(did.text, 300)}” and was answered no. If yes is right, do the download again with accept: "${clean(did.text, 300)}"` : fill(this.w.asks, { text: clean(did.text, 200) }));
+        if (did.status === "changed") { round++; continue; }
+        if (did.status === "failed" && did.results?.[0]?.sent === "no") { if (this.again(did.results[0].error, tries)) continue; throw new Different(clean(did.results[0].error, 200)); }
+        const g = did.status === "site" ? { site: did.site ?? "?" } : await this.arrives(expect, at, name, s.seconds, async () => { await next(); return name; }, notes);
+        if ("site" in g) {
+          if (await task.askRow(fill(this.w.fileFrom, { site: g.site }), undefined, [fill(this.w.takeFrom, { site: g.site }), this.w.skip]) !== 0) throw new Different(fill(this.w.site, { site: g.site }), false, true);
+          await web.allowSite(g.site, "user:screen");
+          continue;
+        }
+        kept = true;
+        delete item.saving;
+        this.over = true;
+        if (learned) this.kept.push(learned);
+        if ("doubt" in g) { this.doubt = g.doubt; return; }
+        if (n > 1) notes.unshift(fill(this.w.wasThere, { name: planned }));
+        await this.file(item, folder, g, said, notes);
+        return;
+      } finally { task.waitsFor(null); if (!kept) await web.drop(expect); }
+    }
+    throw new Different(this.w.changed);
+  }
+  /** Written down before the click: under which names, not there now, the file may be when PKM ends in the middle. */
+  private async names(item: NonNullable<DesktopTask["current"]>, folder: string, name: string) {
+    const all = mayBe(name), r = await this.inWeb(w => w.files(folder, all));
+    item.saving = all.filter(n => !r?.files.some(f => f.name === n && f.exists));
+    this.task.savingAs();
+    if (!(await this.task.written())) throw new Different(this.w.notWritten);
+  }
+  /** The number of lines the page tells, before the click. */
+  private saidLines(s: Step, text: string): number | undefined {
+    const t = s.after ? textAfter(text, s.after) : s.value, d = /\d[\d.,\s']*/.exec(t ?? "")?.[0].replace(/\D/g, "");
+    return d ? Number(d) : undefined;
+  }
+  /** Until all of it is at its place, or it is clear that it does not come. */
+  private async arrives(expect: string, at: string, name: string, seconds: number | undefined, next: () => Promise<string>, notes: string[]): Promise<Got | { site: string } | { doubt: string }> {
+    const { task } = this, no = (why: string, broke = false, refused = !this.learning) => new Different(why, false, refused, undefined, false, broke);
+    let moved = task.workedMs, bytes = -1, elsewhere = 0, rename: string | undefined;
+    for (;;) {
+      const g = await this.inWeb(w => w.got(expect, 700, rename));
+      if (!g) { moved = task.workedMs; continue; }
+      rename = undefined;
+      if (g.status === "site") return { site: g.site };
+      if (g.state === "saved") return g;
+      if (g.state === "failed") switch (g.kind) {
+        // Never over another one.
+        case "exists": rename = await next(); continue;
+        // It keeps its own ending: a .csv called .tsv would be a lie.
+        case "type": if (/^\.html?$/i.test(extOf(g.suggested ?? ""))) return { doubt: this.w.webPage }; rename = name.slice(0, name.length - extOf(name).length); await this.names(task.current!, task.record.job!.save!.folder!, rename); notes.push(fill(this.w.ownType, { type: extOf(g.suggested ?? "") })); name = rename; continue;
+        case "empty": return { doubt: this.w.emptyFile };
+        case "web-page": return { doubt: this.w.webPage };
+        case "cancelled": throw no(this.w.brokeOff, true);
+        default: throw no(clean(g.error, 200) || this.w.noFile);
+      }
+      if (g.state === "running") {
+        if ((g.received ?? 0) > bytes) [bytes, moved] = [g.received ?? 0, task.workedMs];
+        task.waitsFor(fill(this.w.loading, { name, got: sizeOf(g.received ?? 0), all: g.total ? ` / ${sizeOf(g.total)}` : "" }));
+      } else {
+        task.waitsFor(fill(this.w.preparing, { name }));
+        // While the tool prepares the file, the page may not answer at all; that is no fault.
+        const p = await this.inWeb(w => w.see().catch(error => { if (/deadline/i.test((error as Error).message)) return { status: "ok" as const, url: at }; throw error; }));
+        // The page went to the file itself: the browser shows it, and nothing is saved.
+        if (p && p.url.split("#")[0] !== at && ++elsewhere > 2) throw no(fill(this.w.inPage, { url: clean(p.url, 120) }), false, true);
+      }
+      if (task.workedMs - moved > (g.state === "running" ? task.timing.fileS ?? 60 : seconds ?? task.timing.fileS ?? 120) * 1000) throw no(g.state === "running" ? this.w.stalled : this.w.noFile, g.state === "running");
+    }
+  }
+  /** It arrived: looked at once more where it lies, and compared with what the page said and with the other rows' files. */
+  async file(item: NonNullable<DesktopTask["current"]>, folder: string, g: Pick<Got, "name" | "size" | "lines">, said: number | undefined, notes: string[]) {
+    const { items, save } = this.task.record.job!, there = (await this.inWeb(w => w.files(folder, [g.name!], true)))?.files[0];
+    if (!there?.exists || there.size !== g.size) { this.doubt = fill(this.w.notThere, { name: g.name! }); return; }
+    const digest = await this.task.digest(folder, g.name!), f: Saved = { name: g.name!, size: g.size!, ...(typeof there.lines === "number" ? { lines: there.lines } : {}), ...(said !== undefined ? { said } : {}), ...(digest ? { digest } : {}) };
+    item.file = f;
+    const twin = digest ? items.find(i => i !== item && i.file?.digest === digest)?.name ?? save?.others?.find(o => o.digest === digest)?.name : undefined;
+    this.doubt = [...(linesFit(f) ? [] : [fill(this.w.otherLines, { lines: f.lines!, said: f.said! })]), ...(small(item, items, save?.others) ? [fill(words(this.lang).save.small, { size: sizeOf(f.size) })] : []), ...(twin ? [fill(this.w.twin, { row: twin })] : [])].join("; ");
+    this.got = f.name;
+    this.answer = [f.name, sizeOf(f.size), ...(f.lines !== undefined ? [fill(this.w.lines, { n: f.lines! })] : []), ...notes].join(" · ");
+  }
+
   /** The user's word on exactly what the page shows; then one click, and what came of it. */
   private async submit(s: Step, record: StepRecord, t: Step = s): Promise<void> {
     // Pressed, and nobody knows yet what came of it: never a second time.
@@ -540,9 +690,7 @@ export class Row {
       [s, t] = [forRow(learned, this.values), learned];
     }
     const scope = t.signs ? JSON.stringify((t.shows ?? []).map(x => [x.label, x.after, x.is])) : undefined;
-    const say = { missing: (label: string) => fill(this.w.noSee, { label }), differs: (label: string, is: string, wanted: string) => { odd = { what: label, is, wanted }; return fill(this.w.isNot, { label, is: is || this.w.empty, wanted }); }, was: (label: string, was: string) => fill(this.w.was, { label, was }), right: this.isRight, planned: (label: string, wanted: string) => fill(this.w.planned, { label, wanted }) };
-    let odd: Odd | undefined;
-    const read = (page: Page, button: Element) => { const r = review(s, page, button, say, this.values); if (typeof r === "string") throw new Different(r, false, false, odd?.is ? odd : undefined); return r; };
+    const { say, read: of } = this.reader(), read = (page: Page, button: Element) => of(s, page, button);
     const more = (r: { lines: Array<{ label: string; value: string; earlier?: boolean }> }) => {
       if (s.accept) r.lines.push({ label: this.w.pageAsks, value: s.accept, earlier: true });
       for (const { say: value } of this.lost) r.lines.push({ label: this.w.notEntered, value });

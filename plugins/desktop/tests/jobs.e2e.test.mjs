@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm, pkmRepo } from "../../../test-support/pkm.mjs";
 import { simHelper } from "./support/sim.mjs";
+import { finishedTool } from "./support/upload-tool.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), platform = `${process.platform}-${process.arch}`, real = process.env.PKM_REALBROWSER;
 const support = name => import(pathToFileURL(path.join(real, "tests/support", `${name}.mjs`)).href), jobs = pkmRepo && path.join(pkmRepo, "plugins/workflows");
@@ -41,17 +42,22 @@ export default { capabilities: { "pkm.model": {
     return { model: "m", text: "", toolCalls: [{ id: "c" + Math.random(), name: call.name, arguments: JSON.stringify(call.arguments) }], finishReason: "tool_calls" };
   } } } };`;
 
-async function begin(t, screen) {
+/** The first row of a job that saves files: the menu, the dialog, and the button that gives the file. */
+const SAVER = MODEL.replace(/const proof = [\s\S]*?return \{ model/, `const call = all === 0 ? web("Open the menu", [{ do: "click", name: "Actions", in: "{task}" }]) : all === 1 ? web("Open the options", [{ do: "click", name: "Download results - Advanced" }, { do: "expect", text: "{name}" }]) : web("Save the file", [{ do: "download", name: "Download", in: "dialog Download results", after: "Lines in the file:" }]);
+    return { model`);
+
+async function begin(t, screen, { model = MODEL, tasks } = {}) {
   const h = await kernelHelpers(), { scratchDir, startKernel } = await support("kernel"), dir = fs.realpathSync(scratchDir("dj-")), root = path.join(dir, "root"), w = { dir, sent: [], hold: null };
   let k, server;
   atEnd(t, async () => { await k?.stop().catch(() => undefined); server?.closeAllConnections(); server?.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }); });
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "key"), "-out", path.join(dir, "cert")], { stdio: "ignore" });
-  server = https.createServer({ key: fs.readFileSync(path.join(dir, "key")), cert: fs.readFileSync(path.join(dir, "cert")) }, (q, r) => {
+  const secure = { key: fs.readFileSync(path.join(dir, "key")), cert: fs.readFileSync(path.join(dir, "cert")) };
+  if (tasks) { w.tool = await finishedTool(q => https.createServer(secure, q), tasks); server = w.tool.server; } else server = https.createServer(secure, (q, r) => {
     if (q.method !== "POST") { const n = new URL(q.url, "https://x").searchParams.get("n"); r.setHeader("content-type", "text/html; charset=utf-8"); r.end(page(w.sent, n ? `The list was taken over. Order number: ${n}` : "")); return; }
     let body = "";
     q.on("data", d => { body += d; }).on("end", async () => { const row = { ...JSON.parse(body), order: 70101 + w.sent.length * 7 }; w.sent.push(row); await w.hold?.(row); r.end(String(row.order)); });
   });
-  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  if (!tasks) await new Promise(r => server.listen(0, "127.0.0.1", r));
   w.url = `https://127.0.0.1:${server.address().port}/`;
   // The tool has a certificate of its own.
   const chrome = path.join(dir, "chrome");
@@ -70,7 +76,7 @@ async function begin(t, screen) {
   const open = async () => { k = w.k = await startKernel(root, ["--dev"]); };
   await open();
   const { firstParty } = await support("kernel"), install = await firstParty(k, dir);
-  for (const d of [path.join(pkmRepo, "plugins/settings"), jobs, stage("model", { id: "pkm.fake-vision", name: "Fake model", provides: { capabilities: { "pkm.model": { major: 1, multi: true } } } }, MODEL), real, desktop]) await install(d);
+  for (const d of [path.join(pkmRepo, "plugins/settings"), jobs, stage("model", { id: "pkm.fake-vision", name: "Fake model", provides: { capabilities: { "pkm.model": { major: 1, multi: true } } } }, model), real, desktop]) await install(d);
   const call = (capability, method, params = {}, more = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 60_000, ...more });
   const identity = await call("pkm.realbrowser", "identities.create", { name: "Office", engine: "system", systemBrowser: chrome });
   return Object.assign(w, { call, asked: async () => (await call("pkm.desktop", "tasks.list")).tasks.reduce((n, x) => n + x.usage.calls, 0),
@@ -118,6 +124,7 @@ for (const screen of [false, true]) test(`five rows, one differs, PKM is killed 
   const odd = await until("differs", async () => { const j = await w.job(); return j.question?.kind === "differs" && j; }, 60_000).catch(async e => { throw new Error(`${e.message} ${await tell()}`); });
   assert.match(odd.question.title.en, /bad-east: Lines read is 190/);
   assert.deepEqual(odd.rows.map(r => [r.values.name, r.values.order]).slice(0, 3), [["north", "70101"], ["south", "70108"], ["west", "70115"]], "south was found in the tool's list");
+  await until("its entry", async () => (await w.needs()).length);
   assert.deepEqual((await w.needs()).map(i => i.key.split("/")[0]), ["pkm.workflows"], "one entry in Needs You: the job's");
   const now = await until("the card", async () => { const x = await w.task(); return x?.request && x; });
   assert.deepEqual([now.request.choices.some(c => /Leave/.test(c)), now.request.choices.length], screen ? [true, 4] : [false, 3], "what the job would ask again is not asked here");
@@ -140,4 +147,50 @@ for (const screen of [false, true]) test(`five rows, one differs, PKM is killed 
   assert.equal(await w.asked(), 4, "the model did the first row only");
   assert.equal((await w.needs()).length, 0);
   t.diagnostic(`he was called ${end.called?.n} times`);
+});
+
+test("a file for each row: the job asks for folder and names, he sees the options once, PKM is killed when a file is there and when one is half there: each file once, complete, none twice", { skip, timeout: 240_000 }, async t => {
+  const T = (id, name, more = {}) => ({ id, name, lines: 250, ...more }), tasks = [T("9001", "north"), T("9002", "south", { how: "slow" }), T("9003", "west"), T("9004", "bad-east", { how: "small", says: 3 }), T("9005", "hill")];
+  const w = await begin(t, false, { model: SAVER, tasks }), out = path.join(w.dir, "Out"), rows = tasks.map(x => ({ name: x.name, task: x.id })), tell = async () => JSON.stringify([await w.job(), await w.task()]).slice(0, 4000), never = async e => { throw new Error(`${e.message} ${await tell()}`); };
+  await w.browser();
+  const save = { id: "save", name: "Save the results", kind: "do", once: true, start: w.url, list: w.url, goal: "Save the result of each task", gives: ["result"], ask: [{ id: "folder", kind: "folder" }, { id: "names", kind: "names", start: "{name}.tsv" }] };
+  const started = await w.call("pkm.workflows", "jobs.start", { rows, definition: { schema: "pkm.job/v1", id: "results", name: "Results", version: 1, columns: ["name", "task"], actions: [save, { id: "check", name: "Check", kind: "check", start: w.url, list: w.url, counts: [{ what: "files", column: "result" }, { what: "different", column: "result" }] }] } });
+  assert.ok(started.job, JSON.stringify(started));
+  w.id = started.job.id;
+  for (let done = false; !done;) {
+    const q = await until("a question", async () => (await w.job()).question, 60_000).catch(never);
+    if (q.kind === "permission") { const [a] = await w.pending(); if (a) await w.decide(a, "job"); await wait(300); } else { await w.give("give", { folder: out, names: "{name}_result.tsv" }); done = true; }
+  }
+  const x = await until("the options", async () => { const j = await w.job(); if (j.question?.kind === "permission") { const [a] = await w.pending(); if (a) await w.decide(a, "job").catch(() => undefined); } const x = await w.task(); return x?.confirm?.lines && x; }, 60_000).catch(never);
+  assert.deepEqual(x.confirm.lines.map(l => l.value), ["TSV", "on", "off", "north_result.tsv", out]);
+  assert.deepEqual(w.tool.fetched, []);
+  await w.call("pkm.desktop", "user.confirm", { taskId: x.id, confirmId: x.confirm.confirmId, decision: "proceed" });
+  // 1. Killed in the middle of the second one: nothing of it is in the folder. The first is, and the job had not heard of it.
+  await until("half of the second", async () => w.tool.fetched.includes("9002"), 60_000).catch(never);
+  await wait(700);
+  await w.kill();
+  assert.deepEqual(fs.readdirSync(out), ["north_result.tsv"]);
+  await until("the browser", async () => (await w.job()).question?.kind === "yours").catch(never);
+  await w.browser();
+  // 2. Killed when the third is there.
+  await until("the third", async () => fs.existsSync(path.join(out, "west_result.tsv")), 90_000).catch(never);
+  await w.kill();
+  await until("the browser again", async () => (await w.job()).question?.kind === "yours").catch(never);
+  await w.browser();
+  // The small one is his to look at.
+  const odd = await until("unsure", async () => { const j = await w.job(); return j.question && !["yours", "permission"].includes(j.question.kind) && j; }, 90_000).catch(never);
+  assert.match(JSON.stringify(odd.question), /bad-east/);
+  assert.match(JSON.stringify(odd.rows[3]), /much smaller/);
+  await w.give("done");
+  // What he vouches for himself has no file name in the job: PKM's count says so, and he ends it.
+  const count = await until("the count", async () => { const j = await w.job(); return j.question?.kind === "missing" && j; }, 90_000).catch(never);
+  assert.deepEqual(count.checked.counts.map(c => [c.what, c.n, c.rows]), [["files", 4, ["bad-east"]], ["different", 5, []]]);
+  await w.give("enough");
+  const end = await until("the end", async () => { const j = await w.job(); return j.state === "finished" && j; }, 90_000).catch(never);
+  assert.deepEqual(fs.readdirSync(out).toSorted(), tasks.map(x => `${x.name}_result.tsv`).toSorted(), "none twice");
+  for (const x of tasks) assert.equal(fs.readFileSync(path.join(out, `${x.name}_result.tsv`), "utf8").split("\n").length - 1, x.how === "small" ? 4 : 251, x.name);
+  assert.deepEqual(end.rows.filter(r => r.values.name !== "bad-east").map(r => r.values.result), ["north", "south", "west", "hill"].map(n => `${n}_result.tsv`));
+  assert.deepEqual(w.tool.changed, []);
+  assert.deepEqual(["9001", "9003", "9004", "9005"].map(id => w.tool.fetched.filter(f => f === id).length), [1, 1, 1, 1], "only the one that broke off was fetched again");
+  assert.equal(await w.asked(), 3, "the model did the first row only");
 });

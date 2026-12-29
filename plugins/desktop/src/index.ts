@@ -124,6 +124,8 @@ export function createPlugin(options: Options = {}) {
   /** Whether the last of these is on the disk. */
   let rowsKept = true;
   function keepRows(job: Job) {
+    // What was saved is seen in the folder (saving.ts).
+    if (job.save) return;
     const now = Object.fromEntries(job.items.flatMap(i => i.sending || i.state === "check" ? [[rowKey(i.values!), "check"]] : i.state === "done" ? [[rowKey(i.values!), "done"]] : []));
     if (job.steps && !job.steps.some(s => s.do === "submit") || !Object.keys(now).length) return;
     keeping = keeping.then(async () => {
@@ -451,6 +453,8 @@ export function createPlugin(options: Options = {}) {
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
         const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
+        if (job?.save && !web) throw new Error("a job that saves files works in Real Browser: give web.url, the page it starts at");
+        if (job?.save && !web!.features?.includes("download")) throw new Error("this Real Browser cannot save files for a job yet; the user has to update it (0.10 or later)");
         const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
         const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) }, chat, by, table ? again : undefined);
         // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.

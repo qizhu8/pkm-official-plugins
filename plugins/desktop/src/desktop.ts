@@ -17,6 +17,7 @@
 import type { BlobRef, PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2, type ActV2Result, type ConfirmKind, type Expectation, type SensitiveKind, type UiTree } from "@pkm/sdk/contracts/computer-v2";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
@@ -34,6 +35,7 @@ import type { Review as Lines } from "./routine.js";
 import { Blind, HIDDEN_TAB } from "./blind.js";
 import type { Asked, Consent } from "./consent.js";
 import { stopped, type Stop, type TabState, type Web } from "./web.js";
+import { askWhere, compare } from "./saving.js";
 
 export type TaskState = "needs-grant" | "running" | "paused" | "confirm" | "handoff" | "done" | "failed" | "stopped" | "denied";
 export const FINAL: TaskState[] = ["done", "failed", "stopped", "denied"];
@@ -44,7 +46,7 @@ export interface StepRecord {
   intent: string;
   actions: string[];
   status: ActV2Result["status"] | "running";
-  review?: { level: Review["level"]; kind?: SensitiveKind; decided?: "proceed" | "stop" | "timeout"; by?: string };
+  review?: { level: Review["level"]; kind?: SensitiveKind | "save"; decided?: "proceed" | "stop" | "timeout"; by?: string };
   error?: string;
   app?: string;
   /** What the model needed to decide this step; `picture`: it saw one. */
@@ -179,6 +181,8 @@ export interface Timing {
   pace?: { follow: number; fast: number };
   /** How long (s) a page may take to say that a submit worked. */
   afterSubmitS?: number;
+  /** How long (s) a file may take to begin, and may stand still. */
+  fileS?: number;
   /** After so long without a question of the job how it goes, its rows are not gone on with. */
   unheardMs?: number;
   /** How long the tool's list may take to have the last rows. */
@@ -276,7 +280,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
     const { items, steps, learn, right } = ask.job, columns = Object.keys(items[0]?.values ?? {}).filter(k => k !== "name"), before = items.filter(i => i.earlier).length;
     return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [text(ask.goal.slice(0, 600)),
       { style: "table", columns: [fill(w.web.rows, { n: items.length }), ...columns], rows: items.map(i => [i.name, ...columns.map(c => i.values![c])]) }, ...(before ? [note(fill(w.web.earlier, { n: before }))] : []),
-      ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model }))] : []), ...(learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
+      ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model }))] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, note(fill(w.grantModel, { model: ask.model })),
@@ -452,7 +456,7 @@ export class DesktopTask {
       await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
       return false;
     }
-    if (this.web) await this.web.allow(d.by);
+    if (this.web) await this.web.allow(d.by, this.record.job?.save?.folder);
     if (this.web && d.page) { this.web.plan.in = d.page; this.around.keepPage?.(d.page); }
     if (this.web && this.record.job) this.web.raise = at => this.link.request("page.seen", { ...at, above: true });
     if (this.web && this.record.job) this.web.hand = p => this.link.request("page.point", p, 3000);
@@ -468,6 +472,8 @@ export class DesktopTask {
     const looks = setInterval(() => void this.listed(), this.timing.listMs ?? 4000);
     looks.unref?.();
     this.expiryTimers.push(looks);
+    // A job of PKM's Jobs asked already.
+    if (this.web && this.record.job?.save && !this.record.job.save.folder) return askWhere(this, this.web, this.lang);
     return true;
   }
 
@@ -846,7 +852,7 @@ export class DesktopTask {
   verify: (() => Promise<void>) | null = null;
   private sayUnclear() { this.calls.tells(`check:${this.id}:${this.item}`, fill(words(this.lang).web[this.around.job ? "unclearJob" : "unknown"], { row: this.current!.name })); }
   /** Something was sent for this item, or may have been. */
-  get submitted() { return !!this.current?.sending || !!this.current?.pressed || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))); }
+  get submitted() { return !!this.current?.sending || !!this.current?.pressed || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && s.review.kind !== "save" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))); }
   /** What came of the item. Whether the job goes on. */
   async itemEnds(state: ItemState, note: string): Promise<boolean> {
     const job = this.record.job;
@@ -856,10 +862,12 @@ export class DesktopTask {
     Object.assign(job.items[this.item], { state, calls: (job.items[this.item].calls ?? 0) + this.record.usage.calls - this.callsBefore, ...(note ? { note: clean(note, 200) } : {}) });
     delete job.items[this.item].sending;
     if (state === "done") { delete job.items[this.item].differs; delete job.items[this.item].said; }
+    delete job.items[this.item].saving;
+    if (job.save) compare(this, this.lang, n => !this.around.job || !job.items[n].heard);
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);
-    // Asked about it they know already.
-    if (state === "check" && this.askedOf !== this.item) this.sayUnclear();
+    // Asked about it they know already. A file to look at is no reason to call them: the job goes on, and says it in the end.
+    if (state === "check" && !job.save && this.askedOf !== this.item) this.sayUnclear();
     if (this.around.job && !(await this.around.job.over())) return false;
     if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
     await this.verify?.().catch(error => this.ctx.log.warn(`looking in the tool's list: ${(error as Error).message}`));
@@ -1677,17 +1685,17 @@ export class DesktopTask {
    */
   async mayISend(r: Lines, step: StepRecord, same: () => Promise<boolean>): Promise<Sent> {
     const w = words(this.lang), all = w.web, now = this.record.job?.items[this.item], scope = JSON.stringify([r.site, r.button, r.scope ?? r.lines.map(l => l.label)]);
-    const operation = { action: "desktop.submit", resource: r.site, readOnly: false, arguments: { job: this.record.job?.title ?? this.record.goal.slice(0, 200), ...(now ? { item: now.name } : {}), button: r.button, lines: r.lines }, task: `desktop:${this.id}` };
+    const operation = { action: r.saves ? "desktop.download" : "desktop.submit", resource: r.site, readOnly: false, arguments: { job: this.record.job?.title ?? this.record.goal.slice(0, 200), ...(now ? { item: now.name } : {}), button: r.button, lines: r.lines }, task: `desktop:${this.id}` };
     const check = (more: Record<string, unknown>) => this.ctx.call<{ decision: string; reasons?: string[]; approval?: { id: string } }>("pkm.authorize", "check", { ...operation, ...more }, { deadlineMs: 10_000 });
     /** Written down by the kernel; its rules may still forbid it. */
     const said = async (answer: "once" | "rest", by: string, summary: string): Promise<Sent> => {
       const d = await check({ userGrant: { summary } });
       return d.decision === "allow" ? { answer, by } : { answer: "denied", by: (d.reasons ?? []).join("; ") };
     };
-    step.review = { level: "approve", kind: "submit" };
+    step.review = { level: "approve", kind: r.saves ? "save" : "submit" };
     const app = r.app, line = { action: app ? "desktop.submit" : "realbrowser.submit", resource: r.site, with: { kind: "submit", label: r.button } };
     let asked: Asked | null = null;
-    if (this.consent) {
+    if (this.consent && !r.saves) {
       const items = this.record.job?.items;
       asked = await this.consent.review(line, r.lines, { ...(now ? { title: now.name, index: this.item + 1, of: items!.length } : {}), timeoutMs: this.timing.waitMs ?? this.settings.waitMinutes * 60_000 }).catch(error => { this.ctx.log.warn(`asking for the review: ${(error as Error).message}`); return null; });
       // A yes to one submit that was not used up yet would cover this one, too: then it is no yes to this.
@@ -1697,7 +1705,7 @@ export class DesktopTask {
       if (asked?.state === "allowed") { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; return { answer: "rest", by: "user:rest-of-job" }; }
     }
     if (this.rest.has(scope) && !r.other) { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; if (asked?.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined); return said("rest", "user:rest-of-job", `“${words("en").web.rest}”, clicked by the user in this job`); }
-    const lines = r.lines.map(l => `${l.label}: ${l.value}`).join("; ").slice(0, 900), title = (l: Lang) => fill(words(l).web.reviewTitle, { button: r.button, item: now ? ` (${now.name})` : "" }).slice(0, 300);
+    const lines = r.lines.map(l => `${l.label}: ${l.value}`).join("; ").slice(0, 900), title = (l: Lang) => fill(r.saves ? words(l).save.review : words(l).web.reviewTitle, { button: r.button, item: now ? ` (${now.name})` : "" }).slice(0, 300);
     if (!asked) {
       const d = await check({ request: { title: title("en"), timeoutMs: this.timing.waitMs ?? this.settings.waitMinutes * 60_000,
         detail: { title: { en: title("en"), "zh-hans": title("zh-hans") }, feature: { en: "Desktop Control", "zh-hans": "桌面操控" }, action: { en: lines, "zh-hans": lines }, summary: lines, lines: r.lines, kind: "command", grant: "execute",
@@ -1711,13 +1719,13 @@ export class DesktopTask {
       if (asked.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined);
       return { answer: "end", by: "end" };
     }
-    const known = Date.now(), confirmId = `c${randomUUID().slice(0, 8)}`, rest = !!this.record.job && this.record.job.items.some(i => i.state === "open");
+    const known = Date.now(), confirmId = `c${randomUUID().slice(0, 8)}`, rest = !r.saves && !!this.record.job && this.record.job.items.some(i => i.state === "open");
     const answered = new Promise<Sent>(resolve => { this.sendDecision = resolve; });
     this.sendAsked = asked;
     this.setState("confirm", { confirm: { confirmId, kind: "approve", sensitive: "submit", label: title(this.lang), lines: r.lines, rest, approvalId: asked.approval ?? null } }, true);
-    await this.link.request("card", { card: confirmId, kind: "approve", with: "list", copy: w.copy, copied: w.copied, caption: this.record.job ? `${this.record.job.title}${now ? ` · ${now.name}` : ""}` : w.ask.feature, title: fill(all.reviewTitle, { button: r.button, item: "" }),
+    await this.link.request("card", { card: confirmId, kind: "approve", with: "list", copy: w.copy, copied: w.copied, caption: this.record.job ? `${this.record.job.title}${now ? ` · ${now.name}` : ""}` : w.ask.feature, title: fill(r.saves ? words(this.lang).save.review : all.reviewTitle, { button: r.button, item: "" }),
       rows: [...r.lines.map(l => ({ style: "pair", text: l.label, value: l.value })), { style: "note", text: app ? fill(all.reviewFromApp, { app }) : fill(all.reviewFrom, { browser: this.record.web?.browser ?? "", site: r.site }) }],
-      buttons: [{ id: "proceed", label: fill(all.ok, { button: r.button }), primary: true }, { id: "no", label: all.notThis }, ...(rest ? [{ id: "rest", label: all.rest }] : [])] }).catch(error => this.ctx.log.warn(`the review card: ${(error as Error).message}`));
+      buttons: [{ id: "proceed", label: fill(r.saves ? words(this.lang).save.ok : all.ok, { button: r.button }), primary: true }, { id: "no", label: all.notThis }, ...(rest ? [{ id: "rest", label: all.rest }] : [])] }).catch(error => this.ctx.log.warn(`the review card: ${(error as Error).message}`));
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
     // What they are asked about comes into view, without taking the focus from where they are.
     if (!r.app && this.watch) await this.web!.inView("task:review");
@@ -1743,6 +1751,8 @@ export class DesktopTask {
     this.goOn("");
     step.review.decided = a.answer === "once" || a.answer === "rest" ? "proceed" : a.answer === "timeout" ? "timeout" : "stop";
     step.review.by = a.by;
+    // Said yes to for all rows with these options.
+    if (r.saves && a.answer === "once") this.rest.add(scope);
     if (a.answer !== "once" && a.answer !== "rest") return a;
     // Decided as the kernel's own request, here or in Needs You. Real Browser uses it up when it presses the button.
     if (asked.version && (passedOn || byApproval)) { this.lastYes = a.answer === "once" && passedOn ? asked.approval : undefined; return { ...a, approval: asked.approval }; }
@@ -1784,6 +1794,21 @@ export class DesktopTask {
     return i < 0 ? choices.length - 1 : i;
   }
 
+  /** A question of the job before it begins, which may be answered in own words. Null: the task ended. */
+  async askText(question: string, choices: string[], lines: string[]): Promise<string | null> {
+    const spec: AnswerSpec = { type: "answer", question, choices, lines, userOnly: true, own: true }, a = await this.ask(spec, 1);
+    if (a.action !== "text") { await this.ended(a, spec); return null; }
+    await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
+    if (this.final) return null;
+    this.goOn(`answered by ${a.by}`);
+    return a.text ?? "";
+  }
+  /** What is in a file, as a number to compare; "" when it cannot be read. */
+  async digest(folder: string, name: string): Promise<string> {
+    const file = (/^[A-Za-z]:/.test(folder) ? path.win32 : path.posix).join(folder, name);
+    return this.link.request<{ digest?: string | null }>("file.digest", { file }, 30_000).then(r => r?.digest ?? "", () => "");
+  }
+
   /** Other items that can go on while this one waits for the user. */
   get othersLeft(): boolean { return !!this.record.job?.items.some((i, k) => k !== this.item && i.state === "open" && !i.later); }
   /** This one comes again after the others. */
@@ -1795,6 +1820,8 @@ export class DesktopTask {
     this.changed(true);
     return true;
   }
+  /** Which name the row's file is getting. */
+  savingAs() { this.changed(true); }
   written(): Promise<boolean> { return this.around.written?.() ?? Promise.resolve(true); }
   /** A row that is different, and what the user said about it: a job of PKM's Jobs hears both. */
   differs(odd: { what: string; is: string; wanted: string } | null, why: string) {

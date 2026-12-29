@@ -7,6 +7,7 @@
  *
  * With `item` an agent starts the tasks itself, one for each item: each is asked, and the progress is shown all the same.
  */
+import { badPattern, today, type Saved, type Saving } from "./files.js";
 import { clean } from "./request.js";
 import { readSteps, rowKey, type Step, type Values } from "./routine.js";
 import { fill, words, type Lang } from "./text.js";
@@ -31,6 +32,13 @@ export interface Item {
   right?: Array<{ what: string; is: string }>;
   /** Its submit was pressed. */
   pressed?: boolean;
+  /** The file of this row, complete at its place; and the name that is being saved now. */
+  file?: Saved;
+  /** Under one of these names, none of which was there before, the file is being saved now; after a restart `had`: they may be there. */
+  saving?: string[];
+  had?: string[];
+  /** The job (doer.ts) has heard what came of it. */
+  heard?: boolean;
   /** How often a model was asked for it: 0 once the way is known. */
   calls?: number;
   /** What was submitted, as it was read back from the page just before. */
@@ -45,7 +53,9 @@ export interface Job {
   /** The page a row begins at, when it is not the same for all: with `{column}`. */
   start?: string;
   /** Whether the tool's own list has every row, once (verify.ts). `none`: there is no list to look in. */
-  checked?: { how: "none" } | { how: "list"; n: number; missing: string[]; twice: string[] };
+  checked?: { how: "none" } | { how: "list"; n: number; missing: string[]; twice: string[] } | { how: "files"; n: number; missing: string[] };
+  /** It saves a file for each row, and changes nothing in the tool (files.ts). */
+  save?: Saving;
   /** The same steps for each row, done without a model (rows.ts). */
   steps?: Step[];
   /** A table without steps: the model does the first row, and that is repeated (lesson.ts). `right`: what must be so before a submit. */
@@ -62,7 +72,7 @@ export const IN_A_ROW = 3;
 
 /** `{title, rows, steps}`: a table. `earlier`: what came of rows with the same values in runs before. */
 export function readTable(value: unknown, earlier: Record<string, ItemState> = {}): Job {
-  const v = value as { title?: unknown; rows?: unknown; steps?: unknown; right?: unknown; way?: unknown }, title = clean(v.title, 80);
+  const v = value as { title?: unknown; rows?: unknown; steps?: unknown; right?: unknown; way?: unknown; save?: unknown }, title = clean(v.title, 80);
   if (!title) throw new Error("job.title is required: what the user calls this job");
   if (!Array.isArray(v.rows) || !v.rows.length || v.rows.length > MOST) throw new Error(`job.rows: 1 to ${MOST} rows`);
   const columns = Object.keys((v.rows[0] ?? {}) as object).filter(k => k !== "name");
@@ -75,9 +85,17 @@ export function readTable(value: unknown, earlier: Record<string, ItemState> = {
     return { name, values, ...(was === "done" || was === "check" ? { state: was, earlier: true } : { state: "open" }) };
   });
   if (new Set(items.map(i => i.name)).size !== items.length || new Set(items.map(i => rowKey(i.values!))).size !== items.length) throw new Error("job.rows: each name once");
-  if (v.steps !== undefined) return { title, items, steps: readSteps(v.steps, columns) };
+  const steps = v.steps === undefined ? undefined : readSteps(v.steps, columns), loads = steps?.some(s => s.do === "download"), asked = (v.save && typeof v.save === "object" ? v.save : {}) as { folder?: unknown; names?: unknown };
+  if (steps?.some(s => s.do === "submit") && (loads || v.save)) throw new Error("job: a job that saves files changes nothing in the tool, so it has no submit");
+  if (steps && v.save && !loads) throw new Error("job.save: one of the steps has to be download");
+  // Loaded anew for each row, a file that comes too late for one row cannot be taken for the next one's.
+  if (steps && loads && steps[0].do !== "open") throw new Error("job.steps: in a job that saves files each row begins with open");
+  const names = clean(asked.names, 150);
+  if (names && badPattern(names, ["name", ...columns])) throw new Error(`job.save.names: a file name with columns as {column} and {date}; there are ${["name", ...columns].join(", ")}`);
+  const save = v.save || loads ? { save: { date: today(), asked: { ...(clean(asked.folder, 300) ? { folder: clean(asked.folder, 300) } : {}), ...(names ? { names } : {}) } } } : {};
+  if (steps) return { title, items, steps, ...save };
   const right = clean(v.right, 1000), way = clean(v.way, 80) || title;
-  return { title, items, learn: true, way, ...(right ? { right } : {}) };
+  return { title, items, learn: true, way, ...save, ...(right ? { right } : {}) };
 }
 
 /** `{title, items, item?}` of a call. `before`: the same job of the same asker, with what is done already. */
@@ -107,16 +125,17 @@ export function progress(job: Job, lang: Lang): string {
 }
 
 /** What came of it, with the names of those somebody has to look at. */
-function verified(job: Job, w: ReturnType<typeof words>["job"]): string[] {
+function verified(job: Job, w: ReturnType<typeof words>["job"], lang: Lang): string[] {
   const c = job.checked;
   if (!c) return [];
   if (c.how === "none") return [w.notVerified];
+  if (c.how === "files") return [fill(words(lang).save.all, { n: c.n, folder: job.save!.folder ?? "" }), ...(c.missing.length ? [fill(words(lang).save.lost, { names: c.missing.join("; ") })] : [])];
   return [...(c.missing.length ? [fill(w.notListed, { names: c.missing.join("; ") })] : []), ...(c.twice.length ? [fill(w.listedTwice, { names: c.twice.join("; ") })] : []), ...(c.missing.length || c.twice.length ? [] : [fill(w.allListed, { n: c.n })])];
 }
 export function outcome(job: Job, lang: Lang): string {
   const w = words(lang).job, names = (s: ItemState) => job.items.filter(i => i.state === s).map(i => `${i.name}${i.note ? ` (${i.note})` : ""}`).join("; ");
   return [fill(w.done, { done: count(job, "done"), all: job.items.length }), ...(count(job, "check") ? [fill(w.toCheck, { names: names("check") })] : []), ...(count(job, "failed") ? [fill(w.notDone, { names: names("failed") })] : []),
-    ...(count(job, "open", "working") ? [fill(w.left, { n: count(job, "open", "working") })] : []), ...verified(job, w)].join(lang === "en" ? " " : "");
+    ...(count(job, "open", "working") ? [fill(w.left, { n: count(job, "open", "working") })] : []), ...verified(job, w, lang)].join(lang === "en" ? " " : "");
 }
 
 /** The goal for one item; without `{item}` in it the item is named after it. */

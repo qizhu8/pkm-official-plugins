@@ -145,6 +145,22 @@
                   "maxLength": 80,
                   "description": "What the user calls this job"
                 },
+                "save": {
+                  "type": "object",
+                  "description": "The job saves one file for each row and changes nothing in the tool (no submit). PKM asks the user for the folder and the file names every time before it begins; these are only its first suggestions. The last step of a row is download. Needs web.url",
+                  "properties": {
+                    "folder": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "description": "a whole path, if the user named one"
+                    },
+                    "names": {
+                      "type": "string",
+                      "maxLength": 150,
+                      "description": "a pattern with columns of the table and {date}, e.g. {name}_{date}.tsv; without an ending each file keeps its own"
+                    }
+                  }
+                },
                 "items": {
                   "type": "array",
                   "items": {
@@ -215,7 +231,8 @@
                           "upload",
                           "press",
                           "expect",
-                          "submit"
+                          "submit",
+                          "download"
                         ]
                       },
                       "say": {
@@ -267,7 +284,7 @@
                       },
                       "after": {
                         "type": "string",
-                        "description": "expect, with value: the words before a value in the page's text, e.g. \"Records loaded\""
+                        "description": "expect, with value: the words before a value (download: before the number of lines) in the page's text, e.g. \"Records loaded\""
                       },
                       "value": {
                         "type": "string",
@@ -627,7 +644,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "21eca6c5a2992eb68bcf3a6798f62083376ef853382469b72f2c66497d6e1cd6",
-    "dist/index.js": "a07c04119ef528b966a781189e309bcca736c2a692972316c91fe34357f61ae4",
+    "dist/index.js": "e2194f10642fd18d6be733ebcfedf5665bb9709914d9a26010e07e9d10499e60",
     "ui/app.js": "0c7a75f12ca4574fdd6882156d6d1b7aed804b61bda0b37d53f36180b6ebaf60",
     "ui/index.html": "7de4aaddf8aa6ffd24e2171b048c75b8748b5b24ecf36cd9b08e7720301e205c",
     "ui/locales/en.js": "5ad2a0cd85d3be639cb55ec24b2acd61ef80f8ca963099ccb5928315e79f307e",

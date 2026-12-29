@@ -16,7 +16,7 @@ export interface Element { ref: string; role: string; name: string; value?: stri
   inside?: string }
 export interface Page { url: string; title: string; elements: Element[]; text: string; truncated?: boolean }
 
-export type Doing = "open" | "click" | "fill" | "choose" | "check" | "upload" | "press" | "expect" | "submit" | "start";
+export type Doing = "open" | "click" | "fill" | "choose" | "check" | "upload" | "press" | "expect" | "submit" | "download" | "start";
 export interface Shown { label: string; name?: string; after?: string; in?: string; is?: string; signs?: Signs;
   /** What it was in the first row, when nothing says what it must be: when it is another, the user is asked. */
   was?: string;
@@ -31,6 +31,7 @@ export interface Step {
   /** expect: this text is in the page; or the element `name`, or the words `after` in its text, with `value`. `gone`: it is not. */
   text?: string; after?: string; value?: string; gone?: boolean;
   seconds?: number;
+  /** download: `after` are the words before the number of lines in the page's text, or `value` is that number ({column}). */
   /** submit: what the user sees before it, read back from the page; and the text that shows that it worked. */
   shows?: Shown[]; then?: string;
   /** Of a recorded step: how its element is recognised, the newest way first; what else was in the form at the submit. */
@@ -54,7 +55,7 @@ export interface Step {
 }
 export type Values = Record<string, string>;
 
-const DOING: Doing[] = ["open", "click", "fill", "choose", "check", "upload", "press", "expect", "submit"];
+const DOING: Doing[] = ["open", "click", "fill", "choose", "check", "upload", "press", "expect", "submit", "download"];
 const MOST_STEPS = 40;
 const KEYS = /^(Enter|Escape|Tab|Space|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
 const HOLE = /\{([\p{L}\p{N}_ #-]{1,46})\}/gu;
@@ -78,7 +79,7 @@ export function readSteps(value: unknown, columns: string[], learning = false, o
     if (learning && text(v.accept, 500)) s.accept = text(v.accept, 500);
     if (learning) { const id = text(v.id, 40); if (id) s.id = id; if (v.fixed === true) s.fixed = true; }
     if (Number(v.seconds) > 0) s.seconds = Math.min(120, Number(v.seconds));
-    if (["click", "fill", "choose", "check", "upload", "submit"].includes(s.do) && !s.name && !s.id) throw bad(`${s.do} needs name: what the page calls it`);
+    if (["click", "fill", "choose", "check", "upload", "submit", "download"].includes(s.do) && !s.name && !s.id) throw bad(`${s.do} needs name: what the page calls it`);
     if (s.do === "open" && !/^https?:\/\//i.test(s.url ?? "")) throw bad("open needs url (https://…)");
     if (s.do === "fill" && s.with === undefined) throw bad("fill needs with");
     if (s.do === "choose" && !s.option) throw bad("choose needs option");
@@ -89,10 +90,10 @@ export function readSteps(value: unknown, columns: string[], learning = false, o
       s.keys = (Array.isArray(v.keys) ? v.keys : []).map(String);
       if (s.keys.length !== 1 || !KEYS.test(s.keys[0])) throw bad("press needs keys with one key, e.g. [\"Enter\"]");
     }
-    if (s.do === "submit") {
-      if (!s.then && !learning) throw bad("submit needs then: a text the page shows only when it worked");
+    if (s.do === "submit" || s.do === "download") {
+      if (s.do === "submit" && !s.then && !learning) throw bad("submit needs then: a text the page shows only when it worked");
       // "Saved" may be about the row before.
-      if (!learning && !one && general(s.then!) && (value[0] as { do?: string })?.do !== "open") throw bad("submit: then has to be about this row: put a {column} of it in, or * for a number of its own. General words like “Saved” count only on a page that is loaded for each row: begin the steps with open");
+      if (s.do === "submit" && !learning && !one && general(s.then!) && (value[0] as { do?: string })?.do !== "open") throw bad("submit: then has to be about this row: put a {column} of it in, or * for a number of its own. General words like “Saved” count only on a page that is loaded for each row: begin the steps with open");
       s.shows = (Array.isArray(v.shows) ? v.shows : []).slice(0, 14).map((x: any) => {
         const line: Shown = { label: clean(x?.label, 60), ...(text(x?.name, 200) ? { name: text(x.name, 200) } : {}), ...(text(x?.after, 200) ? { after: text(x.after, 200) } : {}), ...(text(x?.in, 200) ? { in: text(x.in, 200) } : {}), ...(typeof x?.is === "string" ? { is: x.is.slice(0, 300) } : {}) };
         if (learning && text(x?.id, 40)) (line as Shown & { id?: string }).id = text(x.id, 40);
@@ -153,7 +154,7 @@ export const nameOf = (e: Element) => e.name || e.near || e.field || "";
 export interface Miss { why: "none" | "several" | "disabled"; n?: number }
 /** The one element a step means, or why there is none. The whole name before a part of it. */
 export function locate(elements: Element[], want: { name: string; role?: string; in?: string }, doing: Doing = "click"): Element | Miss {
-  const fits = FITS[doing === "submit" ? "click" : doing];
+  const fits = FITS[doing === "submit" || doing === "download" ? "click" : doing];
   const all = elements.filter(e => (!fits || fits(e)) && (!want.role || e.role === role(want.role)) && (!want.in || (e.in ?? []).some(a => within(`${a.role} ${a.name}`, want.in!))));
   const name = flat(want.name), exact = all.filter(e => flat(nameOf(e)) === name), beside = exact.length ? [] : all.filter(e => flat(e.near) === name), found = exact.length ? exact : beside.length ? beside : all.filter(e => within(nameOf(e), want.name));
   const usable = one(found.filter(e => !e.disabled), elements);
@@ -219,7 +220,7 @@ export function took(step: Step, page: Page, ref: string): string | null {
 export interface Line { label: string; value: string; /** Entered on an earlier page: not to be seen in this one. */ earlier?: boolean }
 export interface Review { button: string; ref: string; site: string; lines: Line[]; values: Array<{ ref: string; value: string }>;
   /** Something else in the form is not as it was in the first row: a yes for the rest does not cover it. */
-  other?: boolean; /** The program, when it is no page. */ app?: string; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
+  other?: boolean; /** It gives a file and changes nothing: one yes is for all rows with the same options. */ saves?: boolean; /** The program, when it is no page. */ app?: string; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
 /** What the user is shown before a submit, read from the page as it is now. A string: why it cannot be shown, or what differs. */
 export function review(step: Step, page: Page, button: Element, say: { /** `names`: what the value is called here; a check before may have called it by another one of them. */ right?: (is: string, wanted: string, ...names: Array<string | undefined>) => boolean; planned?: (label: string, wanted: string) => string; missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string; was?: (label: string, was: string) => string }, row: Values = {}): Review | string {
   const lines: Line[] = [], values: Review["values"] = [];

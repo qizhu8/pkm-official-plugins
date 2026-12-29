@@ -35,6 +35,8 @@ export interface AnswerSpec {
   permission?: boolean;
   /** PKM's own question, not one a model wrote. */
   own?: boolean;
+  /** What it is about, line by line; only in PKM's own questions. */
+  lines?: string[];
 }
 /** The working time, the tokens or the steps the task may use are used up. */
 export interface MoreSpec {
@@ -171,6 +173,7 @@ export function requestCard(r: UserRequest, lang: Lang, inNeedsYou = true): Reco
   if (r.type === "answer") {
     const open = !r.choices.length;
     return { ...base, kind: "answer", caption: `${still}${r.own ? w.feature : w.fromAgent}`, title: r.question, rows: [
+      ...(r.lines ?? []).map(text => ({ style: "text", text })),
       ...(r.seen ? [note(w.seen), { style: "value", text: r.seen }] : []),
       ...(open && !inNeedsYou ? [note(w.noPlace)] : [note(open ? w.answerInPkm : w.otherInPkm)]), until,
     ], buttons: [...r.choices.map((label, i) => ({ id: `choice-${i}`, label })), { id: "stop", label: t.stop }] };
@@ -201,8 +204,8 @@ export function needsItem(taskId: string, goal: string, r: UserRequest) {
   if (r.type === "answer") {
     // On another device nobody sees the screen: a permission is decided only here.
     const where = r.permission ? { remote: "computer", remoteReason: each(l => w(l).atComputer) } : { remote: "tap" };
-    return { ...base, ask: { kind: "question", state: stateOf(r), title: each(l => w(l).fromAgent), essence: r.seen ? each(l => `${r.question} ${w(l).seen} ${r.seen}`) : r.question, from, expiresAt,
-      context: [{ type: "text", text: r.question }, { type: "facts", items: [...(r.seen ? [{ label: each(l => w(l).seenLabel), value: r.seen }] : []), task] }, { type: "text", text: each(l => w(l).noSecrets) }],
+    return { ...base, ask: { kind: "question", state: stateOf(r), title: each(l => r.own ? w(l).feature : w(l).fromAgent), essence: r.seen ? each(l => `${r.question} ${w(l).seen} ${r.seen}`) : r.question, from, expiresAt,
+      context: [{ type: "text", text: r.question }, ...(r.lines ?? []).map(text => ({ type: "text", text })), { type: "facts", items: [...(r.seen ? [{ label: each(l => w(l).seenLabel), value: r.seen }] : []), task] }, { type: "text", text: each(l => w(l).noSecrets) }],
       actions: [...r.choices.map((label, i) => ({ id: `choice-${i}`, label, style: "plain", detailsFirst: false, ...where })),
         { id: "text", label: each(l => w(l).answer), style: "plain", detailsFirst: false, input: { kind: "text", label: each(l => w(l).yourAnswer), required: true }, ...where }, stop] } };
   }
