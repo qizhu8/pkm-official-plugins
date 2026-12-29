@@ -1,14 +1,14 @@
 // Dictation with the real recognizer: PKM's real shell and Chat in Chromium, recorded sentences with pauses of two seconds between them as
 // the microphone. Prints when the first words were there and the text in the field.
-//   PKM_REPO=… PKM_KERNEL=… PKM_PLAYWRIGHT=… node bench/dictate.mjs <scratch folder> <models folder> <x-asr|sense-voice> <clip.wav> […]     (16 kHz, mono, 16 bit)
-// <models folder>: runtime, vad, x-asr, sensevoice with the files that Get it fetches.
+//   PKM_REPO=… PKM_KERNEL=… PKM_PLAYWRIGHT=… node bench/dictate.mjs <scratch folder> <models folder> <x-asr|sense-voice|nemotron> <clip.wav> […]     (16 kHz, mono, 16 bit)
+// <models folder>: runtime, vad, x-asr, sensevoice, nemotron with the files that Get it fetches.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 process.env.PKM_KERNEL_BIN ??= process.env.PKM_KERNEL;
 const { startKernel } = await import("../../realbrowser/tests/support/kernel.mjs"), { chromium } = await import(process.env.PKM_PLAYWRIGHT), { catalog, fromWav, toWav } = await import("../dist/index.js");
-const here = path.resolve(import.meta.dirname, ".."), [scratch, models, which, ...clips] = process.argv.slice(2);
+const here = path.resolve(import.meta.dirname, ".."), [scratch, models, which, ...clips] = process.argv.slice(2).map((v, i) => i === 2 ? v : path.resolve(v));
 fs.rmSync(scratch, { recursive: true, force: true }); fs.mkdirSync(scratch, { recursive: true });
 const root = path.join(scratch, "root"), model = path.join(scratch, "model"), data = path.join(root, ".pkm/kernel/data/pkm.voice/voice"), wav = path.join(scratch, "mic.wav");
 fs.cpSync(path.join(process.env.PKM_REPO, "plugins/chat/tests/fixtures/fake-model"), model, { recursive: true });
@@ -22,8 +22,8 @@ try {
   await k.call("plugins.install", { path: here, bundled: true });
   await k.call("plugins.install", { path: model, allowUnsigned: true });
   for (const p of catalog()) {
-    const from = path.join(models, { runtime: "runtime", vad: "vad", asr: "x-asr", sensevoice: "sensevoice" }[p.id] ?? "-");
-    if (!fs.existsSync(from) || p.id === "asr" && which !== "x-asr" || p.id === "sensevoice" && which !== "sense-voice") continue;
+    const from = path.join(models, { runtime: "runtime", vad: "vad", asr: "x-asr", sensevoice: "sensevoice", nemotron: "nemotron" }[p.id] ?? "-");
+    if (!fs.existsSync(from) || p.id === "asr" && which !== "x-asr" || p.id === "sensevoice" && which !== "sense-voice" || p.id === "nemotron" && which !== "nemotron") continue;
     const dir = path.join(data, `${p.id}-${p.version}`);
     fs.mkdirSync(dir, { recursive: true });
     // Links are followed: PKM's sandbox does not see what is outside.
