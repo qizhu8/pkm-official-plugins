@@ -342,14 +342,14 @@ The click on *Get it* is the click for the card. On Windows the process is in an
   of work by others. If not: one sentence, no download. For other cards the small program is fetched first (14 MB) and looks itself; the large file
   comes only after that. AMD's and Intel's cards do not tell how busy they are.
 - **After the download** it speaks two sentences. Slower than 0.85 of real time: it is not chosen.
-- **While it speaks**, the first sound leaves when 0.4 s of it are there: by then its speed is known. If it is too slow, does not come within 1.9 s, or stops,
+- **While it speaks**, the first sound leaves when 0.24 s of it are there: by then its speed is known. If it is too slow, does not come within 1.7 s, or stops,
   the voice from before says the sentence, or its rest from the comma before. After a failure it is left alone for a minute. In a call and in Settings that is said once.
 - **It leaves the card** after 90 s without a sentence; while it rests, it looks every 15 s and leaves when somebody else works on the card.
 - Without another voice on the computer, Matcha is fetched with it, so there is always one that can take over.
 
-**Running away.** A sentence may last 1.6 times as long as a slow reader needs, and 1.2 s more. Longer, or two seconds of silence: it is stopped. An
-announcement that ran away is made once more with another seed before anybody hears it. In @@N sentences in ten languages nothing ran away; the longest took @@SHARE of
-what is expected.
+**Running away.** A sentence may last 1.9 times as long as expected from its text, and 1.2 s more. Longer, or two seconds of silence: it is stopped. An
+announcement that ran away is made once more with another seed before anybody hears it. In 1,000 sentences
+(400 different ones in ten languages, 20 by ten persons, three times) nothing ran away; the slowest, by Ryan, took 1.9 times what is expected.
 
 **What the text needs.** Both models read digits, dates and abbreviations themselves, so nothing of Matcha's rules is used, only "800 000" is joined. VoxCPM2
 takes brackets at the beginning as a wish how to speak: they become commas. The speed of Settings is made by us (WSOLA, the pitch stays). Loudness goes through the
@@ -360,11 +360,33 @@ same leveler.
 NVIDIA RTX A6000, driver 580, Vulkan, on a shared server. The first 20 sentences of each FLEURS test set, written down by the recognizers used above
 (SenseVoice for zh, ja, ko; Parakeet for the rest), whose own mistakes are in the numbers.
 
-| | Qwen3-TTS | VoxCPM2 | for comparison |
+| errors | Qwen3-TTS (Serena) | VoxCPM2 (Lin) | the voices without a card |
 | --- | --- | --- | --- |
-@@TABLE
+| zh / en | 2.4 / 4.3 % | 2.7 / 2.5 % | Matcha 6.4 / 7.3 % |
+| ja / ko | 5.0 / 4.1 % | 6.2 / 9.5 % | Supertonic 4.6 / 4.2 % |
+| fr / es / de | 6.1 / 1.9 / 5.3 % | 4.4 / 0.8 / 4.0 % | Supertonic 7.3 / 2.5 / 5.1 % |
+| it / pt / ru | 2.7 / 5.1 / 5.9 % | 2.9 / 2.6 / 7.5 % | Supertonic 3.3 / 3.7 / 8.0 % |
 
-@@CALL
+| | Qwen3-TTS | VoxCPM2 |
+| --- | --- | --- |
+| time to make, against its length | 0.21 | 0.38 |
+| first sound, sentences one after another, p50 / p90 | 179 / 183 ms | 444 / 448 ms |
+| the same after 7 s of rest | 411 / 503 ms | 654 / 742 ms |
+| memory of the card while speaking | 2.4 GB | 2.9 GB, 3.5 GB with long sentences |
+| awake after a rest / for the first time ever | 4 s / 12 to 17 s | 5 s / 13 to 17 s |
+| memory of the card 1 s after the end | none | none |
+
+A card with nothing to do for two or three seconds slows down. So while somebody talks in a call, and for ten seconds after, it gets a task of 40 ms every 1.3 s.
+
+**A whole call** (`VOICE=qwen3-tts bench/call.mjs`): real kernel in its sandbox, the weights fetched through PKM by a click (85 s), 12 recorded sentences, a scripted
+chat model that answers at once. Our program was put there by hand, because it is not published yet.
+
+| ms, p50 / p90 | Matcha (measured for 0.2) | Qwen3-TTS | VoxCPM2 |
+| --- | --- | --- | --- |
+| voice, first sentence | 128 / 151 | 413 / 478 | 441 / 569 |
+| **end of speech → first sound** | **878 / 917** | **1164 / 1264** | **1223 / 1384** |
+
+So a natural voice begins about 0.3 s later than Matcha. When the machine was very busy (load over 70 on 48 threads), a few sentences went to the other voice.
 
 **Not known:** how they sound to a person; other cards; Windows. Under Wine 10 the Windows program ran on this card, with a Chinese folder name (that found a real
 mistake: it hung there). Whether an AppContainer lets it reach Vulkan and NVIDIA's tool can only be tried on a Windows PC. If not, PKM says that there is no card.
@@ -400,7 +422,15 @@ mixed sentences have twice the errors, and it needs 385 MB and twice the memory.
 **How different, how constant.** Cosine of speaker embeddings (3D-Speaker CAM++, zh and en), 1 is the same. For each person 20 sentences, Chinese, English and mixed, after each of
 three starts:
 
-@@PERSONS
+| | the same person | another person |
+| --- | --- | --- |
+| Matcha's four | 0.78 to 0.81 | 0.24 to 0.49 |
+| Supertonic's four | 0.78 to 0.86 | 0.11 to 0.26 |
+| Qwen3's five | 0.59 to 0.72 | 0.13 to 0.38 |
+| VoxCPM2's five | 0.63 to 0.74 | 0.03 to 0.34 |
+
+Every one of the 936 sentences is nearest to its own person, so nobody was dropped. With a graphics card the three starts gave the same bytes for all 200 sentences.
+Another card may round differently; the recording and the seed stay. Matcha and Qwen3 vary most between Chinese and English. Closest are Mei and Lan (0.48), and Lan and Bo (0.49).
 
 The computer's own voices are in the list too (Windows tells whether they are male or female). While the card is not free, each natural person has a fixed
 stand-in among Matcha's. If Matcha is not there, a voice of the computer takes over, and then two persons can sound alike.
