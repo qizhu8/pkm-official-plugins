@@ -12,6 +12,9 @@ import { readSteps, type Step, type Values } from "./routine.js";
 import { Different, Over, Row } from "./rows.js";
 import { fresh, proofOf, proofs } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
+import type { Raw } from "./plan.js";
+import { elementOf, stepsOf, type Node } from "./screen.js";
+import type { TreeView } from "./tree.js";
 import type { Web } from "./web.js";
 
 /** So often the model looks at one row; then the user is asked. */
@@ -30,10 +33,10 @@ export class Lesson {
   /** The submit was pressed, and it is not known yet whether it worked: the page's text matters now. */
   get sent() { return this.row.sent; }
   private readonly w;
-  constructor(private readonly task: DesktopTask, private readonly web: Web, private readonly lang: Lang, public way: Way | null, private readonly keep: (way: Way) => void) {
+  constructor(private readonly task: DesktopTask, private readonly web: Web | null, private readonly lang: Lang, public way: Way | null, private readonly keep: (way: Way) => void) {
     this.w = words(lang).web;
     const host = (url: string) => { try { return new URL(url).host; } catch { return ""; } };
-    if (way && host(way.site) !== host(web.plan.url)) this.way = null;
+    if (way && host(way.site) !== host(web?.plan.url ?? "app://")) this.way = null;
   }
 
   get columns() { return Object.keys(this.values); }
@@ -44,10 +47,12 @@ export class Lesson {
     this.values = this.task.current!.values!;
     [this.stuck, this.repairs, this.wrong] = [-1, 0, 0];
     this.row = new Row(this.task, this.web, this.lang, this.values, true);
-    await this.task.way("browser");
     if (!(await this.task.myTurn())) return "over";
-    const r = await this.web.open(this.web.plan.url);
-    if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
+    if (this.web) {
+      await this.task.way("browser");
+      const r = await this.web.open(this.web.plan.url);
+      if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
+    }
     return this.way ? this.repeat(0) : { note: this.table() };
   }
 
@@ -95,9 +100,20 @@ export class Lesson {
 
   /** Steps of the model. What came of them, for the model; or the row is over. */
   async teach(raw: unknown, resume: unknown): Promise<Went | { text: string }> {
+    return this.taught(Array.isArray(raw) && raw.length ? readSteps(raw, this.columns, true) : [], resume);
+  }
+
+  /** The same on the screen. Null: something in it cannot be repeated; it is done as in any task, and the next row needs the model again. */
+  async act(actions: Raw[], tree: TreeView, title: string): Promise<Went | { text: string } | null> {
+    const nodes = tree.lines.map(l => l.node) as unknown as Node[], steps = stepsOf(actions, id => { const n = tree.find(id.split("@")[0]); return n ? elementOf(n as unknown as Node, nodes, title) : undefined; });
+    if (!steps) { this.loose = true; return null; }
+    return this.taught(steps, actions.findLast(a => a.resume !== undefined)?.resume);
+  }
+  private loose = false;
+
+  private async taught(steps: Step[], resume: unknown): Promise<Went | { text: string }> {
     let text = "completed";
-    if (Array.isArray(raw) && raw.length) {
-      const steps = readSteps(raw, this.columns, true);
+    if (steps.length) {
       if (this.row.sent && steps.some(s => s.do === "submit")) return { text: "not done: the submit of this row was pressed already; it is never pressed again. Look whether it worked" };
       try { await this.row.run(steps); } catch (error) {
         if (this.task.final || error instanceof Over) return "over";
@@ -130,7 +146,8 @@ export class Lesson {
     const { row, task } = this;
     if (status !== "done") return await task.itemEnds(status === "check" || row.sent ? "check" : "failed", summary) ? "done" : "over";
     if (this.wrong >= 3) return await task.itemEnds("check", summary) ? "done" : "over";
-    const said = clean(proof, 300), page = said || row.sent ? await task.inPage(web => web.see()) : null;
+    if (this.way?.steps.some(s => s.do === "submit") && !row.pressed) return this.no("not accepted: nothing was submitted in this row. Do the rest of it, or call done with status failed and say why it cannot be done");
+    const said = clean(proof, 300), page = said || row.sent ? await row.now() : null;
     if (task.final) return "over";
     let line = summary, got: string | undefined;
     const kept = [...row.kept];
@@ -144,7 +161,9 @@ export class Lesson {
     } else if (row.sent) return this.no("not accepted: the submit was pressed, and nobody knows yet whether it worked. Call done with proof: words of the page that say so; or with status check");
     const before = this.stuck >= 0 ? this.way!.steps.slice(0, this.stuck) : [];
     const result = clean(/^(.*?)\*/.exec(kept.at(-1)?.text ?? "")?.[1].split(/[.;!。；]/).pop()?.replace(/[\s:：#=]+$/, ""), 40);
-    this.way = { site: this.web.plan.url, columns: this.columns, steps: [...before, ...kept], ...(got && result ? { result } : this.way?.result ? { result: this.way.result } : {}) };
+    // What nobody can repeat is done by the model for each row.
+    if (this.loose) { [this.way, this.loose] = [null, false]; return this.over(line, got ?? ""); }
+    this.way = { site: this.web?.plan.url ?? "app://", columns: this.columns, steps: [...before, ...kept], ...(got && result ? { result } : this.way?.result ? { result: this.way.result } : {}) };
     return this.over(line, got ?? "");
   }
 
@@ -154,7 +173,7 @@ export class Lesson {
     const job = this.task.record.job!;
     if (got) { this.task.current!.got = got; job.result ??= this.way?.result; }
     // Kept only when a whole row went through with it.
-    this.keep(this.way!);
+    if (this.way) this.keep(this.way);
     return await this.task.itemEnds("done", line) ? "done" : "over";
   }
 }

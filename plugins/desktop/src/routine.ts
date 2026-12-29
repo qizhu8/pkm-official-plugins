@@ -15,7 +15,7 @@ export interface Element { ref: string; role: string; name: string; value?: stri
   inside?: string }
 export interface Page { url: string; title: string; elements: Element[]; text: string; truncated?: boolean }
 
-export type Doing = "open" | "click" | "fill" | "choose" | "check" | "upload" | "press" | "expect" | "submit";
+export type Doing = "open" | "click" | "fill" | "choose" | "check" | "upload" | "press" | "expect" | "submit" | "start";
 export interface Shown { label: string; name?: string; after?: string; in?: string; is?: string; signs?: Signs;
   /** What it was in the first row, when nothing says what it must be: when it is another, the user is asked. */
   was?: string;
@@ -40,6 +40,10 @@ export interface Step {
   proof?: boolean; or?: string[];
   /** fill: what the page itself had put there before; it is waited for, so that it does not come afterwards. */
   had?: string;
+  /** In a window of a program, not in the page; start: a program, a file, or (`focus`) a window that is open. */
+  at?: "screen"; app?: string; target?: string; focus?: boolean;
+  /** Of a model's step on the screen: the element it named. */
+  found?: Element;
   /** Of a model's step: the element's id in the list it got; and that a value which is in the table, too, is the same for all rows. */
   id?: string; fixed?: boolean;
 }
@@ -97,7 +101,7 @@ const put = putIn;
 /** The step for one row. */
 export function forRow(step: Step, values: Values): Step {
   const out = { ...step } as Record<string, unknown>;
-  for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "after", "value", "then"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
+  for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "after", "value", "then", "app", "target"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
   if (step.shows) out.shows = step.shows.map(s => Object.fromEntries(Object.entries(s).map(([k, t]) => [k, typeof t === "string" && k !== "id" ? put(t, values) : t])));
   return out as unknown as Step;
 }
@@ -192,7 +196,7 @@ export function took(step: Step, page: Page, ref: string): string | null {
 export interface Line { label: string; value: string }
 export interface Review { button: string; ref: string; site: string; lines: Line[]; values: Array<{ ref: string; value: string }>;
   /** Something else in the form is not as it was in the first row: a yes for the rest does not cover it. */
-  other?: boolean; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
+  other?: boolean; /** The program, when it is no page. */ app?: string; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
 /** What the user is shown before a submit, read from the page as it is now. A string: why it cannot be shown, or what differs. */
 export function review(step: Step, page: Page, button: Element, say: { missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string; was?: (label: string, was: string) => string }, row: Values = {}): Review | string {
   const lines: Line[] = [], values: Review["values"] = [];
@@ -231,8 +235,9 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
     values.push({ ref: e.ref, value: valueOf(e) });
   }
   let site = page.url;
-  try { site = new URL(page.url).host; } catch { /* shown as it is */ }
-  return { button: button.name, ref: button.ref, site, lines, values, ...(other ? { other } : {}), ...(step.signs ? { scope: "" } : {}) };
+  const app = page.url.startsWith("app://") ? page.url.slice(6) : undefined;
+  try { site = app ?? new URL(page.url).host; } catch { /* shown as it is */ }
+  return { button: button.name, ref: button.ref, site, lines, values, ...(app ? { app } : {}), ...(other ? { other } : {}), ...(step.signs ? { scope: "" } : {}) };
 }
 
 /** Two rows in a table with the same values are the same work: what was submitted for one is not submitted again. */

@@ -386,11 +386,11 @@ export function createPlugin(options: Options = {}) {
         if (!goal) throw new Error("goal is required");
         const who = await whoAsks(ctx, info ?? {} as CallInfo, lang), key = `${who.key ?? who.name}|${String(args?.job?.title ?? "")}`;
         const table = args?.job && (args.job.rows !== undefined || args.job.steps !== undefined);
-        if (table && !args.web?.url) throw new Error("a job with rows and steps works in Real Browser: give web.url, the page it starts at");
+        if (args?.job?.steps !== undefined && !args.web?.url) throw new Error("a job with rows and steps works in Real Browser: give web.url, the page it starts at");
         const job = table ? readTable(args.job, await rowsOf(String(args.job.title ?? "").trim())) : readJob(args?.job, jobs.get(key));
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
-        const web = table ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
+        const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
         const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) },
           isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), who);
         // An agent that starts the items one by one sees the whole progress, too.

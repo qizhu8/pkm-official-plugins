@@ -18,14 +18,16 @@ const web = (intent, steps, more = {}) => ({ name: "web", arguments: { intent, s
 const done = proof => ({ name: "done", arguments: { status: "done", summary: "Done.", ...(proof ? { proof } : {}) } });
 const said = messages => messages.map(m => typeof m.content === "string" ? m.content : "").join("\n");
 
-async function job(t, html, rows, script, { right, title = "The list", ...more } = {}) {
+async function job(t, html, rows, script, { page = true, scene, right, title = "The list", ...more } = {}) {
   const browser = await site(t, html), env = await setup(t, script, { plugins: [browser.plugin], ...more, timing: { tabMs: 40, noticeMs: 0, ...more.timing } });
   const state = () => env.helper().request("sim.state");
   const start = async (r = rows) => {
-    const { taskId } = await env.start("Enter each row of the table", { web: { url: `https://${SITE}/` }, job: { title, rows: r, ...(right ? { right } : {}) } });
+    const { taskId } = await env.start("Enter each row of the table", { ...(page ? { web: { url: `https://${SITE}/` } } : {}), job: { title, rows: r, ...(right ? { right } : {}) } });
     await env.until(taskId, x => x.approvalId !== undefined || x.state === "needs-grant");
     for (let i = 0; i < 200 && (await state()).overlay.card?.card !== "grant"; i++) await wait(10);
     asked = (await state()).overlay.card;
+    await env.helper().request("sim.scene", { show: page ? "secure-off" : "answers" }).catch(() => undefined);
+    if (scene) await env.helper().request("sim.scene", { show: scene });
     await env.click("grant", "allow");
     return taskId;
   };
@@ -173,4 +175,48 @@ test("a submit whose result the page does not say is to check, and never pressed
   const end = await j.next(taskId);
   assert.deepEqual(end.job.items.map(i => i.state), ["done", "check", "done"]);
   assert.deepEqual(j.browser.posted.map(p => p.who), ["Ann", "Bo", "Cy"]);
+});
+
+const on = (m, name, role = "\\S+") => id(m, name, role);
+const step = (intent, actions, more = {}) => ({ name: "act", arguments: { intent, actions, ...more } });
+
+test("a table in a program, without any page: the same way through its elements", { skip, timeout: 60_000 }, async t => {
+  const rows = ["Anna", "Ben", "Cleo"].map((name, i) => ({ name, text: `Hello ${name}, your number is ${i + 7}00` }));
+  const j = await job(t, ROOMS, rows, [
+    () => step("Open the mail program", [{ type: "focus_app", app: "outlook" }]),
+    m => step("Write the answer", [{ type: "click", element: on(m, "Reply") }, { type: "click", element: on(m, "Message body") }, { type: "keypress", keys: ["CTRL", "A"] }, { type: "type", text: "{text}" }]),
+    m => step("Send it", [{ type: "submit", element: on(m, "Send") }]),
+    () => done("Message M-101 was sent"),
+  ], { page: false });
+  const taskId = await j.start(), first = await j.next(taskId);
+  assert.deepEqual(j.lines(first), [["Message body", rows[0].text]]);
+  await j.yes(first);
+  const end = await j.next(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  const { log } = await j.helper().request("sim.state");
+  assert.equal(log.filter(l => l === "sent").length, 3, JSON.stringify([end.job.items, end.steps.map(s => [s.intent, s.status, s.error])]));
+  assert.deepEqual(end.job.items.map(i => i.got), ["M-101", "M-102", "M-103"]);
+  assert.equal(j.model.state.calls, 4);
+});
+
+test("one row in both: a page, then a window of Windows, then the page again; recorded and repeated", { skip, timeout: 60_000 }, async t => {
+  const rows = [["Ann", "Blue"], ["Bo", "Red"], ["Cy", "Green"]].map(([name, room]) => ({ name, room, file: `${FOLDER}\\${name}.txt` }));
+  const j = await job(t, ROOMS, rows, [
+    m => web("Who it is for", [{ do: "fill", id: id(m, "Who"), with: "{name}" }]),
+    () => ({ name: "look", arguments: { what: "window" } }),
+    () => step("The window for the file", [{ type: "focus_app", app: "Save As" }]),
+    m => step("Give the file's name", [{ type: "type", element: on(m, "File name"), text: "{file}" }]),
+    () => ({ name: "web", arguments: { intent: "Back to the page" } }),
+    m => web("The room", [{ do: "choose", id: id(m, "Room"), option: "{room}" }, { do: "submit", id: id(m, "Send request") }]),
+    () => done("Request received for Ann"),
+  ], { scene: "file-dialogs" });
+  const taskId = await j.start(), first = await j.next(taskId);
+  assert.deepEqual(j.lines(first), [["Who", "Ann"], ["File name", rows[0].file], ["Room", "Blue"]]);
+  await j.yes(first);
+  const end = await j.next(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  assert.deepEqual(j.browser.posted.map(p => [p.who, p.room]), rows.map(r => [r.name, r.room]));
+  assert.equal((await j.helper().request("sim.state")).log.filter(l => l === "text in Save As" || /Save As/.test(l)).length > 2, true);
+  assert.equal(j.model.state.calls, 7);
+  assert.deepEqual([...new Set(end.steps.filter(s => s.item === 1).map(s => s.way ?? "screen"))], ["browser", "screen"]);
 });

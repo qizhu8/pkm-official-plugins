@@ -56,6 +56,10 @@ pub struct SimDesktop {
     popup: Option<(usize, SimWindow)>,
     /// Windows shows its secure screen (UAC, sign-in): nothing can be captured.
     pub secure: bool,
+    /// Outlook says in a line that a mail went out, and with which number.
+    pub answers: Option<u32>,
+    /// All of the field is selected (Ctrl+A).
+    selected: bool,
     /// How often the screen or the elements on it were read.
     pub looks: std::cell::Cell<usize>,
 }
@@ -90,7 +94,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, looks: Default::default() }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, answers: None, selected: false, looks: Default::default() }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -406,7 +410,16 @@ impl Desktop for SimDesktop {
             self.log.push(format!("click {}", e.name));
             if e.name == "Send" {
                 self.log.push("sent".into());
+                if let Some(n) = self.answers.as_mut() {
+                    *n += 1;
+                    let line = el("text", &format!("Message M-{n} was sent"), 330, 420, 300, 20);
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.app == "OUTLOOK.EXE") {
+                        w.elements.retain(|e| !e.name.starts_with("Message M-"));
+                        w.elements.push(line);
+                    }
+                }
             }
+            self.selected = false;
             self.focus = Some((self.windows[0].title.clone(), e.name.clone()));
         }
     }
@@ -427,6 +440,7 @@ impl Desktop for SimDesktop {
             if !self.chord_logged {
                 let chord: Vec<String> = self.held_keys.iter().map(|k| Self::key_name(*k)).collect();
                 self.log.push(format!("keys {}", chord.join("+")));
+                self.selected = chord.join("+") == "CTRL+A";
                 self.chord_logged = true;
             }
             self.held_keys.retain(|x| *x != k);
@@ -436,7 +450,11 @@ impl Desktop for SimDesktop {
 
     fn text(&mut self, text: &str) {
         let n = text.chars().count();
+        let all = std::mem::take(&mut self.selected);
         if let Some(e) = self.focused_mut() {
+            if all {
+                e.value = None;
+            }
             e.value.get_or_insert_with(String::new).push_str(text);
         }
         self.log.push(format!("typed {n} characters"));

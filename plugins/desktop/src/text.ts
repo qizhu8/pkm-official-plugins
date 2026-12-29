@@ -85,6 +85,7 @@ const EN = {
     way: " · in Real Browser", waits: "Waiting for your OK",
     reviewTitle: "Is this right? “{button}”{item}", reviewFrom: "Read from the page just now: Real Browser “{browser}”, {site}. If something changes there, PKM asks again.",
     right: "Before each submit: {right}", colon: ": ", readBack: "Read what the page says", learns: "PKM's model does the first row and shows you what will be sent. The other rows are done in the same way, without a model; where a row is different, the model looks again.",
+    reviewFromApp: "Read from the window just now: {app}. If something changes there, PKM asks again.",
     ok: "OK, {button}", notThis: "Not this one", rest: "OK for the rest of this job",
     using: "You are using this tab. Click Resume when PKM may go on.", hidden: "You hid this tab. PKM goes on when you show it again.",
     handoff: { login: "Please sign in, in the job's tab of Real Browser “{browser}”. PKM goes on by itself.", mfa: "Please enter the code, in the job's tab of Real Browser “{browser}”. PKM goes on by itself.", captcha: "Please solve the captcha, in the job's tab of Real Browser “{browser}”. PKM goes on by itself.",
@@ -96,7 +97,7 @@ const EN = {
     none: "“{name}” is not there", several: "“{name}” is there {n} times", disabled: "“{name}” cannot be used now", took: "“{name}” shows “{is}” and not “{wanted}”", expected: "“{what}” is not there", expectedGone: "“{what}” is still there", isValue: "“{what}” shows “{is}” and not “{wanted}”",
     site: "the page leads to {site}, which is not part of this job", changed: "the page changed three times while you were asked", refusedFile: "the page did not take the file ({why})",
     sends: "“{name}” sends something, and the step does not say so (do: submit)",
-    done: { open: "Open {what}", click: "Click “{name}”", fill: "Fill in “{name}”", choose: "Choose “{option}” in “{name}”", check: "Tick “{name}”", uncheck: "Untick “{name}”", upload: "Give the page {file}", press: "Press {key}", expect: "Check: “{what}”", submit: "Click “{name}”", at: "{step} ({in})" } as Record<string, string>,
+    done: { open: "Open {what}", start: "Open {what}", click: "Click “{name}”", fill: "Fill in “{name}”", choose: "Choose “{option}” in “{name}”", check: "Tick “{name}”", uncheck: "Untick “{name}”", upload: "Give the page {file}", press: "Press {key}", expect: "Check: “{what}”", submit: "Click “{name}”", at: "{step} ({in})" } as Record<string, string>,
   },
   /** What a task used (usage.ts). */
   used: {
@@ -219,6 +220,7 @@ const ZH: typeof EN = {
     way: " · 在真实浏览器中", waits: "等你确认",
     reviewTitle: "这样对吗？“{button}”{item}", reviewFrom: "刚从页面上读到：真实浏览器“{browser}”，{site}。如果那里有变化，PKM 会重新问你。",
     right: "每次提交前要核对：{right}", colon: "：", readBack: "读取页面的反馈", learns: "第一行由 PKM 的模型来做，并给你看将要提交的内容。其他行照同样的做法完成，不再用模型；哪一行不一样，模型再来看。",
+    reviewFromApp: "刚从窗口读取：{app}。如果那里有变化，PKM 会再问你。",
     ok: "确认，{button}", notThis: "这一个不要", rest: "本次任务剩下的都可以",
     using: "你正在使用这个标签页。可以继续时请点“继续”。", hidden: "你隐藏了这个标签页。重新显示后 PKM 会继续。",
     handoff: { login: "请在真实浏览器“{browser}”的任务标签页里登录，之后 PKM 自己继续。", mfa: "请在真实浏览器“{browser}”的任务标签页里输入验证码，之后 PKM 自己继续。", captcha: "请在真实浏览器“{browser}”的任务标签页里完成人机验证，之后 PKM 自己继续。",
@@ -230,7 +232,7 @@ const ZH: typeof EN = {
     none: "没有找到“{name}”", several: "“{name}”有 {n} 个", disabled: "“{name}”现在不能用", took: "“{name}”显示的是“{is}”，不是“{wanted}”", expected: "没有出现“{what}”", expectedGone: "“{what}”还在", isValue: "“{what}”显示的是“{is}”，不是“{wanted}”",
     site: "页面要转到 {site}，它不属于这个任务", changed: "问你的时候页面变了三次", refusedFile: "页面没有接受这个文件（{why}）",
     sends: "“{name}”会发送内容，但这个步骤没有说明（do: submit）",
-    done: { open: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", at: "{step}（{in}）" } as Record<string, string>,
+    done: { open: "打开 {what}", start: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", at: "{step}（{in}）" } as Record<string, string>,
   },
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", tokens: "{about}{n} 个 token", comma: "，",

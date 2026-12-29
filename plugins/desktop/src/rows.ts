@@ -9,7 +9,8 @@ import { clean } from "./request.js";
 import { forRow, holds, isElement, locate, review, same, took, textAfter, valueOf, within, type Element, type Miss, type Page, type Shown, type Step, type Values } from "./routine.js";
 import { columnsIn, find, fresh, hasHole, hole, proofs, signsOf } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
-import type { Web, WebAction } from "./web.js";
+import { Screen } from "./screen.js";
+import type { Stop, Web, WebAction } from "./web.js";
 
 /** How long something may take to appear, unless the step says otherwise: a menu is there at once, a page takes longer. */
 const WAIT_S = 10, AFTER_SUBMIT_S = 45;
@@ -83,6 +84,20 @@ const called = (e: Element) => clean(e.name || e.near || e.field, 120);
 
 /** The steps of one row, one after the other. `learning`: they come from a model, and what each did is kept for the other rows. */
 export class Row {
+  /** Programs' windows, when the step is there; else the page. */
+  private onScreen = false;
+  private record: StepRecord | undefined;
+  private readonly screen: Screen;
+  private get hand(): Pick<Web, "see" | "do" | "upload" | "wait"> { return this.onScreen || !this.web ? this.screen : this.web; }
+  private async by<T extends { status: string }>(call: (hand: Pick<Web, "see" | "do" | "upload" | "wait">) => Promise<T | Stop>): Promise<T | null> {
+    if (!this.onScreen && this.web) return this.task.inPage(web => call(web));
+    if (!(await this.task.myTurn())) return null;
+    const r = await call(this.screen);
+    return r.status === "user" ? null : r as T;
+  }
+  /** What is there now, where the last step was. */
+  now() { return this.by(h => h.see()); }
+
   /** What was done, for any row. */
   kept: Step[] = [];
   /** What was put into fields in this row, for the review. */
@@ -92,6 +107,8 @@ export class Row {
   private hit: Element | null = null;
   /** The page's text when the submit was pressed: what it says afterwards must be new. */
   private before: string | null = null;
+  /** The submit of this row was pressed. */
+  pressed = false;
   /** The number or code the page gave this row. */
   got = "";
   /** Its submit was pressed, and nobody saw yet whether it worked. */
@@ -102,19 +119,22 @@ export class Row {
   done = 0;
   /** The line in which the page says that the submit worked: often with a number of its own. */
   answer = "";
-  constructor(private readonly task: DesktopTask, private readonly web: Web, private readonly lang: Lang, private readonly values: Values = {}, private readonly learning = false) { this.w = words(lang).web; }
+  constructor(private readonly task: DesktopTask, private readonly web: Web | null, private readonly lang: Lang, private readonly values: Values = {}, private readonly learning = false) { this.w = words(lang).web; this.screen = new Screen(task, () => this.record); }
 
   /** `done`: how many of these steps are done when it stops. */
   async run(steps: Step[]) {
     this.done = 0;
     for (const [i, template] of steps.entries()) {
-      const step = forRow(template, this.values);
+      const step = forRow(template, this.values), there = step.at === "screen";
+      if (there !== this.onScreen) this.fresh = null;
+      this.onScreen = there;
+      await this.task.way(there || !this.web ? "screen" : "browser");
       if (step.id && !step.name) { const e = (this.fresh ?? await this.page()).elements.find(e => e.ref === step.id); if (e) step.name = called(e) || e.role; }
       const next = steps[i + 1] && forRow(steps[i + 1], this.values);
       this.task.record.next = next ? this.said(next) : undefined;
       if (step.maybe && !(await this.needed(step, steps.slice(i + 1).map(s => forRow(s, this.values)).find(s => !s.maybe && (s.signs || s.name))))) { this.done++; continue; }
       [this.hit, this.tries] = [null, 0];
-      const record = this.task.begins(this.said(step), step.do);
+      const record = this.record = this.task.begins(this.said(step), step.do, !there && !!this.web);
       try {
         await this.step(step, record, template);
         if (this.learning) this.keep(template);
@@ -135,9 +155,9 @@ export class Row {
   }
 
   private keep(t: Step) {
-    const { id: _, fixed: _f, shows: _s, ...step } = t, e = this.hit;
+    const { id: _, fixed: _f, shows: _s, found: _e, ...step } = t, e = this.hit;
     if (step.do === "submit") return;
-    for (const k of ["text", "after", "value", "in", "name"] as const) if (step[k] && !t.fixed) step[k] = hole(step[k]!, this.values);
+    for (const k of ["text", "after", "value", "in", "name", "app", "target"] as const) if (step[k] && !t.fixed) step[k] = hole(step[k]!, this.values);
     this.kept.push(e ? { ...step, name: clean(step.name ?? hole(called(e), this.values), 200) || e.role, signs: [signsOf(e, this.values)] } : step);
   }
 
@@ -150,7 +170,7 @@ export class Row {
 
   said(s: Step): string {
     if (s.say) return s.say;
-    const d = this.w.done, text = fill(d[s.do === "check" && s.on === false ? "uncheck" : s.do], { name: s.name ?? "", what: s.url ?? s.text ?? (s.after ? `${s.after}: ${s.value}` : s.name) ?? "", option: s.option ?? "", file: s.file?.split(/[\\/]/).pop() ?? "", key: s.keys?.[0] ?? "" });
+    const d = this.w.done, text = fill(d[s.do === "check" && s.on === false ? "uncheck" : s.do], { name: s.name ?? "", what: s.target ?? s.app ?? s.url ?? s.text ?? (s.after ? `${s.after}: ${s.value}` : s.name) ?? "", option: s.option ?? "", file: s.file?.split(/[\\/]/).pop() ?? "", key: s.keys?.[0] ?? "" });
     // Of a table: the values, too. They are the user's own, on their own screen.
     const value = s.signs || this.learning ? s.do === "fill" ? s.with : undefined : undefined;
     return `${s.in && !s.signs ? fill(d.at, { step: text, in: s.in }) : text}${value ? `${this.w.colon}${clean(value, 80)}` : ""}`;
@@ -159,7 +179,7 @@ export class Row {
   /** What Real Browser answers when it is PKM's turn; what came in between is waited for, and then the page is another. */
   private async page(): Promise<Page> {
     for (;;) {
-      const p = await this.task.inPage(web => web.see());
+      const p = await this.by(web => web.see());
       if (this.task.final) throw new Over();
       if (p) return p;
       this.fresh = null;
@@ -175,7 +195,7 @@ export class Row {
       const found = so(page);
       if (found !== null) return { page, found };
       if (left <= 0 || quiet >= still) return null;
-      const from = Date.now(), r = await this.task.inPage(web => web.wait(Math.min(1000, Math.max(50, left))));
+      const from = Date.now(), r = await this.by(web => web.wait(Math.min(1000, Math.max(50, left))));
       if (this.task.final) throw new Over();
       if (r) { left -= Date.now() - from; quiet = r.changed === false ? quiet + Date.now() - from : 0; }
     }
@@ -184,6 +204,7 @@ export class Row {
   /** The element of a step in this page: by the model's id, by the signs it was recorded with, or by its name. */
   private look(p: Page, s: Step): Element | Miss {
     if (s.id) return p.elements.find(e => e.ref === s.id) ?? { why: "none" };
+    if (s.found) return find(p.elements, signsOf(s.found, {}), {}, s.do as "click");
     if (!s.signs) return locate(p.elements, { name: s.name!, role: s.role, in: s.in }, s.do);
     let miss: Miss = { why: "none" };
     for (const signs of s.signs) { const e = find(p.elements, signs, this.values, s.do as "click"); if (isElement(e)) return e; if (miss.why === "none") miss = e; }
@@ -199,7 +220,7 @@ export class Row {
 
   /** One action. It is sent once: whatever is unsure afterwards stops the row. */
   private async act(action: WebAction): Promise<boolean> {
-    const r = await this.task.inPage(web => web.do([action]));
+    const r = await this.by(web => web.do([action]));
     this.fresh = null;
     if (this.task.final) throw new Over();
     if (!r) return false;
@@ -221,7 +242,7 @@ export class Row {
       case "open": {
         if (!(await this.task.myTurn())) throw new Over();
         // The same page again: in the tab the job has.
-        const r = await this.web.open(s.url!);
+        const r = await this.web!.open(s.url!);
         this.fresh = null;
         if (r.status === "site") throw new Different(fill(this.w.site, { site: r.site }));
         return;
@@ -234,11 +255,23 @@ export class Row {
         throw new Different(last.is !== undefined && s.value !== undefined ? fill(this.w.isValue, { what, is: last.is, wanted: s.value }) : fill(s.gone ? this.w.expectedGone : this.w.expected, { what }));
       }
       case "press": while (!(await this.act({ type: "press", keys: s.keys! }))) await this.page(); return;
+      case "start": {
+        this.asColumn(t, t.target);
+        for (;;) {
+          if (!(await this.task.myTurn())) throw new Over();
+          const r = await this.screen.start(s);
+          if (this.task.final) throw new Over();
+          if (r.status === "user") continue;
+          this.fresh = null;
+          if (r.status !== "ok") throw new Different(clean("results" in r ? r.results?.[0]?.error : r.status, 200));
+          return;
+        }
+      }
       case "submit": return this.submit(s, record, t);
       case "upload": {
         this.asColumn(t, t.file);
         for (;;) {
-          const { found } = await this.element(s), r = await this.task.inPage(web => web.upload(found.ref, [s.file!]));
+          const { found } = await this.element(s), r = await this.by(web => web.upload(found.ref, [s.file!]));
           this.fresh = null;
           if (this.task.final) throw new Over();
           if (!r) continue;
@@ -289,13 +322,13 @@ export class Row {
   }
   /** Until the page is still, at most a moment. */
   async rests() {
-    for (let i = 0; i < 6; i++) { const r = await this.task.inPage(web => web.wait(250)); if (!r || r.changed === false) break; }
+    for (let i = 0; i < 6; i++) { const r = await this.by(web => web.wait(250)); if (!r || r.changed === false) break; }
     this.fresh = null;
   }
   /** After the submit: until the page says something else, and a moment longer. */
   async settles() {
     await this.until(this.task.timing.afterSubmitS ?? 20, p => p.text !== this.before ? true : null);
-    await this.task.inPage(web => web.wait(300));
+    await this.by(web => web.wait(300));
     this.fresh = null;
   }
   /** What the page said when the submit was pressed. */
@@ -323,7 +356,7 @@ export class Row {
   private behind(page: Page, words: string) { return textAfter(page.text, words) ?? ""; }
 
   /** Goes on where another one stopped in this row. */
-  after(row: Row | undefined) { if (row) [this.entered, this.before] = [row.entered, row.before]; }
+  after(row: Row | undefined) { if (row) [this.entered, this.before, this.pressed] = [row.entered, row.before, row.pressed]; }
 
   /** The user's word on exactly what the page shows; then one click, and what came of it. */
   private async submit(s: Step, record: StepRecord, t: Step = s): Promise<void> {
@@ -348,7 +381,7 @@ export class Row {
       const lines = read(page, found);
       if (scope !== undefined) lines.scope = scope;
       const still = async () => {
-        const p = await this.web.see();
+        const p = await this.hand.see();
         if (p.status !== "ok") return true;
         const e = this.look(p, s), now = isElement(e) ? review(s, p, e, say, this.values) : "";
         return typeof now !== "string" && JSON.stringify(now.lines) === JSON.stringify(lines.lines);
@@ -370,7 +403,7 @@ export class Row {
       const text = page.text;
       let r: Awaited<ReturnType<Web["do"]>>;
       try {
-        r = await this.web.do([{ type: "click", ref: lines.ref }], { id: `${this.task.id}:${record.n}:${round}`, ...(d.approval ? { approval: d.approval } : {}), by: d.by, at, label: lines.button, values: lines.values, shown: lines.lines });
+        r = await this.hand.do([{ type: "click", ref: lines.ref }], { id: `${this.task.id}:${record.n}:${round}`, ...(d.approval ? { approval: d.approval } : {}), by: d.by, at, label: lines.button, values: lines.values, shown: lines.lines });
       } catch (error) {
         throw new Different(clean((error as Error).message, 200), true);
       }
@@ -385,7 +418,8 @@ export class Row {
         if (r.status === "failed" && round < 2) { kept = { lines: now, d, at }; round++; continue; }
         throw new Different(r.status === "site" ? fill(this.w.site, { site: r.site ?? "?" }) : clean(r.results?.[0]?.error ?? r.status, 200));
       }
-      if (!s.then) { this.before = text; return; }
+      if (!s.then) { [this.before, this.pressed] = [text, true]; return; }
+      this.pressed = true;
       let there: unknown = null;
       try { there = await this.until(s.seconds ?? AFTER_SUBMIT_S, p => { if (!holds({ do: "expect", text: s.then }, p).ok) return null; this.answer = clean(p.text.split("\n").find(l => within(l, s.then!)), 200); return true; }); } catch (error) {
         if (error instanceof Over) throw error;

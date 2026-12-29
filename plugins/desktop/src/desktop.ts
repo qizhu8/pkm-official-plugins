@@ -1078,7 +1078,7 @@ export class DesktopTask {
   }
 
   /** `ownAgent`: PKM's own loop, which may use `open` and works without pictures; then a review waits for one. */
-  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[] } = {}): Promise<ActV2Result> {
+  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[]; /** The user said yes to exactly this, with its values. */ reviewed?: boolean } = {}): Promise<ActV2Result> {
     this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
@@ -1132,7 +1132,7 @@ export class DesktopTask {
       { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space })) }).catch(() => ({ targets: [], focused: null, foreground: null }));
     const probes: Array<Probe | null> = resolved.actions.map((_, i) => { const k = pointerIndex.indexOf(i); return k >= 0 ? probe.targets[k] ?? null : null; });
     const openings = await Promise.all(actions.flatMap(a => a.type === "open" ? [this.link.request<Opening>("open.check", { app: a.app, target: a.target }).catch((e: Error): Opening => ({ level: "refused", why: e.message }))] : []));
-    const verdict = review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings, of.more);
+    const verdict = of.reviewed ? { level: "ok" as const, open: undefined } as unknown as Review : review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings, of.more);
     if (verdict.level !== "ok" && ownAgent && !this.pictured && !verdict.open) {
       // Whoever sends, deletes or pays has seen the screen as it is now.
       if (!of.step) { this.record.steps.pop(); this.record.step--; } else step.actions = step.actions.slice(0, -actions.length);
@@ -1157,7 +1157,7 @@ export class DesktopTask {
     const policy = await this.authorize(intent, actions, frame.foreground.app);
     if (policy) return finish({ status: "denied", results: [], reason: policy });
 
-    const approved = verdict.level !== "ok";
+    const approved = verdict.level !== "ok" || !!of.reviewed;
     let r: any;
     for (;;) {
       // Before every try, also after the user's click on the card: is it still what was planned, and allowed?
@@ -1524,7 +1524,7 @@ export class DesktopTask {
       return d.decision === "allow" ? { answer, by } : { answer: "denied", by: (d.reasons ?? []).join("; ") };
     };
     step.review = { level: "approve", kind: "submit" };
-    const line = { action: "realbrowser.submit", resource: r.site, with: { kind: "submit", label: r.button } };
+    const app = r.app, line = { action: app ? "desktop.submit" : "realbrowser.submit", resource: r.site, with: { kind: "submit", label: r.button } };
     let asked: Asked | null = null;
     if (this.consent) {
       const items = this.record.job?.items;
@@ -1550,7 +1550,7 @@ export class DesktopTask {
     this.sendAsked = asked;
     this.setState("confirm", { confirm: { confirmId, kind: "approve", sensitive: "submit", label: title(this.lang), lines: r.lines, rest, approvalId: asked.approval ?? null } }, true);
     await this.link.request("card", { card: confirmId, kind: "approve", with: "list", copy: w.copy, copied: w.copied, caption: this.record.job ? `${this.record.job.title}${now ? ` · ${now.name}` : ""}` : w.ask.feature, title: fill(all.reviewTitle, { button: r.button, item: "" }),
-      rows: [...r.lines.map(l => ({ style: "pair", text: l.label, value: l.value })), { style: "note", text: fill(all.reviewFrom, { browser: this.record.web?.browser ?? "", site: r.site }) }],
+      rows: [...r.lines.map(l => ({ style: "pair", text: l.label, value: l.value })), { style: "note", text: app ? fill(all.reviewFromApp, { app }) : fill(all.reviewFrom, { browser: this.record.web?.browser ?? "", site: r.site }) }],
       buttons: [{ id: "proceed", label: fill(all.ok, { button: r.button }), primary: true }, { id: "no", label: all.notThis }, ...(rest ? [{ id: "rest", label: all.rest }] : [])] }).catch(error => this.ctx.log.warn(`the review card: ${(error as Error).message}`));
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
     const over = Date.now() + (this.timing.waitMs ?? this.settings.waitMinutes * 60_000);
@@ -1614,9 +1614,9 @@ export class DesktopTask {
     this.changed(true);
   }
   /** Makes a step's record from outside of `act`. */
-  begins(intent: string, action: string): StepRecord {
+  begins(intent: string, action: string, inPage = true): StepRecord {
     const step = this.newStep(intent, [action]);
-    step.way = "browser";
+    if (inPage) step.way = "browser";
     delete step.app;
     this.changed();
     return step;
