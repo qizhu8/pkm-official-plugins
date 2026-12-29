@@ -960,7 +960,7 @@
   const button = (iconName, label, run, extra = "") => el("button", { type: "button", className: `pkm-btn ${extra}`.trim(), onclick: run }, el("span", { className: `codicon codicon-${iconName}` }), el("span", { textContent: label }));
   const noWindow = () => el("p", { className: "pkm-empty", textContent: t("rb.in.needsWindow") });
 
-  const OPS = ["navigate", "act", "tab", "snapshot", "read", "wait", "upload", "downloads", "cookies_get", "cookies_set", "open_window", "close_window", "bookmarks",
+  const OPS = ["navigate", "act", "tab", "snapshot", "read", "wait", "upload", "downloads", "cookies_get", "cookies_set", "open_window", "close_window", "bookmarks", "web_search", "read_pages", "takeover",
     "audio_capture", "audio_inject", "audio_say", "credential_fill", "site", "cookies.reveal", "cookies.copy", "cookies.add", "cookies.edit", "cookies.delete", "cookies.export",
     "cookies.import", "site.clear", "storage.clear", "storage.reveal", "history.clear", "network.export", "permission", "bookmarks.export", "bookmarks.import", "grant", "revoke",
     "window.open", "window.closed", "window.restarted", "handoff", "identity.burned"];

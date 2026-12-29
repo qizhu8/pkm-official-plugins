@@ -31,7 +31,7 @@ test("one browser per identity; a killed kernel leaves no browser, and the next 
   assert.equal((await rb("state")).windows.length, 2);
   assert.ok(fs.existsSync(path.join(data, "windows", burner.id, "mic.wav")));
   // Every process of these browsers (renderers, GPU, utilities too) carries the profile path.
-  const browsers = () => execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" }).split("\n").filter(l => l.includes(`--user-data-dir=${data}`));
+  const browsers = () => execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter(l => l.includes(`--user-data-dir=${data}`));
   const main = () => browsers().filter(l => l.trim().split(/\s+/)[1] === engine.executable && !l.includes("--type="));
   assert.equal(main().length, 2, `a browser per identity: ${main().join("\n")}`);
 

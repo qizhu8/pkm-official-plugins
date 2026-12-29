@@ -75,7 +75,7 @@ test("a job works in a tab of its own behind the user's; it finds, fills and cho
   // What sends: first the user's word, on exactly these values.
   const ref = el("Submit").ref, ask = await job("do", { tab, actions: [{ type: "click", ref }] });
   assert.deepEqual([ask.status, ask.kind, ask.label, p.sent], ["review", "submit", "Submit", []]);
-  const reviewed = { id: "r1", by: "user:screen", at: Date.now(), label: "Submit", values: [{ ref: el("Name").ref, value: "Ada" }, { ref: el("Kind").ref, value: "Training" }, { ref: el("Choose file").ref, value: "a.tsv" }], shown: [{ label: "Name", value: "Ada" }] };
+  const reviewed = { id: "r1", by: "user:screen", at: Date.now(), label: "Submit", values: [{ ref: el("Name").ref, value: "Ada" }, { ref: el("Kind").ref, value: "Training" }, { ref: el("Choose file").ref, value: "a.tsv" }], shown: [{ label: "Name", value: "Ada" }, { label: "Kind", value: "Training" }, { label: "File", value: "a.tsv" }] };
   await p.eyes.evaluate(tab, `n.value = "Eve"`);
   const changed = await job("do", { tab, actions: [{ type: "click", ref }], reviewed });
   assert.deepEqual([changed.status, changed.now[0].value, changed.results, p.sent], ["changed", "Eve", [{ status: "failed", sent: "no" }], []]);
@@ -121,10 +121,14 @@ test("whose the tab is: the user's click or key, a hidden tab, a sign-in page, a
   assert.deepEqual([await slow, await job("see", { tab })], [{ status: "hidden" }, { status: "hidden" }]);
   await p.rb("tab.hide", { window: p.w.windowId, tab, on: false });
   assert.equal((await job("see", { tab })).status, "ok");
-  assert.deepEqual((await p.heard("job")).map(h => h.state), ["user", "ok", "user", "ok", "hidden", "ok"]);
+  assert.deepEqual((await p.heard("job")).filter(h => !h.pressed && !h.done).map(h => h.state), ["user", "ok", "user", "ok", "hidden", "ok"]);
 
   await job("open", { window: p.w.windowId, url: p.url("/login") });
   assert.deepEqual(await job("see", { tab }), { status: "handoff", kind: "login" });
+  // He signs in: noticed by itself, and not taken for a take-over.
+  await p.eyes.evaluate(tab, "document.querySelector('form').remove(), document.body.append('Welcome')");
+  await until(async () => (await p.heard("job")).some(h => h.done === "login" && h.state === "ok"), "it is done", 4000);
+  assert.equal((await job("see", { tab })).status, "ok");
   await job("open", { window: p.w.windowId, url: p.url("/") });
   assert.equal((await job("see", { tab })).status, "ok", "ends by itself with another page");
   // Longer than the sweep for grants that ended: there never was one here.
@@ -151,4 +155,18 @@ test("a click only on what holds still, and never on what moved under it", optio
   // It jumps away as the pointer comes: what lies under it does not get the click.
   const r = await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Flee")).ref }] });
   assert.deepEqual([r.results[0].status, r.results[0].sent, await p.eyes.evaluate(tab, "got")], ["failed", "no", ["slide"]], JSON.stringify(r));
+  // Replaced between the press and the click: nobody can say that it was clicked.
+  await p.eyes.evaluate(tab, `(() => { document.body.insertAdjacentHTML("beforeend", '<div id="host" style="position:fixed;left:0;top:300px"></div>'); window.n = 0;
+    window.draw = () => { host.innerHTML = '<button>Redrawn</button>'; host.firstChild.onclick = () => n++; }; draw(); host.onmousedown = draw; })()`);
+  const press = async () => (await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Redrawn")).ref }] })).results[0], half = await press();
+  assert.deepEqual([half.status, half.sent, await p.eyes.evaluate(tab, "n")], ["done", "unknown", 0], JSON.stringify(half));
+  // A page that draws itself anew all the time: "yes" is a click it got, "no" is none.
+  await p.eyes.evaluate(tab, `host.onmousedown = null; setInterval(draw, 60)`);
+  const seen = new Set();
+  for (let i = 0; i < 25; i++) {
+    const before = await p.eyes.evaluate(tab, "n"), x = await press(), more = await p.eyes.evaluate(tab, "n") - before;
+    seen.add(x.sent);
+    if (x.sent !== "unknown") assert.equal(more, x.sent === "yes" ? 1 : 0, JSON.stringify(x));
+  }
+  assert.ok(seen.has("no"), [...seen].join());
 });

@@ -148,5 +148,10 @@ PKM.i18n.register("de", {
   "rb.program.switch": "Wechseln",
   "rb.program.reopen": "Schließen und neu öffnen",
   "rb.agents.mean": "Agenten können dann jede Website, bei der dieser Browser angemeldet ist, in Ihrem Namen benutzen.",
-  "rb.agents.meanEdge": "Edge meldet sich mit Ihrem Windows-Konto an: Auf einem Firmencomputer erreichen sie auch die Websites und Daten Ihrer Firma."
+  "rb.agents.meanEdge": "Edge meldet sich mit Ihrem Windows-Konto an: Auf einem Firmencomputer erreichen sie auch die Websites und Daten Ihrer Firma.",
+  "rb.may.search": "Im Web suchen und Seiten lesen",
+  "rb.handoff.consent": "Cookie-Frage",
+  "rb.op.web_search": "hat im Web gesucht",
+  "rb.op.read_pages": "hat Seiten gelesen",
+  "rb.op.takeover": "hat Sie gebeten"
 });

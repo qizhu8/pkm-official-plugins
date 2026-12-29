@@ -7,7 +7,7 @@
 - **"Answer by PKM" has an end**: 3 days, shown at the chat. Then PKM writes drafts there and tells you. Only your click gives it more time, 7 days at
   most. What you had allowed without an end got one.
 - **One rule for a whole section of your chat list**, also for chats that come into it later: tell me, or write drafts. A chat's own choice goes first.
-- **Pictures in messages** can go to your model for drafts and summaries, when you switch that on (Settings; needs Real Browser 0.9.2-beta.6). A
+- **Pictures in messages** can go to your model for drafts and summaries, when you switch that on (Settings; needs Real Browser 0.10.0). A
   message with a picture is never answered without you.
 - After you sign in the page says that Teams is starting, until your chats are there. It no longer looks empty or signed out.
 - Fixed: after your "Allow" PKM could wait a minute. When Teams had to be loaded again, only your own chat could be opened.
