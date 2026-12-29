@@ -138,16 +138,19 @@ export async function dial(proxy: ProxyConfig, password: string | undefined, hos
   }
 }
 
-/** Linux: the uid owning the loopback TCP socket whose local port is `port` (the peer of a bridge connection). */
-export function loopbackPeerUid(port: number): number | null {
+/**
+ * Linux: the uid owning the loopback TCP socket from `port` to `to` (the peer of a bridge connection). Both ports: the same one may still be
+ * listed for an older connection to elsewhere, which belongs to nobody any more (TIME_WAIT, uid 0).
+ */
+export function loopbackPeerUid(port: number, to: number): number | null {
   for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
     let text: string;
     try { text = fs.readFileSync(file, "utf8"); } catch { continue; }
     for (const line of text.split("\n").slice(1)) {
       const f = line.trim().split(/\s+/);
       if (f.length < 8) continue;
-      const local = f[1].split(":");
-      if (parseInt(local[1], 16) === port) return Number(f[7]);
+      const [local, remote] = [f[1], f[2]].map(address => parseInt(address.split(":")[1], 16));
+      if (local === port && remote === to && f[3] !== "06") return Number(f[7]);
     }
   }
   return null;
@@ -167,7 +170,7 @@ export async function startBridge(proxy: ProxyConfig, password: () => Promise<st
     sockets.add(client);
     client.on("close", () => sockets.delete(client)).on("error", () => undefined);
     if (myUid !== null && process.platform === "linux") {
-      const uid = loopbackPeerUid(client.remotePort ?? 0);
+      const uid = loopbackPeerUid(client.remotePort ?? 0, client.localPort ?? 0);
       if (uid !== null && uid !== myUid) { log(`bridge: refused a connection from uid ${uid}`); client.destroy(); return; }
     }
     const reader = new Reader(client);
