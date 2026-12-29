@@ -701,3 +701,20 @@ test("permissions of PKM's: where a decision comes from, what is over at once, a
   p.goOn("b1");
   assert.equal(permit.holds(), true);
 });
+
+test("search engines: addresses, what their links lead to, dates, and addresses of this network", async () => {
+  const { ENGINES, ownEngine, newerThan, realAddress, dateOf, privateHost } = await load("engines"), now = Date.UTC(2026, 11, 29);
+  assert.equal(ENGINES.duckduckgo.address("a b", { region: "de", language: "de", newerThan: "week" }), "https://duckduckgo.com/?q=a%20b&kl=de-de&df=w");
+  assert.equal(ENGINES.google.address("a", { newerThan: "day" }), "https://www.google.com/search?q=a&tbs=qdr%3Ad");
+  assert.match(ENGINES.bing.address("a", { region: "de" }), /&cc=DE&mkt=de-DE$/);
+  assert.equal(ownEngine("https://find.example/?q={query}&x=1").address("a&b", {}), "https://find.example/?q=a%26b&x=1");
+  assert.deepEqual([ownEngine("https://find.example/"), ownEngine("file:///{query}")], [null, null]);
+  assert.deepEqual(["month", "2026-12-28", "2026-12-20", "2020-01-01", "soon", undefined].map(v => newerThan(v, now)), ["month", "day", "month", undefined, null, undefined]);
+  const real = h => realAddress(h).url, shop = "https://shop.example/a?b=1";
+  assert.deepEqual([real(`https://duckduckgo.com/l/?uddg=${encodeURIComponent(shop)}&rut=1`), real(`https://www.google.com/url?q=${encodeURIComponent(shop)}&sa=U`), real(`https://www.bing.com/ck/a?p=1&u=a1${Buffer.from(shop).toString("base64url")}`), real(shop)], [shop, shop, shop, shop]);
+  assert.deepEqual(realAddress("https://duckduckgo.com/y.js?ad_domain=x"), { url: null, ad: true }, "only the engine knows: said, not guessed");
+  assert.deepEqual([real("https://www.bing.com/ck/a?u=a1xx"), real("https://www.google.com/url?q=javascript:alert(1)"), real("javascript:1")], [null, null, null]);
+  assert.deepEqual(["Dec 3, 2026 · In stock", "3 days ago — New", "vor 2 Wochen · Neu", "2026年12月1日 — 新", "Mayor of 2026"].map(t => { const d = dateOf(t, now); return [d.date, d.rest]; }), [["2026-12-03", "In stock"], ["2026-12-26", "New"], ["2026-12-15", "Neu"], ["2026-12-01", "新"], [undefined, "Mayor of 2026"]]);
+  assert.deepEqual(["localhost", "10.0.0.1", "172.20.1.1", "192.168.1.1", "169.254.169.254", "::1", "[::ffff:7f00:1]", "fd00::1", "router.lan", "intranet"].map(privateHost), Array(10).fill(true));
+  assert.deepEqual(["example.com", "8.8.8.8", "172.32.0.1", "2606:4700::1", "10.example.com"].map(privateHost), Array(5).fill(false));
+});

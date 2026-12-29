@@ -953,12 +953,12 @@
         },
         "type": "string",
         "enum": [
-          "bing",
           "duckduckgo",
+          "bing",
           "google",
           "own"
         ],
-        "default": "bing"
+        "default": "duckduckgo"
       },
       {
         "key": "searchAddress",
@@ -1021,7 +1021,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "dc21827945eed998cde9f1bcf9ce801be9f4b12c5c19c2237038349bc635e2f6",
+    "dist/index.js": "5979329989bc32d6e837618f8eceba7eb56de4c67ba73ced3802d48eac2660b4",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",

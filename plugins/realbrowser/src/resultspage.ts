@@ -26,22 +26,24 @@ export function readResults(max: number): Results {
     for (const e of [b, ...b.querySelectorAll("*")]) {
       if ([...e.children].some(c => !/^(inline|contents|none)/.test(getComputedStyle(c).display)) || !shown(e) || e.closest("cite, h2, h3, button, [role=heading]")) continue;
       const t = words(e);
-      if (t.length > best.length && t !== title && t !== address && !title.includes(t) && !/^https?:\/\/\S+$/.test(t)) best = t;
+      if (t.length > best.length && t !== title && t !== address && !title.includes(t) && !/^https?:\/\/\S+$|^[›»]|^\S+ [›»] /.test(t)) best = t;
     }
     return best.slice(0, 600);
   };
   const addressOf = (b: Element) => flat(b.querySelector("cite")?.textContent) || [...b.querySelectorAll("span, div, a")].map(e => e.childElementCount > 1 ? "" : flat(e.textContent)).find(t => /^(https?:\/\/)?([\w-]+\.)+[a-z]{2,}(\s*[›»/].*)?$/i.test(t)) || "";
   const found: Found[] = [], seen = new Set<string>();
+  // Ads have a number of their own: a row of them never takes the place of the results.
+  const full = (kind: Kind) => found.filter(f => (f.kind === "ad") === (kind === "ad")).length >= (kind === "ad" ? 8 : max * 2);
   for (const h of heads) {
-    if (found.length >= max * 2) break;
     const a = link(h)!, b = blockOf(h), title = words(h), key = `${a.href} ${title}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const shownAddress = addressOf(b), ad = isAd(b, a), video = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|bilibili\.com|tiktok\.com)$/.test(a.hostname) || [...b.querySelectorAll("span, div")].some(e => !e.childElementCount && /^\d{1,2}:\d{2}(:\d{2})?$/.test(flat(e.textContent)));
-    found.push({ title, href: a.href, shown: shownAddress, snippet: snippetOf(b, title, shownAddress), kind: ad ? "ad" : video ? "video" : "result" });
+    const kind = ad ? "ad" : video ? "video" : "result", price = ad ? PRICE.exec(words(b).replace(title, ""))?.[0] : undefined;
+    if (!full(kind)) found.push({ title, href: a.href, shown: shownAddress, snippet: snippetOf(b, title, shownAddress), kind, ...(price ? { price: flat(price) } : {}) });
   }
   // Goods: cards with a price and one link, several beside each other.
-  const cards = [...document.querySelectorAll("a[href]")].filter(x => { const a = x as HTMLAnchorElement; return outer(a) && shown(a) && !a.closest(OUT) && !heads.some(h => h.contains(a) || a.contains(h)); }).flatMap(x => {
+  const cards = [...document.querySelectorAll("a[href]")].filter(x => { const a = x as HTMLAnchorElement; return outer(a) && shown(a) && !a.closest(OUT) && !heads.some(h => h.contains(a) || a.contains(h) || a.closest("li, article")?.contains(h)); }).flatMap(x => {
     let c: Element = x;
     for (let p = x.parentElement, n = 0; p && n < 6 && !PRICE.test(words(c)); p = p.parentElement, n++) c = p;
     const price = PRICE.exec(words(c))?.[0], links = new Set([...c.querySelectorAll("a[href]")].map(a => (a as HTMLAnchorElement).href));
@@ -49,7 +51,8 @@ export function readResults(max: number): Results {
   }).filter((x, i, l) => l.findIndex(y => y.c === x.c || y.a.href === x.a.href) === i);
   if (cards.length >= 2) for (const { a, c, price } of cards.slice(0, max)) {
     const title = flat(a.getAttribute("aria-label")) || flat(a.getAttribute("title")) || words(a).replace(price, "").trim() || flat(c.querySelector("img[alt]")?.getAttribute("alt"));
-    if (title && !seen.has(`${a.href} ${title}`)) { seen.add(`${a.href} ${title}`); found.push({ title: title.slice(0, 200), href: a.href, shown: addressOf(c), snippet: words(c).slice(0, 300), kind: isAd(c, a) ? "ad" : "shop", price }); }
+    const ad = isAd(c, a);
+    if (title && !full(ad ? "ad" : "shop") && !seen.has(`${a.href} ${title}`)) { seen.add(`${a.href} ${title}`); found.push({ title: title.slice(0, 200), href: a.href, shown: addressOf(c), snippet: words(c).slice(0, 300), kind: ad ? "ad" : "shop", price }); }
   }
   // What the engine answers itself.
   const own = [...document.querySelectorAll('.b_ans .b_focusTextLarge, .b_ans .b_focusTextMedium, .b_ans.b_top .rwrl, [data-testid="zci"], [data-testid="about"], .module--about, .zci, .xpdopen, .kno-rdesc, [data-attrid="wa:/description"], [data-answer]')].find(e => shown(e) && words(e).length > 1);
@@ -85,7 +88,7 @@ export function searchBox(): { x: number; y: number; width: number; height: numb
 export function stopsHere(): { kind: "check" | "consent" | "login" | "blocked"; words: string } | null {
   const flat = (t: string) => t.replace(/\s+/g, " ").trim(), text = flat(document.body?.innerText ?? ""), line = (re: RegExp) => { const m = re.exec(text); return m ? flat(text.slice(Math.max(0, m.index - 20), m.index + 160)) : ""; };
   const visible = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 20 && r.height > 20 && getComputedStyle(e).visibility !== "hidden"; };
-  const CHECK = /unusual traffic|not a robot|are (you )?(a )?human|verify (that )?you('re| are) (a )?human|human verification|one last step|solve the (challenge|captcha)|bots use duckduckgo|select all (squares|images)|complete the (following )?(challenge|security check)|checking your browser|kein roboter|bist du ein mensch|sind sie ein mensch|êtes-vous humain|确认您是真人|人机验证|机器人/i;
+  const CHECK = /unusual traffic|not a robot|are (you )?(a )?human|verify (that )?you('re| are) (a )?human|human verification|you are not a (ro)?bot|performing security verification|one last step|solve the (challenge|captcha)|bots use duckduckgo|select all (squares|images)|complete the (following )?(challenge|security check)|checking your browser|kein roboter|bist du ein mensch|sind sie ein mensch|êtes-vous humain|确认您是真人|人机验证|机器人/i;
   if ([...document.querySelectorAll('iframe[src*="captcha"], iframe[src*="turnstile"], iframe[src*="arkose"], .g-recaptcha, .h-captcha, .cf-turnstile, [data-testid="anomaly-modal"], .anomaly-modal__title, #b_captcha')].some(visible) || /^\/sorry\b/.test(location.pathname) || text.length < 6000 && CHECK.test(text)) return { kind: "check", words: line(CHECK) };
   const buttons = (e: Element) => [...e.querySelectorAll("button, [role=button], input[type=submit], a")].map(b => flat((b as HTMLElement).innerText || (b as HTMLInputElement).value || "")), YES = /^(accept|agree|allow|i agree|got it|alle akzeptieren|akzeptieren|zustimmen|einverstanden|tout accepter|accepter|aceptar|accetta|aceitar|принять|同意|接受|동의)/i, ASKS = /cookie|consent|privacy|datenschutz|confidentialit|privacidad|before you continue|bevor sie|隐私|プライバシー/i;
   const covers = (e: Element) => { const r = e.getBoundingClientRect(), w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); return w > 0 && h > 0 && w * h > innerWidth * innerHeight * .35; };
@@ -102,7 +105,7 @@ export function stopsHere(): { kind: "check" | "consent" | "login" | "blocked"; 
 }
 
 export interface Offer { name?: string; brand?: string; price?: string; lowPrice?: string; highPrice?: string; currency?: string; availability?: string; condition?: string; seller?: string; validUntil?: string; shipping?: string; rating?: string; ratings?: string; id?: string }
-export interface PageRead { url: string; title: string; language: string; text: string; cut: boolean; products: Offer[]; published?: string; modified?: string; author?: string; description?: string; prices: Array<{ text: string; near: string; old?: boolean }>; ready: boolean }
+export interface PageRead { url: string; title: string; language: string; text: string; cut: boolean; products: Offer[]; published?: string; modified?: string; author?: string; description?: string; /** `main`: the first one that belongs to the page's own heading. */ prices: Array<{ text: string; near: string; old?: boolean; main?: boolean }>; ready: boolean }
 
 /** The words of the page itself, and the facts it states in its own data. */
 export function readPage(max: number): PageRead {
@@ -137,10 +140,13 @@ export function readPage(max: number): PageRead {
   if (!products.length && meta("product:price:amount", "og:price:amount")) products.push(clean({ name: meta("og:title"), price: meta("product:price:amount", "og:price:amount"), currency: meta("product:price:currency", "og:price:currency"), availability: stock(meta("product:availability", "og:availability")) }));
   // What a person sees: the biggest prices, so that the page's data can be compared with it.
   const PRICE = /(?:[$€£¥￥₩₹]|US\$|CN¥|EUR|USD|GBP|CHF)\s?\d[\d.,'\u00a0 ]*\d|(?:[$€£¥￥₩₹])\s?\d|\d[\d.,'\u00a0 ]*\s?(?:€|£|¥|元|円|원|EUR|USD|GBP|CHF|kr\b|zł)/;
-  const prices = [...document.querySelectorAll("body *")].filter(e => { const t = e.childElementCount > 4 ? "" : flat(e.textContent); return t.length > 1 && t.length < 40 && PRICE.test(t) && shown(e) && ![...e.children].some(c => PRICE.test(flat(c.textContent))); })
+  const seen = [...document.querySelectorAll("body *")].filter(e => { const t = e.childElementCount > 4 ? "" : flat(e.textContent); return t.length > 1 && t.length < 40 && PRICE.test(t) && shown(e) && ![...e.children].some(c => PRICE.test(flat(c.textContent))); })
     .map(e => ({ e, size: parseFloat(getComputedStyle(e).fontSize), text: flat(PRICE.exec(flat(e.textContent))![0]), old: !!e.closest("s, del, strike") || [e, e.parentElement].some(x => x && getComputedStyle(x).textDecorationLine.includes("line-through")) }))
-    .sort((a, b) => b.size - a.size).filter((p, i, l) => l.findIndex(q => q.text === p.text) === i).slice(0, 5)
-    .map(({ e, text, old }) => { let near = ""; for (let p = e.parentElement, n = 0; p && n < 4 && near.length < text.length + 12; p = p.parentElement, n++) near = flat((p as HTMLElement).innerText).slice(0, 120); return { text, near, ...(old ? { old } : {}) }; });
+;
+  let own = null as Element | null;
+  for (let p: Element | null = document.querySelector("h1"); p && p !== document.documentElement && !own; p = p.parentElement) own = seen.find(x => !x.old && p!.contains(x.e))?.e ?? null;
+  const prices = seen.sort((a, b) => Number(b.e === own) - Number(a.e === own) || b.size - a.size).filter((p, i, l) => l.findIndex(q => q.text === p.text) === i).slice(0, 5)
+    .map(({ e, text, old }) => { let near = ""; for (let p = e.parentElement, n = 0; p && n < 4 && near.length < text.length + 12; p = p.parentElement, n++) near = flat((p as HTMLElement).innerText).slice(0, 120); return { text, near, ...(e === own ? { main: true } : {}), ...(old ? { old } : {}) }; });
   const SKIP = /^(NAV|FOOTER|ASIDE|SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|FORM|IFRAME|BUTTON|SELECT|DIALOG)$/i, parts: string[] = []; let size = 0, left = 20_000;
   const read = (e: Element) => {
     if (size > max || left-- < 0 || SKIP.test(e.tagName) || e.tagName === "HEADER" && !e.closest("main, article") || /^(navigation|banner|contentinfo|complementary|dialog|search)$/.test(e.getAttribute("role") ?? "") || e.getAttribute("aria-hidden") === "true") return;
@@ -152,7 +158,7 @@ export function readPage(max: number): PageRead {
   const all = flat(document.body?.innerText).length, root = [...document.querySelectorAll("main, [role=main], article")].find(e => flat((e as HTMLElement).innerText).length > all * .3) ?? document.body;
   if (root) read(root);
   const text = parts.join("\n");
-  return { url: location.href, title: flat(document.title).slice(0, 300), language: document.documentElement.lang.slice(0, 20), text: text.slice(0, max), cut: text.length > max, products: products.filter(p => Object.keys(p).length > 1 || p.name).slice(0, 12), prices,
+  return { url: location.href, title: (flat(document.title) || flat(document.querySelector("h1")?.textContent)).slice(0, 300), language: document.documentElement.lang.slice(0, 20), text: text.slice(0, max), cut: text.length > max, products: products.filter(p => Object.keys(p).length > 1 || p.name).slice(0, 12), prices,
     ...((v => v ? { published: v } : {})(str(article?.datePublished) ?? meta("article:published_time", "datePublished", "date") ?? (document.querySelector("article time[datetime], time[datetime][pubdate]")?.getAttribute("datetime") ?? undefined))),
     ...((v => v ? { modified: v } : {})(str(article?.dateModified) ?? meta("article:modified_time", "dateModified"))), ...((v => v ? { author: v } : {})(str(article?.author) ?? meta("author"))), ...((v => v ? { description: v } : {})(meta("description", "og:description"))), ready: document.readyState === "complete" };
 }

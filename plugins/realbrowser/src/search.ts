@@ -163,9 +163,11 @@ export class Search {
     if (waits) throw new Stopped(waits);
     const address = engine.address(query, options);
     const at = hostOf((await d.info()).url);
-    if (engine.home && at !== hostOf(engine.home)) { await d.navigate(engine.home); await stop(); }
+    // No answer, or a refusal of the connection: said, not tried in another way.
+    const go = (url: string) => d.navigate(url).catch(error => { if (/^net::/.test(error.message)) throw fail("ENGINE_NOT_REACHED", `${engine.name} did not answer (${error.message}). The user can choose another engine in Settings › Real Browser`); throw error; });
+    if (engine.home && at !== hostOf(engine.home)) { await go(engine.home); await stop(); }
     // Typed where the user can read it. What the box cannot say (region, time) goes with the address.
-    const box = at || engine.home ? await this.page(d, tab, searchBox) : null, extra = Object.values(options).some(Boolean) || !engine.home;
+    const from = (await d.info()).url.split("#")[0], box = at || engine.home ? await this.page(d, tab, searchBox) : null, extra = Object.values(options).some(Boolean) || !engine.home;
     his();
     if (box) {
       const place1 = [{ x: box.x, y: box.y, width: box.width, height: box.height }];
@@ -175,11 +177,11 @@ export class Search {
       await wait(150);
       his();
     }
-    if (box && !extra) { place.touch.presses("Enter"); await d.withNavigation(() => d.press(["Enter"])); } else await d.navigate(address);
+    if (box && !extra) { place.touch.presses("Enter"); await d.withNavigation(() => d.press(["Enter"])); } else await go(address);
     await place.marks.clear();
     let page = await this.results(d, tab, count, his, stop);
-    // The box only looked like one, or the engine wants its address.
-    if (!page && box && !extra) { await d.navigate(address); page = await this.results(d, tab, count, his, stop); }
+    // The box only looked like one and nothing was asked: by its address. Never the same query twice.
+    if (!page && box && !extra && (await d.info()).url.split("#")[0] === from) { await go(address); page = await this.results(d, tab, count, his, stop); }
     if (!page) throw fail("RESULTS_NOT_READABLE", `PKM could not read the results of ${engine.name}: its page is built in a new way, or it is empty. This is not "nothing found". The page is open for the user`);
     const now = Date.now(), hits = page.found.map(f => this.hit(f, now)).filter(h => h.title || h.kind === "answer"), ads = hits.filter(h => h.kind === "ad"), good = hits.filter(h => h.kind !== "ad");
     const sites = this.found.get(actor) ?? new Set<string>();
@@ -247,9 +249,13 @@ export class Search {
       if (opened) return { url, status: "failed", error: opened };
       if (local(hostOf((await d.info()).url), address)) return { url, status: "failed", error: "it leads to this computer or its network; web search does not go there" };
       // Until its words no longer change.
-      let page: PageRead | null = null;
-      for (let size = -1; Date.now() < end; await wait(300)) { page = await this.page(d, tab, readPage, max); if (page.ready && page.text.length === size && size > 0) break; size = page.text.length; if (Date.now() > end - PAGE_MS + 6000 && size > 200) break; }
-      const s = await this.page(d, tab, stopsHere), readAt = new Date().toISOString();
+      let page = null as PageRead | null;
+      const read = async () => { for (let size = -1; Date.now() < end; await wait(300)) { page = await this.page(d, tab, readPage, max); if (page.ready && page.text.length === size && size > 0) break; size = page.text.length; if (Date.now() > end - PAGE_MS + 6000 && size > 200) break; } };
+      await read();
+      let s = await this.page(d, tab, stopsHere);
+      // Some sites look at a browser for a few seconds and then let it in by themselves. More than waiting is the user's.
+      if (s?.kind === "check") { for (const till = Date.now() + 5000; s?.kind === "check" && Date.now() < till; ) { await wait(500); s = await this.page(d, tab, stopsHere); } if (!s) await read(); }
+      const readAt = new Date().toISOString();
       if (s && !(s.kind === "consent" && page && (page.products.length || page.text.length > 1500))) return { url, status: s.kind, readAt, words: s.words, hint: "only the user can do this. Open the page with open_window or tab if it is worth asking them, or read another one" };
       const { ready: _r, url: real, cut, ...rest } = page!;
       return { url, ...(real !== url ? { finalUrl: real } : {}), status: status >= 400 ? "failed" : "ok", ...(status >= 400 ? { error: `the site answers ${status}` } : {}), readAt, ...rest, ...(cut ? { cut } : {}) };

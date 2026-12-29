@@ -580,13 +580,13 @@ const text = (value: unknown, extra: Array<Record<string, unknown>> = []) => ({ 
 
 /** Needs of a page in the words of attend.ts. */
 const needOf = (kind: string): Need => kind === "captcha" ? "check" : ["consent", "login", "mfa", "payment", "check"].includes(kind) ? kind as Need : "requested";
-async function enterHandoff(ctx: PluginContext, w: BrowserWindow, key: string, kind: string, reason: string, d: Driver, other?: { id: string; name: string }) {
+async function enterHandoff(ctx: PluginContext, w: BrowserWindow, key: string, kind: string, reason: string, d: Driver, other?: { id: string; name: string }, from = currentCall()?.actor) {
   const knownAt = Date.now();
   const info = await d.info().catch(() => ({ url: "", title: "" }));
   const h = { kind, reason, url: info.url, at: Date.now() };
   handoffs.set(key, h);
   // The user is told at once, except when it was him who took the tab.
-  if (kind !== "user") await attend.needed({ window: w.id, tab: key.split(":")[1], url: info.url, kind: needOf(kind), ...(needOf(kind) === "requested" ? { reason } : {}), from: whoIs(currentCall()?.actor ?? "an agent"), knownAt, ...(other ? { other } : {}) });
+  if (kind !== "user") await attend.needed({ window: w.id, tab: key.split(":")[1], url: info.url, kind: needOf(kind), ...(needOf(kind) === "requested" ? { reason } : {}), from: whoIs(from ?? "an agent"), knownAt, ...(other ? { other } : {}) });
   await ctx.publish("realbrowser.handoff", { windowId: w.id, tab: key.split(":")[1], ...h }, { durable: false }).catch(() => undefined);
   return h;
 }
@@ -681,7 +681,7 @@ const search = new Search(() => current, {
     return { w, opened: !open };
   },
   driver: (w, tab) => driverOf(w, tab).driver,
-  handoff: async (w, tab, kind, words, _from, other) => { await enterHandoff(current, w, `${w.id}:${tab}`, kind === "check" ? "captcha" : kind, words, driverOf(w, tab).driver, other); return attend.find(w.id, tab)!; },
+  handoff: async (w, tab, kind, words, from, other) => { await enterHandoff(current, w, `${w.id}:${tab}`, kind === "check" ? "captcha" : kind, words, driverOf(w, tab).driver, other, from); return attend.find(w.id, tab)!; },
   waiting: (w, tab) => attend.find(w.id, tab),
   site: (w, call, url, approval) => siteCheck(current, w, call, url, approval),
   siteAllowed: (identity, host) => siteApprovals.has(identity, siteOf(`http://${host}`) ?? host),

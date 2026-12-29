@@ -15,6 +15,8 @@ const options = { skip: !engine.executable && engine.reason, timeout: 90_000 };
 const COPILOT = "mcp:external/copilot:1a2b", CLAUDE = "mcp:external/claude:9f9f";
 const shop = (name, port, p = "") => `http://${name}.localhost:${port}/${p}`, b64 = s => `a1${Buffer.from(s).toString("base64url")}`;
 const BOX = `<form action="/engine" role="search"><input name="q" type="search" style="width:300px"></form>`;
+/** Twenty of them before the first result: they must not take its place. */
+const AD_CARDS = `<ol>${Array(20).fill(0).map((_, n) => `<li><a href="https://duckduckgo.com/y.js?ad_domain=x&n=${n}"><h2>Card ${n}</h2></a><div>${n + 1},99 €</div><a href="https://duckduckgo.com/y.js?ad_domain=x&s=${n}">Seller</a></li>`).join("")}</ol>`;
 /** Result pages by the way engines build them. */
 const PAGES = {
   // A list; links through a counter with the address in base64; ads with a small word.
@@ -24,7 +26,7 @@ const PAGES = {
     <li class="x3"><h2><a href="https://www.youtube.com/watch?v=1">R7 review</a></h2><span>12:34</span><p>We tested the R7 for a month in a flat with two cats.</p></li></ol>`,
   // Articles with names of their own; the answer comes from a script.
   articles: p => `<div id="r"></div><script>setTimeout(() => { document.getElementById("r").innerHTML = ${JSON.stringify(`<div data-testid="zci"><div>299 € is the usual price</div></div>`
-    + ["anna", "bert", "cleo"].map(n => `<article><div><a href="${shop(n, p, "vac")}"><span>${n}.localhost</span></a></div><h2><a href="${shop(n, p, "vac")}"><span>R7 at ${n}</span></a></h2><div><span>All about the R7 at ${n}: tests, price and spare parts.</span></div></article>`).join("")
+    + AD_CARDS + ["anna", "bert", "cleo"].map(n => `<article><div><a href="${shop(n, p, "vac")}"><span>${n}.localhost</span></a></div><h2><a href="${shop(n, p, "vac")}"><span>R7 at ${n}</span></a></h2><div><span>All about the R7 at ${n}: tests, price and spare parts.</span></div></article>`).join("")
     + `<article data-testid="ad"><h2><a href="https://duckduckgo.com/y.js?ad_domain=ads.example&u3=x">Vacuum outlet</a></h2><div>Everything must go, today only at the vacuum outlet.</div></article>`)}; }, 400);</script>`,
   // The heading is in the link; goods as cards.
   inside: p => `<div role="main"><div aria-label="Sponsored">${[1, 2].map(n => `<div class="pla"><a href="${shop("ads", p, `p${n}`)}" aria-label="R7 card ${n}"><img alt=""></a><div>${n}99,00 €</div></div>`).join("")}</div>
@@ -85,7 +87,8 @@ test("one yes for searching; results of every kind of page; ads marked; pages re
   assert.equal((await tool("web_search", { query: "x" }, CLAUDE)).status, "approval-required");
   state.page = "articles";
   const two = (await tool("web_search", { query: ["one", "two"] })).searches;
-  assert.deepEqual(p.brief(two[1]).map(b => [b[0], b[1]]), [["answer", ""], ["result", "R7 at anna"], ["result", "R7 at bert"], ["result", "R7 at cleo"], ["ad", "Vacuum outlet"]]);
+  assert.deepEqual(p.brief(two[1]).map(b => [b[0], b[1]]), [["answer", ""], ["result", "R7 at anna"], ["result", "R7 at bert"], ["result", "R7 at cleo"], ...[0, 1, 2, 3, 4].map(n => ["ad", `Card ${n}`])]);
+  assert.equal(two[1].results.at(-1).price, "5,99 €");
   assert.deepEqual(state.asked, ["robot vacuum R7", "one", "two"]);
   state.page = "inside";
   assert.deepEqual(p.brief((await tool("web_search", { query: "three" })).searches[0]), [["result", "R7 — anna", "http://anna.localhost/vac"], ["result", "R7 — bert", "http://bert.localhost/vac"], ["ad", "R7 card 1", "http://ads.localhost/p1"], ["ad", "R7 card 2", "http://ads.localhost/p2"]]);
@@ -127,6 +130,7 @@ test("a check for people: he is told at once, once; PKM does not touch it, tries
   assert.deepEqual([r.status, r.takeover.kind, state.asked], ["handoff", "check", ["one"]], "stopped there");
   const [n] = await p.needs();
   assert.match(n.ask.essence.en ?? n.ask.essence, /check for people/);
+  assert.match(JSON.stringify(n.ask.from.name), /copilot/);
   assert.deepEqual([n.requiresAction, n.ask.actions.map(a => a.id)], [true, ["show", "done"]]);
   const told = (await p.rb("audit.list", { limit: 50 })).entries.find(e => e.op === "takeover");
   assert.ok(told.detail.toldAfterMs < 1000, `told after ${told.detail.toldAfterMs} ms`);

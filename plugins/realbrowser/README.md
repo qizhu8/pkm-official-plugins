@@ -190,6 +190,17 @@ user ends it. Tabs opened from it start hidden. Pages of the browser itself (`ch
 **Permissions of PKM's** (kernel 0.4.0, `src/permission.ts`): every call asks the kernel (`pkm.authorize`) for `realbrowser.access` {kind} on the
 browser's name, `realbrowser.navigate` on the host or site, `realbrowser.upload` {folder}, `realbrowser.submit`. Nothing of a permission is
 kept here; `pkm.permission.changed` stops running calls. `ACCESS_REQUIRED` names the missing `line`. With an older PKM only the grants here count.
+**Web search** (`web_search`, `read_pages`; `src/search.ts`, `src/engines.ts`, `src/resultspage.ts`): a visible browser, one tab, a person's pace, a limit
+per hour. The engine is the user's choice (DuckDuckGo, Bing, Google, or an own address with `{query}`). **Some engines do not want automatic queries in their
+terms: the user decides whether to use them.** Nothing hides what the browser is. A check for people, a consent page or a sign-in ends the search and is
+the user's (`src/attend.ts`); no other engine is tried unless he says so. Results are read by structure (a linked heading, an address, some words), then by links with the
+words around them; a page that cannot be read is the error `RESULTS_NOT_READABLE`, never an empty list. The one yes is `realbrowser.search` on `web`: any query,
+and pages on hosts a search found. Another host asks (an address can carry something out); addresses of this computer and its network are refused.
+Queries are not in PKM's audit; answers are kept 10 minutes in memory for the same agent.
+
+**The user drives** (framework/CONTRACTS.md): `Attend` raises one `pkm.attention` item per matter within a second, notices by itself when it is done, and publishes
+`realbrowser.takeover` {id, state, kind, what, window, tab, knownAt, notifiedAt}. In a job of Desktop Control the job tells the user; it gets `handoff` and, when done, `done`.
+
 **Jobs of Desktop Control** (`pkm.realbrowser.job` v1, `src/job.ts`, `src/jobpage.ts`): tabs the job opened itself, on the sites and with
 the folders it named; no other access. `blind` answers from memory which browser windows show a hidden tab.
 `open` with `where: "open"` goes on in a tab that shows the page (`src/pages.ts`: same address, else same page with another query; the one in
