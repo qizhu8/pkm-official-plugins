@@ -417,6 +417,7 @@ export class DesktopTask {
       return false;
     }
     if (this.web) await this.web.allow(d.by);
+    if (this.web && this.record.job) this.web.raise = at => this.link.request("page.seen", { ...at, above: true });
     if (this.web && this.record.job) this.watch = new Watch(this.link, this.web, () => this.changed(), this.timing.pace);
     const allowed = { at: Date.now(), by: d.by, ...(this.around.until ? { until: this.around.until } : {}) };
     let grant: TaskRecord["grant"];
@@ -1518,6 +1519,7 @@ export class DesktopTask {
     const text = fill(r.status === "user" ? w.using : r.status === "hidden" ? w.hidden : w.handoff[(r as { kind?: string }).kind ?? ""] ?? w.handoff.login, { browser });
     if (this.record.state !== "running") return;
     await this.link.request("control", { action: "pause" }).catch(() => undefined);
+    if (r.status === "user") this.theirHand = true;
     this.setState("paused", { banner: { kind: r.status === "user" ? "tab" : "hidden", text }, reason: r.status === "user" ? "tab" : r.status }, true);
     await this.link.request("overlay", { state: "paused", text }).catch(() => undefined);
     const mine = this.record.banner;
@@ -1581,7 +1583,7 @@ export class DesktopTask {
       buttons: [{ id: "proceed", label: fill(all.ok, { button: r.button }), primary: true }, { id: "no", label: all.notThis }, ...(rest ? [{ id: "rest", label: all.rest }] : [])] }).catch(error => this.ctx.log.warn(`the review card: ${(error as Error).message}`));
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
     // What they are asked about comes into view, without taking the focus from where they are.
-    if (!r.app && this.watch) await this.web!.show("task:review").catch(() => undefined);
+    if (!r.app && this.watch) await this.web!.inView("task:review");
     const over = Date.now() + (this.timing.waitMs ?? this.settings.waitMinutes * 60_000);
     let a: Sent | null = null;
     while (!a) {
@@ -1655,6 +1657,19 @@ export class DesktopTask {
     if ((this.record.waiting ?? null) === text) return;
     if (text) this.record.waiting = text; else delete this.record.waiting;
     this.changed();
+  }
+
+  /** The user used the job's tab in this row, or said that they look themselves: they may have done it. */
+  theirHand = false;
+  /** Stops at this row for as long as the user needs. False: the task is over. */
+  async looksThemselves(text: string): Promise<boolean> {
+    await this.link.request("control", { action: "pause" }).catch(() => undefined);
+    this.setState("paused", { banner: { kind: "user", text }, reason: "user:looks" }, true);
+    await this.link.request("overlay", { state: "paused", text }).catch(() => undefined);
+    const ok = await this.myTurn();
+    if (ok) await this.web?.resume().catch(() => undefined);
+    this.theirHand = true;
+    return ok;
   }
 
   /** The item it works on now, and that its submit is about to be pressed. */

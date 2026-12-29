@@ -115,8 +115,9 @@ pub fn short_paths(text: &str) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Dock {
-    #[default]
     Top,
+    /// Title bars, tabs and address bars are at the top.
+    #[default]
     Bottom,
     Left,
     Right,
@@ -388,7 +389,7 @@ mod tests {
     fn untouched_it_changes_the_edge_where_the_user_put_it_it_becomes_a_strip() {
         let s = Screen { bounds: Rect { x: 0, y: 0, width: 1920, height: 1080 }, work: Rect { x: 0, y: 0, width: 1920, height: 1032 }, scale: 1.0 };
         let (top, bottom, middle) = (Point { x: 960, y: 60 }, Point { x: 960, y: 1000 }, Point { x: 960, y: 500 });
-        let mut p = Place::default();
+        let mut p = Place { dock: Dock::Top, ..Place::default() };
         assert!(!p.make_way(&s, Look::Line, 1, &[middle], 0));
         assert!(p.make_way(&s, Look::Line, 1, &[top], 10_000));
         assert_eq!((p.dock, p.squeezed), (Dock::Bottom, false));

@@ -235,10 +235,10 @@ test("another value than expected is said at once with both values and shown in 
   const from = Date.now(), q = await j.next(taskId);
   assert.equal(q.request?.seen, "Lines read: 190, expected 250", JSON.stringify([q.state, q.request, q.steps.at(-1)]));
   assert.ok(Date.now() - from < 5000, "not after the whole time it might wait");
-  assert.deepEqual(q.request.choices, ["“190” is right, go on", "Leave this one out", "Stop"]);
+  assert.deepEqual(q.request.choices, ["“190” is right, go on", "Stop here, I look", "Leave this one out", "Stop"]);
   const point = j.browser.calls.filter(([m]) => m === "point").at(-1)[1];
-  assert.deepEqual([point.kind, point.say], ["problem", ["Lines read: 190", "expected 250"]]);
-  assert.ok(j.browser.calls.some(([m, p]) => m === "show" && p.by === "job:problem"));
+  assert.deepEqual([point.kind, point.say], ["different", ["Lines read: 190", "expected 250"]]);
+  assert.ok(j.browser.calls.some(([m, p]) => m === "show" && p.by === "task:problem"));
   const s = (await j.helper().request("sim.state")).overlay;
   assert.ok(s.panel.steps.some(l => l.state === "failed" && /Lines read: 190, expected 250/.test(l.text)), JSON.stringify(s.panel.steps));
   await j.click(q.request.id, "choice-0");
@@ -257,7 +257,7 @@ test("a row nobody answers about does not hold up the others: it comes again at 
   const x = await j.until(taskId, y => y.job.items.filter(i => i.state === "done").length === 3 && y.request, 20_000);
   assert.match(x.request.question, /^bad-b:/);
   assert.deepEqual(j.browser.posted.map(p => p.file), ["a.csv", "c.csv", "d.csv"]);
-  await j.click(x.request.id, "choice-1");
+  await j.click(x.request.id, "choice-2");
   const end = await j.until(taskId, y => y.endedAt);
   assert.equal(end.job.items[1].note, "Lines read: 190, expected 250");
   let card;
@@ -278,6 +278,7 @@ test("a job can be watched: its page in a window of its own, each step shown bef
   assert.ok(calls("open")[0].place.width > 500);
   assert.deepEqual([...new Set(calls("point").filter(p => p.ms).map(p => p.ms))], [120], "the first row can be followed");
   assert.equal(calls("point").at(-1).kind, "review", "what is about to be sent is framed");
+  for (let i = 0; i < 100 && !calls("show").length; i++) await wait(10);
   assert.ok(calls("show").some(p => p.by === "task:review"));
   const list = async () => (await j.helper().request("sim.state")).overlay;
   // The fake desktop knows no such window: it is not in sight, so the list has the picture.
@@ -297,4 +298,30 @@ test("a job can be watched: its page in a window of its own, each step shown bef
   assert.equal((await j.next(taskId)).state, "done");
   assert.ok(calls("show").some(p => p.by === "user:screen"));
   assert.ok(calls("point").some(p => p.ms === 5), "the others go fast");
+});
+
+test("\"Stop here, I look\" stays at the row as long as the user needs; a row they did themselves is not done again, and what they used the tab for is asked", { skip, timeout: 60_000 }, async t => {
+  const j = await job(t, PARCELS, parcels("a", "bad-b", "c", "d"), PARCEL, { timing: { laterMs: 200 } }), taskId = await j.start();
+  await j.yes(await j.next(taskId));
+  const q = await j.next(taskId);
+  await j.click(q.request.id, "choice-1");
+  const rests = await j.until(taskId, x => x.reason === "user:looks");
+  assert.equal(rests.banner.text, "bad-b: stopped for you. Take the time you need, then click Resume");
+  await wait(600);
+  assert.equal((await j.task(taskId)).state, "paused", "no other row goes on meanwhile");
+  assert.equal(j.browser.posted.length, 1);
+  await j.click("status", "resume");
+  const mine = await j.until(taskId, x => x.request);
+  assert.deepEqual([mine.request.question, mine.request.choices], ["bad-b: did you do this row yourself?", ["Yes, next row", "No, go on"]]);
+  j.browser.before.upload = p => { if (/c\.csv$/.test(p.files[0]) && !j.browser.once) Object.assign(j.browser, { once: true, state: "user", pressed: { label: "Submit", kind: "submit" } }); };
+  await j.click(mine.request.id, "choice-0");
+  // In the next row he clicks in the job's tab, on Submit.
+  await j.until(taskId, x => x.banner?.kind === "tab");
+  await j.click("status", "resume");
+  const again = await j.until(taskId, x => x.request);
+  assert.deepEqual([again.request.question, again.request.seen], ["c: did you do this row yourself?", "In the page you clicked “Submit”"]);
+  await j.click(again.request.id, "choice-0");
+  const end = await j.next(taskId);
+  assert.deepEqual(end.job.items.map(i => [i.state, i.note === "done by you"]), [["done", false], ["done", true], ["done", true], ["done", false]], JSON.stringify([end.reason, end.request, end.confirm]));
+  assert.deepEqual(j.browser.posted.map(p => p.file), ["a.csv", "d.csv"]);
 });

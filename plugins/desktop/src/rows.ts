@@ -36,12 +36,14 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
       for (;;) {
         try {
           work.watch = task.watch;
+          task.theirHand = false;
           await work.run(task.record.job!.steps!);
           if (task.watch && !rows++) task.watch.first = false;
           if (!(await task.itemEnds("done", work.answer))) return;
           break;
         } catch (error) {
           if (task.final || error instanceof Over) return;
+          if (error instanceof Theirs) { if (!(await task.itemEnds("done", w.byUser))) return; break; }
           const e = error as Error, sent = row.sending || e instanceof Different && e.sent, why = clean(e.message, 300);
           // The user's own no is an answer already.
           if (e instanceof Different && e.refused) { if (!(await task.itemEnds("failed", why))) return; break; }
@@ -72,16 +74,33 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
  * and this one comes again at the end (`later`). `right`: this value is right; `again`; `next`: the row is over; `over`: the job is.
  */
 export async function asks(task: DesktopTask, web: Web | null, w: ReturnType<typeof words>["web"], why: string, odd: Odd | undefined, later: boolean): Promise<"right" | "again" | "next" | "over"> {
-  const row = task.current!, fitting = odd ? [fill(w.isRight, { is: odd.is }), w.skip, w.stopJob] : [w.again, w.skip, w.stopJob];
+  const row = task.current!, fitting = odd ? [fill(w.isRight, { is: odd.is }), w.look, w.skip, w.stopJob] : [w.again, w.look, w.skip, w.stopJob];
   await web?.problem(odd ? odd.ref ? { ref: odd.ref } : { text: odd.what } : null, odd ? [`${odd.what}: ${odd.is}`, fill(w.wanted, { wanted: odd.wanted })] : [why]);
   const say = await task.askRow(fill(w.differs, { row: row.name }), why, fitting, later && task.othersLeft ? task.timing.laterMs ?? 60_000 : undefined);
   await web?.point(null);
   if (say === null) return "over";
   if (say === -1) return task.postpone(fill(w.nobody, { why })) ? "next" : "over";
   if (say === 0) return odd ? "right" : "again";
-  if (say === 2) { await task.end("stopped", "you stopped it"); return "over"; }
+  if (say === 3) { await task.end("stopped", "you stopped it"); return "over"; }
+  if (say === 1) {
+    // As long as they need; what they did there is asked before anything is done again.
+    if (!(await task.looksThemselves(fill(w.looks, { row: row.name })))) return "over";
+    const did = await theirs(task, web, w);
+    return did === "yes" ? await task.itemEnds("done", w.byUser) ? "next" : "over" : did === "over" ? "over" : "again";
+  }
   return await task.itemEnds("failed", why) ? "next" : "over";
 }
+
+/** The user had the tab in this row: only they know whether the row is done now. */
+export async function theirs(task: DesktopTask, web: Web | null, w: ReturnType<typeof words>["web"]): Promise<"yes" | "no" | "over"> {
+  const seen = web?.pressed ? fill(w.yoursSeen, { label: clean(web.pressed.label, 60) }) : undefined;
+  task.theirHand = false;
+  if (web) web.pressed = null;
+  const say = await task.askRow(fill(w.yours, { row: task.current!.name }), seen, [w.yoursYes, w.yoursNo]);
+  return say === null ? "over" : say === 0 ? "yes" : "no";
+}
+/** The user did this row themselves. */
+export class Theirs extends Error {}
 
 /** The steps a model chose, in the job's tab. What came of them, for the model. */
 export async function runSteps(task: DesktopTask, web: Web, lang: Lang, steps: Step[]): Promise<{ ok: boolean; text: string }> {
@@ -120,7 +139,16 @@ export class Row {
   private readonly screen: Screen;
   private get hand(): Pick<Web, "see" | "do" | "upload" | "wait"> { return this.onScreen || !this.web ? this.screen : this.web; }
   private async by<T extends { status: string }>(call: (hand: Pick<Web, "see" | "do" | "upload" | "wait">) => Promise<T | Stop>): Promise<T | null> {
-    if (!this.onScreen && this.web) return this.task.inPage(web => call(web));
+    if (!this.onScreen && this.web) {
+      const r = await this.task.inPage(web => call(web));
+      // They clicked or typed in the job's tab: before anything goes on, what it was. Of a model's own steps outside a job too little is known.
+      if (r === null && this.task.theirHand && this.task.record.job?.items.some(i => i.values) && !this.task.final && this.task.state === "running") {
+        const did = await theirs(this.task, this.web, this.w);
+        if (did === "over") throw new Over();
+        if (did === "yes") throw new Theirs();
+      }
+      return r;
+    }
     if (!(await this.task.myTurn())) return null;
     const r = await call(this.screen);
     return r.status === "user" ? null : r as T;

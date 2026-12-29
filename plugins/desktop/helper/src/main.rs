@@ -1088,9 +1088,12 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let mut desktop = lock(&shared.desktop);
             let n = |k: &str| p[k].as_f64().unwrap_or(0.0) as i32;
             let (pid, at) = (p["pid"].as_u64().unwrap_or(0) as u32, Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") });
-            match placement::page_window(&desktop.windows(), pid, at) {
+            // A small one is in no list of what is on the screen; its program has often only that one.
+            let small = if p["above"] == true { desktop.small_windows(pid).first().copied() } else { None };
+            match placement::page_window(&desktop.windows(), pid, at).filter(|_| p["minimized"] != true).or(small) {
                 Some(id) => {
                     if p["behind"] == true { desktop.put_behind(id); }
+                    if p["above"] == true { desktop.put_above(id); }
                     Ok(json!({ "seen": placement::seen(&desktop.windows(), id) }))
                 }
                 None => Ok(json!({ "seen": 0 })),
@@ -1283,6 +1286,8 @@ impl Desktop for SimBox {
         self.0.key(k, down)
     }
     fn text(&mut self, t: &str) { self.0.text(t) }
+    fn small_windows(&self, pid: u32) -> Vec<isize> { self.0.small_windows(pid) }
+    fn put_above(&mut self, window: isize) { self.0.put_above(window) }
     fn put_behind(&mut self, window: isize) { self.0.put_behind(window) }
     fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
     fn raise(&mut self, window: isize) -> Result<(), String> { self.0.raise(window) }

@@ -462,6 +462,13 @@ impl Desktop for SimDesktop {
         self.event();
     }
 
+    fn put_above(&mut self, window: isize) {
+        if let Some(i) = self.windows.iter().position(|w| w.id == window) {
+            let w = self.windows.remove(i);
+            self.windows.insert(0, w);
+        }
+    }
+
     fn put_behind(&mut self, window: isize) {
         if let Some(i) = self.windows.iter().position(|w| w.id == window).filter(|i| *i != 1) {
             let w = self.windows.remove(i);

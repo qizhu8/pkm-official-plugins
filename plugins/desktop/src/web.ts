@@ -74,8 +74,9 @@ export class Web {
   }
   /** Holds the job, and asks how its tab is. */
   async look(): Promise<TabState> {
-    const r = await this.call<{ tabs?: Array<{ tab: string; state: TabState }> }>("renew", { ms: LEASE_MS }, 5000);
+    const r = await this.call<{ tabs?: Array<{ tab: string; state: TabState; pressed?: { label: string; kind?: string } }> }>("renew", { ms: LEASE_MS }, 5000);
     const t = this.tab ? r.tabs?.find(t => t.tab === this.tab) : undefined;
+    if (t?.pressed) this.pressed = t.pressed;
     return this.is(!this.tab ? "ok" : t?.state ?? "closed");
   }
   /** Also from Real Browser's event. */
@@ -108,15 +109,22 @@ export class Web {
   /** Where something is not as expected: brought into view and framed in red, with what is there and what was expected beside it. */
   async problem(where: { ref: string } | { text: string } | null, say: string[]) {
     if (!this.tab) return;
-    const ref = !where ? undefined : "ref" in where ? where.ref : (await this.call<{ ref?: string }>("value", { tab: this.tab, label: where.text }, 5000).catch(() => null))?.ref;
-    if (ref) await this.call("point", { tab: this.tab, ref, kind: "problem", say: say.map(t => t.slice(0, 120)).slice(0, 3) }, 5000).catch(() => undefined);
-    await this.show("job:problem").catch(() => undefined);
+    if (where) await this.call("point", { tab: this.tab, ...where, kind: "different", say: say.map(t => t.slice(0, 120)).slice(0, 3) }, 5000).catch(() => undefined);
+    await this.inView("task:problem");
   }
+  /** Into view without the focus: a browser would take it, so its window is raised by the helper (`raise`). */
+  async inView(by: string) {
+    const r = await this.show(by).catch(() => null) as { minimized?: boolean; bounds?: { x: number; y: number; width: number; height: number }; pid?: number; front?: boolean } | null;
+    if (r?.pid && r.front === false) await this.raise?.({ pid: r.pid, ...(r.bounds ?? this.shown?.bounds ?? { x: 0, y: 0, width: 0, height: 0 }), minimized: r.minimized === true }).catch(() => undefined);
+  }
+  raise: ((at: Record<string, unknown>) => Promise<unknown>) | null = null;
+  /** What he pressed in the tab while it was his: something that submits, sends or deletes. */
+  pressed: { label: string; kind?: string } | null = null;
   /** A small picture of the page with the frame, for the list on this computer. Never kept. */
   picture(maxEdge: number) { return this.call<{ status: string; mime?: string; data?: string; width?: number; height?: number }>("picture", { tab: this.tab, maxEdge, highlight: true }, 5000); }
   show(by: string) { return this.call("show", { tab: this.tab, by }, 5000); }
   /** The user clicked Resume: what they did in the tab until now is fine. */
-  resume() { return this.call("resume", { tab: this.tab }); }
+  async resume() { const r = await this.call<{ pressed?: { label: string; kind?: string } }>("resume", { tab: this.tab }); if (r?.pressed) this.pressed = r.pressed; return r; }
   async end() {
     this.live = false;
     clearTimeout(this.timer);

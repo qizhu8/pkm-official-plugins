@@ -211,6 +211,8 @@ fn window_info(hwnd: HWND) -> WindowInfo {
 // ---- UI Automation ----------------------------------------------------------------------------------------------------
 
 thread_local! {
+    /// Where the button went down on a window of ours.
+    static PRESSED: std::cell::Cell<Option<Point>> = const { std::cell::Cell::new(None) };
     static UIA: Option<IUIAutomation> = unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
@@ -829,6 +831,37 @@ impl Desktop for WinDesktop {
                 false
             })
         })
+    }
+
+    fn small_windows(&self, pid: u32) -> Vec<isize> {
+        unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let _ = report::guard(|| unsafe {
+                let (pid, found) = &mut *(lparam.0 as *mut (u32, Vec<isize>));
+                if process_of(hwnd) == *pid && IsWindowVisible(hwnd).as_bool() && IsIconic(hwnd).as_bool() && GetWindowTextLengthW(hwnd) > 0 {
+                    found.push(hwnd.0 as isize);
+                }
+            });
+            BOOL(1)
+        }
+        let mut search = (pid, Vec::new());
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut search as *mut (u32, Vec<isize>) as isize));
+        }
+        search.1
+    }
+
+    fn put_above(&mut self, window: isize) {
+        let hwnd = HWND(window as _);
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+            }
+            // Among the ordinary windows on top, without the focus. Twice: Windows leaves a window of another program where it is
+            // unless it was above all for a moment.
+            for z in [HWND_TOPMOST, HWND_NOTOPMOST] {
+                let _ = SetWindowPos(hwnd, Some(z), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
     }
 
     fn put_behind(&mut self, window: isize) {
@@ -1669,6 +1702,7 @@ fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             // The list by its head, a card by everything that is no button. A press by hand only.
             if let Some((win, ..)) = part(hwnd, at).filter(|(_, _, id)| id == "drag") {
                 if by_hand() {
+                    PRESSED.with(|p| p.set(Some(on_desktop(hwnd, at))));
                     tell(apply(Cmd::Grab(win, on_desktop(hwnd, at))));
                     unsafe { SetCapture(hwnd) };
                 }
@@ -1705,7 +1739,19 @@ fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         }
         WM_LBUTTONUP => {
             let at = place_of_message(lparam);
-            if HELD.load(Ordering::SeqCst) {
+            // Pressed and let go in one place, beside the buttons: meant for what is under the list.
+            let through = HELD.load(Ordering::SeqCst) && win_of(hwnd) == Some(Win::Panel) && PRESSED.with(|p| p.get()).is_some_and(|p| (p.x - on_desktop(hwnd, at).x).abs() < 4 && (p.y - on_desktop(hwnd, at).y).abs() < 4);
+            if through {
+                tell(apply(Cmd::LetGo));
+                unsafe {
+                    let _ = ReleaseCapture();
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    send(&[button_event(Button::Left, true), button_event(Button::Left, false)]);
+                    // Windows looks for the window under the pointer when it hands the click on.
+                    std::thread::sleep(Duration::from_millis(60));
+                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+            } else if HELD.load(Ordering::SeqCst) {
                 tell(apply(Cmd::Drop(on_desktop(hwnd, at))));
                 unsafe {
                     let _ = ReleaseCapture();

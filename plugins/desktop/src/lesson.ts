@@ -9,7 +9,7 @@
 import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
 import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
-import { asks, Different, Over, Row } from "./rows.js";
+import { asks, Different, Over, Row, Theirs } from "./rows.js";
 import { fresh, plain, proofOf, proofs, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import type { Raw } from "./plan.js";
@@ -46,6 +46,7 @@ export class Lesson {
 
   /** A row begins: by the recorded steps when there are any. */
   async begin(): Promise<Went> {
+    this.task.theirHand = false;
     this.values = withParts(this.task.current!.values!);
     [this.stuck, this.repairs, this.wrong] = [-1, 0, 0];
     this.row = new Row(this.task, this.web, this.lang, this.values, true);
@@ -78,6 +79,7 @@ export class Lesson {
       return await this.over(row.answer, row.got);
     } catch (error) {
       if (task.final || error instanceof Over) return "over";
+      if (error instanceof Theirs) return await task.itemEnds("done", this.w.byUser) ? "done" : "over";
       if (!(error instanceof Different)) throw error;
       if (error.refused) return await task.itemEnds("failed", error.message) ? "done" : "over";
       this.stuck = from + row.done;
@@ -86,6 +88,7 @@ export class Lesson {
         const say = await asks(task, this.web, this.w, clean(error.message, 300), error.value, true);
         if (say === "over") return "over";
         if (say === "next") return "done";
+        if (say === "again") return this.repeat(this.stuck);
         this.row.right = [...this.row.right, error.value];
         return this.repeat(this.stuck);
       }
@@ -135,6 +138,7 @@ export class Lesson {
       if (this.row.sent && steps.some(s => s.do === "submit")) return { text: "not done: the submit of this row was pressed already; it is never pressed again. Look whether it worked" };
       try { await this.row.run(steps); } catch (error) {
         if (this.task.final || error instanceof Over) return "over";
+        if (error instanceof Theirs) return await this.task.itemEnds("done", this.w.byUser) ? "done" : "over";
         if (!(error instanceof Different)) throw error;
         if (error.refused) return await this.task.itemEnds("failed", error.message) ? "done" : "over";
         return { text: `${error.message}. Done: ${this.row.done} of ${steps.length} steps. ${this.row.sent ? "The submit WAS pressed: never do it again; look whether it worked" : "The step that failed was not done; look at the page and go on from there"}` };

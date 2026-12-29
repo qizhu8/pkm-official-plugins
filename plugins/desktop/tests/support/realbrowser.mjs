@@ -47,7 +47,7 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
     begin: method("begin", (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); jobs.set(p.job, { ...p, who: info.origin ?? info.actor }); return { who: { actor: info.origin ?? info.actor }, windows: [{ window: "w-tool", browser: "TOOL" }] }; }),
     allow: method("allow", (p, info) => { job(p, info).allowed = p.by; return { until: Date.now() + 9e4 }; }),
     renew: method("renew", (p, info) => { job(p, info); return { until: Date.now() + p.ms, tabs: fake.page ? [{ tab: "job-tab", window: "w-tool", state: fake.page.isClosed() ? "closed" : fake.state }] : [] }; }),
-    resume: method("resume", () => { fake.state = "ok"; return { state: "ok" }; }),
+    resume: method("resume", () => { fake.state = "ok"; const { pressed } = fake; fake.pressed = null; return { state: "ok", ...(pressed ? { pressed } : {}) }; }),
     end: method("end", p => { jobs.delete(p.job); return { ended: true }; }),
     open: method("open", async (p, info) => {
       if (!job(p, info).sites.includes(new URL(p.url).host)) return { status: "site", site: new URL(p.url).host };

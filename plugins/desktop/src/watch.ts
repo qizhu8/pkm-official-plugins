@@ -28,6 +28,9 @@ export class Watch {
 
   constructor(private readonly link: HelperLink, private readonly web: Web, private readonly changed: () => void, private readonly pace_: { follow: number; fast: number } = PACE) {}
 
+  /** The page above the others, without the focus. */
+  raise = (at: Record<string, unknown>) => this.link.request("page.seen", { ...at, above: true });
+
   /** For the page's own window: beside or away from where the user works. */
   async place() {
     const p = await this.link.request<{ x: number; y: number; width: number; height: number; scale: number; other: boolean }>("page.where", {}).catch(() => null);

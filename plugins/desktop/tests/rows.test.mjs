@@ -74,7 +74,7 @@ test("the first difference stops the row before anything is sent; the user leave
   assert.match(q.title, /^Description_English: the page is different here\.$/);
   assert.match(texts(q), /Records loaded: 998, expected 1000/);
   assert.ok(!(await job.browser.sent()).length);
-  await job.click(q.card, "choice-1");
+  await job.click(q.card, "choice-2");
   r = await job.review(r.card);
   await job.click(r.card, "proceed");
   const end = await job.over(id);
@@ -92,9 +92,9 @@ test("“Not this one” is not submitted and not asked again; a value that chan
   job.browser.before.do = async p => { if (p.reviewed) { job.browser.before.do = null; await job.browser.page.evaluate(() => { document.querySelector("#judges").value = "4"; }); } };
   await job.click(second.card, "proceed");
   const q = await job.card("answer");
-  assert.match(texts(q), /Judges is “4” and should be “3”/);
+  assert.match(texts(q), /Judges: 4, expected 3/);
   assert.deepEqual(await job.browser.sent(), []);
-  await job.click(q.card, "choice-1");
+  await job.click(q.card, "choice-2");
   const end = await job.over(id);
   assert.deepEqual(end.job.items.map(i => [i.state, i.note]).slice(0, 1), [["failed", "you said: not this one"]]);
 });
@@ -176,6 +176,10 @@ test("the user works in the job's tab: it pauses at that step until Resume, read
   assert.equal((await job.task(id)).state, "paused", "not by itself");
   await job.browser.page.evaluate(() => dialog("219747", "Normal"));
   await job.helper().request("sim.physical", { kind: "card", card: "status", button: "resume" });
+  // They had the tab: whether they did the row is asked first.
+  const mine = await job.card("answer");
+  assert.match(mine.title, /did you do this row yourself\?/);
+  await job.click(mine.card, "choice-1");
   const r = await job.review();
   assert.equal(r.rows.find(x => x.text === "File").value, "Callout_English.tsv");
   // They say yes, and hide the tab in the same moment: nothing is pressed; it goes on when the tab is shown, with the same yes.

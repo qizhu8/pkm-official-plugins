@@ -1317,6 +1317,12 @@ impl View {
         }
         row.push(("stop".into(), stop.clone(), false, wide(&stop)));
         let float = look == Look::Float;
+        // In one line there is room for the most important of the others.
+        if look == Look::Line && !self.place.dock.side() {
+            if let Some((id, label)) = self.panel.as_ref().and_then(|p| p.tools.iter().find(|(id, _)| id == "tool:show")) {
+                row.insert(0, (id.clone(), label.clone(), false, (24 + text_width(label)).clamp(70, 170)));
+            }
+        }
         if float && self.state != "waiting" {
             row.push(("veil".into(), String::new(), false, 30));
         }
@@ -1371,7 +1377,7 @@ impl View {
             out.push(Ink::Round { rect: rect(8 + 5 * (i % 2), 14 + 6 * (i / 2), 3, 3), radius: 1, color: accent, alpha: 1.0 });
         }
         let buttons = self.list_buttons();
-        let first = if self.place.dock.side() { width - 12 } else { buttons.iter().find(|b| !b.id.starts_with("list") && !b.id.starts_with("tool")).map_or(width, |b| b.rect.x) };
+        let first = if self.place.dock.side() { width - 12 } else { buttons.iter().find(|b| !b.id.starts_with("list") && (look != Look::List || !b.id.starts_with("tool"))).map_or(width, |b| b.rect.x) };
         let stop = self.stop_text();
         if floats {
             // Only its handle: the rest is in the part that lets clicks through.
@@ -1537,7 +1543,7 @@ impl View {
         let hit = |buttons: Vec<ButtonBox>| buttons.into_iter().find(|b| scaled(b.rect, &screen).contains(at)).map(|b| b.id);
         let card = || self.card["card"].as_str().unwrap_or("").to_string();
         match win {
-            Win::Panel => Some(("status".into(), hit(self.list_buttons()).unwrap_or_else(|| if screen.units(at.y) < HEAD { "drag" } else { "list" }.into()))),
+            Win::Panel => Some(("status".into(), hit(self.list_buttons()).unwrap_or_else(|| "drag".into()))),
             Win::Card if self.copy_button().is_some_and(|r| scaled(r, &screen).contains(at)) => Some((card(), "copy".into())),
             // Everything that is no button: the user takes it away from what they need to see.
             Win::Card => self.card_at.map(|_| (card(), hit(self.card_buttons()).unwrap_or_else(|| "drag".into()))),
@@ -1816,7 +1822,7 @@ mod tests {
                         assert_eq!(v.click(Win::Panel, b_at.center()), Some(("status".into(), b.id)));
                     }
                     assert_eq!(v.click(Win::Panel, Point { x: m_screen(m).px(12), y: m_screen(m).px(20) }), Some(("status".into(), "drag".into())), "the head");
-                    assert_eq!(v.click(Win::Panel, Point { x: m_screen(m).px(60), y: m_screen(m).px(HEAD + 30) }), Some(("status".into(), "list".into())));
+                    assert_eq!(v.click(Win::Panel, Point { x: m_screen(m).px(60), y: m_screen(m).px(HEAD + 30) }), Some(("status".into(), "drag".into())), "anywhere beside the buttons");
                 }
             }
         }
@@ -1920,7 +1926,7 @@ mod tests {
         let at = v.panel_at.unwrap();
         let ops = v.make_way(&[at.center()], two(1.0), 5000);
         assert_eq!(ops, vec![Op::Hide(Win::Strip), Op::Layer(Win::Panel)]);
-        assert!(v.panel_at.unwrap().y > 600);
+        assert!(at.y > 600 && v.panel_at.unwrap().y < 200, "from the bottom, where no window has its title and tabs, to the top");
         // While a card asks the user something, nothing moves away under their mouse.
         v.apply(Cmd::Card(json!({ "card": "c", "lines": [] })), two(1.0), 0);
         assert!(v.make_way(&[v.panel_at.unwrap().center()], two(1.0), 9000).is_empty());

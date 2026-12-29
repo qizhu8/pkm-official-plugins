@@ -35,7 +35,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   const running = [...record.steps].reverse().find(s => s.status === "running");
   const now = record.request ? `${w.panelYourTurn}${lang === "en" ? ": " : "："}${shortOf(record.request, lang)}`
     : record.state === "confirm" ? record.confirm?.lines ? w.web.waits : w.panelDecision
-    : record.state === "paused" ? record.banner?.auto || record.banner?.kind === "tab" || record.banner?.kind === "hidden" ? record.banner.text ?? w.waits : w.panelPaused
+    : record.state === "paused" ? record.banner?.auto || record.banner?.kind === "tab" || record.banner?.kind === "hidden" || record.reason === "user:looks" ? record.banner?.text ?? w.waits : w.panelPaused
     // They said it is done: PKM looks whether it is.
     : record.state === "handoff" ? w.panelLooking
     : record.state === "running" && watch?.waiting && running ? fill(w.web.stepWaits, { what: running.intent })

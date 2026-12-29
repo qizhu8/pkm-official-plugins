@@ -180,6 +180,12 @@ pub trait Desktop: Send + open::Shell {
     fn text(&mut self, text: &str);
     /// The open windows of `app` (exe name or title words), front to back, each with a handle for `raise`.
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)>;
+    /// The minimized windows of a program.
+    fn small_windows(&self, _pid: u32) -> Vec<isize> {
+        Vec::new()
+    }
+    /// Shows a window above the others, also one that was made small. Nothing is activated.
+    fn put_above(&mut self, _window: isize) {}
     /// Puts a window right behind the one in front. Nothing is activated.
     fn put_behind(&mut self, _window: isize) {}
     /// Bring a window of `find_windows` or `windows` to the front.
