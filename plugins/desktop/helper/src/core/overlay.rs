@@ -1220,9 +1220,10 @@ impl View {
         // Under the step it does: the page, small, and the buttons for how it goes.
         let mut under = Vec::new();
         let row = |pic, tools| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, tools };
-        if let Some(p) = &self.picture {
+        // Not in the floating list: that one is over the program itself.
+        if let Some(p) = self.picture.as_ref().filter(|_| !self.floats()) {
             // On a low screen the steps come first.
-            let most = (screen.units(screen.work.height) / if self.floats() { 8 } else { 5 }).min(240);
+            let most = (screen.units(screen.work.height) / 5).min(240);
             under.extend((0..(p.high(width - 50).min(most) + ROW - 1) / ROW).map(|i| row(Some(i * ROW), false)));
         }
         if !self.floats() && self.state != "ended" && self.panel.as_ref().is_some_and(|p| !p.tools.is_empty()) {
@@ -2419,10 +2420,11 @@ mod tests {
         let picture = std::sync::Arc::new(ink::Picture { width: 400, height: 250, rgb: [0, 200, 0].repeat(400 * 250) });
         let steps = json!({ "stop": "Only Stop ends this", "title": "Parcels: 2 of 5", "steps": [{ "state": "done", "text": "north" }, { "state": "now", "text": "Fill in “Drivers”: 3" }, { "state": "next", "text": "Click “Submit”" }],
             "tools": [{ "id": "show", "label": "Show the page" }, { "id": "slower", "label": "Slower" }, { "id": "step", "label": "Step by step" }] });
-        for (name, scene) in [("docked", two(1.0)), ("docked, large", two(2.0)), ("floating", screen(1.0).into()), ("floating, large", screen(1.5).into())] {
+        for (name, scene) in [("docked", two(1.0)), ("docked, large", two(2.0)), ("beside a page on the only screen", screen(1.0).into()), ("beside it, large", screen(1.5).into())] {
             let mut v = View::default();
             v.apply(Cmd::Status("working".into(), "PKM is working".into(), "Parcels".into(), json!({})), scene.clone(), 0);
             v.apply(Cmd::Panel(steps.clone()), scene.clone(), 0);
+            v.apply(Cmd::Quiet(scene.spots.len() == 1), scene.clone(), 0);
             let float = v.floats();
             let small = v.list_rect(if float { Look::Float } else { Look::List });
             v.apply(Cmd::Picture(Some(picture.clone())), scene.clone(), 0);
@@ -2439,7 +2441,7 @@ mod tests {
             let (at, ink, scale) = v.ink(if float { Win::Strip } else { Win::Panel }).unwrap();
             let slices = ink.iter().filter(|i| matches!(i, Ink::Picture { .. })).count();
             let list = v.list_on().screen;
-            let high = picture.high(list.units(all.width) - 50).min((list.units(list.work.height) / if float { 8 } else { 5 }).min(240));
+            let high = picture.high(list.units(all.width) - 50).min((list.units(list.work.height) / 5).min(240));
             assert_eq!(slices as i32, (high + ROW - 1) / ROW, "{name}: all of it");
             let canvas = ink::compose(at.width, at.height, scale, &ink, &mut ink::tests::Bars).unwrap();
             let green = canvas.px.chunks_exact(4).filter(|p| p[1] > 150 && p[0] < 60 && p[2] < 60).count() as f64;

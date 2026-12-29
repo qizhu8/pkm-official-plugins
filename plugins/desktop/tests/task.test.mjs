@@ -416,7 +416,7 @@ test("the chosen screen is unplugged: PKM pauses, and goes on where the window i
 });
 
 test("the user drags the task list: no pause, it stays there, and the next task with these screens finds it there", { skip }, async t => {
-  const env = await setup(t, [() => act("Wait", [{ type: "wait", ms: 400 }]), finish, finish], screens(TWO));
+  const env = await setup(t, [() => act("Wait", [{ type: "wait", ms: 400 }]), finish, () => act("Wait", [{ type: "wait", ms: 600 }]), finish], screens(TWO));
   const { taskId } = await env.start("One");
   await card(env, "grant");
   await env.click("grant", "allow");
@@ -431,9 +431,10 @@ test("the user drags the task list: no pause, it stays there, and the next task 
   const next = await env.start("Two");
   await card(env, "grant");
   await env.click("grant", "allow");
-  await env.until(next.taskId, x => x.usage.calls > 0);
+  await env.until(next.taskId, x => x.steps.length === 1);
   w = (await state(env)).overlay.where;
-  assert.deepEqual(w.panel.slice(0, 2), put);
+  // Its height differs with what it says; the place in the screen is the same.
+  assert.ok(w.panel[0] === put[0] && Math.abs(w.panel[1] - put[1]) < 40, `${w.panel} and ${put}`);
 });
 
 // ---- who asks, and one question only -----------------------------------------------------------------------------------------
