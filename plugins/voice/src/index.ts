@@ -493,7 +493,7 @@ export class Service {
 
 const gb = (mb: number) => Math.ceil((mb + 400) / 1024);
 /** What the recordings in `assets/` say. */
-export const SAMPLE: Record<string, string> = { zh: "你好，我是 PKM。今天想聊点什么？", en: "Hi, this is PKM. What shall we talk about?" };
+export const SAMPLE: Record<string, string> = { zh: "你好，我是 PKM，今天做什么？", en: "Hi, this is PKM. What's next?" };
 /** Why a natural voice cannot be used here, in one sentence. */
 export function cardWords(why: Why, v?: Verdict): [en: string, zh: string] {
   const need = Math.ceil((v?.needMb ?? 0) / 1024), have = Math.floor((v?.haveMb ?? 0) / 1024);

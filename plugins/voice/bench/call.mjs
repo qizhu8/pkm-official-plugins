@@ -1,6 +1,7 @@
 // Measures a call: a real kernel in its sandbox, the real recognizer, voice detector and voice (downloaded once), PKM's
 // real Chat with a scripted model that answers at once, the call page in Chromium with recorded speech as its microphone.
 // No loudspeaker anywhere. The model's own time is not in it: add what your model needs for its first words.
+//   VOICE=qwen3-tts: with a natural voice. PROGRAM=<pkm-natural>: taken from there, as long as it is not published.
 //   PKM_REPO=… PKM_KERNEL=… PKM_PLAYWRIGHT=… node bench/call.mjs <scratch folder> <clip.wav> [<clip.wav> …]     (16 kHz, mono, 16 bit)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -34,12 +35,13 @@ try {
   for (const p of ["settings", "chat"]) await k.call("plugins.install", { path: path.join(process.env.PKM_REPO, "plugins", p), bundled: true });
   await k.call("plugins.install", { path: here, bundled: true });
   await k.call("plugins.install", { path: model, allowUnsigned: true });
-  const have = new Set();
-  for (const [step, choice] of [["voice", "matcha"], ["listen", "x-asr"]]) {
+  const chosen = process.env.VOICE ?? "matcha", rows = async () => (await cap("pkm.voice", "models")).models, have = new Set();
+  if (process.env.PROGRAM && await rows()) { const p = partsOf(modelOf(chosen)).find(x => x.id === "natural"), dir = path.join(root, ".pkm/kernel/data/pkm.voice/voice", `natural-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.copyFileSync(process.env.PROGRAM, path.join(dir, "pkm-natural")); fs.chmodSync(path.join(dir, "pkm-natural"), 0o755); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
+  for (const [step, choice] of [["voice", chosen], ["listen", "x-asr"]]) {
     const missing = partsOf(modelOf(choice)).filter(x => !have.has(x.id)); for (const x of missing) have.add(x.id);
     const of = async () => (await cap("pkm.setup", "status", {}, { provider: "pkm.voice" })).steps.find(s => s.id === step), began = Date.now();
     if ((await of()).state === "done") continue;
-    await cap("pkm.setup", "run", { step, choice, confirmBytes: bytesOf(missing) }, { provider: "pkm.voice", userAction: true });
+    await cap("pkm.setup", "run", { step, choice, confirmBytes: (await rows()).find(m => m.id === choice)?.bytes ?? bytesOf(missing) }, { provider: "pkm.voice", userAction: true });
     await until(step, async () => { const s = await of(); if (s.state === "failed") throw new Error(JSON.stringify(s)); return s.state === "done"; }, 600_000);
     console.log(`${step}: downloaded and checked in ${((Date.now() - began) / 1000).toFixed(1)} s`);
   }

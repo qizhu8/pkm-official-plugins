@@ -40,11 +40,15 @@ export class Program {
     this.used = Date.now();
     return this.ready ??= detached(() => this.boot().catch(error => { this.ready = null; this.problem = (error as Error).message; if (!(error instanceof NoCard)) this.ctx.log.warn(`the natural voice: ${this.problem}`); this.kill(); throw error; }));
   }
-  /** Which card it would take now. Without `inside` only what can be known without our program. */
+  /** Which card it would take now. Without `program` only what can be known without it. */
   async look(needMb: number, program?: string): Promise<Verdict> {
+    // It is on a card, or just going there.
+    if (this.ready) try { await this.ready; return { card: this.card!, needMb }; } catch (error) { if (error instanceof NoCard) return error.verdict; }
+    return this.see(needMb, program);
+  }
+  private async see(needMb: number, program?: string): Promise<Verdict> {
     const p = await permitted(this.ctx);
     if (!p.available) return { problem: "none", needMb };
-    if (this.state === "ready" && this.card) return { card: this.card, needMb };
     // "Busy" is the mean of about a second: what has just ended still counts, also our own.
     for (let i = 0; p.granted; i++) {
       const smi = await nvidia(this.ctx), v = smi && judge(smi, needMb);
@@ -77,7 +81,7 @@ export class Program {
   private async boot(): Promise<void> {
     const w = this.what();
     if (!w) throw Object.assign(new Error("This is not set up yet. Open Settings › Voice."), { reason: "needs-setup" });
-    const began = performance.now(), first = await this.look(w.needMb);
+    const began = performance.now(), first = await this.see(w.needMb);
     if (first.problem) throw new NoCard(first.problem, first);
     this.state = "starting"; this.problem = null;
     await this.open(w.program);

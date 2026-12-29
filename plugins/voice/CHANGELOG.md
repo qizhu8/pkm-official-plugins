@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0-beta.6
+
+- **Choose who speaks.** Every voice has a few persons with fixed names, each with a play button. Without any new download there are four for Chinese and
+  English: Mei, Lan, Bo and Xi. The other languages have Ada, Eva, Leo and Max. A name always sounds the same.
+- **Natural voices, if the computer has a graphics card**: Qwen3-TTS (3 GB) or VoxCPM2 (3 GB), each with five persons and ten languages, free, on your own
+  computer. You can hear a sample before the download. If the card is missing, too small or busy, PKM says so and downloads nothing.
+- When the card is busy or too slow while PKM speaks, the voice from before goes on without a gap. The card's memory is free again 90 seconds after the
+  last sentence, or a few seconds after another program begins to use it.
+- **For other plugins**: `pkm.speech voices` lists everybody with name, languages and how they sound, and `synthesize` takes a `voice`. So several
+  agents in one conversation can each have their own.
+- A large download that breaks off goes on where it stopped.
+- **PKM asks for one more permission with this update**: to start programs through PKM's own process service. The graphics card is only visible to
+  such a program, and only after your click on a natural voice.
+
 ## 0.3.0-beta.5
 
 - **The model behind the call**, at the top right of the call page: which one answers, its effort, and its context (how much of the conversation it
