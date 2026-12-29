@@ -153,5 +153,5 @@ PKM.i18n.register("es", {
   "rb.handoff.consent": "pregunta sobre cookies",
   "rb.op.web_search": "buscó en la web",
   "rb.op.read_pages": "leyó páginas",
-  "rb.op.takeover": "pidió tu ayuda",
+  "rb.op.takeover": "pidió tu ayuda"
 });

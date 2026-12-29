@@ -153,5 +153,5 @@ PKM.i18n.register("ko", {
   "rb.handoff.consent": "쿠키 질문",
   "rb.op.web_search": "웹 검색",
   "rb.op.read_pages": "페이지 읽음",
-  "rb.op.takeover": "사용자에게 요청",
+  "rb.op.takeover": "사용자에게 요청"
 });

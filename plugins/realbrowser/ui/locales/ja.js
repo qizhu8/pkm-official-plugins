@@ -153,5 +153,5 @@ PKM.i18n.register("ja", {
   "rb.handoff.consent": "Cookie の確認",
   "rb.op.web_search": "Web を検索",
   "rb.op.read_pages": "ページを読み取り",
-  "rb.op.takeover": "あなたに依頼",
+  "rb.op.takeover": "あなたに依頼"
 });

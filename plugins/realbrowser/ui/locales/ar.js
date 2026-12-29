@@ -153,5 +153,5 @@ PKM.i18n.register("ar", {
   "rb.handoff.consent": "سؤال ملفات تعريف الارتباط",
   "rb.op.web_search": "بحث في الويب",
   "rb.op.read_pages": "قرأ صفحات",
-  "rb.op.takeover": "طلب تدخلك",
+  "rb.op.takeover": "طلب تدخلك"
 });

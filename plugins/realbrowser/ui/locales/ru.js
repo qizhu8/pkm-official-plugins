@@ -153,5 +153,5 @@ PKM.i18n.register("ru", {
   "rb.handoff.consent": "вопрос о cookie",
   "rb.op.web_search": "искал в вебе",
   "rb.op.read_pages": "читал страницы",
-  "rb.op.takeover": "обратился к вам",
+  "rb.op.takeover": "обратился к вам"
 });
