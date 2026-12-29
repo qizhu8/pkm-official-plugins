@@ -18,8 +18,8 @@ export interface Step {
   say?: string;
   name?: string; role?: string; in?: string;
   url?: string; with?: string; option?: string; on?: boolean; file?: string; keys?: string[];
-  /** expect: this text is in the page; or the element `name`, with `value`. `gone`: it is not. */
-  text?: string; value?: string; gone?: boolean;
+  /** expect: this text is in the page; or the element `name`, or the words `after` in its text, with `value`. `gone`: it is not. */
+  text?: string; after?: string; value?: string; gone?: boolean;
   seconds?: number;
   /** submit: what the user sees before it, read back from the page; and the text that shows that it worked. */
   shows?: Shown[]; then?: string;
@@ -41,7 +41,7 @@ export function readSteps(value: unknown, columns: string[]): Step[] {
     const v = raw as Record<string, unknown>, bad = (why: string) => new Error(`job.steps[${i}]: ${why}`);
     if (!DOING.includes(v?.do as Doing)) throw bad(`do must be one of ${DOING.join(", ")}`);
     const s: Step = { do: v.do as Doing };
-    for (const [k, most] of [["say", 160], ["name", 200], ["role", 30], ["in", 200], ["url", 2000], ["with", 4000], ["option", 200], ["file", 400], ["text", 300], ["value", 300], ["then", 300]] as const) { const t = text(v[k], most); if (t !== undefined) s[k] = t; }
+    for (const [k, most] of [["say", 160], ["name", 200], ["role", 30], ["in", 200], ["url", 2000], ["with", 4000], ["option", 200], ["file", 400], ["text", 300], ["after", 200], ["value", 300], ["then", 300]] as const) { const t = text(v[k], most); if (t !== undefined) s[k] = t; }
     // Emptying a field is meant too.
     if (v.with === "") s.with = "";
     if (typeof v.on === "boolean") s.on = v.on;
@@ -52,7 +52,8 @@ export function readSteps(value: unknown, columns: string[]): Step[] {
     if (s.do === "fill" && s.with === undefined) throw bad("fill needs with");
     if (s.do === "choose" && !s.option) throw bad("choose needs option");
     if (s.do === "upload" && !s.file) throw bad("upload needs file, a whole path");
-    if (s.do === "expect" && !s.text && !s.name) throw bad("expect needs text or name");
+    if (s.do === "expect" && !s.text && !s.name && !s.after) throw bad("expect needs text, name or after");
+    if (s.do === "expect" && s.after && s.value === undefined) throw bad("expect with after needs value");
     if (s.do === "press") {
       s.keys = (Array.isArray(v.keys) ? v.keys : []).map(String);
       if (s.keys.length !== 1 || !KEYS.test(s.keys[0])) throw bad("press needs keys with one key, e.g. [\"Enter\"]");
@@ -65,7 +66,7 @@ export function readSteps(value: unknown, columns: string[]): Step[] {
         return line;
       });
     }
-    for (const t of [s.name, s.in, s.url, s.with, s.option, s.file, s.text, s.value, s.then, s.say, ...(s.shows ?? []).flatMap(x => [x.name, x.after, x.in, x.is])])
+    for (const t of [s.name, s.in, s.url, s.with, s.option, s.file, s.text, s.after, s.value, s.then, s.say, ...(s.shows ?? []).flatMap(x => [x.name, x.after, x.in, x.is])])
       for (const m of (t ?? "").matchAll(HOLE)) if (!known.has(m[1])) throw bad(`{${m[1]}} is no column; there are ${[...known].join(", ")}`);
     return s;
   });
@@ -75,7 +76,7 @@ const put = (t: string, v: Values) => t.replace(HOLE, (all, k: string) => v[k] ?
 /** The step for one row. */
 export function forRow(step: Step, values: Values): Step {
   const out = { ...step } as Record<string, unknown>;
-  for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "value", "then"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
+  for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "after", "value", "then"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
   if (step.shows) out.shows = step.shows.map(s => Object.fromEntries(Object.entries(s).map(([k, t]) => [k, put(t, values)])));
   return out as unknown as Step;
 }
@@ -120,10 +121,22 @@ const number = (t: string) => /^-?[\d\s.,']+$/.test(t.trim()) ? t.replace(/[\s,'
 /** The same value, however the page writes it: 1,000 is 1000. */
 export const same = (a: string, b: string) => flat(a) === flat(b) || number(a) !== null && number(a) === number(b);
 
+/** What stands behind these words in the page's text: in the same line, or (a table) in the next one. */
+export function textAfter(all: string, words: string): string | undefined {
+  const lines = all.split("\n").map(l => l.replace(/\s+/g, " ").trim()), i = lines.findIndex(l => l.toLowerCase().includes(flat(words)));
+  if (i < 0) return undefined;
+  const rest = lines[i].slice(lines[i].toLowerCase().indexOf(flat(words)) + flat(words).length).replace(/^[\s:=–-]+/, "").trim();
+  return rest || (lines.slice(i + 1).find(Boolean) ?? "");
+}
+
 /** Whether a page is as the step expects it; else what is there instead, for the user. */
 export function holds(step: Step, page: Page): { ok: true } | { ok: false; is?: string } {
   let is: string | undefined, ok = true;
   if (step.text) ok = within(page.text, step.text);
+  if (ok && step.after) {
+    is = textAfter(page.text, step.after);
+    ok = is !== undefined && same(is, step.value ?? "");
+  }
   if (ok && step.name) {
     const e = page.elements.filter(x => (flat(x.name) === flat(step.name) || within(x.name, step.name!)) && (!step.role || x.role === role(step.role)) && (!step.in || (x.in ?? []).some(a => within(`${a.role} ${a.name}`, step.in!))));
     ok = e.length > 0 && (step.value === undefined || e.some(x => same(valueOf(x), step.value!)));
@@ -165,8 +178,7 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
       const e = exact.length === 1 ? exact[0] : exact.length ? undefined : found.filter(x => within(x.name, s.name!)).length === 1 ? found.find(x => within(x.name, s.name!)) : undefined;
       if (e) { value = valueOf(e); values.push({ ref: e.ref, value }); }
     } else {
-      const line = page.text.split("\n").find(l => flat(l).includes(flat(s.after)));
-      if (line) { const t = line.replace(/\s+/g, " "), at = t.toLowerCase().indexOf(flat(s.after)); value = t.slice(at + flat(s.after).length).replace(/^[\s:=–-]+/, "").trim(); }
+      value = textAfter(page.text, s.after!);
     }
     if (value === undefined) return say.missing(s.label);
     if (s.is !== undefined && !same(value, s.is)) return say.differs(s.label, value, s.is);

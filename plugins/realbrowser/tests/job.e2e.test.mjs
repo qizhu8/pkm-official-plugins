@@ -16,7 +16,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Tasks</title><table><t
   <form onsubmit="event.preventDefault(); fetch('/sent', { method: 'POST', body: JSON.stringify({ name: n.value, day: d.value, kind: k.value, box: b.checked, file: f.files[0]?.name }) })">
     <label>Name <input id="n"></label> <label>Day <input id="d" type="date"></label> <label>Kind <select id="k"><option value="1">Normal</option><option value="2">Training</option></select></label>
     <label><input id="b" type="checkbox"> Exhaust</label> <label for="f">Choose file</label><input id="f" type="file" hidden> <button>Submit</button></form>
-  <form><table><tr><td>Judges:</td><td><input name="OverlapAmount" value="1"></td></tr><tr><td>Review:</td><td><input name="ReviewEnabled" type="checkbox"><input name="ReviewEnabled" type="hidden" value="false"></td></tr></table></form>
+  <form><table><tr><th hidden>Set name:</th><th>Judges:</th><td><input name="OverlapAmount" value="1"></td></tr></table><input name="ReviewEnabled" type="checkbox"></form>
   <a href="http://localhost:PORT/">Elsewhere</a> <button id="under">Covered</button><div style="position:fixed;right:0;bottom:0;width:200px;height:60px;background:#eee">cover</div>
   <style>#under{position:fixed;right:20px;bottom:20px}</style>`;
 
@@ -65,7 +65,7 @@ test("a job works in a tab of its own behind the user's; it finds, fills and cho
   assert.deepEqual(el("Open").in, [{ role: "menu", name: "" }, { role: "row", name: "1 First Actions" }], "a menu elsewhere belongs to the row it was opened from");
   assert.deepEqual([el("Choose file").role, el("Choose file").files, el("Kind").value, el("Exhaust").checked], ["file", [], "Normal", false]);
   assert.equal(await p.eyes.evaluate(tab, "document.documentElement.outerHTML.includes('data-pkm')"), false, "nothing is left in the page");
-  assert.deepEqual([el("OverlapAmount").value, el("ReviewEnabled").checked], ["1", false], "a field without a label has the name the page gives it");
+  assert.deepEqual([el("Judges").value, el("ReviewEnabled").checked], ["1", false], "a field without a label: the words in the cell beside it, else the page's own name for it");
   const did = await job("do", { tab, actions: [{ type: "fill", ref: el("Name").ref, text: "Ada" }, { type: "fill", ref: el("Day").ref, text: "2026-12-28" }, { type: "choose", ref: el("Kind").ref, option: "Training" }, { type: "check", ref: el("Exhaust").ref, on: true }] });
   assert.deepEqual([did.status, did.results.map(r => [r.status, r.sent].join())], ["ok", Array(4).fill("done,yes")], JSON.stringify(did));
   assert.deepEqual(await job("upload", { tab, ref: el("Choose file").ref, files: ["/home/someone/a.tsv"] }), { status: "folder", folder: "/home/someone" });

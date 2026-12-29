@@ -251,9 +251,13 @@
                         "type": "string",
                         "description": "expect: words that are in the page"
                       },
+                      "after": {
+                        "type": "string",
+                        "description": "expect, with value: the words before a value in the page's text, e.g. \"Records loaded\""
+                      },
                       "value": {
                         "type": "string",
-                        "description": "expect: what the element name holds"
+                        "description": "expect: what the element name holds, or what stands after those words"
                       },
                       "gone": {
                         "type": "boolean",
@@ -584,6 +588,6 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "6bea9f3f1fddb877a04669017383b7c63f462c7808427e69c15b8598e7b25ca2",
-    "dist/index.js": "8c652a2b2069ec8e57ac85af32ad431ab8816a186507e985766914b0e56e25e7"
+    "dist/index.js": "b9cb2989ad60d91c8593fa1a75229473a12c6e0485c6be3b4b8d8a9ba60b6940"
   }
 }

@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>Manage TaskGroups</title>
+<!-- The same uploads in a tool as many offices have it: words stand beside the fields in a table and are not tied to them, a menu bar whose
+     entries are links, values in cells of their own, and the page comes again after the submit. -->
+<style>body{font:14px sans-serif;margin:20px}td{padding:3px 10px}ul{list-style:none;padding:0;margin:0}ul.bar{display:flex;gap:12px;background:#eee;padding:6px}[role=menuitem] ul{position:absolute;background:#fff;border:1px solid #999}#dlg{border:1px solid #888;padding:10px;width:560px;background:#fff}</style>
+<h2>Manage TaskGroups</h2><p id="said"></p>
+<div id="bar"></div>
+<table role="grid"><tbody id="rows"></tbody></table><div id="here"></div>
+<script>
+const GROUPS = [["219746", "EN - System task group", "en-us"], ["219747", "Textual Asset EN - Default", "en-us"], ["220729", "Textual Asset DE - Default", "de-de"], ["220730", "Textual Asset ES - Default", "es-es"], ["220731", "Textual Asset IT - Default", "it-it"],
+  ["220732", "Textual Asset NL - Default", "nl-nl"], ["220733", "Textual Asset PT - Default", "pt-pt"], ["220734", "Textual Asset JP - Default", "jp-jp"], ["220735", "Textual Asset ZH - Default", "zh-cn"], ["220764", "Textual Asset FR - Default", "fr-fr"]];
+const $ = s => document.querySelector(s), wait = (ms, f) => setTimeout(f, ms);
+const said = new URLSearchParams(location.search).get("task");
+if (said) $("#said").textContent = `Task file was uploaded and will be processed automatically in the background. Task ID: ${said}`;
+$("#rows").innerHTML = GROUPS.map(([id, name, market]) => `<tr role="row"><td role="gridcell"><button type="button" data-id="${id}">Actions</button></td><td role="gridcell">${id}</td><td role="gridcell">${name}</td><td role="gridcell">Enabled</td><td role="gridcell">${market}</td></tr>`).join("");
+const entry = (name, more = "") => `<li role="menuitem"><a href="#" ${more}>${name}</a></li>`;
+document.addEventListener("click", e => {
+  const d = e.target.dataset ?? {};
+  if (e.target.closest("#bar a")) e.preventDefault();
+  if (d.id) $("#bar").innerHTML = `<ul class="bar" role="menubar">${entry("Edit Settings")}${entry("View Tasks")}${entry("Delete", `data-del="${d.id}"`)}${entry("JudgeGroup Assignment")}${entry("Upload Task", `data-up="${d.id}"`)}</ul>`;
+  else if (d.up) { if (!e.target.parentElement.querySelector("ul")) e.target.insertAdjacentHTML("afterend", `<ul role="menu">${["Normal", "RTA", "Spam", "Training"].map(k => entry(k, `data-kind="${k}" data-of="${d.up}"`)).join("")}</ul>`); }
+  else if (d.del) navigator.sendBeacon("/sent", JSON.stringify({ deleted: d.del }));
+  else if (d.kind) { $("#bar").innerHTML = ""; wait(80, () => dialog(d.of, d.kind)); }
+});
+function dialog(id, kind) {
+  const line = (words, field) => `<tr><td>${words}</td><td>\n${field}\n</td></tr>`, text = (name, value) => `<div><input type="text" name="${name}" value="${value}"></div>`, box = (name, on) => `<div><input type="checkbox" name="${name}" value="true"${on ? " checked" : ""}><input type="hidden" name="${name}" value="false"></div>`;
+  $("#here").innerHTML = `<div id="dlg" role="dialog" aria-labelledby="t"><span id="t">Upload ${kind} task</span> <button type="button">close</button><form>
+    <h3>General settings</h3><table>${line("Task group:", `<select name="TaskGroupID">${GROUPS.map(g => `<option value="${g[0]}"${g[0] === id ? " selected" : ""}>${g[1]} (${g[0]})</option>`).join("")}</select>`)}${line("Task file:", '<input type="file" name="File">')}${line("Task name:", '<input type="text" name="TaskName">')}${line("Records loaded:", '<div id="n"></div>')}</table>
+    <h3>Task options</h3><table>${line("Priority:", text("Priority", 1000))}<tr><td><label for="ex">Exhaust:</label></td><td><input id="ex" type="checkbox" name="Exhaust" value="true" checked></td></tr>${line("Skip factor:", text("SkipFactor", 0))}</table>
+    <h3>Overlap settings</h3><table>${line("Overlap type:", ["Normal", "Consensus X of Y", "Unbounded"].map((o, i) => `<label><input type="radio" name="OverlapType" value="${o}"${i ? "" : " checked"}> ${o}</label>`).join(" "))}${line("Percent of hits", text("OverlapPercentage", 100))}${line("How many judges", text("OverlapAmount", 1))}</table><p id="line">Every HIT will be judged by a single judge</p>
+    <h3>Advanced Options</h3><table>${line("Max per judge:", text("MaxJudgmentsPerJudgePerTask", -1))}${line("Fresh judgments:", box("RequireFreshJudgment"))}${line("Enable Review:", box("ReviewEnabled"))}</table>
+    <input type="button" value="Cancel"> <input type="submit" value="Submit"></form></div>`;
+  const f = $("form"), v = n => f.elements[n];
+  v("File").onchange = () => { const file = v("File").files[0].name; wait(150, () => { $("#n").textContent = "1000"; v("TaskName").value = file.replace(/\.tsv$/, ""); }); };
+  v("OverlapAmount").onchange = () => { $("#line").textContent = `Every HIT will be judged by ${v("OverlapAmount").value} judges`; };
+  f.onsubmit = e => {
+    e.preventDefault();
+    navigator.sendBeacon("/sent", JSON.stringify({ id: v("TaskGroupID").value, file: v("File").files[0]?.name, task: v("TaskName").value, judges: v("OverlapAmount").value }));
+    wait(200, () => { location.search = `task=${15767086 + Math.floor(performance.now())}`; });
+  };
+}
+</script>

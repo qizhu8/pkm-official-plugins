@@ -6,7 +6,7 @@
  */
 import type { DesktopTask, Sent, StepRecord } from "./desktop.js";
 import { clean } from "./request.js";
-import { forRow, holds, isElement, locate, review, took, type Element, type Miss, type Page, type Step } from "./routine.js";
+import { forRow, holds, isElement, locate, review, took, within, type Element, type Miss, type Page, type Step } from "./routine.js";
 import { fill, words, type Lang } from "./text.js";
 import type { Web, WebAction } from "./web.js";
 
@@ -26,8 +26,9 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
       const row = task.current!;
       for (;;) {
         try {
-          await new Row(task, web, lang).run(task.record.job!.steps!.map(s => forRow(s, row.values!)));
-          if (!(await task.itemEnds("done", ""))) return;
+          const work = new Row(task, web, lang);
+          await work.run(task.record.job!.steps!.map(s => forRow(s, row.values!)));
+          if (!(await task.itemEnds("done", work.answer))) return;
           break;
         } catch (error) {
           if (task.final || error instanceof Over) return;
@@ -77,6 +78,8 @@ class Row {
   /** The page as it was after the last step, when nothing happened since. */
   private fresh: Page | null = null;
   done = 0;
+  /** The line in which the page says that the submit worked: often with a number of its own. */
+  answer = "";
   constructor(private readonly task: DesktopTask, private readonly web: Web, private readonly lang: Lang) { this.w = words(lang).web; }
 
   async run(steps: Step[]) {
@@ -98,7 +101,7 @@ class Row {
 
   private said(s: Step): string {
     if (s.say) return s.say;
-    const d = this.w.done, text = fill(d[s.do === "check" && s.on === false ? "uncheck" : s.do], { name: s.name ?? "", what: s.url ?? s.text ?? s.name ?? "", option: s.option ?? "", file: s.file?.split(/[\\/]/).pop() ?? "", key: s.keys?.[0] ?? "" });
+    const d = this.w.done, text = fill(d[s.do === "check" && s.on === false ? "uncheck" : s.do], { name: s.name ?? "", what: s.url ?? s.text ?? (s.after ? `${s.after}: ${s.value}` : s.name) ?? "", option: s.option ?? "", file: s.file?.split(/[\\/]/).pop() ?? "", key: s.keys?.[0] ?? "" });
     return s.in ? fill(d.at, { step: text, in: s.in }) : text;
   }
 
@@ -159,7 +162,7 @@ class Row {
       }
       case "expect": {
         let last: { is?: string } = {};
-        const what = s.text ?? s.name!;
+        const what = s.text ?? s.name ?? s.after!;
         if (await this.until(s.seconds ?? WAIT_S, p => { const h = holds(s, p); if (h.ok) return true; last = h; return null; })) return;
         throw new Different(last.is !== undefined && s.value !== undefined ? fill(this.w.isValue, { what, is: last.is, wanted: s.value }) : fill(s.gone ? this.w.expectedGone : this.w.expected, { what }));
       }
@@ -234,7 +237,7 @@ class Row {
         throw new Different(r.status === "site" ? fill(this.w.site, { site: r.site ?? "?" }) : clean(r.results?.[0]?.error ?? r.status, 200));
       }
       let there: unknown = null;
-      try { there = await this.until(s.seconds ?? AFTER_SUBMIT_S, p => holds({ do: "expect", text: s.then }, p).ok || null); } catch (error) {
+      try { there = await this.until(s.seconds ?? AFTER_SUBMIT_S, p => { if (!holds({ do: "expect", text: s.then }, p).ok) return null; this.answer = clean(p.text.split("\n").find(l => within(l, s.then!)), 200); return true; }); } catch (error) {
         if (error instanceof Over) throw error;
         throw new Different(clean((error as Error).message, 200), true);
       }
