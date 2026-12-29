@@ -3,7 +3,7 @@
 // this page only while the button is down.
 (() => {
   const $ = id => document.getElementById(id), t = (key, vars) => PKM.t(key, vars);
-  const S = { testing: false, rec: null, ws: null, who: null, state: "off", mode: "hold", muted: false, ear: false, voice: false, ended: false, began: 0, usage: null, lines: new Map(), held: false };
+  const S = { testing: false, rec: null, ws: null, who: null, state: "off", mode: "hold", muted: false, ear: false, voice: false, ended: false, began: 0, usage: null, setup: null, lines: new Map(), held: false };
   let session = null, code = new URLSearchParams(location.hash.slice(1)).get("c"), tries = 0;
   // Used once, then it is nobody's: not in the history, not in a bookmark.
   if (code) history.replaceState(null, "", location.pathname);
@@ -97,19 +97,19 @@
     // A second and a half of quiet after some speech: the sentence is over.
     if (r.lastWord && (r.levels.length - r.lastWord) * 0.032 > 1.5 || r.levels.length * 0.032 > LONGEST) recorded();
   }
-  function record(pcm) { S.rec?.parts.push(new Int16Array(pcm)); }
+  function record(pcm) { if (!S.rec) return; S.rec.parts.push(new Int16Array(pcm.slice(0))); if (S.ear) send(null, pcm); }
   function recorded() {
     const r = S.rec;
     if (!r) return;
     S.rec = null; tell();
+    const live = $("result").textContent; $("result").textContent = "";
     const word = MicLevel.judge(r.levels, r.clipped), all = new Int16Array(r.parts.reduce((n, p) => n + p.length, 0));
     r.parts.reduce((at, p) => { all.set(p, at); return at + p.length; }, 0);
+    if (S.ear) send({ t: "tried", keep: !!word && all.length > 0 });
     if (!word || !all.length) { hint(deaf()); return render(); }
     mine = all;
     if (!S.ear) { $("result").textContent = `${t(`mt.level.${word}`)} ${t("mt.noEar")}`; return render(); }
-    $("result").textContent = t("mt.reading"); asked = performance.now(); S.word = word; S.reading = true;
-    send({ t: "try", bytes: all.byteLength });
-    for (let at = 0; at < all.length; at += 64_000) send(null, all.slice(at, at + 64_000).buffer);
+    $("result").textContent = r.live ? live : t("mt.reading"); asked = performance.now(); S.word = word; S.reading = true;
     render();
   }
   function tried(m) {
@@ -128,7 +128,7 @@
     source.onended = () => { playing = playing.filter(s => s !== source); render(); };
     render();
   }
-  function closeTest() { S.testing = S.reading = S.deaf = false; S.rec = mine = null; quiet(); closeMic(); testLevel.clear(); void audio?.close(); audio = null; render(); }
+  function closeTest() { if (S.rec && S.ear) send({ t: "tried" }); S.testing = S.reading = S.deaf = false; S.rec = mine = null; quiet(); closeMic(); testLevel.clear(); void audio?.close(); audio = null; render(); }
 
   // ---- the button -----------------------------------------------------------------------------------------------------
   function hold(down) {
@@ -169,11 +169,59 @@
     $("mute").textContent = t(S.muted ? "ca.unmute" : "ca.mute");
     $("mute").setAttribute("aria-pressed", String(S.muted));
     $("stop").disabled = S.state !== "speaking";
-    cost(); down();
+    cost(); behind(); down();
+  }
+  // ---- the model behind it, and what was used --------------------------------------------------------------------------
+  const number = n => new Intl.NumberFormat(PKM.i18n.locale).format(Math.round(n)), money = n => new Intl.NumberFormat(PKM.i18n.locale, { maximumFractionDigits: 2 }).format(n);
+  /** As PKM Chat writes credits. */
+  const amount = n => new Intl.NumberFormat(PKM.i18n.locale, n < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(n);
+  const short = n => n < 1000 ? String(Math.round(n)) : n < 999_500 ? `${(n / 1000).toFixed(n < 99_950 ? 1 : 0).replace(/\.0$/, "")}k` : `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
+  const window_ = n => n < 1000 ? String(n) : n < 950_000 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
+  const tokens = u => t(u.about ? "ca.tokens.about" : "ca.tokens", { n: short(u.input + u.output) });
+  const effort = e => { const key = `ca.effort.${e}`, text = t(key); return text === key ? e : text; };
+  const full = s => s.used && s.context ? Math.min(100, Math.max(1, Math.round(100 * s.used / s.context))) : null;
+  const usage = u => [t("ca.used.in", { n: number(u.input) }), u.cached ? t("ca.used.cached", { n: number(u.cached) }) : "", t("ca.used.out", { n: number(u.output) }), u.credits === null ? "" : t("ca.credits", { n: amount(u.credits) })].filter(Boolean).join(", ");
+  function details() {
+    const u = S.usage;
+    return !u ? [] : [t("ca.used.call", { text: usage(u.call) }), t("ca.used.chat", { text: usage(u.chat) }), u.call.credits === null ? t("ca.used.unknown") : "", u.call.about ? t("ca.used.about") : ""].filter(Boolean);
   }
   function cost() {
-    const s = S.began ? Math.max(0, ((S.stopped || Date.now()) - S.began) / 1000) : 0, tokens = S.usage ? S.usage.input + S.usage.output : null;
-    $("cost").textContent = !S.began ? "" : tokens === null ? clock(s) : t("ca.cost", { time: clock(s), n: tokens.toLocaleString() });
+    const s = S.began ? Math.max(0, ((S.stopped || Date.now()) - S.began) / 1000) : 0, u = S.usage?.call, any = !!u && u.input + u.output > 0;
+    $("clock").textContent = S.began ? clock(s) : "";
+    $("used").hidden = !any;
+    if (any) { $("usedText").textContent = [tokens(u), u.credits === null ? "" : t("ca.credits", { n: amount(u.credits) })].filter(Boolean).join(" · "); $("usedMore").textContent = details().join("\n"); }
+  }
+  function behind() {
+    const s = S.setup, m = s && s.member === undefined && s.label;
+    $("setup").hidden = !m; $("member").hidden = !s?.member;
+    if (s?.member) $("member").textContent = s.member;
+    if (!m) return;
+    const name = s.model ? s.label : t("ca.auto", { name: s.label }), more = [s.effort ? effort(s.effort) : "", s.context ? t("ca.context", { n: window_(s.context) }) : ""].filter(Boolean), share = full(s);
+    $("setupName").textContent = name; $("setupMore").textContent = more.map(x => `· ${x}`).join(" ");
+    $("setup").title = share ? t("ca.context.full", { n: share }) : "";
+    $("setup").setAttribute("aria-label", t("ca.behind", { text: [name, ...more].join(", ") }));
+  }
+  const price = c => !c ? "" : c.kind === "included" ? t("ca.cost.included") : c.kind === "times" ? t("ca.cost.times", { n: money(c.n) }) : t("ca.cost.metered", { input: money(c.input), output: money(c.output), currency: c.currency });
+  const choose = what => { if (what.model !== undefined || what.context !== undefined) send({ t: "choose", ...what }); };
+  /** One menu: the model, how much it sees, and on a narrow page what was used. */
+  function menu(m) {
+    const s = m.setup ?? S.setup, share = full(s), sources = new Set(m.models.map(x => x.source)).size;
+    const model = x => ({ label: x.key ? x.label : t("ca.auto", { name: x.label }), checked: x.inUse, run: () => { if (!x.inUse) choose({ model: x.key }); },
+      hint: [sources > 1 ? x.source : "", x.context ? t("ca.context", { n: window_(x.context) }) : "", price(x.cost), x.more ? t("ca.cost.more") : ""].filter(Boolean).join(" · ") });
+    const size = n => ({ label: n === s.most ? t("ca.context.all", { n: window_(n) }) : window_(n), checked: n === s.context, run: () => { if (n !== s.context) choose({ context: n }); }, hint: n > s.context ? t("ca.context.more") : "" });
+    const sizes = m.sizes.includes(s.context) || !s.context ? m.sizes : [...m.sizes, s.context].sort((a, b) => a - b);
+    return [{ label: t("ca.menu.model", { name: s.model ? s.label : t("ca.auto", { name: s.label }) }), icon: "sparkle", items: m.models.map(model), hint: price(m.models.find(x => x.inUse)?.cost) },
+      ...(sizes.length ? [{ label: t("ca.context", { n: window_(s.context) }), icon: "book", items: sizes.map(size), hint: [t("ca.context.what"), share ? t("ca.context.full", { n: share }) : ""].filter(Boolean).join(" ") }] : []),
+      ...(s.effort ? [{ label: t("ca.effort", { name: effort(s.effort) }), icon: "dashboard", disabled: true, hint: t("ca.effort.what") }] : []),
+      ...(!$("used").hidden && !$("used").checkVisibility() ? ["-", { label: $("usedText").textContent, icon: "graph", disabled: true, hint: details().join(" ") }] : []),
+      "-", { label: t("ca.menu.when"), icon: "info", disabled: true, hint: t("ca.menu.stays") }];
+  }
+  function openMenu(m) {
+    $("setup").removeAttribute("aria-busy");
+    if (!S.setup || !m.models.length) return problem(t("ca.noModels"));
+    const r = $("setup").getBoundingClientRect();
+    $("setup").setAttribute("aria-expanded", "true");
+    PKM.menu.context($("setup"), menu(m), { x: r.left, y: r.bottom + 4 }, { focusFirst: true, onClose: () => $("setup").setAttribute("aria-expanded", "false") });
   }
   const down = () => { $("lines").scrollTop = $("lines").scrollHeight; };
   function line(l) {
@@ -213,7 +261,7 @@
     if (m.t === "sound") sound(m.id, m.rate, new Uint8Array(data.slice(8 + json)));
   }
   const language = code => { try { return new Intl.DisplayNames([PKM.i18n.locale], { type: "language" }).of(code) ?? code; } catch { return code; } };
-  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor" };
+  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", model: "ca.modelFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor" };
   const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "" }) : t("ca.failed");
   function hear(m) {
     switch (m.t) {
@@ -233,6 +281,7 @@
         break;
       case "state": if (!audio) return; S.state = m.state; $("partial").textContent = m.tools?.length ? t("ca.tools", { names: m.tools.join(", ") }) : m.state === "hearing" ? $("partial").textContent : ""; break;
       case "tried": tried(m); break;
+      case "trying": if (S.rec && m.text) { S.rec.live = true; $("result").textContent = m.text; } return;
       case "partial": $("partial").textContent = m.text; return;
       case "line": line(m.line); return;
       case "sound": return;
@@ -242,6 +291,8 @@
       case "pending": $("pending").hidden = !m.text; $("pendingText").textContent = m.text ? t("ca.pending", { text: m.text }) : ""; return;
       case "needs-you": $("needs").hidden = !m.on; return down();
       case "usage": S.usage = m; return cost();
+      case "setup": S.setup = m; return behind();
+      case "choices": return openMenu(m);
       case "ear":
         // Another model was chosen, or the last one removed. A page that had no microphone asks for it now.
         S.ear = m.on;
@@ -275,12 +326,14 @@
     send({ t: "start", mode: "hold" });
     $("callText").textContent = t("ca.wait");
   };
+  $("setup").onclick = () => { $("setup").setAttribute("aria-busy", "true"); send({ t: "choices" }); };
   $("try").onclick = () => void openTest();
   $("say").onclick = () => {
     if (!S.testing) return void openTest();
     if (S.rec) return recorded();
     quiet(); mine = null; hint(""); $("result").textContent = t("mt.talk");
     const r = S.rec = { parts: [], levels: [], clipped: 0, lastWord: 0 };
+    if (S.ear) send({ t: "try" });
     // Also when the device gives nothing at all.
     setTimeout(() => { if (S.rec === r) recorded(); }, (LONGEST + 1) * 1000);
     tell(); render();
@@ -291,7 +344,7 @@
   $("hold").onpointerdown = e => { if (e.button) return; $("hold").setPointerCapture(e.pointerId); hold(true); };
   $("hold").onpointerup = $("hold").onpointercancel = () => hold(false);
   $("hold").oncontextmenu = e => e.preventDefault();
-  const typing = e => e.target.closest?.("input:not([type=checkbox]), textarea");
+  const typing = e => e.target.closest?.("input:not([type=checkbox]), textarea, #setup, .pkm-menu");
   addEventListener("keydown", e => { if (e.code === "Space" && !typing(e) && S.state !== "off" && S.mode === "hold") { e.preventDefault(); if (!e.repeat) hold(true); } if (e.key === "Escape" && S.state === "speaking") send({ t: "stop" }); });
   addEventListener("keyup", e => { if (e.code === "Space" && S.held) { e.preventDefault(); hold(false); } });
   // Nobody holds a button in a window that is not in front.

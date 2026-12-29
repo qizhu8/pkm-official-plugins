@@ -65,7 +65,8 @@ export async function startKernel(root, extra = [], env = {}) {
   let socket = null;
   for (const end = Date.now() + 30_000; !socket;) {
     if (exit !== null) throw new Error(`kernel exited (${exit}): ${stderr.slice(-2000)}`);
-    if (Date.now() > end) throw new Error(`kernel did not listen: ${stderr.slice(-2000)}`);
+    // Left running it would keep the test file from ever ending.
+    if (Date.now() > end) { child.kill("SIGKILL"); throw new Error(`kernel did not listen: ${stderr.slice(-2000)}`); }
     const address = fs.existsSync(record) ? fs.readFileSync(record, "utf8").trim() : "";
     if (address && fs.existsSync(address)) socket = await new Promise(r => { const s = net.connect(address); s.once("connect", () => r(s)).once("error", () => r(null)); });
     if (!socket) await new Promise(r => setTimeout(r, 50));

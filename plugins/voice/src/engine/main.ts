@@ -10,12 +10,12 @@ import { Decoder, encode } from "./frames.js";
 import { Front } from "./front.js";
 import { weigh } from "../core/language.js";
 import { TURN } from "../core/turns.js";
-import { Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
+import { type Along, Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 
 /** `asr` and `tts`: a folder and how the model in it is loaded. */
-export interface Paths { runtime: string; vad?: string; asr?: { kind: "x-asr" | "sense-voice" | "parakeet"; dir: string }; tts?: { kind: "matcha" | "supertonic"; dir: string } }
+export interface Paths { runtime: string; vad?: string; asr?: { kind: "x-asr" | "sense-voice" | "parakeet" | "nemotron"; dir: string }; tts?: { kind: "matcha" | "supertonic"; dir: string } }
 
-let addon: any, recognizer: any, voice: any, front: Front | null = null, paths: Paths, threads = 4;
+let addon: any, recognizer: any, streams = false, voice: any, front: Front | null = null, paths: Paths, threads = 4;
 /** Of Supertonic: more steps, clearer and slower (measured in DESIGN.md). */
 const STEPS = Number(process.env.PKM_VOICE_STEPS) || 5;
 const send = (message: object, bytes?: Uint8Array) => { process.stdout.write(encode(message, bytes)); };
@@ -29,6 +29,10 @@ async function load(p: Paths, n: number) {
   const make = async () => {
     if (!p.asr) return;
     const at = (f: string) => path.join(p.asr!.dir, f), tokens = at("tokens.txt");
+    if (streams = p.asr.kind === "nemotron") {
+      recognizer = addon.createOnlineRecognizer({ featConfig: { sampleRate: RATE, featureDim: 80 }, modelConfig: { ...model, tokens, transducer: { encoder: at("encoder.int8.onnx"), decoder: at("decoder.int8.onnx"), joiner: at("joiner.int8.onnx") } }, decodingMethod: "greedy_search", enableEndpoint: 0 });
+      return;
+    }
     recognizer = await addon.createOfflineRecognizerAsync({ featConfig: { sampleRate: RATE, featureDim: 80 }, modelConfig: { ...model, tokens,
       ...(p.asr.kind === "sense-voice" ? { senseVoice: { model: at("model.int8.onnx"), language: "auto", useInverseTextNormalization: 1 } }
         : p.asr.kind === "parakeet" ? { transducer: { encoder: at("encoder.int8.onnx"), decoder: at("decoder.int8.onnx"), joiner: at("joiner.int8.onnx") }, modelType: "nemo_transducer" }
@@ -49,8 +53,45 @@ async function load(p: Paths, n: number) {
   return Math.round(performance.now() - t0);
 }
 
+/** Nemotron reads this much sound at once, and one step begins when a little more is there. */
+const STEP = Number(process.env.PKM_VOICE_STEP) || 0.56, MORE = 0.12;
+/** The last word comes only after this much silence behind it (measured in DESIGN.md). */
+const AFTER = Number(process.env.PKM_VOICE_AFTER) || 0.6;
+class Stream implements Along {
+  private readonly stream = addon.createOnlineStream(recognizer);
+  private seconds = 0;
+  private text = "";
+  private busy: Promise<void> | null = null;
+  private closed = false;
+  constructor(private readonly on: (text: string) => void = () => undefined) { addon.onlineStreamSetOption(this.stream, "language", "auto"); }
+  feed(samples: Float32Array) {
+    addon.acceptWaveformOnline(this.stream, { samples, sampleRate: RATE });
+    this.seconds += samples.length / RATE;
+    void this.read();
+  }
+  private read(): Promise<void> {
+    return this.busy ??= (async () => {
+      while (!this.closed && addon.isOnlineStreamReady(recognizer, this.stream)) {
+        addon.decodeOnlineStream(recognizer, this.stream);
+        const text = tidy(String(JSON.parse(addon.getOnlineStreamResultAsJson(recognizer, this.stream)).text ?? ""));
+        if (text !== this.text) this.on(this.text = text);
+        // A step blocks this process: sound and "stop" come in between two of them.
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    })().finally(() => { this.busy = null; });
+  }
+  async settle(): Promise<Read> {
+    const missing = Math.ceil((this.seconds + AFTER) / STEP) * STEP + MORE - this.seconds;
+    this.feed(new Float32Array(Math.ceil(missing * RATE)));
+    await this.busy;
+    return { text: this.text };
+  }
+  close() { this.closed = true; }
+}
+
 let reading: Promise<unknown> = Promise.resolve();
 function recognize(samples: Float32Array): Promise<Read> {
+  if (streams) { const s = new Stream(); s.feed(samples); return s.settle(); }
   // Too short for the model's first layers ("yes", a click): silence around it.
   if (samples.length < RATE * 0.6) { const longer = new Float32Array(samples.length + RATE / 2); longer.set(samples, RATE / 4); samples = longer; }
   const work = reading.then(async () => {
@@ -136,7 +177,7 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
     }
     case "open": {
       const id = m.id as string;
-      listeners.set(id, new Listener({ voice: detector(), recognize, on: e => send({ id, ...e }) }, m.mode, { ...TURN, ...(m.turn ?? {}) }));
+      listeners.set(id, new Listener({ voice: detector(), recognize, ...(streams ? { along: (on: (text: string) => void) => new Stream(on) } : {}), on: e => send({ id, ...e }) }, m.mode, { ...TURN, ...(m.turn ?? {}) }));
       return;
     }
     case "sound": return listener?.push(floats(bytes));

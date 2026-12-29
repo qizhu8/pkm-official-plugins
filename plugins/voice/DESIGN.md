@@ -194,6 +194,47 @@ All load with the runtime we ship (sherpa-onnx 2.0.4), in our own engine process
 
 Other languages that these models name (18 more of Parakeet's) were not measured. Two languages in one sentence: only X-ASR was measured (12.5 %).
 
+**Nemotron 3.5 ASR Streaming 0.6B** (0.3.0-beta.5). Same clips, same rules, the int8 files for
+sherpa-onnx, language "auto". It loads with the runtime we ship. Two of the five exports: 560 ms and 1120 ms of sound at once.
+
+| Errors, % (in brackets: only sentences where nobody writes a digit) | best of the others | Nemotron 560 ms | Nemotron 1120 ms |
+| --- | --- | --- | --- |
+| zh | 8.9 (9.6) SenseVoice | 26.2 (22.2) | 23.6 (20.3) |
+| en | 5.3 (4.2) Parakeet | 10.9 (8.7) | 9.1 (6.8) |
+| ja / ko | 8.2 (5.7) / 8.7 (5.6) SenseVoice | 15.8 (12.6) / 9.5 (5.8) | 15.8 (12.2) / 9.2 (5.3) |
+| fr / de / es | 6.8 (6.2) / 5.0 (4.7) / 3.2 (2.0) Parakeet | 14.3 (11.3) / 12.7 (10.1) / 6.0 (3.2) | 13.6 (10.8) / 12.8 (10.2) / 5.7 (2.9) |
+| it / pt / ru / pl | 3.0 / 3.9 / 7.4 / 9.0 Parakeet | | 6.8 / 9.6 / 15.1 / 19.1 |
+| Chinese and English mixed (ASCEND) | 12.5 X-ASR, 18.5 SenseVoice | 31.5 | 29.3 |
+| the same with "GitHub", "pull request", "merge" | 5.9 X-ASR, 12.1 SenseVoice | 24.6 | 22.0 |
+| of 132 such English words, right | 111 X-ASR, 71 SenseVoice | 44 | 44 |
+| ar / hi / tr / vi | nobody has them | 12.4 / 14.5 / 15.6 / 15.4 | 12.8 / 14.4 / 13.6 / 15.5 |
+
+The technical sentences are 20 of our own, spoken by three **synthetic** voices (Matcha, two of Kokoro), because no recording has such words: they compare the
+recognizers and say little about people. Numbers are not the reason: it writes "fünfzehn" and "十五" where others write 15, which costs about 2 to 4
+points. Naming the language instead of "auto", or silence before the first word, changed nothing that matters.
+
+| On 4 threads, sound given as a microphone gives it, 12 sentences, computer busy with other work | X-ASR | SenseVoice | Parakeet | Nemotron 560 | Nemotron 1120 |
+| --- | --- | --- | --- | --- | --- |
+| last word to text, with the button, p50 / p90 (160 ms of it the last syllable) | 483 / 635 ms | 447 / 659 | 765 / 1003 | 547 / 761 | 548 / 617 |
+| the same, hands-free (with the pause) | 847 / 1267 ms | 853 / 1610 | 867 / 1054 | 1262 / 1365 | 1364 / 2485 |
+| processors in use while one speaks | 1.0 | 0.9 | 1.6 | 1.5 | 1.0 |
+| memory at most | 724 MB | 493 MB | 1317 MB | 1051 MB | 1040 MB |
+
+On the same busy computer 10 s of sound took 3.3 s of computing with 560 ms, 2.1 s with 1120 ms, 5.5 s with 320 ms and 9 s with 160 ms: the short ones are too slow for ordinary
+computers.
+
+*So:* it is not better where PKM already understands. Not in errors; not in delay, because the others read during the pause anyway; and words while one
+speaks are there with every model (each sentence is read again every 0.7 s). Hands-free it is 0.4 s slower, because it often leaves out the full stop that
+ends a turn early. What it has alone is languages: Arabic, Hindi, Turkish, Vietnamese, Norwegian, and many in one model. For those it is
+in the list, with a sentence that says the rest. Of the 40 "language-locales" only those are named that NVIDIA calls usable without more training; not
+measured: nl, uk, sv, cs, nb, da, bg, fi, hr, sk, hu, ro, et. 560 ms, because hands-free the 1120 ms export is at times a second later.
+
+A model that streams gets each piece of sound once (`Along` in `listen.ts`). Its last word comes only with 0.6 s of silence behind it, so at the first
+look into a pause, and when the button goes up, that silence is put there. Its first words are often lost
+or wrong when it starts cold ("Apia" became nothing, "The cabbage" became "Cabece"). So hands-free it also gets the second and a half before the first
+word, except while PKM speaks. In 64 sentences of eight languages, given like a microphone, that brought the errors from 15.7 to 11.3 %, and the first two
+words were right in 47 instead of 40. Made-up silence or hiss before a clip brought nothing. With the button there is nothing before it to give.
+
 **Speaking, measured.** 20 of the same sentences spoken and written down again by a recognizer (Parakeet; SenseVoice for ja, ko, zh). This counts the
 recognizer's mistakes too, so it says only: the words are there. **Nobody has listened.**
 
@@ -236,11 +277,29 @@ call moves on, then the process ends, then the files go (Windows locks open file
 - *OpenRAIL-M* (Supertonic): free, also commercially; forbidden uses in its Attachment A, and whoever passes the model on must bind the users to them
   (5). So **Get it** first shows the main rules and the link, and the user agrees. Rule (e) matters for step 4: speech for others must be marked as made
   by a machine. The converted files we link to carry the MIT licence of Supertone's code; we go by the stricter one of the model.
+- *OpenMDW 1.1* (Nemotron): free for every use. Whoever passes the model on must keep a copy of the licence and the notices of origin; who sues over
+  the model loses the rights. PKM passes nothing on, it links to the files; name, author and licence are in Details and in the README.
 - *CC-BY-4.0* (Parakeet): name NVIDIA, link the licence. *Apache-2.0*, *MIT*: the rest.
 
 **The whole way** (`bench/walk.mjs`): real kernel, PKM's real pages in Chromium, real downloads by clicks, 16 sentences in seven languages in five calls,
 Parakeet fetched and chosen during a call, and removed during another. End of speech to the first sound, without the chat model's own time: 1.1 to 1.4 s
 with SenseVoice and Supertonic, 1.2 to 2.0 s with Parakeet and Supertonic.
+
+## The model behind a call (0.3.0-beta.5)
+
+`brain.ts` reads `pkm.chat` `models`, `get`, `performance` and `usage`, and writes with `configure` { model, contextWindow }. The page has no setting of
+its own: it shows and changes the Chat's.
+
+- **Only the page's own message changes it** (`choose`, on the WebSocket that needs the one-time secret). What is heard goes to the Chat as a message
+  and never comes here; there is no capability for agents or plugins.
+- **Effort is shown, not chosen**: it is the model's default, and PKM Chat has no setting for it yet.
+- **How full**: what the last round of the last answer sent to the model, divided by the context in use. An answer with tools has several rounds; their sum
+  would say too much.
+- **"All this model can"** stays that when the model changes, and a context larger than the new model's becomes its largest. `configure` cannot take
+  a size back to "the model's own", so the size is written.
+- **"Costs more"** is said only where two prices can be compared: multiplier with multiplier, price with price. A larger context says that a long
+  conversation can cost more.
+- **Credits** are shown only when the provider reports them. Tokens that nobody counted are PKM Chat's estimate and are called "about".
 
 ## Loudness, both ways (0.3.0-beta.2)
 
@@ -275,8 +334,8 @@ at -60 at -37. So PKM adds **no gain of its own**. The word is "too quiet" below
 full peaks: a normal voice at -20 has full peaks too, because the browser lifts them. A word is shown only while somebody talks: speech must stand
 out from the room by 12 dB. Exact silence for two seconds means a muted or wrong device.
 
-The test keeps the sentence (at most 12 s) in the memory of the page until it was played or the page closes; PKM gets it once, to read it. The page
-gives the way out for each refusal: the site is blocked, the system blocks the browser, another program has the device, there is none.
+The test keeps the sentence (at most 12 s) in the memory of the page until it was played or the page closes; PKM reads it while it is spoken, as in
+a call, and keeps nothing. The page gives the way out for each refusal: the site is blocked, the system blocks the browser, another program has the device, there is none.
 
 **No raw errors.** The call page gets a reason, never a text; Settings and Talk know a sentence for what is known and one for the rest. The exact
 error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
