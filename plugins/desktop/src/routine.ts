@@ -165,8 +165,12 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
       const e = exact.length === 1 ? exact[0] : exact.length ? undefined : found.filter(x => within(x.name, s.name!)).length === 1 ? found.find(x => within(x.name, s.name!)) : undefined;
       if (e) { value = valueOf(e); values.push({ ref: e.ref, value }); }
     } else {
-      const line = page.text.split("\n").find(l => flat(l).includes(flat(s.after)));
-      if (line) { const t = line.replace(/\s+/g, " "), at = t.toLowerCase().indexOf(flat(s.after)); value = t.slice(at + flat(s.after).length).replace(/^[\s:=–-]+/, "").trim(); }
+      // On the same line, or in the next cell of a form laid out as a table.
+      const lines = page.text.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean), at = lines.findIndex(l => l.toLowerCase().includes(flat(s.after)));
+      if (at >= 0) {
+        const l = lines[at], rest = l.slice(l.toLowerCase().indexOf(flat(s.after)) + flat(s.after).length).replace(/^[\s:=–-]+/, "").trim();
+        value = rest || (lines[at + 1] ?? "");
+      }
     }
     if (value === undefined) return say.missing(s.label);
     if (s.is !== undefined && !same(value, s.is)) return say.differs(s.label, value, s.is);

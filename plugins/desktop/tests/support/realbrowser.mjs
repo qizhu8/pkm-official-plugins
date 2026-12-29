@@ -11,13 +11,13 @@ export const SITE = "tool.example";
 function snapshot(limit) {
   const flat = t => (t ?? "").replace(/\s+/g, " ").trim(), shown = e => e.getClientRects().length > 0;
   const role = e => e.getAttribute("role") ?? ({ A: "link", BUTTON: "button", SELECT: "combobox", TEXTAREA: "textbox", H1: "heading", H2: "heading", DIALOG: "dialog" })[e.tagName] ?? ({ checkbox: "checkbox", radio: "radio", file: "file", number: "textbox" })[e.type] ?? "textbox";
-  const name = e => flat(e.getAttribute("aria-label") || [...e.labels ?? []].map(l => [...l.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ")).join(" ") || e.innerText || e.placeholder || "");
+  const name = e => flat(e.getAttribute("aria-label") || [...e.labels ?? []].map(l => [...l.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ")).join(" ") || (e.tagName !== "SELECT" && e.innerText) || e.placeholder || (/^(INPUT|SELECT)$/.test(e.tagName) && e.closest("td")?.previousElementSibling?.innerText.replace(/:$/, "")) || "");
   window.refs ??= 0;
   const elements = [...document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, h1, h2, [role]")].filter(shown).slice(0, limit).map(e => {
     e.dataset.ref ??= `r${++window.refs}`;
     const around = [];
     for (let p = e.parentElement; p; p = p.parentElement) { const r = p.getAttribute("role") ?? { TR: "row", DIALOG: "dialog", FORM: "form" }[p.tagName]; if (["dialog", "row", "menu", "form", "group"].includes(r)) around.push({ role: r, name: r === "row" ? flat([...p.cells ?? []].map(c => c.innerText).join(" ")) : flat(p.getAttribute("aria-label")) }); }
-    return { ref: e.dataset.ref, role: role(e), name: name(e), ...(e.type === "password" ? { type: "password" } : e.type === "checkbox" ? { checked: e.checked } : e.type === "file" ? { files: [...e.files].map(f => f.name) } : "value" in e && e.tagName !== "BUTTON" ? { value: e.value } : {}), ...(e.disabled ? { disabled: true } : {}), ...(around.length ? { in: around } : {}) };
+    return { ref: e.dataset.ref, role: role(e), name: name(e), ...(e.type === "password" ? { type: "password" } : ["checkbox", "radio"].includes(e.type) ? { checked: e.checked } : e.type === "file" ? { files: [...e.files].map(f => f.name) } : "value" in e && e.tagName !== "BUTTON" ? { value: e.tagName === "SELECT" ? e.selectedOptions[0]?.text ?? "" : e.value } : {}), ...(e.disabled ? { disabled: true } : {}), ...(around.length ? { in: around } : {}) };
   });
   return { url: location.href, title: document.title, elements, text: document.body.innerText.slice(0, 20000), truncated: false };
 }

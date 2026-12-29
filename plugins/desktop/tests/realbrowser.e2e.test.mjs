@@ -64,9 +64,9 @@ async function begin(t) {
 
 test("43 uploads in the real Real Browser: one permission, one review, each once with its own values; the user's tab stays in front", { skip, timeout: 170_000 }, async t => {
   const env = await begin(t), before = await env.tabs(), from = Date.now();
-  const id = await env.start(env.job.rows), first = await env.until(id, x => x.state === "confirm" || x.endedAt);
+  const id = await env.start(env.job.rows), first = await env.until(id, x => x.state === "confirm" && x.confirm || x.endedAt);
   assert.equal(first.state, "confirm", JSON.stringify([first.reason, first.steps.at(-1)]));
-  assert.deepEqual(first.confirm.lines.map(l => l.value), ["Textual Asset EN - Default (219747)", "Callout_English.tsv", "Callout_English-1k", "1,000", "3"]);
+  assert.deepEqual(first.confirm.lines.map(l => l.value), ["Textual Asset EN - Default (219747)", "Callout_English.tsv", "Callout_English-1k", "1000", "3"]);
   assert.deepEqual(env.sent, [], "nothing before the yes");
   await env.desktop("user.confirm", { taskId: id, confirmId: first.confirm.confirmId, decision: "rest" });
   const end = await env.until(id, x => x.endedAt || x.request, 150_000);
@@ -82,7 +82,7 @@ test("43 uploads in the real Real Browser: one permission, one review, each once
 test("one yes is for one row: the next one is asked about, and “Not this one” is not sent", { skip, timeout: 100_000 }, async t => {
   const env = await begin(t), id = await env.start(env.job.rows.slice(0, 3)), answers = ["proceed", "stop", "proceed"], asked = [];
   for (const decision of answers) {
-    const x = await env.until(id, x => x.state === "confirm" && !asked.includes(x.confirm.confirmId) || x.endedAt);
+    const x = await env.until(id, x => x.state === "confirm" && x.confirm && !asked.includes(x.confirm.confirmId) || x.endedAt);
     assert.equal(x.state, "confirm", JSON.stringify([x.reason, x.steps.at(-1)]));
     asked.push(x.confirm.confirmId);
     await env.desktop("user.confirm", { taskId: id, confirmId: x.confirm.confirmId, decision });
@@ -94,7 +94,7 @@ test("one yes is for one row: the next one is asked about, and “Not this one�
 
 test("the user hides the job's tab with his yes: nothing is pressed until he shows it again", { skip, timeout: 100_000 }, async t => {
   const env = await begin(t), before = (await env.tabs()).map(x => x.targetId ?? x.tabId), id = await env.start(env.job.rows.slice(0, 1));
-  const x = await env.until(id, x => x.state === "confirm" || x.endedAt), tab = (await env.tabs()).map(x => x.targetId ?? x.tabId).find(i => !before.includes(i));
+  const x = await env.until(id, x => x.state === "confirm" && x.confirm || x.endedAt), tab = (await env.tabs()).map(x => x.targetId ?? x.tabId).find(i => !before.includes(i));
   await env.rb("tab.hide", { window: env.windowId, tab, on: true });
   await env.desktop("user.confirm", { taskId: id, confirmId: x.confirm.confirmId, decision: "proceed" });
   const p = await env.until(id, x => x.state === "paused" || x.endedAt);

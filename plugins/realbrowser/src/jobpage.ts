@@ -31,11 +31,22 @@ export function jobPage(classify: typeof classifyElement) {
     if (e.tagName === "INPUT") return ({ checkbox: "checkbox", radio: "radio", file: "file", submit: "button", button: "button", image: "button", reset: "button", search: "searchbox", range: "slider" } as Record<string, string>)[(e as HTMLInputElement).type] ?? "textbox";
     return ({ A: "link", BUTTON: "button", SUMMARY: "button", SELECT: "combobox", TEXTAREA: "textbox", H1: "heading", H2: "heading", H3: "heading", H4: "heading", DIALOG: "dialog", OPTION: "option" } as Record<string, string>)[e.tagName] ?? ((e as HTMLElement).isContentEditable ? "textbox" : "generic");
   };
+  /** Forms laid out as tables: the words of the cell to the left, "Task name:". */
+  const cellBefore = (e: Element) => {
+    if (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) return "";
+    for (let c = e.closest("td, th")?.previousElementSibling; c; c = c.previousElementSibling) {
+      if (!shown(c)) continue;
+      if (c.querySelector("input, select, textarea, button")) return "";
+      const t = flat((c as HTMLElement).innerText);
+      if (t) return t.replace(/\s*[:：]$/, "");
+    }
+    return "";
+  };
   const nameOf = (e: Element) => {
     const f = e as HTMLInputElement, press = /^(submit|button|reset)$/.test(f.type ?? "") && e.tagName === "INPUT";
     const inside = /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) || f.isContentEditable ? "" : flat(f.innerText);
     return (flat(e.getAttribute("aria-label")) || textOf(e.getAttribute("aria-labelledby"), rootOf(e)) || labelOf(e) || (press ? flat(f.value) || "Submit" : "") || inside
-      || flat(e.getAttribute("placeholder")) || flat(e.getAttribute("alt")) || flat(e.querySelector("img[alt], svg title")?.getAttribute("alt") ?? e.querySelector("svg title")?.textContent) || flat(e.getAttribute("title"))).slice(0, 200);
+      || flat(e.getAttribute("placeholder")) || flat(e.getAttribute("alt")) || flat(e.querySelector("img[alt], svg title")?.getAttribute("alt") ?? e.querySelector("svg title")?.textContent) || flat(e.getAttribute("title")) || cellBefore(e)).slice(0, 200);
   };
   const AROUND: Record<string, Around["role"]> = { TR: "row", DIALOG: "dialog", FORM: "form", FIELDSET: "group" };
   const kindOf = (e: Element): Around["role"] | null => { const r = flat(e.getAttribute("role")); return r === "alertdialog" ? "dialog" : ["dialog", "row", "menu", "form", "group"].includes(r) ? r as Around["role"] : r ? null : AROUND[e.tagName] ?? null; };
