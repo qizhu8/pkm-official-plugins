@@ -84,6 +84,11 @@ try {
     if (echo) AudioBufferSourceNode.prototype.start = function (at = 0, ...rest) { if (ctx && this.context !== ctx && this.buffer) { const s = play(this.buffer.getChannelData(0), this.buffer.sampleRate, echo, Math.max(0, at - this.context.currentTime)), stop = this.stop; this.stop = (...a) => { try { s.stop(); } catch { /* over */ } return stop.apply(this, a); }; } return start.call(this, at, ...rest); };
     window.speak = (base64, rate) => new Promise(done => { const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0)), v = new DataView(bytes.buffer), out = new Float32Array(bytes.length >> 1); let top = 0; for (let i = 0; i < out.length; i++) { out[i] = v.getInt16(i * 2, true) / 32768; top = Math.max(top, Math.abs(out[i])); } play(out, rate, 0.4 / (top || 1)).onended = done; });
   }, ECHO);
+  // BETTER=1: with the better ear and the clean-up, on this computer's graphics card.
+  if (process.env.BETTER) for (const id of ["gemma-4", "qwen3-asr"]) {
+    console.log(id, JSON.stringify(await k.call("capabilities.call", { capability: "pkm.voice", method: "card", params: { id }, deadlineMs: 120_000, userAction: true })));
+    await cap("pkm.voice", "models.use", { id });
+  }
   const { url } = await cap("pkm.voice", "call.open", { target: { kind: "manager" }, locale: "zh-hans" });
   await page.goto(url);
   await page.screenshot({ path: path.join(shots, "1-before.png") });
