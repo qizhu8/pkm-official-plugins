@@ -283,6 +283,9 @@ function webLines(web: NonNullable<TaskRecord["web"]>, w: ReturnType<typeof word
     ...(web.folders.length ? [fill(w.web.files, { folders: web.folders.join("; ") })] : [])];
 }
 
+/** An answer given in the job, as the place of that choice on the card about a row that is different (rows.ts). */
+const ANSWER: Record<string, number> = { right: 0, leave: 2, again: -2 };
+
 /** What a task gets from outside itself. */
 export interface Around {
   /** In their open tab or apart from it: kept for this site. */
@@ -1731,7 +1734,7 @@ export class DesktopTask {
     this.goOn(`answered by ${a.by}`);
     if (a.by === "later") return -1;
     // Said in the job (doer.ts), not on this card.
-    if (a.by === "job") return ({ right: 0, leave: 2, again: -2 } as Record<string, number>)[a.text ?? ""] ?? -2;
+    if (a.by === "job") return ANSWER[a.text ?? ""] ?? ANSWER.again;
     const i = choices.indexOf(a.text ?? "");
     return i < 0 ? choices.length - 1 : i;
   }
@@ -1760,11 +1763,27 @@ export class DesktopTask {
     this.current.said = said;
     this.changed(true);
   }
-  /** The job's answer to a row whose card is still open here. Whether there was one. */
+  /** The job's answer to a row that is different here. Whether it is still of use: the card may be open, about to open, or put aside. */
   answeredInJob(name: string, choice: string): boolean {
-    if (this.open?.request.type !== "answer" || this.current?.name !== name || !this.current.differs) return false;
-    this.open.settle({ action: "text", text: choice, by: "job" });
+    const item = this.record.job?.items.find(i => i.name === name);
+    if (!item?.differs || !["right", "leave", "again"].includes(choice)) return false;
+    if (this.current === item) {
+      if (this.open?.request.type === "answer") this.open.settle({ action: "text", text: choice, by: "job" }); else this.early = { name, choice };
+      return true;
+    }
+    if (!item.later || item.state !== "open") return false;
+    // Put aside while the others go on: known when it comes again, or it does not come again.
+    if (choice === "right" && item.differs.what) item.right = [...item.right ?? [], { what: item.differs.what, is: item.differs.is }];
+    if (choice === "leave") { item.state = "failed"; delete item.later; }
+    this.changed(true);
     return true;
+  }
+  private early: { name: string; choice: string } | null = null;
+  /** Answered in the job before the card was there: as `askRow` says it. */
+  answeredEarly(): number | null {
+    const e = this.early;
+    this.early = null;
+    return e && e.name === this.current?.name ? ANSWER[e.choice] : null;
   }
   /** What a step waits for, after a few seconds: in the list. */
   waitsFor(text: string | null) {

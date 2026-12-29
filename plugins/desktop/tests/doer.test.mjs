@@ -68,10 +68,14 @@ test("what differs is told to the job at once with both values; his word there o
     await yes(env, await env.until(run, r => r.waits?.kind === "review"));
     const odd = await env.until(run, r => r.rows.some(x => x.state === "differs"));
     assert.deepEqual(odd.rows.find(r => r.key === "r2").differs, { what: "Lines read", is: "190", wanted: "250" });
-    const c = await env.host.call("pkm.desktop", "tasks.list", {}), q = c.tasks.find(x => x.request).request;
-    if (where === "screen") await env.click(q.id, choice === "right" ? "choice-0" : "choice-2");
+    if (where === "screen") {
+      let q;
+      for (let i = 0; i < 200 && !q; i++, await wait(10)) q = (await env.host.call("pkm.desktop", "tasks.list", {})).tasks.find(x => x.request)?.request;
+      await env.click(q.id, choice === "right" ? "choice-0" : "choice-2");
+    }
     else assert.deepEqual(await env.call("answered", { run, key: "r2", choice }), { taken: true });
     if (where === "screen" && choice === "leave") assert.deepEqual((await env.until(run, r => r.rows.find(x => x.key === "r2")?.said)).rows.find(x => x.key === "r2").said, { choice, is: "190", by: "user:screen" });
+    if (where === "job") { await wait(300); assert.ok(!/bad-south/.test(JSON.stringify((await env.overlay()).card ?? "")) || (await env.call("get", { run })).waits?.kind === "review", "no card about what he answered already"); }
     // He sees it once more before it is sent: it is not what he said yes to.
     for (let r; !env.over(r = await env.until(run, x => env.over(x) || x.waits?.kind === "review")); ) { await yes(env, r, "proceed"); await env.until(run, x => x.waits?.kind !== "review"); }
     const end = await env.until(run, env.over);
