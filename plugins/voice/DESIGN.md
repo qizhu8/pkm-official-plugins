@@ -481,6 +481,8 @@ there (both models share the runtime); it asks only when the size grew by more t
 
 ## The call with the manager
 
+*Since 0.4.0-beta.4 the user knows it only as PKM (Chinese: PKM 管家); "manager" is the word of the code.*
+
 PKM's Manager (PKM Chat, `docs/manager.md`) is who he talks to. It is a Chat, so the call stays as it is; `src/manager.ts`, `src/core/readback.ts` and
 `ui/call-ask.js` add what only it does. With a PKM without a manager nothing changes.
 

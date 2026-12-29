@@ -25,6 +25,7 @@
     .ca-tip { display: none; position: absolute; z-index: 60; top: calc(100% + 6px); inset-inline-end: 0; width: max-content; max-width: min(360px, 90vw); padding: var(--pkm-gap-s) var(--pkm-gap-m); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m, 6px); background: var(--pkm-raised); color: var(--pkm-fg); box-shadow: var(--pkm-shadow); white-space: pre-line; text-align: start; }
     .ca-used:hover .ca-tip, .ca-used:focus .ca-tip { display: block; }
     @container ca (max-width: 560px) { .ca-wide { display: none !important; } .ca-quiet #setupName { max-width: 16ch; } }
+    .ca-me { width: 20px; height: 20px; flex: none; }
     .ca-stage { display: grid; justify-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) var(--pkm-gap-m); text-align: center; }
     .ca-stage p { margin: 0; max-width: 60ch; overflow-wrap: anywhere; }
     .ca-ring { --loud: 0; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; border: 3px solid var(--pkm-border); color: var(--pkm-muted); box-shadow: 0 0 0 calc(var(--loud) * 18px) var(--pkm-accent-soft); transition: box-shadow .1s, border-color .2s; }
@@ -65,7 +66,7 @@
 <body>
   <main class="ca-page">
     <header class="ca-head">
-      <h1 id="title"></h1>
+      <svg id="me" class="ca-me" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" hidden><path d="M5 4A3 3 0 1 1 11 4A3 3 0 1 1 5 4ZM6 4A2 2 0 1 0 10 4A2 2 0 1 0 6 4ZM5 8L7.3 9.01L8.7 9.01L11 8L11 11L8.7 9.99L7.3 9.99L5 11ZM4 8.6V9.65A3 3 0 0 0 2 12.5V14H14V12.5A3 3 0 0 0 12 9.65V8.6A4 4 0 0 1 15 12.5V15H1V12.5A4 4 0 0 1 4 8.6Z"/></svg><h1 id="title"></h1>
       <span id="live" class="pkm-chip ok" hidden><span class="codicon codicon-mic" aria-hidden="true"></span><span data-i18n="ca.mic.on"></span></span>
       <span class="ca-behind">
         <button id="setup" type="button" class="ca-quiet" aria-haspopup="menu" hidden><span id="setupName"></span><span id="setupMore" class="ca-wide"></span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>

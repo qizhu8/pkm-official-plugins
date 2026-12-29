@@ -87,6 +87,8 @@ test("the call with PKM's manager: phrases are one message, read back, his yes s
   await cap("pkm.chat", "send", { chatId: chat.id, text: "Make the plan" });
 
   await page.goto((await cap("pkm.voice", "call.open", { target: { kind: "manager" }, locale: "en" })).url);
+  assert.equal(await page.locator("#title").innerText(), "Talk with PKM");
+  assert.ok(await page.locator("#me").isVisible(), "with PKM's own icon");
   await page.getByRole("button", { name: "Start talking" }).click();
   await page.locator("#state", { hasText: "Listening" }).waitFor();
   assert.ok(await page.locator("#free").isChecked(), "nothing to press");
