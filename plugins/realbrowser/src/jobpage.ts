@@ -210,7 +210,21 @@ export function jobPage(classify: typeof classifyElement) {
     card.style.setProperty("left", `${Math.round(x)}px`, "important");
     card.style.setProperty("top", `${Math.round(Math.min(Math.max(6, y), innerHeight - h - 6))}px`, "important");
   };
+  // What the user himself presses that submits, sends or deletes (job.ts takes it only while the tab is his).
+  const pressed = (e: Element | null, key?: "enter") => { const c = e && classify(e, key); if (c?.risky) g.pkmUser?.(JSON.stringify({ pressed: { label: c.label || (e ? nameOf(e) : ""), kind: c.kind } })); };
+  addEventListener("click", e => { if (e.isTrusted && e.detail !== 0) pressed(e.composedPath()[0] as Element); }, true);
+  addEventListener("keydown", e => { if (e.isTrusted && e.key === "Enter") pressed(e.composedPath()[0] as Element, "enter"); }, true);
   return g.__pkmJob = {
+    /** What is filled in and not sent yet. */
+    unsaved(): Array<[string, string]> {
+      const out: Array<[string, string]> = [];
+      for (const e of document.querySelectorAll('input:not([type=hidden]), select, textarea, [contenteditable=""], [contenteditable="true"]')) {
+        const f = e as HTMLInputElement, dirty = e.tagName === "SELECT" ? [...(e as HTMLSelectElement).options].some(o => o.selected !== o.defaultSelected) && !(e as HTMLSelectElement).multiple && (e as HTMLSelectElement).selectedIndex > 0
+          : f.type === "checkbox" || f.type === "radio" ? f.checked !== f.defaultChecked : f.type === "file" ? !!f.files?.length : "defaultValue" in e ? f.value !== f.defaultValue : !!flat(f.innerText);
+        if (dirty) out.push([refOf(e), f.type === "password" ? "\0" : valueOf(e) ?? ""]);
+      }
+      return out;
+    },
     /** The value that belongs to the words of a label, and for how long it has been the same. */
     value(label: string, within?: string) {
       const found: Array<{ e: Element; value: string }> = [], add = (x: { e: Element; value: string } | null) => { if (x && !found.some(f => f.e === x.e)) found.push(x); };

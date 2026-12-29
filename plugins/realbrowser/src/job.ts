@@ -44,6 +44,7 @@ interface Line { label: string; value: string; /** Entered on a page before this
 interface Reviewed { id: string; approval?: string; by?: string; label: string; values: Array<{ ref: string; value: string }>; shown?: Line[] }
 interface JobTab { window: BrowserWindow; user: boolean; told: TabState; blocked: string | null; /** Until when the page may be doing what the job set off. */ ours: number; expected: Array<{ x?: number; y?: number; key?: string; until: number }>; context?: number; script?: string; off(): void;
   /** In a window of its own. */ apart: boolean; marks: Highlight; /** Something is wrong there and the user is told: it stays while they look into it. */ noted: boolean; /** The user's own steps are told (`did`). */ watched: boolean;
+  /** What the user pressed himself while the tab was his: he may have done the row. */ pressed?: { label: string; kind: string };
   /** While an action runs: a question of the page or the file dialog it opened. */ doing: { accept?: string; asked?: string; chooser?: number } | null; said: string[] }
 interface Job {
   id: string; title: string; actor: string; asker?: string; windows: Map<string, BrowserWindow>; sites: Set<string>; folders: Set<string>;
@@ -72,6 +73,8 @@ export class Jobs {
   /** Jobs that ended without Desktop Control, and why: so it hears it also when it asks. */
   private readonly over = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
+  /** Tabs that jobs left open, and what was filled in there then: the next job on that site goes on in it. */
+  private readonly left = new Map<string, { window: BrowserWindow; apart: boolean; filled: Array<[string, string]> }>();
   private blindSaid = "[]";
   constructor(private readonly ctx: () => PluginContext, private readonly host: JobHost) {
     control.onChange(() => { for (const job of this.jobs.values()) this.sync(job); this.noteBlind(); });
@@ -157,6 +160,11 @@ export class Jobs {
       const session = t.window.tabs.get(tab)?.sessionId;
       if (!session) return;
       if (keepTabs) await Promise.all([this.clear(tab, t), t.marks.close()]);
+      if (keepTabs && !control.isHidden(t.window.id, tab)) {
+        const filled = t.user ? [] : await Promise.race([this.page<Array<[string, string]>>(this.host.driver(t.window, tab), tab, t, "unsaved()").catch(() => []), new Promise<[]>(r => setTimeout(() => r([]), 1000))]);
+        this.left.set(tab, { window: t.window, apart: t.apart, filled });
+        while (this.left.size > 20) this.left.delete(this.left.keys().next().value!);
+      }
       if (!keepTabs) return t.window.closeTab(tab).catch(() => undefined);
       const send = (m: string, p = {}) => t.window.cdp.send(m, p, session, 5000).catch(() => undefined);
       await Promise.all([send("Fetch.disable"), send("Emulation.setFocusEmulationEnabled", { enabled: false }), t.script ? send("Page.removeScriptToEvaluateOnNewDocument", { identifier: t.script }) : null]);
@@ -213,10 +221,14 @@ export class Jobs {
   /** The user's own click or key in the tab: told from the job's by what it sent. */
   private heard(job: Job, tab: string, payload: string) {
     const t = job.tabs.get(tab);
-    let e: { x?: number; y?: number; key?: string; frame?: boolean; did?: object };
+    let e: { x?: number; y?: number; key?: string; frame?: boolean; did?: object; pressed?: { label: string; kind: string } };
     try { e = JSON.parse(payload); } catch { return; }
     if (!t) return;
     if (e.did) { if (t.watched && this.live(job) && this.stateOf(tab, t) === "user") void this.ctx().publish("realbrowser.job.changed", { job: job.id, tab, state: "user", did: e.did }, { durable: false }).catch(() => undefined); return; }
+    if (e.pressed) {
+      if (this.live(job) && this.stateOf(tab, t) === "user") { t.pressed = e.pressed; void this.ctx().publish("realbrowser.job.changed", { job: job.id, tab, state: "user", pressed: e.pressed }, { durable: false }).catch(() => undefined); }
+      return;
+    }
     const now = Date.now();
     t.expected = t.expected.filter(x => x.until > now);
     const i = t.expected.findIndex(x => e.key !== undefined ? x.key === e.key : x.x !== undefined && (e.frame || Math.abs(x.x - e.x!) < 2 && Math.abs(x.y! - e.y!) < 2));
@@ -224,7 +236,7 @@ export class Jobs {
     if (e.frame && now < t.ours) return;
     this.isUsers(job, tab);
   }
-  private isUsers(job: Job, tab: string) { const t = job.tabs.get(tab); if (t && !t.user) { t.user = true; this.sync(job); } }
+  private isUsers(job: Job, tab: string) { const t = job.tabs.get(tab); if (t && !t.user) { t.user = true; this.sync(job); if (t.context === undefined) void this.watching(tab, t).catch(() => undefined); } }
 
   private async adopt(job: Job, w: BrowserWindow, tab: string, apart: boolean): Promise<JobTab> {
     const session = w.sessionOf(tab).sessionId, send = <T = any>(m: string, p: Record<string, unknown> = {}) => w.cdp.send<T>(m, p, session, 5000);
@@ -236,7 +248,7 @@ export class Jobs {
     const off = w.cdp.on((e: CdpEvent) => {
       if (e.sessionId !== session) return;
       if (e.method === "Runtime.bindingCalled" && e.params.name === "pkmUser") this.heard(job, tab, String(e.params.payload));
-      else if (e.method === "Page.frameNavigated" && !e.params.frame.parentId) { t.context = undefined; t.marks.gone(); void asPkm(listen).catch(() => undefined); if (t.watched) void this.watching(tab, t).catch(() => undefined); }
+      else if (e.method === "Page.frameNavigated" && !e.params.frame.parentId) { t.context = undefined; t.marks.gone(); void asPkm(listen).catch(() => undefined); if (t.watched || t.user) void this.watching(tab, t).catch(() => undefined); }
       else if (e.method === "Page.javascriptDialogOpening") this.asked(job, tab, t, session, e.params);
       else if (e.method === "Page.fileChooserOpened" && t.doing) t.doing.chooser = e.params.backendNodeId;
       else if (e.method === "Fetch.requestPaused") void this.leads(job, tab, t, session, e.params);
@@ -260,7 +272,6 @@ export class Jobs {
   private async watching(tab: string, t: JobTab) {
     await asPkm(async () => {
       const d = this.host.driver(t.window, tab);
-      if (t.watched) { await this.page(d, tab, t, "changes()"); await d.send("Runtime.addBinding", { name: "pkmUser", executionContextId: t.context }); }
       await this.page(d, tab, t, `watch(${t.watched})`);
     });
   }
@@ -317,6 +328,7 @@ export class Jobs {
         if (t.context === undefined) {
           const { executionContextId } = await d.send("Page.createIsolatedWorld", { frameId: tab, worldName: WORLD });
           await d.send("Runtime.evaluate", { contextId: executionContextId, expression: SOURCE, returnByValue: false });
+          await d.send("Runtime.addBinding", { name: "pkmUser", executionContextId });
           t.context = executionContextId;
         }
         const r = await d.send("Runtime.evaluate", { contextId: t.context, expression: `__pkmJob.${call}`, ...how });
@@ -338,6 +350,8 @@ export class Jobs {
     if (!this.live(job)) return { status: "ended", why: job.ended ?? "the user has not allowed it" };
     if (!job.sites.has(host)) return { status: "site", site: host };
     let [tab] = [...job.tabs].find(([id, t]) => t.window === w && w.tabs.has(id)) ?? [], fresh = false;
+    const again = tab || p.reuse === false ? null : await this.leftOpen(job, w, host, p.where === "window" && !w.options.headless);
+    if (again) { tab = again; this.hold(job, w); }
     if (!tab) {
       fresh = true;
       const apart = p.where === "window" && !w.options.headless ? this.place(p.place) ?? await asPkm(() => w.roomApart()) : undefined;
@@ -351,11 +365,30 @@ export class Jobs {
       await this.fence(w, d.sessionId);
       const info = await d.navigate(url).catch(error => { if (t.blocked) return null; throw error; });
       t.ours = Date.now() + 1500;
-      return t.blocked || !info ? { status: "site" as const, site: t.blocked ?? host } : { status: "ok" as const, tab: id, ...info, ...await this.stands(t, id) };
+      return t.blocked || !info ? { status: "site" as const, site: t.blocked ?? host } : { status: "ok" as const, tab: id, ...info, ...(again ? { reused: true } : {}), ...await this.stands(t, id) };
     }, { any: true });
     if (r.status === "site" && fresh) { job.tabs.get(id)?.off(); job.tabs.delete(id); await asPkm(() => w.closeTab(id)).catch(() => undefined); this.hold(job, w); }
     this.audit(job, "job.open", r.status, { site: host }, r.status === "ok" ? id : undefined);
     return r;
+  }
+
+  /** The page an ended or stopped job left on this site: used again, unless the user hides it or has typed something there since. */
+  private async leftOpen(job: Job, w: BrowserWindow, host: string, apart: boolean): Promise<string | null> {
+    for (const [tab, l] of [...this.left].reverse()) {
+      if (!w.alive || l.window !== w || l.apart !== apart || !w.tabs.has(tab)) { if (!l.window.alive || !l.window.tabs.has(tab)) this.left.delete(tab); continue; }
+      if (control.isHidden(w.id, tab) || this.host.taken(w, tab) || hostOf(w.tabs.get(tab)!.url) !== host || [...this.jobs.values()].some(j => j.tabs.has(tab))) continue;
+      this.left.delete(tab);
+      try {
+        return await asPkm(async () => {
+          const t = await this.adopt(job, w, tab, apart), now = await this.page<Array<[string, string]>>(this.host.driver(w, tab), tab, t, "unsaved()");
+          if (now.every(([ref, v]) => l.filled.some(f => f[0] === ref && f[1] === v))) return tab;
+          t.off();
+          job.tabs.delete(tab);
+          return null;
+        });
+      } catch { job.tabs.get(tab)?.off(); job.tabs.delete(tab); }
+    }
+    return null;
   }
 
   /** Pixels of the screen, as Desktop Control counts them, in the browser's units. */
@@ -689,8 +722,8 @@ export class Jobs {
       allow: m(p => this.allow(this.find(p.job), p.by)),
       allowSite: m(p => { const job = this.find(p.job), site = this.site(p.site); job.sites.add(site); this.audit(job, "job.site", "done", { site, by: p.by }); return {}; }),
       open: mine((job, p) => this.open(job, p)),
-      renew: m(p => { const why = this.over.get(String(p.job)); if (why) return { until: 0, ended: why, tabs: [] }; const job = this.find(p.job), r = this.renew(job, p.ms); return { ...r, tabs: [...job.tabs].map(([tab, t]) => ({ tab, window: t.window.id, state: this.stateOf(tab, t) })) }; }),
-      resume: m(p => { const job = this.find(p.job), t = job.tabs.get(String(p.tab)); if (t) { t.user = false; this.host.handBack(t.window, String(p.tab)); this.sync(job); } return { state: t ? this.stateOf(String(p.tab), t) : "closed" }; }),
+      renew: m(p => { const why = this.over.get(String(p.job)); if (why) return { until: 0, ended: why, tabs: [] }; const job = this.find(p.job), r = this.renew(job, p.ms); return { ...r, tabs: [...job.tabs].map(([tab, t]) => ({ tab, window: t.window.id, state: this.stateOf(tab, t), ...(t.pressed ? { pressed: t.pressed } : {}) })) }; }),
+      resume: m(p => { const job = this.find(p.job), t = job.tabs.get(String(p.tab)), pressed = t?.pressed; if (t) { t.pressed = undefined; t.user = false; this.host.handBack(t.window, String(p.tab)); this.sync(job); } return { state: t ? this.stateOf(String(p.tab), t) : "closed", ...(pressed ? { pressed } : {}) }; }),
       end: m(async p => { const job = this.jobs.get(String(p.job)); this.over.delete(String(p.job)); if (job) await this.end(job, "done", p.keepTabs !== false); return { ended: true }; }),
       see: mine((job, p) => { const tab = String(p.tab), limit = Math.min(5000, Math.max(1, Number(p.limit) || 1500)); return this.inTab(job, tab, "job.see", async (d, t) => ({ status: "ok", ...await this.page<object>(d, tab, t, `see(${limit})`) }), { race: true }); }),
       show: mine((job, p) => this.show(job, String(p.tab), p.by)),
