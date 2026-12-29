@@ -150,6 +150,8 @@ pub enum Cmd {
     /// State, what it says, the task, the labels.
     Status(String, String, String, Value),
     Panel(Value),
+    /// The page the agent works in, for the list; none: it is in sight anyway.
+    Picture(Option<std::sync::Arc<ink::Picture>>),
     /// Where the user had the task list with other screen layouts: `{<layout>: {dock, screen, expanded}}`.
     Places(Value),
     /// The user shows all of the task list, or one line.
@@ -239,6 +241,7 @@ pub struct View {
     /// The agent's.
     screen: Screen,
     panel: Option<Content>,
+    picture: Option<std::sync::Arc<ink::Picture>>,
     place: Place,
     /// The places with other screen layouts, by `layout`.
     places: HashMap<String, Place>,
@@ -538,6 +541,12 @@ impl View {
                 }
                 ops.extend(self.away_ops());
             }
+            Cmd::Picture(picture) => {
+                if self.picture != picture {
+                    self.picture = picture;
+                    ops.extend(self.arrange());
+                }
+            }
             Cmd::Panel(content) => {
                 self.panel = Some(Content::read(&content));
                 ops.extend(self.arrange());
@@ -831,7 +840,7 @@ impl View {
         }
         let width = panel::SIDE_WIDTH - 32;
         let task = self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
-        let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false }).collect::<Vec<_>>();
+        let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false, pic: None, tools: false }).collect::<Vec<_>>();
         let mut out = rows(&panel::short_paths(task), 2, DIM);
         out.extend(rows(&self.now_text(), 3, self.accents().0));
         out
@@ -1141,7 +1150,7 @@ impl View {
         let mut out = Vec::new();
         let mut add = |icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now| {
             for (i, line) in wrap(text, width - x - 40, ALL).into_iter().enumerate() {
-                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now });
+                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, pic: None, tools: false });
             }
         };
         add(None, 16, &self.text, true, accent, false);
@@ -1156,6 +1165,17 @@ impl View {
             };
             add(Some((icon, icon_color)), 38, text, *mark == Mark::Now, color, *mark == Mark::Now);
         }
+        // Under the step it does: the page, small, and the buttons for how it goes.
+        let mut under = Vec::new();
+        let row = |pic, tools| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, tools };
+        if let Some(p) = &self.picture {
+            under.extend((0..(p.high(width - 50).min(240) + ROW - 1) / ROW).map(|i| row(Some(i * ROW), false)));
+        }
+        if !self.floats() && self.panel.as_ref().is_some_and(|p| !p.tools.is_empty()) {
+            under.extend([row(None, true), row(None, true)]);
+        }
+        let at = out.iter().rposition(|r| r.now).map_or(out.len(), |i| i + 1);
+        out.splice(at..at, under);
         out
     }
 
@@ -1163,7 +1183,7 @@ impl View {
         if self.floats() {
             // It is over what the user looks at: a third of the screen.
             let screen = self.list_on().screen;
-            return (self.body().len() as i32).min((screen.units(screen.work.height) / 3 - HANDLE) / ROW).max(3);
+            return (self.body().len() as i32).min((screen.units(screen.work.height) / 3 - HANDLE - self.place.extra) / ROW).max(3);
         }
         self.place.rows(&self.list_on().screen, self.body().len() as i32)
     }
@@ -1191,8 +1211,10 @@ impl View {
     /// Put the task list where it belongs now.
     fn arrange(&mut self) -> Vec<Op> {
         if !self.on() {
+            self.picture = None;
             return Vec::new();
         }
+        self.place.extra = if self.panel.as_ref().is_some_and(|p| !p.tools.is_empty()) { BUTTON + 4 } else { 0 };
         if self.floats() && self.held.is_some_and(|h| h.win == Win::Panel) {
             return vec![Op::Layer(Win::Strip), Op::Layer(Win::Panel)];
         }
@@ -1204,7 +1226,7 @@ impl View {
         self.panel_at = Some(self.list_rect(look));
         if look == Look::Float {
             // The handle; what it says is under it.
-            let handle = self.list_on().screen.px(HANDLE);
+            let handle = self.list_on().screen.px(HANDLE + self.place.extra);
             self.panel_at = self.panel_at.map(|r| Rect { height: handle, ..r });
             return vec![Op::Layer(Win::Strip), Op::Layer(Win::Panel)];
         }
@@ -1310,6 +1332,19 @@ impl View {
             (12, HEAD + lines * ROW + (BUTTONS - BUTTON) / 2 + 2)
         };
         let mut out: Vec<ButtonBox> = row.into_iter().map(|(id, label, primary, w)| { let b = ButtonBox { id, label, primary, rect: rect(x, y, w, BUTTON) }; x += w + APART; b }).collect();
+        let tools: Vec<(String, String)> = self.panel.iter().flat_map(|p| p.tools.clone()).collect();
+        let row = if float { Some(HANDLE - 2) } else if look == Look::List { self.body().iter().skip(self.first_row() as usize).take(self.shown_rows() as usize).position(|r| r.tools).filter(|i| *i as i32 + 1 < self.shown_rows()).map(|i| HEAD + ROW * i as i32 + 4) } else { None };
+        if let Some(y) = row {
+            let mut x = if float { 8 } else { 16 };
+            for (id, label) in tools {
+                let w = (24 + text_width(&label)).clamp(60, 170);
+                if x + w > width - if float { 6 } else { 36 } {
+                    break;
+                }
+                out.push(ButtonBox { id, label, primary: false, rect: rect(x, y, w, BUTTON) });
+                x += w + APART;
+            }
+        }
         if look == Look::List && self.body().len() as i32 > self.shown_rows() {
             let end = HEAD + self.shown_rows() * ROW;
             out.extend([("list:up", "▲", HEAD), ("list:down", "▼", end - 22)].map(|(id, label, y)| ButtonBox { id: id.into(), label: label.into(), primary: false, rect: rect(width - 32, y, 24, 22) }));
@@ -1334,7 +1369,7 @@ impl View {
             out.push(Ink::Round { rect: rect(8 + 5 * (i % 2), 14 + 6 * (i / 2), 3, 3), radius: 1, color: accent, alpha: 1.0 });
         }
         let buttons = self.list_buttons();
-        let first = if self.place.dock.side() { width - 12 } else { buttons.iter().find(|b| !b.id.starts_with("list")).map_or(width, |b| b.rect.x) };
+        let first = if self.place.dock.side() { width - 12 } else { buttons.iter().find(|b| !b.id.starts_with("list") && !b.id.starts_with("tool")).map_or(width, |b| b.rect.x) };
         let stop = self.stop_text();
         if floats {
             // Only its handle: the rest is in the part that lets clicks through.
@@ -1354,6 +1389,10 @@ impl View {
         if look == Look::List {
             for (i, r) in self.body().into_iter().skip(self.first_row() as usize).take(self.shown_rows() as usize).enumerate() {
                 let y = HEAD + ROW * i as i32;
+                if let (Some(from), Some(p)) = (r.pic, &self.picture) {
+                    out.push(Ink::Picture { picture: p.clone(), rect: rect(16, y, width - 50, ROW), from });
+                    continue;
+                }
                 out.extend(r.icon.map(|(icon, color)| Ink::Icon { icon, rect: rect(16, y + 3, 14, 14), color }));
                 out.push(line(r.text, rect(r.x, y, width - r.x - 34, ROW), 15, r.bold, r.color, false));
             }
@@ -1408,6 +1447,10 @@ impl View {
                     Ink::Line { text: self.stop_text(), rect: rect(16, 2, width - 28, ROW), size: 14, bold: true, color: WHITE, keys: true, center: false }];
                 for (i, r) in self.float_body().into_iter().enumerate() {
                     let y = 2 + ROW * (i as i32 + 1);
+                    if let (Some(from), Some(p)) = (r.pic, &self.picture) {
+                        out.push(Ink::Picture { picture: p.clone(), rect: rect(16, y, width - 50, ROW), from });
+                        continue;
+                    }
                     out.extend(r.icon.map(|(icon, color)| Ink::Icon { icon, rect: rect(16, y + 3, 14, 14), color }));
                     out.push(Ink::Line { text: r.text, rect: rect(r.x, y, width - r.x - 12, ROW), size: 14, bold: r.bold, color: r.color, keys: false, center: false });
                 }
@@ -1509,6 +1552,9 @@ struct Row {
     bold: bool,
     color: Color,
     now: bool,
+    /// Not words: a part of the picture (how far down it begins), or room for buttons.
+    pic: Option<i32>,
+    tools: bool,
 }
 
 /// Which screens there are, as a key: the same desk again finds the list where the user had it.
@@ -2261,6 +2307,42 @@ mod tests {
                 println!("{state} ×{scale} {dock:?} {look:?} {color:06X}: {worst:.1}");
                 assert!(worst >= 4.5, "{state} {dock:?} {look:?} ×{scale}: {color:06X} has only {worst:.2}:1");
             }
+        }
+    }
+
+    #[test]
+    fn the_list_has_the_page_in_small_and_buttons_for_how_it_goes() {
+        let picture = std::sync::Arc::new(ink::Picture { width: 400, height: 250, rgb: [0, 200, 0].repeat(400 * 250) });
+        let steps = json!({ "stop": "Only Stop ends this", "title": "Parcels: 2 of 5", "steps": [{ "state": "done", "text": "north" }, { "state": "now", "text": "Fill in “Drivers”: 3" }, { "state": "next", "text": "Click “Submit”" }],
+            "tools": [{ "id": "show", "label": "Show the page" }, { "id": "slower", "label": "Slower" }, { "id": "step", "label": "Step by step" }] });
+        for (name, scene) in [("docked", two(1.0)), ("docked, large", two(2.0)), ("floating", screen(1.0).into()), ("floating, large", screen(1.5).into())] {
+            let mut v = View::default();
+            v.apply(Cmd::Status("working".into(), "PKM is working".into(), "Parcels".into(), json!({})), scene.clone(), 0);
+            v.apply(Cmd::Panel(steps.clone()), scene.clone(), 0);
+            let float = v.floats();
+            if !v.open() { v.apply(Cmd::Fold, scene.clone(), 0); }
+            let small = v.list_rect(if float { Look::Float } else { Look::List });
+            v.apply(Cmd::Picture(Some(picture.clone())), scene.clone(), 0);
+            let look = v.list_look();
+            let all = v.list_rect(look);
+            assert!(all.height > small.height && inside(all, v.list_on().screen.work), "{name}: {small:?} {all:?}");
+            let buttons = v.list_buttons();
+            assert_eq!(buttons.iter().filter(|b| b.id.starts_with("tool:")).map(|b| b.label.as_str()).collect::<Vec<_>>(), ["Show the page", "Slower", "Step by step"], "{name}");
+            for (i, a) in buttons.iter().enumerate() {
+                assert!(buttons[i + 1..].iter().all(|b| a.rect.intersect(b.rect).is_none()), "{name}: {} is over another", a.id);
+                assert!(a.rect.x + a.rect.width <= v.list_on().screen.units(all.width), "{name}: {}", a.id);
+            }
+            let (at, ink, scale) = v.ink(if float { Win::Strip } else { Win::Panel }).unwrap();
+            let slices = ink.iter().filter(|i| matches!(i, Ink::Picture { .. })).count();
+            let high = picture.high(v.list_on().screen.units(all.width) - 50).min(240);
+            assert_eq!(slices as i32, (high + ROW - 1) / ROW, "{name}: all of it");
+            let canvas = ink::compose(at.width, at.height, scale, &ink, &mut ink::tests::Bars).unwrap();
+            let green = canvas.px.chunks_exact(4).filter(|p| p[1] > 150 && p[0] < 60 && p[2] < 60).count() as f64;
+            let expected = (v.list_on().screen.units(all.width) - 50) as f64 * high as f64 * scale * scale;
+            assert!((green / expected - 1.0).abs() < 0.1, "{name}: {green} of {expected}");
+            // Without it the list is as small as before.
+            v.apply(Cmd::Picture(None), scene.clone(), 0);
+            assert_eq!(v.list_rect(look), small, "{name}");
         }
     }
 }

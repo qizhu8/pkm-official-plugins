@@ -47,8 +47,40 @@ pub enum Ink {
     Arrow { x: i32, y: i32, color: Color, alpha: f32 },
     /// Around a click.
     Ring { x: i32, y: i32, radius: i32, color: Color, alpha: f32 },
+    /// The rows `from` to `from + rect.height` (units) of a picture that is `rect.width` wide.
+    Picture { picture: std::sync::Arc<Picture>, rect: Rect, from: i32 },
     /// One line, cut with "…". `keys`: draw the word Esc as a key.
     Line { text: String, rect: Rect, size: i32, bold: bool, color: Color, keys: bool, center: bool },
+}
+
+/// A picture for the list: RGB, top-down. Only ever in memory.
+#[derive(PartialEq)]
+pub struct Picture {
+    pub width: i32,
+    pub height: i32,
+    pub rgb: Vec<u8>,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}x{}", self.width, self.height)
+    }
+}
+
+impl Picture {
+    pub fn read(jpeg: &[u8]) -> Result<Picture, String> {
+        let mut decoder = zune_jpeg::JpegDecoder::new(jpeg);
+        let rgb = decoder.decode().map_err(|e| format!("the picture cannot be read: {e:?}"))?;
+        let (width, height) = decoder.dimensions().ok_or("the picture has no size")?;
+        if width == 0 || height == 0 || rgb.len() < width * height * 3 {
+            return Err("the picture is not a colour picture".into());
+        }
+        Ok(Picture { width: width as i32, height: height as i32, rgb })
+    }
+    /// How high it is at this width.
+    pub fn high(&self, width: i32) -> i32 {
+        (width as i64 * self.height as i64 / self.width.max(1) as i64) as i32
+    }
 }
 
 /// Premultiplied BGRA, top-down.
@@ -72,6 +104,32 @@ impl Canvas {
 
     fn index(&self, x: i32, y: i32) -> Option<usize> {
         (x >= 0 && y >= 0 && x < self.width && y < self.height).then(|| (y as usize * self.width as usize + x as usize) * 4)
+    }
+
+    /// Smaller than it is: each pixel is the mean of those it stands for. `from`: how far down in the picture it begins, `whole`: its
+    /// width here.
+    fn picture(&mut self, p: &Picture, r: Rect, from: i32) {
+        let k = p.width as f64 / r.width.max(1) as f64;
+        for y in 0..r.height {
+            let (top, bottom) = (((y + from) as f64 * k) as i32, (((y + from + 1) as f64 * k) as i32).max(((y + from) as f64 * k) as i32 + 1));
+            if top >= p.height {
+                break;
+            }
+            for x in 0..r.width {
+                let (left, right) = ((x as f64 * k) as i32, (((x + 1) as f64 * k) as i32).max((x as f64 * k) as i32 + 1));
+                let (mut sum, mut n) = ([0u32; 3], 0u32);
+                for py in top..bottom.min(p.height) {
+                    for px in left..right.min(p.width) {
+                        let i = (py as usize * p.width as usize + px as usize) * 3;
+                        for c in 0..3 { sum[c] += p.rgb[i + c] as u32; }
+                        n += 1;
+                    }
+                }
+                if n > 0 {
+                    self.put(r.x + x, r.y + y, sum.map(|s| (s / n) as f32), 1.0);
+                }
+            }
+        }
     }
 
     fn put(&mut self, x: i32, y: i32, color: [f32; 3], alpha: f32) {
@@ -289,6 +347,7 @@ fn draw(canvas: &mut Canvas, scale: f64, steps: &[Ink], letters: &mut dyn Type) 
     for step in steps {
         match step {
             Ink::Round { rect, radius, color, alpha } => canvas.round(to_px(*rect), px(*radius) as f32, *color, *alpha),
+            Ink::Picture { picture, rect, from } => canvas.picture(picture, to_px(*rect), px(*from)),
             Ink::Icon { icon, rect, color } => canvas.icon(*icon, to_px(*rect), *color, scale as f32),
             Ink::Arrow { x, y, color, alpha } => canvas.arrow(px(*x), px(*y), *color, *alpha, scale as f32),
             Ink::Ring { x, y, radius, color, alpha } => canvas.ring(px(*x), px(*y), (*radius as f64 * scale) as f32, *color, *alpha, scale as f32),

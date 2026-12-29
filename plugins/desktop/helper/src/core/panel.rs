@@ -75,6 +75,8 @@ pub struct Content {
     /// What it cost so far.
     pub usage: String,
     pub steps: Vec<(Mark, String)>,
+    /// More buttons, by their ids: how fast it goes, where to see the page.
+    pub tools: Vec<(String, String)>,
 }
 
 /// One line: no line breaks or control characters.
@@ -90,7 +92,8 @@ impl Content {
             let mark = match s["state"].as_str()? { "done" => Mark::Done, "failed" => Mark::Failed, "now" => Mark::Now, "next" => Mark::Next, _ => return None };
             Some((mark, one_line(&s["text"], 600))).filter(|(_, text)| !text.is_empty())
         }).take(400).collect();
-        Content { stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), steps }
+        let tools = v["tools"].as_array().into_iter().flatten().filter_map(|t| Some((format!("tool:{}", one_line(&t["id"], 20)), one_line(&t["label"], 24)))).filter(|(id, label)| id.len() > 5 && !label.is_empty()).take(3).collect();
+        Content { tools, stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), steps }
     }
     pub fn now(&self) -> Option<&str> {
         self.steps.iter().rev().find(|(m, _)| *m == Mark::Now).map(|(_, t)| t.as_str())
@@ -168,6 +171,8 @@ pub struct Place {
     pub aside: Option<(f64, f64)>,
     /// Which of `VEILS`.
     pub veil: usize,
+    /// The floating list's handle is higher by this (units): it has another row of buttons.
+    pub extra: i32,
 }
 
 /// Where the floating list goes when its place is needed: the corners, then the middle of the sides.
@@ -211,7 +216,7 @@ impl Place {
     fn float_at(&self, screen: &Screen, rows: i32, (x, y): (f64, f64)) -> Rect {
         let (w, gap) = (screen.work, screen.px(GAP));
         let width = screen.px(self.width(screen, Look::Float));
-        let height = screen.px(HANDLE + rows.max(1) * ROW + FOOT).min(w.height - 2 * gap);
+        let height = screen.px(HANDLE + self.extra + rows.max(1) * ROW + FOOT).min(w.height - 2 * gap);
         let along = |start: i32, room: i32, part: f64| start + gap + ((room - 2 * gap).max(0) as f64 * part).round() as i32;
         Rect { x: along(w.x, w.width - width, x), y: along(w.y, w.height - height, y), width, height }
     }
@@ -371,7 +376,7 @@ mod tests {
 
     #[test]
     fn its_place_is_kept_as_plain_data() {
-        let p = Place { dock: Dock::Left, expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
+        let p = Place { dock: Dock::Left, expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, extra: 0, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
         assert_eq!(Place::read(&p.value()), Some(Place { squeezed: false, moved: None, aside: None, ..p }));
         let old = Place::read(&json!({ "dock": "left", "expanded": false, "screen": null })).unwrap();
         assert_eq!((old.expanded, old.float, old.veil), (Some(false), None, 0), "as 0.6.0-beta.3 kept it");

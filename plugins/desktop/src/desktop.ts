@@ -28,6 +28,7 @@ import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
 import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
+import { Watch } from "./watch.js";
 import type { Review as Lines } from "./routine.js";
 import { Blind, HIDDEN_TAB } from "./blind.js";
 import type { Asked, Consent } from "./consent.js";
@@ -117,11 +118,11 @@ export interface TaskRecord {
 }
 
 export interface Settings {
-  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; continueByItself: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
+  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; speed: string; blockedApps: string[]; allowedApps: string[];
   model: string; maxSteps: number; waitMinutes: number;
 }
 export const DEFAULTS: Settings = {
-  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30, continueByItself: true,
+  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30, continueByItself: true, showPage: "window",
   blockedApps: ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe",
     "SecHealthUI.exe", "SystemSettings.exe", "Code.exe", "1Password", "Bitwarden", "KeePass", "LastPass", "Dashlane", "Credential Manager", "bank",
     "银行", "PayPal", "支付宝"],
@@ -163,6 +164,8 @@ export interface Timing {
   chatMs?: number;
   /** How often it looks whether the user is done in a tab of the job, and whether a page still shows what they are asked about. */
   tabMs?: number;
+  /** How long a step in a page is shown before it is done: at first, and later. */
+  pace?: { follow: number; fast: number };
   /** How long (s) a page may take to say that a submit worked. */
   afterSubmitS?: number;
 }
@@ -352,7 +355,7 @@ export class DesktopTask {
 
   private updatePanel() {
     if (this.final) this.panelSender.close();
-    else if (this.record.startedAt !== undefined) this.panelSender.update(panel(this.record, this.panelPhase, this.lang));
+    else if (this.record.startedAt !== undefined) this.panelSender.update(panel(this.record, this.panelPhase, this.lang, this.watch ?? undefined));
   }
 
   private changed(durable = false) {
@@ -406,6 +409,7 @@ export class DesktopTask {
       return false;
     }
     if (this.web) await this.web.allow(d.by);
+    if (this.web && this.record.job) this.watch = new Watch(this.link, this.web, () => this.changed(), this.timing.pace);
     const allowed = { at: Date.now(), by: d.by, ...(this.around.until ? { until: this.around.until } : {}) };
     let grant: TaskRecord["grant"];
     if (!task) {
@@ -577,6 +581,9 @@ export class DesktopTask {
         this.emergency = true;
         void this.end("stopped", `you stopped it (${String(e.reason ?? "stop")})`);
         break;
+      case "tool":
+        void this.watch?.clicked(String(e.id ?? ""), "user:screen");
+        break;
       case "place":
         this.around.keepPlace?.(String(e.layout ?? ""), e.place);
         break;
@@ -670,6 +677,7 @@ export class DesktopTask {
   }
 
   async end(state: "done" | "failed" | "stopped" | "denied", reason: string, summary?: string) {
+    this.watch?.end();
     if (this.final) return;
     const job = this.record.job, now = job?.items[this.item];
     if (job && now?.state === "working") {
@@ -1454,6 +1462,10 @@ export class DesktopTask {
   // ---- in Real Browser ----------------------------------------------------------------------------------------------
 
   web?: Web;
+  get showPage() { return this.settings.showPage !== "tab"; }
+  get oneScreen() { return (this.around.displays?.length ?? 1) < 2; }
+  /** What the user sees of a job in a page (watch.ts). */
+  watch: Watch | null = null;
   /** The kernel's permission for the whole task (0.4.0). */
   consent?: Consent | null;
   private grantAsked: Asked | null = null;
@@ -1553,6 +1565,8 @@ export class DesktopTask {
       rows: [...r.lines.map(l => ({ style: "pair", text: l.label, value: l.value })), { style: "note", text: app ? fill(all.reviewFromApp, { app }) : fill(all.reviewFrom, { browser: this.record.web?.browser ?? "", site: r.site }) }],
       buttons: [{ id: "proceed", label: fill(all.ok, { button: r.button }), primary: true }, { id: "no", label: all.notThis }, ...(rest ? [{ id: "rest", label: all.rest }] : [])] }).catch(error => this.ctx.log.warn(`the review card: ${(error as Error).message}`));
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
+    // What they are asked about comes into view, without taking the focus from where they are.
+    if (!r.app && this.watch) await this.web!.show("task:review").catch(() => undefined);
     const over = Date.now() + (this.timing.waitMs ?? this.settings.waitMinutes * 60_000);
     let a: Sent | null = null;
     while (!a) {
@@ -1607,9 +1621,11 @@ export class DesktopTask {
 
   /** The item it works on now, and that its submit is about to be pressed. */
   get current() { return this.record.job?.items[this.item]; }
-  sending(on: boolean) {
+  sending(on: boolean, lines?: Array<{ label: string; value: string }>) {
     const item = this.current;
     if (!item) return;
+    // What was sent, as it was read back: to look through again afterwards.
+    if (lines) item.sent = lines.map(({ label, value }) => ({ label, value }));
     if (on) item.sending = true; else delete item.sending;
     this.changed(true);
   }

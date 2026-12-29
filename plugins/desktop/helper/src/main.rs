@@ -48,6 +48,7 @@ pub trait Overlay: Send + Sync {
     /// The panel's content `{stop, title, steps: [{state, text}]}`, always all of it; `off` ends it.
     fn panel(&self, content: &Value) -> Result<(), String>;
     /// The agent is about to point at `targets`: the task list is out of the way when this returns, until `back`.
+    fn picture(&self, picture: Option<crate::core::ink::Picture>) -> Result<(), String>;
     fn make_way(&self, targets: &[Point]);
     fn back(&self);
     /// PKM opens a program: the lines on the other screens say that its window will be brought away from there.
@@ -119,6 +120,11 @@ impl Overlay for Recorded {
     fn panel(&self, content: &Value) -> Result<(), String> {
         self.apply(Cmd::Panel(content.clone()));
         lock(&self.state)["panel"] = content.clone();
+        Ok(())
+    }
+    fn picture(&self, picture: Option<crate::core::ink::Picture>) -> Result<(), String> {
+        lock(&self.state)["picture"] = picture.as_ref().map(|p| json!([p.width, p.height])).unwrap_or(Value::Null);
+        self.apply(Cmd::Picture(picture.map(Arc::new)));
         Ok(())
     }
     fn make_way(&self, targets: &[Point]) {
@@ -662,6 +668,7 @@ impl Shared {
                 "stop" => self.stop("overlay"),
                 "pause" => self.pause(json!({ "event": "takeover", "reason": "overlay" })),
                 "resume" => self.emit(json!({ "event": "resume", "by": "overlay" })),
+                tool if tool.starts_with("tool:") => self.emit(json!({ "event": "tool", "id": &tool[5..] })),
                 _ => {}
             }
             return;
@@ -1028,7 +1035,13 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"], "tools": p["tools"] })).map(|()| json!({ "shown": true })),
+        // What the page looks like now, for the list on this screen; it is kept nowhere.
+        "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
+        "panel.picture" => match p["data"].as_str() {
+            None => shared.overlay.picture(None).map(|()| json!({ "shown": false })),
+            Some(data) => base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string()).and_then(|j| crate::core::ink::Picture::read(&j)).and_then(|p| shared.overlay.picture(Some(p))).map(|()| json!({ "shown": true })),
+        },
         "card" => {
             // Where the user's pointer is now. The desktop is in use only while the agent acts, and then nobody is asked.
             if let Ok(desktop) = shared.desktop.try_lock() {
@@ -1059,6 +1072,29 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "blind" => {
             policy::set_blind(p["pids"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|n| n as u32).collect());
             Ok(json!({ "ok": true }))
+        }
+        // Where a page of its own may be seen without being in the way: on the screen the user does not work on, else beside.
+        "page.where" => {
+            let desktop = lock(&shared.desktop);
+            let monitors = desktop.monitors();
+            let front = desktop.front().and_then(|f| screens::of_window(&monitors, f.rect)).or_else(|| screens::at(&monitors, desktop.cursor())).map(|m| m.name.clone());
+            match placement::for_page(&monitors, front.as_deref()) {
+                Some((m, r)) => Ok(json!({ "x": r.x, "y": r.y, "width": r.width, "height": r.height, "scale": m.scale, "screen": m.number, "other": monitors.len() > 1 })),
+                None => Err("no screen is on".into()),
+            }
+        }
+        // How much of that window the user sees (0 to 1); `behind`: it goes behind the window they work in, once.
+        "page.seen" => {
+            let mut desktop = lock(&shared.desktop);
+            let n = |k: &str| p[k].as_f64().unwrap_or(0.0) as i32;
+            let (pid, at) = (p["pid"].as_u64().unwrap_or(0) as u32, Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") });
+            match placement::page_window(&desktop.windows(), pid, at) {
+                Some(id) => {
+                    if p["behind"] == true { desktop.put_behind(id); }
+                    Ok(json!({ "seen": placement::seen(&desktop.windows(), id) }))
+                }
+                None => Ok(json!({ "seen": 0 })),
+            }
         }
         // What an `open` would start, before the user is asked or it is done.
         "open.check" => {
@@ -1247,6 +1283,7 @@ impl Desktop for SimBox {
         self.0.key(k, down)
     }
     fn text(&mut self, t: &str) { self.0.text(t) }
+    fn put_behind(&mut self, window: isize) { self.0.put_behind(window) }
     fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
     fn raise(&mut self, window: isize) -> Result<(), String> { self.0.raise(window) }
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> { self.0.start(file, argument) }

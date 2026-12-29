@@ -36,6 +36,8 @@ export interface Step {
   signs?: Signs[]; same?: Array<{ signs: Signs; label: string; value: string }>;
   /** Of a recorded step: only when it is needed (a message that comes now and then). */
   maybe?: boolean;
+  /** What the page asks when this is clicked (its own yes-or-no window), and the user agreed to. */
+  accept?: string;
   /** expect: the page says that the row is done; `*` in `text`: a number of its own. `or`: other ways it said so. */
   proof?: boolean; or?: string[];
   /** fill: what the page itself had put there before; it is waited for, so that it does not come afterwards. */
@@ -69,6 +71,7 @@ export function readSteps(value: unknown, columns: string[], learning = false): 
     if (v.with === "") s.with = "";
     if (typeof v.on === "boolean") s.on = v.on;
     if (v.gone === true) s.gone = true;
+    if (learning && text(v.accept, 500)) s.accept = text(v.accept, 500);
     if (learning) { const id = text(v.id, 40); if (id) s.id = id; if (v.fixed === true) s.fixed = true; }
     if (Number(v.seconds) > 0) s.seconds = Math.min(120, Number(v.seconds));
     if (["click", "fill", "choose", "check", "upload", "submit"].includes(s.do) && !s.name && !s.id) throw bad(`${s.do} needs name: what the page calls it`);
@@ -101,7 +104,7 @@ const put = putIn;
 /** The step for one row. */
 export function forRow(step: Step, values: Values): Step {
   const out = { ...step } as Record<string, unknown>;
-  for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "after", "value", "then", "app", "target"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
+  for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "after", "value", "then", "app", "target", "accept"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
   if (step.shows) out.shows = step.shows.map(s => Object.fromEntries(Object.entries(s).map(([k, t]) => [k, typeof t === "string" && k !== "id" ? put(t, values) : t])));
   return out as unknown as Step;
 }
@@ -138,12 +141,15 @@ export function one(found: Element[], all: Element[]): Element[] {
   });
 }
 
+/** What an element is called: by itself, else by the words beside it, else by the page's own name for it. */
+export const nameOf = (e: Element) => e.name || e.near || e.field || "";
+
 export interface Miss { why: "none" | "several" | "disabled"; n?: number }
 /** The one element a step means, or why there is none. The whole name before a part of it. */
 export function locate(elements: Element[], want: { name: string; role?: string; in?: string }, doing: Doing = "click"): Element | Miss {
   const fits = FITS[doing === "submit" ? "click" : doing];
   const all = elements.filter(e => (!fits || fits(e)) && (!want.role || e.role === role(want.role)) && (!want.in || (e.in ?? []).some(a => within(`${a.role} ${a.name}`, want.in!))));
-  const name = flat(want.name), exact = all.filter(e => flat(e.name) === name), found = exact.length ? exact : all.filter(e => within(e.name, want.name));
+  const name = flat(want.name), exact = all.filter(e => flat(nameOf(e)) === name), beside = exact.length ? [] : all.filter(e => flat(e.near) === name), found = exact.length ? exact : beside.length ? beside : all.filter(e => within(nameOf(e), want.name));
   const usable = one(found.filter(e => !e.disabled), elements);
   return usable.length === 1 ? usable[0] : usable.length > 1 ? { why: "several", n: usable.length } : found.length ? { why: "disabled" } : { why: "none" };
 }
@@ -173,7 +179,7 @@ export function holds(step: Step, page: Page): { ok: true } | { ok: false; is?: 
     ok = is !== undefined && same(is, step.value ?? "");
   }
   if (ok && step.name) {
-    const e = page.elements.filter(x => (flat(x.name) === flat(step.name) || within(x.name, step.name!)) && (!step.role || x.role === role(step.role)) && (!step.in || (x.in ?? []).some(a => within(`${a.role} ${a.name}`, step.in!))));
+    const e = page.elements.filter(x => (flat(nameOf(x)) === flat(step.name) || within(nameOf(x), step.name!)) && (!step.role || x.role === role(step.role)) && (!step.in || (x.in ?? []).some(a => within(`${a.role} ${a.name}`, step.in!))));
     ok = e.length > 0 && (step.value === undefined || e.some(x => same(valueOf(x), step.value!)));
     if (e.length && !ok) is = valueOf(e[0]);
   }
@@ -193,7 +199,7 @@ export function took(step: Step, page: Page, ref: string): string | null {
   }
 }
 
-export interface Line { label: string; value: string }
+export interface Line { label: string; value: string; /** Entered on an earlier page: not to be seen in this one. */ earlier?: boolean }
 export interface Review { button: string; ref: string; site: string; lines: Line[]; values: Array<{ ref: string; value: string }>;
   /** Something else in the form is not as it was in the first row: a yes for the rest does not cover it. */
   other?: boolean; /** The program, when it is no page. */ app?: string; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
@@ -215,8 +221,8 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
       const e = find(page.elements, s.signs, row, "expect");
       if (isElement(e)) { value = valueOf(e); values.push({ ref: e.ref, value }); } else if (s.entered) value = s.is;
     } else if (s.name) {
-      const found = page.elements.filter(e => (e.value !== undefined || e.checked !== undefined || e.files) && (!s.in || (e.in ?? []).some(a => within(`${a.role} ${a.name}`, s.in!)))), exact = found.filter(e => flat(e.name) === flat(s.name));
-      const e = exact.length === 1 ? exact[0] : exact.length ? undefined : found.filter(x => within(x.name, s.name!)).length === 1 ? found.find(x => within(x.name, s.name!)) : undefined;
+      const found = page.elements.filter(e => (e.value !== undefined || e.checked !== undefined || e.files) && (!s.in || (e.in ?? []).some(a => within(`${a.role} ${a.name}`, s.in!)))), exact = found.filter(e => flat(nameOf(e)) === flat(s.name));
+      const e = exact.length === 1 ? exact[0] : exact.length ? undefined : found.filter(x => within(nameOf(x), s.name!)).length === 1 ? found.find(x => within(nameOf(x), s.name!)) : undefined;
       if (e) { value = valueOf(e); values.push({ ref: e.ref, value }); }
     } else {
       value = textAfter(page.text, s.after!);
@@ -225,7 +231,7 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
     if (s.is !== undefined && !same(value, s.is)) return say.differs(s.label, value, s.is);
     const changed = s.is === undefined && s.was !== undefined && !same(value, s.was);
     other ||= changed;
-    lines.push({ label: changed ? say.was?.(s.label, s.was!) ?? s.label : s.label, value: clean(value, 300) });
+    lines.push({ ...(s.entered && !values.some(v => v.value === value) && s.signs && !isElement(find(page.elements, s.signs, row, "expect")) ? { earlier: true } : {}), label: changed ? say.was?.(s.label, s.was!) ?? s.label : s.label, value: clean(value, 300) });
   }
   for (const s of step.same ?? []) {
     const e = find(page.elements, s.signs, row, "expect");

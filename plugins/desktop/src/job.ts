@@ -22,6 +22,8 @@ export interface Item {
   earlier?: boolean;
   /** The number or code the page gave it. */
   got?: string;
+  /** What was submitted, as it was read back from the page just before. */
+  sent?: Array<{ label: string; value: string }>;
 }
 export interface Job {
   title: string; items: Item[];

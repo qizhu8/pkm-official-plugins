@@ -17,11 +17,13 @@ export interface WebPlan { window: string; browser: string; url: string; sites: 
 export type TabState = "ok" | "hidden" | "user" | "closed";
 export type Stop = { status: "hidden" } | { status: "user" } | { status: "handoff"; kind?: string } | { status: "gone" } | { status: "ended"; why?: string };
 export interface Result { status: "done" | "failed" | "skipped"; sent: "yes" | "no" | "unknown"; error?: string }
-export type Did = { status: "ok" | "failed" | "review" | "changed" | "site"; results?: Result[]; index?: number; kind?: string; label?: string; site?: string; now?: Array<{ ref: string; value: string }>; url?: string };
+export type Did = { status: "ok" | "failed" | "review" | "changed" | "site"; results?: Result[]; index?: number; kind?: string; /** page-dialog: what the page asks. file-dialog: the field that takes the file. */ text?: string; ref?: string; missing?: string[]; said?: string[]; label?: string; site?: string; now?: Array<{ ref: string; value: string }>; url?: string };
 export type Uploaded = { status: "ok"; files: Array<{ name: string; size: number }> } | { status: "folder"; folder: string } | { status: "failed"; error: string };
 export const stopped = (r: { status: string }): r is Stop => ["hidden", "user", "handoff", "gone", "ended"].includes(r.status);
-export type WebAction = { type: "click"; ref: string } | { type: "fill"; ref: string; text: string } | { type: "choose"; ref: string; option: string } | { type: "check"; ref: string; on: boolean } | { type: "press"; keys: string[] } | { type: "scroll"; ref: string };
-export interface Reviewed { id: string; approval?: string; by: string; at: number; label: string; values: Array<{ ref: string; value: string }>; shown: Array<{ label: string; value: string }> }
+export type WebAction = { type: "click"; ref: string; accept?: string } | { type: "fill"; ref: string; text: string } | { type: "choose"; ref: string; option: string } | { type: "check"; ref: string; on: boolean } | { type: "press"; keys: string[] } | { type: "scroll"; ref: string };
+export interface Reviewed { id: string; approval?: string; by: string; at: number; label: string; values: Array<{ ref: string; value: string }>; shown: Array<{ label: string; value: string; earlier?: boolean }> }
+export type Mark = "click" | "fill" | "choose" | "check" | "upload" | "submit";
+export interface Place { x: number; y: number; width: number; height: number; scale: number }
 
 const siteOf = (url: string) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ""; } catch { return ""; } };
 export const noProvider = (error: unknown) => /no enabled plugin provides|no provider/i.test((error as Error)?.message ?? "");
@@ -83,9 +85,14 @@ export class Web {
   }
   get state() { return this.stateNow; }
 
+  /** Where the job's page is to be seen: a window of its own there. Without it, in a tab behind the user's. */
+  place: Place | null = null;
+  /** The window it got: where it is and whose. */
+  shown: { bounds?: { x: number; y: number; width: number; height: number }; pid?: number } | null = null;
   async open(url: string): Promise<{ status: "ok" } | { status: "site"; site: string }> {
-    const r = await this.call<{ status: "ok"; tab: string } | { status: "site"; site: string }>("open", { window: this.plan.window, url }, 30_000);
-    if (r.status === "ok") { this.tab = r.tab; this.stateNow = "ok"; return { status: "ok" }; }
+    const r = await this.call<{ status: "ok"; tab: string; where?: string; bounds?: { x: number; y: number; width: number; height: number }; pid?: number } | { status: "site"; site: string } | Stop>("open", { window: this.plan.window, url, ...(this.place ? { where: "window", place: this.place } : {}) }, 30_000);
+    if (r.status === "ok") { this.tab = r.tab; this.stateNow = "ok"; this.shown = r.where === "window" ? { bounds: r.bounds, pid: r.pid } : null; return { status: "ok" }; }
+    if (r.status !== "site") throw new Error(`the job's page cannot be opened now (${r.status})`);
     return r;
   }
   allowSite(site: string, by: string) { return this.call("allowSite", { site, by, at: Date.now() }); }
@@ -93,6 +100,14 @@ export class Web {
   do(actions: WebAction[], reviewed?: Reviewed) { return this.call<Did | Stop>("do", { tab: this.tab, actions, ...(reviewed ? { reviewed } : {}) }, 30_000); }
   upload(ref: string, files: string[]) { return this.call<Uploaded | Stop>("upload", { tab: this.tab, ref, files }, 60_000); }
   wait(ms: number) { return this.call<{ status: "ok"; changed: boolean } | Stop>("wait", { tab: this.tab, ms }, ms + 5000); }
+  /** Frames what comes next, or what is about to be sent, for `ms`. Only for the eyes: when it cannot be done nothing is lost. */
+  async point(refs: string | string[] | null, kind: Mark | "review" = "click", ms = 0) {
+    if (!this.shown && refs !== null) return;
+    await this.call("point", { tab: this.tab, ...(Array.isArray(refs) ? { refs, kind: "review" } : { ref: refs, ...(refs ? { kind, ms } : {}) }) }, ms + 5000).catch(() => undefined);
+  }
+  /** A small picture of the page with the frame, for the list on this computer. Never kept. */
+  picture(maxEdge: number) { return this.call<{ status: string; mime?: string; data?: string; width?: number; height?: number }>("picture", { tab: this.tab, maxEdge, highlight: true }, 5000); }
+  show(by: string) { return this.call("show", { tab: this.tab, by }, 5000); }
   /** The user clicked Resume: what they did in the tab until now is fine. */
   resume() { return this.call("resume", { tab: this.tab }); }
   async end() {

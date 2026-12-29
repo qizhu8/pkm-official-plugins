@@ -462,6 +462,13 @@ impl Desktop for SimDesktop {
         self.event();
     }
 
+    fn put_behind(&mut self, window: isize) {
+        if let Some(i) = self.windows.iter().position(|w| w.id == window).filter(|i| *i != 1) {
+            let w = self.windows.remove(i);
+            self.windows.insert(1.min(self.windows.len()), w);
+        }
+    }
+
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)> {
         let needle = app.to_lowercase();
         self.windows.iter().enumerate().filter(|(_, w)| w.app.to_lowercase().trim_end_matches(".exe") == needle.trim_end_matches(".exe")

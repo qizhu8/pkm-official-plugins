@@ -8,7 +8,7 @@
  */
 import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
-import { readSteps, type Step, type Values } from "./routine.js";
+import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
 import { Different, Over, Row } from "./rows.js";
 import { fresh, proofOf, proofs } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
@@ -27,6 +27,8 @@ export class Lesson {
   private values: Values = {};
   /** Where the recorded steps stopped in this row; -1: they were not used. */
   private stuck = -1;
+  /** The user saw a whole row of this way. */
+  private seen = false;
   private repairs = 0;
   /** How often what the model said proves the submit was not so. */
   private wrong = 0;
@@ -47,10 +49,13 @@ export class Lesson {
     this.values = this.task.current!.values!;
     [this.stuck, this.repairs, this.wrong] = [-1, 0, 0];
     this.row = new Row(this.task, this.web, this.lang, this.values, true);
+    this.row.watch = this.task.watch;
     if (!(await this.task.myTurn())) return "over";
     if (this.web) {
       await this.task.way("browser");
+      const watch = this.task.watch, place = watch && this.task.showPage && !this.web.tab ? await watch.place() : null;
       const r = await this.web.open(this.web.plan.url);
+      if (watch) { watch.first = !this.seen; await watch.arrived(!!place && !place.other); }
       if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
     }
     return this.way ? this.repeat(0) : { note: this.table() };
@@ -66,6 +71,7 @@ export class Lesson {
   private async repeat(from: number): Promise<Went> {
     const { task } = this, steps = this.way!.steps, row = new Row(task, this.web, this.lang, this.values);
     row.after(this.row);
+    row.watch = this.task.watch;
     this.row = row;
     try {
       await row.run(steps.slice(from));
@@ -93,14 +99,19 @@ export class Lesson {
     const before = this.row;
     this.row = new Row(task, this.web, this.lang, this.values, true);
     this.row.after(before);
+    this.row.watch = task.watch;
     return { note: `${this.table()}\n\nThese steps were recorded in an earlier row. In this row PKM stopped at step ${this.stuck + 1}:\n${list}\n\n${sent
       ? "The submit was pressed already, once and for all: do not submit. Only look whether it worked, and call done with proof, or with status check if the page does not say it."
       : "Look at the page. Do with web what gets past this step, and give resume: the number of the step where the list goes on (the same number if something was only in the way). PKM then does the rest itself. What must be right stays as it is."}` };
   }
 
+  /** What the model sees now: its ids mean these elements, also when the page has drawn others in their place by then. */
+  looked(page: Page) { this.page = new Map(page.elements.map(e => [e.ref, e])); }
+  private page = new Map<string, Element>();
+
   /** Steps of the model. What came of them, for the model; or the row is over. */
   async teach(raw: unknown, resume: unknown): Promise<Went | { text: string }> {
-    return this.taught(Array.isArray(raw) && raw.length ? readSteps(raw, this.columns, true) : [], resume);
+    return this.taught(Array.isArray(raw) && raw.length ? readSteps(raw, this.columns, true).map(s => s.id && this.page.has(s.id) ? { ...s, found: this.page.get(s.id) } : s) : [], resume);
   }
 
   /** The same on the screen. Null: something in it cannot be repeated; it is done as in any task, and the next row needs the model again. */
@@ -172,6 +183,7 @@ export class Lesson {
   private async over(line: string, got: string): Promise<Went> {
     const job = this.task.record.job!;
     if (got) { this.task.current!.got = got; job.result ??= this.way?.result; }
+    this.seen = true;
     // Kept only when a whole row went through with it.
     if (this.way) this.keep(this.way);
     return await this.task.itemEnds("done", line) ? "done" : "over";

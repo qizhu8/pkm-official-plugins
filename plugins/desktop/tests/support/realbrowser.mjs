@@ -39,6 +39,8 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
   /** What is asked before anything is done. */
   const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : fake.state === "login" ? { status: "handoff", kind: "login" } : { status: fake.state };
   const method = (name, fn) => async (p = {}, ctx, info) => { fake.context = ctx; calls.push([name, p, info.origin ?? null]); await fake.before[name]?.(p); return fn(p, info); };
+  /** Another page comes while it is looked at. */
+  const calm = async f => { for (let i = 0; ; i++) try { return await f(); } catch (error) { if (i > 20 || !/context was destroyed|navigation/.test(error.message)) throw error; await new Promise(r => setTimeout(r, 25)); } };
   const read = values => Promise.all(values.map(async v => ({ ref: v.ref, value: await fake.page.evaluate(r => { const e = document.querySelector(`[data-ref="${r}"]`); return !e ? null : e.type === "checkbox" ? String(e.checked) : e.type === "file" ? [...e.files].map(f => f.name).join(", ") : e.tagName === "SELECT" ? e.selectedOptions[0]?.text ?? "" : e.value; }, v.ref) })));
   const api = {
     windows: method("windows", () => ({ windows: [{ window: "w-tool", browser: "TOOL", title: "Task groups", pid: 41, tabs: [{ tab: "own", url: `https://${SITE}/`, title: "Task groups", active: true, hidden: false }] }] })),
@@ -51,9 +53,12 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
       if (!job(p, info).sites.includes(new URL(p.url).host)) return { status: "site", site: new URL(p.url).host };
       fake.page ??= await context.newPage();
       await fake.page.goto(p.url);
-      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title() };
+      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title(), ...(p.where === "window" ? { where: "window", window: "w-tool", pid: 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
     }),
-    see: method("see", async p => busy(p) ?? { status: "ok", ...await fake.page.evaluate(look, p.limit) }),
+    point: method("point", async p => busy(p) ?? (await fake.page.waitForTimeout(Math.min(p.ms ?? 0, fake.most ?? 1e9)), { status: "ok" })),
+    show: method("show", p => busy(p) ?? { status: "ok", front: /^user:/.test(p.by) }),
+    picture: method("picture", async p => busy(p) ?? { status: "ok", mime: "image/jpeg", width: 1100, height: 760, data: (await fake.page.screenshot({ type: "jpeg", quality: 40 })).toString("base64") }),
+    see: method("see", async p => busy(p) ?? { status: "ok", ...await calm(() => fake.page.evaluate(look, p.limit)) }),
     wait: method("wait", async p => {
       const b = busy(p);
       if (b) return b;

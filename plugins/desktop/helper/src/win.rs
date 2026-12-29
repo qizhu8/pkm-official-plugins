@@ -831,6 +831,15 @@ impl Desktop for WinDesktop {
         })
     }
 
+    fn put_behind(&mut self, window: isize) {
+        unsafe {
+            let front = GetAncestor(GetForegroundWindow(), GA_ROOT);
+            if !front.0.is_null() && front.0 as isize != window {
+                let _ = SetWindowPos(HWND(window as _), Some(front), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
+    }
+
     fn raise(&mut self, window: isize) -> Result<(), String> {
         let hwnd = HWND(window as _);
         unsafe {
@@ -916,6 +925,9 @@ impl Overlay for WinOverlay {
     }
     fn opening(&self, on: bool) {
         let _ = self.push(Job::Do(Cmd::Opening(on)));
+    }
+    fn picture(&self, picture: Option<crate::core::ink::Picture>) -> Result<(), String> {
+        self.push(Job::Do(Cmd::Picture(picture.map(Arc::new))))
     }
     fn quiet(&self, on: bool) {
         let _ = self.push(Job::Do(Cmd::Quiet(on)));

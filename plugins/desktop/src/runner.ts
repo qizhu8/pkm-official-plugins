@@ -163,7 +163,7 @@ const WEB_TOOL: ToolDefinition = { name: "web", description: "Do 1-15 steps in t
 const props = (t: ToolDefinition) => (t.parameters as { properties: Record<string, any> }).properties;
 /** For a table: elements by their id, and where the recorded steps go on. */
 const LESSON_TOOL: ToolDefinition = { ...WEB_TOOL, parameters: { ...WEB_TOOL.parameters, properties: { ...props(WEB_TOOL), resume: { type: "integer", description: "the number of the recorded step where PKM goes on by itself, after these steps" },
-  steps: { ...props(WEB_TOOL).steps, items: { ...props(WEB_TOOL).steps.items, properties: { ...Object.fromEntries(Object.entries(props(WEB_TOOL).steps.items.properties).filter(([k]) => k !== "then" && k !== "seconds")), id: { type: "string", description: "the element's id in the list" }, fixed: { type: "boolean", description: "this value is the same for every row, though it is in the table" },
+  steps: { ...props(WEB_TOOL).steps, items: { ...props(WEB_TOOL).steps.items, properties: { ...Object.fromEntries(Object.entries(props(WEB_TOOL).steps.items.properties).filter(([k]) => k !== "then" && k !== "seconds")), id: { type: "string", description: "the element's id in the list" }, fixed: { type: "boolean", description: "this value is the same for every row, though it is in the table" }, accept: { type: "string", description: "click: what the page asks then, word for word, when yes is right" },
     shows: { type: "array", items: { type: "object", properties: { label: S, id: S, after: S, is: { type: "string", description: "what it must be, with {column}" } } }, description: "submit: each line that must be right; id: a field, after: the words before the value in the text. What you filled in is added by itself" } } } } } } };
 const LESSON_ACT: ToolDefinition = (() => {
   const act = TOOLS.find(t => t.name === "act")!, p = props(act), item = p.actions.items;
@@ -331,6 +331,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         const page = await seePage(task);
         if (task.final) return;
         if (page) {
+          lesson?.looked(page);
           const look = pageLook(page, task.web!.plan.browser, words, [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])]);
           [told, words] = [[], false];
           const messages = talk.look(look);

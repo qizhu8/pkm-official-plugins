@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.6.0-beta.6",
+  "version": "0.6.0-beta.7",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -458,6 +458,16 @@
         },
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "showPage",
+        "title": "Where a job works in Real Browser. window: in a window of its own that you can watch, on your other screen when you have two; tab: in a tab behind yours, with a small picture in the task list",
+        "titles": {
+          "zh-hans": "任务在真实浏览器的哪里进行。window：在单独的窗口里，你可以看着它做；有两块屏幕时放在另一块上。tab：在你的标签页后面，任务列表里有一张小图"
+        },
+        "type": "string",
+        "enum": ["window", "tab"],
+        "default": "window"
       },
       {
         "key": "idleMinutes",

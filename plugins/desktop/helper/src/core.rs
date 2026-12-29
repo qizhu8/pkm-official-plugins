@@ -180,6 +180,8 @@ pub trait Desktop: Send + open::Shell {
     fn text(&mut self, text: &str);
     /// The open windows of `app` (exe name or title words), front to back, each with a handle for `raise`.
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)>;
+    /// Puts a window right behind the one in front. Nothing is activated.
+    fn put_behind(&mut self, _window: isize) {}
     /// Bring a window of `find_windows` or `windows` to the front.
     fn raise(&mut self, window: isize) -> Result<(), String>;
     /// Let Windows start a program or open a file or address (`open::decide` said yes).
