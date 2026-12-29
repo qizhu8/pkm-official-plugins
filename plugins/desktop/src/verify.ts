@@ -27,7 +27,9 @@ export class Verify {
     const { task } = this, job = task.record.job!, w = words(this.lang).web, rows = job.items.filter(i => !i.earlier && i.pressed);
     if (!rows.length || task.final) return;
     job.checked = { how: "none" };
-    if (!this.url || !this.before) return;
+    /** Nowhere to look. Where at least as many went wrong as right, what the page says of the others is not believed either. */
+    const blind = () => { const done = rows.filter(i => i.state === "done"); if (rows.length - done.length >= done.length) for (const i of done) Object.assign(i, { state: "check", note: w.noList }); };
+    if (!this.url || !this.before) return blind();
     const times = (l: Listed, key: string) => l.lines.filter(x => listedIn(x, key)).length;
     let now: Listed | null = null, best: { key: string; n: Map<Item, number> } | null = null;
     // A tool may need a moment until its list has the last ones.
@@ -43,7 +45,7 @@ export class Verify {
       }
       if (best && rows.every(i => best!.n.get(i)! > 0) || Date.now() > end || !best && n > 1) break;
     }
-    if (!now || !best) return;
+    if (!now || !best) return blind();
     // How often one entry shows on the page: the same for nearly all.
     const shows = [...best.n.values()].filter(n => n > 0).sort((a, b) => a - b), usual = shows[Math.floor((shows.length - 1) / 2)];
     const missing = rows.filter(i => best!.n.get(i)! <= 0), twice = rows.filter(i => best!.n.get(i)! > usual);

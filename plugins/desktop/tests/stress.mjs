@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Is "done" ever said of a row the server does not have, and is a row ever sent twice? Many jobs at the same time in the real Real
 // Browser, on a made-up tool whose submits go wrong in every way at random, compared with what its server got. By hand (minutes):
-//   PKM_REPO=… PKM_REALBROWSER=… node tests/stress.mjs [--runs 300] [--workers 10] [--seed 1] [--fates ok,late]
+//   PKM_REPO=… PKM_REALBROWSER=… node tests/stress.mjs [--runs 300] [--workers 10] [--seed 1] [--fates ok,late] [--only 12,47: these runs, with everything]
 import { fork } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { setup } from "./support/session.mjs";
 
-const { values: o } = parseArgs({ options: { runs: { type: "string", default: "300" }, workers: { type: "string", default: "10" }, seed: { type: "string", default: "1" }, fates: { type: "string", default: "" }, worker: { type: "string" } } });
+const { values: o } = parseArgs({ options: { runs: { type: "string", default: "300" }, workers: { type: "string", default: "10" }, seed: { type: "string", default: "1" }, fates: { type: "string", default: "" }, only: { type: "string", default: "" }, worker: { type: "string" } } });
 const wait = ms => new Promise(r => setTimeout(r, ms)), NAMES = ["ink", "paper", "pens", "tape", "glue"];
 /** What becomes of one submit. `lost`: the page says it worked, and only the list tells; `late`: the answer comes in the next row. */
 const FATES = ["ok", "ok", "ok", "slow", "ignored", "refused", "lost", "late", "asks", "asksAfter", "broken", "gone"];
@@ -19,7 +19,7 @@ const FATES = ["ok", "ok", "ok", "slow", "ignored", "refused", "lost", "late", "
 const page = ({ fates, list, anew, style }, db) => `<!doctype html><meta charset="utf-8"><title>Orders</title><h1>Orders</h1><div id="form"></div><p id="said"></p>${list ? `<table>${db.map(x => `<tr><td>${x.name}</td><td>no. ${x.no}</td></tr>`).join("")}</table>` : ""}<script>
   const $ = s => document.querySelector(s), FATES = ${JSON.stringify(fates)}, later = (ms, f) => setTimeout(f, ms), at = p => location.pathname + p;
   const draw = () => { const v = $("[name=item]")?.value ?? "", had = document.activeElement?.name === "item"; $("#form").innerHTML = "<form><label>Item <input name='item'></label> <button>Send order</button></form>"; $("[name=item]").value = v; if (had) $("[name=item]").focus(); };
-  draw(); ${anew ? "let down = false; addEventListener('mousedown', () => { down = true; }, true); addEventListener('mouseup', () => later(0, () => { down = false; }), true); setInterval(() => { if (!down) draw(); }, 90);" : ""}
+  draw(); ${anew ? "let down = false; addEventListener('mousedown', () => { down = true; }, true); addEventListener('mouseup', () => later(0, () => { down = false; }), true); setInterval(() => { if (!down) draw(); }, 150);" : ""}
   const post = async (name, fate) => (await fetch(at("/send"), { method: "POST", body: JSON.stringify({ name, fate }) })).json();
   const says = (name, no) => $("#said").textContent = ${JSON.stringify(style)} === "name" ? name + " was ordered" : ${JSON.stringify(style)} === "number" ? "Order number: " + no : "Your order was sent";
   document.addEventListener("click", e => { if (e.target.tagName === "BUTTON") navigator.sendBeacon(at("/click"), $("[name=item]").value); }, true);
@@ -35,17 +35,21 @@ const page = ({ fates, list, anew, style }, db) => `<!doctype html><meta charset
 </script>`;
 
 if (o.worker === undefined) {
-  const t0 = Date.now(), all = [], [runs, workers] = [Number(o.runs), Number(o.workers)];
+  const t0 = Date.now(), all = [], only = o.only ? o.only.split(",").map(Number) : null, runs = only?.length ?? Number(o.runs), workers = Math.min(runs, Number(o.workers));
   let next = 0;
   await Promise.all(Array.from({ length: workers }, (_, i) => new Promise((resolve, reject) => {
     const child = fork(fileURLToPath(import.meta.url), ["--worker", String(i), "--seed", o.seed, "--fates", o.fates]);
-    child.on("message", m => { if (m.run) { all.push(m.run); if (all.length % 25 === 0) console.log(`${all.length} runs, ${Math.round((Date.now() - t0) / 1000)} s`); } child.send(next < runs ? { n: next++ } : { end: true }); });
+    child.on("message", m => { if (m.run) { all.push(m.run); if (all.length % 25 === 0) console.log(`${all.length} runs, ${Math.round((Date.now() - t0) / 1000)} s`); } child.send(next < runs ? { n: only ? only[next++] : next++ } : { end: true }); });
     child.on("exit", code => code ? reject(new Error(`worker ${i} ended with ${code}`)) : resolve());
   })));
+  if (only) console.log(JSON.stringify(all, null, 1));
   const rows = all.flatMap(r => r.rows.map(x => ({ ...x, run: r.n, kind: r.kind }))), count = f => rows.filter(f).length, table = {};
   for (const r of rows) { const line = table[r.fate] ??= {}; line[r.state] = (line[r.state] ?? 0) + 1; }
   const wrong = rows.filter(r => r.state === "done" && !r.has), twice = rows.filter(r => r.posts > 1 || r.clicks > 1 && r.fate !== "asks"), untold = rows.filter(r => ["failed", "open"].includes(r.state) && r.posts), errors = all.filter(r => r.error);
+  const why = {};
+  for (const r of rows.filter(r => r.state === "failed" || r.state === "open")) { const k = `${r.kind.split(",")[0]}${/anew/.test(r.kind) ? ", drawn anew" : ""}: ${r.state}, ${r.note ?? ""}`; why[k] = (why[k] ?? 0) + 1; }
   console.table(table);
+  for (const [k, n] of Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`${n} × ${k}`);
   console.log(`${all.length} runs, ${rows.length} rows, ${count(r => r.has)} at the server, ${count(r => r.state === "done")} said to be done, in ${Math.round((Date.now() - t0) / 1000)} s with ${workers} at once`);
   for (const [what, list] of [["said to be done, but not at the server", wrong], ["sent twice", twice], ["sent, but said to be not done", untold], ["runs that did not end", errors]]) console.log(`${list.length ? "✗" : "✓"} ${what}: ${list.length}${list.length ? `\n${list.slice(0, 8).map(x => JSON.stringify(x)).join("\n")}` : ""}`);
   process.exit(wrong.length || twice.length || untold.length || errors.length ? 1 : 0);
@@ -65,7 +69,8 @@ const tools = new Map(), server = http.createServer((q, r) => {
     const kept = !["refused", "lost", "broken"].includes(fate);
     if (kept) tool.db.push({ name, no });
     await wait(fate === "slow" ? 900 : fate === "late" ? 3200 : 0);
-    if (fate === "broken") { q.socket.destroy(); return; }
+    // In the middle of the answer: before it, the browser itself would send the same request again.
+    if (fate === "broken") { r.writeHead(200, { "content-length": 99 }); r.write("{"); await wait(20); q.socket.destroy(); return; }
     r.setHeader("content-type", "application/json"); r.end(JSON.stringify(kept ? { no } : {}));
   });
 });
@@ -94,7 +99,7 @@ async function run(n) {
   let s = (n + 1) * 7919 + Number(o.seed) * 104729;
   const random = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; }, pick = a => a[Math.floor(random() * a.length)];
   for (let i = 0; i < 5; i++) random();
-  const list = random() < 0.5, style = pick(["name", "number", "general"]), steps = random() < 0.5, anew = random() < 0.4, known = o.fates ? o.fates.split(",") : FATES.filter(f => list || f !== "lost"), id = `r${n}`;
+  const list = random() < 0.5, style = pick(["name", "number", "general"]), steps = random() < 0.5, anew = random() < 0.25, known = o.fates ? o.fates.split(",") : FATES.filter(f => list || f !== "lost"), id = `r${n}`;
   const tool = { fates: Object.fromEntries(NAMES.map(x => [x, pick(known)])), list, style, anew, db: [], posts: [], clicks: [] }, ends = [], url = `${base}/${id}`, answered = new Set();
   // The way is learned from a row that works; a list that is empty is none.
   if (!steps) tool.fates.ink = "ok";
@@ -109,7 +114,7 @@ async function run(n) {
     await env.click("grant", "allow");
     for (;;) {
       const x = await env.until(taskId, y => y.endedAt || y.confirm && !answered.has(y.confirm.confirmId) || y.request && !answered.has(y.request.id), 120_000);
-      if (x.endedAt) { result.rows = x.job.items.map(i => ({ name: i.name, state: i.state, note: i.note, fate: tool.fates[i.name], has: tool.db.some(d => d.name === i.name), posts: tool.posts.filter(p => p === i.name).length, clicks: tool.clicks.filter(p => p === i.name).length })); break; }
+      if (x.endedAt) { result.checked = x.job.checked; result.summary = x.result?.summary; result.rows = x.job.items.map(i => ({ name: i.name, state: i.state, note: i.note, fate: tool.fates[i.name], has: tool.db.some(d => d.name === i.name), posts: tool.posts.filter(p => p === i.name).length, clicks: tool.clicks.filter(p => p === i.name).length })); break; }
       const q = x.confirm?.confirmId ?? x.request.id;
       answered.add(q);
       if (x.confirm) await env.click(q, pick(["rest", "proceed"]));

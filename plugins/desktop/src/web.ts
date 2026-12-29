@@ -61,6 +61,8 @@ export async function planWeb(ctx: PluginContext, asked: { url: string; browser?
     ...(open ? { open: { title: open.title.slice(0, 120), ...(open.free ? {} : { why: open.why ?? "yours" }) } } : {}) };
 }
 
+const inDialog = (p: { status: string } & Partial<Page>) => !!p.elements?.some(e => e.role === "dialog" || e.in?.some(a => a.role === "dialog"));
+
 export class Web {
   tab = "";
   private timer: NodeJS.Timeout | undefined;
@@ -126,12 +128,20 @@ export class Web {
       // As he has it open, nothing is loaded. A dialog that is open there would be over everything (often left by a job that was stopped).
       if (first && !this.loaded) {
         const p = await this.see().catch(() => null);
-        if (p && "elements" in p && p.elements.some(e => e.role === "dialog" || e.in?.some(a => a.role === "dialog"))) { const again = await ask("open"); this.loaded = again.status === "ok" && again.navigated !== false; }
+        if (p && inDialog(p)) { const again = await ask("open"); this.loaded = again.status === "ok" && again.navigated !== false; }
       }
       return { status: "ok" };
     }
     if (r.status !== "site") throw new Error(`the job's page cannot be opened now (${r.status})`);
     return r;
+  }
+  /**
+   * The job was stopped in the middle of a row, and nothing of it was sent: a dialog PKM opened and filled in would stay over the page,
+   * and somebody might send it half done. The page is loaded anew. What the user typed there, or a tab they have now, stays.
+   */
+  async leaves(): Promise<void> {
+    if (!this.tab || await this.look() !== "ok" || !inDialog(await this.see())) return;
+    await this.call("open", { window: this.plan.window, url: this.plan.url, where: this.can("open") && this.plan.in !== "window" && !this.kept ? "open" : this.own ? "window" : "tab", ...(this.own && this.place ? { place: this.place } : {}) });
   }
   /** The page was loaded by the last `open`, not only used as it was. */
   loaded = true;

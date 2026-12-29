@@ -77,6 +77,15 @@ test("success is shown before the server has it, and one is lost: found out in t
   assert.equal(good.end.result.status, "done");
 });
 
+test("nobody saw the first row's answer, and the page lies about a later one: the list was read once, before both, so it is found out", { skip, timeout: 60_000 }, async t => {
+  const press = "(n, name) => { if (n !== 2) { post(name); keep(name); } if (n > 1) say(name + ' was ordered'); }";
+  const steps = [{ do: "open", url: `https://${SITE}/` }, { do: "fill", name: "Item", with: "{name}" }, { do: "submit", name: "Send order", then: "{name} was ordered", seconds: 1, shows: [{ label: "Item", name: "Item", is: "{name}" }] }];
+  const r = await run(t, tool(press).replace("</script>", "list();</script>"), ["ink", "paper"], [], { steps });
+  honest(r);
+  // The first is in the list after all: nobody has to look for it.
+  assert.deepEqual([r.states, r.end.job.checked.missing], [{ ink: "done", paper: "check" }, ["paper"]]);
+});
+
 test("the tool made two of one: said, and not repeated", { skip, timeout: 60_000 }, async t => {
   const r = await run(t, tool("async (n, name) => { await post(name); keep(name); if (n === 2) keep(name); say(name + ' was ordered'); }").replace("</script>", "list();</script>"), ["ink", "paper", "pens"], FIRST("ink was ordered"));
   honest(r);

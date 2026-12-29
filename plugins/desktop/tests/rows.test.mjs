@@ -160,6 +160,33 @@ test("moving the mouse and Esc twice interrupt nothing; Pause and Stop hold befo
   assert.ok(r);
 });
 
+test("stopped in the middle of a row: neither PKM's question nor the half filled dialog in the page stays; what the user has in the tab does", { skip }, async t => {
+  const dialogs = job => job.browser.page.locator("[role=dialog]").count(), ended = async job => { for (let i = 0; i < 200 && job.browser.jobs.size; i++) await wait(20); assert.equal(job.browser.jobs.size, 0); };
+  const stop = (job, id) => job.host.callTool("pkm.desktop", "desktop_task_stop", { taskId: id });
+  // While it is asked, and in the moment before the question is there.
+  for (const early of [false, true]) {
+    const job = await begin(t, ROWS.slice(0, 2)), id = await job.begin();
+    let stopping;
+    if (early) job.browser.before.point = async p => { if (p.kind === "review") stopping ??= stop(job, id); await stopping; };
+    await job.allow();
+    if (!early) { await job.review(); assert.equal(await dialogs(job), 1); stopping = stop(job, id); }
+    assert.equal((await job.over(id)).state, "stopped");
+    await stopping;
+    await ended(job);
+    await wait(200);
+    assert.notEqual((await state(job)).overlay.card?.kind, "approve");
+    assert.equal(await dialogs(job), 0, "no half dialog");
+    assert.deepEqual(await job.browser.sent(), []);
+  }
+  const job = await begin(t, ROWS.slice(0, 1)), id = await job.begin();
+  await job.allow();
+  await job.review();
+  job.browser.state = "user";
+  await stop(job, id);
+  await ended(job);
+  assert.equal(await dialogs(job), 1, "it is theirs now");
+});
+
 test("the user works in the job's tab: it pauses at that step until Resume, reads the page again and goes on; a hidden tab waits by itself", { skip }, async t => {
   const job = await begin(t, ROWS.slice(0, 1));
   let used = false;

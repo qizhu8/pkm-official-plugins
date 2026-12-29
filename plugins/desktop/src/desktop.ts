@@ -722,6 +722,8 @@ export class DesktopTask {
     this.watch?.end();
     if (this.final) return;
     const job = this.record.job, now = job?.items[this.item];
+    // What was pressed stays in sight, for the user to look at.
+    const half = state === "stopped" && !!now?.values && now.state === "working" && !now.sending && !now.pressed;
     if (job && now?.state === "working") {
       // In the middle of an item: what was done of it nobody knows here.
       Object.assign(now, { state: state === "done" ? "done" : job.steps ? now.sending ? "check" : "open" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
@@ -738,6 +740,7 @@ export class DesktopTask {
     // The user's own windows that PKM moved go back, when the task is over and not when somebody stopped it.
     const back = !this.emergency && (state !== "stopped" || reason.startsWith("not finished;"));
     this.wentBack = await this.link.request<{ putBack?: number }>("session.end", back ? { putBack: true } : {}, 8000).then(r => (r?.putBack ?? 0) > 0, () => false);
+    if (half) await this.web?.leaves().catch(error => this.ctx.log.warn(`closing the dialog of the stopped row: ${(error as Error).message}`));
     await this.web?.end();
     await this.releaseFrame();
     if (this.looks.n) this.ctx.log.info?.(`desktop task ${this.id}: ${this.looks.n} looks at the screen, ${Math.round(this.looks.ms / this.looks.n)} ms each`);
@@ -1505,6 +1508,7 @@ export class DesktopTask {
 
   /** Show the review (overlay card + task state) and wait for the decision. */
   private async confirm(v: Review, actions: Array<Record<string, unknown>>, pointers: number[]): Promise<{ decision: "proceed" | "stop"; by: string }> {
+    if (this.final) return { decision: "stop", by: "end" };
     const w = words(this.lang);
     const confirmId = `c${randomUUID().slice(0, 8)}`;
     const label = w.sensitive[v.kind ?? "unknown"] ?? v.kind ?? "";
@@ -1674,6 +1678,11 @@ export class DesktopTask {
       // The user's rule covers it, or forbids it.
       if (d.decision !== "approval-required") return d.decision === "allow" ? { answer: "once", by: "rule" } : { answer: "denied", by: (d.reasons ?? []).join("; ") };
       asked = { state: "asked", approval: d.approval?.id };
+    }
+    // Stopped while the question was prepared: it does not come up any more, here or in Needs You.
+    if (this.final) {
+      if (asked.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined);
+      return { answer: "end", by: "end" };
     }
     const known = Date.now(), confirmId = `c${randomUUID().slice(0, 8)}`, rest = !!this.record.job && this.record.job.items.some(i => i.state === "open");
     const answered = new Promise<Sent>(resolve => { this.sendDecision = resolve; });

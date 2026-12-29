@@ -33,8 +33,10 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
     if (task.watch && task.showPage) await task.watch.place();
     let rows = 0;
     const steps = task.record.job!.steps!, first = steps[0].do === "open" && !hasHole(steps[0].url) ? steps[0].url! : null, verify = steps.some(s => s.do === "submit") ? new Verify(task, web, lang, first) : null;
+    // Once: read again later, it would have the first rows in it, and nothing would be new in the end.
+    let begun = false;
     while (!task.final && task.nextItem()) {
-      if (!rows && verify) await verify.begin();
+      if (!begun) { begun = true; await verify?.begin(); }
       const row = task.current!, begins = task.record.job!.steps![0].do === "open";
       let work = new Row(task, web, lang, row.values!);
       for (;;) {
