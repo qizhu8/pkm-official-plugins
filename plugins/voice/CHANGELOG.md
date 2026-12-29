@@ -6,6 +6,7 @@
   Esc or another click stops; nothing is sent by it. Needs a PKM that has this microphone (after 5.1.44).
 - **Auto · 中 · EN** beside the microphone, also in the middle of a sentence. It is remembered.
 - With such a PKM the page **Talk** is gone. An older PKM keeps Talk and the call page.
+- In a call the model's effort can be chosen too, where PKM Chat offers it.
 - No sentence is lost when the model is slow or still loading. A quiet microphone is made louder.
 
 ## 0.3.0-beta.5

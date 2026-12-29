@@ -88,7 +88,7 @@ A PKM without the microphone in its inputs (5.1.44 and older) shows the page Tal
 - **A voice approves nothing.** What needs your click in a Chat needs it in a call too, and waits in Needs You. A Chat set to
   *Allow All* cannot be called. What you allowed for good before ("do not ask again") stays allowed.
 - **Hands-free** is off at first: others in the room are heard too.
-- **At the top right** is the model behind the call, its effort (set by the model) and its context: how much of the conversation it sees. Click to
+- **At the top right** is the model behind the call, its effort (to be chosen with a PKM that offers it) and its context: how much of the conversation it sees. Click to
   change model or context. It counts from the next answer and stays in this Chat; new Chats of a call begin with your last choice. Only your click
   changes it, never a word that is said. In a room each member has its own model, so there you see the member's name.
 - Beside it: the length of the call, its tokens, and its Copilot credits when the model reports them. Point at them for the details. Closing the page hangs up after 20 seconds.

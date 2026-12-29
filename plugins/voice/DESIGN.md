@@ -292,7 +292,8 @@ its own: it shows and changes the Chat's.
 
 - **Only the page's own message changes it** (`choose`, on the WebSocket that needs the one-time secret). What is heard goes to the Chat as a message
   and never comes here; there is no capability for agents or plugins.
-- **Effort is shown, not chosen**: it is the model's default, and PKM Chat has no setting for it yet.
+- **Effort** can be chosen where PKM Chat offers levels for the model (`models[].effort`); with an older one the model's own is shown. It belongs to one
+  model: another one begins with its own.
 - **How full**: what the last round of the last answer sent to the model, divided by the context in use. An answer with tools has several rounds; their sum
   would say too much.
 - **"All this model can"** stays that when the model changes, and a context larger than the new model's becomes its largest. `configure` cannot take

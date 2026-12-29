@@ -216,6 +216,22 @@ test("the model behind a call: the Chat's own setting, never more context than t
   assert.deepEqual([w.chat.contextWindow, w.saved], [128_000, { model: { provider: "p", id: "small" } }]);
   await w.brain.choose({ model: { provider: "p", id: "big" } });
   assert.equal(w.chat.contextWindow, 1_000_000);
+  // Effort: only where Chat offers levels. It belongs to one model; the model's own needs no setting.
+  assert.equal((await w.brain.setup()).efforts, undefined, "an older PKM Chat: shown, not chosen");
+  await assert.rejects(w.brain.choose({ effort: "low" }), /does not offer/);
+  const smart = chatPlugin({ id: "c", model: { provider: "p", id: "big" } }), bigger = smart.models.find(m => m.id === "big");
+  bigger.effort = { default: "medium", levels: [{ id: "low" }, { id: "medium" }, { id: "high", moreCredits: true }] };
+  assert.deepEqual([(await smart.brain.setup()).effort, (await smart.brain.setup()).efforts], ["medium", [{ id: "low", more: false }, { id: "medium", more: false }, { id: "high", more: true }]]);
+  await smart.brain.choose({ effort: "high" });
+  assert.deepEqual([smart.configured.at(-1), smart.saved.model, (await smart.brain.setup()).effort], [{ model: { provider: "p", id: "big", effort: "high" } }, { provider: "p", id: "big", effort: "high" }, "high"]);
+  assert.deepEqual((await smart.brain.forNew()).model, { provider: "p", id: "big", effort: "high" });
+  await smart.brain.choose({ context: 200_000 }); await smart.brain.choose({ model: { provider: "p", id: "big" } });
+  assert.equal(smart.chat.model.effort, "high", "the same model again keeps it");
+  await smart.brain.choose({ effort: "medium" });
+  assert.deepEqual(smart.chat.model, { provider: "p", id: "big" });
+  await assert.rejects(smart.brain.choose({ effort: "xhigh" }), /does not offer/);
+  await smart.brain.choose({ effort: "high" }); await smart.brain.choose({ model: { provider: "p", id: "small" } });
+  assert.deepEqual([smart.chat.model, (await smart.brain.setup()).effort], [{ provider: "p", id: "small" }, undefined]);
   // A model that is gone: the last one of PKM Chat, else Auto.
   w.saved = { model: { provider: "p", id: "gone" } };
   assert.deepEqual(await w.brain.forNew(), { model: null });
