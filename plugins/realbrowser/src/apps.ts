@@ -585,6 +585,8 @@ export class PluginApps {
       }
       if (how.full) this.full.add(app.browser); else if (how.full === false) this.full.delete(app.browser);
       if (!w) {
+        // Its windows are closing because PKM stops: whoever sees that and asks for a new one would leave a browser behind.
+        if (this.ended) throw refuse("NOT_READY", "PKM is stopping");
         w = await this.host.launch(ctx, { identity: app.browser, headless: true }, `plugin:${plugin}`);
         // The user was faster and has it as a window.
         if (!w.options.headless) return;

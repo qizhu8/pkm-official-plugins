@@ -120,43 +120,43 @@ test("a channel's thread, an answer by itself and a summary: mentions only, into
   for (const secret of [...SECRETS, "the minutes?", "launch plan", "Got it"]) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `"${secret}" is in the check`);
 });
 
-test("answers by PKM in a group and in a thread: a mention, half a minute, \u201cdon't send\u201d, then one that goes out", { skip, timeout: 400_000 }, async t => {
-  const { teams, tm, ask, phase, kernel, looked, arrived } = await connected(t, {});
+for (const where of ["group", "thread"]) test(`an answer by PKM in a ${where}: a mention, half a minute, \u201cdon't send\u201d, then one that goes out`, { skip, timeout: 280_000 }, async t => {
+  const { teams, tm, ask, kernel, looked, arrived } = await connected(t, {});
   const { chats } = await tm("chats"), group = chats.find(c => c.kind === "group" && c.name), channel = chats.find(c => c.name === "Contoso merger 7");
-  teams.happens({ id: channel.id, html: "<p>The launch plan</p>", mine: false });
-  // By its words, and by its link.
-  const [thread] = await until("the thread", async () => { const f = (await tm("find", { text: "launch pl" })).threads; return f.length && f; });
-  assert.deepEqual([thread.title, thread.id.startsWith(`${channel.id};messageid=`)], ["Contoso merger 7 \u203a The launch plan", true]);
-  const root = thread.id.split("=")[1], url = more => `https://teams.microsoft.com/l/message/${encodeURIComponent(channel.id)}/${root}?parentMessageId=${root}${more}`;
-  assert.deepEqual((await tm("find", { text: url("&tenantId=0f5cc6f1-1111-4222-8333-000000000002") })).link, { id: thread.id, kind: "channel", name: thread.title });
-  assert.equal((await tm("find", { text: url("&tenantId=0f5cc6f1-1111-4222-8333-000000000099") })).link.why, "other-company");
-  assert.equal((await tm("find", { text: `https://teams.microsoft.com/l/message/${encodeURIComponent(channel.id)}/1700000000001` })).link.missing, true);
-  const auto = { instruction: "Say that I got it.", waitSec: 40 };
-  const asked = tm("listen", { id: group.id, mode: "auto", confirm: true, auto });
+  let to = group.id, more = {};
+  if (where === "thread") {
+    teams.happens({ id: channel.id, html: "<p>The launch plan</p>", mine: false });
+    // By its words, and by its link.
+    const [thread] = await until("the thread", async () => { const f = (await tm("find", { text: "launch pl" })).threads; return f.length && f; });
+    assert.deepEqual([thread.title, thread.id.startsWith(`${channel.id};messageid=`)], ["Contoso merger 7 \u203a The launch plan", true]);
+    const root = thread.id.split("=")[1], url = more => `https://teams.microsoft.com/l/message/${encodeURIComponent(channel.id)}/${root}?parentMessageId=${root}${more}`;
+    assert.deepEqual((await tm("find", { text: url("&tenantId=0f5cc6f1-1111-4222-8333-000000000002") })).link, { id: thread.id, kind: "channel", name: thread.title });
+    assert.equal((await tm("find", { text: url("&tenantId=0f5cc6f1-1111-4222-8333-000000000099") })).link.why, "other-company");
+    assert.equal((await tm("find", { text: `https://teams.microsoft.com/l/message/${encodeURIComponent(channel.id)}/1700000000001` })).link.missing, true);
+    to = thread.id; more = { root };
+  }
+  const id = to.split(";")[0], asked = tm("listen", { id: to, mode: "auto", confirm: true, auto: { instruction: "Say that I got it.", waitSec: 40 } });
   await mayWrite(kernel, tm);
   await asked;
-  await tm("listen", { id: thread.id, mode: "auto", auto });
   await tm("auto", { from: "00:00", to: "00:00" });
-  for (const c of [group, channel]) teams.happens({ id: c.id, html: "<p>Hi</p>", mine: true, ...(c === channel ? { root } : {}) });
+  teams.happens({ id, html: "<p>Hi</p>", mine: true, ...more });
   await arrived(); await looked();
   await ask("reply", { text: '{"do":"send","text":"Got it, thanks.","why":"covered"}' });
-  for (const [c, more] of [[group, {}], [channel, { root }]]) {
-    teams.how({});
-    const say = html => teams.happens({ id: c.id, html, mine: false, mention: "me", ...more }), due = () => until("an answer with a clock", async () => (await tm("drafts")).drafts.find(d => d.state === "due"), 90_000);
-    say("<p>Alice, did you get it?</p>");
-    let d = await due();
-    await tm("draft.hold", { id: d.id });
-    await nothingFor(45);
-    let s = await tm("state");
-    assert.deepEqual([teams.sent.length, s.missed[0]?.state], [0, "draft"], "held back, and said to be unanswered");
-    say("<p>Alice, are you there?</p>");
-    await due();
-    s = await until("sent", async () => { const x = await tm("state"); return x.sent.some(y => y.name === s.missed[0].name) && x; }, 60_000);
-    assert.deepEqual([teams.sent.map(m => m.to), s.missed], [[c === group ? group.id : thread.id], []]);
-  }
+  teams.how({});
+  const say = html => teams.happens({ id, html, mine: false, mention: "me", ...more }), due = () => until("an answer with a clock", async () => (await tm("drafts")).drafts.find(d => d.state === "due"), 90_000);
+  say("<p>Alice, did you get it?</p>");
+  const d = await due();
+  await tm("draft.hold", { id: d.id });
+  await nothingFor(45);
+  let s = await tm("state");
+  assert.deepEqual([teams.sent.length, s.missed[0]?.state], [0, "draft"], "held back, and said to be unanswered");
+  say("<p>Alice, are you there?</p>");
+  await due();
+  s = await until("sent", async () => { const x = await tm("state"); return x.sent.some(y => y.name === s.missed[0].name) && x; }, 60_000);
+  assert.deepEqual([teams.sent.map(m => m.to), s.missed], [[to], []]);
   // For others: where and when, no text.
   const out = await ask("answers");
-  assert.deepEqual([out.sent.length, Object.keys(out.sent[0]).sort(), /Got it/.test(JSON.stringify(out))], [2, ["at", "by", "chat", "link"], false]);
+  assert.deepEqual([out.sent.length, Object.keys(out.sent[0]).sort(), /Got it/.test(JSON.stringify(out))], [1, ["at", "by", "chat", "link"], false]);
 });
 
 test("pictures in messages: the model sees them when the user wants it, by Teams' own id; nothing else of the page and nothing from elsewhere", { skip, timeout: 280_000 }, async t => {

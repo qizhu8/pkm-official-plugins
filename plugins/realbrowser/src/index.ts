@@ -2022,7 +2022,9 @@ export default definePlugin({
     if (viewSweeper) clearInterval(viewSweeper);
     for (const v of views.values()) void v.view.stop();
     views.clear();
-    await Promise.all([...windows.values()].map(w => w.kill().catch(() => undefined)));
+    // Also those that are just starting.
+    const late = [...starting.values()].map(p => p.then(w => w.kill()).catch(() => undefined));
+    await Promise.all([...[...windows.values()].map(w => w.kill().catch(() => undefined)), ...late]);
     windows.clear();
     for (const l of logs.values()) l.flush();
   },

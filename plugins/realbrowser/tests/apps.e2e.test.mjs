@@ -34,6 +34,11 @@ test("a browser that needs too much memory stays closed until the user opens it"
   assert.deepEqual([s.window, s.stopped.bytes, apps.keeps("b"), launched.length], ["closed", 3.2e9, false, 0]);
   await apps.open("pkm.x");
   assert.deepEqual([(await apps.state("pkm.x", false)).stopped, apps.keeps("b"), launched.length], [undefined, true, 1]);
+  // PKM stops: its window goes, and the plugin that sees that gets no new one.
+  apps.shutdown();
+  await window.close();
+  await assert.rejects(apps.open("pkm.x"), /stopping/);
+  assert.equal(launched.length, 1);
 });
 
 async function setup(t, options) {
