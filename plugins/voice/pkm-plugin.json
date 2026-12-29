@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.3.0-beta.4",
+  "version": "0.3.0-beta.5",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -227,6 +227,20 @@
               "en": "Parakeet TDT 0.6B v3 by NVIDIA, CC-BY-4.0. Needs about 1.5 GB of memory during a call.",
               "zh-hans": "NVIDIA 的 Parakeet TDT 0.6B v3，CC-BY-4.0。通话时约需 1.5 GB 内存。"
             }
+          },
+          {
+            "id": "nemotron",
+            "title": {
+              "en": "Arabic, Hindi, Turkish, Vietnamese, Norwegian and 23 more languages",
+              "zh-hans": "阿拉伯文、印地文、土耳其文、越南文、挪威文等 28 种语言"
+            },
+            "downloadBytes": 696415933,
+            "diskBytes": 822000000,
+            "seconds": 180,
+            "description": {
+              "en": "Nemotron 3.5 ASR Streaming by NVIDIA, OpenMDW-1.1. One model for many languages; in the languages of the other choices it makes more mistakes than they do. Needs about 1.2 GB of memory during a call.",
+              "zh-hans": "NVIDIA 的 Nemotron 3.5 ASR Streaming，OpenMDW-1.1。一个模型听懂很多语言；其他选项已有的语言，它听错的更多。通话时约需 1.2 GB 内存。"
+            }
           }
         ]
       }
@@ -340,18 +354,18 @@
     ]
   },
   "files": {
-    "dist/engine.js": "224c790a21bbdbe09f5c564389ed04268acefd968d57e0d01aad86d41c955c05",
-    "dist/index.js": "1daf180616d1c618dd656d5bb2429820c2b3f480f8bd35bce50ab0c13409f9b4",
+    "dist/engine.js": "596b4bca07de0457e771c8ab82d23c47f4e5820c0d7bf6fdc224641c0c463ce6",
+    "dist/index.js": "961b63c19bb1959c23ece58fda83c324c88ce1f3a3cc1e945c883ff5568bc273",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
     "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
-    "ui/call.html": "2c64dc501b35dc76af5d328810c3f30057e9f236de78f5215efb75982af314da",
-    "ui/call.js": "f73dba359572e96625ba6339d772f882be25d6cab71abf382f6e354d4e8f5e54",
+    "ui/call.html": "1ad734dccc3d8108692fbceb05f5d49c9f796815bd9d48427a56cdaea58a533f",
+    "ui/call.js": "efd58f8ed3ab6e42d07ddb0c3e7fdcdaa676946bfc613d87d14c49b17a96ae08",
     "ui/index.html": "70145e20847944f5ede78b7570ff476c1d115600226393d6b9fc3895cc743024",
-    "ui/locales/en.js": "d5167c4c27f058f0d88e38a014e47d2a9b688921577a1ac5ac544b2deaf444d7",
-    "ui/locales/zh-hans.js": "a312984a04b2e449fd48ad17a11a022a0072b0e91933a7d80a83f15416d9d29e",
-    "ui/models.js": "a640f378d520fa59f8ac269822d234422eb5a2cb311de242499606c457f28c04",
+    "ui/locales/en.js": "dd326b222fb421407d2ce704a5463cf973d2cd6ed1657dd5f944289aa3866584",
+    "ui/locales/zh-hans.js": "89aea06a3caf2a396439c8095efe0b46908a8532e9cde78b30495dd5d17e41e8",
+    "ui/models.js": "924041241a46fcffe471b4fcea71d09771c71a164fa2f525e11d382dd926198c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

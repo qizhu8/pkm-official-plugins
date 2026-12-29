@@ -94,7 +94,7 @@ export class Listener {
     this.sound.push(w);
     if (!this.deps.along) return;
     const turn = this.turn;
-    this.stream ??= this.deps.along(text => { if (turn === this.turn) this.words(text); });
+    this.stream ??= this.deps.along(text => { if (turn !== this.turn) return; if (this.read.windows) this.read.text = text; this.words(text); });
     this.stream.feed(w);
   }
   private words(text: string) { this.taker.words = join(this.done, text); if (this.taker.words) this.deps.on({ ev: "partial", text: this.taker.words }); }

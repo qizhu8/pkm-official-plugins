@@ -158,6 +158,7 @@ PKM.i18n.register("en", {
   "tk.unasked.ok": "Ask me first, and talk",
   "tk.last": "Last call: {name}, {time}, {n} Copilot credits.",
   "tk.last.free": "Last call: {name}, {time}.",
+  "vm.rough": "One model for many languages. In the languages of the other choices it makes more mistakes than they do.",
   "vm.voice": "Languages PKM speaks",
   "vm.voice.text": "PKM picks a voice that speaks the language of each sentence.",
   "vm.listen": "Languages PKM understands",

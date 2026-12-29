@@ -158,6 +158,7 @@ PKM.i18n.register("zh-hans", {
   "tk.unasked.ok": "先问我，开始通话",
   "tk.last": "上次通话：{name}，{time}，用了 {n} Copilot 额度。",
   "tk.last.free": "上次通话：{name}，{time}。",
+  "vm.rough": "一个模型听懂很多语言。其他选项已有的语言，它听错的更多。",
   "vm.voice": "PKM 会说的语言",
   "vm.voice.text": "每句话是什么语言，PKM 就用会说它的声音。",
   "vm.listen": "PKM 听得懂的语言",

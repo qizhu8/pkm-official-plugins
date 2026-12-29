@@ -143,7 +143,7 @@ export class Service {
   async models() {
     const listening = this.listening()?.id, speaking = this.speaking(), parts = catalog();
     const row = (m: Model) => { const own = parts.find(p => p.id === m.part)!, needed = partsOf(m), missing = needed.filter(p => !installed(this.ctx, p)), have = this.has(m);
-      return { id: m.id, use: m.use, languages: m.languages, installed: have, inUse: m.id === (m.use === "listen" ? listening : speaking), bytes: bytesOf(missing), megabytes: mb(bytesOf(have ? [own] : missing)), name: own.name, by: m.by, licence: own.licence, licenceUrl: m.licenceUrl, source: own.source, limits: m.limits === true }; };
+      return { id: m.id, use: m.use, languages: m.languages, installed: have, inUse: m.id === (m.use === "listen" ? listening : speaking), bytes: bytesOf(missing), megabytes: mb(bytesOf(have ? [own] : missing)), name: own.name, by: m.by, licence: own.licence, licenceUrl: m.licenceUrl, source: own.source, limits: m.limits === true, rough: m.rough === true }; };
     const host = this.host && await this.host.voices().catch(error => { this.hostFails(error); return []; });
     return { possible: possible(), offer: !this.settings.on && !this.settings.offered && !!speaking && (speaking !== "system" || !!host?.length), system: host ? { languages: [...new Set(host.flatMap(v => v.langs.map(codeOf)))], inUse: speaking === "system", problem: this.hostProblem } : null, models: MODELS.map(row) };
   }

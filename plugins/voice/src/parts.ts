@@ -86,6 +86,8 @@ export interface Model {
   part: Part["id"]; by: string; licenceUrl: string;
   /** The licence limits what it may be used for, and whoever passes it on has to say so: shown before the download. */
   limits?: boolean;
+  /** Others make fewer mistakes in the languages they have too (measured in DESIGN.md): said before the download. */
+  rough?: boolean;
 }
 export const MODELS: readonly Model[] = [
   { id: "x-asr", use: "listen", part: "asr", languages: ["zh", "en"], by: "X-ASR", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
@@ -93,8 +95,8 @@ export const MODELS: readonly Model[] = [
   { id: "parakeet", use: "listen", part: "parakeet", by: "NVIDIA", licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
     languages: ["en", "fr", "es", "de", "it", "pt", "ru", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "mt"] },
   // Only what NVIDIA calls ready without more training; Greek, Thai, Hebrew and others are in it, but not usable yet.
-  { id: "nemotron", use: "listen", part: "nemotron", by: "NVIDIA", licenceUrl: "https://openmdw.ai/license/1-1/",
-    languages: ["en", "ja", "ko", "fr", "es", "de", "it", "pt", "ru", "ar", "hi", "tr", "vi", "nl", "uk", "zh", "pl", "sv", "cs", "nb", "da", "bg", "fi", "hr", "sk", "hu", "ro", "et"] },
+  { id: "nemotron", use: "listen", part: "nemotron", by: "NVIDIA", licenceUrl: "https://openmdw.ai/license/1-1/", rough: true,
+    languages: ["ar", "hi", "tr", "vi", "nb", "en", "ja", "ko", "fr", "es", "de", "it", "pt", "ru", "nl", "uk", "zh", "pl", "sv", "cs", "da", "bg", "fi", "hr", "sk", "hu", "ro", "et"] },
   { id: "matcha", use: "voice", part: "tts", languages: ["zh", "en"], by: "dengcunqin", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
   { id: "supertonic", use: "voice", part: "supertonic", by: "Supertone", licenceUrl: "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE", limits: true,
     languages: ["ja", "ko", "fr", "es", "de", "en", "it", "pt", "ru", "ar", "hi", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "tr", "vi", "id"] },

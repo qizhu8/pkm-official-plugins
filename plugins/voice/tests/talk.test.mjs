@@ -40,7 +40,22 @@ test("the ear: the words are read during the pause, a long talk in parts, the bu
   hold.hold(true); sound(hold, 0, 10); hold.hold(false); await settle();
   assert.equal(out.at(-1).text, "", "silence is not given to the recognizer");
   assert.ok(Math.max(...sizes) < 60 * WINDOW);
-  assert.deepEqual(["検索する と、おそらく", "你好 。 这个 plugin 很好", "두 개 이상"].map(tidy), ["検索すると、おそらく", "你好。这个 plugin 很好", "두 개 이상"]);
+  assert.deepEqual(["検索する と、おそらく", "你好 。 这个 plugin 很好", "这是告别, 也是开始, right, ok", "두 개 이상"].map(tidy), ["検索すると、おそらく", "你好。这个 plugin 很好", "这是告别，也是开始，right, ok", "두 개 이상"]);
+});
+
+test("the ear with a model that streams: each sound once, words while one speaks, the sentence is settled in the pause", async () => {
+  const out = [], streams = [], whole = [];
+  const ear = new Listener({ voice: w => w[0] > 0, recognize: async () => { whole.push(1); return { text: "never" }; }, on: e => out.push(e), now: () => 0,
+    along: on => { const s = { windows: 0, settled: 0, closed: false, feed() { if (++s.windows % 10 === 0 && s.windows < 40) on(`${s.windows / 10} words`); }, settle: async () => { s.settled++; return { text: "one two three four five." }; }, close() { s.closed = true; } }; streams.push(s); return s; } }, "free");
+  const sound = (v, n) => { for (let i = 0; i < n; i++) ear.push(new Float32Array(WINDOW).fill(v)); };
+  sound(1, 33); await settle();
+  assert.deepEqual(out.map(e => e.text), [undefined, "1 words", "2 words", "3 words"]);
+  sound(0, 9); await settle(); sound(0, 14); await settle();
+  assert.deepEqual([out.at(-1).ev, out.at(-1).text, streams.length, streams[0].settled, streams[0].closed, whole.length], ["final", "one two three four five.", 1, 1, true, 0]);
+  // The button: settled when it goes up; nothing of the sentence before comes into the next one. A long talk is not cut in a word.
+  ear.setMode("hold"); ear.hold(true); sound(1, 1400); out.length = 0; ear.hold(false); await settle();
+  assert.deepEqual([out.map(e => e.ev), streams.length, streams[1].windows, streams[1].settled], [["final"], 2, 1400, 1]);
+  ear.hold(true); sound(1, 5); ear.drop(); assert.equal(streams[2].closed, true);
 });
 
 test("two or three sentences are said, the rest is on the screen; no code, lists or links; what came before the tools is not the answer", async () => {

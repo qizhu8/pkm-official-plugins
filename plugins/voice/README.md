@@ -35,6 +35,10 @@ uses the model at once. They are in Talk too.
 | Chinese, English, both in one sentence | 176 MB | 0.6 GB | 
 | Japanese, Korean, Cantonese, Chinese, English | 240 MB | 0.5 GB |
 | English, French, Spanish, German, Italian, Portuguese, Russian and 18 more languages of Europe | 672 MB | 1.2 GB |
+| Arabic, Hindi, Turkish, Vietnamese, Norwegian and 23 more, one model for all | 682 MB | 1.1 GB |
+
+Take the last one for a language the others do not have. For the rest it makes more mistakes than they do, most of all in Chinese and where Chinese
+and English mix (numbers in [DESIGN.md](DESIGN.md)).
 
 (The first download of each kind brings 12 to 14 MB more that all share.)
 
@@ -62,7 +66,10 @@ uses the model at once. They are in Talk too.
 - **A voice approves nothing.** What needs your click in a Chat needs it in a call too, and waits in Needs You. A Chat set to
   *Allow All* cannot be called. What you allowed for good before ("do not ask again") stays allowed.
 - **Hands-free** is off at first: others in the room are heard too.
-- The page shows the length of the call and its Copilot credits, when the Chat's model reports them. Closing the page hangs up after 20 seconds.
+- **At the top right** is the model behind the call, its effort (set by the model) and its context: how much of the conversation it sees. Click to
+  change model or context. It counts from the next answer and stays in this Chat; new Chats of a call begin with your last choice. Only your click
+  changes it, never a word that is said. In a room each member has its own model, so there you see the member's name.
+- Beside it: the length of the call, its tokens, and its Copilot credits when the model reports them. Point at them for the details. Closing the page hangs up after 20 seconds.
 
 ## What PKM says
 
@@ -104,6 +111,7 @@ asked, once), `blocked`, `off`, `silent`, `quiet`, `limited`, or `known` (the sa
 
 What is downloaded, by whom, and its licence (also in **Details** of each row): sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); X-ASR zh-en
 (Apache-2.0); SenseVoice Small by FunAudioLLM, Alibaba Group (FunASR Model License 1.1); Parakeet TDT 0.6B v3 by NVIDIA (CC-BY-4.0);
+Nemotron 3.5 ASR Streaming 0.6B by NVIDIA ([OpenMDW-1.1](https://openmdw.ai/license/1-1/)), converted for sherpa-onnx by csukuangfj;
 Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
 `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
