@@ -32,6 +32,8 @@ So a window keeps the one context it made at the first click.
 "Not known" (no answer in time, a window that went away) ends the search: silence is better than an echo. A window must ask for the words by
 an id that is given out once. The same event told by two machines has the same key and is said once in ten minutes.
 
+**VS Code's own Voice Mode and dictation** can use PKM as their backend on the same computer (prototype, off): [docs/VSCODE-VOICE.md](docs/VSCODE-VOICE.md).
+
 ## The voices
 
 Compared on 4 threads of a Threadripper 3960X. Errors: 24 sentences spoken, then written down by another model (Qwen3-ASR 0.6B). This measures

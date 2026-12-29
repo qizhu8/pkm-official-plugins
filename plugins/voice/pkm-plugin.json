@@ -72,7 +72,7 @@
         "raw.githubusercontent.com"
       ],
       "listen": [
-        "47880-47884",
+        "47880-47885",
         "ephemeral"
       ]
     }
@@ -410,7 +410,7 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "37e579c6b0337cbbdaad5ecca3804f89340df58365f71c025c786a470b47074f",
-    "dist/index.js": "a4c7f9f5351f9eba41f4323c6e086074ec165785d8398c9a179a3c3c7b8c2f4d",
+    "dist/index.js": "bd1a09471c04c33c1a21ebc95d9e744363c04f334654b6b2a39a5c175e3bff31",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
     "ui/app.js": "b70b6b392ce291747d5faf9d19a1b1e37ac3f078bdbccbc3e34f7e566b4f6c98",
     "ui/call-ask.js": "286f0082fff38a3ff6fea55452f30b7949d9e3527f8f490eda9a83034c59f666",

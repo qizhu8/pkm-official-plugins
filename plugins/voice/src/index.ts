@@ -29,6 +29,7 @@ import { Sources } from "./sources.js";
 import { speakerOf } from "./speakers.js";
 import { leveler, LocalVoice, MacHost, NoVoice, type Player, type Voice, type VoiceInfo, WindowsHost } from "./voices.js";
 import type { Wanted } from "./brain.js";
+import { VsCodeDoor } from "./vscode/door.js";
 import { fromWav, louder, msOf, resample, toWav, type Pcm } from "./wav.js";
 
 export interface Settings {
@@ -44,6 +45,8 @@ export interface Settings {
   spoken: Expect;
   /** Since 0.3.0-beta.2 all voices are equally loud and 60 % is where one begins. */
   leveled: boolean;
+  /** VS Code's own Voice Mode and dictation use PKM on this computer (src/vscode). Off until he switches it on. */
+  vscode?: { on: boolean; secret: string };
   /** The person who speaks, for each model. */
   speakers?: Partial<Record<Model["id"], string>>;
 }
@@ -85,6 +88,9 @@ export { bytesOf, catalog, install, modelOf, MODELS, partsOf, remove, untar } fr
 export { LocalVoice, MacHost, NoVoice, pick, WindowsHost } from "./voices.js";
 export { Leveler, limit, loudness, TARGET } from "./level.js";
 export { fromWav, louder, resample, toWav } from "./wav.js";
+export { addressOf, newSecret, VsCodeVoice, VSCODE_PORT } from "./vscode/service.js";
+export { settingsFor } from "./vscode/door.js";
+export { named, spokenAnswer, wish } from "./vscode/brain.js";
 
 export class Service {
   settings: Settings = DEFAULTS;
@@ -98,6 +104,7 @@ export class Service {
   /** Languages of the last thing said that nobody here speaks. */
   private missing: Lang[] = [];
   readonly calls: Calls;
+  readonly vscode: VsCodeDoor;
   private get assets() { return options.natural?.assets ?? path.join(this.ctx.pluginDir, "assets"); }
   readonly windows: Windows;
   readonly announcer: Announcer;
@@ -117,11 +124,12 @@ export class Service {
       : new LocalVoice(m, engine(m), () => this.settings.speakers?.[m.id]));
     for (const m of MODELS) if (m.use === "listen") this.ears.set(m.id, engine(m));
     this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), wanted: { get: () => this.settings.wanted, set: async wanted => { this.settings = { ...this.settings, wanted }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } }, takeBackMs: options.takeBackMs, holdMs: options.holdMs, joinMs: options.gatherMs });
+    this.vscode = new VsCodeDoor(ctx, () => this.callTools(), { get: () => this.settings.vscode, set: async vscode => { this.settings = { ...this.settings, vscode }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } });
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
       { can: lang => !!this.preview || !!this.localFor(lang), wav: async (text, lang) => toWav(this.preview?.text === text ? await this.preview.make() : await this.whole(this.localFor(lang)!, text, lang, this.settings.speed)).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
     this.announcer = new Announcer({
-      manners: () => this.settings, outputs: s => this.outputs(s, first), inCall: async () => this.calls.active || this.dictation ? true : this.host ? this.host.micInUse() : null, joinMs: options.joinMs,
+      manners: () => this.settings, outputs: s => this.outputs(s, first), inCall: async () => this.calls.active || this.dictation || this.vscode.talking ? true : this.host ? this.host.micInUse() : null, joinMs: options.joinMs,
       changed: () => void ctx.publish("voice.state", {}, { durable: false }).catch(() => undefined),
     });
     this.events = new Sources(ctx, async () => this.uiLang(), item => this.add(item), key => this.announcer.drop(key));
@@ -143,6 +151,7 @@ export class Service {
       // Until 0.2 there was one local voice.
       if (this.settings.voice as string === "local") this.settings.voice = "matcha";
       this.sources = src.value ?? [];
+      void this.vscode.open();
     })();
   }
   /** The language of PKM's pages, as the page last told it: PKM's shell keeps it in the window, no plugin can ask for it. */
@@ -514,7 +523,7 @@ export class Service {
   async state() {
     return {
       fallback: this.fallback,
-      settings: this.settings, now: this.announcer.now, problem: this.announcer.problem, needsClick: this.windows.needsClick,
+      settings: { ...this.settings, vscode: undefined }, now: this.announcer.now, problem: this.announcer.problem, needsClick: this.windows.needsClick,
       ...await this.models(), here: this.host ? { problem: this.hostProblem } : null, noVoice: this.missing,
       call: this.callState(), machines: await this.machines(), sources: this.sources.map(({ id, label, state }) => ({ id, label, state })),
       quietNow: within(this.settings.quiet, new Date().getHours() * 60 + new Date().getMinutes()), microphone: this.host && process.platform === "win32" ? "known" : "unknown", firstSoundMs: this.firstSoundMs,
@@ -524,7 +533,7 @@ export class Service {
   /** What a Chat answers in a call was just said there. */
   inCallWith(chatId: unknown) { const c = this.calls.active?.callee; return (c instanceof ChatCallee || c instanceof ManagerCallee) && c.id === chatId; }
   brief() { const now = this.announcer.now; return { now, silent: this.settings.silent, on: this.settings.on }; }
-  async dispose() { this.announcer.silence(); this.dictation?.end(); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop())]); }
+  async dispose() { this.announcer.silence(); this.dictation?.end(); await this.vscode.close(true); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop())]); }
 }
 
 const gb = (mb: number) => Math.ceil((mb + 400) / 1024);
@@ -721,6 +730,9 @@ export default definePlugin({
       "call.test": user((s, p) => s.openMicTest(p)),
       "call.state": user(s => s.callState()),
       "call.end": user(async s => { await s.calls.hangUp(); return s.callState(); }),
+      /** VS Code's own Voice Mode and dictation: `{ on }` switches it, `{ renew: true }` makes another address. Answers with the settings to put into VS Code. */
+      "vscode.state": user(s => s.vscode.state()),
+      "vscode.set": user((s, p) => s.vscode.set(p)),
       take: user((s, p) => s.windows.take(str(p.id, 80), str(p.window, 60), { audio: (p.can as Params)?.audio === true, any: (p.can as Params)?.any === true, langs: ((p.can as Params)?.langs as unknown[] ?? []).map(String).slice(0, 60) })),
       piece: user(async (s, p) => ({ piece: await s.windows.piece(str(p.id, 80), str(p.window, 60), Number(p.index)) })),
       report: user((s, p) => { s.windows.report(str(p.id, 80), str(p.window, 60), p.state === "started" ? "started" : p.state === "done" ? "done" : "failed", Number(p.index)); return {}; }),
