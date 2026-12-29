@@ -123,7 +123,9 @@ async function settingsOf(ctx: PluginContext): Promise<Settings> {
   const defaults = Object.fromEntries((ctx.manifest.contributes?.settings ?? []).map(s => [s.key, s.default])) as unknown as Settings;
   try {
     const { values } = await ctx.call<{ values: Partial<Settings> }>("pkm.settings", "values", { plugin: ctx.id }, { deadlineMs: 5000 });
-    return { ...defaults, ...values };
+    const all = { ...defaults, ...values };
+    // No setting makes PKM answer a check for people.
+    return { ...all, takeover: [...new Set([...all.takeover ?? [], "captcha"])] };
   } catch { return defaults; }
 }
 
