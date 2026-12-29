@@ -142,7 +142,8 @@ export class Call {
       this.back?.started();
       if (this.pending) { clearTimeout(this.pending.timer); if (!this.pending.quietly) this.send({ t: "pending", text: this.pending.text }); }
       this.talk.listenUp(); this.state();
-    } else if (e.ev === "partial") this.send({ t: "partial", text: join(this.pending?.text, e.text) });
+    } else if (e.ev === "flushed") return;
+    else if (e.ev === "partial") this.send({ t: "partial", text: join(this.pending?.text, e.text) });
     else {
       this.hearing = false;
       this.send({ t: "partial", text: "" });

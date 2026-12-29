@@ -16,6 +16,12 @@ import { Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 /** `asr` and `tts`: a folder and how the model in it is loaded. */
 export interface Paths { runtime: string; vad?: string; asr?: { kind: "x-asr" | "sense-voice" | "parakeet"; dir: string }; tts?: { kind: "matcha" | "supertonic"; dir: string } }
 
+/** The settings of the recognizer for an expected language. */
+let config: (language: string) => object;
+/** Only SenseVoice can be told what to expect; it takes that at once, without loading again. */
+function expect(language: unknown) {
+  if (recognizer && paths.asr?.kind === "sense-voice") addon.offlineRecognizerSetConfig(recognizer, config(/^(?:zh|en|ja|ko|yue)$/.test(String(language)) ? String(language) : "auto"));
+}
 let addon: any, recognizer: any, voice: any, front: Front | null = null, paths: Paths, threads = 4;
 /** Of Supertonic: more steps, clearer and slower (measured in DESIGN.md). */
 const STEPS = Number(process.env.PKM_VOICE_STEPS) || 5;
@@ -30,10 +36,11 @@ async function load(p: Paths, n: number) {
   const make = async () => {
     if (!p.asr) return;
     const at = (f: string) => path.join(p.asr!.dir, f), tokens = at("tokens.txt");
-    recognizer = await addon.createOfflineRecognizerAsync({ featConfig: { sampleRate: RATE, featureDim: 80 }, modelConfig: { ...model, tokens,
-      ...(p.asr.kind === "sense-voice" ? { senseVoice: { model: at("model.int8.onnx"), language: "auto", useInverseTextNormalization: 1 } }
-        : p.asr.kind === "parakeet" ? { transducer: { encoder: at("encoder.int8.onnx"), decoder: at("decoder.int8.onnx"), joiner: at("joiner.int8.onnx") }, modelType: "nemo_transducer" }
+    config = language => ({ featConfig: { sampleRate: RATE, featureDim: 80 }, modelConfig: { ...model, tokens,
+      ...(p.asr!.kind === "sense-voice" ? { senseVoice: { model: at("model.int8.onnx"), language, useInverseTextNormalization: 1 } }
+        : p.asr!.kind === "parakeet" ? { transducer: { encoder: at("encoder.int8.onnx"), decoder: at("decoder.int8.onnx"), joiner: at("joiner.int8.onnx") }, modelType: "nemo_transducer" }
         : { transducer: { encoder: at("encoder-epoch-99-avg-1.int8.onnx"), decoder: at("decoder-epoch-99-avg-1.onnx"), joiner: at("joiner-epoch-99-avg-1.int8.onnx") } }) } });
+    recognizer = await addon.createOfflineRecognizerAsync(config("auto"));
   };
   const speak = async () => {
     if (!p.tts) return;
@@ -147,6 +154,8 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
     case "hold": return listener?.hold(m.down === true);
     case "speaking": if (listener) listener.speaking = m.on === true; return;
     case "drop": return listener?.drop();
+    case "flush": await listener?.flush(); return send({ ev: "flushed", id: m.id });
+    case "language": return expect(m.lang);
     case "close": listener?.drop(); listeners.delete(m.id); return;
     case "say": {
       const n = m.n as string, group = String(m.group ?? n);

@@ -43,16 +43,21 @@ export class Listener {
 
   setMode(mode: "free" | "hold") { if (mode !== this.mode) { this.mode = mode; this.drop(); } }
   /** Forget what was heard so far (mute, mode change, hang up). */
-  drop() { this.turn++; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
+  drop() { this.turn++; this.line = []; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
 
   push(samples: Float32Array) {
     if (this.mode === "hold" && !this.held) return;
     let all = samples;
     if (this.left.length) { all = new Float32Array(this.left.length + samples.length); all.set(this.left); all.set(samples, this.left.length); }
     let i = 0;
-    for (; i + WINDOW <= all.length; i += WINDOW) this.window(all.slice(i, i + WINDOW));
+    for (; i + WINDOW <= all.length; i += WINDOW) this.line.push(all.slice(i, i + WINDOW));
     this.left = all.slice(i);
+    this.follow();
   }
+  /** Sound that came while a sentence was being finished: the next one begins after it, however slow the recognizer is. */
+  private line: Float32Array[] = [];
+  private follow() { while (this.line.length && !this.finishing) this.window(this.line.shift()!); }
+  private finishing = 0;
 
   hold(down: boolean) {
     if (this.mode !== "hold" || down === this.held) return;
@@ -60,6 +65,13 @@ export class Listener {
     this.held = false;
     if (this.spoke) void this.finish(0); else { this.drop(); this.deps.on({ ev: "final", text: "", audioMs: 0, pauseMs: 0, asrMs: 0 }); }
   }
+
+  /** Dictation is stopped: what was said until now is a sentence, without waiting for a pause. Resolves when its text was given. */
+  async flush(): Promise<void> {
+    while (this.finishing) await this.ending;
+    if (this.mode === "free" && this.taker.talking) { const pause = this.taker.pause; this.taker.reset(); await this.finish(pause); }
+  }
+  private ending: Promise<void> = Promise.resolve();
 
   private window(w: Float32Array) {
     const voice = this.deps.voice(w);
@@ -121,7 +133,8 @@ export class Listener {
     this.busy = work;
   }
 
-  private async finish(pauseMs: number) {
+  private finish(pauseMs: number): Promise<void> { this.finishing++; return this.ending = this.finishNow(pauseMs).finally(() => { this.finishing--; this.follow(); }); }
+  private async finishNow(pauseMs: number) {
     const turn = this.turn, windows = this.sound.length, began = this.now(), quiet = Math.floor(pauseMs / WINDOW_MS);
     const audioMs = Math.round(Math.max(0, windows - quiet) * WINDOW_MS);
     const sound = this.samples(Math.max(1, windows - Math.max(0, quiet - 8)));

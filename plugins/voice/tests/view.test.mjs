@@ -42,38 +42,6 @@ for (const [name, state, locale, width, where] of [["server", STATES.server, "en
     await shots(page, name, width);
   });
 
-const partners = { chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }], rooms: [{ id: "r1", name: "Design", members: [{ name: "Bob", agent: false }, { name: "Ada", agent: true }] }] };
-for (const [width, locale] of [[900, "en-US"], [340, "zh-CN"]])
-  test(`Talk, ${width} px: whom to call, and who answers aloud in a room; the address when PKM cannot open the browser`, { skip: needsBrowser }, async t => {
-    const calls = [], page = await openView(t, ui, { width, locale, file: "talk.html", capability: (_c, method, args) => { calls.push([method, args]); return method === "call.partners" ? partners : method === "call.open" ? { url: "http://127.0.0.1:47880/#c=abc" } : { active: null, last: { name: "Diary", seconds: 75, usage: { input: 1200, output: 34 } }, listen: listening.listen }; } });
-    await page.locator("#last", { hasText: "1:15" }).waitFor();
-    assert.equal(await page.locator("#memberRow").isVisible(), false);
-    await page.locator("#who").selectOption("room:r1");
-    assert.equal(await page.locator("#member").inputValue(), "Ada", "an agent answers, not a person");
-    await page.locator("#open").click();
-    await page.locator("#link", { hasText: "47880" }).waitFor();
-    const { look, ...asked } = calls.find(c => c[0] === "call.open")[1];
-    assert.deepEqual([asked.target, look.kind], [{ kind: "room", id: "r1", member: "Ada" }, "vscode-dark"]);
-    assert.equal(await overflow(page), 0);
-    await shots(page, `talk-${width}`, width, 640);
-  });
-
-test("Talk with a Chat that has Allow All: one question in PKM before anything opens", { skip: needsBrowser }, async t => {
-  const calls = [], page = await openView(t, ui, { width: 900, locale: "en-US", file: "talk.html", capability: (_c, method, args) => method === "call.partners" ? partners : method === "call.open" ? (calls.push(args), args.askFirst ? { url: "http://127.0.0.1:47880/#c=abc" } : { ask: "allow-all", name: "Diary" }) : { active: null, listen: listening.listen } });
-  await page.locator("#who option", { hasText: "Weekly report" }).waitFor({ state: "attached" });
-  await page.locator("#who").selectOption("chat:c1");
-  await page.locator("#open").click();
-  await page.getByText("Let this Chat ask you first?").waitFor();
-  await shots(page, "talk-unasked", 900, 640);
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await page.waitForTimeout(200);
-  assert.deepEqual([calls.length, await page.locator("#linkRow").isVisible()], [1, false], "Cancel: nothing opens, nothing changes");
-  await page.locator("#open").click();
-  await page.getByRole("button", { name: "Ask me first, and talk" }).click();
-  await page.locator("#link", { hasText: "47880" }).waitFor();
-  assert.deepEqual(calls.map(c => c.askFirst === true), [false, false, true]);
-});
-
 const MODEL = { id: "x-asr", use: "listen", languages: ["zh", "en"], installed: false, inUse: false, bytes: 187_257_918, megabytes: 187, name: "X-ASR", by: "x", licence: "Apache-2.0", licenceUrl: "https://example.org/l", source: "https://example.org/s", limits: false };
 /** Settings › Voice, where the size has become `bytes` since the page was loaded. */
 async function changed(t, bytes, more = {}) {

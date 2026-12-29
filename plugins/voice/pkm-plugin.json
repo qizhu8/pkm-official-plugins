@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "语音"
   },
-  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.3.0-beta.4",
+  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can dictate: click the microphone in PKM Chat's input and your words appear in it. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+  "version": "0.4.0-beta.1",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -117,17 +117,17 @@
         "zh-hans": "朗读回复或文字，可以暂停、停止、调整速度。"
       },
       {
-        "en": "Talk with a Chat or a Chatroom room, as on the phone. The call page opens in your browser.",
-        "zh-hans": "像打电话一样和一个对话或聊天室说话。通话页面在你的浏览器里打开。"
+        "en": "Dictate: click the microphone in PKM Chat's input, your words appear in it.",
+        "zh-hans": "语音输入：点一下 PKM 对话输入框里的麦克风，你说的话就会变成文字。"
       }
     ],
     "why": {
-      "en": "Everything is spoken and heard on your own machines. No cloud. The microphone is open only on the call page, during a call you started.",
-      "zh-hans": "听和说都在你自己的机器上完成，不用云服务。只有你自己发起的通话页面才会使用麦克风。"
+      "en": "Everything is spoken and heard on your own machines. No cloud. The microphone opens only when you click it, and you see that it is open.",
+      "zh-hans": "听和说都在你自己的机器上完成，不用云服务。只有你点了麦克风它才会打开，开着时看得见。"
     },
     "next": {
-      "en": "Settings › Voice: switch it on and press Say something. Talk: choose a Chat and press Talk.",
-      "zh-hans": "在 设置 › 语音 里打开它，再按“说一句”。在“通话”里选一个对话，按“通话”。"
+      "en": "Settings › Voice: switch it on and press Say something. In PKM Chat: click the microphone and speak.",
+      "zh-hans": "在 设置 › 语音 里打开它，再按“说一句”。在 PKM 对话里点一下麦克风，直接说话。"
     },
     "steps": [
       {
@@ -185,8 +185,8 @@
           "zh-hans": "语音识别（可选）"
         },
         "description": {
-          "en": "To talk instead of type in a call. Choose by language. From huggingface.co and registry.npmjs.org, checked against fixed checksums. On a server you also need a voice above to hear answers.",
-          "zh-hans": "通话时用说的代替打字。按语言选择。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。在服务器上还需要上面的声音才能听到回答。"
+          "en": "To speak instead of type. Choose by language. From huggingface.co and registry.npmjs.org, checked against fixed checksums.",
+          "zh-hans": "用说的代替打字。按语言选择。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。"
         },
         "seconds": 60,
         "cpu": "low",
@@ -247,18 +247,10 @@
         }
       },
       {
-        "kind": "view",
-        "id": "talk",
-        "text": {
-          "en": "Talk: call a Chat or a room.",
-          "zh-hans": "通话：打给一个对话或聊天室。"
-        }
-      },
-      {
         "kind": "background",
         "text": {
-          "en": "Nothing runs until something is said or you call. The voice and listening end about two minutes later.",
-          "zh-hans": "没有要说的、也没有通话时什么都不运行。之后约两分钟，语音进程结束。"
+          "en": "Nothing runs until something is said or you click the microphone. The voice and listening end about two minutes later.",
+          "zh-hans": "没有要说的、你也没点麦克风时，什么都不运行。用完约两分钟后，语音进程结束。"
         }
       }
     ],
@@ -290,18 +282,6 @@
         "group": "settings",
         "entry": "ui/index.html",
         "icon": "unmute",
-        "preview": true
-      },
-      {
-        "id": "talk",
-        "title": "Talk",
-        "titles": {
-          "zh-hans": "通话"
-        },
-        "location": "main",
-        "group": "agentify",
-        "entry": "ui/talk.html",
-        "icon": "mic",
         "preview": true
       }
     ],
@@ -346,8 +326,8 @@
     ]
   },
   "files": {
-    "dist/engine.js": "6c2fe357dc6fa23fc0e396bd8e69dbb5bb8eb06a745af9f33cb57e38ab3ae2cb",
-    "dist/index.js": "5754c953754a7032b8e841c94851b49eca3aba5a17fa4a59d1259fd4161b0dd9",
+    "dist/engine.js": "262157fc79f44b0e8f9aa27e8cf6677a6c96b17b081a9ffae4e41e70f8265ed4",
+    "dist/index.js": "5b991fd3c97aa27de600d6792ff24a1cec9e0f66a07e5db89c22d8d19d066eee",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
     "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
     "ui/call-ask.js": "286f0082fff38a3ff6fea55452f30b7949d9e3527f8f490eda9a83034c59f666",
@@ -362,8 +342,6 @@
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
-    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/talk.html": "39ab2b271db08b490b0e6109903deb261bf89dbbb4797d97bb86261544ceca17",
-    "ui/talk.js": "0ffe2c948af448d28d0897cf50b36c23feec3281fcf473c66bc877020f5eb4de"
+    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc"
   }
 }

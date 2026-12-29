@@ -8,8 +8,8 @@ import type { Paths } from "./main.js";
 import type { Heard } from "./listen.js";
 
 export interface Sound { pcm: Buffer; rate: number; ms: number; madeMs: number }
-export type EarEvent = { ev: "start" } | /** The process ended: no more from this one. */ { ev: "gone" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
-export interface Ear { push(pcm16: Uint8Array): void; mode(mode: "free" | "hold"): void; hold(down: boolean): void; /** PKM's own voice is playing. */ speaking(on: boolean): void; drop(): void; close(): void }
+export type EarEvent = { ev: "start" } | /** The process ended: no more from this one. */ { ev: "gone" } | /** All that was said before `flush` has its text. */ { ev: "flushed" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
+export interface Ear { push(pcm16: Uint8Array): void; mode(mode: "free" | "hold"): void; hold(down: boolean): void; /** PKM's own voice is playing. */ speaking(on: boolean): void; drop(): void; /** The end, without waiting for a pause: answered by `flushed`. */ flush(): void; /** What to expect from now on; "auto": the model finds out. For all ears of this model. */ language(lang: string): void; close(): void }
 /** The models take about two seconds to load: worth keeping for the next sentence, not for the next hour. */
 const IDLE_MS = 90_000;
 const outside = new AsyncResource("pkm.voice.engine");
@@ -95,7 +95,7 @@ export class Engine {
     this.send({ op: "open", id, mode, turn: options });
     return {
       push: pcm => this.send({ op: "sound", id }, pcm), mode: m => this.send({ op: "mode", id, mode: m }), hold: down => this.send({ op: "hold", id, down }),
-      speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), close: () => { this.ears.delete(id); this.send({ op: "close", id }); this.touch(); },
+      speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), flush: () => this.send({ op: "flush", id }), language: lang => this.send({ op: "language", id, lang }), close: () => { this.ears.delete(id); this.send({ op: "close", id }); this.touch(); },
     };
   }
   async say(text: string, options: { group?: string; speed?: number; lang?: string; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang }, undefined, options.on); }
