@@ -166,7 +166,7 @@ export class Jobs {
   }
   /** The user stopped agents in this browser (`job:<id>`, as `shown` names it). */
   stop(id: string) { const job = this.jobs.get(id.replace(/^job:/, "")); if (job) void this.end(job, "the user stopped it"); }
-  closeAll() { for (const job of [...this.jobs.values()]) void this.end(job, "PKM stops"); }
+  async closeAll() { await Promise.all([...this.jobs.values()].map(job => this.end(job, "PKM stops"))); }
   /** For My browser: jobs that may use a browser now. */
   shown() {
     return [...this.jobs.values()].filter(j => this.live(j)).flatMap(j => [...new Set([...j.windows.values()].map(w => w.identity.id))]

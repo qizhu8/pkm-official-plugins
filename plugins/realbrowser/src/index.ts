@@ -23,7 +23,7 @@ import { parseSite, SiteApprovals, siteOf } from "./sites.js";
 import { accountOf, adopt, type Program, programId, programOf, programs, signsInByItself, used } from "./programs.js";
 import { appLimit, browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, judgeApp, measure, occupied, SETTLED_MS } from "./memory.js";
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
-import { BrowserWindow, languagesFile } from "./window.js";
+import { BrowserWindow, languagesFile, type HandedOver } from "./window.js";
 import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
@@ -276,6 +276,22 @@ interface LaunchRequest { identity: string; headless?: boolean; url?: string; ag
   /** A restarted browser keeps its window id (grants and agents name it) and gets its pages back. */
   windowId?: string }
 
+/** What the rest of this plugin has to do with a window that is open. */
+function wire(ctx: PluginContext, w: BrowserWindow) {
+  windows.set(w.id, w);
+  w.access = () => accessUntil(w);
+  w.onAccessOver = () => void refreshAccess();
+  w.onEye = (tab, want) => { try { hideTab(w, tab, want === "hide"); } catch { /* the tab is gone */ } };
+  w.onHidden = () => noteHidden(w);
+  w.onTabs = () => jobs.look();
+  if (!w.options.headless) void pidOf(w).then(() => jobs.look());
+  w.label.place = placeOf(ctx) ?? w.label.place;
+  w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
+  if (w.hiddenBefore) setTimeout(() => { if (w.alive) noteHidden(w); }, 16_000).unref?.();
+  w.activity = logOf(w.identity.id);
+  w.onClosed(() => onWindowClosed(ctx, w));
+}
+
 async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise<BrowserWindow> {
   let identity = store.get(p.identity);
   if (p.url !== undefined && !navigable(p.url)) throw fail("url must be http(s) or about:blank");
@@ -319,18 +335,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
       const w = await BrowserWindow.launch(ctx, identity, ready.path, ready.profile, {
         headless: !!p.headless, eye: !p.headless, plain: !!p.headless && !!apps.ownerOf(identity.id), passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
       }, bridge, p.windowId, { labelled: true, hiddenBefore: fs.existsSync(hiddenFile(identity.id)) });
-      windows.set(w.id, w);
-      w.access = () => accessUntil(w);
-      w.onAccessOver = () => void refreshAccess();
-      w.onEye = (tab, want) => { try { hideTab(w, tab, want === "hide"); } catch { /* the tab is gone */ } };
-      w.onHidden = () => noteHidden(w);
-      w.onTabs = () => jobs.look();
-      if (!p.headless) void pidOf(w).then(() => jobs.look());
-      w.label.place = placeOf(ctx) ?? w.label.place;
-      w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
-      if (w.hiddenBefore) setTimeout(() => { if (w.alive) noteHidden(w); }, 16_000).unref?.();
-      w.activity = logOf(identity.id);
-      w.onClosed(() => onWindowClosed(ctx, w));
+      wire(ctx, w);
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
       await apps.launched(w);
@@ -367,6 +372,55 @@ async function openPages(w: BrowserWindow, { urls, active, hidden }: Pages) {
   }
   const front = w.listTabs()[active];
   if (urls.length > 1 && front) await w.activate(front.targetId).catch(() => undefined);
+}
+
+/**
+ * An update of this plugin while browsers are open. PKM starts the new version in the same run of PKM and leaves the programs of
+ * the old one running: they are taken over as they are, with everything the user is signed in to. What cannot go on is opened again.
+ */
+interface Handover { pkm: number; windows: HandedOver[]; again: Array<{ identity: string; pages: Pages }> }
+const handoverFile = (ctx: PluginContext) => path.join(ctx.dataDir, "handover.json");
+async function handOver(ctx: PluginContext) {
+  const file: Handover = { pkm: process.ppid, windows: [], again: [] };
+  await Promise.all([...windows.values()].map(async w => {
+    if (!apps.ownerOf(w.identity.id)) {
+      const h = await w.letGo().catch(() => null);
+      if (h) { file.windows.push(h); return; }
+      if (w.alive && !w.options.headless) file.again.push({ identity: w.identity.id, pages: pagesOf(w) });
+    }
+    await w.kill().catch(() => undefined);
+  }));
+  if (file.windows.length || file.again.length) fs.writeFileSync(handoverFile(ctx), JSON.stringify(file), { mode: 0o600 });
+}
+/** Returns the identities whose windows go on. */
+async function takeOver(ctx: PluginContext): Promise<Set<string>> {
+  let file: Handover | null = null;
+  try { file = JSON.parse(fs.readFileSync(handoverFile(ctx), "utf8")); } catch { /* nothing was open */ }
+  fs.rmSync(handoverFile(ctx), { force: true });
+  const { processes } = await ctx.call<{ processes: Array<{ process: string; running: boolean }> }>("pkm.process", "list", {}, { deadlineMs: 5000 }).catch(() => ({ processes: [] })), kept = new Set<string>();
+  const running = new Set(processes.filter(p => p.running).map(p => p.process)), same = file?.pkm === process.ppid;
+  const on = (same ? file!.windows : []).filter(h => running.delete(h.process));
+  for (const h of on) {
+    kept.add(h.identity);
+    // Only when this version runs may it read what the browser says. Whoever wants this browser until then waits.
+    const taken = new Promise(r => setTimeout(r, 20)).then(() => BrowserWindow.adopt(ctx, store.get(h.identity), h)).then(w => {
+      wire(ctx, w);
+      audit.append({ actor: "system", op: "window.kept", identity: h.identity, window: w.id, outcome: "done", detail: { why: "update" } });
+      void refreshAccess();
+      return w;
+    });
+    starting.set(h.identity, taken);
+    void taken.catch(error => ctx.log.warn(`a window could not go on after the update: ${(error as Error).message}`)).finally(() => starting.delete(h.identity));
+  }
+  // Nobody holds these any more.
+  for (const process of running) await ctx.call("pkm.process", "kill", { process, signal: "KILL" }, { deadlineMs: 5000 }).catch(() => undefined);
+  if (same && file!.again.length) setTimeout(() => {
+    for (const { identity, pages } of file!.again) {
+      reopen.set(identity, pages);
+      void launch(ctx, { identity }, "system").catch(error => { reopen.delete(identity); ctx.log.warn(`a window could not be opened again after the update: ${(error as Error).message}`); });
+    }
+  }, 500);
+  return kept;
 }
 
 /** What PKM did with a hidden browser on its own, for its Details. */
@@ -1973,13 +2027,15 @@ function computerSession(id: unknown): { w: BrowserWindow; targetId: string } {
  * with the kernel (the launcher's pipe closed), but private identities, agent uploads, downloads and the injected
  * microphone file are still on disk. At activation no window of this plugin runs, so all of them are leftovers.
  */
-async function sweepLeftovers(ctx: PluginContext) {
-  for (const i of store.list().filter(x => x.burn)) {
+async function sweepLeftovers(ctx: PluginContext, kept: Set<string>) {
+  for (const i of store.list().filter(x => x.burn && !kept.has(x.id))) {
     try { store.delete(i.id); } catch { /* already gone */ }
     await ctx.call("pkm.secrets", "delete", { key: secretKey(i.id) }, { deadlineMs: 5000 }).catch(() => undefined);
     audit.append({ actor: "system", op: "identity.burned", identity: i.id, outcome: "done", detail: { leftover: true } });
   }
-  fs.rmSync(path.join(ctx.dataDir, "windows"), { recursive: true, force: true });
+  const left = path.join(ctx.dataDir, "windows");
+  if (!kept.size) fs.rmSync(left, { recursive: true, force: true });
+  for (const name of (() => { try { return fs.readdirSync(left); } catch { return []; } })()) if (!kept.has(name)) fs.rmSync(path.join(left, name), { recursive: true, force: true });
   for (const name of (() => { try { return fs.readdirSync(recordingsDir(ctx)); } catch { return []; } })())
     if (name.endsWith(".wav.part")) fs.rmSync(path.join(recordingsDir(ctx), name), { force: true });
 }
@@ -2015,7 +2071,8 @@ export default definePlugin({
     // Profiles from before 0.8.1 get their owner noted once; nothing in them is touched.
     for (const i of store.list()) if (!i.profileOf && used(store.profileDir(i.id))) store.update(i.id, adopt(ctx.dataDir, i, store.profileDir(i.id)));
     await apps.load();
-    await sweepLeftovers(ctx).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
+    const kept = await takeOver(ctx);
+    await sweepLeftovers(ctx, kept).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshAccess(); }, 5000);
     sweeper.unref?.();
     tender = setInterval(() => { tending ??= tendHidden(ctx).catch(error => ctx.log.warn(`hidden browsers: ${(error as Error).message}`)).finally(() => { tending = null; }); }, CHECK_MS);
@@ -2034,13 +2091,17 @@ export default definePlugin({
   },
   async deactivate() {
     apps.shutdown();
-    jobs.closeAll();
+    await jobs.closeAll();
     if (sweeper) clearInterval(sweeper);
     if (tender) clearInterval(tender);
     if (viewSweeper) clearInterval(viewSweeper);
     for (const v of views.values()) void v.view.stop();
     views.clear();
-    await Promise.all([...windows.values()].map(w => w.kill().catch(() => undefined)));
+    // Nothing an agent was allowed outlives this version.
+    for (const g of grantsShown()) grants.revoke({ id: g.id });
+    permitted.clear();
+    await refreshAccess().catch(() => undefined);
+    if (current) await handOver(current);
     windows.clear();
     for (const l of logs.values()) l.flush();
   },

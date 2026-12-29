@@ -825,7 +825,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "d41de85e06774170a878776663d4137f4393042efd908783285cf9954cc6a1e3",
+    "dist/index.js": "4273c46901b911fe86496c1f52085c2a4366dbebd65929fd8b20c412bd31606b",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
     "extension/eye48.png": "1a893bae3fc9263a9e4a9c875346c06755eaeacd236e269bab8134677d090ac7",
