@@ -223,15 +223,18 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   let told: string[] = [];
   /** Of an item without recorded steps: what the page or the window said before its submit, and how often "done" was not believed. */
   let sent: { before: string | null; row: Row | null; refused: number } = { before: null, row: null, refused: 0 };
-  /** Null: the item may be called done. Else what the model has to do; `check`: nobody saw that it worked. */
+  /** Null: the item may be called done. Else what the model has to do; `check`: nobody saw that it worked; `failed`: nothing was sent. */
   const unproven = async (proof: unknown): Promise<string | null> => {
     const item = task.current;
-    if (!task.record.job || !item || !task.submitted || sent.row?.answer) return null;
+    if (!task.record.job || !item || sent.row?.answer) return null;
+    // Something was sent for another item: then for this one, too, or it is not done.
+    if (!task.submitted) return !task.record.job.items.some(i => i !== item && i.pressed) ? null : ++sent.refused > 2 ? "failed" : "not accepted: nothing was submitted for this item, but for another one of this job. Do the rest of it, or call done with status failed and say why it cannot be done";
     const text = clean(proof, 300), pattern = proofOf(text, valuesOf(item)), page = sent.row && text ? await seePage(task) : null;
-    const ok = !text ? false : sent.row ? !!page && !!sent.row.proven(page.text, pattern)
+    const found = !text ? null : sent.row ? page && sent.row.proven(page.text, pattern)
       // Another window may be in front by now, which always showed the name: the words have to say more than that.
-      : sent.before !== null && /\p{L}{3}/u.test(pattern.replace(/\{[^{}]*\}/g, "")) && !!evidence(tree.full(), [sent.before], pattern, valuesOf(item), item, task.record.job.items, false);
-    if (ok) return null;
+      : sent.before !== null && /\p{L}{3}/u.test(pattern.replace(/\{[^{}]*\}/g, "")) ? evidence(tree.full(), [sent.before], pattern, valuesOf(item), item, task.record.job.items, false) : null;
+    // The page's own number, which is then no proof for another item.
+    if (found) { if (found.got) item.got = found.got; return null; }
     return ++sent.refused > 2 ? "check" : `not accepted: something was submitted for this item, so done needs proof: words that are there now, that were not there before the submit, and that are about this item (its name, or a number of its own). ${text ? `“${text}” is not that. ` : ""}Look; never submit again. If nothing says that it worked, call done with status check`;
   };
   const begin = (item: { goal: string; note: string } | null) => {
@@ -303,7 +306,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (args.status === "done") {
             const why = await unproven(args.proof);
             if (task.final) return "ended";
-            if (why === "check") Object.assign(args, { status: "check", summary: textOf(lang).web.unseen });
+            if (why === "check" || why === "failed") Object.assign(args, { status: why, summary: textOf(lang).web[why === "check" ? "unseen" : "notSent"] });
             else if (why) { words = true; return why; }
           }
           // Of a job only this item is over; the next one starts afresh.
@@ -504,7 +507,10 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           const r = !actions.length ? { status: "failed", results: [], reason: "act needs actions" } as ActV2Result
             : await task.timed("act", task.plan(actions, intent, tree, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined));
           acted = r.status === "completed";
-          if (!was && task.submitted) sent.before = text;
+          if (!was && task.submitted) {
+            sent.before = text;
+            if (task.current) task.current.pressed = true;
+          }
           const page = actions.findLast(a => a.type === "open" && a.target);
           if (acted && page) opened = String(page.target);
           outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;

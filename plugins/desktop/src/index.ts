@@ -311,7 +311,7 @@ export function createPlugin(options: Options = {}) {
     return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}), ...(task.timesAsked.count ? { asked: { times: task.timesAsked.count, slowestSeconds: Math.round(task.timesAsked.slowest / 100) / 10 } } : {}),
       ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : q.type === "more" ? { type: "keep-going", why: q.why, done: q.done, left: q.left } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
-      ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, ...i }) => i) } } : {}),
+      ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, pressed: _p, sent, ...i }) => task.final && sent ? { ...i, sent } : i), ...(r.job.checked && task.final ? { checked: r.job.checked } : {}) } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
       ...(r.usage.calls ? { usage: { ...(r.time ? { seconds: Object.fromEntries(Object.entries(r.time).map(([k, v]) => [k, Math.round(v / 100) / 10])) } : {}), steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
         outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
@@ -429,7 +429,12 @@ export function createPlugin(options: Options = {}) {
           // What it needs somebody for, if anything: a step that was done is no reason to answer.
           const needs = () => { const { state, request, confirm, banner } = task.record; return state === "running" || task.waitsForUser ? "" : JSON.stringify([state, request?.id, confirm?.confirmId, banner?.kind]); };
           const until = Date.now() + wait;
-          for (let had = needs(), now = had; !task.final && Date.now() < until && (now === had || !now); had = now, now = needs()) await task.waitChange(until - Date.now());
+          for (let had = needs(), now = had; !task.final && Date.now() < until; now = needs()) {
+            if (!now || now === had) { had = now; await task.waitChange(until - Date.now()); continue; }
+            // Between an answer and going on it is paused for a moment.
+            await new Promise(r => setTimeout(r, 250));
+            if (needs() === now) break;
+          }
         }
         return summary(task);
       },

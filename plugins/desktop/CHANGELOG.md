@@ -11,9 +11,15 @@
 - **Any table job, without exact steps**: give the goal, the table and what must be right. The model does the first row, you look it through,
   PKM does the others without a model. Pages, Windows programs and both in one row. What is different is said at once with both values.
 - **Your open page is used first** instead of another tab (Real Browser 0.9.2-beta.8), or a window of its own that you can watch.
+- **Done means done.** A row is done only when the page says so for this very row after the click; else it is *to check*, never sent again. At
+  the end the tool's own list is compared, and what is missing or there twice is said. Lists of items without steps need proof now, too.
+- **VS Code no longer takes PKM for a screen reader** (*Screen Reader Optimized*, sounds): only windows the task works in are asked for their
+  elements, only while it runs. The card says when a task needs such a program.
+- A stopped job leaves neither its question nor a half filled dialog in the page.
 - **You drive, PKM assists.** A send, post, submit or delete now waits for your click: **the countdown that went on by itself is gone**, and so is
   its setting. When PKM needs you, Windows tells you at once, and a click leads there; sign-ins and checks for humans in a page, too.
-- `desktop_task`: `job.right`, `job.way`, rows without steps. `desktop_task_status`: `list`, `asked`, `items[].calls` (0: no model was needed).
+- `desktop_task`: `job.right`, `job.way`, rows without steps. `desktop_task_status`: `list`, `asked`, `items[].calls` (0: no model was needed);
+  `waitSeconds` returns when it ends or somebody is needed, not at each step.
   `pkm.desktop`: `ways.list`, `ways.forget`. Settings *Where a job works*, *Remember how a job was done*. Desktop helper rebuilt and re-pinned.
 
 ## 0.6.0-beta.6
