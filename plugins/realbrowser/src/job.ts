@@ -32,8 +32,6 @@ export interface JobHost {
   /** The user took this tab over in My browser. */
   taken(w: BrowserWindow, tab: string): boolean;
   handBack(w: BrowserWindow, tab: string): void;
-  /** Kinds of pages that are the user's (sign-in and the like). */
-  takeover(): Promise<string[]>;
   audit(entry: { actor: string; op: string; identity?: string; window?: string; tab?: string; outcome: string; detail?: unknown }): void;
   changed(): void;
 }
@@ -343,7 +341,7 @@ export class Jobs {
             const host = hostOf((await d.info()).url);
             if (host && !job.sites.has(host)) return { status: "site" as const, site: host };
             const found = await d.detect();
-            if (found && (await this.host.takeover()).includes(found.kind)) { this.untilDone(job, tab, t, found.kind); return { status: "handoff" as const, kind: found.kind }; }
+            if (found) { this.untilDone(job, tab, t, found.kind); return { status: "handoff" as const, kind: found.kind }; }
           }
           return fn(d, t);
         });

@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
-  "version": "0.10.0-beta.1",
+  "version": "0.10.0-beta.2",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -94,6 +94,9 @@
       },
       {
         "topic": "pkm.permission.changed"
+      },
+      {
+        "topic": "settings.changed"
       }
     ]
   },
@@ -858,52 +861,6 @@
         "maximum": 365
       },
       {
-        "key": "confirm",
-        "title": "Agent actions that need your confirmation",
-        "titles": {
-          "zh-hans": "需要你确认的智能体操作",
-          "es": "Acciones de agentes que requieren tu confirmación",
-          "ja": "確認が必要なエージェントの操作",
-          "ko": "확인이 필요한 에이전트 작업",
-          "fr": "Actions des agents qui demandent votre confirmation",
-          "de": "Agentenaktionen, die deine Bestätigung brauchen",
-          "pt-br": "Ações de agentes que precisam da sua confirmação",
-          "it": "Azioni degli agenti che richiedono la tua conferma",
-          "ru": "Действия агентов, требующие вашего подтверждения",
-          "ar": "إجراءات الوكلاء التي تحتاج إلى تأكيدك"
-        },
-        "type": "array",
-        "default": [
-          "submit",
-          "send",
-          "purchase",
-          "delete"
-        ]
-      },
-      {
-        "key": "takeover",
-        "title": "Pages that hand the tab back to you",
-        "titles": {
-          "zh-hans": "将标签页交还给你的页面",
-          "es": "Páginas que te devuelven la pestaña",
-          "ja": "タブをあなたに戻すページ",
-          "ko": "탭을 다시 사용자에게 넘기는 페이지",
-          "fr": "Pages qui vous rendent l'onglet",
-          "de": "Seiten, die dir den Tab zurückgeben",
-          "pt-br": "Páginas que devolvem a guia para você",
-          "it": "Pagine che ti restituiscono la scheda",
-          "ru": "Страницы, возвращающие вкладку вам",
-          "ar": "الصفحات التي تُعيد علامة التبويب إليك"
-        },
-        "type": "array",
-        "default": [
-          "login",
-          "mfa",
-          "captcha",
-          "payment"
-        ]
-      },
-      {
         "key": "maxGrantMinutes",
         "title": "Longest agent access you can grant at once (minutes)",
         "titles": {
@@ -1021,7 +978,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "a1d938aa14180296f3531cadb6331cd97664a274586a43864c0d399e44c30fc0",
+    "dist/index.js": "fa74ae3ba82ca5e3495bf5ab96a5d0d2607d467abe6619c00dcce1318fd04d5d",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
@@ -1140,16 +1097,8 @@
         "kind": "tool",
         "id": "open_window",
         "text": {
-          "en": "Agents see the names of your browsers; they open, read and use one only after you allow it (My browser › Agents, or when they ask).",
-          "zh-hans": "智能体能看到你的浏览器名称；只有你允许后（我的浏览器 › 智能体，或在它们请求时），它们才能打开、读取和使用。"
-        }
-      },
-      {
-        "kind": "setting",
-        "id": "confirm",
-        "text": {
-          "en": "Which agent actions you confirm first (submit, send, purchase, delete).",
-          "zh-hans": "哪些智能体操作需要你先确认（提交、发送、购买、删除）。"
+          "en": "Agents see the names of your browsers; they open, read and use one only after you allow it (My browser › Agents, or when they ask). You are always asked before one submits, sends, buys or deletes something.",
+          "zh-hans": "智能体能看到你的浏览器名称；只有你允许后（我的浏览器 › 智能体，或在它们请求时），它们才能打开、读取和使用。提交、发送、购买或删除之前总会先询问你。"
         }
       },
       {

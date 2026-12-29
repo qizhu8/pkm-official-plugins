@@ -34,7 +34,7 @@ import { asAgent, asPkm, currentCall, newTabPage, orElse, refused, type Call } f
 import { control, tabHidden, WORDS, type By, type Permit } from "./control.js";
 import { Jobs, type JobHost } from "./job.js";
 import { openPages as openTabs, protectedBy } from "./pages.js";
-import { attentionOwner } from "@pkm/sdk/contracts/attention";
+import { attentionOf, attentionOwner, type AttentionItem } from "@pkm/sdk/contracts/attention";
 import { Attend, type Need } from "./attend.js";
 import { stopsHere } from "./resultspage.js";
 import { Search, type SearchSettings } from "./search.js";
@@ -43,7 +43,7 @@ import { onlyThis, Permissions } from "./permission.js";
 import { hiddenWindows, pidOf, type HiddenHost } from "./hidden.js";
 import type { Place } from "./badge.js";
 
-interface Settings extends SearchSettings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; confirm: string[]; takeover: string[]; maxGrantMinutes: number }
+interface Settings extends SearchSettings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; maxGrantMinutes: number }
 
 const fail = (message: string, code?: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), code ? { code } : {}, extra);
 const actorOf = (call: CallInfo) => call.actor ?? (call.caller ? `plugin:${call.caller}` : "user:local");
@@ -100,7 +100,6 @@ const jobHost: JobHost = {
   driver: (w, tab) => driverOf(w, tab).driver,
   taken: (w, tab) => handoffs.get(`${w.id}:${tab}`)?.kind === "user",
   handBack: (w, tab) => { if (handoffs.get(`${w.id}:${tab}`)?.kind === "user") handoffs.delete(`${w.id}:${tab}`); },
-  takeover: async () => (await settingsOf(current)).takeover,
   audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
   changed: () => { void current.publish("realbrowser.access.changed", {}, { durable: false }).catch(() => undefined); },
 };
@@ -123,9 +122,7 @@ async function settingsOf(ctx: PluginContext): Promise<Settings> {
   const defaults = Object.fromEntries((ctx.manifest.contributes?.settings ?? []).map(s => [s.key, s.default])) as unknown as Settings;
   try {
     const { values } = await ctx.call<{ values: Partial<Settings> }>("pkm.settings", "values", { plugin: ctx.id }, { deadlineMs: 5000 });
-    const all = { ...defaults, ...values };
-    // No setting makes PKM answer a check for people.
-    return { ...all, takeover: [...new Set([...all.takeover ?? [], "captcha"])] };
+    return { ...defaults, ...values };
   } catch { return defaults; }
 }
 
@@ -593,6 +590,34 @@ async function enterHandoff(ctx: PluginContext, w: BrowserWindow, key: string, k
   return h;
 }
 
+/**
+ * Until 0.9 two settings could switch off, for ever, that he is asked before something is submitted, sent, bought or deleted, and that
+ * sign-ins, codes, payments and checks are his. The rule "the user drives, PKM assists" leaves no such setting: both are gone and
+ * always on. Who had taken something away is told once, in one sentence, with what to use instead.
+ */
+const GONE: Record<string, Record<string, [string, string]>> = {
+  confirm: { submit: ["submits", "提交"], send: ["sends", "发送"], purchase: ["buys", "购买"], delete: ["deletes", "删除"] },
+  takeover: { login: ["signs in", "登录"], mfa: ["enters a code", "输入验证码"], payment: ["pays", "付款"], captcha: ["gets past a check for people", "通过真人验证"] },
+};
+const ALWAYS = "pkm.realbrowser/always-asked";
+async function dropOldSettings(ctx: PluginContext) {
+  // What was stored comes back with `settings.changed`, once: then it is gone there too.
+  for (const key of Object.keys(GONE)) await ctx.call("pkm.settings", "reset", { key: `${ctx.id}/${key}` }, { deadlineMs: 10_000 }).catch(() => undefined);
+}
+async function wasSwitchedOff(ctx: PluginContext, key: string, previous: unknown) {
+  const words = GONE[key.replace(`${ctx.id}/`, "")];
+  if (!words || !Array.isArray(previous)) return;
+  const off = Object.keys(words).filter(k => !previous.includes(k));
+  if (!off.length) return;
+  audit.append({ actor: "system", op: "setting.restored", outcome: "done", detail: { key, restored: off } });
+  const list = (i: 0 | 1, and: string, comma: string) => off.map(k => words[k][i]).join(comma).replace(new RegExp(`${comma}([^${comma.trim()}]*)$`), `${and}$1`);
+  const en = `PKM asks you again before an agent ${list(0, " or ", ", ")}: no setting can switch that off any more, so that nothing happens without you.`, zh = `智能体${list(1, "或", "、")}之前，PKM 会再次询问你：任何设置都不能再关闭它，这样没有你就不会发生任何事。`;
+  const instead = { en: "For fewer questions, allow it on the question itself for one task or for a time, or click “OK for the rest” in a job.", "zh-hans": "想少被询问：在询问时选择允许用于一个任务或一段时间，或在任务中点击“其余都可以”。" };
+  await attentionOf(ctx).raise({ key: ALWAYS, view: "pkm.realbrowser/browser", severity: "info", requiresAction: true, reason: { en: en.slice(0, 200), "zh-hans": zh }, todo: instead,
+    ask: { kind: "continue", title: { en: "Asking is on again", "zh-hans": "已恢复询问" }, essence: { en, "zh-hans": zh }, from: { name: { en: "Real Browser", "zh-hans": "真实浏览器" } }, context: [{ type: "text", text: instead }],
+      actions: [{ id: "ok", label: { en: "OK", "zh-hans": "好的" }, style: "plain", remote: "tap", detailsFirst: false }] } } as AttentionItem);
+}
+
 const attend = new Attend({
   ctx: () => current,
   front: async (window, tab) => { const w = windowOf(window); if (w.options.headless || !w.tabs.has(tab)) return false; await asPkm(() => w.front(tab)); return true; },
@@ -846,7 +871,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
       const key = text.includes("\n") || isEnter(keys) ? "enter" as const : text.includes(" ") || keys.some(k => /^( |space)$/i.test(k)) ? "space" as const : null;
       if (key) c = await d.classify({ key }).catch(orElse(null));
     }
-    if (c?.risky && c.kind && settings.confirm.includes(c.kind)) risky.push({ index, c });
+    if (c?.risky && c.kind) risky.push({ index, c });
   }
   if (risky.length) {
     const { url } = await d.info();
@@ -903,7 +928,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
       results[index].status = "done";
       if (pageChanging) {
         const found = await d.detect();
-        if (found && settings.takeover.includes(found.kind)) {
+        if (found) {
           const handoff = await enterHandoff(ctx, w, key, found.kind, `${found.kind} page detected`, d);
           audit.append({ actor: actorOf(call), op: "act", identity: w.identity.id, window: w.id, tab: targetId, outcome: "handoff", detail: { kind: found.kind } });
           return { status: "handoff", handoff, results };
@@ -2220,6 +2245,8 @@ export default definePlugin({
     for (const i of store.list()) if (!i.profileOf && used(store.profileDir(i.id))) store.update(i.id, adopt(ctx.dataDir, i, store.profileDir(i.id)));
     await apps.load();
     const kept = await takeOver(ctx);
+    // When this version runs: PKM delivers its events only then.
+    setTimeout(() => void dropOldSettings(ctx), 500).unref?.();
     await sweepLeftovers(ctx, kept).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshAccess(); }, 5000);
     sweeper.unref?.();
@@ -2227,6 +2254,7 @@ export default definePlugin({
     tender.unref?.();
   },
   events: {
+    "settings.changed": async (event: PkmEvent<{ key?: string; plugin?: string; previous?: unknown }>, ctx) => { if (event.payload?.plugin === ctx.id) await wasSwitchedOff(ctx, String(event.payload.key), event.payload.previous); },
     "pkm.permission.changed": async (event: PkmEvent<{ id?: string; state?: string; asker?: string }>) => {
       const by = permissions.changed(event.payload ?? {});
       if (by) permissionOver(by);
@@ -2272,7 +2300,7 @@ export default definePlugin({
     "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.realbrowser.control": controlApi(),
     "pkm.realbrowser.job": jobs.api(),
-    "pkm.attention.owner": attentionOwner<PluginContext>(a => attend.respond(a)),
+    "pkm.attention.owner": attentionOwner<PluginContext>(async (a, ctx) => a.key === ALWAYS ? (await attentionOf(ctx).clear(ALWAYS), { state: "done" }) : attend.respond(a)),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {
       plan: async (_p: unknown, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return cleanupPlan(ctx); },

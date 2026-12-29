@@ -241,9 +241,9 @@ identity's activity timeline.
 Errors are tool results with `isError` and `{error, code, needs? | hint?}`: `ACCESS_REQUIRED`, `NO_WINDOW`,
 `INVALID_ARGUMENT`, `AUDIO_NOT_ENABLED`, `NO_SPEECH_PROVIDER`, `NO_ELEMENT`, `NOT_AVAILABLE`, `NO_DISPLAY`, `FAILED`.
 
-Rules (as `pkm.browser`): submit/send/purchase/delete-like actions (`confirm` setting) return
+Rules (as `pkm.browser`): submit/send/purchase/delete-like actions (always; no setting switches it off) return
 `approval-required` until the user approves through the kernel decision point (`pkm.authorize`, action
-`realbrowser.submit`, bound to the preview); login, MFA, captcha and payment pages (`takeover` setting) put the tab in
+`realbrowser.submit`, bound to the preview); login, MFA, captcha and payment pages (always) put the tab in
 `handoff` until the user resumes it in the view. Agents never get saved passwords: only `http(s)`/`about:blank` are
 navigable (no `chrome://`), snapshots mask password fields, there is no script evaluation tool.
 
@@ -283,8 +283,8 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 
 ## Settings
 
-`ipEcho`, `engineMirror` (machine; the pinned SHA-256 still decides), `recordingRetentionDays` (7), `confirm`,
-`takeover`, `maxGrantMinutes` (240).
+`ipEcho`, `engineMirror` (machine; the pinned SHA-256 still decides), `recordingRetentionDays` (7),
+`maxGrantMinutes` (240), and for web search `searchEngine`, `searchAddress`, `searchBrowser`, `searchesPerHour` (60).
 
 ## Data
 

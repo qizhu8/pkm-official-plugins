@@ -8,6 +8,9 @@
   seller as the page itself states them, with the time. Only reading: nothing is filled in, sent or bought.
 - **What only you can do is told at once** in Needs You: a check for people, a cookie question, a sign-in, a code, a payment. *Show me* leads to the page. PKM never
   does it for you and never gets around it; it notices when you are done and goes on.
+- **You are always asked before something is submitted, sent, bought or deleted**, and sign-ins, codes, payments and checks are always yours. The two
+  settings that could switch this off are gone; what was switched off is on again, and PKM tells you once. For fewer questions: allow it for a task or
+  a time on the question itself, or *OK for the rest* in a job.
 - Click into the search tab and it is yours: PKM lets go at once.
 - What you search for is only in that browser's own history. PKM's list says how many searches, not which.
 

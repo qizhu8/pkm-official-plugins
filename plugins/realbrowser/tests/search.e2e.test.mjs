@@ -69,7 +69,7 @@ async function open(t, set = {}) {
   const tool = async (name, args, actor = COPILOT) => { const r = await k.call("tools.call", { name: `pkm.realbrowser/${name}`, arguments: args, actor, deadlineMs: 60_000 }), b = JSON.parse(r.content[0].text); return r.isError ? { ...b, failed: b.code } : b; };
   const allow = async (actor = COPILOT) => { const a = await tool("web_search", { query: "x" }, actor); assert.equal(a.status, "approval-required", JSON.stringify(a)); await k.call("approvals.decide", { id: a.approvalId, decision: "approve" }); await until(async () => (await rb("state")).grants.some(g => g.id === `search:${actor}` || g.from === "search"), "allowed"); return a; };
   const needs = async () => (await call("pkm.attention", "list", { asks: true })).items.filter(i => i.owner === "pkm.realbrowser");
-  return { k, rb, call, tap, id, port, state, tool, allow, needs, setting, tabs: async () => (await rb("state")).windows[0]?.tabs ?? [], brief: r => r.results.map(h => [h.kind, h.title, h.url?.replace(`:${port}`, "") ?? null]) };
+  return { scratch, k, rb, call, tap, id, port, state, tool, allow, needs, setting, tabs: async () => (await rb("state")).windows[0]?.tabs ?? [], brief: r => r.results.map(h => [h.kind, h.title, h.url?.replace(`:${port}`, "") ?? null]) };
 }
 
 describe("web search", { concurrency: true }, () => {
@@ -164,5 +164,28 @@ test("he takes the search tab: PKM lets go at once, and the next search has a ta
   const over = await tool("web_search", { query: "four" });
   assert.equal(over.failed, "SEARCH_LIMIT");
   assert.match(over.error, /3 searches an hour/);
+});
+
+test("no setting switches off that he is asked (rule 5): what was taken away is back after the update, and he is told once", options, async t => {
+  const p = await open(t), { k, call } = p, old = path.join(p.scratch, "old"), now = JSON.parse(fs.readFileSync(path.join(pluginDir, "pkm-plugin.json"), "utf8")), install = (dir, m) => { for (const f of Object.keys(m.files)) fs.cpSync(path.join(pluginDir, f), path.join(dir, f)); fs.writeFileSync(path.join(dir, "pkm-plugin.json"), JSON.stringify(m)); return k.call("plugins.install", { path: dir, bundled: true }); };
+  // As in 0.9: both settings are there, and he took "submit" away.
+  await install(old, { ...now, version: "98.0.0", contributes: { ...now.contributes, settings: [...now.contributes.settings, { key: "confirm", title: "c", type: "array", default: ["submit", "send", "purchase", "delete"] }, { key: "takeover", title: "t", type: "array", default: ["login", "mfa", "captcha", "payment"] }] } });
+  await p.rb("state");
+  await new Promise(r => setTimeout(r, 1000));
+  await call("pkm.settings", "set", { key: "pkm.realbrowser/confirm", value: ["send", "purchase", "delete"] });
+  await call("pkm.settings", "set", { key: "pkm.realbrowser/takeover", value: ["login", "mfa", "captcha", "payment"] });
+  await install(path.join(p.scratch, "new"), { ...now, version: "99.0.0" });
+  await p.rb("state");
+  const [n] = await until(async () => { const l = await p.needs(); return l.length && l; }, "he is told");
+  assert.match(n.ask.essence.en ?? n.ask.essence, /asks you again before an agent submits: no setting/);
+  assert.match(JSON.stringify(n.todo), /for one task or for a time/);
+  assert.equal((await call("pkm.settings", "values", { plugin: "pkm.realbrowser" })).values.confirm, undefined);
+  // Put aside with one click, and not said again at the next start.
+  await k.call("capabilities.call", { capability: "pkm.attention", method: "respond", params: { key: n.key, version: n.ask.version, action: "ok", requestId: "test-0001" }, userAction: true });
+  assert.deepEqual(await p.needs(), []);
+  await install(path.join(p.scratch, "newer"), { ...now, version: "99.0.1" });
+  await p.rb("state");
+  await new Promise(r => setTimeout(r, 1500));
+  assert.deepEqual(await p.needs(), []);
 });
 });
