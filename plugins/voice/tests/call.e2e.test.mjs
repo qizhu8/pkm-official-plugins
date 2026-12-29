@@ -94,10 +94,14 @@ test("the call with PKM's manager: phrases are one message, read back, his yes s
   assert.ok(await page.locator("#free").isChecked(), "nothing to press");
   // The manager has a model of its own: seen and changed here like any Chat's.
   await page.locator("#setup", { hasText: "Fake model" }).waitFor();
+  await page.locator("#goes", { hasText: /^Your voice stays here\. The text goes to Fake model/ }).waitFor();
   hear("Tell the plans", "to leave out Friday.");
-  await page.locator("#pendingText", { hasText: "Tell the plans to leave out Friday." }).waitFor();
-  assert.match(await page.locator("#pendingIn").innerText(), /^[123]$/);
-  await page.getByRole("button", { name: "That is all" }).click();
+  // A PKM Chat that puts halves together gets a plain sentence at once.
+  if (!(await cap("pkm.chat", "config.get")).spokenJoins) {
+    await page.locator("#pendingText", { hasText: "Tell the plans to leave out Friday." }).waitFor();
+    assert.match(await page.locator("#pendingIn").innerText(), /^[123]$/);
+    await page.getByRole("button", { name: "That is all" }).click();
+  }
   await page.locator(".pkm-message.user", { hasText: "Tell the plans to leave out Friday." }).waitFor();
   await page.locator("#askItems", { hasText: "leave out Friday" }).waitFor();
   await page.locator("#askIn", { hasText: /\d+ s/ }).waitFor();

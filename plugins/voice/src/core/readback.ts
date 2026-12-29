@@ -7,7 +7,7 @@
  */
 import type { Lang } from "./language.js";
 
-export interface Asked { hash: string; say: string; zh: boolean; items: Array<{ to: string; words: string; task?: boolean }> }
+export interface Asked { hash: string; say: string; zh: boolean; items: Array<{ to: string; words: string; task?: boolean; /** What was understood, when PKM put it right before sending. */ heard?: string }> }
 export interface Heard { text?: string; startedAt?: number; /** How long PKM had been silent then: its own words from the loudspeaker are no answer. */ quietMs?: number; sure?: boolean; silence?: boolean; click?: "send" | "drop" }
 export interface Verdict { sent: boolean; /** It does not count: keep listening. */ ignored?: boolean; /** Not an answer: his next message. */ passOn?: boolean; /** To be said at once. */ say?: string }
 /** The manager in PKM Chat. */

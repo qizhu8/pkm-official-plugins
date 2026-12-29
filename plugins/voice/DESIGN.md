@@ -100,7 +100,7 @@ names 127.0.0.1 and localhost are served, the WebSocket needs the page's own ori
 **One model that streams.** The earlier experiment with a separate thinking and speaking model cost 2.6 times as much and paid only with a
 very fast speaking model. The answer goes to the voice sentence by sentence.
 
-**What is said.** Two or three sentences (about 150 characters), then "The rest is on the screen". No code, tables, links or markup. After 2.5 s
+**What is said.** Two or three sentences (about 150 characters), then "The rest is on the screen". No code, tables, links or markup. After 2 s
 without a word one holding sentence ("Let me look."), never a promise: the plugin's own sentences are fixed, everything else is the Chat's.
 The Chat gets an instruction for spoken answers with each spoken message.
 
@@ -489,7 +489,9 @@ PKM's Manager (PKM Chat, `docs/manager.md`) is who he talks to. It is a Chat, so
 **Where Talk is.** PKM's shell hides the page Talk when `call.manager` answers `there: true`: then the Manager's row has the button. PKM 5.1.45 hides it wherever
 there is a microphone, also without a Manager. There Settings › Voice shows the same card (`ui/talk-card.js`). It asks the shell, not the version number.
 
-- **One message.** Phrases are joined until 3 s after his last word, with a countdown on the page; "that is all" or a click ends it at once. An answer to a
+- **One message.** With PKM 5.1.50 (`config.get` › `spokenJoins`) a plain sentence or a question goes as soon as the ear takes it as ended (0.7 to 1.1 s), a
+  short beginning ("Well.") after 1.8 s, an unfinished one ("and", a comma) after 3 s (`goesAfter`). What he adds stops the answer, and PKM Chat reads both
+  together. Before, and with an older PKM, phrases are joined until 3 s after his last word, with a countdown on the page. "That is all" or a click ends it at once. An answer to a
   question is joined for 1 s: "yes" and then "but row 13" is no yes. A room's 1.5 s to take words back use the same code (`gather`), dictation the same `join`.
 - **Read back.** PKM Chat (code, no model) writes the question from what would be sent. It is cut off the answer and said whole, as a sentence of its own. When the
   page has played its last sample, `manager.read` starts his 20 s. What he says then goes to `manager.answer`, which compares it with a fixed list.

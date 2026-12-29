@@ -20,6 +20,7 @@ window.CallAsk = (send, t) => {
         const li = document.createElement("li"), to = document.createElement("strong"), words = document.createElement("div");
         to.textContent = t(i.task ? "ca.ask.task" : "ca.ask.to", { name: i.to }); words.textContent = i.words;
         li.append(to, words);
+        if (i.heard) { const heard = document.createElement("small"); heard.className = "pkm-muted"; heard.textContent = t("ca.ask.heard", { text: i.heard }); li.append(heard); }
         return li;
       }));
       tick();

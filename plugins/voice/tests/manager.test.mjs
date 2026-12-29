@@ -3,7 +3,7 @@
 // tested there); tests/manager.e2e.test.mjs has the real one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Call, lastSentence, leastSure, ManagerCallee, saysDone } from "../dist/index.js";
+import { Call, goesAfter, lastSentence, leastSure, ManagerCallee, saysDone } from "../dist/index.js";
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, f, ms = 3000) => { for (const end = Date.now() + ms; ;) { const v = f(); if (v) return v; if (Date.now() > end) assert.fail(`no ${what}`); await wait(3); } };
@@ -14,7 +14,7 @@ async function call(answers, options = {}) {
   let feed = null, n = 0;
   const line = r => feed?.(new TextEncoder().encode(`${JSON.stringify(r)}\n`));
   const chat = {
-    "config.get": () => ({ spoken: true, spokenAsks: true }), "manager.open": () => ({ chatId: "m" }), get: () => ({ chat: { id: "m", title: "Manager", url: "pkm://chats/x/m" }, messages: w.page ?? [] }), usage: () => ({ own: {} }), live: () => ({}),
+    "config.get": () => ({ spoken: true, spokenAsks: true, ...(options.joins ? { spokenJoins: true } : {}) }), "manager.open": () => ({ chatId: "m" }), get: () => ({ chat: { id: "m", title: "Manager", url: "pkm://chats/x/m" }, messages: w.page ?? [] }), usage: () => ({ own: {} }), live: () => ({}),
     state: () => ({ session: { running: w.running ?? null } }), cancel: () => ({}),
     send: p => {
       w.messages.push(p.text);
@@ -32,7 +32,7 @@ async function call(answers, options = {}) {
     "manager.asking": () => ({ ask: w.ask }), "manager.read": p => { w.read++; w.readAt = Date.now(); return { listening: p.hash === w.ask?.hash }; },
     "manager.answer": p => { w.answered.push(p); if (w.verdict) return w.verdict(p); if (p.text && YES.test(p.text) && !(p.startedAt > w.readAt)) return { sent: false, ignored: true }; return p.click === "send" || p.sure && YES.test(p.text ?? "") ? { sent: true, say: "Sent to “Upload”." } : { sent: false, say: "Nothing was sent.", ...(p.text && !YES.test(p.text) && p.text !== "no" ? { passOn: true } : {}) }; },
   };
-  const ctx = { call: async (_c, method, params) => chat[method](params), callStream: () => { const out = []; let wake = () => {}; feed = b => { out.push(b); wake(); }; return { result: Promise.resolve(), async *[Symbol.asyncIterator]() { for (;;) { while (out.length) yield out.shift(); await new Promise(r => { wake = r; }); } } }; } };
+  const ctx = { call: async (c, method, params) => { (w.calls ??= []).push([c, method, params]); return chat[method](params); }, callStream: () => { const out = []; let wake = () => {}; feed = b => { out.push(b); wake(); }; return { result: Promise.resolve(), async *[Symbol.asyncIterator]() { for (;;) { while (out.length) yield out.shift(); await new Promise(r => { wake = r; }); } } }; } };
   w.callee = await ManagerCallee.open(ctx, "Manager");
   w.call = new Call(w.callee, { ear: () => ({ start: async () => {}, listen: on => { w.hear = on; return { push() {}, mode() {}, hold() {}, speaking() {}, drop() {}, close() {} }; } }), voice: { speak: async (_t, _l, _g, on) => on(Buffer.alloc(4), 16_000), hush() {}, ready: async () => true } }, { joinMs: 60, answerMs: 20, answerWithinMs: 300, ...options });
   w.page_ = { send: (m, bytes) => { if (!bytes) w.sent.push(m); if (m.t === "said" && !w.deaf) setImmediate(() => w.call.played(m.id)); } };
@@ -56,6 +56,19 @@ test("what he says in one go is one message; a countdown shows; \"that is all\" 
   w.says("Not this"); w.call.takeBack(); await wait(450);
   assert.deepEqual(w.messages, ["Tell the upload to skip row 12 and good morning.", "What is running", "And tomorrow?"]);
   assert.deepEqual(["告诉上传跳过第12行，就这些。", "说完了", "that is all my money", "I think that's it."].map(saysDone), ["告诉上传跳过第12行", "", null, "I think"]);
+  await w.call.end();
+});
+
+test("a PKM Chat that puts halves together: a plain sentence goes at once, only an unfinished one waits; no sound goes to PKM Chat", async () => {
+  const w = await call([], { joinMs: 1000, joins: true }), at = async (text, n) => { const from = Date.now(); w.says(text); await until(text, () => w.messages.length === n, 2500); return Date.now() - from; };
+  w.call.sound(new Uint8Array(3200));
+  assert.ok(await at("Tell the upload to skip row twelve.", 1) < 200);
+  assert.ok(await at("让上传的那个智能体先检查一下日志", 2) < 200, "without a full stop too");
+  assert.ok(await at("What is running?", 3) < 200);
+  assert.ok(await at("Tell the upload to skip row twelve and", 4) > 900);
+  assert.ok(await at("Well.", 5) > 900);
+  assert.deepEqual(["Well.", "And the", "Ist das alles?"].map(t => goesAfter(t, 3000)), [1800, 3000, 0]);
+  assert.ok(w.calls.length > 5 && w.calls.every(([c, , p]) => c === "pkm.chat" && !/"type":"Buffer"|"0":\d/.test(JSON.stringify(p))), "only text, only to PKM Chat");
   await w.call.end();
 });
 
