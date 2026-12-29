@@ -1,0 +1,107 @@
+/**
+ * How a thing on a page or in a window is recognised again: by several signs at once, so that one that changed does not matter.
+ * And how the values of one row of a table become its columns, so that what was done for one row is done for the others.
+ */
+import type { Around, Element, Miss, Values } from "./routine.js";
+import { FITS, flat, within } from "./routine.js";
+
+export interface Signs {
+  role: string; name?: string;
+  /** What the page or program itself calls a field; the words beside it. */
+  field?: string; near?: string; type?: string;
+  in?: Around[];
+  /** Its place among those of its kind in what surrounds it. */
+  at?: number;
+}
+
+const HOLE = /\{([\p{L}\p{N}_ -]{1,40})\}/gu;
+export const hasHole = (t: string | undefined) => !!t && new RegExp(HOLE.source, "u").test(t);
+export const put = (t: string, v: Values) => t.replace(HOLE, (all, k: string) => v[k] ?? all);
+
+const LEAST = 3;
+/** `{column}` where a value of the row stands: the longest first, as words of their own. Short values only when they are all of it. */
+export function hole(t: string, values: Values): string {
+  const cells = Object.entries(values).filter(([, v]) => v.trim()), whole = cells.filter(([, v]) => flat(v) === flat(t));
+  if (whole.length) return `{${whole[0][0]}}`;
+  let out = t;
+  for (const [k, v] of cells.filter(([, v]) => v.trim().length >= LEAST).sort(([, a], [, b]) => b.length - a.length)) {
+    if (!within(out, v)) continue;
+    // Outside of what is a column already.
+    out = out.split(/(\{[^{}]*\})/).map(part => {
+      if (part.startsWith("{") || !within(part, v)) return part;
+      const at = part.toLowerCase().indexOf(v.trim().toLowerCase());
+      return at < 0 ? part : `${part.slice(0, at)}{${k}}${part.slice(at + v.trim().length)}`;
+    }).join("");
+  }
+  return out;
+}
+/** The columns whose value is exactly this, or stands in it. */
+export const columnsIn = (t: string, values: Values): string[] => { const h = hole(t, values); return Object.entries(values).filter(([k, v]) => h.includes(`{${k}}`) || flat(v) === flat(t)).map(([k]) => k); };
+
+/** The signs of an element of this row, for any row. */
+export function signsOf(e: Element, values: Values): Signs {
+  const around = (e.in ?? []).filter(a => a.name || a.role === "dialog").map((a): Around => {
+    const t = hole(a.name, values);
+    // Of a table's row only what the table of the job knows is the same in kind for the others.
+    return { role: a.role, name: a.role === "row" && hasHole(t) ? [...t.matchAll(HOLE)].map(m => m[0]).join(" ") : t };
+  });
+  return { role: e.role, ...(e.name ? { name: hole(e.name, values) } : {}), ...(e.field ? { field: e.field } : {}), ...(e.near ? { near: e.near } : {}), ...(e.type ? { type: e.type } : {}), ...(around.length ? { in: around } : {}), ...(e.at !== undefined ? { at: e.at } : {}) };
+}
+
+const kin = (a: string, b: string) => a === b || [["button", "link", "menuitem", "option", "listitem", "treeitem", "tab", "clickable", "radio"], ["textbox", "searchbox", "spinbutton", "combobox"], ["checkbox", "switch", "menuitemcheckbox"], ["combobox", "listbox"]].some(g => g.includes(a) && g.includes(b));
+const parts = (t: string) => [...t.matchAll(HOLE)].map(m => m[0]);
+
+/** How well an element fits, from 0 to 1; null: it is another one. `exact`: it presses something, so its words must be the same. */
+function fit(e: Element, s: Signs, values: Values, exact: boolean): number | null {
+  if (!kin(e.role, s.role)) return null;
+  let got = e.role === s.role ? 2 : 0, most = 2;
+  const sign = (weight: number, is: boolean | null, minus = weight / 2) => { most += weight; if (is) got += weight; else if (is === false) got -= minus; };
+  if (s.name !== undefined || e.name) {
+    const name = put(s.name ?? "", values), same = flat(e.name) === flat(name);
+    if (exact && !same) return null;
+    sign(5, same ? true : !!name && !!e.name && (within(e.name, name) || within(name, e.name)) ? null : false);
+  }
+  if (s.field || e.field) sign(4, s.field && e.field ? s.field === e.field : null);
+  if (s.near || e.near) sign(3, s.near && e.near ? flat(s.near) === flat(e.near) : null);
+  if (s.type) sign(1, s.type === e.type);
+  for (const a of s.in ?? []) {
+    const here = e.in ?? [];
+    // The row of a table is told by the job's own table: another one is never meant.
+    if (hasHole(a.name) && a.role === "row") { if (!parts(a.name).every(p => here.some(x => within(x.name, put(p, values))))) return null; got += 3; most += 3; continue; }
+    sign(2, here.some(x => x.role === a.role && flat(x.name) === flat(put(a.name, values))));
+  }
+  if (s.at !== undefined && e.at !== undefined) sign(1, s.at === e.at, 0);
+  return got / most;
+}
+
+const ENOUGH = 0.6, CLEARLY = 0.12;
+/** The one element these signs mean: it has to fit well, and clearly better than any other. */
+export function find(elements: Element[], signs: Signs, values: Values, doing: keyof typeof FITS | "submit" | "expect"): Element | Miss {
+  const fits = doing === "expect" ? undefined : FITS[doing === "submit" ? "click" : doing], press = doing === "click" || doing === "submit";
+  const all = elements.filter(e => !fits || fits(e)).flatMap(e => { const n = fit(e, signs, values, press); return n !== null && n >= ENOUGH ? [{ e, n }] : []; }).sort((a, b) => b.n - a.n);
+  if (!all.length) return { why: "none" };
+  const near = all.filter(x => all[0].n - x.n < CLEARLY);
+  if (near.length > 1) {
+    // A link that is a menu entry is named twice, once inside the other.
+    const role = near.filter(x => x.e.role === signs.role);
+    if (role.length !== 1) return { why: "several", n: near.length };
+    return role[0].e.disabled ? { why: "disabled" } : role[0].e;
+  }
+  return all[0].e.disabled ? { why: "disabled" } : all[0].e;
+}
+
+/** What a page says when it worked, for any row: `{column}` for the row's values, `*` for numbers and codes of its own. */
+export const proofOf = (line: string, values: Values): string => hole(line, values).split(/(\{[^{}]*\})/).map(p => p.startsWith("{") ? p : p.replace(/[\p{L}\p{N}_-]*\d[\p{L}\p{N}_-]*/gu, m => m.length >= 2 ? "*" : m)).join("");
+/** Every place in the text where it says so: the words, and what stands at the first `*`. */
+export function proofs(text: string, pattern: string, values: Values): Array<{ line: string; got?: string }> {
+  const quote = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), p = flat(put(pattern, values));
+  if (!p) return [];
+  const re = new RegExp(p.split("*").map(quote).join("([\\p{L}\\p{N}_-]+)"), "giu");
+  return [...text.replace(/[\s\u200b\u00a0]+/g, " ").matchAll(re)].map(m => ({ line: m[0].trim(), ...(m[1] ? { got: m[1] } : {}) }));
+}
+/** The first that was not there before. */
+export function fresh(now: Array<{ line: string; got?: string }>, before: Array<{ line: string }>): { line: string; got?: string } | null {
+  const left = before.map(b => flat(b.line));
+  for (const x of now) { const i = left.indexOf(flat(x.line)); if (i < 0) return x; left.splice(i, 1); }
+  return null;
+}

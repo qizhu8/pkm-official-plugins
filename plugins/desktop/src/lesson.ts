@@ -1,0 +1,160 @@
+/**
+ * A table without exact steps. The model does the first row; what it did is kept as steps for any row (rows.ts, signs.ts) and
+ * runs for the others without a model. Where a row turns out different, nothing more is done, and the model looks: what it does
+ * there takes the place of the step that did not fit, for this row and those after it. The old way stays beside it.
+ *
+ * What must be right before a submit is settled in the first row, which the user reviews. The model cannot change it later:
+ * other lines, or another value, are asked about again. A submit that was pressed is never pressed again for a row.
+ */
+import type { DesktopTask } from "./desktop.js";
+import { clean } from "./request.js";
+import { readSteps, type Step, type Values } from "./routine.js";
+import { Different, Over, Row } from "./rows.js";
+import { fresh, proofOf, proofs } from "./signs.js";
+import { fill, words, type Lang } from "./text.js";
+import type { Web } from "./web.js";
+
+/** So often the model looks at one row; then the user is asked. */
+const REPAIRS = 3;
+export interface Way { site: string; columns: string[]; steps: Step[]; at?: number; /** What the page's own number is called. */ result?: string }
+export type Went = "done" | "over" | { note: string };
+
+export class Lesson {
+  private row!: Row;
+  private values: Values = {};
+  /** Where the recorded steps stopped in this row; -1: they were not used. */
+  private stuck = -1;
+  private repairs = 0;
+  /** How often what the model said proves the submit was not so. */
+  private wrong = 0;
+  /** The submit was pressed, and it is not known yet whether it worked: the page's text matters now. */
+  get sent() { return this.row.sent; }
+  private readonly w;
+  constructor(private readonly task: DesktopTask, private readonly web: Web, private readonly lang: Lang, public way: Way | null, private readonly keep: (way: Way) => void) {
+    this.w = words(lang).web;
+    const host = (url: string) => { try { return new URL(url).host; } catch { return ""; } };
+    if (way && host(way.site) !== host(web.plan.url)) this.way = null;
+  }
+
+  get columns() { return Object.keys(this.values); }
+  get right() { return this.task.record.job?.right; }
+
+  /** A row begins: by the recorded steps when there are any. */
+  async begin(): Promise<Went> {
+    this.values = this.task.current!.values!;
+    [this.stuck, this.repairs, this.wrong] = [-1, 0, 0];
+    this.row = new Row(this.task, this.web, this.lang, this.values, true);
+    await this.task.way("browser");
+    if (!(await this.task.myTurn())) return "over";
+    const r = await this.web.open(this.web.plan.url);
+    if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
+    return this.way ? this.repeat(0) : { note: this.table() };
+  }
+
+  /** For the model: the row, and how its values are written. */
+  private table(): string {
+    const right = this.right ? `\nBefore anything is submitted this must be right (name each as a line in shows, with is): ${this.right}` : "";
+    return `This row of the table:\n${Object.entries(this.values).map(([k, v]) => `{${k}} = ${v}`).join("\n")}\nPKM repeats what you do here for the other rows, so write a value of the table as its column: with: "{${this.columns.find(c => c !== "name") ?? "name"}}", also inside a text. Name an element by its id. Do only what is needed.${right}\nAfter the submit look what the page says, and call done with proof: the words of the page that say it worked, best with the number it gave.`;
+  }
+
+  /** The recorded steps from `from` on. */
+  private async repeat(from: number): Promise<Went> {
+    const { task } = this, steps = this.way!.steps, row = new Row(task, this.web, this.lang, this.values);
+    row.after(this.row);
+    this.row = row;
+    try {
+      await row.run(steps.slice(from));
+      return await this.over(row.answer, row.got);
+    } catch (error) {
+      if (task.final || error instanceof Over) return "over";
+      if (!(error instanceof Different)) throw error;
+      if (error.refused) return await task.itemEnds("failed", error.message) ? "done" : "over";
+      this.stuck = from + row.done;
+      return this.different(error.message);
+    }
+  }
+
+  private async different(why: string): Promise<Went> {
+    const { task } = this, sent = this.row.sent || !!task.current?.sending;
+    if (++this.repairs > REPAIRS) {
+      if (sent) return await task.itemEnds("check", why) ? "done" : "over";
+      const say = await task.askRow(fill(this.w.differs, { row: task.current!.name }), why, [this.w.again, this.w.skip, this.w.stopJob]);
+      if (say === null) return "over";
+      if (say === 1) return await task.itemEnds("failed", why) ? "done" : "over";
+      if (say === 2) { await task.end("stopped", "you stopped it"); return "over"; }
+      this.repairs = 1;
+    }
+    const list = this.way!.steps.map((s, i) => `${i + 1}. ${this.row.said(s)}${s.do === "submit" ? " (submit)" : ""}${i < this.stuck ? " — done" : i === this.stuck ? ` — DID NOT WORK: ${why}` : ""}`).join("\n");
+    const before = this.row;
+    this.row = new Row(task, this.web, this.lang, this.values, true);
+    this.row.after(before);
+    return { note: `${this.table()}\n\nThese steps were recorded in an earlier row. In this row PKM stopped at step ${this.stuck + 1}:\n${list}\n\n${sent
+      ? "The submit was pressed already, once and for all: do not submit. Only look whether it worked, and call done with proof, or with status check if the page does not say it."
+      : "Look at the page. Do with web what gets past this step, and give resume: the number of the step where the list goes on (the same number if something was only in the way). PKM then does the rest itself. What must be right stays as it is."}` };
+  }
+
+  /** Steps of the model. What came of them, for the model; or the row is over. */
+  async teach(raw: unknown, resume: unknown): Promise<Went | { text: string }> {
+    let text = "completed";
+    if (Array.isArray(raw) && raw.length) {
+      const steps = readSteps(raw, this.columns, true);
+      if (this.row.sent && steps.some(s => s.do === "submit")) return { text: "not done: the submit of this row was pressed already; it is never pressed again. Look whether it worked" };
+      try { await this.row.run(steps); } catch (error) {
+        if (this.task.final || error instanceof Over) return "over";
+        if (!(error instanceof Different)) throw error;
+        if (error.refused) return await this.task.itemEnds("failed", error.message) ? "done" : "over";
+        return { text: `${error.message}. Done: ${this.row.done} of ${steps.length} steps. ${this.row.sent ? "The submit WAS pressed: never do it again; look whether it worked" : "The step that failed was not done; look at the page and go on from there"}` };
+      }
+      if (this.row.sent) await this.row.settles();
+      if (this.row.sent) text = "completed. The submit was pressed: look what the page says now, then call done with proof";
+    }
+    const k = Number(resume);
+    if (!this.way || this.stuck < 0 || !Number.isInteger(k)) return { text };
+    if (k < 1 || k > this.way.steps.length || k - 1 < this.stuck) return { text: `${text}; resume must be ${this.stuck + 1} to ${this.way.steps.length}` };
+    this.learn(k - 1);
+    const at = this.stuck + this.row.kept.length;
+    return this.repeat(at);
+  }
+
+  /** What the model did stands where the step was that did not fit; the list goes on at `to`. */
+  private learn(to: number) {
+    const { steps } = this.way!, old = steps.slice(this.stuck, to), now = this.row.kept;
+    // The same thing done in another place: both ways are tried from now on. Something that was only in the way: when it is there.
+    const alike = old.length === now.length && old.every((s, i) => s.do === now[i].do);
+    const put = alike ? now.map((s, i) => ({ ...s, ...(s.signs || old[i].signs ? { signs: [...s.signs ?? [], ...old[i].signs ?? []].slice(0, 4) } : {}) })) : old.length ? now : now.map(s => ({ ...s, maybe: true }));
+    this.way = { ...this.way!, steps: [...steps.slice(0, this.stuck), ...put, ...steps.slice(to)] };
+  }
+
+  /** The model says how the row went. `proof`: words of the page. A text: not accepted. */
+  async finish(status: string, summary: string, proof: unknown): Promise<Went | { text: string }> {
+    const { row, task } = this;
+    if (status !== "done") return await task.itemEnds(status === "check" || row.sent ? "check" : "failed", summary) ? "done" : "over";
+    if (this.wrong >= 3) return await task.itemEnds("check", summary) ? "done" : "over";
+    const said = clean(proof, 300), page = said || row.sent ? await task.inPage(web => web.see()) : null;
+    if (task.final) return "over";
+    let line = summary, got: string | undefined;
+    const kept = [...row.kept];
+    if (said && page) {
+      const pattern = proofOf(said, this.values), found = fresh(proofs(page.text, pattern, this.values), proofs(row.saidBefore, pattern, this.values));
+      if (!found) return this.no(`not accepted: “${said}” is not in the page's text now, or it stood there before the submit. Give words that are in the page now (web with read: true shows them); if it does not say that it worked, call done with status check`);
+      [line, got] = [found.line, found.got];
+      const at = this.way && this.stuck >= 0 ? this.way.steps.findLast(s => s.proof) : undefined;
+      kept.push({ do: "expect", proof: true, text: pattern, say: this.w.readBack, ...(at ? { or: [at.text!, ...at.or ?? []].filter(t => t !== pattern).slice(0, 4) } : {}) });
+      row.worked(line, got);
+    } else if (row.sent) return this.no("not accepted: the submit was pressed, and nobody knows yet whether it worked. Call done with proof: words of the page that say so; or with status check");
+    const before = this.stuck >= 0 ? this.way!.steps.slice(0, this.stuck) : [];
+    const result = clean(/^(.*?)\*/.exec(kept.at(-1)?.text ?? "")?.[1].split(/[.;!。；]/).pop()?.replace(/[\s:：#=]+$/, ""), 40);
+    this.way = { site: this.web.plan.url, columns: this.columns, steps: [...before, ...kept], ...(got && result ? { result } : this.way?.result ? { result: this.way.result } : {}) };
+    return this.over(line, got ?? "");
+  }
+
+  private no(text: string) { this.wrong++; return { text }; }
+
+  private async over(line: string, got: string): Promise<Went> {
+    const job = this.task.record.job!;
+    if (got) { this.task.current!.got = got; job.result ??= this.way?.result; }
+    // Kept only when a whole row went through with it.
+    this.keep(this.way!);
+    return await this.task.itemEnds("done", line) ? "done" : "over";
+  }
+}

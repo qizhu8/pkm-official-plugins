@@ -163,6 +163,8 @@ export interface Timing {
   chatMs?: number;
   /** How often it looks whether the user is done in a tab of the job, and whether a page still shows what they are asked about. */
   tabMs?: number;
+  /** How long (s) a page may take to say that a submit worked. */
+  afterSubmitS?: number;
 }
 
 /** So many actions refused by the app limit since the user last let the task go on: it is their turn. */
@@ -243,12 +245,12 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
   }
   const web = ask.web ? [text(fill(w.web.where, { browser: ask.web.browser, sites: ask.web.sites.join(", ") })), ...(ask.web.folders.length ? [text(fill(w.web.files, { folders: ask.web.folders.join("; ") }))] : [])] : [];
-  if (ask.job?.steps) {
+  if (ask.job?.steps || ask.job?.learn) {
     // The same steps for a table: all of it can be read, and no model looks at anything.
-    const { items, steps } = ask.job, columns = Object.keys(items[0]?.values ?? {}).filter(k => k !== "name"), before = items.filter(i => i.earlier).length;
+    const { items, steps, learn, right } = ask.job, columns = Object.keys(items[0]?.values ?? {}).filter(k => k !== "name"), before = items.filter(i => i.earlier).length;
     return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [text(ask.goal.slice(0, 600)),
       { style: "table", columns: [fill(w.web.rows, { n: items.length }), ...columns], rows: items.map(i => [i.name, ...columns.map(c => i.values![c])]) }, ...(before ? [note(fill(w.web.earlier, { n: before }))] : []),
-      ...web, note(w.web.noModel), ...(steps.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
+      ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model }))] : []), ...(learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
@@ -324,7 +326,7 @@ export class DesktopTask {
     goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"] },
     private readonly settings: Settings,
     private readonly lang: Lang,
-    private readonly timing: Timing,
+    readonly timing: Timing,
     private readonly onChange: (task: DesktopTask, durable: boolean) => void,
     /** PKM Chat started it: it may ask for the user's steps in Needs You itself. */
     private readonly fromChat = false,
@@ -488,7 +490,7 @@ export class DesktopTask {
     const title = (w: typeof en, lang: Lang) => (task ? `${w.grantTitle} ${goal}` : fill(w.sessionTitle, { who: who ?? "PKM", time: until(lang) })).slice(0, 480);
     const lines = (w: typeof en, lang: Lang) => [...(who && task ? [fill(w.grantFrom, { who })] : []), ...(task ? [] : [fill(w.sessionFor, { goal })]), this.record.apps?.length ? fill(w.grantAppsOnly, { apps: this.record.apps.join(", ") }) : w.grantApps,
       ...(this.record.web ? [fill(w.web.where, { browser: this.record.web.browser, sites: this.record.web.sites.join(", ") }), ...(this.record.web.folders.length ? [fill(w.web.files, { folders: this.record.web.folders.join("; ") })] : [])] : []),
-      ...(this.record.job?.steps ? [w.web.noModel, w.web.reviews] : [fill(w.grantModel, { model: ask.model })]), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
+      ...(this.record.job?.learn ? [w.web.learns, w.web.reviews] : this.record.job?.steps ? [w.web.noModel, w.web.reviews] : [fill(w.grantModel, { model: ask.model })]), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
     const by = this.record.asker ? "plugin" : kind === "machine" ? "remote" : "agent", name = who ?? ask.model;
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
       title: title(en, "en"), action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, ...(task ? {} : { minutes }) }, operationId: `grant:${this.record.id}`,
@@ -1513,7 +1515,7 @@ export class DesktopTask {
    * Needs You; the first answer counts. `same`: whether the page still shows these lines; when it does not, the question is over.
    */
   async mayISend(r: Lines, step: StepRecord, same: () => Promise<boolean>): Promise<Sent> {
-    const w = words(this.lang), all = w.web, now = this.record.job?.items[this.item], scope = JSON.stringify([r.site, r.button, r.lines.map(l => l.label)]);
+    const w = words(this.lang), all = w.web, now = this.record.job?.items[this.item], scope = JSON.stringify([r.site, r.button, r.scope ?? r.lines.map(l => l.label)]);
     const operation = { action: "desktop.submit", resource: r.site, readOnly: false, arguments: { job: this.record.job?.title ?? this.record.goal.slice(0, 200), ...(now ? { item: now.name } : {}), button: r.button, lines: r.lines }, task: `desktop:${this.id}` };
     const check = (more: Record<string, unknown>) => this.ctx.call<{ decision: string; reasons?: string[]; approval?: { id: string } }>("pkm.authorize", "check", { ...operation, ...more }, { deadlineMs: 10_000 });
     /** Written down by the kernel; its rules may still forbid it. */
@@ -1529,9 +1531,11 @@ export class DesktopTask {
       asked = await this.consent.review(line, r.lines, { ...(now ? { title: now.name, index: this.item + 1, of: items!.length } : {}), timeoutMs: this.timing.waitMs ?? this.settings.waitMinutes * 60_000 }).catch(error => { this.ctx.log.warn(`asking for the review: ${(error as Error).message}`); return null; });
       // A yes to one submit that was not used up yet would cover this one, too: then it is no yes to this.
       if (asked?.state === "allowed" && this.lastYes && !(await this.ctx.call<{ consumed?: boolean }>("pkm.approvals", "get", { id: this.lastYes }, { deadlineMs: 5000 }).then(a => a.consumed === true, () => false))) asked = null;
+      // Not what they said yes to: asked for itself.
+      if (r.other && asked?.state === "allowed") asked = null;
       if (asked?.state === "allowed") { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; return { answer: "rest", by: "user:rest-of-job" }; }
     }
-    if (this.rest.has(scope)) { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; if (asked?.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined); return said("rest", "user:rest-of-job", `“${words("en").web.rest}”, clicked by the user in this job`); }
+    if (this.rest.has(scope) && !r.other) { step.review.decided = "proceed"; step.review.by = "user:rest-of-job"; if (asked?.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined); return said("rest", "user:rest-of-job", `“${words("en").web.rest}”, clicked by the user in this job`); }
     const lines = r.lines.map(l => `${l.label}: ${l.value}`).join("; ").slice(0, 900), title = (l: Lang) => fill(words(l).web.reviewTitle, { button: r.button, item: now ? ` (${now.name})` : "" }).slice(0, 300);
     if (!asked) {
       const d = await check({ request: { title: title("en"), timeoutMs: this.timing.waitMs ?? this.settings.waitMinutes * 60_000,

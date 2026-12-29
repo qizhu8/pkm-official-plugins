@@ -22,15 +22,16 @@ function snapshot(limit) {
   return { url: location.href, title: document.title, elements, text: document.body.innerText.slice(0, 20000), truncated: false };
 }
 
-export async function fakeRealBrowser(t, { html = HTML } = {}) {
+export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) {
   const browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1100, height: 760 } });
-  await context.route("**/*", r => r.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
+  const posted = [];
+  await context.route("**/*", r => r.request().method() === "POST" ? (posted.push(JSON.parse(r.request().postData())), r.fulfill({ contentType: "application/json", body: "{}" })) : r.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
   // The user's own tab, in front.
   const own = await context.newPage();
   await own.goto(`https://${SITE}/`);
   t.after(() => browser.close());
   const calls = [], used = new Set(), jobs = new Map();
-  const fake = { calls, own, page: null, state: "ok", blind: null, before: {}, jobs, refuse: null,
+  const fake = { posted, calls, own, page: null, state: "ok", blind: null, before: {}, jobs, refuse: null,
     /** As if the user clicked or typed in the job's tab, hid it or showed it again. */
     async is(state, ctx = fake.context) { fake.state = state; await ctx.publish("realbrowser.job.changed", { job: [...jobs.keys()].at(-1), tab: "job-tab", state }, { durable: false }).catch(() => undefined); } };
   const fail = (code, words) => { throw new Error(`${code}: ${words}`); };
@@ -52,7 +53,7 @@ export async function fakeRealBrowser(t, { html = HTML } = {}) {
       await fake.page.goto(p.url);
       return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title() };
     }),
-    see: method("see", async p => busy(p) ?? { status: "ok", ...await fake.page.evaluate(snapshot, p.limit) }),
+    see: method("see", async p => busy(p) ?? { status: "ok", ...await fake.page.evaluate(look, p.limit) }),
     wait: method("wait", async p => busy(p) ?? (await fake.page.waitForTimeout(Math.min(p.ms, 25)), { status: "ok", changed: true })),
     upload: method("upload", async (p, info) => {
       const b = busy(p);
@@ -67,7 +68,9 @@ export async function fakeRealBrowser(t, { html = HTML } = {}) {
       if (b) return b;
       const results = [];
       for (const [index, a] of p.actions.entries()) {
-        const at = fake.page.locator(`[data-ref="${a.ref}"]`), label = a.ref ? await at.innerText({ timeout: 500 }).catch(() => "") : "";
+        const at = fake.page.locator(`[data-ref="${a.ref}"]`);
+        if (a.ref && !(await at.count())) return { status: "failed", results: [...results, { status: "failed", sent: "no", error: "it is not in the page any more" }] };
+        const label = a.ref ? await at.innerText({ timeout: 500 }).catch(() => "") : "";
         if (a.type === "click" && /^(submit|send|pay|delete)\b/i.test(label)) {
           if (!p.reviewed) return { status: "review", index, kind: "submit", label, results };
           if (used.has(p.reviewed.id)) fail("USED", p.reviewed.id);

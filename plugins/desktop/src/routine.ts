@@ -4,14 +4,21 @@
  * place. Anything that is not exactly as the steps say ends the row before the next action (rows.ts).
  */
 import { clean } from "./request.js";
+import { find, put as putIn, type Signs } from "./signs.js";
 
 /** As `pkm.realbrowser.job` `see` gives it. */
 export interface Around { role: string; name: string }
-export interface Element { ref: string; role: string; name: string; value?: string; checked?: boolean; disabled?: boolean; files?: string[]; type?: string; in?: Around[] }
+export interface Element { ref: string; role: string; name: string; value?: string; checked?: boolean; disabled?: boolean; files?: string[]; type?: string; in?: Around[];
+  /** The page's own name for a field; the words beside it; its place among those of its kind in what surrounds it. */
+  field?: string; near?: string; at?: number }
 export interface Page { url: string; title: string; elements: Element[]; text: string; truncated?: boolean }
 
 export type Doing = "open" | "click" | "fill" | "choose" | "check" | "upload" | "press" | "expect" | "submit";
-export interface Shown { label: string; name?: string; after?: string; in?: string; is?: string }
+export interface Shown { label: string; name?: string; after?: string; in?: string; is?: string; signs?: Signs;
+  /** What it was in the first row, when nothing says what it must be: when it is another, the user is asked. */
+  was?: string;
+  /** It was entered in this row: when the page does not show it any more, what was entered is said. */
+  entered?: boolean }
 export interface Step {
   do: Doing;
   /** What the user reads; else it is made of the rest. */
@@ -23,6 +30,16 @@ export interface Step {
   seconds?: number;
   /** submit: what the user sees before it, read back from the page; and the text that shows that it worked. */
   shows?: Shown[]; then?: string;
+  /** Of a recorded step: how its element is recognised, the newest way first; what else was in the form at the submit. */
+  signs?: Signs[]; same?: Array<{ signs: Signs; label: string; value: string }>;
+  /** Of a recorded step: only when it is needed (a message that comes now and then). */
+  maybe?: boolean;
+  /** expect: the page says that the row is done; `*` in `text`: a number of its own. `or`: other ways it said so. */
+  proof?: boolean; or?: string[];
+  /** fill: what the page itself had put there before; it is waited for, so that it does not come afterwards. */
+  had?: string;
+  /** Of a model's step: the element's id in the list it got; and that a value which is in the table, too, is the same for all rows. */
+  id?: string; fixed?: boolean;
 }
 export type Values = Record<string, string>;
 
@@ -34,7 +51,7 @@ const HOLE = /\{([\p{L}\p{N}_ -]{1,40})\}/gu;
 const text = (v: unknown, most: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, most) : undefined;
 
 /** The steps of a call, each checked; an error says which one is wrong and why. */
-export function readSteps(value: unknown, columns: string[]): Step[] {
+export function readSteps(value: unknown, columns: string[], learning = false): Step[] {
   if (!Array.isArray(value) || !value.length || value.length > MOST_STEPS) throw new Error(`job.steps: 1 to ${MOST_STEPS} steps`);
   const known = new Set(["name", ...columns]);
   return value.map((raw, i) => {
@@ -46,8 +63,9 @@ export function readSteps(value: unknown, columns: string[]): Step[] {
     if (v.with === "") s.with = "";
     if (typeof v.on === "boolean") s.on = v.on;
     if (v.gone === true) s.gone = true;
+    if (learning) { const id = text(v.id, 40); if (id) s.id = id; if (v.fixed === true) s.fixed = true; }
     if (Number(v.seconds) > 0) s.seconds = Math.min(120, Number(v.seconds));
-    if (["click", "fill", "choose", "check", "upload", "submit"].includes(s.do) && !s.name) throw bad(`${s.do} needs name: what the page calls it`);
+    if (["click", "fill", "choose", "check", "upload", "submit"].includes(s.do) && !s.name && !s.id) throw bad(`${s.do} needs name: what the page calls it`);
     if (s.do === "open" && !/^https?:\/\//i.test(s.url ?? "")) throw bad("open needs url (https://…)");
     if (s.do === "fill" && s.with === undefined) throw bad("fill needs with");
     if (s.do === "choose" && !s.option) throw bad("choose needs option");
@@ -59,10 +77,11 @@ export function readSteps(value: unknown, columns: string[]): Step[] {
       if (s.keys.length !== 1 || !KEYS.test(s.keys[0])) throw bad("press needs keys with one key, e.g. [\"Enter\"]");
     }
     if (s.do === "submit") {
-      if (!s.then) throw bad("submit needs then: a text the page shows only when it worked");
+      if (!s.then && !learning) throw bad("submit needs then: a text the page shows only when it worked");
       s.shows = (Array.isArray(v.shows) ? v.shows : []).slice(0, 14).map((x: any) => {
         const line: Shown = { label: clean(x?.label, 60), ...(text(x?.name, 200) ? { name: text(x.name, 200) } : {}), ...(text(x?.after, 200) ? { after: text(x.after, 200) } : {}), ...(text(x?.in, 200) ? { in: text(x.in, 200) } : {}), ...(typeof x?.is === "string" ? { is: x.is.slice(0, 300) } : {}) };
-        if (!line.label || !line.name && !line.after) throw bad("shows: each needs label, and name (a field) or after (the words before the value)");
+        if (learning && text(x?.id, 40)) (line as Shown & { id?: string }).id = text(x.id, 40);
+        if (!line.label || !line.name && !line.after && !(line as { id?: string }).id) throw bad("shows: each needs label, and name (a field) or after (the words before the value)");
         return line;
       });
     }
@@ -72,12 +91,12 @@ export function readSteps(value: unknown, columns: string[]): Step[] {
   });
 }
 
-const put = (t: string, v: Values) => t.replace(HOLE, (all, k: string) => v[k] ?? all);
+const put = putIn;
 /** The step for one row. */
 export function forRow(step: Step, values: Values): Step {
   const out = { ...step } as Record<string, unknown>;
   for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "after", "value", "then"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
-  if (step.shows) out.shows = step.shows.map(s => Object.fromEntries(Object.entries(s).map(([k, t]) => [k, put(t, values)])));
+  if (step.shows) out.shows = step.shows.map(s => Object.fromEntries(Object.entries(s).map(([k, t]) => [k, typeof t === "string" && k !== "id" ? put(t, values) : t])));
   return out as unknown as Step;
 }
 
@@ -97,7 +116,7 @@ export function within(whole: string, part: string): boolean {
 
 const ROLES: Record<string, string> = { "menu item": "menuitem", "text field": "textbox", field: "textbox", edit: "textbox", "check box": "checkbox", "combo box": "combobox", "drop-down": "combobox", select: "combobox", tab: "tab", "file field": "file", hyperlink: "link", "radio button": "radio" };
 const role = (r: string | undefined) => { const f = flat(r); return ROLES[f] ?? f; };
-const FITS: Partial<Record<Doing, (e: Element) => boolean>> = {
+export const FITS: Partial<Record<Doing, (e: Element) => boolean>> = {
   fill: e => ["textbox", "searchbox", "combobox", "spinbutton"].includes(e.role) && e.type !== "file", choose: e => ["combobox", "listbox"].includes(e.role),
   check: e => ["checkbox", "switch", "radio", "menuitemcheckbox"].includes(e.role), upload: e => e.role === "file" || e.type === "file",
   click: e => !["heading", "dialog", "row", "form", "main", "navigation", "img"].includes(e.role),
@@ -159,10 +178,13 @@ export function took(step: Step, page: Page, ref: string): string | null {
 }
 
 export interface Line { label: string; value: string }
-export interface Review { button: string; ref: string; site: string; lines: Line[]; values: Array<{ ref: string; value: string }> }
+export interface Review { button: string; ref: string; site: string; lines: Line[]; values: Array<{ ref: string; value: string }>;
+  /** Something else in the form is not as it was in the first row: a yes for the rest does not cover it. */
+  other?: boolean; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
 /** What the user is shown before a submit, read from the page as it is now. A string: why it cannot be shown, or what differs. */
-export function review(step: Step, page: Page, button: Element, say: { missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string }): Review | string {
+export function review(step: Step, page: Page, button: Element, say: { missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string; was?: (label: string, was: string) => string }, row: Values = {}): Review | string {
   const lines: Line[] = [], values: Review["values"] = [];
+  let other = false;
   if (!step.shows?.length) {
     // All fields of the same dialog or form.
     const home = button.in?.find(a => ["dialog", "form"].includes(a.role));
@@ -173,7 +195,10 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
   }
   for (const s of step.shows ?? []) {
     let value: string | undefined;
-    if (s.name) {
+    if (s.signs) {
+      const e = find(page.elements, s.signs, row, "expect");
+      if (isElement(e)) { value = valueOf(e); values.push({ ref: e.ref, value }); } else if (s.entered) value = s.is;
+    } else if (s.name) {
       const found = page.elements.filter(e => (e.value !== undefined || e.checked !== undefined || e.files) && (!s.in || (e.in ?? []).some(a => within(`${a.role} ${a.name}`, s.in!)))), exact = found.filter(e => flat(e.name) === flat(s.name));
       const e = exact.length === 1 ? exact[0] : exact.length ? undefined : found.filter(x => within(x.name, s.name!)).length === 1 ? found.find(x => within(x.name, s.name!)) : undefined;
       if (e) { value = valueOf(e); values.push({ ref: e.ref, value }); }
@@ -182,11 +207,20 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
     }
     if (value === undefined) return say.missing(s.label);
     if (s.is !== undefined && !same(value, s.is)) return say.differs(s.label, value, s.is);
-    lines.push({ label: s.label, value: clean(value, 300) });
+    const changed = s.is === undefined && s.was !== undefined && !same(value, s.was);
+    other ||= changed;
+    lines.push({ label: changed ? say.was?.(s.label, s.was!) ?? s.label : s.label, value: clean(value, 300) });
+  }
+  for (const s of step.same ?? []) {
+    const e = find(page.elements, s.signs, row, "expect");
+    if (!isElement(e) || values.some(v => v.ref === e.ref) || same(valueOf(e), put(s.value, row))) continue;
+    other = true;
+    lines.push({ label: say.was?.(s.label, put(s.value, row)) ?? s.label, value: clean(valueOf(e), 300) });
+    values.push({ ref: e.ref, value: valueOf(e) });
   }
   let site = page.url;
   try { site = new URL(page.url).host; } catch { /* shown as it is */ }
-  return { button: button.name, ref: button.ref, site, lines, values };
+  return { button: button.name, ref: button.ref, site, lines, values, ...(other ? { other } : {}), ...(step.signs ? { scope: "" } : {}) };
 }
 
 /** Two rows in a table with the same values are the same work: what was submitted for one is not submitted again. */

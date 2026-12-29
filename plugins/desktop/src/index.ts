@@ -27,6 +27,7 @@ import { Consent } from "./consent.js";
 import { progress, readJob, readTable, type ItemState, type Job } from "./job.js";
 import { forRow, rowKey } from "./routine.js";
 import { runRows } from "./rows.js";
+import type { Way } from "./lesson.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
@@ -54,8 +55,11 @@ const LEASE_MS = 60_000;
 const PLACES = "list-places";
 /** What came of the rows of table jobs, by the job's title: a row that was submitted, or may have been, is never submitted
  *  again because the job is started again. */
-const ROWS = "job-rows:";
+const ROWS = "job-rows:", WAY = "job-way:";
 const ROWS_KEPT = 60 * 24 * 3600_000;
+
+/** Whole paths in a table: files the job may give to the page. */
+const filesIn = (job: Job) => job.items.flatMap(i => Object.values(i.values!)).filter(v => /^([A-Za-z]:[\\/]|\\\\|\/).*\.\w{1,8}$/.test(v));
 
 export function createPlugin(options: Options = {}) {
   let ctx: PluginContext;
@@ -84,7 +88,7 @@ export function createPlugin(options: Options = {}) {
       void ctx.store.commit({ changes: [{ key: `task:${task.id}`, value: task.view() }] }).catch(e => ctx.log.warn(`saving task ${task.id}: ${(e as Error).message}`));
     };
     clearTimeout(saveTimers.get(task.id));
-    if (task.record.job?.steps && durable) keepRows(task.record.job);
+    if ((task.record.job?.steps || task.record.job?.learn) && durable) keepRows(task.record.job);
     if (durable) write();
     else { const t = setTimeout(write, 400); t.unref?.(); saveTimers.set(task.id, t); }
     void ctx.publish("desktop.task.changed", { taskId: task.id, state: task.state, step: task.record.step }, { durable: false }).catch(() => undefined);
@@ -92,11 +96,24 @@ export function createPlugin(options: Options = {}) {
   }
 
   const rowsOf = async (title: string) => (await ctx.store.get<{ at: number; rows: Record<string, ItemState> }>(`${ROWS}${title.toLowerCase()}`).catch(() => null))?.value?.rows ?? {};
+  /** How a table was done: kept under the job's name, and used again for a table with the same columns in the same place. */
+  async function wayOf(job: Job | undefined): Promise<{ way: Way | null; keep: (way: Way) => void }> {
+    if (!job?.learn) return { way: null, keep: () => undefined };
+    const key = `${WAY}${job.way!.toLowerCase()}`, columns = Object.keys(job.items[0].values!).sort().join("|");
+    const was = (await ctx.store.get<Way>(key).catch(() => null))?.value;
+    let last = "";
+    return { way: was && [...was.columns].sort().join("|") === columns ? was : null, keep: way => {
+      const now = JSON.stringify([way.steps, way.columns]);
+      if (now === last) return;
+      last = now;
+      keeping = keeping.then(() => ctx.store.commit({ changes: [{ key, value: { ...way, at: Date.now() } }] })).catch(error => ctx.log.warn(`keeping how a job is done: ${(error as Error).message}`));
+    } };
+  }
   let keeping: Promise<unknown> = Promise.resolve();
   /** Before the button is pressed (`sending`), and when a row is over. */
   function keepRows(job: Job) {
     const now = Object.fromEntries(job.items.flatMap(i => i.sending || i.state === "check" ? [[rowKey(i.values!), "check"]] : i.state === "done" ? [[rowKey(i.values!), "done"]] : []));
-    if (!job.steps!.some(s => s.do === "submit") || !Object.keys(now).length) return;
+    if (job.steps && !job.steps.some(s => s.do === "submit") || !Object.keys(now).length) return;
     keeping = keeping.then(async () => {
       const before = await rowsOf(job.title), key = `${ROWS}${job.title.toLowerCase()}`;
       // Not submitted after all: then it is open again.
@@ -226,7 +243,7 @@ export function createPlugin(options: Options = {}) {
     const task = await open(goal, s, choice.label, who, fromChat);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang);
+        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -373,7 +390,7 @@ export function createPlugin(options: Options = {}) {
         const job = table ? readTable(args.job, await rowsOf(String(args.job.title ?? "").trim())) : readJob(args?.job, jobs.get(key));
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
-        const web = table ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), each("file")) : await pageFor(args, goal);
+        const web = table ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
         const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) },
           isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), who);
         // An agent that starts the items one by one sees the whole progress, too.

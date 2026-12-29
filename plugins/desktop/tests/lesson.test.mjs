@@ -1,0 +1,176 @@
+// A table and a goal, no steps: the model does the first row in the page, the others are done as it did them, and where a page is
+// different the model looks again. Six made-up tools (sites.mjs) in Chromium, Real Browser as a stand-in, the model scripted.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setup, skip } from "./support/session.mjs";
+import { NOTES, PARCELS, ROOMS, SHIRTS, site, TICKETS, TRAVEL } from "./support/sites.mjs";
+import { SITE } from "./support/realbrowser.mjs";
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+/** The id of an element in what the model was told, the newest first. */
+const id = (messages, name, role = "\\S+") => {
+  const all = messages.filter(m => m.role === "user").map(m => typeof m.content === "string" ? m.content : m.content.map(p => p.text ?? "").join("")).join("\n");
+  const found = [...all.matchAll(new RegExp(`^(?:[+~] )?(\\S+) (?:${role}) "${name}"`, "gm"))].at(-1)?.[1];
+  if (!found) throw new Error(`no ${role} "${name}" in:\n${all.slice(-2500)}`);
+  return found;
+};
+const web = (intent, steps, more = {}) => ({ name: "web", arguments: { intent, steps, ...more } });
+const done = proof => ({ name: "done", arguments: { status: "done", summary: "Done.", ...(proof ? { proof } : {}) } });
+const said = messages => messages.map(m => typeof m.content === "string" ? m.content : "").join("\n");
+
+async function job(t, html, rows, script, { right, title = "The list", ...more } = {}) {
+  const browser = await site(t, html), env = await setup(t, script, { plugins: [browser.plugin], ...more, timing: { tabMs: 40, noticeMs: 0, ...more.timing } });
+  const state = () => env.helper().request("sim.state");
+  const start = async (r = rows) => {
+    const { taskId } = await env.start("Enter each row of the table", { web: { url: `https://${SITE}/` }, job: { title, rows: r, ...(right ? { right } : {}) } });
+    await env.until(taskId, x => x.approvalId !== undefined || x.state === "needs-grant");
+    for (let i = 0; i < 200 && (await state()).overlay.card?.card !== "grant"; i++) await wait(10);
+    asked = (await state()).overlay.card;
+    await env.click("grant", "allow");
+    return taskId;
+  };
+  const answered = new Set();
+  let asked;
+  /** The next review, or the end. */
+  const next = async taskId => env.until(taskId, x => x.state === "confirm" && x.confirm && !answered.has(x.confirm.confirmId) || x.request || x.endedAt, 25_000);
+  const yes = async (x, how = "rest") => { answered.add(x.confirm.confirmId); await env.click(x.confirm.confirmId, how); };
+  return { ...env, asked: () => asked, browser, start, next, yes, lines: x => { assert.ok(x.confirm, JSON.stringify([x.state, x.reason, x.request, x.job?.items, x.steps.at(-1)])); return x.confirm.lines.map(l => [l.label, l.value]); } };
+}
+const FOLDER = "C:\\Lists";
+
+test("a form that is a table, with a file: the values of each row, one review, the page's own number for each", { skip, timeout: 60_000 }, async t => {
+  const rows = ["north", "south", "west", "north-2", "south-2"].map((n, i) => ({ name: n, file: `${FOLDER}\\${n}.csv`, depot: ["D-114", "D-115", "D-116"][i % 3], drivers: 2 + i % 3 }));
+  const j = await job(t, PARCELS, rows, [
+    m => web("Open the list of D-114", [{ do: "click", name: "Options", in: "D-114" }, { do: "click", name: "New list" }]),
+    m => web("Give it the file", [{ do: "upload", id: id(m, "List", "file"), file: "{file}" }, { do: "expect", after: "Lines read", value: "250" }]),
+    m => web("The title and the drivers", [{ do: "fill", id: id(m, "Title"), with: "{name}-A" }, { do: "fill", id: id(m, "Drivers"), with: "2" }]),
+    // It wrote a number that is in the table.
+    m => { assert.match(said(m), /“2” is also in the table: write \{drivers\}/); return web("The drivers", [{ do: "fill", id: id(m, "Drivers"), with: "{drivers}" }]); },
+    m => web("Submit", [{ do: "submit", id: id(m, "Submit"), shows: [{ label: "Depot", id: id(m, "Depot"), is: "D-114" }, { label: "Lines", after: "Lines read", is: "250" }] }]),
+    m => done("The parcel list was taken over. Order number: 1"),
+    m => { assert.match(said(m), /not accepted/); return done(/The parcel list was taken over\. Order number: \d+/.exec(said(m))[0]); },
+  ], { right: "250 lines read, the right depot" });
+  const taskId = await j.start(), first = await j.next(taskId);
+  assert.match(JSON.stringify(j.asked()), /PKM's model does the first row[\s\S]*Before each submit|Before each submit[\s\S]*PKM's model does the first row/);
+  assert.deepEqual(j.lines(first), [["Depot", "D-114"], ["Lines", "250"], ["List", "north.csv"], ["Title", "north-A"], ["Drivers", "2"]]);
+  assert.deepEqual(j.browser.posted, []);
+  await j.yes(first);
+  const end = await j.next(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  assert.deepEqual(j.browser.posted, rows.map(r => ({ depot: r.depot, file: `${r.name}.csv`, title: `${r.name}-A`, drivers: String(r.drivers), speed: "50" })));
+  assert.equal(j.model.state.calls, 7, "only the first row needed the model");
+  assert.equal(end.job.result, "Order number");
+  assert.ok(end.job.items.every(i => i.state === "done" && /^7\d{4}$/.test(i.got)));
+});
+
+test("labels, a list, a date and a tick; the answer comes into the same page; kept and used again without a model", { skip, timeout: 60_000 }, async t => {
+  const rows = [["Ann", "Blue", "2027-01-04"], ["Bo", "Red", "2027-01-05"], ["Cy", "Green", "2027-01-05"]].map(([name, room, day]) => ({ name, room, day }));
+  const j = await job(t, ROOMS, rows.slice(0, 2), [
+    m => web("Fill in the request", [{ do: "fill", id: id(m, "Who"), with: "{name}" }, { do: "choose", id: id(m, "Room"), option: "{room}" }, { do: "fill", id: id(m, "Day"), with: "{day}" }, { do: "check", id: id(m, "Tea and coffee"), on: true }]),
+    m => web("Send it", [{ do: "submit", id: id(m, "Send request") }]),
+    () => done("Request received for Ann"),
+  ]);
+  const one = await j.start(), first = await j.next(one);
+  assert.deepEqual(j.lines(first), [["Who", "Ann"], ["Room", "Blue"], ["Day", "2027-01-04"], ["Tea and coffee", "true"]]);
+  await j.yes(first);
+  assert.equal((await j.next(one)).state, "done");
+  // Later, with another row: the way is known, and its first submit is reviewed.
+  const two = await j.start(rows), again = await j.next(two);
+  assert.deepEqual(j.lines(again)[0], ["Who", "Cy"]);
+  await j.yes(again, "proceed");
+  assert.equal((await j.next(two)).state, "done");
+  assert.equal(j.model.state.calls, 3);
+  assert.deepEqual(j.browser.posted, rows.map(r => ({ who: r.name, room: r.room, day: r.day, tea: true })));
+});
+
+test("drop-downs of the page's own", { skip, timeout: 60_000 }, async t => {
+  const rows = [["Team A", "Navy", "M"], ["Team B", "Olive", "XL"], ["Team C", "White", "S"]].map(([name, colour, size]) => ({ name, colour, size }));
+  const j = await job(t, SHIRTS, rows, [
+    m => web("Open the colours", [{ do: "click", id: id(m, '[^"]*" beside "Colour', "clickable") }]),
+    m => web("Navy", [{ do: "click", name: "{colour}", role: "option" }]),
+    m => web("The size", [{ do: "click", name: "Choose…", id: id(m, '[^"]*" beside "Size') }, { do: "click", name: "{size}", role: "option" }, { do: "fill", name: "Printed text", with: "{name}" }]),
+    m => web("Order", [{ do: "submit", id: id(m, "Order", "button"), shows: [{ label: "Colour", after: "Colour", is: "{colour}" }, { label: "Size", after: "Size", is: "{size}" }] }]),
+    m => done(/Your order SH-\d+ is on its way/.exec(said(m))[0]),
+  ]);
+  const taskId = await j.start(), first = await j.next(taskId);
+  await j.yes(first);
+  const end = await j.next(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  assert.deepEqual(j.browser.posted, rows.map(r => ({ colour: r.colour, size: r.size, text: r.name })));
+  assert.equal(j.model.state.calls, 5);
+});
+
+test("a wizard over several pages: what was entered on an earlier page is still in the review", { skip, timeout: 60_000 }, async t => {
+  const rows = [["4711", "80", "Train"], ["4712", "120.50", "Hotel"], ["4713", "9", "Bus"]].map(([name, euro, reason]) => ({ name, euro, reason }));
+  const j = await job(t, TRAVEL, rows, [
+    m => web("The person", [{ do: "fill", id: id(m, "Staff number"), with: "{name}" }, { do: "click", id: id(m, "Next") }]),
+    m => web("The amount", [{ do: "fill", id: id(m, "Amount in euro"), with: "{euro}" }, { do: "fill", id: id(m, "Reason"), with: "{reason}" }, { do: "click", id: id(m, "Next") }]),
+    m => web("Hand it in", [{ do: "submit", id: id(m, "Submit claim"), shows: [{ label: "Amount shown", after: "Amount", is: "{euro} euro" }] }]),
+    m => done(/Claim TC\d+ was handed in/.exec(said(m))[0]),
+  ]);
+  const taskId = await j.start(), first = await j.next(taskId);
+  assert.deepEqual(j.lines(first), [["Amount shown", "80 euro"], ["Staff number", "4711"], ["Amount in euro", "80"], ["Reason", "Train"]]);
+  await j.yes(first);
+  const end = await j.next(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  assert.deepEqual(j.browser.posted, rows.map(r => ({ no: r.name, eur: r.euro, why: r.reason })));
+});
+
+test("an app that draws everything anew all the time", { skip, timeout: 60_000 }, async t => {
+  const rows = [["Ida Holm", "ida@example.org"], ["Jon Reed", "jon@example.org"], ["Kim Sato", "kim@example.org"]].map(([name, mail]) => ({ name, mail }));
+  const j = await job(t, NOTES, rows, [
+    () => web("A new contact", [{ do: "click", name: "Add contact", role: "button" }, { do: "fill", name: "Full name", with: "{name}" }, { do: "fill", name: "E-mail", with: "{mail}" }, { do: "check", name: "Important", on: true }]),
+    () => web("Save it", [{ do: "submit", name: "Save" }]),
+    () => done("Ida Holm was saved"),
+  ]);
+  const taskId = await j.start();
+  // “Save” sends: Real Browser is not asked for a review by its words, the model said that it submits.
+  const first = await j.next(taskId);
+  await j.yes(first);
+  const end = await j.next(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  assert.deepEqual(j.browser.posted, rows.map(r => ({ name: r.name, mail: r.mail, vip: true })));
+});
+
+test("a page that changes in the middle: a message in the way, other words, another button, another default; the user is asked only about what is sent", { skip, timeout: 90_000 }, async t => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({ name: `Printer ${i + 1} is out of paper`, urgency: i % 2 ? "High" : "Low" })), seen = [];
+  const note = m => { seen.push(/DID NOT WORK: (.*)/.exec(said(m))?.[1]); return Number(/PKM stopped at step (\d+)/.exec(said(m))[1]); };
+  const j = await job(t, TICKETS, rows, [
+    m => web("Describe it", [{ do: "fill", id: id(m, "Subject"), with: "{name}" }, { do: "choose", id: id(m, "Urgency"), option: "{urgency}" }]),
+    m => web("Submit", [{ do: "submit", id: id(m, "Submit") }]),
+    m => done(/Ticket #\d+ created/.exec(said(m))[0]),
+    // Row 2: a message is in the way. Row 3: the field has other words. Row 4: the message again (known now), and the button has another name.
+    m => web("Close the message", [{ do: "click", id: id(m, "Got it") }], { resume: note(m) }),
+    m => web("The description", [{ do: "fill", id: id(m, "Short description"), with: "{name}" }], { resume: note(m) + 1 }),
+    m => { note(m); return web("Create it", [{ do: "submit", id: id(m, "Create ticket") }]); },
+    m => done(/Ticket #\d+ created/.exec(said(m))[0]),
+  ]);
+  const taskId = await j.start(), reviews = [];
+  for (let x = await j.next(taskId); !x.endedAt; x = await j.next(taskId)) {
+    assert.equal(x.state, "confirm", JSON.stringify([x.reason, x.request, x.steps.at(-1)]));
+    reviews.push([x.job.items.findIndex(i => i.state === "working") + 1, x.confirm.label, ...j.lines(x).slice(2).map(l => l.join(": "))]);
+    await j.yes(x);
+  }
+  const end = await j.task(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.steps.at(-1)]));
+  assert.deepEqual(j.browser.posted.map(p => [p.subject, p.urgency]), rows.map(r => [r.name, r.urgency]));
+  assert.equal(seen.length, 3, JSON.stringify(seen));
+  // The first one; the one with another button; and the one where the page had put in another team by itself.
+  assert.deepEqual(reviews.map(r => r[0]), [1, 4, 5], JSON.stringify(reviews));
+  assert.match(reviews[2].join(), /in the first row: “Day shift”/);
+  assert.equal(new Set(end.job.items.map(i => i.got)).size, 7);
+});
+
+test("a submit whose result the page does not say is to check, and never pressed again", { skip, timeout: 60_000 }, async t => {
+  const html = ROOMS.replace("later(80,", "if (o.who !== \"Bo\") later(80,"), rows = ["Ann", "Bo", "Cy"].map(name => ({ name }));
+  const j = await job(t, html, rows, [
+    m => web("Fill in", [{ do: "fill", id: id(m, "Who"), with: "{name}" }]), m => web("Send it", [{ do: "submit", id: id(m, "Send request") }]), () => done("Request received for Ann"),
+    m => { assert.match(said(m), /submit was pressed already, once and for all/); return web("Try again", [{ do: "submit", id: id(m, "Send request") }]); },
+    m => { assert.match(said(m), /never pressed again/); return { name: "done", arguments: { status: "check", summary: "The page says nothing" } }; },
+  ], { timing: { afterSubmitS: 1 } });
+  const taskId = await j.start();
+  await j.yes(await j.next(taskId));
+  const end = await j.next(taskId);
+  assert.deepEqual(end.job.items.map(i => i.state), ["done", "check", "done"]);
+  assert.deepEqual(j.browser.posted.map(p => p.who), ["Ann", "Bo", "Cy"]);
+});

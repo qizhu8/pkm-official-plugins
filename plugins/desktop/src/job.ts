@@ -20,6 +20,8 @@ export interface Item {
   sending?: boolean;
   /** It was done in an earlier run of this job. */
   earlier?: boolean;
+  /** The number or code the page gave it. */
+  got?: string;
 }
 export interface Job {
   title: string; items: Item[];
@@ -27,6 +29,12 @@ export interface Job {
   only?: number;
   /** The same steps for each row, done without a model (rows.ts). */
   steps?: Step[];
+  /** A table without steps: the model does the first row, and that is repeated (lesson.ts). `right`: what must be so before a submit. */
+  learn?: boolean; right?: string;
+  /** The name under which the way of doing it is kept. */
+  way?: string;
+  /** What the page's own number is called: a column of the result. */
+  result?: string;
 }
 
 const MOST = 200;
@@ -35,7 +43,7 @@ export const IN_A_ROW = 3;
 
 /** `{title, rows, steps}`: a table. `earlier`: what came of rows with the same values in runs before. */
 export function readTable(value: unknown, earlier: Record<string, ItemState> = {}): Job {
-  const v = value as { title?: unknown; rows?: unknown; steps?: unknown }, title = clean(v.title, 80);
+  const v = value as { title?: unknown; rows?: unknown; steps?: unknown; right?: unknown; way?: unknown }, title = clean(v.title, 80);
   if (!title) throw new Error("job.title is required: what the user calls this job");
   if (!Array.isArray(v.rows) || !v.rows.length || v.rows.length > MOST) throw new Error(`job.rows: 1 to ${MOST} rows`);
   const columns = Object.keys((v.rows[0] ?? {}) as object).filter(k => k !== "name");
@@ -48,7 +56,9 @@ export function readTable(value: unknown, earlier: Record<string, ItemState> = {
     return { name, values, ...(was === "done" || was === "check" ? { state: was, earlier: true } : { state: "open" }) };
   });
   if (new Set(items.map(i => i.name)).size !== items.length || new Set(items.map(i => rowKey(i.values!))).size !== items.length) throw new Error("job.rows: each name once");
-  return { title, items, steps: readSteps(v.steps, columns) };
+  if (v.steps !== undefined) return { title, items, steps: readSteps(v.steps, columns) };
+  const right = clean(v.right, 1000), way = clean(v.way, 80) || title;
+  return { title, items, learn: true, way, ...(right ? { right } : {}) };
 }
 
 /** `{title, items, item?}` of a call. `before`: the same job of the same asker, with what is done already. */
