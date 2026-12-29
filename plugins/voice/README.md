@@ -61,6 +61,20 @@ Needs PKM with the microphone in the input (after 5.1.45), and a model of **What
 - It stops by itself after a minute of silence, when you leave the window or the Chat, and when the connection breaks.
 - **Test the microphone** in Settings › Voice uses your browser's microphone.
 
+## Talk with the Manager
+
+The **Manager** is the first row of PKM Chat. Needs a PKM that has it. Click **Talk** there: a page opens in your browser, because
+only that may use the microphone. Click **Start talking**, then there is nothing more to press.
+
+- **Say everything in one go.** Pauses do not matter: it is one message. It goes three seconds after your last word (you see them count), or at once when
+  you say "that is all" or click the button.
+- **PKM reads back what it would send**: *To "Upload": "skip row 12". Send it?* Only a clear "yes" or "send it" sends it. "Yes, but …", another topic, words
+  it did not hear clearly, or 20 seconds of silence: nothing is sent, and it says so. The page has **Send** and **Do not send** too.
+- What cannot be sent is said at once. A result is told between two sentences.
+- **Your voice decides nothing else.** To allow, submit, pay, delete or sign in, you click.
+
+With an older PKM there is no Talk button.
+
 ## What PKM says
 
 - **Something needs you**: who asks and what. For an approval only its title.
@@ -103,7 +117,7 @@ What is downloaded, by whom, and its licence (also in **Details** of each row): 
 (Apache-2.0); SenseVoice Small by FunAudioLLM, Alibaba Group (FunASR Model License 1.1); Parakeet TDT 0.6B v3 by NVIDIA (CC-BY-4.0);
 Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
-`node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
+`bench/manager.mjs` a call with the Manager, `bench/sure.mjs` how certain a yes must be, `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
 `bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
 `bench/microphone.mjs` how loud a speaker must be.
 [DESIGN.md](DESIGN.md) has the decisions.

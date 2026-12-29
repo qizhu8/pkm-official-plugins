@@ -282,6 +282,43 @@ gives the way out for each refusal: the site is blocked, the system blocks the b
 error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
 there (both models share the runtime); it asks only when the size grew by more than 20 MB and a tenth.
 
+## The call with the manager
+
+PKM's Manager (PKM Chat, `docs/manager.md`) is who he talks to. It is a Chat, so the call stays as it is; `src/manager.ts`, `src/core/readback.ts` and
+`ui/call-ask.js` add what only it does. With a PKM without a manager nothing changes.
+
+- **One message.** Phrases are joined until 3 s after his last word, with a countdown on the page; "that is all" or a click ends it at once. An answer to a
+  question is joined for 1 s: "yes" and then "but row 13" is no yes.
+- **Read back.** PKM Chat (code, no model) writes the question from what would be sent. It is cut off the answer and said whole, as a sentence of its own. When the
+  page has played its last sample, `manager.read` starts his 20 s. What he says then goes to `manager.answer`, which compares it with a fixed list.
+- **Not PKM's own voice.** While PKM speaks and 0.5 s after, a sound 12 dB quieter than he usually is does not count as his (`core/echo-gate.ts`). "Send it" is also
+  what PKM says: from him it counts only when PKM had been silent for 0.7 s. The browser cancels echo besides.
+- **In between.** Results of tasks (`pkm.chat.reply.end`) and failures (`chat.manager.say`) wait until nobody talks and no question is open; failures come first.
+
+**Measured** (`bench/manager.mjs`): real kernel, PKM Chat, recognizer, voice and page; a scripted model; his voice is another synthetic one, and once two human
+recordings. Nine steps: no, yes-but, silence, a click, a failure, a new task and its result, how things stand, pauses of 1.5 s.
+
+| | Steps right | |
+| --- | --- | --- |
+| kernel 0.4 · 0.3 | 9 · 9 of 9 | first sound 2 s after his yes (1 s waits for a "but"), 3.0 s after his last word |
+| PKM's voice in the microphone, 20 dB quieter, nothing cancels it | 9 of 9 | without the gate 3 of 9: PKM answered itself, but never sent anything |
+
+**How certain a yes must be** (`bench/sure.mjs`; the certainty of the least certain word, X-ASR). "Yes" and "no" in 69 forms by four voices, and 5,760 pieces
+(0.3 to 1.5 s) of 480 recorded sentences of people in twelve languages:
+
+| at least | 0 | 0.3 | **0.5** | 0.7 | 0.9 |
+| --- | --- | --- | --- | --- | --- |
+| clean yes that counts, of 144 | 133 | 133 | **130** | 75 | 35 |
+| noise 5 dB below him, of 144 | 107 | 105 | **96** | 52 | 24 |
+| other people's talk taken for a yes, of 5,760 | 39 | 32 | **17** | 10 | 5 |
+
+No "no" was taken for a yes, in any noise (660 tries). What was missed was misheard ("发吧" as "爸爸"), not doubted. A recognizer that tells no certainty reads the
+answer twice, with other silence around it; both must agree.
+
+**Without a page** (not built). Dictation's sound source could carry the call in VS Code. Missing: a call that lives in PKM's shell instead of the page (sound in pieces up,
+PKM's voice and messages down), a small bar with the countdown, the pending message and Hang up, an end when the window goes, and tests in the browser and real
+VS Code. The echo gate is ready for it: nothing cancels echo there. Size: L, about as much as dictation was.
+
 ## Dictation: where the sound comes from
 
 He clicks the microphone in an input and it listens at once: no page, no dialog. Lines are of VS Code 1.143.0, commit `2d0b7506`.
@@ -400,6 +437,8 @@ the microphone after 4.4 s. Capture on Windows: the shipped files in the real `C
 - The member of a room answers with a message for others, so by PKM's rules each answer waits for a click until the user allows it for good.
 
 ## Step 3: a secretary
+
+*2026-12-29: it became PKM's Manager, see "The call with the manager". What is still open below: the morning report, and the tools for Teams.*
 
 **A secretary is a Chat with instructions and tools. The call stays as it is.** What is said is its message, so everything a Chat can do works by
 voice, with the same approvals.
