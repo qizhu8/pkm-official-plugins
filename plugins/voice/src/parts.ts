@@ -26,8 +26,8 @@ const RUNTIMES: Record<string, [bytes: number, sha256: string]> = {
 };
 /** Our own build of audio.cpp for the graphics card (`native/`), from this repository. */
 const NATURAL: Record<string, [bytes: number, sha256: string]> = {
-  "linux-x64": [13_878_353, "29e8e553f052b24e791a4066a52f24721f2c80655229673860c1200c0dcda914"],
-  "win-x64": [13_894_758, "0a70cbe15458f39214a7bfc9175803bcb48385025a1814c3bc0209f722a58231"],
+  "linux-x64": [13_886_499, "73127795584034f404ee9f9ab82507d35fb3a57b8b836727f12272f3a9b50779"],
+  "win-x64": [13_900_592, "292614502097068b74e43f6769d60e843d459f55fd6293262082e3a8ecd4bea6"],
 };
 export const NATURAL_VERSION = "1";
 const asr = hf("csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", "ce812cc05d858539a68dd42e86f4fd7a9ce1acf0");

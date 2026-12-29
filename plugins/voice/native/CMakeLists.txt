@@ -9,3 +9,7 @@ target_include_directories(pkm-natural PRIVATE ${AUDIOCPP}/include ${CMAKE_BINAR
 target_compile_definitions(pkm-natural PRIVATE AUDIOCPP_VERSION_STRING="${AUDIOCPP_VERSION}")
 target_include_directories(pkm-natural PRIVATE ${Vulkan_INCLUDE_DIR})
 target_link_libraries(pkm-natural PRIVATE engine_runtime ggml)
+if(WIN32)
+  # Paths are UTF-8 everywhere: a user's name can have any letters. (Compiled by inside.sh.)
+  target_link_libraries(pkm-natural PRIVATE ${UTF8_RESOURCE})
+endif()

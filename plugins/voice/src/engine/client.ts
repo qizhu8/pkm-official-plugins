@@ -6,6 +6,7 @@ import os from "node:os";
 import { Decoder, encode } from "./frames.js";
 import type { Paths } from "./main.js";
 import type { Heard } from "./listen.js";
+import type { Speaker } from "../speakers.js";
 
 export interface Sound { pcm: Buffer; rate: number; ms: number; madeMs: number }
 export type EarEvent = { ev: "start" } | /** The process ended: no more from this one. */ { ev: "gone" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
@@ -98,7 +99,7 @@ export class Engine {
       speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), close: () => { this.ears.delete(id); this.send({ op: "close", id }); this.touch(); },
     };
   }
-  async say(text: string, options: { group?: string; speed?: number; lang?: string; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang }, undefined, options.on); }
+  async say(text: string, options: { group?: string; speed?: number; lang?: string; who?: Speaker; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang, who: options.who }, undefined, options.on); }
   hush(group: string) { this.send({ op: "hush", group }); }
   async read(pcm16: Uint8Array) { await this.start(); return this.ask({ op: "read" }, pcm16); }
   async memory(): Promise<number> { return (await this.ask({ op: "memory" })).rss; }

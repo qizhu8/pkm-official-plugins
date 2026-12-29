@@ -107,11 +107,11 @@ test("Get it: a page older than what is there goes on by itself; only much more 
   assert.deepEqual(more.runs, [400_000_000]);
 });
 
-const natural = (more = {}, card = {}) => [["qwen3-tts", "Qwen3-TTS 1.7B CustomVoice (8 bit)", 2831, 3, ["Serena", "Vivian", "Uncle Fu", "Ryan", "Aiden"]], ["voxcpm2", "VoxCPM2 (8 bit)", 2969, 5, ["Lin", "Chen"]]].map(([id, name, megabytes, needGb, names]) => ({ id, use: "voice", languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"], installed: false, inUse: false, bytes: megabytes * 1e6, megabytes, name, by: "Qwen, Alibaba Group", licence: "Apache-2.0", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", source: "https://huggingface.co/x", limits: id === "voxcpm2",
+const natural = (more = {}, card = {}) => [["qwen3-tts", "Qwen3-TTS 1.7B CustomVoice (8 bit)", 2831, 3, ["Serena", "Vivian", "Uncle Fu", "Ryan", "Aiden"]], ["voxcpm2", "VoxCPM2 (8 bit)", 2969, 5, ["Lin", "Hua", "Chen", "Yu", "Qin"]]].map(([id, name, megabytes, needGb, names]) => ({ id, use: "voice", languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"], installed: false, inUse: false, bytes: megabytes * 1e6, megabytes, name, by: "Qwen, Alibaba Group", licence: "Apache-2.0", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", source: "https://huggingface.co/x", limits: id === "voxcpm2",
   card: { there: true, needGb, ...card }, speakers: names.map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, warm, gentle", "zh-hans": "女声，温柔" } })), speaker: names[0].toLowerCase(), ...more[id] }));
 /** Settings › Voice with the two natural voices; `answer` says what the plugin tells about the card. */
 async function withNatural(t, { more, card, answer = { ok: true }, locale = "en-US", width = 900 } = {}) {
-  const w = { calls: [], models: natural(more, card) }, matcha = { ...MODEL, id: "matcha", use: "voice", installed: true, inUse: !w.models.some(m => m.inUse), name: "Matcha-TTS" }, all = () => ({ possible: true, offer: false, system: null, models: [matcha, ...w.models] });
+  const w = { calls: [], models: natural(more, card) }, matcha = { ...MODEL, id: "matcha", use: "voice", installed: true, inUse: !w.models.some(m => m.inUse), name: "Matcha-TTS", speakers: ["Mei", "Lan", "Bo", "Xi"].map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, low, calm", "zh-hans": "女声，低沉从容" } })), speaker: "mei" }, all = () => ({ possible: true, offer: false, system: null, models: [matcha, ...w.models] });
   w.page = await openView(t, ui, { width, locale, capability: (c, method, args) => {
     if (c === "pkm.setup") { if (method === "run") w.calls.push(["run", args.choice]); return { steps: [] }; }
     if (["card", "hear", "speaker"].includes(method)) w.calls.push([method, args.id, args.speaker]);
@@ -144,6 +144,7 @@ test("natural voices, after the download: who speaks, each with its own Hear it;
     await w.page.waitForFunction(() => document.querySelector('input[name="speaker-qwen3-tts"]:checked')?.parentElement.textContent.includes("Uncle Fu"));
     assert.deepEqual(w.calls, [["hear", "qwen3-tts", "ryan"], ["speaker", "qwen3-tts", "uncle fu"]]);
     assert.equal(await overflow(w.page), 0);
+    assert.equal(await w.page.locator('#voices li[data-model="matcha"] input[type="radio"]').count(), 4, "without a graphics card there is a choice too");
     await w.box.locator("details").first().locator("summary").click();
     await shots(w.page, `natural-${width}`, width);
     if (width === 340) continue;

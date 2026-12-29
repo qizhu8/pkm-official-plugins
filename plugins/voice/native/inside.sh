@@ -12,6 +12,7 @@ for os in $ONLY; do
   chmod +x "$b/cc" "$b/c++" "$b/ar" "$b/ranlib" "$b/rc"
   # Vulkan's loader belongs to the graphics driver: loader.cpp opens it at run time, so nothing is linked here.
   echo > "$b/none.c"; "$b/cc" -c -o "$b/none.o" "$b/none.c"; vulkan="$b/lib/libvulkan-none.a"; rm -f "$vulkan"; "$b/ar" rc "$vulkan" "$b/none.o"
+  if [ $os = windows ]; then echo '1 24 "/src/cmake/audiocpp_utf8.manifest"' > "$b/utf8.rc"; /zig/zig rc /fo "$b/utf8.res" -- "$b/utf8.rc"; fi
   mkdir -p "$b/include" && cp -r /usr/include/vulkan /usr/include/vk_video /usr/include/spirv "$b/include/"
   flags="-fno-sanitize=undefined -ffile-prefix-map=/src=audio.cpp -ffile-prefix-map=$b=. -ffunction-sections -fdata-sections -g0"
   cat > "$b/toolchain.cmake" <<T
@@ -24,15 +25,15 @@ set(CMAKE_RANLIB $b/ranlib)
 set(CMAKE_RC_COMPILER $b/rc)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY NEVER)
 T
-  cmake -G Ninja -S /pkm -B "$b/make" -DCMAKE_TOOLCHAIN_FILE="$b/toolchain.cmake" -DCMAKE_BUILD_TYPE=Release -DAUDIOCPP=/src \
+  cmake -G Ninja -S /pkm -B "$b/make" -DCMAKE_TOOLCHAIN_FILE="$b/toolchain.cmake" -DCMAKE_BUILD_TYPE=Release -DAUDIOCPP=/src -DUTF8_RESOURCE="$b/utf8.res" \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--gc-sections" \
     -DVulkan_INCLUDE_DIR="$b/include" -DVulkan_LIBRARY="$vulkan" -DVulkan_GLSLC_EXECUTABLE=/usr/bin/glslc \
     -DAUDIOCPP_VERSION=0.9.9 -DAUDIOCPP_DEPLOYMENT_BUILD=ON -DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS="qwen3_tts;voxcpm2" \
     -DENGINE_ENABLE_VULKAN=ON -DENGINE_ENABLE_CUDA=OFF -DENGINE_ENABLE_OPENMP=OFF -DGGML_OPENMP=OFF -DENGINE_ENABLE_NATIVE_CPU=OFF -DENGINE_ENABLE_LLAMAFILE=ON \
     -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF > "$b/cmake.log" 2>&1 || { tail -40 "$b/cmake.log"; exit 1; }
   nice -n 10 ninja -C "$b/make" -j "$JOBS" pkm-natural > "$b/ninja.log" 2>&1 || { grep -E 'error|undefined|FAILED' "$b/ninja.log" | head -60; exit 1; }
-  p="$b/package"; mkdir -p "$p"
-  cp "$b/make/pkm-natural$exe" "$p/" && cp /src/LICENSE "$p/LICENSE.audio.cpp"
+  p="$b/package"; rm -rf "$p"; mkdir -p "$p"
+  cp "$b/make/pkm-natural$exe" "$p/" && { for l in /src/LICENSE /src/external/*/LICENSE* /src/external/*/COPYING* /zig/lib/libcxx/LICENSE.TXT; do [ -f "$l" ] && printf '\n======== %s\n\n' "${l#/}" && cat "$l"; done; } > "$p/LICENSES.txt"
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$SOURCE_DATE_EPOCH --format=ustar -C "$p" -cf - . | gzip -9n > "/out/pkm-natural-$os-x64.tgz"
   ls -l "$p"
 done

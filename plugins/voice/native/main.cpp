@@ -10,6 +10,7 @@
 #include <ggml-backend.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -58,7 +59,20 @@ static std::string text(const json::Value & m, const char * key) { const auto * 
 static double number(const json::Value & m, const char * key, double fallback) { const auto * v = m.find(key); return v && v->is_number() ? v->as_number() : fallback; }
 static void check(audiocpp_status s) { if (s != AUDIOCPP_OK) { const char * e = audiocpp_last_error(); throw std::runtime_error(e && *e ? e : audiocpp_status_string(s)); } }
 
-static bool take(void * to, size_t n) { return std::fread(to, 1, n, stdin) == n; }
+/// Not through `stdin`: while one thread waits in it, Windows' C library can hold up others that open a file.
+static bool take(void * to, size_t n) {
+    for (char * at = static_cast<char *>(to); n;) {
+#ifdef _WIN32
+        const int k = _read(0, at, unsigned(n));
+#else
+        const ssize_t k = ::read(0, at, n);
+        if (k < 0 && errno == EINTR) continue;
+#endif
+        if (k <= 0) return false;
+        at += k; n -= size_t(k);
+    }
+    return true;
+}
 static void read_all() {
     for (;;) {
         uint32_t n[2];

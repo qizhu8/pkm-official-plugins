@@ -6,10 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { PkmCallError } from "@pkm/sdk";
 import { createTestHost } from "@pkm/sdk/testing";
-import plugin, { catalog, fromWav, Leveler, loudness, Here, install, modelOf, MODELS, partsOf, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
+import plugin, { catalog, change, fromWav, Leveler, loudness, Here, install, modelOf, MODELS, partsOf, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
 import { loadPlugin } from "../../../test-support/pkm.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -250,10 +250,18 @@ test("the download: exact files only, all or nothing, out of the package, remova
   assert.deepEqual(left(), []);
 });
 
+test("our own programs for the graphics card: what lies in this repository is what is fetched", () => {
+  for (const [platform, program] of [["linux-x64", "pkm-natural"], ["win-x64", "pkm-natural.exe"]]) {
+    const [file] = catalog(platform).find(p => p.id === "natural").files, name = decodeURIComponent(new URL(file.url).pathname).split("/main/")[1], data = fs.readFileSync(path.join(here, "../..", name));
+    assert.deepEqual([data.length, createHash("sha256").update(data).digest("hex")], [file.bytes, file.sha256], name);
+    assert.deepEqual([...untar(gunzipSync(data))].filter(e => file.unpack.test(e.name)).map(e => path.basename(e.name)).sort(), ["LICENSES.txt", program]);
+  }
+});
+
 /** A pretend engine: what it was asked to say, and ears that the test speaks into. */
 function engine(name, log) {
   const e = { said: [], state: "off", start: async () => { log.push(`${name} starts`); }, stop: async () => { log.push(`${name} ends`); }, hush() {}, memory: async () => 1, pid: 1,
-    say: async (text, o) => { e.said.push([text, o.lang]); o.on({ pcm: Buffer.alloc(320), rate: 16_000 }); return {}; }, listen: on => { e.on = on; return { push() {}, mode() {}, hold() {}, speaking() {}, drop() {}, close() { log.push(`${name} closes`); } }; } };
+    say: async (text, o) => { e.said.push([text, o.lang]); e.who = o.who; o.on({ pcm: Buffer.alloc(320), rate: 16_000 }); return {}; }, listen: on => { e.on = on; return { push() {}, mode() {}, hold() {}, speaking() {}, drop() {}, close() { log.push(`${name} closes`); } }; } };
   return e;
 }
 
@@ -285,6 +293,43 @@ test("each sentence gets a voice that speaks its language: the chosen one, else 
   await until("the end", async () => poor.said.length === 2 && !(await poor.call("now")).now);
   assert.deepEqual([poor.said.length, (await poor.call("state")).noVoice], [2, ["ko"]]);
   await assert.rejects(poor.host.call("pkm.speech", "synthesize", { text: "회의는 오후 세 시입니다." }), /no voice for Korean/);
+});
+
+test("everybody who can speak: fixed ids with a few words, the named one speaks, the answer says who it was", async t => {
+  const log = [], matcha = engine("matcha", log), supertonic = engine("supertonic", log), w = await world(t, { voice: null, options: { host: null, engines: { matcha, supertonic } } }), say = async (text, more) => (await w.host.call("pkm.speech", "synthesize", { text, ...more })).voice;
+  const { voices } = await w.host.call("pkm.speech", "voices");
+  assert.deepEqual(voices.map(v => v.id), ["matcha/mei", "matcha/lan", "matcha/bo", "matcha/xi", "supertonic/ada", "supertonic/eva", "supertonic/leo", "supertonic/max"], "an id is for ever: never change this list, only add to it");
+  assert.ok(voices.every(v => v.name && v.languages.length && v.sounds.en && v.sounds["zh-hans"]));
+  assert.ok(new Set(voices.filter(v => v.languages.includes("zh") && v.languages.includes("en")).map(v => v.sounds.en)).size >= 4);
+  // From sentence to sentence somebody else, by the same process.
+  for (const id of ["matcha/bo", "matcha/lan", "matcha/bo"]) { assert.equal(await say("会议改到三点。", { voice: id }), id); assert.equal(`matcha/${matcha.who.id}`, id); }
+  assert.deepEqual(matcha.who.timbre, { pitch: 0.48, formants: 0.84, warm: 2 }, "always the same numbers");
+  assert.deepEqual([await say("Bonjour à tous.", { voice: "supertonic/max" }), supertonic.who.sid], ["supertonic/max", 9]);
+  // Who does not speak the language, or is not there, is replaced, and the answer says so. The ids from before still work.
+  assert.equal(await say("会議は15時からです。", { voice: "matcha/bo" }), "supertonic/ada");
+  assert.deepEqual([await say("你好。", { voice: "qwen3-tts/ryan" }), await say("你好。", { voice: "matcha" }), await say("你好。", { voice: "local" }), await say("你好。")], Array(4).fill("matcha/mei"));
+  // The user's choice is who speaks when nobody is named.
+  await w.call("speaker", { id: "matcha", speaker: "lan" });
+  assert.deepEqual([await say("你好。"), await say("你好。", { voice: "matcha/mei" })], ["matcha/lan", "matcha/mei"]);
+  assert.deepEqual(log.filter(l => /ends/.test(l)), []);
+});
+
+test("another person out of the same voice: pitch and the size of the speaker change apart from each other, always alike", () => {
+  // A voice in miniature: 200 pulses a second through one resonance at 1000 Hz.
+  const rate = 16_000, x = new Float32Array(rate), w = 2 * Math.PI * 1000 / rate, r = 0.97;
+  for (let i = 0, a = 0, b = 0; i < x.length; i++) { const y = (i % 80 === 0 ? 1 : 0) + 2 * r * Math.cos(w) * a - r * r * b; b = a; a = y; x[i] = y; }
+  const pcm = Buffer.alloc(x.length * 2); x.forEach((v, i) => pcm.writeInt16LE(Math.round(v * 4000), i * 2));
+  const at = (s, hz) => { let c = 0, d = 0; const n = s.pcm.length / 2; for (let i = 0; i < n; i++) { const v = s.pcm.readInt16LE(i * 2), p = 2 * Math.PI * hz * i / s.rate, h = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); c += v * h * Math.cos(p); d += v * h * Math.sin(p); } return Math.hypot(c, d); };
+  const top = s => { let best = 0, hz = 0; for (let h = 300; h < 1500; h += 2) { const v = at(s, h); if (v > best) { best = v; hz = h; } } return hz; };
+  const pitch = s => { let best = 0, lag = 0; const n = 4000; for (let l = 30; l < 260; l++) { let d = 0; for (let i = 4000; i < 4000 + n; i++) d += s.pcm.readInt16LE(i * 2) * s.pcm.readInt16LE((i + l) * 2); if (d > best * 1.05) { best = d; lag = l; } } return s.rate / lag; };
+  const same = { pcm, rate };
+  assert.equal(change(same, { pitch: 1, formants: 1 }).pcm, pcm);
+  for (const [t, f0, peak] of [[{ pitch: 0.5, formants: 1 }, 100, 1000], [{ pitch: 0.5, formants: 0.84 }, 100, 840], [{ pitch: 1, formants: 1.16 }, 200, 1160]]) {
+    const y = change(same, t);
+    assert.ok(Math.abs(pitch(y) - f0) < f0 * 0.04 && Math.abs(top(y) - peak) <= 105, `${JSON.stringify(t)}: ${pitch(y)} Hz, resonance ${top(y)} Hz`);
+    assert.ok(Math.abs(y.pcm.length / pcm.length - 1 / t.formants) < 0.01);
+    assert.ok(y.pcm.equals(change(same, t).pcm));
+  }
 });
 
 test("after an update from 0.2 what is installed and chosen stays; the list tells what is in use; a removed one is replaced", async t => {

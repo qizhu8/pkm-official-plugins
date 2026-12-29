@@ -19,6 +19,14 @@ static PFN_vkGetInstanceProcAddr real_instance;
 static PFN_vkGetDeviceProcAddr real_device;
 static PFN_vkCreateComputePipelines real_create;
 static std::filesystem::path file;
+/// Any path, also with letters that the computer's old code page does not have.
+static FILE * open(const std::filesystem::path & p, bool write) {
+#ifdef _WIN32
+    return _wfopen(p.c_str(), write ? L"wb" : L"rb");
+#else
+    return std::fopen(p.c_str(), write ? "wb" : "rb");
+#endif
+}
 static std::mutex lock;
 static VkDevice device;
 static VkPipelineCache cache;
@@ -42,7 +50,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice d, VkPipelineCache given, 
         std::lock_guard<std::mutex> g(lock);
         if (!cache) {
             std::vector<char> data;
-            if (FILE * f = std::fopen(file.string().c_str(), "rb")) { char b[65536]; size_t k; while ((k = std::fread(b, 1, sizeof b, f))) data.insert(data.end(), b, b + k); std::fclose(f); }
+            if (FILE * f = open(file, false)) { char b[65536]; size_t k; while ((k = std::fread(b, 1, sizeof b, f))) data.insert(data.end(), b, b + k); std::fclose(f); }
             VkPipelineCacheCreateInfo i{}; i.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO; i.initialDataSize = data.size(); i.pInitialData = data.data();
             const auto make = reinterpret_cast<PFN_vkCreatePipelineCache>(real_device(d, "vkCreatePipelineCache"));
             // The driver checks that the file is its own, for this card and this version; anything else counts as empty.
@@ -64,7 +72,7 @@ void save_compiled() {
     std::error_code e;
     std::filesystem::create_directories(file.parent_path(), e);
     auto part = file; part += ".new";
-    FILE * f = std::fopen(part.string().c_str(), "wb");
+    FILE * f = open(part, true);
     if (!f) return;
     const bool whole = std::fwrite(data.data(), 1, n, f) == n;
     if (std::fclose(f) == 0 && whole) std::filesystem::rename(part, file, e); else std::filesystem::remove(part, e);

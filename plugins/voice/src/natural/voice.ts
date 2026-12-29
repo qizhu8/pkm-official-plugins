@@ -9,11 +9,11 @@ import { clauses } from "../core/text.js";
 import type { Leveler } from "../level.js";
 import type { Model } from "../parts.js";
 import type { Pcm } from "../wav.js";
-import type { Voice } from "../voices.js";
+import type { Voice, VoiceInfo } from "../voices.js";
 import type { CardProblem } from "./card.js";
 import { type Loading, NoCard, type Piece, Program, type Said, type Speaking } from "./program.js";
 import { about, longest, Stretch, Trim } from "./shape.js";
-import { SPEAKERS, type Speaker } from "./speakers.js";
+import { idOf, type Speaker, speakerOf, speakersOf } from "../speakers.js";
 
 /** Why another voice speaks. `cold`: it was not awake yet, the next sentence has it. */
 export type Why = CardProblem | "cold" | "slow" | "failed";
@@ -33,11 +33,11 @@ export class NaturalVoice implements Voice {
   private readonly times: Times;
   constructor(readonly model: Model, private readonly ctx: ConstructorParameters<typeof Program>[0], files: () => { program: string; model: string } | null, private readonly assets: string, private readonly leveler: Leveler, private readonly speaker: () => string | undefined, times: Partial<Times> = {}, idle?: ConstructorParameters<typeof Program>[2]) {
     this.times = { ...TIMES, ...times };
-    this.speakers = SPEAKERS.filter(s => s.model === model.id);
+    this.speakers = speakersOf(model.id);
     this.engine = new Program(ctx, (): Loading | null => { const f = files(); return f && { ...f, family: model.card!.family, session: model.card!.session, needMb: model.card!.needMb, warm: this.request("好的，我看一下。", "zh", this.chosen()) }; }, idle);
   }
   chosen(id?: string): Speaker { return this.speakers.find(s => s.id === id) ?? this.speakers.find(s => s.id === this.speaker()) ?? this.speakers[0]; }
-  async voices() { return this.speakers.map(s => ({ id: `${this.model.id}/${s.id}`, name: s.name, langs: this.model.languages, kind: "local" as const })); }
+  async voices() { return this.speakers.map((s): VoiceInfo => ({ id: idOf(s), name: s.name, langs: this.model.languages, kind: "local", sounds: s.sounds })); }
 
   private lang(lang: Lang) { return this.model.languages.find(l => l === lang) ?? this.model.languages.find(l => speaksLanguage([l], lang)) ?? ""; }
   private request(text: string, lang: Lang, s: Speaker): Speaking {
@@ -65,13 +65,13 @@ export class NaturalVoice implements Voice {
    * In pieces, as it is made. The first piece leaves when it is clear that the rest comes in time; when it does not, what was
    * not heard yet is given back at once. `null`: all of it was said.
    */
-  async stream(text: string, group: string, { speed, lang, speaker }: { speed: number; lang: Lang; speaker?: string }, on: (pcm: Buffer, rate: number) => void): Promise<Left | null> {
+  async stream(text: string, group: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }, on: (pcm: Buffer, rate: number) => void): Promise<Left | null> {
     if (this.off) return { text, why: this.off };
     let why: Why | null = null;
     const awake = this.engine.start().then(() => true, error => { why = this.whyOf(error); return false; }), late = new Promise<null>(r => setTimeout(() => r(null), this.times.wake).unref?.());
     const up = await Promise.race([awake, late]);
     if (!up) return { text, why: this.failed(why ?? "cold") };
-    const s = this.chosen(speaker), what = this.request(text, lang, s), began = performance.now(), out = this.outlet(s, speed);
+    const s = this.chosen(speakerOf(voice)?.id), what = this.request(text, lang, s), began = performance.now(), out = this.outlet(s, speed);
     let firstAt = 0, firstMs = 0, heardFrom = 0, made = 0, sent = 0, over = false;
     return new Promise(resolve => {
       const end = (left: Left | null) => { if (over) return; over = true; clearInterval(poll); if (left) this.engine.hush(group); resolve(left); };
@@ -97,22 +97,22 @@ export class NaturalVoice implements Voice {
     });
   }
   /** The whole sentence at once: nobody waits for its first sound. One that ran away is made once more, a little differently. */
-  async whole(text: string, { speed, lang, speaker }: { speed: number; lang: Lang; speaker?: string }): Promise<Pcm | Left> {
+  async whole(text: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }): Promise<Pcm | Left> {
     if (this.off) return { text, why: this.off };
-    const s = this.chosen(speaker), what = this.request(text, lang, s);
+    const s = this.chosen(speakerOf(voice)?.id), what = this.request(text, lang, s);
     try {
       for (let i = 0; i < 2; i++) {
         const out = this.outlet(s, speed), group = `whole-${Math.random()}`;
         let stuck = false;
         const said = await this.engine.say({ ...what, options: { ...what.options, seed: String(Number(SEED) + i) } }, group, p => { if (stuck) return; out.push(p); if (out.stuck) { stuck = true; this.engine.hush(group); } });
         const pcm = out.end();
-        if (!said.cut && pcm.length) { this.bad = 0; return { pcm, rate: out.rate }; }
+        if (!said.cut && pcm.length) { this.bad = 0; return { pcm, rate: out.rate, voice: idOf(s) }; }
       }
       return { text, why: this.failed("failed") };
     } catch (error) { return { text, why: this.failed(this.whyOf(error)) }; }
   }
   async speak(text: string, options: { speed: number; lang: Lang; voice?: string }): Promise<Pcm> {
-    const r = await this.whole(text, { ...options, speaker: options.voice?.split("/")[1] });
+    const r = await this.whole(text, options);
     if ("why" in r) throw new Error(`The natural voice cannot speak now: ${r.why}`);
     return r;
   }
@@ -133,7 +133,7 @@ export class NaturalVoice implements Voice {
   /** Silence cut, speed, loudness: the same for every way out. */
   private outlet(s: Speaker, speed: number) {
     let trim: Trim | null = null, stretch: Stretch | null = null, kept: Buffer[] = [], size = 0, rate = 24_000;
-    const add = (b: Buffer) => { if (b.length) { kept.push(b); size += b.length; } }, level = (pcm: Buffer) => pcm.length ? this.leveler.level(`${this.model.id}/${s.id}`, { pcm, rate }).pcm : pcm;
+    const add = (b: Buffer) => { if (b.length) { kept.push(b); size += b.length; } }, level = (pcm: Buffer) => pcm.length ? this.leveler.level(idOf(s), { pcm, rate }).pcm : pcm;
     const take = () => { const all = Buffer.concat(kept); kept = []; size = 0; return level(all); };
     return {
       push: (p: Piece) => { rate = p.rate; trim ??= new Trim(rate); stretch ??= new Stretch(rate, speed); add(stretch.push(trim.push(p.pcm))); },

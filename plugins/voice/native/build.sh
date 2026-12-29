@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds both programs into ./out and prints size and SHA-256 for src/parts.ts. Needs Docker, about ten minutes.
+# Builds both programs into ./out and prints size and SHA-256 for src/parts.ts. Needs Docker, about ten minutes; the same sources give the same bytes.
 set -eu
 cd "$(dirname "$0")"
 docker build -q -t pkm-natural-build . >/dev/null

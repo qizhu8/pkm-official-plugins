@@ -104,9 +104,14 @@ test("too slow, stuck in the middle, crashed: the voice from before says it with
   await new Promise(r => setTimeout(r, 450));
   assert.equal((await w.say("Back again.")).at(-1).who, "natural");
   assert.equal((await w.call("state")).fallback, null);
+  // As many persons stay apart: each has a fixed one that takes over.
+  const named = async (voice, text = "And here.") => (await w.host.call("pkm.speech", "synthesize", { text, voice })).voice;
+  assert.deepEqual([await named("qwen3-tts/ryan"), await named("qwen3-tts/serena"), await named("voxcpm2/m3")], ["qwen3-tts/ryan", "qwen3-tts/serena", "voxcpm2/m3"]);
+  assert.equal(asked().filter(m => m.op === "load").length, 2, "one for each model, not for each person");
   const crash = await w.say("CRASH in here.");
   assert.deepEqual([...new Set(crash.map(p => p.who))], ["before"]);
   assert.equal((await w.call("state")).fallback, "failed");
+  assert.deepEqual([await named("qwen3-tts/ryan"), await named("qwen3-tts/serena"), await named("qwen3-tts/vivian")], ["matcha/bo", "matcha/mei", "matcha/xi"]);
 });
 
 test("an announcement that does not stop: made once more, then the voice from before", { skip }, async t => {

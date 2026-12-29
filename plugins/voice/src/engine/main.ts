@@ -10,6 +10,8 @@ import { Decoder, encode } from "./frames.js";
 import { Front } from "./front.js";
 import { clauses } from "../core/text.js";
 import { TURN } from "../core/turns.js";
+import { change, lasts } from "../timbre.js";
+import type { Speaker } from "../speakers.js";
 import { Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 
 /** `asr` and `tts`: a folder and how the model in it is loaded. */
@@ -87,7 +89,7 @@ function parts(tokens: string[], max = 70): string[][] {
 }
 const matcha = (tokens: string[], speed: number) => trimmed({ text: "", generationConfig: { sid: 0, speed, silenceScale: 0.2, tokens: [tokens], extra: { min_words_in_sentence: 100_000 } } }, speed, /[.!?]/.test(tokens[tokens.length - 1]));
 /** It reads text as it is, numbers too, but must be told the language. A fixed seed: the same sentence always sounds the same. */
-const supertonic = (text: string, speed: number, lang: string) => trimmed({ text, generationConfig: { sid: 0, speed: speed * 1.05, numSteps: STEPS, extra: { lang, seed: 7 } } }, speed, true);
+const supertonic = (text: string, speed: number, lang: string, sid = 0) => trimmed({ text, generationConfig: { sid, speed: speed * 1.05, numSteps: STEPS, extra: { lang, seed: 7 } } }, speed, true);
 async function trimmed(request: object, speed: number, whole: boolean): Promise<{ pcm: Buffer; rate: number }> {
   const r = await addon.offlineTtsGenerateAsyncWithConfig(voice, { ...request, enableExternalBuffer: false });
   const s: Float32Array = r.samples;
@@ -102,15 +104,15 @@ async function trimmed(request: object, speed: number, whole: boolean): Promise<
   for (let i = from; i < to; i++) pcm.writeInt16LE(Math.max(-1, Math.min(1, s[i])) * 32767 | 0, (i - from) * 2);
   return { pcm, rate: r.sampleRate };
 }
-async function synthesize(text: string, speed: number, lang: string, on?: (pcm: Buffer, rate: number) => boolean) {
+async function synthesize(text: string, speed: number, lang: string, who?: Speaker, on?: (pcm: Buffer, rate: number) => boolean) {
   if (!front) {
     // "800 000" is one number.
-    for (const part of clauses(text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/g, m => m.replace(/\D/g, "")))) { const { pcm, rate } = await supertonic(part, speed, lang); if (on && !on(pcm, rate)) break; }
+    for (const part of clauses(text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/g, m => m.replace(/\D/g, "")))) { const { pcm, rate } = await supertonic(part, speed, lang, who?.sid); if (on && !on(pcm, rate)) break; }
     return { unknown: [] as string[] };
   }
   const { tokens, unknown } = front.tokens(text);
   if (!tokens.length) return { unknown };
-  for (const part of parts(tokens)) { const { pcm, rate } = await matcha(part, speed); if (on && !on(pcm, rate)) break; }
+  for (const part of parts(tokens)) { const t = who?.timbre, made = await matcha(part, t ? speed * lasts(t) : speed), { pcm, rate } = t ? change(made, t) : made; if (on && !on(pcm, rate)) break; }
   return { unknown };
 }
 const listeners = new Map<string, Listener>();
@@ -143,7 +145,7 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
         const began = performance.now();
         let seq = 0, unknown: string[] = [];
         try {
-          if (!hushed.has(group)) ({ unknown } = await synthesize(String(m.text), m.speed ?? 1, String(m.lang ?? "en"), (pcm, rate) => { if (hushed.has(group)) return false; send({ ev: "sound", n, seq: seq++, rate, ms: Math.round(pcm.length / 2 / rate * 1000), madeMs: Math.round(performance.now() - began) }, pcm); return true; }));
+          if (!hushed.has(group)) ({ unknown } = await synthesize(String(m.text), m.speed ?? 1, String(m.lang ?? "en"), m.who, (pcm, rate) => { if (hushed.has(group)) return false; send({ ev: "sound", n, seq: seq++, rate, ms: Math.round(pcm.length / 2 / rate * 1000), madeMs: Math.round(performance.now() - began) }, pcm); return true; }));
           send({ ev: "said", n, parts: seq, stopped: hushed.has(group), ...(unknown.length ? { unknown: [...new Set(unknown)].join("").slice(0, 40) } : {}) });
         } catch (error) { send({ ev: "error", n, message: String((error as Error).message ?? error) }); }
         const left = says.get(group)! - 1;
