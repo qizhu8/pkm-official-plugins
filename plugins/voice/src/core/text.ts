@@ -4,6 +4,14 @@
  */
 import { weigh } from "./language.js";
 
+/**
+ * What a model meant for the machine and wrote into its answer by mistake: "to=functions.x {…}", "<|channel|>", the bare JSON of a tool call.
+ * PKM Chat keeps it back; an older one does not. It is never read aloud and not shown on the call page.
+ */
+const MACHINE = /<\|[a-z_]{2,24}\|>|<\/?(?:tool_call|function_calls?|invoke|parameter)\b|(?:(?:assistant|commentary|analysis|final)\s+)?\bto=(?:functions|multi_tool_use|browser|python|container|web|[a-z]\w*__)[\w.-]*|(?<![\w.])(?:functions|multi_tool_use)\.\w+|(?:^|\n)\s*\{\s*"[\w-]+"\s*:/i;
+/** From there to the end of the paragraph. */
+export const withoutMachine = (text: string): string => { for (let m = MACHINE.exec(text); m; m = MACHINE.exec(text)) { const end = text.indexOf("\n\n", m.index + m[0].length); text = text.slice(0, m.index) + (end < 0 ? "" : text.slice(end)); } return text; };
+
 export interface Spoken { text: string; /** Something here is only in the written text. */ skipped: boolean; /** What was left out as a whole. */ what?: "code" | "table" | "formula" }
 
 const CJK = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/;
@@ -51,6 +59,8 @@ export class Sentences {
   private first = true;
   private at0 = true;
   private table = false;
+  /** In a paragraph that is for the machine. */
+  private machine = false;
 
   /** `soon`: let the first sentence start early, at a comma. */
   constructor(private readonly soon = true) {}
@@ -62,6 +72,11 @@ export class Sentences {
   private take(all: boolean): Spoken[] {
     const out: Spoken[] = [];
     for (;;) {
+      if (this.machine) {
+        const end = this.rest.indexOf("\n\n");
+        if (end < 0) { this.rest = this.rest.endsWith("\n") && !all ? "\n" : ""; return out; }
+        this.rest = this.rest.slice(end + 2); this.machine = false; this.at0 = true;
+      }
       if (this.at0) {
         const line = this.rest.indexOf("\n"), head = line < 0 ? this.rest : this.rest.slice(0, line);
         // The start of a line decides (code fence, table): wait until enough of it is there.
@@ -85,6 +100,13 @@ export class Sentences {
       let end = sentenceEnd(this.rest, this.soon && this.first);
       if (end < 0 && all && this.rest.trim()) end = this.rest.length;
       if (end < 0) return out;
+      const mark = this.fence ? null : MACHINE.exec(this.rest.slice(0, end));
+      if (mark) {
+        const before = plain(this.rest.slice(0, mark.index));
+        if (before.text) { this.first = false; out.push(before); }
+        this.rest = this.rest.slice(mark.index + mark[0].length); this.machine = true;
+        continue;
+      }
       const raw = this.rest.slice(0, end);
       this.at0 = raw.endsWith("\n");
       this.rest = this.rest.slice(end);

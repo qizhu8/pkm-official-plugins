@@ -9,6 +9,7 @@
  * - Nothing is passed on without his spoken yes to what was read back. Approvals and permissions are never answered here:
  *   `respond_to_session` and `auto_approve_session` are not used at all.
  */
+import { WAIT_MS } from "../hearing.js";
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import http from "node:http";
 import type { CallTools } from "../call.js";
@@ -95,13 +96,13 @@ abstract class Line {
   protected abstract failed(): void;
   protected ended(): void { /* nothing to stop */ }
   protected send(m: Msg) { if (!this.over && this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }
-  protected async listen(mode: "free" | "hold", then?: () => void) {
+  protected async listen(mode: "free" | "hold", then?: () => void, wait?: number) {
     const tool = this.tools.ear();
     if (!tool) { this.options.log?.("VS Code's voice: listening is not set up"); return this.failed(); }
     try {
       await tool.start();
       if (this.over) return;
-      this.ear = tool.listen(e => { if (!this.over) this.hears(e); }, mode);
+      this.ear = tool.listen(e => { if (!this.over) this.hears(e); }, mode, undefined, wait);
       then?.();
       for (const pcm of this.early.splice(0)) this.ear.push(pcm);
     } catch (error) { this.options.log?.(`VS Code's voice: ${(error as Error).message}`); this.failed(); }
@@ -123,7 +124,7 @@ class DictationSession extends Line {
   private closing = false;
   private flushing = false;
   protected message(m: Msg) {
-    if (m.type === "start_session") { this.send({ type: "session_init", session_id: randomBytes(12).toString("hex") }); void this.listen("free", () => this.flush()); }
+    if (m.type === "start_session") { this.send({ type: "session_init", session_id: randomBytes(12).toString("hex") }); void this.listen("free", () => this.flush(), WAIT_MS.dictation); }
     else if (m.type === "ptt_start") { this.turn = String(m.turn_id ?? ""); this.revision = 0; this.done = ""; this.closing = this.flushing = false; this.ear?.drop(); }
     else if (m.type === "ptt_audio_chunk" && m.turn_id === this.turn) this.sound(m.audio);
     else if (m.type === "ptt_end" && m.turn_id === this.turn) { this.closing = true; this.flush(); }

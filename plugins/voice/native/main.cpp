@@ -1,7 +1,7 @@
-// The natural voices of PKM's Voice plugin on the graphics card. No network, no files but the model and the voice it is
+// The natural voices and the better ear of PKM's Voice plugin on the graphics card. No network, no files but the model and the voice it is
 // given. Messages both ways: [u32 total][u32 json length][json][bytes], little endian, as src/engine/frames.ts.
-//   in   devices | load {family, model, device, compiled?} | say {n, text, language, options, voice?} | hush {n}
-//   out  devices {list} | ready {ms} | failed {message} | sound {n, seq, rate} + PCM16 | said {n, stopped, cut} | error {n, message}
+//   in   devices | load {family, model, device, compiled?, task?} | say {n, text, language, options, voice?} | hush {n} | hear {n, context, options} + 16 kHz PCM16
+//   out  devices {list} | ready {ms} | failed {message} | sound {n, seq, rate} + PCM16 | said {n, stopped, cut} | heard {n, text, language, ms} | error {n, message}
 // Everything ends when stdin does.
 #include "audiocpp.h"
 #include "loader.h"
@@ -37,7 +37,8 @@ using Clock = std::chrono::steady_clock;
 static FILE * wire;
 static std::mutex wire_lock, lock;
 static std::condition_variable wake;
-static std::deque<json::Value> queue;
+struct Message { json::Value head; std::string bytes; };
+static std::deque<Message> queue;
 static std::set<std::string> hushed;
 
 static std::string quote(const std::string & s) {
@@ -83,7 +84,7 @@ static void read_all() {
             json::Value m = json::parse(head);
             std::lock_guard<std::mutex> g(lock);
             if (text(m, "op") == "hush") hushed.insert(text(m, "n"));
-            else queue.push_back(std::move(m));
+            else queue.push_back({std::move(m), std::move(rest)});
         } catch (const std::exception & e) { std::fprintf(stderr, "a message was not understood: %s\n", e.what()); }
         wake.notify_one();
     }
@@ -142,7 +143,8 @@ static void load(const json::Value & m) {
     audiocpp_backend_config backend{}; backend.backend = "vulkan"; backend.device = int(number(m, "device", 0)); backend.threads = int(number(m, "threads", 4));
     audiocpp_options * options = audiocpp_options_create();
     if (const auto * o = m.find("session"); o && o->is_object()) for (const auto & [k, v] : o->as_object()) check(audiocpp_options_set(options, k.c_str(), v.as_string().c_str()));
-    check(audiocpp_session_create(model, "tts", "streaming", &backend, options, &session));
+    const bool listens = text(m, "task") == "asr";
+    check(audiocpp_session_create(model, listens ? "asr" : "tts", listens ? "offline" : "streaming", &backend, options, &session));
     audiocpp_options_free(options);
     send("{\"ev\":\"ready\",\"ms\":" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began).count()) + "}");
 }
@@ -187,6 +189,32 @@ static void say(const json::Value & m) {
     else send("{\"ev\":\"said\",\"n\":" + quote(s.n) + ",\"parts\":" + std::to_string(s.seq) + ",\"stopped\":" + (s.stopped ? "true" : "false") + ",\"cut\":" + (s.cut ? "true" : "false") + "}");
 }
 
+/// One sentence that is over: its text at once.
+static void hear(const json::Value & m, const std::string & bytes) {
+    const auto began = Clock::now();
+    const std::string n = text(m, "n"), context = text(m, "context");
+    std::vector<float> x(bytes.size() / 2);
+    for (size_t i = 0; i < x.size(); i++) x[i] = int16_t(uint8_t(bytes[2 * i]) | uint8_t(bytes[2 * i + 1]) << 8) / 32768.0f;
+    audiocpp_request * r = nullptr;
+    audiocpp_result * result = nullptr;
+    std::string error, words, language;
+    try {
+        if (!session) throw std::runtime_error("nothing is loaded");
+        r = audiocpp_request_create();
+        if (!context.empty()) check(audiocpp_request_set_text(r, context.c_str(), nullptr));
+        if (const auto * o = m.find("options"); o && o->is_object()) for (const auto & [k, v] : o->as_object()) check(audiocpp_request_set_option(r, k.c_str(), v.as_string().c_str()));
+        check(audiocpp_request_set_audio(r, x.data(), x.size(), 16000, 1));
+        check(audiocpp_session_run(session, r, &result));
+        const char * t = nullptr, * l = nullptr;
+        if (audiocpp_result_text(result, &t, &l) == AUDIOCPP_OK) { words = t ? t : ""; language = l ? l : ""; }
+    } catch (const std::exception & e) { error = e.what(); }
+    audiocpp_result_free(result);
+    audiocpp_request_free(r);
+    save_compiled();
+    if (!error.empty()) send("{\"ev\":\"error\",\"n\":" + quote(n) + ",\"message\":" + quote(error) + "}");
+    else send("{\"ev\":\"heard\",\"n\":" + quote(n) + ",\"text\":" + quote(words) + ",\"language\":" + quote(language) + ",\"ms\":" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began).count()) + "}");
+}
+
 int main() {
 #ifdef _WIN32
     _setmode(0, _O_BINARY); _setmode(1, _O_BINARY);
@@ -201,7 +229,8 @@ int main() {
     for (;;) {
         std::unique_lock<std::mutex> g(lock);
         wake.wait(g, [] { return !queue.empty(); });
-        const json::Value m = std::move(queue.front());
+        const Message all = std::move(queue.front());
+        const json::Value & m = all.head;
         queue.pop_front();
         g.unlock();
         const std::string op = text(m, "op");
@@ -209,6 +238,7 @@ int main() {
             if (op == "devices") devices();
             else if (op == "load") load(m);
             else if (op == "say") say(m);
+            else if (op == "hear") hear(m, all.bytes);
         } catch (const std::exception & e) { send("{\"ev\":\"failed\",\"message\":" + quote(e.what()) + "}"); if (op == "load") std::_Exit(1); }
     }
 }

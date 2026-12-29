@@ -11,7 +11,7 @@ const SESSIONS = [{ id: "a:/paper", label: "Paper draft", is_active: true, agent
 
 async function start(t, { focus = true, taken = "ok", pkm: mind } = {}) {
   const w = { got: [], tools: [], logs: [], urls: [], secret: newSecret() };
-  const ear = { start: async () => undefined, listen: on => { w.hears = on; return { push() {}, drop() {}, hold() {}, mode() {}, speaking() {}, language() {}, flush: () => on({ ev: "flushed" }), close() {} }; } };
+  const ear = { start: async () => undefined, listen: (on, _mode, _options, wait) => { w.hears = on; w.wait = wait; return { push() {}, drop() {}, hold() {}, mode() {}, speaking() {}, language() {}, flush: () => on({ ev: "flushed" }), close() {} }; } };
   const voice = { speak: async (text, _lang, _group, on) => { w.said = [...w.said ?? [], text]; on(Buffer.alloc(320), 16_000); }, hush() {}, ready: async () => true };
   const pkm = new VsCodeVoice(() => ({ ear: () => ear, voice }), () => w.secret, { log: l => w.logs.push(l), pkm: mind && (async () => mind) }), server = pkm.server();
   server.on("upgrade", q => w.urls.push(q.url));
@@ -171,6 +171,7 @@ describe("VS Code's voice", { concurrency: true }, () => {
     send({ type: "start_session" }); await until("session", () => got[0]?.type === "session_init" && w.hears);
     send({ type: "ptt_start", turn_id: "d" }); send({ type: "ptt_audio_chunk", turn_id: "d", audio: Buffer.alloc(64).toString("base64") }); send({ type: "ping" });
     await until("pong", () => got.some(m => m.type === "pong"));
+    assert.equal(w.wait, 3000, "a better text may take longer than in a call");
     w.hears({ ev: "start" }); w.hears({ ev: "partial", text: "One" }); w.hears({ ev: "final", text: "One." }); w.hears({ ev: "partial", text: "Two" }); w.hears({ ev: "final", text: "Two." });
     send({ type: "ptt_end", turn_id: "d" });
     await until("the end", () => got.at(-1).status === "final");

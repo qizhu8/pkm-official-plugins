@@ -8,7 +8,7 @@
  */
 import { type Lang, languageOf, weigh } from "./language.js";
 import { phrase } from "./phrases.js";
-import { Sentences, type Spoken } from "./text.js";
+import { Sentences, type Spoken, withoutMachine } from "./text.js";
 
 export type MindEvent =
   | { type: "text"; text: string }
@@ -137,6 +137,7 @@ export class Conversation {
 
   private id(kind: string) { return `${kind}-${++this.count}`; }
   private show(line: Line) {
+    if (line.who !== "you") line = { ...line, text: withoutMachine(line.text) };
     const at = this.lines.findIndex(l => l.id === line.id);
     if (at >= 0) this.lines[at] = line; else this.lines.push(line);
     if (this.lines.length > 400) this.lines.shift();

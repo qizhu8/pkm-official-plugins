@@ -287,6 +287,51 @@
               "en": "Nemotron 3.5 ASR Streaming by NVIDIA, OpenMDW-1.1. One model for many languages; in the languages of the other choices it makes more mistakes than they do. Needs about 1.2 GB of memory during a call.",
               "zh-hans": "NVIDIA 的 Nemotron 3.5 ASR Streaming，OpenMDW-1.1。一个模型听懂很多语言；其他选项已有的语言，它听错的更多。通话时约需 1.2 GB 内存。"
             }
+          },
+          {
+            "id": "qwen3-asr",
+            "title": {
+              "en": "Chinese and English with technical words (needs a graphics card)",
+              "zh-hans": "中英混合和技术词（需要显卡）"
+            },
+            "downloadBytes": 2487191829,
+            "diskBytes": 2530000000,
+            "seconds": 300,
+            "description": {
+              "en": "Qwen3-ASR 1.7B by Qwen (Alibaba Group), Apache-2.0. Makes far fewer mistakes, knows the names of your Chats, and works together with one of the choices above. Needs a graphics card with 4 GB of free memory.",
+              "zh-hans": "Qwen（阿里巴巴集团）的 Qwen3-ASR 1.7B，Apache-2.0。听错少得多，认识你的对话名称，与上面的某一项配合工作。需要显卡有 4 GB 空闲显存。"
+            }
+          }
+        ]
+      },
+      {
+        "id": "write",
+        "kind": "download",
+        "required": false,
+        "title": {
+          "en": "Put right what was heard (optional)",
+          "zh-hans": "校正听写的文字（可选）"
+        },
+        "description": {
+          "en": "A small language model on your graphics card takes out fillers and puts misheard words right. Nothing leaves this computer. From huggingface.co and PKM's own plugin repository on GitHub, checked against fixed checksums.",
+          "zh-hans": "用你显卡上的小语言模型去掉口头语、改正听错的词。内容不会离开这台电脑。来自 huggingface.co 和 PKM 在 GitHub 上的插件仓库，并按固定的校验和检查。"
+        },
+        "seconds": 600,
+        "cpu": "low",
+        "choices": [
+          {
+            "id": "gemma-4",
+            "title": {
+              "en": "Gemma 4 E4B (needs a graphics card)",
+              "zh-hans": "Gemma 4 E4B（需要显卡）"
+            },
+            "downloadBytes": 4220609124,
+            "diskBytes": 4270000000,
+            "seconds": 600,
+            "description": {
+              "en": "By Google, Apache-2.0. Needs a graphics card with 4 GB of free memory.",
+              "zh-hans": "Google，Apache-2.0。需要显卡有 4 GB 空闲显存。"
+            }
           }
         ]
       }
@@ -409,19 +454,19 @@
     "assets/vox-m1.wav": "7eaa842fa15e7fba5833c18de6e2993efc16b80e3ca8b02fd5a6d9c4456e1b5a",
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
-    "dist/engine.js": "1f5d81023e20e989675d4bb07620e2026569c1c49608360a9a8ae104eb2d0420",
-    "dist/index.js": "bbc07da96dd528665324500c5a49cb39050a1d4631699896527325d84552bdc5",
+    "dist/engine.js": "277f8124123c5a0bc8a1219bb9ce21c85b52aebb8907ce81cf7866e6099a7c65",
+    "dist/index.js": "2fa52c51b440e5290841d9dc35ea2f0a39017b7899824a7f6af8cb2e49d477e8",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
-    "ui/app.js": "b70b6b392ce291747d5faf9d19a1b1e37ac3f078bdbccbc3e34f7e566b4f6c98",
+    "ui/app.js": "e519b62aee7d2d43a5a904559107a6e91a83c5b4ad549cb14027df9cfeaaa637",
     "ui/call-ask.js": "34a6d6676282a1598f76867eb1dad6b46cc9f3bae6793cff2c0685303a7ea6f6",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "a367701a3cf4919e631fd2eda8942f3614ea182725c5a8531711430fda7e9109",
     "ui/call.js": "307bf67d544fdf70d1d84409a44b22418f71650e8419969a99c1b2c4d0da1da1",
-    "ui/index.html": "d7625bb884f9e14d4f23cb8392d8cbc2e785f6e62236f1368aa9d6bef29b99a0",
-    "ui/locales/en.js": "4d2bf721165295bfb7532bd51399e0f562e167d363c86a2de079a1d53c31be98",
-    "ui/locales/zh-hans.js": "43945038184c1b6f5a38f3485112f70994327c76b2631287a378acf3c2c5a2e6",
-    "ui/models.js": "6fbef8ccc7484ee9cea7ecab766e6a4295de1e9c1990d5a45123438e2ba88a0c",
+    "ui/index.html": "3c23a0b2d5784172c4790916335ce015d6188853277696ca0b85f01cea718aa6",
+    "ui/locales/en.js": "29456fc9b71d09d06335959945bafd02d3e41b5b885cd409493c58f8a9f9fadb",
+    "ui/locales/zh-hans.js": "55c120cbfa6ed36e41f54e2f1efd54a1038ace26869e0ced80618347dc24644d",
+    "ui/models.js": "e9ffd7159ce6a02d709ae5cbe645f7e1024acca206a95d150995f73a61175131",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

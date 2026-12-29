@@ -18,7 +18,7 @@ export type Mode = "hold" | "free";
 export interface CallPage { send(message: object, bytes?: Uint8Array): void }
 /** How the call listens and speaks. `ear` gives the recognizer in use now, null when none is set up (then the user types). */
 export interface CallTools {
-  ear(): { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: Mode): Ear } | null;
+  ear(): { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: Mode, options?: object, /** The longest wait for a better text. */ wait?: number): Ear } | null;
   voice: { speak(text: string, lang: Lang, group: string, on: (pcm: Buffer, rate: number) => void): Promise<unknown>; hush(group: string): void; ready(): Promise<boolean>; /** The user begins to talk: a voice that sleeps wakes up now. */ warm?(): void };
 }
 /** One answer, in ms from the end of the user's speech. Parts: `pause` (until PKM is sure that it was the end), `read` (recognizer), `model` (Chat and model, first words), `sentence` (the first sentence is complete), `voice` (its sound is made), `play` (it is heard). */

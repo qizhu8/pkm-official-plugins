@@ -41,7 +41,7 @@
     .vm-more > summary { cursor: pointer; width: fit-content; }
     .vo-link { user-select: all; overflow-wrap: anywhere; }
     .vo-link:empty { display: none; }
-    .vs-block { margin: 0; padding: var(--pkm-gap-s); border: 1px solid var(--pkm-border); border-radius: 4px; overflow-x: auto; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--pkm-fs-s); white-space: pre; user-select: all; }
+    .vs-block { margin: 0; padding: var(--pkm-gap-s); border: 1px solid var(--pkm-border); border-radius: 4px; overflow-x: auto; font-family: var(--pkm-font-mono); font-size: var(--pkm-fs-s); white-space: pre; user-select: all; }
     .vs-steps { margin: 0; padding-inline-start: 1.5em; display: grid; gap: 4px; }
     #vscodeCard details > summary { cursor: pointer; width: fit-content; }
     .vs-plain > summary { display: none; }
@@ -81,7 +81,7 @@
         <div class="pkm-card vo-stack vo-card">
           <h3 data-i18n="vm.listen"></h3>
           <ul id="listens"></ul>
-          <p class="pkm-muted" data-i18n="vm.listen.text"></p>
+          <ul id="writes"></ul>
           <div class="vo-row"><button id="mictest" class="pkm-btn" data-i18n="mt.open"></button><span id="micOpened" class="pkm-muted vo-grow" role="status"></span></div>
           <p id="micLink" class="vo-link pkm-muted"></p>
         </div>
@@ -137,6 +137,7 @@
             <select id="addChat" class="pkm-select" data-i18n-aria-label="vo.chats.add"></select>
           </div>
         </div>
+        <label id="wishesRow" class="vo-stack" hidden><span data-i18n="vo.wishes"></span><textarea id="wishes" class="pkm-input" rows="2" maxlength="1500" data-i18n-placeholder="vo.wishes.example"></textarea></label>
         <div id="howCard" class="vo-stack vo-card">
           <h3 data-i18n="vo.how"></h3>
           <div class="pkm-form-row">

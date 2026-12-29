@@ -183,6 +183,16 @@ async function synthesize(text: string, speed: number, lang: string, who?: Speak
   return { unknown };
 }
 const listeners = new Map<string, Listener>();
+/** The plugin has somebody who reads better: it is asked, but not for ever. */
+const SECOND_MS = 5000;
+const asked = new Map<string, (read: Read | null) => void>();
+let asks = 0;
+const second = (id: string) => (samples: Float32Array, first: Read) => new Promise<Read | null>(resolve => {
+  const n = `second-${++asks}`, pcm = Buffer.alloc(samples.length * 2), done = (read: Read | null) => { clearTimeout(timer); asked.delete(n); resolve(read); }, timer = setTimeout(() => done(null), SECOND_MS);
+  for (let i = 0; i < samples.length; i++) pcm.writeInt16LE(Math.max(-1, Math.min(1, samples[i])) * 32767 | 0, i * 2);
+  asked.set(n, done);
+  send({ ev: "second", id, second: n, first }, pcm);
+});
 let saying: Promise<unknown> = Promise.resolve();
 const hushed = new Set<string>();
 const says = new Map<string, number>();
@@ -196,10 +206,11 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
     }
     case "open": {
       const id = m.id as string;
-      listeners.set(id, new Listener({ voice: detector(), recognize, ...(streams ? { along: (on: (text: string) => void) => new Stream(on) } : {}), on: e => send({ id, ...e }) }, m.mode, { ...TURN, ...(m.turn ?? {}) }));
+      listeners.set(id, new Listener({ voice: detector(), recognize, ...(streams ? { along: (on: (text: string) => void) => new Stream(on) } : {}), ...(m.second ? { second: second(id) } : {}), on: e => send({ id, ...e }) }, m.mode, { ...TURN, ...(m.turn ?? {}) }));
       return;
     }
     case "sound": return listener?.push(floats(bytes));
+    case "second": return asked.get(m.second)?.(m.read ?? null);
     case "mode": return listener?.setMode(m.mode);
     case "hold": return listener?.hold(m.down === true);
     case "speaking": if (listener) listener.speaking = m.on === true; return;
