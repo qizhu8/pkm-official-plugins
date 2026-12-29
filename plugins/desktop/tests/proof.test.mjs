@@ -1,7 +1,7 @@
 // Nothing is said to be done that was not: pages that ignore a click, lose a submit, keep an old success text or say it too early, and
 // a model that says "done" anyway. What nobody saw for this very row is "to check", never done, and never sent a second time.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { setup, skip } from "./support/session.mjs";
 import { site } from "./support/sites.mjs";
 import { SITE } from "./support/realbrowser.mjs";
@@ -17,13 +17,14 @@ const tool = press => `<!doctype html><meta charset="utf-8"><title>Orders</title
 </script>`;
 const FIRST = proof => [() => web("Fill it in", [{ do: "fill", name: "Item", with: "{name}" }]), () => web("Send it", [{ do: "submit", name: "Send order" }]), typeof proof === "function" ? proof : () => done(proof)];
 
-async function run(t, html, names, script, { steps } = {}) {
-  const browser = await site(t, html), env = await setup(t, script, { plugins: [browser.plugin], timing: { tabMs: 40, noticeMs: 0, afterSubmitS: 1.5, laterMs: 100, listS: 1 } });
+async function run(t, html, names, script, { steps, before } = {}) {
+  const browser = await site(t, html), env = await setup(t, script, { plugins: [browser.plugin], timing: { tabMs: 40, noticeMs: 0, afterSubmitS: 1.5, laterMs: 100, listS: 1, thereMs: 0 } });
   const { taskId } = await env.start("Enter each order", { web: { url: `https://${SITE}/` }, job: { title: "Orders", rows: names.map(name => ({ name })), ...(steps ? { steps } : {}) } });
   const state = () => env.helper().request("sim.state");
   for (let i = 0; i < 300 && (await state()).overlay.card?.card !== "grant"; i++) await wait(10);
   await env.helper().request("sim.scene", { show: "secure-off" }).catch(() => undefined);
   await env.click("grant", "allow");
+  before?.({ browser, env, taskId });
   const answered = new Set(), reviews = [];
   for (;;) {
     const x = await env.until(taskId, y => y.endedAt || y.confirm && !answered.has(y.confirm.confirmId) || y.request && !answered.has(y.request.id), 40_000);
@@ -84,6 +85,47 @@ test("nobody saw the first row's answer, and the page lies about a later one: th
   honest(r);
   // The first is in the list after all: nobody has to look for it.
   assert.deepEqual([r.states, r.end.job.checked.missing], [{ ink: "done", paper: "check" }, ["paper"]]);
+});
+
+describe("after the submit the page cannot be read, or every look takes long and something always changes: over after twice the time, to check, and the user is called", { skip, concurrency: true }, () => {
+  const html = tool("async (n, name) => { await post(name); keep(name); if (name !== 'paper') say(name + ' was ordered'); }"), names = ["ink", "paper", "pens"];
+  const steps = [{ do: "open", url: `https://${SITE}/` }, { do: "fill", name: "Item", with: "{name}" }, { do: "submit", name: "Send order", then: "{name} was ordered", seconds: 1.5, shows: [{ label: "Item", name: "Item", is: "{name}" }] }];
+  for (const [how, block] of [["silent", () => new Promise(() => undefined)], ["slow", () => wait(500)]]) for (const exact of [true, false]) test(`${how}, ${exact ? "exact steps" : "as the first row"}`, { timeout: 60_000 }, async t => {
+    let at = 0, after = 0, notes = [], stop;
+    const r = await run(t, html, names, exact ? [] : [...FIRST("ink was ordered"), ...Array(4).fill(() => ({ name: "done", arguments: { status: "check", summary: "It does not say so" } }))], { ...(exact ? { steps } : {}), before: ({ browser, env, taskId }) => {
+      const { before } = browser, looks = () => at && !after ? block() : undefined;
+      before.do = p => { if (p.reviewed && p.reviewed.values.some(v => v.value === "paper")) at = Date.now() + 1; };
+      before.see = before.wait = looks;
+      // Something else on it all the time, so that waiting for a change never takes long.
+      const other = how === "slow" && setInterval(() => browser.page?.evaluate(() => { document.title = Math.random(); document.body.dataset.n = Math.random(); $("h1").textContent = "Orders " + Math.random(); }).catch(() => undefined), 10);
+      const seen = setInterval(async () => {
+        const [x, s] = await Promise.all([env.task(taskId), env.helper().request("sim.state")]).catch(() => []);
+        if (!x || after) return;
+        // In exact steps it is a question, else only said.
+        const mine = s.overlay.notes.filter(n => /^paper: it was submitted, but PKM cannot see whether it worked/.test(n.text));
+        // Until it answers again for the next row.
+        if (mine.length && (x.request || x.job.items[1].state === "check")) { after = Date.now(); notes = mine; }
+      }, 20);
+      stop = () => { clearInterval(seen); clearInterval(other); };
+      t.after(stop);
+    } });
+    stop();
+    honest(r);
+    assert.deepEqual([r.states, r.posted], [{ ink: "done", paper: "check", pens: "done" }, names], JSON.stringify(r.end.job.items));
+    assert.equal(notes.length, 1, "called, once");
+    t.diagnostic(`${after - at} ms after the click`);
+    assert.ok(after - at >= 1400 && after - at < 12_000, `${after - at} ms after the click`);
+  });
+  test("while the model does the first row, and it never answers again: the job ends, that row is to check, and the user is called", { timeout: 60_000 }, async t => {
+    let sent = false;
+    const r = await run(t, html, names, FIRST("ink was ordered"), { before: ({ browser }) => {
+      browser.before.do = p => { sent ||= !!p.reviewed; };
+      browser.before.see = browser.before.wait = () => sent ? new Promise(() => undefined) : undefined;
+    } });
+    assert.deepEqual([r.end.state, r.states, r.posted], ["failed", { ink: "check", paper: "open", pens: "open" }, ["ink"]]);
+    const { overlay } = await r.env.helper().request("sim.state");
+    assert.equal(overlay.notes.filter(n => /^ink: it was submitted, but PKM cannot see/.test(n.text)).length, 1, JSON.stringify(overlay.notes));
+  });
 });
 
 test("the tool made two of one: said, and not repeated", { skip, timeout: 60_000 }, async t => {

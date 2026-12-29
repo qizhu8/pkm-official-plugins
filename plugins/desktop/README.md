@@ -129,6 +129,9 @@ items so far, and the steps of the current one. PKM Chat and `desktop_task_statu
   name, or a number of its own; *Saved* counts only on a page loaded for the row). That the click went through, or that a model says so, is
   not enough. At the end PKM reads the tool's own list, if the page the job began at has one, and compares it with how it was before the
   first row: what is missing or there twice is to check. Without a list the result says so.
+- **It looks for that 45 seconds** (or the step's `seconds`), at most twice as long when the page is slow or does not answer, without the
+  time in which you have the tab. The list says what it waits for. Then the row is to check and Windows notifies you. With exact steps it
+  asks before the next row; else it goes on.
 - **If you stop it in the middle of a row**, PKM's question goes, and so does the half filled dialog in the page: it is loaded anew. It
   stays when the submit was pressed already, or when you have the tab yourself.
 - What sends, submits, pays or deletes is reviewed for each item, as in a single task.

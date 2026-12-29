@@ -98,6 +98,8 @@ export class Lesson {
     } catch (error) {
       if (task.final || error instanceof Over) return "over";
       if (error instanceof Theirs) return await task.itemEnds("done", this.w.byUser) ? "done" : "over";
+      // Pressed, and the page cannot be read: a model sees no more than PKM.
+      if (row.sent && !(error instanceof Different && !error.unread)) return await task.itemEnds("check", clean((error as Error).message, 200)) ? "done" : "over";
       if (!(error instanceof Different)) throw error;
       if (error.refused) return await task.itemEnds("failed", error.message) ? "done" : "over";
       this.stuck = from + row.done;

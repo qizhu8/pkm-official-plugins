@@ -609,6 +609,6 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "80a3ac7acdf14cc0dc340b89e6231e4eb4a32a35a790e113c95e5697b276bf26",
-    "dist/index.js": "52d51eb300b952bb5f8b79c2b0b6a261ca8901cdffa81ac58611ddfb57f9aef5"
+    "dist/index.js": "86a7b64bacaf0cb35cc11e2712c7e418298e8318ab3a3abf28f23d436673e2ee"
   }
 }
