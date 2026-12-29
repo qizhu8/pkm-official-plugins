@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0-beta.5
+
+**PKM answers sooner** (with PKM 5.1.50)
+- A finished sentence goes to PKM at once; before, it waited three seconds. Only a sentence that is plainly not over is waited for. If you go on,
+  PKM stops and takes both parts as one.
+- "One moment" comes after two seconds instead of two and a half, and only when there is no answer yet.
+- When PKM put a misheard word right before passing it on, the page shows both: what goes out and what was heard.
+
+**You see where your words go**
+- The call page says it before and during a call: "Your voice stays here. The text goes to …", with the name of the model.
+- A model on your own computer can be chosen for calls and is marked in the list. Then the text does not leave it either.
+
+**Fixed**
+- On a narrow page the title no longer stands letter below letter.
+
 ## 0.4.0-beta.4
 
 - You talk with **PKM** itself: what was called "PKM's Manager" is now simply PKM, in Chinese "PKM 管家". It has the same small icon as in PKM.

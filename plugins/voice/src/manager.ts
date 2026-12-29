@@ -35,6 +35,8 @@ export class ManagerCallee implements Callee, Asks {
   }
   get id() { return this.chat.id; }
   get link() { return this.chat.link; }
+  /** PKM Chat puts what he adds together with what he said before, when that got no answer yet. */
+  get joins() { return this.chat.joins; }
   interrupted() { this.chat.interrupted(); }
   usage() { return this.chat.usage(); }
   close() { ManagerCallee.here.delete(this); this.chat.close(); }

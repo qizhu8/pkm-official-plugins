@@ -7,6 +7,7 @@
  */
 import { join, type Lang, voiceLanguage } from "./core/language.js";
 import { Conversation, type ConversationEvent, type ConversationOptions, type Mouth } from "./core/conversation.js";
+import { goesAfter } from "./core/turns.js";
 import type { Ear, EarEvent } from "./engine/client.js";
 import { ReadBack, saysDone } from "./core/readback.js";
 import { ManagerCallee } from "./manager.js";
@@ -27,7 +28,7 @@ export type CallState = "listening" | "hearing" | "thinking" | "speaking";
 /** Before something is posted to a room without a button: time to take it back. */
 const TAKE_BACK_MS = 1500;
 const RESTARTS = 2;
-/** Hands-free with the manager: what he says in one go is one message. It goes after this much silence, counted from his last word. */
+/** Hands-free with the manager: what he says in one go is one message. It goes after at most this much silence, counted from his last word. */
 const JOIN_MS = 3000;
 /** "Yes" and then "but …" is no yes: so long after the pause it can still go on. */
 const ANSWER_MS = 1000;
@@ -163,7 +164,10 @@ export class Call {
         if (done) { this.takeBack(); this.heard(done, e.lang); }
         // "That is all" with nothing before it: there is nothing to send.
         else if (done === "") { this.takeBack(); this.talk.heard(""); }
-        else this.gather(e.text, Math.max(300, (this.options.joinMs ?? JOIN_MS) - e.pauseMs), text => this.heard(text, e.lang));
+        else {
+          const most = this.options.joinMs ?? JOIN_MS, left = (this.callee instanceof ManagerCallee && this.callee.joins ? goesAfter(join(this.pending?.text, e.text), most) : most) - e.pauseMs;
+          this.gather(e.text, left > 0 ? Math.max(300, left) : 0, text => this.heard(text, e.lang));
+        }
       } else this.heard(e.text, e.lang);
       this.state();
     }

@@ -39,7 +39,7 @@ export type ConversationEvent =
   | { type: "needs-you" }
   | { type: "problem"; text: string; /** A word for it, when there is one. */ reason?: string };
 
-const HOLD_MS = 2500, ENOUGH = 150, MOST = 6, WAIT_ROOM_MS = 180_000;
+const HOLD_MS = 2000, ENOUGH = 150, MOST = 6, WAIT_ROOM_MS = 180_000;
 const FILLER = /^(?:嗯+|呃+|啊+|哦+|唔+|额+|诶+|えっと|えーと|あの|うーん|ええ|음+|어+|euh+|eh+|äh+|ähm+|э+|эм+|um+|uh+|hm+|mm+|mhm|uh-?huh|er+|ah+|oh+)$/i;
 const STOP = /^(?:ストップ|止めて|やめて|止まって|그만|멈춰|중지|arrête|arrêtez|stoppe|para|pare|basta|alto|halt|stopp|aufhören|fermo|fermati|ferma|стоп|хватит|停|停下|停一下|别说了|不用说了|安静|好了好了|stop|stop it|be quiet|quiet|enough|shut up)$/i;
 const bare = (text: string) => text.replace(/[\s。，！？、.!?,…]+/g, " ").trim();

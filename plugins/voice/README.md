@@ -108,8 +108,10 @@ only that may use the microphone. Click **Start talking**, then there is nothing
 - **A Chat**: what you say becomes your message in it, marked with a microphone. It uses its tools as always.
 - **A room**: what you say is posted as your message. The answer of the member you chose, or whose name you say first, is read aloud.
   Without the button you see for a moment what will be posted, and can take it back.
-- **A voice approves nothing.** What needs your click in a Chat needs it in a call too, and waits in Needs You. A Chat set to
-  *Allow All* cannot be called. What you allowed for good before ("do not ask again") stays allowed.
+- **Where it goes.** Your voice stays on your own computers and is not stored. The text goes to one model, the one behind the call; the page names
+  it before and during the call. If that model runs on your own computer (an address like `http://127.0.0.1…` in Settings › Models), nothing leaves it.
+- **Your spoken yes** only confirms words that PKM passes on for you. What needs your click in a Chat needs it in a call too, and waits in Needs
+  You. Spoken words do not use *Allow All*. What you allowed for good before ("do not ask again") stays allowed.
 - **Hands-free** is off at first: others in the room are heard too.
 - **At the top right** is the model behind the call, its effort (to be chosen with a PKM that offers it) and its context: how much of the conversation it sees. Click to
   change model or context. It counts from the next answer and stays in this Chat; new Chats of a call begin with your last choice. Only your click

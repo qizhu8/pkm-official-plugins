@@ -197,6 +197,7 @@
   function behind() {
     const s = S.setup, m = s && s.member === undefined && s.label;
     $("setup").hidden = !m; $("member").hidden = !s?.member;
+    $("goes").hidden = !m; $("goes").textContent = m ? t(s.here ? "ca.goes.here" : "ca.goes", { model: s.source && s.source !== s.label ? t("ca.goes.model", { name: s.label, source: s.source }) : s.label }) : "";
     if (s?.member) $("member").textContent = s.member;
     if (!m) return;
     const name = s.model ? s.label : t("ca.auto", { name: s.label }), more = [s.effort ? effort(s.effort) : "", s.context ? t("ca.context", { n: window_(s.context) }) : ""].filter(Boolean), share = full(s);
@@ -210,7 +211,7 @@
   function menu(m) {
     const s = m.setup ?? S.setup, share = full(s), sources = new Set(m.models.map(x => x.source)).size;
     const model = x => ({ label: x.key ? x.label : t("ca.auto", { name: x.label }), checked: x.inUse, run: () => { if (!x.inUse) choose({ model: x.key }); },
-      hint: [sources > 1 ? x.source : "", x.context ? t("ca.context", { n: window_(x.context) }) : "", price(x.cost), x.more ? t("ca.cost.more") : ""].filter(Boolean).join(" · ") });
+      hint: [sources > 1 ? x.source : "", x.here ? t("ca.here") : "", x.context ? t("ca.context", { n: window_(x.context) }) : "", price(x.cost), x.more ? t("ca.cost.more") : ""].filter(Boolean).join(" · ") });
     const size = n => ({ label: n === s.most ? t("ca.context.all", { n: window_(n) }) : window_(n), checked: n === s.context, run: () => { if (n !== s.context) choose({ context: n }); }, hint: n > s.context ? t("ca.context.more") : "" });
     const level = l => { const on = l.id === (s.effort ?? ""); return { label: effort(l.id || "default"), checked: on, run: () => { if (!on) choose({ effort: l.id }); }, hint: l.more ? t("ca.effort.more") : "" }; };
     const sizes = m.sizes.includes(s.context) || !s.context ? m.sizes : [...m.sizes, s.context].sort((a, b) => a - b);

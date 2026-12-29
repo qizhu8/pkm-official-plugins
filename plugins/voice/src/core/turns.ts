@@ -27,15 +27,25 @@ const OPEN: Record<Lang, RegExp> = {
   ru: words("и|или|но|а|что|если|потому|чтобы|в|на|с|к|для|от|из|по|это|э"),
 };
 function words(list: string): RegExp { return new RegExp(`(?:[,:;]|(?<!\\p{L})(?:${list}))$`, "iu"); }
+/** `open`: it stops in the middle. `short`: often only a beginning ("Well.", "那个。"); the recognizer ends everything with a full stop. */
+function shape(words: string): "open" | "short" | "said" | "ended" {
+  const text = words.trim();
+  const bare = text.replace(/[。.！!？?…؟۔।\s]+$/, ""), lang = languageOf(text), open = OPEN[lang === "yue" ? "zh" : lang] ?? /[,;:]$/;
+  if (open.test(text) || open.test(bare) || /^(?:zh|yue|ja|ko)$/.test(lang) && OPEN.en.test(bare)) return "open";
+  const size = (bare.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{M}'’]+/gu) ?? []).length;
+  return size < (lang === "ko" ? 3 : 5) ? "short" : /[。.！!？?؟۔।]$/.test(text) ? "ended" : "said";
+}
 /** How long the pause must be after these words. */
 export function pauseFor(words: string, o: TurnOptions = TURN): number {
-  const text = words.trim();
-  if (!text) return o.endMs;
-  const bare = text.replace(/[。.！!？?…؟۔।\s]+$/, ""), lang = languageOf(text), open = OPEN[lang === "yue" ? "zh" : lang] ?? /[,;:]$/;
-  if (open.test(text) || open.test(bare) || /^(?:zh|yue|ja|ko)$/.test(lang) && OPEN.en.test(bare)) return o.longMs;
-  // Short ones are often a beginning ("Well.", "那个。"); the recognizer ends everything with a full stop.
-  const size = (bare.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{M}'’]+/gu) ?? []).length;
-  return /[。.！!？?؟۔।]$/.test(text) && size >= (lang === "ko" ? 3 : 5) ? o.shortMs : o.endMs;
+  if (!words.trim()) return o.endMs;
+  const s = shape(words);
+  return s === "open" ? o.longMs : s === "ended" ? o.shortMs : o.endMs;
+}
+/** Hands-free with PKM itself: how long after his last word the message goes. A plain sentence or a question goes at once; what he
+ * adds to it is put together with it by PKM Chat. */
+export function goesAfter(words: string, mostMs: number): number {
+  const s = shape(words);
+  return s === "open" ? mostMs : s === "short" && !/[?？]\s*$/.test(words) ? Math.min(mostMs, 1800) : 0;
 }
 
 export class TurnTaker {
