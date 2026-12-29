@@ -72,7 +72,7 @@
         "raw.githubusercontent.com"
       ],
       "listen": [
-        "47880-47884",
+        "47880-47885",
         "ephemeral"
       ]
     }
@@ -428,6 +428,7 @@
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
     "ui/talk-card.js": "8fa165983595079a1c9e2b14cda45a854fb20cb6749d0979fb8ca89f30bee521",
     "ui/talk.html": "13c44ea3ed7b07a44c2ea7ebf76ede1af95c8e6923375ed753260b02bb623862",
-    "ui/talk.js": "989e4a17b35da4986b83879ec87946625677b754286247b0d1301574a1088822"
+    "ui/talk.js": "989e4a17b35da4986b83879ec87946625677b754286247b0d1301574a1088822",
+    "ui/vscode-card.js": "a586b1b696f3aec15e4ca9697d974366b0532922dec2e4831da89aace467a702"
   }
 }

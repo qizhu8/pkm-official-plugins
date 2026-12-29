@@ -41,6 +41,10 @@
     .vm-more > summary { cursor: pointer; width: fit-content; }
     .vo-link { user-select: all; overflow-wrap: anywhere; }
     .vo-link:empty { display: none; }
+    .vs-block { margin: 0; padding: var(--pkm-gap-s); border: 1px solid var(--pkm-border); border-radius: 4px; overflow-x: auto; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--pkm-fs-s); white-space: pre; user-select: all; }
+    .vs-steps { margin: 0; padding-inline-start: 1.5em; display: grid; gap: 4px; }
+    #vscodeCard details > summary { cursor: pointer; width: fit-content; }
+    .vs-plain > summary { display: none; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -80,6 +84,34 @@
           <p class="pkm-muted" data-i18n="vm.listen.text"></p>
           <div class="vo-row"><button id="mictest" class="pkm-btn" data-i18n="mt.open"></button><span id="micOpened" class="pkm-muted vo-grow" role="status"></span></div>
           <p id="micLink" class="vo-link pkm-muted"></p>
+        </div>
+        <div id="vscodeCard" class="pkm-card vo-stack vo-card" hidden>
+          <label class="vo-switch"><input data-vs="on" type="checkbox" role="switch"><strong data-i18n="vs.title"></strong><small class="pkm-muted" data-i18n="vs.what"></small></label>
+          <p data-vs="status" role="status"></p>
+          <div data-vs="inside" class="vo-stack vo-card" hidden>
+            <div data-vs="again" class="vo-row" hidden><button class="pkm-btn" data-i18n="vs.again"></button></div>
+            <label class="vo-switch"><input data-vs="talk" type="checkbox"><span data-i18n="vs.talk"></span><small class="pkm-muted" data-i18n="vs.talk.what"></small></label>
+            <p data-vs="profiles" class="pkm-form-note warn" data-i18n="vs.profiles"></p>
+            <p data-vs="plan" class="pkm-muted" data-i18n="vs.plan"></p>
+            <details data-vs="lines">
+              <summary data-i18n="vs.lines"></summary>
+              <div class="vo-stack">
+                <ol data-vs="steps" class="vs-steps"><li data-i18n="vs.step1"></li><li data-i18n="vs.step2"></li><li data-i18n="vs.step3"></li></ol>
+                <pre data-vs="block" class="vs-block" tabindex="0"></pre>
+                <div class="vo-row"><button data-vs="copy" class="pkm-btn primary" data-i18n="tk.copy"></button></div>
+              </div>
+            </details>
+            <p data-vs="cleanup" class="pkm-form-note warn" data-i18n="vs.cleanup"></p>
+            <p data-vs="version" class="pkm-muted"></p>
+            <details>
+              <summary data-i18n="vs.lock"></summary>
+              <div class="vo-stack">
+                <p class="pkm-muted" data-i18n="vs.lock.what"></p>
+                <pre data-vs="hosts" class="vs-block" tabindex="0"></pre>
+                <div class="vo-row"><button data-vs="copyHosts" class="pkm-btn" data-i18n="tk.copy"></button></div>
+              </div>
+            </details>
+          </div>
         </div>
         <div id="talkCard" class="pkm-card vo-stack vo-card" hidden>
           <h3 data-i18n="tk.title"></h3>
@@ -134,6 +166,7 @@
   </div>
   <script src="models.js"></script>
   <script src="talk-card.js"></script>
+  <script src="vscode-card.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

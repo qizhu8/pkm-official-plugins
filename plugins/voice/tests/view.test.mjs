@@ -213,3 +213,23 @@ test("the word for the microphone: only when somebody talks; loud only when it i
   const said = db => Array.from({ length: 90 }, (_, i) => i % 10 < 5 ? db : -70 + i % 3), { judge } = window.MicLevel;
   assert.deepEqual([judge(said(-70), 0), judge(said(-50), 0), judge(said(-30), 0), judge(said(-15), 20), judge(said(-4), 50), judge(said(-20).slice(0, 5), 0)], [null, "quiet", "good", "good", "loud", null]);
 });
+
+const lines = `    "agents.voice.backendUrl": "ws://127.0.0.1:47885/Zk3vQm8sT1xYpL0aWcRf7uNdHgJ2eB4i/realtime/voice",`;
+const vs = { on: true, talk: false, open: true, connected: false, problem: null, used: {}, place: "missing", cleanup: false, version: { is: "1.151.1", checked: true }, line: lines };
+for (const [name, state, locale, width, says, more] of [
+  ["vs-off", { ...vs, on: false, line: undefined }, "en-US", 700, null, async p => { assert.equal(await p.locator("[data-vs='inside']").isVisible(), false); }],
+  ["vs-paste", vs, "en-US", 700, /One step is left/, async p => { assert.equal(await p.locator("[data-vs='block']").innerText(), lines); assert.equal(await p.locator("[data-vs='steps']").isVisible(), true); }],
+  ["vs-ready", { ...vs, talk: true, place: "ready", used: { dictation: Date.UTC(2026, 11, 29, 9) } }, "en-US", 340, /It works\. Last used/, async p => { assert.equal(await p.locator("[data-vs='block']").isVisible(), false); assert.match(await p.locator("[data-vs='plan']").innerText(), /your Copilot plan does not have Voice Mode/); }],
+  ["vs-zh", { ...vs, talk: true, profiles: 2, place: "partly", version: { is: "1.152.0", checked: false } }, "zh-CN", 340, /把语音关掉了/, async p => { assert.equal(await p.locator("[data-vs='again']").isVisible(), true); assert.match(await p.locator("[data-vs='version']").innerText(), /1\.152\.0/); assert.match(await p.locator("[data-vs='profiles']").innerText(), /配置文件/); }],
+  ["vs-away", { ...vs, on: false, place: "away" }, "en-US", 700, /runs on another computer/, async p => { assert.equal(await p.locator("[data-vs='on']").isDisabled(), true); }],
+]) test(`talk in VS Code's own Chat: ${name}, ${width} px`, { skip: needsBrowser }, async t => {
+  const calls = [], page = await openView(t, ui, { width, locale, capability: (_c, method, args) => { if (method.startsWith("vscode.")) { calls.push([method, args]); return method === "vscode.set" ? { ...state, ...args } : state; } return method === "chats" ? { chats: [] } : { ...STATES.windows, call: { ...listening, listens: ["zh", "en"] } }; } });
+  await page.locator("#vscodeCard").waitFor();
+  if (says) assert.match(await page.locator("[data-vs='status']").innerText(), says);
+  await more(page);
+  assert.equal(await overflow(page), 0);
+  await page.locator("#vscodeCard").scrollIntoViewIfNeeded();
+  await shots(page, name, width, 1300);
+  if (name === "vs-off") { await page.locator("[data-vs='on']").click(); assert.deepEqual(calls.at(-1), ["vscode.set", { on: true }]); }
+  if (name === "vs-paste") { await page.locator("[data-vs='talk']").click(); assert.deepEqual(calls.at(-1), ["vscode.set", { talk: true }]); }
+});
