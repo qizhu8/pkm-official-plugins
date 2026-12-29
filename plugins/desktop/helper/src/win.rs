@@ -12,6 +12,7 @@ use crate::core::guard::{physical_click, InputFrom, Source};
 use crate::core::held::{self, Held};
 use crate::core::ink::{compose, Font, Type};
 use crate::core::keys::{self, Key};
+use crate::core::mark::Act;
 use crate::core::open::Shell;
 use crate::core::overlay::{Cmd, Color, Draw, Op, Scene, Style, View, Win, PINK, PURPLE};
 use crate::core::placement::Placed;
@@ -850,6 +851,29 @@ impl Desktop for WinDesktop {
         search.1
     }
 
+    fn page_area(&self, window: isize) -> Option<Rect> {
+        // Of all tabs only the one in front has a visible one.
+        unsafe extern "system" fn each(h: HWND, into: LPARAM) -> BOOL {
+            let mut class = [0u16; 64];
+            unsafe {
+                let n = GetClassNameW(h, &mut class) as usize;
+                let mut r = RECT::default();
+                if IsWindowVisible(h).as_bool() && String::from_utf16_lossy(&class[..n]) == "Chrome_RenderWidgetHostHWND" && GetWindowRect(h, &mut r).is_ok() {
+                    let (r, best) = (rect_of(r), &mut *(into.0 as *mut Option<Rect>));
+                    if best.is_none_or(|b| (b.width as i64 * b.height as i64) < r.width as i64 * r.height as i64) {
+                        *best = Some(r);
+                    }
+                }
+            }
+            true.into()
+        }
+        let mut best: Option<Rect> = None;
+        unsafe {
+            let _ = EnumChildWindows(Some(HWND(window as _)), Some(each), LPARAM(&mut best as *mut _ as isize));
+        }
+        best.filter(|r| r.width > 0 && r.height > 0)
+    }
+
     fn put_above(&mut self, window: isize) {
         let hwnd = HWND(window as _);
         unsafe {
@@ -919,7 +943,7 @@ enum Job {
     Check(Value, Sender<Done>),
     MakeWay(Vec<Point>, Sender<()>),
     /// PKM's pointer goes there; the ms it takes.
-    Point(Point, Sender<u64>),
+    Point(Point, Option<u64>, Sender<u64>),
     /// Take the whole overlay off the screen, or put it back.
     Hide(bool, Sender<Done>),
     /// Where the list is, as Windows says it.
@@ -996,17 +1020,17 @@ impl Overlay for WinOverlay {
         *lock(&AGENT) = agent.to_string();
         let _ = self.push(Job::Do(Cmd::Screen));
     }
-    fn point(&self, p: Option<Point>) -> u64 {
+    fn point(&self, p: Option<Point>, most: Option<u64>) -> u64 {
         match p {
-            Some(p) => self.ask(|reply| Job::Point(p, reply)).unwrap_or(0),
+            Some(p) => self.ask(|reply| Job::Point(p, most, reply)).unwrap_or(0),
             None => {
                 let _ = self.push(Job::Do(Cmd::NoPointer));
                 0
             }
         }
     }
-    fn press(&self) {
-        let _ = self.push(Job::Do(Cmd::Press));
+    fn act(&self, act: Act, ms: u64) {
+        let _ = self.push(Job::Do(Cmd::Act(act, ms)));
     }
     fn drag(&self, p: Point) {
         let _ = self.push(Job::Do(Cmd::Drag(p)));
@@ -1867,7 +1891,7 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
         Win::Note(_) => (true, Some(PINK), 190),
         // These bring their own transparency with every picture (`layer`).
         Win::Panel => (false, None, 0),
-        Win::Pointer | Win::Strip | Win::Away(_) => (true, None, 0),
+        Win::Pointer | Win::Mark | Win::Strip | Win::Away(_) => (true, None, 0),
         Win::Card => (false, None, 245),
         Win::Label => (true, None, 235),
     };
@@ -1950,15 +1974,19 @@ fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>
             let job = lock(queue).pop_front();
             let Some(job) = job else { break };
             let (reply, done) = match job {
+                Job::Do(cmd @ Cmd::Act(..)) => (None, report::guard(|| {
+                    let motion = motion();
+                    tell(change(|v| { v.motion = motion; (Vec::new(), ()) }).and_then(|()| apply(cmd)));
+                }).map(Ok)),
                 Job::Do(cmd) => (None, report::guard(|| tell(apply(cmd))).map(Ok)),
                 Job::MakeWay(targets, reply) => (None, report::guard(|| {
                     let scene = scene();
                     tell(change(|v| (v.make_way(&targets, scene, now_ms()), ())));
                     let _ = reply.send(());
                 }).map(Ok)),
-                Job::Point(p, reply) => (None, report::guard(|| {
+                Job::Point(p, most, reply) => (None, report::guard(|| {
                     let (scene, motion) = (scene(), motion());
-                    let _ = reply.send(change(|v| v.point(p, motion, scene, now_ms())).unwrap_or(0));
+                    let _ = reply.send(change(|v| v.point(p, most, motion, scene, now_ms())).unwrap_or(0));
                 }).map(Ok)),
                 Job::Where(reply) => {
                     let _ = reply.send(report::guard(where_is).unwrap_or_else(|e| json!({ "shown": false, "why": e })));

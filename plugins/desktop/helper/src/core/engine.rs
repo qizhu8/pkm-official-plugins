@@ -8,6 +8,7 @@ use super::keys::{self, Key};
 use super::motion::{self, Speed};
 use super::open::{self, Verdict};
 use super::screens::{self, Monitor};
+use super::mark::Act;
 use super::{policy, Button, Desktop, Point, Rect, WindowInfo};
 use serde_json::{json, Value};
 
@@ -58,7 +59,8 @@ pub struct Context<'a> {
     pub point: &'a dyn Fn(Point) -> u64,
     /// The real pointer moved with a button held down.
     pub on_drag: &'a dyn Fn(Point),
-    pub on_press: &'a dyn Fn(),
+    /// What it does now, for so many ms, for the mark at that place.
+    pub on_act: &'a dyn Fn(Act, u64),
     /// The target it is about to click (None hides it).
     pub on_target: &'a dyn Fn(Option<Rect>),
     /// The screen of the task: a page opens in a new window when the browser only has windows on other screens.
@@ -225,12 +227,16 @@ impl Run<'_, '_> {
         self.wait(self.ctx.speed.click_dwell())?;
         (self.ctx.on_target)(None);
         for i in 0..count {
+            if i == 0 {
+                self.check()?;
+                self.pointer_ok(p)?;
+                (self.ctx.on_act)(Act::Click { button: b, count }, 0);
+            }
             if i > 0 {
                 (self.ctx.sleep)(40);
             }
             self.check()?;
             self.pointer_ok(p)?;
-            (self.ctx.on_press)();
             self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
@@ -313,6 +319,7 @@ impl Run<'_, '_> {
                 }
                 let (dx, dy) = (a["dx"].as_f64().unwrap_or(0.0), a["dy"].as_f64().unwrap_or(0.0));
                 // Models give pixels; the wheel moves in notches of ~100 px (120 units).
+                (self.ctx.on_act)(Act::Scroll { dx: dx as i32, dy: dy as i32 }, 0);
                 self.sent = true;
                 self.desktop.wheel((dx * 1.2).round() as i32, (-dy * 1.2).round() as i32);
                 self.wait(60)
@@ -325,7 +332,7 @@ impl Run<'_, '_> {
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
-                (self.ctx.on_press)();
+                (self.ctx.on_act)(Act::Drag(screen.clone()), 0);
                 self.sent = true;
                 self.desktop.button(Button::Left, true);
                 self.held_buttons.push(Button::Left);
@@ -343,6 +350,9 @@ impl Run<'_, '_> {
                 let mut seen = self.keyboard_ok(true)?;
                 let text = a["text"].as_str().unwrap_or("");
                 let delay = self.ctx.speed.char_delay();
+                // A field as large as a page is no place to stand beside.
+                let field = self.desktop.focused().map(|e| e.rect).filter(|r| r.width > 0 && r.height > 0 && r.height < 200);
+                (self.ctx.on_act)(Act::typed(text, field, false), (delay * text.chars().count() as u64).max(250));
                 if delay == 0 && !self.limited() {
                     self.sent = true;
                     self.desktop.text(text);
@@ -370,6 +380,7 @@ impl Run<'_, '_> {
                 // Start opens over any window; PKM does nothing in the one below it.
                 let start = keys::opens_start(&chord) && self.held_keys.is_empty();
                 let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
+                (self.ctx.on_act)(Act::Keys(keys::caps(&names)), 0);
                 for k in &chord {
                     if !start {
                         self.focus_ok(&mut seen, typing)?;
@@ -390,6 +401,7 @@ impl Run<'_, '_> {
                 if kind == "key_down" {
                     self.chord_ok(&self.held_keys.iter().copied().chain([k]).collect::<Vec<_>>())?;
                     self.keyboard_ok(false)?;
+                    (self.ctx.on_act)(Act::Keys(keys::caps(&[name])), 0);
                     self.sent = true;
                     self.desktop.key(k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(k);
@@ -556,7 +568,7 @@ mod tests {
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
-            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+            point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]
@@ -808,12 +820,16 @@ mod tests {
         let mut d = SimDesktop::scene();
         let i = Interrupt::default();
         let (log, slept) = (std::cell::RefCell::new(Vec::new()), std::cell::Cell::new(0));
-        let c = Context { speed: Speed::Instant, point: &|p| { log.borrow_mut().push(format!("to {},{}", p.x, p.y)); 250 }, on_press: &|| log.borrow_mut().push("press".into()),
+        let c = Context { speed: Speed::Instant, point: &|p| { log.borrow_mut().push(format!("to {},{}", p.x, p.y)); 250 }, on_act: &|act, _| log.borrow_mut().push(act.name().into()),
             on_drag: &|_| log.borrow_mut().push("drag".into()), sleep: &|ms| slept.set(slept.get() + ms), ..ctx(&i, &[]) };
         run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300 })], &c);
-        assert_eq!((log.borrow().join(" "), slept.get()), ("to 300,300 press".into(), 250));
+        assert_eq!((log.borrow().join(" "), slept.get()), ("to 300,300 click".into(), 250));
         log.borrow_mut().clear();
         run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] })], &c);
-        assert_eq!(log.borrow().join(" "), "to 300,300 press drag");
+        assert_eq!(log.borrow().join(" "), "to 300,300 drag drag");
+        log.borrow_mut().clear();
+        run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300, "button": "right" }), json!({ "type": "double_click", "x": 300, "y": 300 }), json!({ "type": "scroll", "x": 300, "y": 300, "dy": 200 }),
+            json!({ "type": "type", "text": "C:\\work\\list.csv" }), json!({ "type": "type", "text": "hello" }), json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c);
+        assert_eq!(log.borrow().join(" "), "to 300,300 right-click to 300,300 double-click to 300,300 scroll file type keys", "each kind says what it is, a double click once");
     }
 }

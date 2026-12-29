@@ -3,6 +3,7 @@
 //! send messages to our own window procedure before they return, so nothing here may hold a handle or call Windows.
 
 use super::ink::{self, Icon, Ink};
+use super::mark::{self, Act, FADE_MS, REST_MS};
 use super::panel::{self, near, overlap, Content, Dock, Look, Mark, Place, Screen, BUTTONS, GAP, GRIP, HANDLE, HEAD, NEAR, ROW, VEILS};
 use super::screens::{self, Monitor};
 use super::{Point, Rect};
@@ -37,17 +38,9 @@ const MAX_TEXT: usize = 600;
 const MAX_TASK: usize = 4000;
 /// More lines than any text has: nothing is cut.
 const ALL: usize = 10_000;
-/// PKM's pointer: its tip inside its window, and the window's size, in units.
-const TIP: i32 = 20;
-const POINTER: (i32, i32) = (74, 50);
-const GLIDE_MS: (u64, u64) = (200, 300);
-const RING_MS: u64 = 350;
 /// The user's pointer rests on what the floating list says for so long, and it goes aside; it comes back so long after.
 const ASIDE_MS: u32 = 500;
 const HOME_MS: u32 = 1500;
-/// How long the pointer rests where it last acted, and how long it takes to fade.
-const REST_MS: u64 = 4000;
-const FADE_MS: u64 = 400;
 
 /// All screens, the agent's one, and the one the user looks at (where their pointer is, else the primary one).
 #[derive(Debug, Clone, Default)]
@@ -94,6 +87,8 @@ pub enum Win {
     Note(u8),
     /// PKM's own pointer.
     Pointer,
+    /// What it did last, at that place (mark.rs).
+    Mark,
     /// The task list: every part of it is a control (its head to drag it, the list to scroll, the buttons).
     Panel,
     /// The task list while it would be in the agent's way: only the stop key. Of the floating list what it says. It lets
@@ -109,7 +104,7 @@ pub enum Win {
 const AWAY: usize = 5;
 
 impl Win {
-    pub const COUNT: usize = 17 + AWAY;
+    pub const COUNT: usize = 18 + AWAY;
 
     pub fn index(self) -> usize {
         match self {
@@ -121,7 +116,8 @@ impl Win {
             Win::Strip => 14,
             Win::Card => 15,
             Win::Label => 16,
-            Win::Away(i) => 17 + i as usize,
+            Win::Mark => 17,
+            Win::Away(i) => 18 + i as usize,
         }
     }
 
@@ -135,7 +131,8 @@ impl Win {
             14 => Win::Strip,
             15 => Win::Card,
             16 => Win::Label,
-            17.. if index < Win::COUNT => Win::Away(index as u8 - 17),
+            17 => Win::Mark,
+            18.. if index < Win::COUNT => Win::Away(index as u8 - 18),
             _ => return None,
         })
     }
@@ -184,8 +181,8 @@ pub enum Cmd {
     Deadline(String, Option<u64>),
     /// The agent's pointer is gone.
     NoPointer,
-    /// The agent presses a button.
-    Press,
+    /// What the agent does now, for so many ms: at its pointer, or in the field it types in.
+    Act(Act, u64),
     /// The agent drags: its pointer is with the real one.
     Drag(Point),
     Target(Option<Rect>),
@@ -262,8 +259,13 @@ pub struct View {
     hover: bool,
     copied: bool,
     arrow: Arrow,
+    mark: Option<mark::Mark>,
+    /// Windows' animations are on.
+    pub motion: bool,
     opening: bool,
     quiet: bool,
+    /// PKM works in the page where the list would be: it is in the other corner, and stays there.
+    dodge: Option<Dock>,
     label: String,
     note_until: u64,
     /// The time of the last command or timer: pictures are made right after it.
@@ -291,7 +293,6 @@ struct Arrow {
     /// 0: it does not move by itself (Windows' animations are off, or it is there already).
     ms: u64,
     motion: bool,
-    pressed: Option<u64>,
     acted: u64,
     scale: f64,
 }
@@ -307,16 +308,13 @@ impl Arrow {
     fn moving(&self, now: u64) -> bool {
         self.ms > 0 && now < self.started + self.ms
     }
-    fn ring(&self, now: u64) -> bool {
-        self.pressed.is_some_and(|at| now < at + RING_MS)
-    }
     fn alpha(&self, now: u64) -> f32 {
         let since = now.saturating_sub(self.acted);
         if since < REST_MS { 1.0 } else if self.motion { 1.0 - ((since - REST_MS) as f32 / FADE_MS as f32).min(1.0) } else { 0.0 }
     }
     fn window(&self, tip: Point) -> Rect {
         let px = |units: i32| (units as f64 * self.scale).round() as i32;
-        Rect { x: tip.x - px(TIP), y: tip.y - px(TIP), width: px(POINTER.0), height: px(POINTER.1) }
+        Rect { x: tip.x - px(mark::TIP), y: tip.y - px(mark::TIP), width: px(mark::WINDOW.0), height: px(mark::WINDOW.1) }
     }
 }
 
@@ -559,6 +557,7 @@ impl View {
                     ops.extend(frame(Win::Edge, None, 4));
                     ops.extend([Op::StopTimer(Win::Strip), Op::Hide(Win::Strip), Op::Hide(Win::Panel)]);
                     ops.extend(self.no_pointer());
+                    ops.extend(self.no_mark());
                 }
                 ops.extend(self.away_ops());
             }
@@ -757,16 +756,25 @@ impl View {
                     ops.extend(self.arrange());
                 }
             }
-            Cmd::NoPointer => ops.extend(self.no_pointer()),
-            Cmd::Press => {
-                if self.arrow.at.is_some() {
-                    (self.arrow.pressed, self.arrow.acted) = (Some(now), now);
-                    ops.extend([Op::Layer(Win::Pointer), Op::Timer(Win::Pointer, 50)]);
+            Cmd::NoPointer => {
+                ops.extend(self.no_pointer());
+                ops.extend(self.no_mark());
+            }
+            Cmd::Act(act, ms) => {
+                if self.on() {
+                    self.arrow.acted = now + ms;
+                    let field = if let Act::Type { field, .. } = &act { *field } else { None };
+                    let low = self.screen.work;
+                    let at = field.map(|f| Point { x: f.x, y: f.y + f.height }).or(self.arrow.at.map(|_| self.arrow.to))
+                        .unwrap_or(Point { x: low.x + low.width / 2, y: low.y + low.height - px(80) });
+                    self.mark = Some(mark::Mark { act, at, since: now, until: now + ms, motion: self.motion });
+                    ops.extend([Op::Layer(Win::Mark), Op::Timer(Win::Mark, if self.motion { 20 } else { 100 })]);
                 }
             }
             Cmd::Drag(p) => {
                 if self.arrow.at.is_some() {
                     self.arrow = Arrow { at: Some(p), from: p, to: p, ms: 0, acted: now, ..std::mem::take(&mut self.arrow) };
+                    if let Some(m) = &mut self.mark { m.until = m.until.max(now); }
                     let r = self.arrow.window(p);
                     ops.push(Op::Move(Win::Pointer, Point { x: r.x, y: r.y }));
                 }
@@ -788,8 +796,12 @@ impl View {
         vec![Op::StopTimer(Win::Pointer), Op::Hide(Win::Pointer)]
     }
 
-    /// The agent is about to act at `p`: PKM's pointer goes there. Returns the ms it takes. `motion`: Windows' animations are on.
-    pub fn point(&mut self, p: Point, motion: bool, scene: impl Into<Scene>, now: u64) -> (Vec<Op>, u64) {
+    fn no_mark(&mut self) -> Vec<Op> {
+        if self.mark.take().is_some() { vec![Op::StopTimer(Win::Mark), Op::Hide(Win::Mark)] } else { Vec::new() }
+    }
+
+    /// The agent is about to act at `p`: PKM's pointer goes there. Returns the ms it takes, `most` at most. `motion`: Windows' animations are on.
+    pub fn point(&mut self, p: Point, most: Option<u64>, motion: bool, scene: impl Into<Scene>, now: u64) -> (Vec<Op>, u64) {
         self.look(scene.into());
         self.clock = now;
         if !self.on() {
@@ -797,10 +809,14 @@ impl View {
         }
         let from = self.arrow.at.filter(|_| self.arrow.alpha(now) > 0.0).map_or(p, |_| self.arrow.now(now));
         let distance = f64::from(p.x - from.x).hypot(f64::from(p.y - from.y));
-        let ms = if motion && distance >= 2.0 { GLIDE_MS.0 + ((distance / 8.0) as u64).min(GLIDE_MS.1 - GLIDE_MS.0) } else { 0 };
-        let on = self.scene.spots.iter().find(|s| s.screen.bounds.contains(p)).map_or(self.screen, |s| s.screen);
-        self.arrow = Arrow { at: Some(from), from, to: p, started: now, ms, motion, pressed: None, acted: now + ms, scale: on.scale };
+        let ms = if motion && distance >= 2.0 { mark::glide(distance / self.screen_at(p).scale.max(0.5), most) } else { 0 };
+        self.motion = motion;
+        self.arrow = Arrow { at: Some(from), from, to: p, started: now, ms, motion, acted: now + ms, scale: self.screen_at(p).scale };
         (vec![Op::Layer(Win::Pointer), Op::Timer(Win::Pointer, if ms > 0 { 15 } else { 100 })], ms)
+    }
+
+    fn screen_at(&self, p: Point) -> Screen {
+        self.scene.spots.iter().find(|s| s.screen.bounds.contains(p)).map_or(self.screen, |s| s.screen)
     }
 
     pub fn timer(&mut self, win: Win, now: u64) -> Vec<Op> {
@@ -824,6 +840,10 @@ impl View {
                 }
                 ops
             }
+            Win::Mark => match &self.mark {
+                Some(m) if m.alpha(now) > 0.0 => if m.moves(now) { vec![Op::Layer(Win::Mark)] } else { Vec::new() },
+                _ => self.no_mark(),
+            },
             Win::Pointer if self.arrow.at.is_some() => {
                 let (tip, was) = (self.arrow.now(now), self.arrow.at);
                 self.arrow.at = Some(tip);
@@ -837,10 +857,6 @@ impl View {
                 }
                 if was != Some(tip) {
                     ops.push(Op::Timer(Win::Pointer, 100));
-                }
-                if self.arrow.pressed.is_some() && !self.arrow.ring(now) {
-                    self.arrow.pressed = None;
-                    ops.push(Op::Layer(Win::Pointer));
                 }
                 match self.arrow.alpha(now) {
                     a if a >= 1.0 => {}
@@ -1270,7 +1286,7 @@ impl View {
             return Vec::new();
         }
         if self.quiet || self.place.moved.is_none() {
-            self.place.dock = self.by_itself().1;
+            self.place.dock = self.dodge.filter(|_| self.quiet).unwrap_or(self.by_itself().1);
             // An open card is there already: the other corner, if that is free.
             let look = if self.open() { Look::List } else { Look::Line };
             let under = |v: &View| v.card_at.is_some_and(|c| overlap(c, v.list_rect(look), 0));
@@ -1347,6 +1363,19 @@ impl View {
         if self.floats() {
             let (screen, rows) = (self.list_on().screen, self.float_rows());
             return if self.place.float_away(&screen, rows, targets, None) { self.arrange() } else { Vec::new() };
+        }
+        if self.quiet {
+            // Clicks in a page are not made with the mouse: nothing is in their way, but the user wants to see them.
+            let at = |v: &View| { let r = v.list_rect(v.list_look()); targets.iter().any(|t| near(r, *t, v.list_on().screen.px(NEAR))) };
+            if self.place.at.is_none() && at(self) {
+                let was = (self.dodge, self.place.dock);
+                (self.dodge, self.place.dock) = (Some(self.place.dock.other()), self.place.dock.other());
+                if !at(self) {
+                    return self.arrange();
+                }
+                (self.dodge, self.place.dock) = was;
+            }
+            return Vec::new();
         }
         let (screen, look) = (self.list_on().screen, if self.open() { Look::List } else { Look::Line });
         let rows = if look == Look::List { self.body().len() } else { self.now_lines(look).len() } as i32;
@@ -1516,16 +1545,13 @@ impl View {
         if win == Win::Pointer {
             let (tip, now, a) = (self.arrow.at?, self.clock, &self.arrow);
             let alpha = a.alpha(now);
-            let mut out = Vec::new();
-            if a.ring(now) {
-                out.push(Ink::Ring { x: TIP, y: TIP, radius: 14, color: PURPLE, alpha });
-            }
-            out.push(Ink::Round { rect: rect(TIP + 15, TIP + 13, 34, 16), radius: 5, color: PURPLE, alpha });
-            if alpha >= 1.0 {
-                out.push(Ink::Line { text: "PKM".into(), rect: rect(TIP + 15, TIP + 13, 34, 16), size: 11, bold: true, color: ON_ACCENT, keys: false, center: true });
-            }
-            out.push(Ink::Arrow { x: TIP, y: TIP, color: PURPLE, alpha });
-            return Some((a.window(tip), out, a.scale));
+            return Some((a.window(tip), mark::arrow(alpha), a.scale));
+        }
+        if win == Win::Mark {
+            let m = self.mark.as_ref()?;
+            let screen = self.screen_at(m.at);
+            let (at, out) = m.ink(&screen, &self.mark_words(), &|t| roomy(t), self.clock);
+            return Some((at, out, screen.scale));
         }
         match win {
             Win::Panel => self.list_ink(),
@@ -1555,6 +1581,11 @@ impl View {
         }
     }
 
+    fn mark_words(&self) -> mark::Words {
+        let word = |key: &str, fallback: &str| self.labels["pointer"][key].as_str().unwrap_or(fallback).to_string();
+        mark::Words { right: word("right", "Right-click"), middle: word("middle", "Middle click"), double: word("double", "Double-click"), triple: word("triple", "Triple click") }
+    }
+
     fn card_buttons(&self) -> Vec<ButtonBox> {
         self.request().map(|shape| shape.buttons).unwrap_or_default()
     }
@@ -1568,6 +1599,7 @@ impl View {
     pub fn whereabouts(&self) -> Value {
         let r = |r: Option<Rect>| r.map_or(Value::Null, |r| serde_json::json!([r.x, r.y, r.width, r.height]));
         serde_json::json!({ "card": r(self.card_at), "panel": r(self.panel_at.filter(|_| self.on()).map(|r| if self.list_look() == Look::Float { self.list_rect(Look::Float) } else { r })), "open": self.open(), "look": format!("{:?}", self.list_look()), "dock": self.place.dock.name(), "screen": self.list_on().number, "edge": r(Some(self.screen.bounds).filter(|_| self.on() && !self.quiet)),
+            "mark": self.mark.as_ref().map(|m| serde_json::json!({ "act": m.act.name(), "at": [m.at.x, m.at.y] })),
             "pointer": self.arrow.at.map(|_| serde_json::json!([self.arrow.to.x, self.arrow.to.y])),
             "away": self.away().iter().map(|(s, text)| serde_json::json!({ "screen": s.number, "text": text, "at": r(Some(View::away_rect(s, text))) })).collect::<Vec<_>>() })
     }
@@ -1950,6 +1982,25 @@ mod tests {
     }
 
     #[test]
+    fn the_list_leaves_the_place_in_the_page_where_pkm_works_and_does_not_jump_back() {
+        let one: Scene = screen(1.0).into();
+        let mut v = View::default();
+        v.apply(Cmd::Status("working".into(), "PKM is working".into(), "Lists".into(), Value::Null), one.clone(), 0);
+        v.apply(Cmd::Quiet(true), one.clone(), 0);
+        v.apply(Cmd::Page(Some(one.spots[0].screen.work)), one.clone(), 0);
+        v.apply(Cmd::Panel(steps()), one.clone(), 0);
+        let (at, w) = (v.panel_at.unwrap(), one.spots[0].screen.work);
+        v.make_way(&[Point { x: w.x + 100, y: w.y + 100 }], one.clone(), 100);
+        assert_eq!(v.panel_at, Some(at), "nothing is under it");
+        v.make_way(&[at.center()], one.clone(), 200);
+        let there = v.panel_at.unwrap();
+        assert!(there.x < at.x && !there.contains(at.center()) && v.list_look() == Look::List);
+        v.apply(Cmd::Back, one.clone(), 300);
+        v.apply(Cmd::Panel(steps()), one.clone(), 300);
+        assert_eq!(v.panel_at, Some(there));
+    }
+
+    #[test]
     fn a_job_in_a_page_has_its_list_open_beside_it_else_on_the_other_screen_and_folded_only_by_the_user() {
         let page_of = |w: Rect, part: f64| Rect { x: w.x + w.width - (w.width as f64 * part) as i32, y: w.y, width: (w.width as f64 * part) as i32, height: w.height };
         for (name, monitors) in screens::desks::all() {
@@ -2211,11 +2262,11 @@ mod tests {
         let (a, b) = (Point { x: 200, y: 200 }, Point { x: -1500, y: 700 });
         let at = || scene(&monitors, 0, a);
         let mut v = View::default();
-        assert_eq!(v.point(a, true, at(), 0), (Vec::new(), 0), "no task, no pointer");
+        assert_eq!(v.point(a, None, true, at(), 0), (Vec::new(), 0), "no task, no pointer");
         v.apply(Cmd::Status("working".into(), String::new(), String::new(), Value::Null), at(), 0);
-        assert_eq!(v.point(a, true, at(), 1000).1, 0, "it appears at its first target");
-        let (ops, ms) = v.point(b, true, at(), 2000);
-        assert!((200..=300).contains(&ms) && ops.contains(&Op::Timer(Win::Pointer, 15)));
+        assert_eq!(v.point(a, None, true, at(), 1000).1, 0, "it appears at its first target");
+        let (ops, ms) = v.point(b, None, true, at(), 2000);
+        assert!((250..=400).contains(&ms) && ops.contains(&Op::Timer(Win::Pointer, 15)));
         let mut last = v.arrow.at.unwrap();
         for now in (2015..2000 + ms).step_by(15) {
             v.timer(Win::Pointer, now);
@@ -2227,21 +2278,26 @@ mod tests {
         assert_eq!(v.arrow.at, Some(b), "exactly at the target when the real pointer may arrive");
         // Its window follows the scale of the screen it goes to, the tip stays on the point.
         let (r, ink, scale) = v.ink(Win::Pointer).unwrap();
-        assert_eq!((scale, r.x + (20.0 * scale) as i32, r.y + (20.0 * scale) as i32), (1.5, b.x, b.y));
-        assert!(ink.iter().any(|i| matches!(i, Ink::Arrow { x: 20, y: 20, .. })) && !ink.iter().any(|i| matches!(i, Ink::Ring { .. })));
-        v.apply(Cmd::Press, at(), 2400);
-        let ring = |v: &View| v.ink(Win::Pointer).unwrap().1.iter().any(|i| matches!(i, Ink::Ring { .. }));
+        assert_eq!((scale, r.x + (mark::TIP as f64 * scale) as i32, r.y + (mark::TIP as f64 * scale) as i32), (1.5, b.x, b.y));
+        assert!(ink.iter().any(|i| matches!(i, Ink::Arrow { x: mark::TIP, y: mark::TIP, .. })) && v.ink(Win::Mark).is_none());
+        v.apply(Cmd::Act(Act::Click { button: super::super::Button::Left, count: 1 }, 0), at(), 2400);
+        // The click stays marked for a second, at its place, also when the pointer goes on.
+        let ring = |v: &View| v.ink(Win::Mark).filter(|(r, ink, _)| r.contains(b) && ink.iter().any(|i| matches!(i, Ink::Ring { .. }))).is_some();
         assert!(ring(&v));
-        assert!(v.timer(Win::Pointer, 2800).contains(&Op::Layer(Win::Pointer)) && !ring(&v));
+        v.timer(Win::Mark, 2400 + mark::MARK_MS - 1);
+        assert!(ring(&v));
+        assert!(v.timer(Win::Mark, 2400 + mark::MARK_MS + FADE_MS).contains(&Op::Hide(Win::Mark)) && !ring(&v));
         assert!(v.timer(Win::Pointer, 5000).is_empty(), "it rests");
         v.timer(Win::Pointer, 2400 + REST_MS + FADE_MS / 2);
         assert!(v.ink(Win::Pointer).unwrap().1.iter().any(|i| matches!(i, Ink::Arrow { alpha, .. } if *alpha < 0.9)));
         assert!(v.timer(Win::Pointer, 2400 + REST_MS + FADE_MS).contains(&Op::Hide(Win::Pointer)) && v.ink(Win::Pointer).is_none());
         // Animations off: it is there at once, and gone at once.
-        v.point(a, false, at(), 20_000);
-        assert_eq!(v.point(b, false, at(), 20_100).1, 0);
+        assert_eq!(v.point(a, None, true, at(), 19_000).1, 0);
+        assert_eq!(v.point(b, Some(40), true, at(), 19_600).1, mark::LEAST_MS, "in a quick row it glides quickly, but it does");
+        v.point(a, None, false, at(), 20_000);
+        assert_eq!(v.point(b, None, false, at(), 20_100).1, 0);
         assert!(v.arrow.now(20_100) == b && v.timer(Win::Pointer, 20_100 + REST_MS).contains(&Op::Hide(Win::Pointer)));
-        v.point(a, true, at(), 30_000);
+        v.point(a, None, true, at(), 30_000);
         assert!(v.apply(Cmd::NoPointer, at(), 30_010).contains(&Op::Hide(Win::Pointer)), "the user does a step");
         assert!(v.hits().iter().all(|r| r.width > 0) && v.whereabouts()["pointer"].is_null());
     }

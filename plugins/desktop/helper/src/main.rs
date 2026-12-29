@@ -21,6 +21,7 @@ use crate::core::engine::{self, Mapping};
 use crate::core::frame;
 use crate::core::guard::{EscEsc, InputFrom, Interrupt, Stop};
 use crate::core::held::{self, Held};
+use crate::core::mark::{self, Act};
 use crate::core::motion::Speed;
 use crate::core::open::{self, Shell, Verdict};
 use crate::core::overlay::{Cmd, Scene, View, Win};
@@ -75,8 +76,9 @@ pub trait Overlay: Send + Sync {
     /// The screens, and the name of the one the agent works on (empty: none yet). `pointer`: where the user's is.
     fn screens(&self, monitors: &[Monitor], agent: &str, pointer: Point);
     /// PKM's own pointer goes to `p`, where the agent acts next; the ms it takes. None: it is gone.
-    fn point(&self, p: Option<Point>) -> u64;
-    fn press(&self);
+    fn point(&self, p: Option<Point>, most: Option<u64>) -> u64;
+    /// What it does there, or in the field it types in, for so many ms.
+    fn act(&self, act: Act, ms: u64);
     fn drag(&self, p: Point);
     /// The element the agent is about to click.
     fn target(&self, r: Option<Rect>);
@@ -186,24 +188,32 @@ impl Overlay for Recorded {
         lock(&self.view).1 = Scene::of(monitors, agent, Some(pointer));
         self.apply(Cmd::Screen);
     }
-    fn point(&self, p: Option<Point>) -> u64 {
+    fn point(&self, p: Option<Point>, most: Option<u64>) -> u64 {
         match p {
             Some(p) => {
                 let mut v = lock(&self.view);
                 let scene = v.1.clone();
-                v.0.point(p, false, scene, now_ms());
+                v.0.point(p, most, false, scene, now_ms());
             }
             None => self.apply(Cmd::NoPointer),
         }
         0
     }
-    fn press(&self) {
-        self.apply(Cmd::Press);
+    fn act(&self, act: Act, ms: u64) {
+        let mut s = lock(&self.state);
+        let mut all = s["acts"].as_array().cloned().unwrap_or_default();
+        all.push(match &act { Act::Type { text, .. } => json!([act.name(), text]), Act::File(name) => json!([act.name(), name]), Act::Keys(k) => json!([act.name(), k.join("+")]), _ => json!([act.name()]) });
+        s["acts"] = json!(all[all.len().saturating_sub(40)..]);
+        drop(s);
+        self.apply(Cmd::Act(act, ms));
     }
     fn drag(&self, p: Point) {
         self.apply(Cmd::Drag(p));
     }
-    fn target(&self, _r: Option<Rect>) {}
+    fn target(&self, r: Option<Rect>) {
+        lock(&self.state)["target"] = r.map_or(Value::Null, |r| json!([r.x, r.y, r.width, r.height]));
+        self.apply(Cmd::Target(r));
+    }
     fn annotate(&self, shape: &str, at: Point, text: &str, _ttl: u64) {
         lock(&self.state)["annotation"] = json!({ "shape": shape, "x": at.x, "y": at.y, "text": text });
     }
@@ -338,7 +348,7 @@ impl Shared {
         self.release_held();
         self.show_status("off", "", "", &Value::Null);
         self.overlay.hide_card("*");
-        self.overlay.point(None);
+        self.overlay.point(None, None);
         self.overlay.target(None);
     }
 
@@ -371,7 +381,7 @@ impl Shared {
         }
         self.interrupt.raise(Stop::Takeover);
         self.overlay.opening(false);
-        self.overlay.point(None);
+        self.overlay.point(None, None);
         self.overlay.target(None);
         self.status_text("paused");
         self.emit(event);
@@ -427,7 +437,7 @@ impl Shared {
             Some(Change::Waits { long }) => {
                 self.interrupt.raise(Stop::Takeover);
                 self.overlay.opening(false);
-                self.overlay.point(None);
+                self.overlay.point(None, None);
                 self.overlay.target(None);
                 self.look_like("working", "waiting");
                 self.emit(self.told(json!({ "event": "user", "busy": true, "long": long, "reason": reason }), from));
@@ -972,7 +982,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
             }
             let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
-                point: &|pt| overlay.point(Some(pt)), on_drag: &|pt| overlay.drag(pt), on_press: &|| overlay.press(), on_target: &|r| overlay.target(r),
+                point: &|pt| overlay.point(Some(pt), None), on_drag: &|pt| overlay.drag(pt), on_act: &|act, ms| overlay.act(act, ms), on_target: &|r| overlay.target(r),
                 home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
                 bring: &|desktop, id| shared.uses(desktop, id), arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
@@ -995,6 +1005,74 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             Err(e) => json!({ "id": id, "ok": false, "error": format!("internal error in the desktop helper: {e}") }),
         });
     });
+}
+
+/// What PKM does in the page, on its small picture: nobody sees it on the page itself.
+fn marked(picture: crate::core::ink::Picture, m: &Value) -> crate::core::ink::Picture {
+    let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+    let k = picture.width as f64 / n(&m["view"][0]).max(1.0);
+    if !m["rect"].is_array() {
+        return picture;
+    }
+    // It is about 340 units wide in the list.
+    let scale = (picture.width as f64 / 340.0 * 0.8).max(1.0);
+    let [x, y, width, height] = [0, 1, 2, 3].map(|i| (n(&m["rect"][i]) * k / scale) as i32);
+    picture.with(&mark::on_picture(Rect { x, y, width, height }, m["clicked"] == true, m["waits"] == true), scale, &mut crate::core::ink::NoType)
+}
+
+fn page_point(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let overlay = &shared.overlay;
+    if !p["rect"].is_array() {
+        overlay.point(None, None);
+        overlay.target(None);
+        return Ok(json!({ "shown": false }));
+    }
+    let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+    let i = |k: &str| n(&p[k]) as i32;
+    let r = [0, 1, 2, 3].map(|k| n(&p["rect"][k]));
+    let at = {
+        let desktop = lock(&shared.desktop);
+        let windows = desktop.windows();
+        let window = placement::page_window(&windows, i("pid") as u32, Rect { x: i("x"), y: i("y"), width: i("width"), height: i("height") });
+        // Without the browser's own window for the page: where it says the page begins.
+        let guess = || Some(Rect { x: n(&p["origin"][0]) as i32, y: n(&p["origin"][1]) as i32, width: (n(&p["view"][0]) * n(&p["origin"][2])) as i32, height: (n(&p["view"][1]) * n(&p["origin"][2])) as i32 }).filter(|g| g.width > 0 && g.height > 0);
+        match window {
+            None => Err("its window is not on the screen"),
+            Some(id) => match desktop.page_area(id).or_else(guess) {
+                None => Err("it is not known where the page begins"),
+                Some(area) => placement::in_page(&windows, id, area, (n(&p["view"][0]), n(&p["view"][1])), r),
+            },
+        }
+    };
+    let at = match at {
+        Ok(at) => at,
+        Err(why) => {
+            overlay.point(None, None);
+            overlay.target(None);
+            return Ok(json!({ "shown": false, "why": why }));
+        }
+    };
+    let act = &p["act"];
+    let text = act["text"].as_str().unwrap_or("");
+    let act = match act["kind"].as_str() {
+        None => {
+            overlay.make_way(&[at.center()]);
+            let ms = overlay.point(Some(at.center()), p["ms"].as_u64());
+            overlay.target(Some(at));
+            return Ok(json!({ "shown": true, "ms": ms, "at": [at.x, at.y, at.width, at.height] }));
+        }
+        Some("type") => Act::Type { text: text.into(), field: Some(at), secret: act["secret"] == true },
+        Some("file") => Act::File(text.into()),
+        Some("keys") => Act::Keys(vec![text.into()]),
+        Some("right-click") => Act::Click { button: crate::core::Button::Right, count: 1 },
+        Some("double-click") => Act::Click { button: crate::core::Button::Left, count: 2 },
+        Some("scroll") => Act::Scroll { dx: 0, dy: act["dy"].as_f64().unwrap_or(1.0) as i32 },
+        Some(_) => Act::Click { button: crate::core::Button::Left, count: 1 },
+    };
+    let ms = if matches!(act, Act::Type { .. }) { 250 } else { 0 };
+    overlay.act(act, ms);
+    overlay.target(None);
+    Ok(json!({ "shown": true }))
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -1060,7 +1138,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
             None => shared.overlay.picture(None).map(|()| json!({ "shown": false })),
-            Some(data) => base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string()).and_then(|j| crate::core::ink::Picture::read(&j)).and_then(|p| shared.overlay.picture(Some(p))).map(|()| json!({ "shown": true })),
+            Some(data) => base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string()).and_then(|j| crate::core::ink::Picture::read(&j)).map(|picture| marked(picture, &p["mark"])).and_then(|picture| shared.overlay.picture(Some(picture))).map(|()| json!({ "shown": true })),
         },
         "card" => {
             // Where the user's pointer is now. The desktop is in use only while the agent acts, and then nobody is asked.
@@ -1126,6 +1204,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 }
             }
         }
+        // PKM's pointer over the page of a job. First where it goes (`rect` in the page, `view`: how large the page is), framed;
+        // then with `act` what it did there. `page: null`: it is gone.
+        "page.point" => page_point(shared, p),
         // What an `open` would start, before the user is asked or it is done.
         "open.check" => {
             let desktop = lock(&shared.desktop);
@@ -1153,7 +1234,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                         (s.paused, s.handed) = (true, true);
                     }
                     shared.interrupt.raise(Stop::Pause);
-                    shared.overlay.point(None);
+                    shared.overlay.point(None, None);
                     shared.overlay.target(None);
                     shared.status_text("handoff");
                 }
@@ -1175,7 +1256,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     lock(&shared.session).elsewhere = elsewhere;
                     shared.overlay.quiet(elsewhere);
                     if elsewhere {
-                        shared.overlay.point(None);
+                        shared.overlay.point(None, None);
                         shared.overlay.target(None);
                     }
                     // What the user did until now does not count for what comes.

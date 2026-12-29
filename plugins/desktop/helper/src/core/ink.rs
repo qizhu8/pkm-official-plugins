@@ -26,6 +26,13 @@ pub trait Type {
     fn mask(&mut self, text: &str, font: Font, width: i32, height: i32) -> Option<Vec<u8>>;
 }
 
+/// For pictures without words.
+pub struct NoType;
+impl Type for NoType {
+    fn width(&mut self, _: &str, _: Font) -> i32 { 0 }
+    fn mask(&mut self, _: &str, _: Font, _: i32, _: i32) -> Option<Vec<u8>> { None }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Check,
@@ -38,6 +45,12 @@ pub enum Icon {
     Bang,
     Up,
     Down,
+    Left,
+    Right,
+    File,
+    /// A mouse with this button filled.
+    MouseRight,
+    MouseMiddle,
     /// How much is seen through the list.
     Half,
 }
@@ -51,6 +64,8 @@ pub enum Ink {
     Arrow { x: i32, y: i32, color: Color, alpha: f32 },
     /// Around a click.
     Ring { x: i32, y: i32, radius: i32, color: Color, alpha: f32 },
+    /// A line from point to point; `head`: from a dot to an arrow's head.
+    Path { points: Vec<(i32, i32)>, color: Color, alpha: f32, head: bool },
     /// The rows `from` to `from + rect.height` (units) of a picture that is `rect.width` wide.
     Picture { picture: std::sync::Arc<Picture>, rect: Rect, from: i32 },
     /// One line, cut with "…". `keys`: draw the word Esc as a key.
@@ -80,6 +95,16 @@ impl Picture {
             return Err("the picture is not a colour picture".into());
         }
         Ok(Picture { width: width as i32, height: height as i32, rgb })
+    }
+    /// With `steps` on it. `scale`: how much larger than usual, as it is made smaller for the list.
+    pub fn with(mut self, steps: &[Ink], scale: f64, letters: &mut dyn Type) -> Picture {
+        let Ok(over) = compose(self.width, self.height, scale, steps, letters) else { return self };
+        for (to, from) in self.rgb.chunks_exact_mut(3).zip(over.px.chunks_exact(4)).filter(|(_, from)| from[3] > 0) {
+            for c in 0..3 {
+                to[c] = (from[2 - c] as u32 + to[c] as u32 * (255 - from[3] as u32) / 255).min(255) as u8;
+            }
+        }
+        self
     }
     /// How high it is at this width.
     pub fn high(&self, width: i32) -> i32 {
@@ -245,6 +270,36 @@ impl Canvas {
         }
     }
 
+    /// Dark at its edges, so that it shows on any background.
+    fn path(&mut self, points: &[(f32, f32)], color: Color, alpha: f32, scale: f32, head: bool) {
+        let half = if head { 2.0 } else { 1.5 };
+        let mut lines: Vec<[(f32, f32); 2]> = points.windows(2).map(|w| [w[0], w[1]]).filter(|[a, b]| a != b).collect();
+        if let Some([a, b]) = lines.last().copied().filter(|_| head) {
+            let (dx, dy) = (a.0 - b.0, a.1 - b.1);
+            let k = 11.0 * scale / dx.hypot(dy);
+            let (dx, dy) = (dx * k, dy * k);
+            lines.extend([[b, (b.0 + dx * 0.82 - dy * 0.57, b.1 + dy * 0.82 + dx * 0.57)], [b, (b.0 + dx * 0.82 + dy * 0.57, b.1 + dy * 0.82 - dx * 0.57)]]);
+        }
+        for (grow, paint) in [(1.4, 0x0026_1A1D), (0.0, color)] {
+            for [a, b] in &lines {
+                let edge = ((half + grow + 1.0) * scale).ceil();
+                let (x, y) = ((a.0.min(b.0) - edge).floor(), (a.1.min(b.1) - edge).floor());
+                let area = Rect { x: x as i32, y: y as i32, width: ((a.0 - b.0).abs() + 2.0 * edge).ceil() as i32 + 1, height: ((a.1 - b.1).abs() + 2.0 * edge).ceil() as i32 + 1 };
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                self.fill(area, paint, alpha, |px, py| {
+                    let (wx, wy) = (px + x - a.0, py + y - a.1);
+                    let t = ((wx * dx + wy * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                    (wx - t * dx).hypot(wy - t * dy) - (half + grow) * scale
+                });
+            }
+            if let Some(start) = points.first().filter(|_| head) {
+                let r = (4.0 + grow) * scale;
+                let area = Rect { x: (start.0 - r) as i32 - 1, y: (start.1 - r) as i32 - 1, width: 2 * r as i32 + 4, height: 2 * r as i32 + 4 };
+                self.fill(area, paint, alpha, |px, py| (px + area.x as f32 - start.0).hypot(py + area.y as f32 - start.1) - r);
+            }
+        }
+    }
+
     fn icon(&mut self, icon: Icon, r: Rect, color: Color, scale: f32) {
         let s = r.width as f32;
         let line = |x: f32, y: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
@@ -264,6 +319,18 @@ impl Canvas {
             Icon::Half => {
                 let r = (x - s / 2.0).hypot(y - s / 2.0) - s * 0.36;
                 (r.abs() - half * 0.8).min(r.max(x - s / 2.0))
+            }
+            Icon::Left => line(x, y, (0.65, 0.2), (0.35, 0.5)).min(line(x, y, (0.35, 0.5), (0.65, 0.8))) - half,
+            Icon::Right => line(x, y, (0.35, 0.2), (0.65, 0.5)).min(line(x, y, (0.65, 0.5), (0.35, 0.8))) - half,
+            // A sheet with a turned corner.
+            Icon::File => line(x, y, (0.2, 0.08), (0.58, 0.08)).min(line(x, y, (0.58, 0.08), (0.82, 0.32))).min(line(x, y, (0.82, 0.32), (0.82, 0.92)))
+                .min(line(x, y, (0.82, 0.92), (0.2, 0.92))).min(line(x, y, (0.2, 0.92), (0.2, 0.08)))
+                .min(line(x, y, (0.56, 0.1), (0.56, 0.34))).min(line(x, y, (0.56, 0.34), (0.8, 0.34))) - half * 0.8,
+            Icon::MouseRight | Icon::MouseMiddle => {
+                let (dx, dy) = ((x - s * 0.5).abs(), (y - s * 0.5).abs() - s * 0.16);
+                let body = dx.hypot(dy.max(0.0)) - s * 0.3;
+                let button = if icon == Icon::MouseRight { body.max(s * 0.5 - x) } else { dx - s * 0.09 };
+                (body.abs() - half * 0.7).min(line(x, y, (0.2, 0.46), (0.8, 0.46)) - half * 0.6).min(button.max(body).max(y - s * 0.46))
             }
             Icon::Up => line(x, y, (0.2, 0.65), (0.5, 0.35)).min(line(x, y, (0.5, 0.35), (0.8, 0.65))) - half,
             Icon::Down => line(x, y, (0.2, 0.35), (0.5, 0.65)).min(line(x, y, (0.5, 0.65), (0.8, 0.35))) - half,
@@ -354,6 +421,7 @@ fn draw(canvas: &mut Canvas, scale: f64, steps: &[Ink], letters: &mut dyn Type) 
         match step {
             Ink::Round { rect, radius, color, alpha } => canvas.round(to_px(*rect), px(*radius) as f32, *color, *alpha),
             Ink::Picture { picture, rect, from } => canvas.picture(picture, to_px(*rect), px(*from)),
+            Ink::Path { points, color, alpha, head } => canvas.path(&points.iter().map(|p| ((p.0 as f64 * scale) as f32, (p.1 as f64 * scale) as f32)).collect::<Vec<_>>(), *color, *alpha, scale as f32, *head),
             Ink::Icon { icon, rect, color } => canvas.icon(*icon, to_px(*rect), *color, scale as f32),
             Ink::Arrow { x, y, color, alpha } => canvas.arrow(px(*x), px(*y), *color, *alpha, scale as f32),
             Ink::Ring { x, y, radius, color, alpha } => canvas.ring(px(*x), px(*y), (*radius as f64 * scale) as f32, *color, *alpha, scale as f32),

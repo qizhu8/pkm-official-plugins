@@ -255,6 +255,10 @@ impl Desktop for SimDesktop {
         self.monitors.clone()
     }
 
+    fn page_area(&self, window: isize) -> Option<Rect> {
+        self.windows.iter().find(|w| w.id == window).map(|w| Rect { y: w.rect.y + 80, height: w.rect.height - 80, ..w.rect })
+    }
+
     fn front(&self) -> Option<Front> {
         self.windows.first().map(|w| Front { id: w.id, rect: w.rect, area: w.rect })
     }

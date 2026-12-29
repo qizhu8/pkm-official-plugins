@@ -9,6 +9,8 @@ pub mod held;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ink;
 pub mod keys;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod mark;
 pub mod motion;
 pub mod open;
 // Only the Windows backend draws.
@@ -186,6 +188,10 @@ pub trait Desktop: Send + open::Shell {
     }
     /// Shows a window above the others, also one that was made small. Nothing is activated.
     fn put_above(&mut self, _window: isize) {}
+    /// Where a browser's window shows its page, without tabs and address.
+    fn page_area(&self, _window: isize) -> Option<Rect> {
+        None
+    }
     /// Puts a window right behind the one in front. Nothing is activated.
     fn put_behind(&mut self, _window: isize) {}
     /// Bring a window of `find_windows` or `windows` to the front.

@@ -35,6 +35,16 @@ pub fn seen(windows: &[Listed], id: isize) -> f64 {
     free as f64 / (N * N) as f64
 }
 
+/// Where `r` of a page (`view`: how large the page is) is on the screen, and whether the user sees its middle there.
+/// `area`: where the window shows the page; only what is inside.
+pub fn in_page(windows: &[Listed], id: isize, area: Rect, view: (f64, f64), r: [f64; 4]) -> Result<Rect, &'static str> {
+    let k = area.width as f64 / view.0.max(1.0);
+    let along = |v: f64| (v * k).round() as i32;
+    let at = Rect { x: area.x + along(r[0]), y: area.y + along(r[1]), width: along(r[2]).max(1), height: along(r[3]).max(1) }.intersect(area).ok_or("it is not in sight in the page")?;
+    let above = windows.iter().find(|(.., w)| w.contains(at.center())).ok_or("the page is not on the screen")?;
+    if above.0 == id { Ok(at) } else { Err("another window covers it") }
+}
+
 /// A window as it is on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Placed {
