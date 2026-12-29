@@ -456,6 +456,9 @@ export class Connection {
     }).finally(() => { this.stepping = null; });
   }
 
+  /** Something changed in the browser. A look that is under way may have read the state from before: then one more follows. */
+  async poke() { const now = this.stepping; if (now) await now; await this.step(); }
+
   private async next(): Promise<void> {
     const kept = await this.all();
     if (!kept.on) return;
@@ -882,7 +885,7 @@ export class Connection {
       try { const o = await this.writer.open(OWN, { only: way }), p = o.parts; if (!o.problem) first ??= way; out[`way to the own chat, ${way}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"}, ${sec(at)}; chat buttons ${p.chatApp}, lines ${p.lines}/${p.line}, headers ${p.headers} (${p.whose}), panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, box ${p.box === "other" ? "has something" : p.box}`; }
       catch (error) { out[`way to the own chat, ${way}`] = `no, ${(error as { reason?: string }).reason ?? "failed"}, ${sec(at)}`; }
       await this.writer.leave();
-      await this.sleep(1000);
+      await this.sleep(pace(1000, 200));
     }
     if (first) await this.writer.worked(first);
     const all = await this.run<Reading>(chats, [null], 60_000), newest = all.ok ? all.chats : [];
@@ -898,7 +901,7 @@ export class Connection {
       const at = this.now(), before = await count(id);
       try {
         const way = await this.writer.best(), o = await this.keepingUnread(id, () => this.writer.open(id, { only: way })), p = o.parts;
-        await this.sleep(pace(3000, 1000));
+        await this.sleep(pace(3000, 600));
         out[`opened, ${name}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"} (${o.tries.map(x => `${x.way} ${x.end}`).join(", ")}), ${sec(at)}; whose ${p.whose}, panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, reply buttons ${p.replies}; messages stored before ${before}, after ${await count(id)}`;
       } catch (error) { out[`opened, ${name}`] = `no, ${(error as { reason?: string }).reason ?? "failed"}`; }
       await this.writer.leave();

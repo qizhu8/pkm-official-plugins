@@ -16,6 +16,9 @@
 - **Desktop Control can work through web pages** in a tab of its own behind yours, for one job you allowed. Your click or key in that tab stops it.
 - Enter or Space on a button is asked about like a click on it.
 - A job clicks only what holds still, so menus and dialogs that fade or slide in work; what moves away under a click does not pass it on to something else.
+- **Teams can look at a picture that stands in a message**, when you switched that on in Teams. The hidden page lets in exactly that one, only from
+  Teams' own store; it is never written to disk. Never a picture of the page.
+- The proxy no longer refuses its own browser now and then (Linux).
 - An agent cannot open one of your browsers through `pkm.computer` any more without your permission.
 - `cookies_get` and `downloads` no longer count as reading: they hand out sign-ins and files.
 

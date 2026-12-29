@@ -107,7 +107,8 @@ function page(big, heavy, o) {
       if (!more.unstored) await put(m2, "replychains-3", [{ replyChainId: `${root ?? at}${root ? `-${at}` : ""}`, conversationId: base, messageMap: { [`8:orgid:${user}_${at}`]: whole } }]);
       if (/tacv2/.test(base) && !(posts[base] ??= []).includes(root ?? m.id)) posts[base].push(root ?? m.id);
     };
-    const m2 = m, posts = {};
+    // A channel shows its last post; what comes later is added.
+    const m2 = m, posts = Object.fromEntries(chats.filter(x => /tacv2/.test(x.id) && x.lastMessage).map(x => [x.id, [x.lastMessage.id]]));
     const list = document.getElementById("tree");
     const line = id => { const e = document.createElement("div"); e.setAttribute("role", "treeitem"); e.innerHTML = `<span data-tid="chat-list-item-title" id="title-chat-list-item_${id}">Alice Zhang</span>`; e.onclick = () => { if (o.rows !== false) void room(id); }; e.oncontextmenu = v => { v.preventDefault(); chatMenu(id); }; return e; };
     // Its menu: Teams takes the newest message for "read", and keeps a mark of its own for "unread".

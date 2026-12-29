@@ -139,7 +139,7 @@ export default definePlugin({
     [ANSWER]: mine((c, args) => runDetached(async () => ({ outcome: await c.own.answerHere(args) }))),
   },
   events: {
-    "realbrowser.app.changed": async (event: PkmEvent, ctx) => { if (event.kind === "event" && (event.payload as { plugin?: string } | undefined)?.plugin === ctx.id) void connectionOf(ctx).step(); },
+    "realbrowser.app.changed": async (event: PkmEvent, ctx) => { if (event.kind === "event" && (event.payload as { plugin?: string } | undefined)?.plugin === ctx.id) void connectionOf(ctx).poke(); },
   },
   timers: { look: async (_t, ctx) => connectionOf(ctx).step() },
 });

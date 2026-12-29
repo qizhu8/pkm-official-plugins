@@ -111,7 +111,7 @@ export class Writer {
           await this.t.run(reach, [{ route, way: "address", apps: [] }], 10_000);
           p = await this.until(ADDRESS_MS, () => this.at(id), x => there(x, true));
           // The channel is there, its thread is further up.
-          for (let i = 0; thread && p.panes && !p.post && p.whose !== "other" && route === routes.at(-1) && i < 6; i++) { await this.t.run(olderPosts, [], 10_000); await this.t.sleep(1500); p = await this.at(id); }
+          for (let i = 0; thread && p.panes && !p.post && p.whose !== "other" && route === routes.at(-1) && i < 6; i++) { await this.t.run(olderPosts, [], 10_000); await this.t.sleep(pace(1500, 400)); p = await this.at(id); }
           if (there(p, true)) return true;
         }
         return false;

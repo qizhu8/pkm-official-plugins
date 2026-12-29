@@ -130,7 +130,7 @@ test("answers by PKM in a group and in a thread: a mention, half a minute, \u201
   assert.deepEqual((await tm("find", { text: url("&tenantId=0f5cc6f1-1111-4222-8333-000000000002") })).link, { id: thread.id, kind: "channel", name: thread.title });
   assert.equal((await tm("find", { text: url("&tenantId=0f5cc6f1-1111-4222-8333-000000000099") })).link.why, "other-company");
   assert.equal((await tm("find", { text: `https://teams.microsoft.com/l/message/${encodeURIComponent(channel.id)}/1700000000001` })).link.missing, true);
-  const auto = { instruction: "Say that I got it.", waitSec: 10 };
+  const auto = { instruction: "Say that I got it.", waitSec: 40 };
   const asked = tm("listen", { id: group.id, mode: "auto", confirm: true, auto });
   await mayWrite(kernel, tm);
   await asked;
@@ -145,7 +145,7 @@ test("answers by PKM in a group and in a thread: a mention, half a minute, \u201
     say("<p>Alice, did you get it?</p>");
     let d = await due();
     await tm("draft.hold", { id: d.id });
-    await nothingFor(14);
+    await nothingFor(45);
     let s = await tm("state");
     assert.deepEqual([teams.sent.length, s.missed[0]?.state], [0, "draft"], "held back, and said to be unanswered");
     say("<p>Alice, are you there?</p>");

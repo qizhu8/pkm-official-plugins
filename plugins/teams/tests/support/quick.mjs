@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-export const PACE = 0.2;
+export const PACE = 0.1;
 export async function quickPlugin(from, to) {
   for (const f of ["ui", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
   await build({ entryPoints: [path.join(from, "src/index.ts")], bundle: true, platform: "node", format: "esm", define: { PKM_PACE: String(PACE) }, outfile: path.join(to, "dist/index.js"), logLevel: "error" });

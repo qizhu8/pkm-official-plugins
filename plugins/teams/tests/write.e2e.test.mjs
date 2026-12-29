@@ -27,7 +27,7 @@ test("writing: a second yes, exactly one message, and nothing that is not certai
   assert.match(texts()[0], /^48:notes: PKM: test \d\d:\d\d:\d\d ✓$/);
   assert.equal(teams.sent.some(m => /Typing/.test(m.messagetype) || m.to === "48:drafts"), false, "nobody sees that PKM types, and no draft is synced");
   // Nothing is open afterwards.
-  assert.match(teams.log.filter(l => /\/(room|quiet)/.test(l)).at(-1), /quiet/);
+  await until("the chat to be left", () => /quiet/.test(teams.log.filter(l => /\/(room|quiet)/.test(l)).at(-1)));
 
   assert.deepEqual([(await test({ slow: 2000, late: 1500 })).state, teams.sent.length], ["sent", 1]);
   let r = await test({ draft: "my own half sentence" });

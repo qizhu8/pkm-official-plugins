@@ -79,6 +79,16 @@ test("signed in, but no chat has arrived yet: it says that it starts, with the a
   assert.equal((await c.state()).phase, "starting");
 });
 
+test("allowed while PKM is just looking: it goes on at once, not a minute later", async () => {
+  const w = world();
+  w.list = LIST();
+  await w.c.connect();
+  const looking = w.c.step(); // reads "asked"
+  w.b.access = "allowed";
+  await Promise.all([looking, w.c.poke()]);
+  assert.equal((await w.c.state()).phase, "starting");
+});
+
 test("later sign-outs wait for the user, without a window from nowhere", async () => {
   const w = world();
   w.list = LIST();

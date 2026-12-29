@@ -6,7 +6,7 @@ import { browserDir, connected, mayWrite, nothingFor, older, setup, skip, until 
 
 // Each has its own kernel, browser, fake and folder: they run side by side.
 describe("connect", { concurrency: true }, () => {
-test("connect, check, and nobody else gets in, with the plugin as it ships", { skip, timeout: 240_000 }, async t => {
+test("connect, come back, and nobody else gets in, with the plugin as it ships", { skip, timeout: 240_000 }, async t => {
   const { teams, rb, tm, own, allow, phase, kernel, restart } = await setup(t, { signIn: "redirect", shipped: true });
   let s = await tm("state");
   assert.deepEqual([s.phase, s.browser, s.canCheck], ["off", "ok", false]);
@@ -23,20 +23,10 @@ test("connect, check, and nobody else gets in, with the plugin as it ships", { s
   assert.equal(s.account, "Alice Zhang (You) · alice.zhang@example.com");
   assert.ok(s.listMs > 0 && s.memory > 1e8, JSON.stringify(s));
 
-  const { text } = await tm("check");
-  if (process.env.PKM_SHOW_CHECK) console.log(text);
-  for (const secret of SECRETS) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `"${secret}" is in the check:\n${text}`);
-  for (const fact of [/without a window: list, /, /^chats without system ones and deleted ones: 64$/m, /^with a ready title \(chatTitle\.shortTitle\): 5\d$/m, /^whose last message has text: 59$/m, /^the list as PKM makes it: ok$/m, /^names from person: 1$/m, /^names from none: 1$/m, /^person: chats, without a name, unread: \d+, 0, \d+$/m,
-    /^visible: false$/m, /^chat headers: 0$/m, /^a chat that Teams opened by itself: left$/m, /^read marks Teams wanted to send, stopped by PKM: 3$/m, /^now, \d+ minutes after the start: \d+ MB private/m, /Teams:conversation-manager:react-web-client:\?/, /conversations: 68 records, key id, 1 indexes/, /replychains-#: \d+ records/, /^displayName: in 4 of 4: text 4/m, /its keys are person id 8:orgid/, /^chatTitle\.shortTitle: in \d+ of/m,
-    /^messageMap\.\*\.content: in \d+ of \d+: text \d+/m, /^lastMessage\.imdisplayname: in \d+ of \d+: text/m, /^chats: chat id 19:…@thread\.tacv2 \/ /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
   // Teams opened a chat by itself: on a hidden page, left at once for the page Calls; and nobody was told that it was read.
-  // The check itself shows the own chat in the hidden page, and leaves it too. It writes nothing.
   const did = teams.log.filter(l => /\/(opened|quiet|clicked|room)/.test(l)).map(l => l.replace(/^POST teams\.cloud\.microsoft\//, ""));
-  assert.deepEqual([did[0], did.at(-1), [...new Set(did)].sort()], ["opened?visible=hidden", "quiet?20c3", ["opened?visible=hidden", "quiet?20c3", "room"]], "opened, and left again each time; nothing is clicked in the user's name");
+  assert.deepEqual([did[0], [...new Set(did)].sort()], ["opened?visible=hidden", ["opened?visible=hidden", "quiet?20c3"]]);
   assert.equal(s.oldBrowser, false);
-  for (const fact of [/^way to the own chat, address: yes, .*headers 1 \(this\), .*boxes 1, Send 1, box empty$/m, /^way to the own chat, more: no, chat-button/m, /^opened, newest channel: yes/m, /^menu of a chat's line: .*chat-menu-mark-as-unread/m, /^Real Browser: \d/m, /^permission: off, /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
-  assert.deepEqual(teams.sent, []);
-  assert.deepEqual(teams.log.filter(l => /consumptionhorizon/.test(l)), []);
 
   // Agents and the user's older grants do not reach it; the user can.
   await assert.rejects(rb("grants.grant", { identityId: own.id, kinds: ["control"], minutes: 5 }), /only for the plugin pkm\.teams/);
@@ -60,6 +50,22 @@ test("connect, check, and nobody else gets in, with the plugin as it ships", { s
   assert.deepEqual([s.phase, s.account], ["off", ""]);
   assert.deepEqual((await rb("state")).windows, []);
   assert.equal((await rb("state")).identities.find(i => i.id === own.id).usedBy, null);
+});
+
+test("the check: counts and field names, no name, text or address; it opens chats in the hidden page and writes nothing", { skip, timeout: 240_000 }, async t => {
+  const { teams, tm } = await connected(t, { signIn: "redirect" });
+  const { text } = await tm("check");
+  if (process.env.PKM_SHOW_CHECK) console.log(text);
+  for (const secret of SECRETS) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `"${secret}" is in the check:\n${text}`);
+  for (const fact of [/without a window: list, /, /^chats without system ones and deleted ones: 64$/m, /^with a ready title \(chatTitle\.shortTitle\): 5\d$/m, /^whose last message has text: 59$/m, /^the list as PKM makes it: ok$/m, /^names from person: 1$/m, /^names from none: 1$/m, /^person: chats, without a name, unread: \d+, 0, \d+$/m,
+    /^visible: false$/m, /^chat headers: 0$/m, /^a chat that Teams opened by itself: left$/m, /^read marks Teams wanted to send, stopped by PKM: 3$/m, /^now, \d+ minutes after the start: \d+ MB private/m, /Teams:conversation-manager:react-web-client:\?/, /conversations: 68 records, key id, 1 indexes/, /replychains-#: \d+ records/, /^displayName: in 4 of 4: text 4/m, /its keys are person id 8:orgid/, /^chatTitle\.shortTitle: in \d+ of/m,
+    /^messageMap\.\*\.content: in \d+ of \d+: text \d+/m, /^lastMessage\.imdisplayname: in \d+ of \d+: text/m, /^chats: chat id 19:…@thread\.tacv2 \/ /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
+  // The check itself shows the own chat in the hidden page, and leaves it too. It writes nothing.
+  const did = teams.log.filter(l => /\/(opened|quiet|clicked|room)/.test(l)).map(l => l.replace(/^POST teams\.cloud\.microsoft\//, ""));
+  assert.deepEqual([did[0], did.at(-1), [...new Set(did)].sort()], ["opened?visible=hidden", "quiet?20c3", ["opened?visible=hidden", "quiet?20c3", "room"]], "opened, and left again each time; nothing is clicked in the user's name");
+  for (const fact of [/^way to the own chat, address: yes, .*headers 1 \(this\), .*boxes 1, Send 1, box empty$/m, /^way to the own chat, more: no, chat-button/m, /^opened, newest channel: yes/m, /^opened, newest thread there: yes/m, /^menu of a chat's line: .*chat-menu-mark-as-unread/m, /^Real Browser: \d/m, /^permission: off, /m]) assert.ok(fact.test(text), `${fact} is not in the check:\n${text}`);
+  assert.deepEqual(teams.sent, []);
+  assert.deepEqual(teams.log.filter(l => /consumptionhorizon/.test(l)), []);
 });
 
 test("a sign-in opens a window once, which goes by itself; a refusal without a window is said", { skip, timeout: 240_000 }, async t => {

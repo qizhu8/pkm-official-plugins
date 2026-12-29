@@ -4,10 +4,11 @@
  * page, nothing from other addresses, nothing on disk. What could not be looked at is counted, and said.
  */
 import type { BlobRef } from "@pkm/sdk";
+import { pace } from "./pace.js";
 import type { Message } from "./page.js";
 
 export const MOST_DRAFT = 3, MOST_SUMMARY = 6;
-const POLL_MS = 400, DIRECT_MS = 8000, OPENED_MS = 15_000;
+const POLL_MS = pace(400, 100), DIRECT_MS = pace(8000, 4000), OPENED_MS = pace(15_000, 4000);
 /** Why not: switched off, the model has no eyes, Real Browser is older, or Teams did not give it. */
 export type Blind = "off" | "model" | "browser" | "failed";
 export interface Picture { /** Its message in the list that was given. */ n: number; image: BlobRef; mime: "image/png" | "image/jpeg" }
