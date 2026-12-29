@@ -123,7 +123,7 @@ export interface TaskRecord {
   steering: string[];
   model?: string;
   speed: string;
-  result?: { status: "done" | "failed" | "stopped"; summary: string };
+  result?: { status: "done" | "partly" | "failed" | "stopped"; summary: string };
 }
 
 export interface Settings {
@@ -148,6 +148,8 @@ export interface Frame {
   screens?: Display[];
   /** The active window is on this screen, where the agent does not work. */
   elsewhere?: number;
+  /** In front is no window of the task: PKM did not ask what is in it, and takes no picture of it by itself. */
+  unread?: boolean;
   tookMs?: number;
   changed: number;
   idleMs: number;
@@ -177,6 +179,8 @@ export interface Timing {
   pace?: { follow: number; fast: number };
   /** How long (s) a page may take to say that a submit worked. */
   afterSubmitS?: number;
+  /** How long the tool's list may take to have the last rows. */
+  listS?: number;
   /** How long a row that is different waits for the user before the others go on. */
   laterMs?: number;
   /** How often it is looked whether the list can be seen. */
@@ -239,6 +243,8 @@ function later<T>() {
   let resolve!: (value: T) => void;
   return { promise: new Promise<T>(r => { resolve = r; }), resolve };
 }
+/** Programs with a web engine in them, which notice that somebody asks what is in their windows (README, "What other programs may notice"). */
+const WEB_APPS = /^(code( - insiders)?|vscodium|cursor|windsurf|chrome|msedge|brave|opera|vivaldi|firefox|slack|discord|ms-teams|teams|olk|notion|obsidian|figma|postman|spotify|signal|whatsapp|github ?desktop|github copilot|claude|chatgpt)\.exe$/i;
 /** How to stop and what the mouse does, in one line. */
 const stopLine = (s: Pick<Settings, "continueByItself">, w: ReturnType<typeof words>) => s.continueByItself ? w.grantStop : w.grantStopOnly;
 const sessionTimes = (minutes: number) => [...new Set([minutes, 15, 60, 120])].filter(m => m >= 5 && m <= 480).sort((a, b) => a - b);
@@ -253,12 +259,14 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
   const screens = (ask.displays?.length ?? 0) > 1 ? [{ style: "choice", id: "screen", text: w.grantScreen, value: "auto", items: [{ id: "auto", label: w.grantScreenAuto },
     ...ask.displays!.map(d => ({ id: String(d.number), label: `${d.number}${w.places[d.place] ? ` (${w.places[d.place]})` : ""}` }))] }] : [];
   const apps = text(ask.apps?.length ? fill(w.grantAppsOnly, { apps: ask.apps.join(", ") }) : w.grantApps);
+  const noticing = ask.apps?.filter(a => WEB_APPS.test(a)) ?? [];
+  const reads = noticing.length ? [note(fill(w.grantReader, { apps: noticing.join(", ") }) + (noticing.some(a => /^code/i.test(a)) ? w.grantReaderCode : ""))] : [];
   const base = { card: "grant", kind: "grant", copy: w.copy, copied: w.copied, buttons: [{ id: "allow", label: w.allow, primary: true }, { id: "deny", label: w.deny }] };
   if (ask.kind === "session") {
     const who = ask.who ?? "PKM";
     return { ...base, caption: words(lang).ask.feature, title: fill(w.sessionTitle, { who, time: clock(now + settings.grantMinutes * minute, lang) }), rows: [
       text(fill(w.sessionFor, { goal: ask.goal })), { style: "choice", id: "minutes", text: w.sessionUntil, value: String(settings.grantMinutes), items: sessionTimes(settings.grantMinutes).map(m => ({ id: String(m), label: clock(now + m * minute, lang) })) },
-      apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
+      apps, ...reads, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
   }
   const web = ask.web ? [...webLines(ask.web, w).map(text), ...(ask.web.open && !ask.web.open.why ? [{ style: "choice", id: "page", text: w.web.pageIn, value: ask.web.in ?? "open", items: [{ id: "open", label: w.web.inOpen }, { id: "window", label: w.web.inWindow }] }] : [])] : [];
   if (ask.job?.steps || ask.job?.learn) {
@@ -269,7 +277,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model }))] : []), ...(learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
-    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...screens, note(fill(w.grantModel, { model: ask.model })),
+    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, note(fill(w.grantModel, { model: ask.model })),
     note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
@@ -316,6 +324,9 @@ export interface Sent { answer: "once" | "rest" | "no" | "denied" | "timeout" | 
 
 /** A review of a step the model decided without a picture: it has to look first, then say it again. */
 export const NEEDS_PICTURE = "needs-picture";
+
+/** The job's tab is closed, or Real Browser ended the job: looking again brings nothing. */
+export class Gone extends Error {}
 
 export class DesktopTask {
   readonly record: TaskRecord;
@@ -723,6 +734,8 @@ export class DesktopTask {
     this.watch?.end();
     if (this.final) return;
     const job = this.record.job, now = job?.items[this.item];
+    // What was pressed stays in sight, for the user to look at.
+    const half = state === "stopped" && !!now?.values && now.state === "working" && !now.sending && !now.pressed;
     if (job && now?.state === "working") {
       // In the middle of an item: what was done of it nobody knows here.
       Object.assign(now, { state: state === "done" ? "done" : job.steps ? now.sending ? "check" : "open" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
@@ -730,15 +743,18 @@ export class DesktopTask {
     }
     this.expiryTimers.forEach(clearTimeout);
     this.calls.over();
+    // Not when they stopped it: then they are there.
+    if (state === "failed" && now?.state === "check" && this.askedOf !== this.item) this.sayUnclear();
     this.confirmDecision?.({ decision: "stop", by: "end" });
     this.sendDecision?.({ answer: "end", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
-      result: state === "denied" ? undefined : { status: state === "done" ? "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
+      result: state === "denied" ? undefined : { status: state === "done" ? job && job.only === undefined && job.items.some(i => i.state !== "done") ? "partly" : "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
     await this.link.request("control", { action: "stop" }, 3000).catch(() => undefined);
     // The user's own windows that PKM moved go back, when the task is over and not when somebody stopped it.
     const back = !this.emergency && (state !== "stopped" || reason.startsWith("not finished;"));
     this.wentBack = await this.link.request<{ putBack?: number }>("session.end", back ? { putBack: true } : {}, 8000).then(r => (r?.putBack ?? 0) > 0, () => false);
+    if (half) await this.web?.leaves().catch(error => this.ctx.log.warn(`closing the dialog of the stopped row: ${(error as Error).message}`));
     await this.web?.end();
     await this.releaseFrame();
     if (this.looks.n) this.ctx.log.info?.(`desktop task ${this.id}: ${this.looks.n} looks at the screen, ${Math.round(this.looks.ms / this.looks.n)} ms each`);
@@ -797,6 +813,8 @@ export class DesktopTask {
   /** The steps of the item it works on; all of them without a job. */
   get stepsNow(): StepRecord[] { return this.item < 0 ? this.record.steps : this.record.steps.filter(s => s.item === this.item); }
   private inARow = 0;
+  /** The item the user was asked about last. */
+  private askedOf = -1;
 
   /** The next item, with what the model is told about it; null when there is none (any more). */
   nextItem(): { goal: string; note: string } | null {
@@ -821,18 +839,28 @@ export class DesktopTask {
   }
 
   private callsBefore = 0;
+  /** After the last row: whether they are all in the tool's list (verify.ts). */
+  verify: (() => Promise<void>) | null = null;
+  private sayUnclear() { this.calls.tells(`check:${this.id}:${this.item}`, fill(words(this.lang).web.unknown, { row: this.current!.name })); }
+  /** Something was sent for this item, or may have been. */
+  get submitted() { return !!this.current?.sending || !!this.current?.pressed || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))); }
   /** What came of the item. Whether the job goes on. */
   async itemEnds(state: ItemState, note: string): Promise<boolean> {
     const job = this.record.job;
     if (!job || this.item < 0 || job.only !== undefined) return false;
     // What the user allowed was sent, or may have been: whatever the model says, that is no plain failure to be done again.
-    if (state === "failed" && (this.current?.sending || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))))) state = "check";
+    if (state === "failed" && this.submitted) state = "check";
     Object.assign(job.items[this.item], { state, calls: (job.items[this.item].calls ?? 0) + this.record.usage.calls - this.callsBefore, ...(note ? { note: clean(note, 200) } : {}) });
     delete job.items[this.item].sending;
     if (state === "done") { delete job.items[this.item].differs; delete job.items[this.item].said; }
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);
+    // Asked about it they know already.
+    if (state === "check" && this.askedOf !== this.item) this.sayUnclear();
     if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
+    await this.verify?.().catch(error => this.ctx.log.warn(`looking in the tool's list: ${(error as Error).message}`));
+    if (this.final) return false;
+    if (job.checked?.how === "list" && job.checked.missing.length) this.calls.tells(`list:${this.id}`, fill(words(this.lang).job.notListed, { names: job.checked.missing.join("; ") }));
     const stopped = this.inARow >= IN_A_ROW ? `${fill(words(this.lang).job.row, { n: IN_A_ROW })} ` : "";
     await this.end(stopped ? "failed" : "done", stopped ? "several items in a row did not work" : "done", `${stopped}${jobOutcome(job, this.lang)}`);
     return false;
@@ -889,7 +917,8 @@ export class DesktopTask {
     }
   }
 
-  private get workedMs() { return this.worked + (this.working === null ? 0 : Date.now() - this.working); }
+  /** Without the time in which it waited for the user. */
+  get workedMs() { return this.worked + (this.working === null ? 0 : Date.now() - this.working); }
 
   /** The first limit that is reached, with what was done and what is left. */
   reached(): MoreSpec | null {
@@ -990,7 +1019,7 @@ export class DesktopTask {
     if (typeof r.tookMs === "number") { this.looks.n++; this.looks.ms += r.tookMs; }
     this.pictured = !!ref;
     this.frame = { ref, seq: r.seq, width: r.width, height: r.height, scale: r.scale, foreground: r.foreground, screens: r.screens, elsewhere: r.elsewhere, tookMs: r.tookMs,
-      changed: r.changed, idleMs: r.idleMs ?? 0, cursor: r.cursor, uiTree: r.uiTree };
+      changed: r.changed, idleMs: r.idleMs ?? 0, cursor: r.cursor, uiTree: r.uiTree, unread: r.uiTree?.unread === true };
     if (r.uiTree) this.tree = r.uiTree;
     return this.frame;
   }
@@ -1001,7 +1030,7 @@ export class DesktopTask {
     await this.blind.more();
     const r = await this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 700, depth: 25 } }, 20_000);
     this.pictured = false;
-    this.frame = { ...this.frame!, ref: undefined, foreground: r.foreground, uiTree: r.uiTree };
+    this.frame = { ...this.frame!, ref: undefined, foreground: r.foreground, uiTree: r.uiTree, unread: r.uiTree?.unread === true };
     this.tree = r.uiTree;
     view.update(r.uiTree, r.foreground?.app);
   }
@@ -1213,8 +1242,11 @@ export class DesktopTask {
     await this.blind.more();
     // What is under each pointer action, and what receives typing.
     const pointerIndex = resolved.actions.map((a, i) => (typeof a.x === "number" && a.type !== "annotate" ? i : -1)).filter(i => i >= 0);
+    // What is there now is meant only as long as no step before brings another window there.
+    const at = (so: (a: (typeof resolved.actions)[number]) => boolean) => { const i = resolved.actions.findIndex(so); return i < 0 ? Infinity : i; };
+    const turns = at(a => a.type === "focus_app" || a.type === "open"), keys = at(a => a.type === "type" || a.type === "keypress"), stays = Math.min(turns, at(a => typeof a.x === "number"));
     const probe = await this.link.request<{ targets: Probe[]; focused: Probe["element"]; foreground: Probe["window"] }>("probe",
-      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space })) }).catch(() => ({ targets: [], focused: null, foreground: null }));
+      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space, ...(i > turns ? { later: true } : {}) })), keys: keys < stays }).catch(() => ({ targets: [], focused: null, foreground: null }));
     const probes: Array<Probe | null> = resolved.actions.map((_, i) => { const k = pointerIndex.indexOf(i); return k >= 0 ? probe.targets[k] ?? null : null; });
     const openings = await Promise.all(actions.flatMap(a => a.type === "open" ? [this.link.request<Opening>("open.check", { app: a.app, target: a.target }).catch((e: Error): Opening => ({ level: "refused", why: e.message }))] : []));
     const verdict = of.reviewed ? { level: "ok" as const, open: undefined } as unknown as Review : review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings, of.more);
@@ -1498,6 +1530,7 @@ export class DesktopTask {
 
   /** Show the review (overlay card + task state) and wait for the decision. */
   private async confirm(v: Review, actions: Array<Record<string, unknown>>, pointers: number[]): Promise<{ decision: "proceed" | "stop"; by: string }> {
+    if (this.final) return { decision: "stop", by: "end" };
     const w = words(this.lang);
     const confirmId = `c${randomUUID().slice(0, 8)}`;
     const label = w.sensitive[v.kind ?? "unknown"] ?? v.kind ?? "";
@@ -1575,7 +1608,7 @@ export class DesktopTask {
     if (!(await this.myTurn())) return null;
     const r = await call(this.web!);
     if (!stopped(r)) return r;
-    if (r.status === "gone" || r.status === "ended") throw new Error(r.status === "gone" ? words("en").web.gone : `${words("en").web.ended}${r.why ? ` (${r.why})` : ""}`);
+    if (r.status === "gone" || r.status === "ended") throw new Gone(r.status === "gone" ? words("en").web.gone : `${words("en").web.ended}${r.why ? ` (${r.why})` : ""}`);
     await this.tabWaits(r);
     return null;
   }
@@ -1668,6 +1701,11 @@ export class DesktopTask {
       if (d.decision !== "approval-required") return d.decision === "allow" ? { answer: "once", by: "rule" } : { answer: "denied", by: (d.reasons ?? []).join("; ") };
       asked = { state: "asked", approval: d.approval?.id };
     }
+    // Stopped while the question was prepared: it does not come up any more, here or in Needs You.
+    if (this.final) {
+      if (asked.approval) await this.ctx.call("pkm.approvals", "cancel", { id: asked.approval }).catch(() => undefined);
+      return { answer: "end", by: "end" };
+    }
     const known = Date.now(), confirmId = `c${randomUUID().slice(0, 8)}`, rest = !!this.record.job && this.record.job.items.some(i => i.state === "open");
     const answered = new Promise<Sent>(resolve => { this.sendDecision = resolve; });
     this.sendAsked = asked;
@@ -1722,6 +1760,7 @@ export class DesktopTask {
 
   /** A question of the job itself (not of a model), only for the user; the index of the answer, or null when the task ended. */
   async askRow(question: string, seen: string | undefined, choices: string[], laterMs?: number): Promise<number | null> {
+    this.askedOf = this.item;
     const spec: AnswerSpec = { type: "answer", question: clean(question, 300), ...(seen ? { seen: clean(seen, 200) } : {}), choices, userOnly: true, own: true };
     // -1: nobody answered in that time, and there is other work.
     const t = laterMs === undefined ? undefined : setTimeout(() => this.open?.settle({ action: "none", by: "later" }), laterMs);

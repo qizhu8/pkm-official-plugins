@@ -283,7 +283,7 @@
                       },
                       "then": {
                         "type": "string",
-                        "description": "submit: a text the page shows only when it worked"
+                        "description": "submit: a text the page shows only when THIS row was taken, so with a value of the row as {column} or * for its number (“{name} was saved”, “Order *”). General words (“Saved”) are refused unless the steps begin with open, because they may be left from the row before"
                       },
                       "shows": {
                         "type": "array",
@@ -347,7 +347,7 @@
       },
       {
         "name": "desktop_task_status",
-        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits for a change.",
+        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits until the task ends or needs somebody, not for each step; ask again when it returns while the task still works.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -626,8 +626,8 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "629da82deb1a7ca7f2c8758ca5986d218586dffa268f647b8dc93a8fff366fe1",
-    "dist/index.js": "b30c63064a956cf5270d767f9afc8de823a909ff118fc631c45aec0fb830f830",
+    "bin/win32-x64/pkm-desktop-helper.exe": "80a3ac7acdf14cc0dc340b89e6231e4eb4a32a35a790e113c95e5697b276bf26",
+    "dist/index.js": "8995bb1e3e3210ac1fc59ed74d74e6d79f7b0c0f85f3bcc8fb476166920e2918",
     "ui/app.js": "0c7a75f12ca4574fdd6882156d6d1b7aed804b61bda0b37d53f36180b6ebaf60",
     "ui/index.html": "7de4aaddf8aa6ffd24e2171b048c75b8748b5b24ecf36cd9b08e7720301e205c",
     "ui/locales/en.js": "dec9fb89fcc2b5bf1135949bc231a1d4ec79696c63883b19cd8652821029dc02",

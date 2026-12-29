@@ -164,6 +164,124 @@ after the call.
 `pkm.chat send { spoken }` and `pkm.chatroom messages.send { spoken }`, both only from this plugin; the shell's `browser`; a Talk button in the
 Chat and the room. With an older PKM a Chat can be called too, but the message counts as an agent's, and rooms cannot.
 
+## Languages and models (0.3)
+
+**The user chooses by language, not by model.** Two lists, one row each. The default (Chinese and English) did not change, and its folders have the
+same names, so an update from 0.2 fetches nothing.
+
+| | Chosen | Why |
+| --- | --- | --- |
+| Listening, East Asia | SenseVoice Small int8, **2024-07-17** | not the newer package 2025-09-09: that one is a Cantonese training of the model and has lost the others (table) |
+| Listening, Europe | Parakeet TDT 0.6B v3 int8 | 25 languages, tells them apart by itself |
+| Speaking | Supertonic 3 int8, 5 steps | 31 languages, small. 8 steps were no better by this measure and took 1.5 times as long |
+
+All load with the runtime we ship (sherpa-onnx 2.0.4), in our own engine process.
+
+**Listening, measured.** The first 40 different sentences of each FLEURS test set (Google, CC-BY 4.0; read, 4 to 20 s), 4 threads of a Threadripper
+3960X, `bench/models.mjs`. Errors: characters for zh, yue, ja, ko; words for the rest. No sign counts, but "15" for "fifteen" counts as wrong.
+
+| | X-ASR | SenseVoice 2024 | SenseVoice 2025 | Parakeet v3 |
+| --- | --- | --- | --- | --- |
+| zh | 11.3 % | 8.9 % | 12.3 % | |
+| en | 8.3 % | 6.8 % | 31.6 % | 5.3 % |
+| ja | | **8.2 %** | 77.6 % | |
+| ko | | **8.7 %** | 79.6 % | |
+| yue (both written in simplified characters) | | 7.0 % | 7.2 % | |
+| fr / es / de | | | | **6.8 / 3.2 / 5.0 %** |
+| it / pt / ru / pl | | | | 3.0 / 3.9 / 7.4 / 9.0 % |
+| 5 s of speech read in, p50 / p90 | 169 / 342 ms | 168 / 194 ms | 160 / 187 ms | 283 / 737 ms |
+| memory in a call | about 0.6 GB | 0.45 GB | | 1.1 to 1.2 GB (1.8 GB at most, 20 s sentences) |
+
+Other languages that these models name (18 more of Parakeet's) were not measured. Two languages in one sentence: only X-ASR was measured (12.5 %).
+
+**Speaking, measured.** 20 of the same sentences spoken and written down again by a recognizer (Parakeet; SenseVoice for ja, ko, zh). This counts the
+recognizer's mistakes too, so it says only: the words are there. **Nobody has listened.**
+
+| | Errors | |
+| --- | --- | --- |
+| Supertonic ja / ko | 4.6 / 4.2 % | sound is made in 0.2 of its own length; first sound in a call 0.3 to 0.66 s |
+| Supertonic en / fr / es / de | 2.7 / 7.3 / 2.5 / 5.1 % | 430 to 460 MB at most, 0.32 GB in a call |
+| Supertonic it / pt / ru | 3.3 / 3.7 / 8.0 % | |
+| Matcha zh / en | 6.4 / 7.3 % | 0.05 of its own length, 0.39 GB at most |
+
+**Which language is it?** `core/language.ts`, without a model: the script decides for Japanese, Korean, Greek, Arabic, Hindi and others; for Latin and
+Cyrillic the 50 most frequent words and the special letters of 28 languages. On 9,417 sentences of the FLEURS test sets (the words come from the
+training sets):
+
+| | whole sentence | first 6 words | first 3 words |
+| --- | --- | --- | --- |
+| nothing known around it | 97.1 % | 79 % | 45 % |
+| the text around it is in that language | 99.9 % | 99.9 % | 99.8 % |
+| English, nothing known | 100 % | 100 % | 100 % |
+
+So every short text has a context: what the user just said, the rest of the text, the page's language. In doubt it is English, as before. Danish and
+Norwegian, Czech and Slovak are the usual mix-ups; there the other one's voice is used when the right one is missing.
+
+**The rules.** One voice for one sentence. Han, kana or hangul in it decide, because their voices read English words and not the other way round;
+except when the rest is clearly in a third language. Kanji alone are Chinese unless Japanese is around them. The voice in use is asked first, then
+the others. Numbers become words only for Matcha (zh, en); the other voices get the text as it is ("800 000" is joined, or it was read as 800).
+PKM's own sentences exist in ten languages, only zh and en were read by somebody who speaks them; elsewhere they are English.
+
+**A PKM window** uses its computer's own voices for other languages only when its shell can name a local one (newer PKM). The older shell would let
+the browser choose, and that can be a voice that sends the text away.
+
+**Changing the model in a call**: the old recognizer is let go, the new one is opened, the page stays. What was half said is lost. Removing: first the
+call moves on, then the process ends, then the files go (Windows locks open files).
+
+**Licences, read on 2026-12-28.** PKM ships none of the models and links to the publisher's files.
+
+- *FunASR Model License 1.1* (SenseVoice): use, copy, modify and share freely; name source, author and model. It says in its part on liability that the
+  model is "for reference and learning purposes only". The grant itself has no such limit, so it is offered, with author and link in Details. A lawyer
+  may see that differently.
+- *OpenRAIL-M* (Supertonic): free, also commercially; forbidden uses in its Attachment A, and whoever passes the model on must bind the users to them
+  (5). So **Get it** first shows the main rules and the link, and the user agrees. Rule (e) matters for step 4: speech for others must be marked as made
+  by a machine. The converted files we link to carry the MIT licence of Supertone's code; we go by the stricter one of the model.
+- *CC-BY-4.0* (Parakeet): name NVIDIA, link the licence. *Apache-2.0*, *MIT*: the rest.
+
+**The whole way** (`bench/walk.mjs`): real kernel, PKM's real pages in Chromium, real downloads by clicks, 16 sentences in seven languages in five calls,
+Parakeet fetched and chosen during a call, and removed during another. End of speech to the first sound, without the chat model's own time: 1.1 to 1.4 s
+with SenseVoice and Supertonic, 1.2 to 2.0 s with Parakeet and Supertonic.
+
+## Loudness, both ways (0.3.0-beta.2)
+
+**PKM's voices.** "Too loud" was the first thing the user said. Every sound is brought to -20 LUFS where the voice makes it (`level.ts`), so
+loudspeaker, PKM window, call page and `pkm.speech` all have it; the volume of Settings (60 % at first, -4.4 dB) comes after. Loudness is measured
+as in ITU-R BS.1770. A voice is judged by its last ten seconds together, not by each sentence: a short "Yes." alone would be pulled up or down. A
+limiter with a ceiling of -1.5 dB turns peaks down instead of cutting them. It takes 13 ms for 5 s of sound at 44.1 kHz.
+
+| Sentences over a second, LUFS (pyloudnorm) | before | after |
+| --- | --- | --- |
+| Matcha, zh and en | -16.0 to -18.5 | -19.8 to -20.8 |
+| Supertonic, en ja ko fr de es | -24.4 to -26.5 | -19.2 to -20.6 |
+| from the loudest to the quietest | 10.5 dB | 1.6 dB |
+
+Single words are within about 2 dB. The highest peak was -2.0 dBFS. Not measured: the voices of Windows and macOS (levelled by the same code), and
+the voices a browser speaks itself when a server has no voice: PKM never gets their sound, only the volume reaches them.
+
+Who had 100 % stored gets 60 %: until then that was the default, and nobody can tell a chosen 100 % from an untouched one. Later choices stay.
+
+**The user's microphone.** 25 Chinese and 25 English clips (FLEURS) turned to a level, with the hiss of a microphone at -75 dBFS, X-ASR, errors:
+
+| Level of speech, dBFS | zh | en | with a gain to -20: zh | en |
+| --- | --- | --- | --- | --- |
+| -3 (squashed) to -30 | 10.6 to 10.8 % | 8.7 to 9.3 % | 10.5 to 10.6 % | 8.9 to 9.5 % |
+| -40 | 10.9 % | 9.3 % | 10.8 % | 9.1 % |
+| -50 | 10.6 % | 13.0 % | 10.9 % | 9.7 % |
+| -60 | 12.2 % | 17.8 % | 11.2 % | 15.4 % |
+| -50, hiss at -60 | 12.3 % | 20.6 % | 12.8 % | 16.4 % |
+
+Level matters only below about -50. There a gain helps, but Chromium's own automatic gain is there first: speech at -50 comes out of it at -23,
+at -60 at -37. So PKM adds **no gain of its own**. The word is "too quiet" below -45 (after the browser's gain), "too loud" only above -8 with
+full peaks: a normal voice at -20 has full peaks too, because the browser lifts them. A word is shown only while somebody talks: speech must stand
+out from the room by 12 dB. Exact silence for two seconds means a muted or wrong device.
+
+The test keeps the sentence (at most 12 s) in the memory of the page until it was played or the page closes; PKM gets it once, to read it. The page
+gives the way out for each refusal: the site is blocked, the system blocks the browser, another program has the device, there is none.
+
+**No raw errors.** The call page gets a reason, never a text; Settings and Talk know a sentence for what is known and one for the rest. The exact
+error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
+there (both models share the runtime); it asks only when the size grew by more than 20 MB and a tenth.
+
 ## Open
 
 - Whether the processes of PKM's Windows sandbox may play sound and ask PowerShell for the voice. If not, the page says so and a window speaks.
@@ -219,3 +337,4 @@ It speaks only when asked by name. Everything it would do goes to Needs You.
 
 **Order:** first listen only (captions → minutes → a Chat, no voice). Then answers in the meeting's chat. Speaking last. Risks: Microsoft may change the
 page, and the tenant may forbid captions or a second participant.
+- PKM's own sentences in ja, ko, fr, es, de, it, pt and ru: to be read by people who speak them.

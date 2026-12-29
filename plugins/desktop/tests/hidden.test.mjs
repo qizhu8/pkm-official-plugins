@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { act, setup, skip } from "./support/session.mjs";
+import { pidOf } from "./support/sim.mjs";
 
 const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(import.meta.url).resolve("playwright"));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const done = () => ({ name: "done", arguments: { status: "done", summary: "Finished." } });
-const TITLE = "notepad.exe - Untitled - Notepad", PID = 1000 + TITLE.length;
+const TITLE = "notepad.exe - Untitled - Notepad", PID = pidOf("msedge.exe");
 const plugin = (id, provides, capability) => ({ manifest: { schema: "pkm.plugin/v3", id, name: id, description: "stand-in", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js", provides: { capabilities: provides }, files: {} }, definition: { capabilities: capability } });
 /** Real Browser: `answer()` is what it says about its windows. */
 const browser = answer => plugin("pkm.realbrowser", { "pkm.realbrowser": 1, "pkm.realbrowser.job": 1 }, { "pkm.realbrowser": {}, "pkm.realbrowser.job": { blind: answer } });
@@ -15,7 +16,7 @@ const says = hidden => () => ({ windows: [{ pid: PID, title: "", hidden }] });
 
 async function begin(t, script, plugins) {
   const env = await setup(t, script, { plugins, timing: { tabMs: 40, noticeMs: 0 } });
-  const { taskId } = await env.start("Read the page");
+  const { taskId } = await env.start("Read the page", { apps: ["msedge.exe", "notepad.exe"] });
   for (let i = 0; i < 200 && !(await env.helper().request("sim.state")).overlay.card; i++) await wait(20);
   await env.helper().request("sim.scene", { show: "browser", app: "msedge.exe", marked: true });
   await env.click("grant", "allow");

@@ -57,34 +57,39 @@ export class Frame {
   /** The connection goes to the next version of this plugin, which loads its own extension. */
   async letGo() { const sessionId = this.session; this.session = null; if (sessionId) await this.send("Target.detachFromTarget", { sessionId }, undefined, 1500); }
 
+  /** This tab in sight in its window. The window stays where it is, and the focus with who has it. */
+  async bring(tab: string) {
+    await this.starting;
+    if (this.off) return;
+    if (!this.ids.has(tab)) await this.locate();
+    const id = this.ids.get(tab);
+    if (id !== undefined) await this.ask(`chrome.tabs.update(${id}, { active: true }).then(() => true)`);
+  }
+
   private send<T = any>(method: string, params: Record<string, unknown> = {}, session?: string, ms = WAIT_MS) { return this.w.cdp.send<T>(method, params, session, ms); }
 
   private async start(keep: boolean) {
     const { id } = await this.send<{ id: string }>("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000);
     if (id !== EXTENSION_ID) throw new Error("another extension answered");
-    await this.connect();
-    await this.ask(`pkmHello(${keep})`);
+    await this.ask(`pkmHello(${keep})`).catch(async error => { if (!this.w.alive) throw error; this.session = null; await this.ask(`pkmHello(${keep})`); });
   }
 
   private async connect() {
-    for (const end = Date.now() + WAIT_MS; ;) {
-      const { targetInfos } = await this.send("Target.getTargets", { filter: [{ type: "service_worker" }] });
-      const worker = targetInfos.find((t: any) => String(t.url).startsWith(`chrome-extension://${EXTENSION_ID}/`));
-      if (worker) {
-        // Loaded anew, the old worker may still be listed for a moment.
-        const { sessionId } = await this.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true }).catch(error => { if (Date.now() > end) throw error; return { sessionId: null }; });
-        if (!sessionId) { await sleep(50); continue; }
-        await this.send("Runtime.addBinding", { name: "pkmSay" }, sessionId);
-        // The worker can be reached before its script ran.
-        while ((await this.send("Runtime.evaluate", { expression: "typeof pkmHello", returnByValue: true }, sessionId)).result?.value !== "function") {
-          if (Date.now() > end) throw new Error("the extension does not answer");
-          await sleep(20);
+    // Loaded anew (after an update of this plugin) the old worker may be found first, and then answers no more: each try is short.
+    for (const start = Date.now(); ; await sleep(50)) {
+      let found = false, why = "the extension does not run";
+      try {
+        const { targetInfos } = await this.send("Target.getTargets", { filter: [{ type: "service_worker" }] }), worker = targetInfos.find((t: any) => String(t.url).startsWith(`chrome-extension://${EXTENSION_ID}/`));
+        if (worker) {
+          found = true;
+          const { sessionId } = await this.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true }, undefined, 1500);
+          await this.send("Runtime.addBinding", { name: "pkmSay" }, sessionId, 1500);
+          // The worker can be reached before its script ran.
+          if ((await this.send("Runtime.evaluate", { expression: "typeof pkmHello", returnByValue: true }, sessionId, 1500)).result?.value === "function") { this.session = sessionId; return; }
+          why = "the extension does not answer";
         }
-        this.session = sessionId;
-        return;
-      }
-      if (Date.now() > end) throw new Error("the extension does not run");
-      await sleep(50);
+      } catch (error) { if (!this.w.alive) throw error; why = (error as Error).message; }
+      if (Date.now() - start > (found ? 3 : 1) * WAIT_MS) throw new Error(why);
     }
   }
 

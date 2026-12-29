@@ -125,6 +125,15 @@ items so far, and the steps of the current one. PKM Chat and `desktop_task_statu
   the last item costs what the first did. The limits (minutes, tokens, steps) are for one item.
 - *Done*, *not done* or **to check**: it was sent, or may have been, and PKM cannot tell whether it worked. Such an item is never
   done again by itself; you look. After three in a row that were not done the job stops.
+- **Done needs proof.** After a submit the page has to say that it worked: in words that came after the click, about this very item (its
+  name, or a number of its own; *Saved* counts only on a page loaded for the row). That the click went through, or that a model says so, is
+  not enough. At the end PKM reads the tool's own list, if the page the job began at has one, and compares it with how it was before the
+  first row: what is missing or there twice is to check. Without a list the result says so.
+- **It looks for that 45 seconds** (or the step's `seconds`), at most twice as long when the page is slow or does not answer, without the
+  time in which you have the tab. The list says what it waits for. Then the row is to check and Windows notifies you. With exact steps it
+  asks before the next row; else it goes on.
+- **If you stop it in the middle of a row**, PKM's question goes, and so does the half filled dialog in the page: it is loaded anew. It
+  stays when the submit was pressed already, or when you have the tab yourself.
 - What sends, submits, pays or deletes is reviewed for each item, as in a single task.
 - An agent that rather starts one task for each item names the job and the item (`job.item`): you are asked for each, and still see
   the progress of the whole.
@@ -245,6 +254,17 @@ global shortcut another program registered; the pointer passes over other window
 `focus_app` taps Alt once in the active window, which Windows needs to let another come to the front; the microseconds
 between the check and Windows delivering the input; letting go of a drag whose start and end are both covered by another
 window that came up meanwhile.
+
+## What other programs may notice
+
+To know the elements of a window PKM asks Windows' UI Automation, as screen readers do. Programs with a web engine in them (VS Code, Teams,
+Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* and play sounds, until it is started again. So:
+
+- Only windows of the task are asked: those it opened, brought to the front or works in, those of the apps it is limited to, and programs
+  that started meanwhile; before the task has a window, the one in front, unless it has a web engine. Of all others PKM takes title, place and program from Windows itself, and tells the model that it did not look.
+- Only while a task runs, and with no listener on the desktop. When the task ends UI Automation is let go, also while the result stays on
+  the screen. Pages in Real Browser do not need it.
+- A task that is about such a program has to ask it; the card says so when the task is limited to such an app. In VS Code `"editor.accessibilitySupport": "off"` prevents the rest.
 
 ## Privacy
 

@@ -7,6 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { atEnd } from "../../../test-support/end.mjs";
 import { needsPkm } from "../../../test-support/pkm.mjs";
 import { setup, skip as noSim } from "./support/session.mjs";
 import { ROOMS, PARCELS } from "./support/sites.mjs";
@@ -28,7 +29,7 @@ async function begin(t, html, script) {
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const k = await startKernel(path.join(scratch, "root"));
-  t.after(async () => { await k.stop(); server.closeAllConnections(); server.close(); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }); });
+  atEnd(t, async () => { await k.stop().catch(() => undefined); server.closeAllConnections(); server.close(); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
   await (await firstParty(k, scratch))(real);
   await fixture(k, scratch, "desktop");
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 }), url = `http://127.0.0.1:${server.address().port}/`;

@@ -9,17 +9,20 @@
 import { randomUUID } from "node:crypto";
 import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
-import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
+import { forRow, readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
 import { asks, Different, Over, Row, Theirs } from "./rows.js";
-import { fresh, hole, put, plain, proofOf, proofs, withParts } from "./signs.js";
+import { hole, plain, proofOf, put, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import type { Raw } from "./plan.js";
 import { elementOf, stepsOf, type Node } from "./screen.js";
 import type { TreeView } from "./tree.js";
+import { Verify } from "./verify.js";
 import type { Web } from "./web.js";
 
 /** So often the model looks at one row; then the user is asked. */
 const REPAIRS = 3;
+/** Steps that put something into the page. */
+const ENTERS = new Set(["fill", "choose", "check", "upload"]);
 export interface Way { site: string; columns: string[]; steps: Step[]; at?: number; /** What the page's own number is called. */ result?: string }
 export type Went = "done" | "over" | { note: string };
 
@@ -49,17 +52,28 @@ export class Lesson {
   async begin(): Promise<Went> {
     this.task.theirHand = false;
     this.values = withParts(this.task.current!.values!);
-    [this.stuck, this.repairs, this.wrong] = [-1, 0, 0];
+    [this.stuck, this.repairs, this.wrong, this.told] = [-1, 0, 0, false];
     this.row = new Row(this.task, this.web, this.lang, this.values, true);
     this.row.watch = this.task.watch;
     if (!(await this.task.myTurn())) return "over";
+    const { start } = this.task.record.job! as { start?: string };
+    if (this.web && !this.verify) {
+      this.verify = new Verify(this.task, this.web, this.lang, start ? null : this.web.plan.url);
+      if (this.task.watch && this.task.showPage) await this.task.watch.place();
+      await this.task.way("browser");
+      await this.verify.begin();
+      if (this.task.final) return "over";
+    }
     if (this.web) {
       await this.task.way("browser");
       const watch = this.task.watch, place = watch && this.task.showPage && !this.web.tab ? await watch.place() : null;
       const r = await this.web.open(this.task.record.job!.start ? put(this.task.record.job!.start!, this.values) : this.web.plan.url);
       if (watch) { watch.first = !this.seen; await watch.arrived(this.web.own && !!place && !place.other); }
       if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
+      this.row.loaded = this.web.loaded;
     }
+    const now = await this.row.now().catch(() => null);
+    this.row.start = now && "text" in now ? now.text : null;
     return this.way ? this.repeat(0) : { note: this.table() };
   }
 
@@ -77,10 +91,15 @@ export class Lesson {
     this.row = row;
     try {
       await row.run(steps.slice(from));
-      return await this.over(row.answer, row.got);
+      if (row.answer) return await this.over(row.answer, row.got);
+      // All of it went through, and nothing shows that it worked: the model may look, and say where it is to be seen.
+      this.stuck = steps.length;
+      return this.different(this.w.unseen);
     } catch (error) {
       if (task.final || error instanceof Over) return "over";
       if (error instanceof Theirs) return await task.itemEnds("done", this.w.byUser) ? "done" : "over";
+      // Pressed, and the page cannot be read: a model sees no more than PKM.
+      if (row.sent && !(error instanceof Different && !error.unread)) return await task.itemEnds("check", clean((error as Error).message, 200)) ? "done" : "over";
       if (!(error instanceof Different)) throw error;
       if (error.refused) return await task.itemEnds("failed", error.message) ? "done" : "over";
       this.stuck = from + row.done;
@@ -119,6 +138,7 @@ export class Lesson {
   /** What the model sees now: its ids mean these elements, also when the page has drawn others in their place by then. */
   looked(page: Page) { this.page = new Map(page.elements.map(e => [e.ref, e])); }
   private page = new Map<string, Element>();
+  private verify: Verify | null = null;
 
   /** Steps of the model. What came of them, for the model; or the row is over. */
   async teach(raw: unknown, resume: unknown, aim?: unknown): Promise<Went | { text: string }> {
@@ -132,6 +152,8 @@ export class Lesson {
     return this.taught(steps, actions.findLast(a => a.resume !== undefined)?.resume, aim);
   }
   private loose = false;
+  /** It was told what is missing in this row. */
+  private told = false;
 
   private async taught(plan: Step[], resume: unknown, aim: unknown): Promise<Went | { text: string }> {
     // What gets past a step that did not fit serves the purpose of that step, in another way.
@@ -140,7 +162,17 @@ export class Lesson {
     let text = "completed";
     if (steps.length) {
       if (this.row.sent && steps.some(s => s.do === "submit")) return { text: "not done: the submit of this row was pressed already; it is never pressed again. Look whether it worked" };
-      try { await this.row.run(steps); } catch (error) {
+      // What it wanted to enter and did not get done is said once more before anything is sent. If it submits all the same, the user sees it.
+      const enters = steps.map(s => forRow(s, this.values)).map(s => ENTERS.has(s.do) ? { say: this.row.said(s), name: s.name, value: s.with ?? s.option ?? s.file } : null);
+      const open = (done: typeof enters) => this.row.lost.filter(l => !done.some(e => e && (e.value !== undefined && e.value === l.value || !!e.name && e.name === l.name)));
+      if (!this.told && steps.some(s => s.do === "submit") && open(enters).length) {
+        this.told = true;
+        return { text: `not submitted: a step before it failed, so this was not done: ${open(enters).map(l => l.say).join("; ")}. Do it first (look at the page). If the row is right without it, submit again: the user is shown what is missing` };
+      }
+      try { await this.row.run(steps); this.row.lost = open(enters); } catch (error) {
+        const { done } = this.row;
+        this.row.lost = [...open(enters.slice(0, done)), ...enters.slice(done).filter(e => e !== null).filter(e => !this.row.lost.some(l => l.say === e.say))];
+        this.told = false;
         if (this.task.final || error instanceof Over) return "over";
         if (error instanceof Theirs) return await this.task.itemEnds("done", this.w.byUser) ? "done" : "over";
         if (!(error instanceof Different)) throw error;
@@ -170,20 +202,24 @@ export class Lesson {
   async finish(status: string, summary: string, proof: unknown): Promise<Went | { text: string }> {
     const { row, task } = this;
     if (status !== "done") return await task.itemEnds(status === "check" || row.sent ? "check" : "failed", summary) ? "done" : "over";
-    if (this.wrong >= 3) return await task.itemEnds("check", summary) ? "done" : "over";
-    if (this.way?.steps.some(s => s.do === "submit") && !row.pressed) return this.no("not accepted: nothing was submitted in this row. Do the rest of it, or call done with status failed and say why it cannot be done");
-    const said = clean(proof, 300), page = said || row.sent ? await row.now() : null;
+    const said = clean(proof, 300);
+    // It said so three times, and nobody saw it: not done, or to check when something was sent.
+    if (this.wrong >= 3) return await task.itemEnds(row.pressed ? "check" : "failed", this.w.unseen) ? "done" : "over";
+    if ((row.tried || this.way?.steps.some(s => s.do === "submit")) && !row.pressed) return this.no("not accepted: nothing was submitted in this row. Do the rest of it, or call done with status failed and say why it cannot be done");
+    if (!said) return this.no(row.sent ? "not accepted: the submit was pressed, and nobody knows yet whether it worked. Call done with proof: words of the page that say so; or with status check"
+      : "not accepted without proof: give words that are there now, that were not there when the row began, and that are about this row");
+    const page = await row.now();
     if (task.final) return "over";
     let line = summary, got: string | undefined;
     const kept = [...row.kept];
-    if (said && page) {
-      const pattern = proofOf(said, this.values), found = fresh(proofs(page.text, pattern, this.values), proofs(row.saidBefore, pattern, this.values));
-      if (!found) return this.no(`not accepted: “${said}” is not in the page's text now, or it stood there before the submit. Give words that are in the page now (web with read: true shows them); if it does not say that it worked, call done with status check`);
-      [line, got] = [found.line, found.got];
-      const at = this.way && this.stuck >= 0 ? this.way.steps.findLast(s => s.proof) : undefined;
-      kept.push({ ...(kept.at(-1)?.node ? { node: kept.at(-1)!.node, ...(kept.at(-1)!.aim ? { aim: kept.at(-1)!.aim } : {}) } : {}), do: "expect", proof: true, text: pattern, say: this.w.readBack, ...(at ? { or: [at.text!, ...at.or ?? []].filter(t => t !== pattern).slice(0, 4) } : {}) });
-      row.worked(line, got);
-    } else if (row.sent) return this.no("not accepted: the submit was pressed, and nobody knows yet whether it worked. Call done with proof: words of the page that say so; or with status check");
+    if (!page || !("text" in page)) return this.no("not accepted: the page cannot be read now");
+    const pattern = proofOf(said, this.values), found = row.proven(page.text, pattern);
+    if (!found) return this.no(`not accepted: “${said}” is not in the page's text now, or it stood there before the submit, or it could be about any row. Give words that are in the page now with a value of this row or a number of its own (web with read: true shows them); if it does not say that it worked, call done with status check`);
+    [line, got] = [found.line, found.got];
+    const at = this.way && this.stuck >= 0 ? this.way.steps.findLast(s => s.proof) : undefined;
+    const last = kept.at(-1) ?? this.way?.steps.at(-1);
+    kept.push({ ...(last?.node ? { node: last.node, ...(last.aim ? { aim: last.aim } : {}) } : {}), do: "expect", proof: true, text: pattern, say: this.w.readBack, ...(at ? { or: [at.text!, ...at.or ?? []].filter(t => t !== pattern).slice(0, 4) } : {}) });
+    row.worked(line, got);
     const before = this.stuck >= 0 ? this.way!.steps.slice(0, this.stuck) : [];
     const result = clean(/^(.*?)\*/.exec(kept.at(-1)?.text ?? "")?.[1].split(/[.;!。；]/).pop()?.replace(/[\s:：#=]+$/, ""), 40);
     // What nobody can repeat is done by the model for each row.
@@ -196,7 +232,6 @@ export class Lesson {
 
   private async over(line: string, got: string): Promise<Went> {
     const job = this.task.record.job!;
-    if (this.row.pressed && !this.way?.steps.some(s => s.proof || s.then)) this.task.current!.unproven = true;
     if (got) { this.task.current!.got = got; job.result ??= this.way?.result; }
     this.seen = true;
     // Kept only when a whole row went through with it.

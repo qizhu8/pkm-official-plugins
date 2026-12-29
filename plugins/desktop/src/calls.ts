@@ -28,6 +28,10 @@ export class Calls {
     const wait = this.answered + (this.there() ?? THERE_MS) - Date.now();
     if (wait > 0) { this.timer = setTimeout(() => this.tell(now), wait); this.timer.unref?.(); } else this.tell(now);
   }
+  /** Something to look at, without a question: the work goes on, and it stays until they click it or something else is said. */
+  tells(id: string, text: string) {
+    void this.link().request("notify", { note: id, title: this.title, text: text.slice(0, 200) }, 3000).catch(error => this.failed(error as Error));
+  }
   private tell(now: NonNullable<Calls["now"]>) {
     if (this.now !== now) return;
     now.told = true;

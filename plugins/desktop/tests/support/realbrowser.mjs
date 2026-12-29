@@ -99,7 +99,7 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
           const o = { timeout: 1000 };
           if (a.type === "click") await at.click(o); else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
           results.push({ status: "done", sent: "yes" });
-        } catch (error) { return { status: "failed", results: [...results, { status: "failed", sent: "no", error: error.message.split("\n")[0] }] }; }
+        } catch (error) { return { status: "failed", results: [...results, { status: "failed", sent: "no", error: !/Timeout/.test(error.message) ? error.message.split("\n")[0] : await at.count() ? "something covers it" : "it is not in the page any more" }] }; }
       }
       return { status: "ok", results, url: fake.page.url() };
     }),

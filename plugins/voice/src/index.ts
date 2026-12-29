@@ -6,36 +6,45 @@
  * `pkm.speech` v1 for other plugins: text → sound (`synthesize`), sound → text (`transcribe`), `voices`, `status`.
  * `pkm.voice` v1: `announce` for other plugins (after the user's yes, once for each), the rest for the user only.
  */
-import { definePlugin, isLocalUser, PkmCallError, setupProvider, type CallInfo, type Localized, type PkmEvent, type PluginContext } from "@pkm/sdk";
+import { definePlugin, isLocalUser, PkmCallError, SetupError, setupProvider, type CallInfo, type Localized, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import path from "node:path";
 import { Announcer, type Output, type Speech, within } from "./core/announcer.js";
-import { cut, type Item, type Kind, type Lang, languageOf, secret, toRead } from "./core/brief.js";
+import { cut, type Item, type Kind, secret, toRead } from "./core/brief.js";
+import { codeOf, type Lang, languageOf, speaksLanguage, voiceLanguage } from "./core/language.js";
+import { PHRASED, phrase } from "./core/phrases.js";
 import { plain } from "./core/text.js";
 import { Calls, lookOf } from "./calls.js";
 import type { CallTools } from "./call.js";
 import { Engine } from "./engine/client.js";
-import { ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
+import { actsUnasked, ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
 import { Here, type Machine, machines, OtherMachine, Windows } from "./outputs.js";
-import { bytesOf, install, installed, mb, partsFor, pathsFor, possible, remove, type Use } from "./parts.js";
+import { bytesOf, catalog, install, installed, mb, type Model, modelOf, MODELS, partsOf, pathsFor, possible, remove, type Use } from "./parts.js";
 import { Sources } from "./sources.js";
-import { earPaths, langFor, localPaths, LocalVoice, MacHost, pick, type Player, type Voice, type VoiceInfo, WindowsHost } from "./voices.js";
-import { fromWav, msOf, resample, toWav, type Pcm } from "./wav.js";
+import { LocalVoice, MacHost, NoVoice, type Player, type Voice, type VoiceInfo, WindowsHost } from "./voices.js";
+import { fromWav, louder, msOf, resample, toWav, type Pcm } from "./wav.js";
 
 export interface Settings {
   on: boolean; silent: boolean; needs: boolean; done: boolean; others: boolean; machines: boolean;
-  quiet: { from: string; to: string } | null; speed: number; volume: number; voice: "auto" | "system" | "local"; where: string;
+  quiet: { from: string; to: string } | null; speed: number; volume: number; /** The voice that is asked first; another one speaks what it cannot. `auto`: the computer's own, else a downloaded one. */
+  voice: "auto" | "system" | Model["id"]; listen: Model["id"]; where: string; locale?: string;
   chats: Array<{ id: string; title: string }>;
+  /** The user answered the offer to let PKM speak, or found the switch: it is not offered again. */
+  offered?: boolean;
+  /** Since 0.3.0-beta.2 all voices are equally loud and 60 % is where one begins. */
+  leveled: boolean;
 }
-const DEFAULTS: Settings = { on: false, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 1, voice: "auto", where: "auto", chats: [] };
+const DEFAULTS: Settings = { on: false, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, leveled: true, voice: "auto", listen: "x-asr", where: "auto", chats: [] };
 interface Source { id: string; label: string; state: "pending" | "allowed" | "blocked"; approval?: string }
 const PER_MINUTE = 6;
 
-export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; engine?: Engine; ears?: Engine; takeBackMs?: number; holdMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
+export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; /** Pretend engines, by model: these count as installed. */ engines?: Partial<Record<Model["id"], Engine>>; takeBackMs?: number; holdMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
 let options: Options = {};
 /** For tests. */
 export const useOptions = (o: Options) => { options = o; };
 export { Announcer, within } from "./core/announcer.js";
 export { firstSentence, joined, secret, toRead } from "./core/brief.js";
+export { codeOf, languageOf, speaksLanguage, voiceLanguage, weigh } from "./core/language.js";
+export { phrase } from "./core/phrases.js";
 export { plain, Sentences } from "./core/text.js";
 export { speakNumbers } from "./core/numbers.js";
 export { Front } from "./engine/front.js";
@@ -47,18 +56,22 @@ export { pauseFor, TURN, TurnTaker } from "./core/turns.js";
 export { Listener, tidy, WINDOW } from "./engine/listen.js";
 export { ChatCallee, RoomCallee } from "./minds.js";
 export { Here, OtherMachine, Windows } from "./outputs.js";
-export { bytesOf, catalog, install, partsFor, remove, untar } from "./parts.js";
-export { MacHost, pick, WindowsHost } from "./voices.js";
-export { fromWav, louder, toWav } from "./wav.js";
+export { bytesOf, catalog, install, modelOf, MODELS, partsOf, remove, untar } from "./parts.js";
+export { LocalVoice, MacHost, NoVoice, pick, WindowsHost } from "./voices.js";
+export { Leveler, limit, loudness, TARGET } from "./level.js";
+export { fromWav, louder, resample, toWav } from "./wav.js";
 
 export class Service {
   settings: Settings = DEFAULTS;
   private sources: Source[] = [];
   private readonly recent = new Map<string, number[]>();
   readonly host: (Voice & Player) | null;
-  readonly local: LocalVoice;
-  /** Listening: a process of its own, only during a call or a `transcribe`. */
-  readonly ears: Engine;
+  /** The voices that can be downloaded. */
+  readonly locals: LocalVoice[];
+  /** The recognizers, each in a process of its own, only during a call or a `transcribe`. */
+  private readonly ears = new Map<Model["id"], Engine>();
+  /** Languages of the last thing said that nobody here speaks. */
+  private missing: Lang[] = [];
   readonly calls: Calls;
   readonly windows: Windows;
   readonly announcer: Announcer;
@@ -72,23 +85,24 @@ export class Service {
   constructor(readonly ctx: PluginContext) {
     const platform = options.platform ?? process.platform, dist = path.join(ctx.pluginDir, "dist");
     this.host = options.host !== undefined ? options.host : platform === "win32" ? new WindowsHost(path.join(dist, "voice.ps1")) : platform === "darwin" ? new MacHost(path.join(ctx.dataDir, "now")) : null;
-    this.local = new LocalVoice(options.engine ?? new Engine(path.join(dist, "engine.js"), () => localPaths(ctx), line => ctx.log.warn(line)));
-    this.ears = options.ears ?? new Engine(path.join(dist, "engine.js"), () => earPaths(ctx), line => ctx.log.warn(line));
-    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs });
+    const engine = (m: Model) => options.engines?.[m.id] ?? new Engine(path.join(dist, "engine.js"), () => pathsFor(ctx, m), line => ctx.log.warn(line));
+    this.locals = MODELS.filter(m => m.use === "voice").map(m => new LocalVoice(m, engine(m)));
+    for (const m of MODELS) if (m.use === "listen") this.ears.set(m.id, engine(m));
+    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), hear: pcm => this.hear(pcm), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs });
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
-      { local: () => this.hasLocal() && this.settings.voice !== "system", wav: async text => toWav(await this.local.speak(text, { speed: this.settings.speed })).toString("base64"), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
+      { can: lang => !!this.localFor(lang), wav: async (text, lang) => toWav(await this.localFor(lang)!.speak(text, { speed: this.settings.speed, lang })).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
     this.announcer = new Announcer({
       manners: () => this.settings, outputs: s => this.outputs(s, first), inCall: async () => this.calls.active ? true : this.host ? this.host.micInUse() : null, joinMs: options.joinMs,
       changed: () => void ctx.publish("voice.state", {}, { durable: false }).catch(() => undefined),
     });
-    this.events = new Sources(ctx, () => this.uiLang(), item => this.add(item), key => this.announcer.drop(key));
+    this.events = new Sources(ctx, async () => this.uiLang(), item => this.add(item), key => this.announcer.drop(key));
   }
 
   /** While others may still join the sentence, the local voice gets ready: two seconds less until the first sound. */
   private add(item: Item) {
     const taken = this.announcer.add(item);
-    if (taken === "queued" && !this.host && this.hasLocal() && this.settings.voice !== "system" && !this.machinesNow.list.some(m => m.online)) void this.local.engine.start().catch(() => undefined);
+    if (taken === "queued" && !this.host && !this.machinesNow.list.some(m => m.online)) void this.localFor(item.lang)?.engine.start().catch(() => undefined);
     return taken;
   }
 
@@ -96,28 +110,88 @@ export class Service {
     return this.loaded ??= (async () => {
       const [s, src] = await Promise.all([this.ctx.store.get<Partial<Settings>>("settings"), this.ctx.store.get<Source[]>("sources")]);
       this.settings = { ...DEFAULTS, ...(s.value ?? {}) };
+      // Until then 100 % was the beginning: who had that never moved it.
+      if (s.value && !s.value.leveled && this.settings.volume === 1) this.settings.volume = DEFAULTS.volume;
+      // Until 0.2 there was one local voice.
+      if (this.settings.voice as string === "local") this.settings.voice = "matcha";
       this.sources = src.value ?? [];
     })();
   }
-  async uiLang(): Promise<Lang | null> {
-    const v = await this.ctx.call<{ value?: unknown }>("pkm.settings", "get", { key: "pkm.settings/uiLanguage", default: "auto" }, { deadlineMs: 5000 }).catch(() => ({ value: "auto" }));
-    return typeof v.value === "string" && v.value !== "auto" ? v.value.toLowerCase().startsWith("zh") ? "zh" : "en" : null;
+  /** The language of PKM's pages, as the page last told it: PKM's shell keeps it in the window, no plugin can ask for it. */
+  uiLang(): Lang | null { return this.settings.locale ? codeOf(this.settings.locale.replace(/^zh.*/i, "zh")) : null; }
+  async seen(locale: unknown) {
+    if (typeof locale !== "string" || !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(locale) || locale === this.settings.locale) return;
+    this.settings = { ...this.settings, locale };
+    await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] });
   }
-  hasLocal() { return options.engine ? true : !!localPaths(this.ctx); }
-  hasEars() { return options.ears ? true : !!earPaths(this.ctx); }
+
+  // ---- models -------------------------------------------------------------------------------------------------------
+  has(m: Model) { return options.engines ? !!options.engines[m.id] : !!pathsFor(this.ctx, m); }
+  /** The recognizer in use: the chosen one, else one that is there. */
+  private listening(): Model | null { const all = MODELS.filter(m => m.use === "listen" && this.has(m) && m !== this.leaving); return all.find(m => m.id === this.settings.listen) ?? all[0] ?? null; }
+  ear(): Engine | null { const m = this.listening(); return m && this.ears.get(m.id)!; }
+  /** The local voices that are there, the chosen one first. */
+  private voicesHere() { const all = this.locals.filter(v => this.has(v.model) && v.model !== this.leaving), chosen = all.find(v => v.model.id === this.settings.voice); return chosen ? [chosen, ...all.filter(v => v !== chosen)] : all; }
+  private localFor(lang: Lang) { const all = this.voicesHere(), fit = (n: number) => all.find(v => speaksLanguage(v.model.languages, lang) === n); return fit(2) ?? fit(1); }
+  /** The voice that is asked first: a model, `system`, or null when there is none at all. */
+  private speaking(): string | null { const all = this.voicesHere(); return all[0] && (all[0].model.id === this.settings.voice || !this.host) ? all[0].model.id : this.host ? "system" : null; }
+  /** Both lists for the page: what can be chosen, what is there, what is in use. */
+  async models() {
+    const listening = this.listening()?.id, speaking = this.speaking(), parts = catalog();
+    const row = (m: Model) => { const own = parts.find(p => p.id === m.part)!, needed = partsOf(m), missing = needed.filter(p => !installed(this.ctx, p)), have = this.has(m);
+      return { id: m.id, use: m.use, languages: m.languages, installed: have, inUse: m.id === (m.use === "listen" ? listening : speaking), bytes: bytesOf(missing), megabytes: mb(bytesOf(have ? [own] : missing)), name: own.name, by: m.by, licence: own.licence, licenceUrl: m.licenceUrl, source: own.source, limits: m.limits === true }; };
+    const host = this.host && await this.host.voices().catch(error => { this.hostFails(error); return []; });
+    return { possible: possible(), offer: !this.settings.on && !this.settings.offered && !!speaking && (speaking !== "system" || !!host?.length), system: host ? { languages: [...new Set(host.flatMap(v => v.langs.map(codeOf)))], inUse: speaking === "system", problem: this.hostProblem } : null, models: MODELS.map(row) };
+  }
+  /** Use this model from now on, also in a running call. */
+  async choose(id: Model["id"] | "system") {
+    const m = modelOf(id);
+    if (id !== "system" && (!m || !this.has(m))) throw new PkmCallError("failed", "This model is not here.", "not-installed");
+    const before = this.listening();
+    this.settings = m?.use === "listen" ? { ...this.settings, listen: m.id } : { ...this.settings, voice: id };
+    await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] });
+    // A voice changes with the next sentence by itself; a page that had none is told.
+    if (m?.use !== "listen" || this.listening() !== before || !this.calls.active?.listens) await this.renew(); else this.changed();
+  }
+  async removeModel(id: unknown) {
+    const m = modelOf(id);
+    if (!m) throw new PkmCallError("failed", "There is no such model.", "invalid");
+    // Its process has the files open: first the call moves on to another model, then it ends, then they go.
+    this.leaving = m;
+    try {
+      if (m.use === "voice") this.announcer.stop();
+      await this.calls.active?.renew();
+      await (m.use === "listen" ? this.ears.get(m.id)! : this.locals.find(v => v.model === m)!.engine).stop();
+      await remove(this.ctx, m);
+      this.leaving = null;
+      this.changed();
+    } catch (error) { this.leaving = null; await this.renew(); throw error; }
+  }
+  private leaving: Model | null = null;
+  /** What was installed, chosen or removed counts at once. */
+  private async renew() {
+    await this.calls.active?.renew();
+    const now = this.listening();
+    for (const [id, e] of this.ears) if (id !== now?.id) void e.stop();
+    this.changed();
+  }
+  private hostFails(error: unknown) { const text = (error as Error).message; if (text !== this.hostProblem) this.ctx.log.warn(`the computer's own voice: ${text}`); this.hostProblem = text; }
+  private changed() { void this.ctx.publish("voice.state", {}, { durable: false }).catch(() => undefined); }
+  private lacks(lang: Lang) { if (!this.missing.includes(lang)) this.missing.push(lang); }
 
   // ---- a call -------------------------------------------------------------------------------------------------------
   /** The same voices as for announcements; the sound goes to the call page, where the user talks. */
   private callTools(): CallTools {
-    return { ear: this.hasEars() ? this.ears : null, voice: {
-      speak: async (text, group, on) => { const v = await this.voiceFor(text); if (v === this.local) return this.local.stream(text, group, this.settings.speed, on); const s = await v.speak(text, { speed: this.settings.speed }); on(s.pcm, s.rate); },
-      hush: group => this.local.engine.hush(group) } };
+    return { ear: () => this.ear(), voice: {
+      speak: async (text, lang, group, on) => { const v = await this.voiceFor(lang), speed = this.settings.speed, out = (s: Pcm) => on(louder(s, this.settings.volume).pcm, s.rate); if (v instanceof LocalVoice) return v.stream(text, group, { speed, lang }, (pcm, rate) => out({ pcm, rate })); out(await v.speak(text, { speed, lang })); },
+      hush: group => { for (const v of this.locals) v.engine.hush(group); }, ready: () => this.canSpeak() } };
   }
   private async canSpeak() { return (await this.voices()).length > 0; }
   /** The user opened the page: the models take two seconds to load. */
   private warm() {
-    if (this.hasEars()) void this.ears.start().catch(() => undefined);
-    void this.voiceFor("好").then(async v => { if (v === this.local) await this.local.engine.start(); }).catch(() => undefined);
+    void this.ear()?.start().catch(() => undefined);
+    // The language of the call is not known yet: the voice that is asked first.
+    if (this.speaking() !== "system") void this.voicesHere()[0]?.engine.start().catch(() => undefined);
   }
   /** Who can be called now. */
   async partners() {
@@ -128,38 +202,54 @@ export class Service {
     return { chats, rooms };
   }
   async openCall(p: Record<string, unknown>) {
-    const raw = (p.target ?? {}) as { kind?: unknown; id?: unknown; member?: unknown }, id = str(raw.id, 200), zh = (await this.uiLang() ?? (String(p.locale ?? "").startsWith("zh") ? "zh" : "en")) === "zh";
+    await this.seen(p.locale);
+    const raw = (p.target ?? {}) as { kind?: unknown; id?: unknown; member?: unknown }, id = str(raw.id, 200), zh = (this.uiLang() ?? (String(p.locale ?? "").startsWith("zh") ? "zh" : "en")) === "zh";
     if (raw.kind !== "room" && raw.kind !== "chat" || raw.kind === "room" && !id) throw new PkmCallError("failed", "target: a Chat or a room", "invalid");
     const who = await this.partners(), at = new Date().toLocaleString(zh ? "zh-CN" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     if (raw.kind === "chat" && !who.chats) throw new PkmCallError("failed", "PKM Chat is not there.", "no-chat");
     const target: Target = raw.kind === "room" ? { kind: "room", id, ...(str(raw.member, 200) ? { member: str(raw.member, 200) } : {}) } : { kind: "chat", ...(id ? { id } : {}) };
     const name = target.kind === "room" ? who.rooms.find(r => r.id === id)?.name : id ? who.chats!.find(c => c.id === id)?.title || (await this.ctx.call<any>("pkm.chat", "get", { chatId: id, light: true })).chat.title : zh ? `通话 ${at}` : `Call, ${at}`;
     if (!name) throw new PkmCallError("failed", "It is not there any more.", "gone");
+    if (target.kind === "chat" && id && await actsUnasked(this.ctx, id)) {
+      if (p.askFirst !== true) return { ask: "allow-all" as const, name: String(name) };
+      await this.ctx.call("pkm.chat", "configure", { chatId: id, permissionMode: "protective" });
+    }
     return this.calls.open(target, String(name), lookOf(p.look), str(p.locale, 20) || (zh ? "zh-hans" : "en"));
   }
-  callState() { const parts = partsFor("listen"), have = this.hasEars(); return { ...this.calls.state(), listen: { installed: have, available: possible(), megabytes: mb(bytesOf(have ? parts : parts.filter(x => !installed(this.ctx, x)))) } }; }
+  /** The page where the microphone is tried, without a call. */
+  async openMicTest(p: Record<string, unknown>) {
+    await this.seen(p.locale);
+    if (this.calls.active) throw new PkmCallError("failed", "You are in a call. Hang up first.", "in-call");
+    return this.calls.open(null, "", lookOf(p.look), str(p.locale, 20) || "en");
+  }
+  /** One sentence of the user's own microphone, 16 kHz; null without a model for it. */
+  private async hear(pcm: Buffer) { const ear = this.ear(); return ear && await ear.read(pcm) as { text: string; lang?: string }; }
+  callState() { return { ...this.calls.state(), listens: this.listening()?.languages ?? [] }; }
   async transcribe(wav: Buffer) {
-    if (!this.hasEars()) throw new PkmCallError("failed", "Listening is not set up. Get it in Settings › Voice.", "needs-setup");
-    const sound = fromWav(wav), r = await this.ears.read(sound.rate === 16_000 ? sound.pcm : resample(sound, 16_000));
-    return { text: r.text, ms: Math.round(msOf(sound)), tookMs: r.ms };
+    const ear = this.ear();
+    if (!ear) throw new PkmCallError("failed", "Listening is not set up. Get it in Settings › Voice.", "needs-setup");
+    const sound = fromWav(wav), r = await ear.read(sound.rate === 16_000 ? sound.pcm : resample(sound, 16_000));
+    return { text: r.text, ...(r.lang ? { lang: r.lang } : {}), ms: Math.round(msOf(sound)), tookMs: r.ms };
   }
 
   // ---- the voice ---------------------------------------------------------------------------------------------------
-  /** The voice for this text here: the chosen one, else the one that can. */
-  private async voiceFor(text: string): Promise<Voice> {
-    const local = this.hasLocal() ? this.local : null;
-    if (this.settings.voice === "local" && local) return local;
+  /** The voice for a language here: the one that is asked first, else another that speaks it, else one that speaks a language much like it. */
+  private async voiceFor(lang: Lang): Promise<Voice> {
+    const here = this.voicesHere(), all: Array<{ voice: Voice; langs: string[] }> = here.map(v => ({ voice: v, langs: v.model.languages }));
     if (this.host) {
-      try { if (pick(await this.host.voices(), text)) { this.hostProblem = null; return this.host; } } catch (error) { this.hostProblem = (error as Error).message; }
+      try { const own = { voice: this.host as Voice, langs: (await this.host.voices()).flatMap(v => v.langs) }; all.splice(this.speaking() === "system" ? 0 : 1, 0, own); this.hostProblem = null; } catch (error) { this.hostFails(error); }
     }
-    if (local) return local;
-    throw new PkmCallError("failed", this.host ? `This computer has no voice for ${langFor(text) === "zh" ? "Chinese" : "English"}. Get the local voice in Settings › Voice.` : "No voice is set up on this computer. Get one in Settings › Voice.", "needs-setup");
+    if (!all.length) throw new PkmCallError("failed", "No voice is set up on this computer. Get one in Settings › Voice.", "needs-setup");
+    const fit = (n: number) => all.find(v => speaksLanguage(v.langs, lang) === n)?.voice, voice = fit(2) ?? fit(1);
+    if (!voice) throw new NoVoice(lang);
+    return voice;
   }
-  async synth(text: string, speed = this.settings.speed, voice?: string): Promise<Pcm> {
-    if (voice === "local" && this.hasLocal()) return this.local.speak(text, { speed });
-    return (await this.voiceFor(text)).speak(text, { speed, voice });
+  async synth(text: string, lang: Lang, speed = this.settings.speed, voice?: string): Promise<Pcm> {
+    const named = this.voicesHere().find(v => v.model.id === voice || voice === "local" && v.model.id === "matcha");
+    if (named && speaksLanguage(named.model.languages, lang)) return named.speak(text, { speed, lang });
+    return (await this.voiceFor(lang)).speak(text, { speed, lang, voice });
   }
-  async voices(): Promise<VoiceInfo[]> { return [...this.host ? await this.host.voices().catch(() => []) : [], ...this.hasLocal() ? await this.local.voices() : []]; }
+  async voices(): Promise<VoiceInfo[]> { return [...this.host ? await this.host.voices().catch(() => []) : [], ...(await Promise.all(this.voicesHere().map(v => v.voices()))).flat()]; }
 
   // ---- where -------------------------------------------------------------------------------------------------------
   async machines(fresh = false): Promise<Machine[]> {
@@ -167,7 +257,8 @@ export class Service {
     return this.machinesNow.list;
   }
   private async outputs(speech: Speech, first: (ms: number) => void): Promise<Output[]> {
-    const here = this.host ? [new Here(this.host, { speak: t => this.synth(t), volume: () => this.settings.volume }, first)] : [], where = this.settings.where;
+    this.missing = [];
+    const here = this.host ? [new Here(this.host, { speak: (t, lang) => this.synth(t, lang), volume: () => this.settings.volume, missing: lang => this.lacks(lang) }, first)] : [], where = this.settings.where;
     // The button was pressed in a window: the user is there.
     if (speech.window) return [this.windows, ...here];
     if (where === "here") return here;
@@ -230,14 +321,16 @@ export class Service {
 
   // ---- from another machine ----------------------------------------------------------------------------------------
   private readonly theirs = new Map<string, string>();
-  fromMachine(p: Record<string, unknown>): { state: string } {
+  async fromMachine(p: Record<string, unknown>): Promise<{ state: string }> {
     const peer = (p.portalPeer as { hostId: string }).hostId, id = `${peer}:${String(p.id ?? "").slice(0, 80)}`;
     if (p.op === "stop") { if (this.theirs.has(id)) { this.theirs.delete(id); this.announcer.stop(); } return { state: "taken" }; }
     const m = this.settings;
     if (!m.on || !m.machines || !this.host) return { state: "off" };
     if (m.silent) return { state: "silent" };
-    const sentences = (Array.isArray(p.sentences) ? p.sentences : []).filter((s): s is string => typeof s === "string" && !!s.trim()).slice(0, 2000).map(s => s.slice(0, 600)), lang: Lang = p.lang === "zh" ? "zh" : "en";
+    const sentences = (Array.isArray(p.sentences) ? p.sentences : []).filter((s): s is string => typeof s === "string" && !!s.trim()).slice(0, 2000).map(s => s.slice(0, 600)), lang: Lang = typeof p.lang === "string" && /^[a-z]{2,3}$/.test(p.lang) ? p.lang : "en";
     if (!sentences.length) return { state: "known" };
+    // None of it can be said here: a window over there may.
+    if (!(await Promise.all(sentences.slice(0, 40).map(s => this.voiceFor(voiceLanguage(s, lang)).then(() => true, () => false)))).includes(true)) return { state: "no-voice" };
     if (this.theirs.size > 200) this.theirs.clear();
     this.theirs.set(id, "");
     if (p.kind === "reading") { void this.announcer.read(sentences, lang, typeof p.title === "string" ? { title: p.title.slice(0, 200) } : {}); return { state: "taken" }; }
@@ -253,7 +346,7 @@ export class Service {
     else if (p.quiet) { const q = p.quiet as { from?: unknown; to?: unknown }, ok = (t: unknown): t is string => typeof t === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t); if (!ok(q.from) || !ok(q.to)) throw new PkmCallError("failed", "quiet hours: from and to as HH:MM", "invalid"); next.quiet = { from: q.from, to: q.to }; }
     if (typeof p.speed === "number") next.speed = Math.min(2, Math.max(0.6, p.speed));
     if (typeof p.volume === "number") next.volume = Math.min(1, Math.max(0.1, p.volume));
-    if (p.voice === "auto" || p.voice === "system" || p.voice === "local") next.voice = p.voice;
+    if (p.offer === false || typeof p.on === "boolean") next.offered = true;
     if (typeof p.where === "string" && /^(?:auto|here|window|machine:[\w.:-]{1,100})$/.test(p.where)) next.where = p.where;
     if (p.chat && typeof p.chat === "object") { const c = p.chat as { id?: unknown; title?: unknown; on?: unknown }, id = String(c.id ?? "").slice(0, 128); next.chats = [...next.chats.filter(x => x.id !== id), ...(c.on === true && id ? [{ id, title: String(c.title ?? "").slice(0, 200) }] : [])].slice(-20); }
     this.settings = next;
@@ -271,16 +364,23 @@ export class Service {
     return { sentences: sentences.length };
   }
   async test(window?: string) {
-    const zh = (await this.uiLang() ?? "en") === "zh";
-    const ended = await this.announcer.read([zh ? "你好，我是 PKM。有事需要你的时候，我会这样告诉你。" : "Hello, this is PKM. I will tell you like this when something needs you."], zh ? "zh" : "en", window ? { window } : {});
-    return { ended, where: this.announcer.lastWhere, needsClick: this.windows.needsClick, firstSoundMs: this.firstSoundMs };
+    const lang = this.uiLang() ?? "en", hello = phrase("hello", lang);
+    const ended = await this.announcer.read([hello], languageOf(hello, lang), window ? { window } : {});
+    return { ended, where: this.announcer.lastWhere, needsClick: this.windows.needsClick, firstSoundMs: this.firstSoundMs, noVoice: this.missing };
+  }
+  /** After the volume, the speed or the voice was changed: one short sentence, over the one before. Not into a call, not into Silence. */
+  async sample(window?: string) {
+    const minute = new Date().getHours() * 60 + new Date().getMinutes(), hint = this.settings.silent ? "silent" : within(this.settings.quiet, minute) ? "quiet" : this.calls.active || await this.host?.micInUse() ? "call" : null;
+    if (hint) return { hint };
+    // The voice in use is to be heard: in the page's language when it speaks that.
+    const ui = this.uiLang() ?? "en", id = this.speaking(), langs = id === "system" ? (await this.host!.voices().catch(() => [])).flatMap(v => v.langs) : modelOf(id)?.languages ?? [], lang = [ui, "en", ...PHRASED].find(l => speaksLanguage(langs, l)) ?? ui;
+    const ended = await this.announcer.read([phrase("loud", lang)], lang, window ? { window } : {});
+    return { ended, where: this.announcer.lastWhere };
   }
   async state() {
-    const parts = partsFor("voice"), missing = parts.filter(p => !installed(this.ctx, p)), local = this.hasLocal();
     return {
       settings: this.settings, now: this.announcer.now, problem: this.announcer.problem, needsClick: this.windows.needsClick,
-      here: this.host ? { voices: (await this.host.voices().catch(error => { this.hostProblem = (error as Error).message; return []; })).map(v => ({ name: v.name, langs: v.langs })), problem: this.hostProblem } : null,
-      local: { installed: local, available: possible(), megabytes: mb(bytesOf(local ? parts : missing)) },
+      ...await this.models(), here: this.host ? { problem: this.hostProblem } : null, noVoice: this.missing,
       call: this.callState(), machines: await this.machines(), sources: this.sources.map(({ id, label, state }) => ({ id, label, state })),
       quietNow: within(this.settings.quiet, new Date().getHours() * 60 + new Date().getMinutes()), microphone: this.host && process.platform === "win32" ? "known" : "unknown", firstSoundMs: this.firstSoundMs,
     };
@@ -289,7 +389,7 @@ export class Service {
   /** What a Chat answers in a call was just said there. */
   inCallWith(chatId: unknown) { const c = this.calls.active?.callee; return c instanceof ChatCallee && c.id === chatId; }
   brief() { const now = this.announcer.now; return { now, silent: this.settings.silent, on: this.settings.on }; }
-  async dispose() { this.announcer.silence(); await this.calls.close(); this.host?.stop(); this.local.stop(); this.ears.stop(); }
+  async dispose() { this.announcer.silence(); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop())]); }
 }
 
 const services = new Map<string, Service>();
@@ -308,28 +408,83 @@ const user = (work: (s: Service, p: Params) => unknown) => async (p: unknown, ct
 const str = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : "";
 const event = (work: (s: Service, e: PkmEvent) => unknown) => async (e: PkmEvent, ctx: PluginContext) => { const s = await serviceOf(ctx); if (s.settings.on && !s.settings.silent) await work(s, e); };
 const L = (en: string, zh: string): Localized => ({ en, "zh-hans": zh });
+/** What the user is told when a download fails; the exact error is in the log. */
+function told(error: unknown): { error: SetupError; words: [en: string, zh: string] } {
+  const e = error as { code?: string; message?: string; need?: number; free?: number; host?: string; cause?: { code?: string } }, code = e.code ?? e.cause?.code ?? "";
+  const text = code === "SPACE" ? [`There is not enough room on the disk: ${e.need} MB are needed, ${e.free} MB are free.`, `磁盘空间不够：需要 ${e.need} MB，还剩 ${e.free} MB。`]
+    : code === "ENOSPC" ? ["The disk is full.", "磁盘已满。"]
+    : code === "DAMAGED" || /^Z_/.test(code) ? ["What arrived is not the published file, so it was thrown away. Try again.", "下载到的不是发布的文件，已经删除。请重试。"]
+    : code === "BLOCKED" || /CERT|SELF_SIGNED/.test(code) ? [`This computer or its network does not let PKM fetch the file from ${e.host ?? "the publisher"}. If your company blocks it, only your administrator can change that.`, `这台电脑或它的网络不让 PKM 从 ${e.host ?? "发布者"} 下载。如果是公司的限制，只有管理员能改。`]
+    : code === "HTTP" ? ["The publisher's server does not give the file now. Try again later.", "发布者的服务器现在没有提供这个文件。请稍后重试。"]
+    : /^(?:EBUSY|EPERM|EACCES|ENOTEMPTY)$/.test(code) ? ["Another program has a file of it open, perhaps the virus scanner. Try again in a minute.", "有别的程序正在使用其中的文件，可能是杀毒软件。请过一分钟重试。"]
+    : /^(?:E[A-Z]+|UND_ERR_\w+)$/.test(code) || /fetch failed|terminated|network/i.test(e.message ?? "") ? ["The connection broke off, or this network does not allow it. Check the internet and try again.", "连接中断，或者这个网络不允许下载。请检查网络后重试。"]
+    : ["Something went wrong. Try again.", "出了点问题，请重试。"];
+  const words: [string, string] = [text[0]!, text[1]!];
+  return { error: new SetupError(words[0], undefined, "download", L(...words)), words };
+}
 const bytesIn = async (stream: AsyncIterable<Uint8Array>) => { const parts: Uint8Array[] = []; for await (const part of stream) parts.push(part); return Buffer.concat(parts); };
-/** One download of Set up. */
-const step = (use: Use, have: Localized, renew: (s: Service) => void): Parameters<typeof setupProvider>[0][string] => ({
-  async check(ctx) { return pathsFor(ctx, use) ? { done: true, detail: have } : possible() ? { done: false } : { done: false, problem: { message: L("There is none for this kind of computer.", "这种电脑没有可用的版本。") } }; },
-  downloadBytes: async (_choice, ctx) => bytesOf(partsFor(use).filter(p => !installed(ctx, p))),
-  async run({ context, signal, report }) {
-    await install(context, partsFor(use), { signal, report: (done, total) => report(done, total, L(`${mb(done)} of ${mb(total)} MB`, `${mb(done)} / ${mb(total)} MB`)), fetch: options.fetch });
-    renew(await serviceOf(context));
-  },
-});
+/** The model being fetched, or whose download failed last: the step itself names the one in use, which may be another. */
+const fetches = new Map<string, { choice: Model["id"]; failed?: Localized }>(), fetchKey = (ctx: PluginContext, use: string) => `${ctx.dataDir}|${use}`;
+/** One step of Set up: a model of the list. What was fetched is used at once. */
+const step = (use: Use, have: Localized): Parameters<typeof setupProvider>[0][string] => {
+  const missing = (ctx: PluginContext, id: unknown) => { const m = modelOf(id); return m?.use === use ? partsOf(m).filter(p => !installed(ctx, p)) : []; };
+  return {
+    async check(ctx) {
+      if (!possible()) return { done: false, problem: { message: L("There is none for this kind of computer.", "这种电脑没有可用的版本。") } };
+      const s = await serviceOf(ctx), now = (await s.models()).models.filter(m => m.use === use), declared = ctx.manifest.setup?.steps?.find(x => x.id === use)?.choices ?? [];
+      return { done: now.some(m => m.installed), ...(now.some(m => m.installed) ? { detail: have } : {}), choice: now.find(m => m.inUse)?.id ?? null, choices: declared.map(c => ({ ...c, downloadBytes: bytesOf(missing(ctx, c.id)) })) };
+    },
+    downloadBytes: async (choice, ctx) => bytesOf(missing(ctx, choice)),
+    async run({ choice, context, signal, report }) {
+      const m = modelOf(choice)!;
+      fetches.set(fetchKey(context, use), { choice: m.id });
+      try { await install(context, partsOf(m), { signal, report: (done, total) => report(done, total, L(`${mb(done)} of ${mb(total)} MB`, `${mb(done)} / ${mb(total)} MB`)), fetch: options.fetch }); } catch (error) {
+        fetches.delete(fetchKey(context, use));
+        if (signal.aborted) throw error;
+        context.log.warn(`the download of ${m.id}: ${(error as Error).message}`);
+        const why = told(error);
+        fetches.set(fetchKey(context, use), { choice: m.id, failed: L(...why.words) });
+        throw why.error;
+      }
+      fetches.delete(fetchKey(context, use));
+      await (await serviceOf(context)).choose(m.id);
+    },
+  };
+};
+const setUp: ReturnType<typeof setupProvider> = (() => {
+  const provider = setupProvider({
+    voice: step("voice", L("The local voice is here.", "本地语音已就绪。")),
+    listen: step("listen", L("PKM can listen.", "可以听你说话了。")),
+  });
+  type Call = (params: unknown, ctx: PluginContext, call: CallInfo) => Promise<unknown>;
+  const about = (method: unknown): Call => async (params, ctx, call) => {
+    const status = await (method as Call)(params, ctx, call) as { steps: Array<{ id: string; state: string }> };
+    return { ...status, steps: status.steps.map(s => {
+      const f = fetches.get(fetchKey(ctx, s.id));
+      return !f ? s : s.state === "running" ? { ...s, choice: f.choice } : f.failed ? { ...s, state: "failed", progress: null, choice: f.choice, error: { message: f.failed, code: "download" } } : s;
+    }) };
+  };
+  const run = about(provider.run), named = Object.fromEntries(Object.entries(provider).map(([name, method]) => [name, about(method)])) as ReturnType<typeof setupProvider>;
+  return { ...named, async run(params, ctx, call) {
+    // The user may have agreed to another number: PKM's Set up shows the manifest's (Linux) as long as it has no answer from
+    // here, and a page can be older than what is there. Less, or hardly more, than what was shown needs no new question.
+    const p = (params ?? {}) as Params, m = modelOf(p.choice), agreed = Number(p.confirmBytes), bytes = m ? bytesOf(partsOf(m).filter(x => !installed(ctx, x))) : 0;
+    return run(agreed > 0 && bytes <= agreed * 1.05 ? { ...p, confirmBytes: bytes } : p, ctx, call);
+  } };
+})();
 /** Sound as it comes from another plugin (a meeting, a recording) → text. */
 async function hearStream(s: Service, call: CallInfo) {
-  if (!s.hasEars()) throw new PkmCallError("failed", "Listening is not set up. Get it in Settings › Voice.", "needs-setup");
-  await s.ears.start();
+  const engine = s.ear();
+  if (!engine) throw new PkmCallError("failed", "Listening is not set up. Get it in Settings › Voice.", "needs-setup");
+  await engine.start();
   const texts: string[] = [];
   let writing: Promise<unknown> = Promise.resolve(), odd: Uint8Array | null = null;
-  const ear = s.ears.listen(e => { if (e.ev === "final" && e.text) texts.push(e.text); writing = writing.then(() => call.stream!.write(`${JSON.stringify(e)}\n`)).catch(() => undefined); }, "free");
+  const ear = engine.listen(e => { if (e.ev === "final" && e.text) texts.push(e.text); writing = writing.then(() => call.stream!.write(`${JSON.stringify(e)}\n`)).catch(() => undefined); }, "free");
   try {
     for await (const chunk of call.input!) { const all: Uint8Array = odd ? Buffer.concat([odd, chunk]) : chunk, even = all.length & ~1; odd = even < all.length ? all.slice(even) : null; ear.push(all.subarray(0, even)); }
     // Two seconds of silence end the last sentence.
     ear.push(new Uint8Array(64_000));
-    await s.ears.memory();
+    await engine.memory();
     for (let i = 0, n = -1; i < 40 && n !== texts.length; i++) { n = texts.length; await new Promise(r => setTimeout(r, 1200)); }
     await writing;
     return { text: texts.join(" ") };
@@ -345,8 +500,8 @@ export default definePlugin({
         const a = (p ?? {}) as Params, text = str(a.text, 5001).trim();
         if (!text || text.length > 5000) throw new PkmCallError("failed", "text: 1 to 5000 characters", "invalid");
         if (a.format !== undefined && a.format !== "wav") throw new PkmCallError("failed", "format: wav", "invalid");
-        const s = await serviceOf(ctx), { sentences } = toRead(text), sounds: Pcm[] = [];
-        for (const sentence of sentences) { if (call.signal?.aborted) throw new PkmCallError("cancelled", "cancelled"); sounds.push(await s.synth(sentence, typeof a.speed === "number" ? Math.min(2, Math.max(0.6, a.speed)) : 1, str(a.voice, 300) || undefined)); }
+        const s = await serviceOf(ctx), hint = typeof a.lang === "string" && /^[a-z]{2,3}(?:[-_]|$)/i.test(a.lang) ? codeOf(a.lang) : languageOf(text), { sentences } = toRead(text, undefined, hint), sounds: Pcm[] = [];
+        for (const sentence of sentences) { if (call.signal?.aborted) throw new PkmCallError("cancelled", "cancelled"); sounds.push(await s.synth(sentence, voiceLanguage(sentence, hint), typeof a.speed === "number" ? Math.min(2, Math.max(0.6, a.speed)) : 1, str(a.voice, 300) || undefined).catch(error => { throw error instanceof NoVoice ? new PkmCallError("failed", `${error.message} Get one in Settings › Voice.`, "no-voice") : error; })); }
         if (!sounds.length) throw new PkmCallError("failed", "There is nothing to say in this text.", "nothing");
         // Two system voices may have two rates (Chinese and English): the first one's counts, the others are fitted.
         const rate = sounds[0].rate, whole = { pcm: Buffer.concat(sounds.map(x => x.rate === rate ? x.pcm : resample(x, rate))), rate };
@@ -362,41 +517,42 @@ export default definePlugin({
         try { return await s.transcribe(wav); } catch (error) { throw error instanceof PkmCallError ? error : new PkmCallError("failed", (error as Error).message, "invalid"); }
       },
       voices: async (_p, ctx) => ({ voices: await (await serviceOf(ctx)).voices() }),
-      status: async (_p, ctx) => { const s = await serviceOf(ctx), voices = await s.voices(); return { ready: voices.length > 0, languages: [...new Set(voices.flatMap(v => v.langs.map(l => l.slice(0, 2).toLowerCase())))].filter(l => l === "zh" || l === "en"), local: s.hasLocal(), transcribe: s.hasEars() }; },
+/** `languages`: what can be spoken; `listens`: what can be understood. Codes like "fr". */
+      status: async (_p, ctx) => { const s = await serviceOf(ctx), voices = await s.voices(); return { ready: voices.length > 0, languages: [...new Set(voices.flatMap(v => v.langs.map(codeOf)))], local: voices.some(v => v.kind === "local"), transcribe: !!s.ear(), listens: s.callState().listens }; },
     },
     "pkm.voice": {
       announce: async (p, ctx, call) => (await serviceOf(ctx)).announce((p ?? {}) as Params, call),
-      state: user(s => s.state()),
+      state: user(async (s, p) => { await s.seen(p.locale); return s.state(); }),
       now: user(s => s.brief()),
       set: user((s, p) => s.set(p)),
-      test: user((s, p) => s.test(str(p.window, 60) || undefined)),
+      test: user(async (s, p) => { await s.seen(p.locale); return s.test(str(p.window, 60) || undefined); }),
       read: user((s, p) => s.read(str(p.text, 400_000), { ...(p.title ? { title: str(p.title, 200) } : {}), ...(p.window ? { window: str(p.window, 60) } : {}) })),
       stop: user(s => { s.announcer.stop(); return s.brief(); }),
       pause: user((s, p) => { s.announcer.pause(p.on !== false); return s.brief(); }),
       silence: user(async (s, p) => { await s.set({ silent: p.on !== false }); return s.brief(); }),
       source: user(async (s, p) => { await s.source(str(p.id, 200), str(p.state, 20)); return s.state(); }),
       chats: user(async s => ({ chats: ((await s.ctx.call<any>("pkm.chat", "list", {})).chats as any[]).filter(c => !c.trashedAt).slice(0, 60).map(c => ({ id: c.id, title: String(c.title ?? "") })) })),
-      removeVoice: user(async s => { s.local.stop(); await remove(s.ctx, "voice"); return s.state(); }),
-      removeListening: user(async s => { await s.calls.hangUp(); s.ears.stop(); await remove(s.ctx, "listen"); return s.state(); }),
+      models: user(s => s.models()),
+      sample: user(async (s, p) => { await s.seen(p.locale); return s.sample(str(p.window, 60) || undefined); }),
+      "models.use": user(async (s, p) => { await s.choose(str(p.id, 40) as Model["id"]); return s.models(); }),
+      "models.remove": user(async (s, p) => { await s.removeModel(p.id); return s.models(); }),
       "call.partners": user(s => s.partners()),
       "call.open": user((s, p) => s.openCall(p)),
+      "call.test": user((s, p) => s.openMicTest(p)),
       "call.state": user(s => s.callState()),
       "call.end": user(async s => { await s.calls.hangUp(); return s.callState(); }),
-      take: user((s, p) => s.windows.take(str(p.id, 80), str(p.window, 60), { audio: (p.can as Params)?.audio === true, langs: ((p.can as Params)?.langs as unknown[] ?? []).map(String).slice(0, 60) })),
+      take: user((s, p) => s.windows.take(str(p.id, 80), str(p.window, 60), { audio: (p.can as Params)?.audio === true, any: (p.can as Params)?.any === true, langs: ((p.can as Params)?.langs as unknown[] ?? []).map(String).slice(0, 60) })),
       piece: user(async (s, p) => ({ piece: await s.windows.piece(str(p.id, 80), str(p.window, 60), Number(p.index)) })),
       report: user((s, p) => { s.windows.report(str(p.id, 80), str(p.window, 60), p.state === "started" ? "started" : p.state === "done" ? "done" : "failed", Number(p.index)); return {}; }),
     },
-    "pkm.setup": setupProvider({
-      voice: step("voice", L("The local voice is here.", "本地语音已就绪。"), s => s.local.stop()),
-      listen: step("listen", L("PKM can listen.", "可以听你说话了。"), s => s.ears.stop()),
-    }),
+    "pkm.setup": setUp,
   },
   tools: {
     voice_say: async (args, ctx, call) => {
       const p = (args ?? {}) as Params, peer = p.portalPeer as { ownership?: string; hostId?: string } | undefined;
       const answer = (v: object, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
       if (call.actor !== "plugin:pkm.portal-network" || peer?.ownership !== "mine" || !peer.hostId) return answer({ state: "refused", message: "Only PKM on your own machines uses this." }, true);
-      return answer((await serviceOf(ctx)).fromMachine(p));
+      return answer(await (await serviceOf(ctx)).fromMachine(p));
     },
   },
   commands: {

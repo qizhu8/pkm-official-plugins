@@ -148,5 +148,10 @@ PKM.i18n.register("it", {
   "rb.program.switch": "Cambia",
   "rb.program.reopen": "Chiudi e riapri",
   "rb.agents.mean": "Gli agenti potranno usare a tuo nome tutti i siti a cui questo browser ha effettuato l'accesso.",
-  "rb.agents.meanEdge": "Edge accede con il tuo account Windows: su un computer di lavoro raggiungono anche i siti e i dati della tua azienda."
+  "rb.agents.meanEdge": "Edge accede con il tuo account Windows: su un computer di lavoro raggiungono anche i siti e i dati della tua azienda.",
+  "rb.may.search": "Cercare sul web e leggere pagine",
+  "rb.handoff.consent": "domanda sui cookie",
+  "rb.op.web_search": "ha cercato sul web",
+  "rb.op.read_pages": "ha letto pagine",
+  "rb.op.takeover": "ha chiesto a te"
 });

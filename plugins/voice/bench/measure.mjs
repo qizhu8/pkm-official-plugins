@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 process.env.PKM_KERNEL_BIN ??= process.env.PKM_KERNEL;
 const { startKernel, uiShell } = await import("../../realbrowser/tests/support/kernel.mjs");
 const { chromium } = await import(process.env.PKM_PLAYWRIGHT);
-const { catalog } = await import("../dist/index.js"), bytes = catalog().flatMap(p => p.files).reduce((n, f) => n + f.bytes, 0);
+const { modelOf, partsOf } = await import("../dist/index.js"), bytes = partsOf(modelOf("matcha")).flatMap(p => p.files).reduce((n, f) => n + f.bytes, 0);
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), scratch = path.resolve(process.argv[2]), root = path.join(scratch, "root");
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, f, ms = 60_000) => { for (const end = Date.now() + ms; ;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error(`no ${what}`); await wait(10); } };
 const k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell]);
@@ -21,7 +21,7 @@ try {
   console.log("setup:", status.state, step.state, bytes);
   if (step.state !== "done") {
     const began = Date.now();
-    await cap("pkm.setup", "run", { step: "voice", confirmBytes: bytes }, { userAction: true });
+    await cap("pkm.setup", "run", { step: "voice", choice: "matcha", confirmBytes: bytes }, { userAction: true });
     await until("the voice", async () => { const s = (await cap("pkm.setup", "status")).steps[0]; if (s.state === "failed") throw new Error(JSON.stringify(s)); return s.state === "done"; }, 600_000);
     console.log("downloaded and checked in", ((Date.now() - began) / 1000).toFixed(1), "s");
   }

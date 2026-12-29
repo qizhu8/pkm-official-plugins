@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.0-beta.4
+
+- **Talk with a Chat that has Allow All**: PKM offers to ask you first, with one click, before the call opens. Until now the page opened and then refused.
+- A new call closes the tab of the one before, where the browser allows it.
+
+## 0.3.0-beta.3
+
+- The progress of a download is in the row of the language you get, not in the one in use. A second one that fails says so.
+- The sentences on the pages are plainer.
+
+## 0.3.0-beta.2
+
+- **Not so loud.** The volume begins at 60 % (also for you, if you never changed it), and all voices are about equally loud now: before, one could
+  be 10 dB louder than the next. The volume counts in calls too.
+- **Hear what you change**: after moving the volume or the speed, or choosing a voice, PKM says one short sentence.
+- **Test the microphone**, in Settings › Voice and before a call: choose it, see how loud you are, say a sentence, read what PKM understood, hear
+  yourself once. When nothing arrives, it says why and where to change it. In a call a small bar shows that PKM hears you.
+- PKM offers once, in one sentence, to tell you when something needs you or is finished.
+- **Downloads start on Windows and macOS** from PKM's Set up too: it could show the size for another kind of computer, and then nothing began.
+  A size that is about right needs no new question. When the network or the company blocks the download, PKM says so.
+
+## 0.3.0
+
+- **More languages.** Listening: Japanese, Korean and Cantonese, or 25 languages of Europe. Speaking: 31 languages, among them Japanese, Korean,
+  French, Spanish, German and Russian. Chinese and English stay the default; what you have installed stays.
+- **Two lists in Settings › Voice and in Talk**: choose by language, see the size, get, use, remove. Also during a call.
+- **Each sentence gets a voice that speaks its language**, also from the voices of Windows and macOS. Before, Japanese was read by the Chinese
+  voice and French by the English one. Without such a voice PKM says so.
+- "Say something" speaks the language of the page.
+
 ## 0.2.0
 
 - **Talk**: a voice call with a Chat or a Chatroom room, on a page in your browser. Hold a button, or hands-free. PKM answers sentence by

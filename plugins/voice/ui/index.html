@@ -19,13 +19,22 @@
     .vo-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--pkm-gap-s); align-items: center; cursor: pointer; }
     .vo-switch > small { grid-column: 2; }
     .vo-chats { display: grid; gap: 6px; min-width: 0; }
-    .vo-list:empty { display: none; }
+    .vo-list:empty, #sampled:empty { display: none; }
     .vo-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
     .vo-list > li { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
     .vo-now { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; border-top: 1px solid var(--pkm-border); padding-top: var(--pkm-gap-m); }
     .vo-times { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; }
     .vo-times input { min-width: 0; }
     input[type="range"] { width: 100%; }
+    .vm-list { display: grid; gap: var(--pkm-gap-m); margin: 0; padding: 0; list-style: none; min-width: 0; }
+    .vm-list > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--pkm-gap-s); min-width: 0; }
+    .vm-text { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+    .vm-text p { margin: 4px 0 0; }
+    .vm-do { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
+    .vm-more > summary { cursor: pointer; width: fit-content; }
+    .vm-offer { display: flex; align-items: center; gap: var(--pkm-gap-m); flex-wrap: wrap; }
+    .vo-link { user-select: all; overflow-wrap: anywhere; }
+    .vo-link:empty { display: none; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -37,6 +46,7 @@
         <span id="chip" class="pkm-chip"></span>
       </div>
       <div class="vo-stack">
+        <div id="offer" class="pkm-card vo-card vm-offer" hidden></div>
         <div class="pkm-card vo-stack vo-card">
           <label class="vo-switch"><input id="on" type="checkbox" role="switch"><strong data-i18n="vo.on"></strong><small class="pkm-muted" data-i18n="vo.on.text"></small></label>
           <p id="where" role="status"></p>
@@ -54,6 +64,18 @@
             <button id="pause" class="pkm-btn"></button>
             <button id="stop" class="pkm-btn" data-i18n="vo.stop"></button>
           </div>
+        </div>
+        <div class="pkm-card vo-stack vo-card">
+          <h3 data-i18n="vm.voice"></h3>
+          <ul id="voices"></ul>
+          <p class="pkm-muted" data-i18n="vm.voice.text"></p>
+        </div>
+        <div class="pkm-card vo-stack vo-card">
+          <h3 data-i18n="vm.listen"></h3>
+          <ul id="listens"></ul>
+          <p class="pkm-muted" data-i18n="vm.listen.text"></p>
+          <div class="vo-row"><button id="mictest" class="pkm-btn" data-i18n="mt.open"></button><span id="micOpened" class="pkm-muted vo-grow" role="status"></span></div>
+          <p id="micLink" class="vo-link pkm-muted"></p>
         </div>
         <div id="whatCard" class="pkm-card vo-stack vo-card">
           <h3 data-i18n="vo.what"></h3>
@@ -75,12 +97,12 @@
           <h3 data-i18n="vo.how"></h3>
           <div class="pkm-form-row">
             <label><span data-i18n="vo.where"></span><select id="place" class="pkm-select"></select></label>
-            <label><span data-i18n="vo.voice"></span><select id="voice" class="pkm-select"></select></label>
           </div>
           <div class="pkm-form-row">
-            <label><span id="speedLabel" data-i18n="vo.speed"></span><input id="speed" type="range" min="0.6" max="2" step="0.1"></label>
-            <label><span id="volumeLabel" data-i18n="vo.volume"></span><input id="volume" type="range" min="0.1" max="1" step="0.1"></label>
+            <label><span><span id="speedLabel" data-i18n="vo.speed"></span> <span id="speedNow" class="pkm-muted"></span></span><input id="speed" type="range" min="0.6" max="2" step="0.1"></label>
+            <label><span><span id="volumeLabel" data-i18n="vo.volume"></span> <span id="volumeNow" class="pkm-muted"></span></span><input id="volume" type="range" min="0.1" max="1" step="0.05"></label>
           </div>
+          <p id="sampled" class="pkm-muted" role="status"></p>
           <div class="vo-row">
             <label class="vo-row"><input id="quiet" type="checkbox" role="switch"><span data-i18n="vo.quiet"></span></label>
             <span class="vo-times">
@@ -92,19 +114,10 @@
           <p class="pkm-muted" data-i18n="vo.quiet.text"></p>
           <p id="mic" class="pkm-muted"></p>
         </div>
-        <div class="pkm-card vo-stack vo-card">
-          <h3 data-i18n="vo.local"></h3>
-          <p class="pkm-muted" data-i18n="vo.local.text"></p>
-          <div class="vo-row"><span id="localState" class="vo-grow"></span><button id="get" class="pkm-btn"></button><button id="removeVoice" class="pkm-btn" data-i18n="vo.local.remove"></button></div>
-        </div>
-        <div class="pkm-card vo-stack vo-card">
-          <h3 data-i18n="vo.listen"></h3>
-          <p class="pkm-muted" data-i18n="vo.listen.text"></p>
-          <div class="vo-row"><span id="listenState" class="vo-grow"></span><button id="getListen" class="pkm-btn"></button><button id="removeListen" class="pkm-btn" data-i18n="vo.local.remove"></button></div>
-        </div>
       </div>
     </div>
   </div>
+  <script src="models.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

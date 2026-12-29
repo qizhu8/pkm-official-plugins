@@ -9,7 +9,7 @@ during a call you started.
 ## Set up
 
 1. Install **Voice** (Settings › Plugins). Nothing is said until you switch it on.
-2. Settings › Voice › **Let PKM speak**, then **Say something**.
+2. Settings › Voice › **Let PKM speak**, then **Say something**. When you change the volume, the speed or the voice, you hear a short sentence at once.
 
 | PKM runs on | Who speaks |
 | --- | --- |
@@ -19,8 +19,29 @@ during a call you started.
 
 A sentence is never said by two computers.
 
-**Local voice** (optional, about 150 MB): one voice for Chinese, English and both in one sentence. Get it if the computer has no voice
-for your language, or if you like it better.
+## Languages
+
+Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. Choose by language; **Get it** shows the size and
+uses the model at once. They are in Talk too.
+
+| Speaks | Download | |
+| --- | --- | --- |
+| the languages of your computer's own voices (Windows, macOS) | none | more languages: add a voice in the system's settings |
+| Chinese, English, both in one sentence | 137 MB | Matcha |
+| Japanese, Korean, French, Spanish, German, English, Italian, Portuguese, Russian and 22 more; **no Chinese** | 145 MB | Supertonic 3; it has [rules for its use](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) |
+
+| Understands | Download | Memory in a call |
+| --- | --- | --- |
+| Chinese, English, both in one sentence | 176 MB | 0.6 GB | 
+| Japanese, Korean, Cantonese, Chinese, English | 240 MB | 0.5 GB |
+| English, French, Spanish, German, Italian, Portuguese, Russian and 18 more languages of Europe | 672 MB | 1.2 GB |
+
+(The first download of each kind brings 12 to 14 MB more that all share.)
+
+- **Speaking**: you can have several. Each sentence goes to a voice that speaks its language: first the one in use, else another one that is there.
+  A Chinese sentence with English words stays with one voice. If nobody speaks the language, the page says so and the sentence is only shown.
+- **Understanding**: one is used at a time. Changing it works during a call.
+- Languages are recognized by script and by frequent words. Two or three words alone can be taken for English.
 
 ## Talk: a call
 
@@ -31,8 +52,10 @@ for your language, or if you like it better.
 4. Hold the button (or the space bar) and talk. Or switch on **Hands-free**: then PKM notices when you have finished.
 5. PKM answers aloud, in two or three sentences. The rest is on the screen. Talk over it and it stops at once.
 
-- **To be heard**, PKM needs a speech model: *Get it* in Talk (about 180 to 190 MB). Without it you type and hear the answers. PKM on a
-  server also needs the local voice.
+- **To be heard**, PKM needs a speech model: *Get it* in Talk (176 MB or more, by language). Without it you type and hear the answers. PKM on a
+  server also needs a downloaded voice.
+- **Test the microphone** (before the call, or in Settings › Voice): choose it, see whether you are loud enough, say one sentence, and read what PKM
+  understood. You can play your sentence once; it is not stored. If nothing arrives, the page says what to do. In a call a small bar shows your level.
 - **A Chat**: what you say becomes your message in it, marked with a microphone. It uses its tools as always.
 - **A room**: what you say is posted as your message. The answer of the member you chose, or whose name you say first, is read aloud.
   Without the button you see for a moment what will be posted, and can take it back.
@@ -65,19 +88,25 @@ that button). Code, tables and formulas are named, not read. Links and markup ar
 - Anyone near your loudspeaker hears it.
 - Agents and other plugins cannot start a call, open the microphone, make PKM read a text, switch the voice on, or lift the silence.
 - The voice runs only while it is needed and ends one to two minutes later.
-- Settings › Voice › **Remove it** deletes the local voice, or listening.
+- Settings › Voice › **Remove** deletes a model.
 - The call page is served on this computer only (127.0.0.1). Its address works once.
 
 ## For developers
 
-`pkm.speech` v1, for any plugin: `synthesize { text, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms }`, `transcribe { blob | base64 }`
-(WAV, 16 bit) → `{ text, ms, tookMs }`, or as a duplex call: 16 kHz mono sound in, lines `{ ev: "start" | "partial" | "final", text? }` out;
-`voices`, and `status` → `{ ready, languages, local, transcribe }`.
+`pkm.speech` v1, for any plugin: `synthesize { text, lang?, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms }`, `transcribe { blob | base64 }`
+(WAV, 16 bit) → `{ text, lang?, ms, tookMs }`, or as a duplex call: 16 kHz mono sound in, lines `{ ev: "start" | "partial" | "final", text? }` out;
+`voices`, and `status` → `{ ready, languages, local, transcribe, listens }`
+(`languages` can be spoken, `listens` can be understood; codes like `fr`).
 
 `pkm.voice` v1 `announce { text, kind?: "needs" | "failed" | "done" | "say", key? }` → `{ state }`: `queued`, `waiting-for-you` (the user is
 asked, once), `blocked`, `off`, `silent`, `quiet`, `limited`, or `known` (the same `key` within ten minutes). Everything else in
 `pkm.voice` is for the user and PKM's windows.
 
-What is downloaded, and its licence: sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); for listening X-ASR zh-en (Apache-2.0) and Silero VAD (MIT); the voice Matcha-TTS zh-en by dengcunqin and its
-vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0). `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call.
+What is downloaded, by whom, and its licence (also in **Details** of each row): sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); X-ASR zh-en
+(Apache-2.0); SenseVoice Small by FunAudioLLM, Alibaba Group (FunASR Model License 1.1); Parakeet TDT 0.6B v3 by NVIDIA (CC-BY-4.0);
+Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
+Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
+`node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
+`bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
+`bench/microphone.mjs` how loud a speaker must be.
 [DESIGN.md](DESIGN.md) has the decisions.

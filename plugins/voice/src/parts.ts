@@ -1,16 +1,18 @@
 /**
- * What the local voice and listening need besides the plugin: a runtime for this computer, the voice with its word lists,
- * the recognizer and the voice detector. Fixed files (address, size, SHA-256) from the hosts in the manifest, fetched only
- * by the user's click in Set up, checked, and removable. Nothing is uploaded: speaking and listening happen on this computer.
+ * The models for listening and speaking, and the parts each needs: a runtime for this computer (shared), the voice detector,
+ * the model. Fixed files (address, size, SHA-256) from the hosts in the manifest, fetched only by the user's click, checked,
+ * and removable. Nothing is uploaded: speaking and listening happen on this computer.
  */
 import type { PluginContext } from "@pkm/sdk";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
+import type { Lang } from "./core/language.js";
+import type { Paths } from "./engine/main.js";
 
 export interface PartFile { name: string; url: string; bytes: number; sha256: string; /** A package (.tgz): these files are taken out of it, the package itself is not kept. */ unpack?: RegExp }
-export interface Part { id: "runtime" | "tts" | "asr" | "vad"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
+export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "tts" | "supertonic"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
 
 const hf = (repo: string, revision: string) => (name: string, bytes: number, sha256: string, from = name): PartFile => ({ name, bytes, sha256, url: `https://huggingface.co/${repo}/resolve/${revision}/${from}` });
 const RUNTIME = "2.0.4";
@@ -23,6 +25,9 @@ const RUNTIMES: Record<string, [bytes: number, sha256: string]> = {
   "darwin-x64": [12_045_255, "59357df99ecbb1ce6a665fd6e848ef8c73336e7c934e8b0078b64dbe2f5df05f"],
 };
 const asr = hf("csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", "ce812cc05d858539a68dd42e86f4fd7a9ce1acf0");
+const sensevoice = hf("csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", "2365baeacb507f821a0c8120fcee3d484dba7a07");
+const parakeet = hf("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "1b9656b62082e659d631466eedad15e7fa75b2e0");
+const supertonic = hf("csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11", "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4");
 const silero = hf("onnx-community/silero-vad", "e71cae966052b992a7eca6b17738916ce0eca4ec");
 const matcha = hf("csukuangfj/matcha-icefall-zh-en", "fbe59d77057428c32111d5f3ea4ed67a7d440c61");
 const vocoder = hf("csukuangfj/sherpa-onnx-vocoders", "ba83e216a24b2b756cccd01291cbd9953ba46079");
@@ -45,20 +50,54 @@ export function catalog(platform = platformOf()): Part[] {
       asr("decoder-epoch-99-avg-1.onnx", 11_309_084, "a9fe7c320337e6f510809c028a8accf074d45f42aab852e2d29830babc41a3f9"),
       asr("joiner-epoch-99-avg-1.int8.onnx", 2_581_422, "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3"),
       asr("tokens.txt", 58_806, "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c")] },
+    { id: "sensevoice", version: "small-2024-07-17", name: "SenseVoice Small (int8)", licence: "FunASR Model License 1.1", source: "https://github.com/FunAudioLLM/SenseVoice", files: [
+      sensevoice("model.int8.onnx", 239_233_841, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"),
+      sensevoice("tokens.txt", 315_894, "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc")] },
+    { id: "parakeet", version: "tdt-0.6b-v3", name: "Parakeet TDT 0.6B v3 (int8)", licence: "CC-BY-4.0", source: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3", files: [
+      parakeet("encoder.int8.onnx", 653_312_901, "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f"),
+      parakeet("decoder.int8.onnx", 11_845_274, "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"),
+      parakeet("joiner.int8.onnx", 6_355_277, "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"),
+      parakeet("tokens.txt", 93_939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d")] },
+    { id: "supertonic", version: "3-2026-05-11", name: "Supertonic 3 (int8)", licence: "OpenRAIL-M", source: "https://huggingface.co/Supertone/supertonic-3", files: [
+      supertonic("duration_predictor.int8.onnx", 3_700_147, "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"),
+      supertonic("text_encoder.int8.onnx", 36_416_150, "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"),
+      supertonic("vector_estimator.int8.onnx", 78_400_833, "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd"),
+      supertonic("vocoder.int8.onnx", 25_991_073, "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152"),
+      supertonic("tts.json", 8_253, "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"),
+      supertonic("unicode_indexer.bin", 262_144, "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"),
+      supertonic("voice.bin", 517_168, "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8")] },
     { id: "vad", version: "silero-5", name: "Silero VAD", licence: "MIT", source: "https://github.com/snakers4/silero-vad", files: [
       silero("model.onnx", 2_243_022, "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808", "onnx/model.onnx")] },
   ];
 }
 export type Use = "voice" | "listen";
-const NEEDS: Record<Use, Part["id"][]> = { voice: ["runtime", "tts"], listen: ["runtime", "asr", "vad"] };
-/** The parts of one step of Set up. Both share the runtime. */
-export const partsFor = (use: Use, platform = platformOf()) => catalog(platform).filter(p => NEEDS[use].includes(p.id));
+/** A model the user can choose. The first of each use is the default. */
+export interface Model {
+  id: "x-asr" | "sense-voice" | "parakeet" | "matcha" | "supertonic"; use: Use;
+  /** What it understands or speaks, the most asked for first. */
+  languages: Lang[];
+  part: Part["id"]; by: string; licenceUrl: string;
+  /** The licence limits what it may be used for, and whoever passes it on has to say so: shown before the download. */
+  limits?: boolean;
+}
+export const MODELS: readonly Model[] = [
+  { id: "x-asr", use: "listen", part: "asr", languages: ["zh", "en"], by: "X-ASR", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
+  { id: "sense-voice", use: "listen", part: "sensevoice", languages: ["ja", "ko", "yue", "zh", "en"], by: "FunAudioLLM, Alibaba Group", licenceUrl: "https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE" },
+  { id: "parakeet", use: "listen", part: "parakeet", by: "NVIDIA", licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
+    languages: ["en", "fr", "es", "de", "it", "pt", "ru", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "mt"] },
+  { id: "matcha", use: "voice", part: "tts", languages: ["zh", "en"], by: "dengcunqin", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
+  { id: "supertonic", use: "voice", part: "supertonic", by: "Supertone", licenceUrl: "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE", limits: true,
+    languages: ["ja", "ko", "fr", "es", "de", "en", "it", "pt", "ru", "ar", "hi", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "tr", "vi", "id"] },
+];
+export const modelOf = (id: unknown) => MODELS.find(m => m.id === id);
+export const partsOf = (m: Model, platform = platformOf()) => catalog(platform).filter(p => p.id === "runtime" || p.id === m.part || m.use === "listen" && p.id === "vad");
 /** Whether there is a runtime for this kind of computer at all. */
 export const possible = (platform = platformOf()) => catalog(platform).some(p => p.id === "runtime");
 /** Where the parts are, when all are there. */
-export function pathsFor(ctx: PluginContext, use: Use): Record<string, string> | null {
-  const parts = partsFor(use);
-  return possible() && parts.every(p => installed(ctx, p)) ? Object.fromEntries(parts.map(p => [p.id, folderOf(ctx, p)])) : null;
+export function pathsFor(ctx: PluginContext, m: Model): Paths | null {
+  const parts = partsOf(m), at = (id: Part["id"]) => folderOf(ctx, parts.find(p => p.id === id)!);
+  if (!possible() || !parts.every(p => installed(ctx, p))) return null;
+  return m.use === "voice" ? { runtime: at("runtime"), tts: { kind: m.id as "matcha", dir: at(m.part) } } : { runtime: at("runtime"), vad: at("vad"), asr: { kind: m.id as "x-asr", dir: at(m.part) } };
 }
 export const bytesOf = (parts: Part[]) => parts.reduce((n, p) => n + p.files.reduce((m, f) => m + f.bytes, 0), 0);
 export const mb = (bytes: number) => Math.round(bytes / 1e6);
@@ -77,21 +116,27 @@ export function* untar(tar: Buffer): Generator<{ name: string; data: Buffer }> {
     const name = text(0, 100);
     if (!name) return;
     const size = parseInt(text(124, 12).trim() || "0", 8), type = text(156, 1), prefix = text(257, 5) === "ustar" ? text(345, 155) : "";
-    if (!Number.isSafeInteger(size) || at + 512 + size > tar.length) throw new Error("the package is damaged");
+    if (!Number.isSafeInteger(size) || at + 512 + size > tar.length) throw Object.assign(new Error("the package is damaged"), { code: "DAMAGED" });
     if (type === "" || type === "0") yield { name: prefix ? `${prefix}/${name}` : name, data: tar.subarray(at + 512, at + 512 + size) };
     at += 512 + Math.ceil(size / 512) * 512;
   }
 }
 
 export interface Fetched { signal: AbortSignal; report(done: number, total: number): void; fetch?: typeof fetch }
-/** Fetch what is missing. A part is there completely, or not at all. */
-export async function install(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch }: Fetched): Promise<void> {
+let installing: Promise<unknown> = Promise.resolve();
+/** Fetch what is missing. A part is there completely, or not at all. One after the other: two models share parts. */
+export function install(ctx: PluginContext, parts: Part[], how: Fetched): Promise<void> {
+  const work = installing.then(() => { how.signal.throwIfAborted(); return fetchAll(ctx, parts, how); });
+  installing = work.catch(() => undefined);
+  return work;
+}
+async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch }: Fetched): Promise<void> {
   const missing = parts.filter(p => !installed(ctx, p)), total = bytesOf(missing);
   if (!missing.length) return;
   fs.mkdirSync(home(ctx), { recursive: true });
   try {
     const disk = fs.statfsSync(home(ctx)), free = disk.bavail * disk.bsize;
-    if (free < total + 300e6) throw Object.assign(new Error(`Not enough disk space: ${mb(total)} MB are needed, ${mb(free)} MB are free.`), { code: "SPACE" });
+    if (free < total + 300e6) throw Object.assign(new Error(`Not enough disk space: ${mb(total)} MB are needed, ${mb(free)} MB are free.`), { code: "SPACE", need: mb(total), free: mb(free) });
   } catch (error) { if ((error as { code?: string }).code === "SPACE") throw error; }
   let done = 0;
   for (const part of missing) {
@@ -101,7 +146,9 @@ export async function install(ctx: PluginContext, parts: Part[], { signal, repor
     try {
       for (const file of part.files) {
         const response = await get(file.url, { signal, redirect: "follow" });
-        if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}): ${file.name}`);
+        // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
+        if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
+        if (!response.ok || !response.body) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
         const to = path.join(stage, file.name), out = fs.openSync(to, "w", 0o600), hash = createHash("sha256");
         let size = 0;
         try {
@@ -113,7 +160,7 @@ export async function install(ctx: PluginContext, parts: Part[], { signal, repor
             report(done, total);
           }
         } finally { fs.closeSync(out); }
-        if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw new Error(`${file.name} is not the published file. It was thrown away.`);
+        if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw Object.assign(new Error(`${file.name} is not the published file. It was thrown away.`), { code: "DAMAGED" });
         if (file.unpack) {
           for (const entry of untar(gunzipSync(fs.readFileSync(to), { maxOutputLength: 200e6 }))) if (file.unpack.test(entry.name)) fs.writeFileSync(path.join(stage, path.basename(entry.name)), entry.data, { mode: 0o700 });
           fs.rmSync(to);
@@ -132,13 +179,14 @@ function sweep(ctx: PluginContext, parts: Part[]) {
   const keep = new Set(parts.map(p => path.basename(folderOf(ctx, p))));
   for (const name of fs.readdirSync(home(ctx))) if (!keep.has(name) && parts.some(p => name.startsWith(`${p.id}-`))) fs.rmSync(path.join(home(ctx), name), { recursive: true, force: true });
 }
-/** Removes what only this use needs. */
-export async function remove(ctx: PluginContext, use: Use): Promise<void> {
-  const other = pathsFor(ctx, use === "voice" ? "listen" : "voice");
-  for (const part of partsFor(use)) {
-    if (other?.[part.id]) continue;
+/** Removes what only this model needs. */
+export async function remove(ctx: PluginContext, m: Model): Promise<void> {
+  const others = MODELS.filter(x => x !== m && pathsFor(ctx, x)).flatMap(x => partsOf(x).map(p => p.id));
+  for (const part of partsOf(m)) {
+    if (others.includes(part.id)) continue;
     const folder = folderOf(ctx, part);
     await ctx.call("pkm.gc", "release", { path: `voice/${path.basename(folder)}` }).catch(() => undefined);
-    fs.rmSync(folder, { recursive: true, force: true });
+    // On Windows a file is locked until the process that had it is really gone.
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }

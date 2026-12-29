@@ -3,7 +3,7 @@
  * about what is missing in it. Nothing is changed; the only thing that is pressed is "next".
  */
 import type { DesktopTask } from "./desktop.js";
-import { isElement, nameOf, type Element, type Page } from "./routine.js";
+import { flat, isElement, nameOf, type Element, type Page } from "./routine.js";
 import type { Web } from "./web.js";
 
 const PAGES = 40, STILL_MS = 400, COMES_MS = 10_000;
@@ -19,8 +19,18 @@ export const nextOf = (page: Page): Element | undefined => page.elements.find(e 
 /** "1–50 of 213": there is more, also when no button is found for it. */
 export const more = (text: string) => [...text.matchAll(/(\d[\d,.]*)\s*[-–—]\s*(\d[\d,.]*)\s*(?:of|\/|，?共)\s*(\d[\d,.]*)/gi)].some(m => { const [, to, all] = [m[1], m[2], m[3]].map(n => Number(n.replace(/[,.]/g, ""))); return to < all; });
 
-export async function readList(task: DesktopTask, web: Web, url: string): Promise<{ lines: string[]; whole: boolean }> {
-  const lines: string[] = [], step = task.begins(web.plan.url, "open");
+/** `whole`: it was read to its end. */
+export interface Listed { lines: string[]; whole: boolean }
+/** `part` in `line` as a whole word: "north" is not in "north-2". */
+export function listedIn(line: string, part: string): boolean {
+  const [a, b] = [flat(line), flat(part)], joined = /[\p{L}\p{N}_-]/u;
+  if (!b) return false;
+  for (let i = a.indexOf(b); i >= 0; i = a.indexOf(b, i + 1)) if (!joined.test(a[i - 1] ?? "") && !joined.test(a[i + b.length] ?? "")) return true;
+  return false;
+}
+
+export async function readList(task: DesktopTask, web: Web, url: string, says: string): Promise<Listed> {
+  const lines: string[] = [], step = task.begins(says, "open");
   const r = await web.open(url);
   if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
   /** As it is when nothing changes any more. */

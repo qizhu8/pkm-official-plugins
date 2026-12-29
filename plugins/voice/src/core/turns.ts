@@ -7,21 +7,35 @@
  * 3; with 500 ms it would cut 12. While PKM itself speaks, a voice must last longer before it counts as talking
  * over it: what the echo cancellation leaves of PKM's own voice must not stop it.
  */
+import { type Lang, languageOf } from "./language.js";
+
 export interface TurnOptions { startMs: number; bargeMs: number; shortMs: number; endMs: number; longMs: number; /** A first look at the words this long into a pause. */ peekMs: number }
 export const TURN: TurnOptions = { startMs: 90, bargeMs: 220, shortMs: 700, endMs: 1100, longMs: 1400, peekMs: 220 };
 export type TurnEvent = "start" | "peek" | "end";
 
-const OPEN_ZH = /(?:[，、：；]|和|跟|与|以及|还有|然后|因为|所以|但是|不过|如果|而且|或者|就是|那个|这个|的|呃|嗯)$/;
-const OPEN_EN = /(?:[,:;]|\b(?:and|or|but|so|because|if|then|the|a|an|to|of|for|with|that|which|is|are|in|on|at|um|uh))$/i;
+/** Words after which more must come, by language: "and", "because", an article. */
+const OPEN: Record<Lang, RegExp> = {
+  zh: /(?:[，、：；]|和|跟|与|以及|还有|然后|因为|所以|但是|不过|如果|而且|或者|就是|那个|这个|的|呃|嗯)$/,
+  ja: /(?:[、：]|けど|けれど|から|ので|のに|たら|なら|って|とか|そして|それで|でも|しかし|えっと|あの|は|が|を|に|で|と|の|も|て)$/,
+  ko: /(?:,|그리고|그래서|그런데|하지만|그러나|왜냐하면|또는|는데|지만|니까|하고|이고|음|어)$/,
+  en: words("and|or|but|so|because|if|then|the|a|an|to|of|for|with|that|which|is|are|in|on|at|um|uh"),
+  fr: words("et|ou|mais|donc|car|parce|que|qui|si|le|la|les|un|une|des|de|du|à|au|aux|pour|avec|dans|sur|est|sont|euh"),
+  es: words("y|e|o|pero|porque|que|si|el|la|los|las|un|una|de|del|al|para|con|en|por|es|son|eh"),
+  de: words("und|oder|aber|weil|dass|wenn|der|die|das|den|dem|ein|eine|einen|mit|für|von|im|zum|zur|ist|sind|äh|ähm"),
+  it: words("e|o|ma|perché|che|se|il|lo|la|i|gli|le|un|una|di|del|della|per|con|in|su|è|sono|ehm"),
+  pt: words("e|ou|mas|porque|que|se|o|os|as|um|uma|de|do|da|para|com|em|no|na|por|é|são"),
+  ru: words("и|или|но|а|что|если|потому|чтобы|в|на|с|к|для|от|из|по|это|э"),
+};
+function words(list: string): RegExp { return new RegExp(`(?:[,:;]|(?<!\\p{L})(?:${list}))$`, "iu"); }
 /** How long the pause must be after these words. */
 export function pauseFor(words: string, o: TurnOptions = TURN): number {
   const text = words.trim();
   if (!text) return o.endMs;
-  const bare = text.replace(/[。.！!？?…\s]+$/, "");
-  if (OPEN_ZH.test(text) || OPEN_EN.test(text) || OPEN_ZH.test(bare) || OPEN_EN.test(bare)) return o.longMs;
+  const bare = text.replace(/[。.！!？?…؟۔।\s]+$/, ""), lang = languageOf(text), open = OPEN[lang === "yue" ? "zh" : lang] ?? /[,;:]$/;
+  if (open.test(text) || open.test(bare) || /^(?:zh|yue|ja|ko)$/.test(lang) && OPEN.en.test(bare)) return o.longMs;
   // Short ones are often a beginning ("Well.", "那个。"); the recognizer ends everything with a full stop.
-  const size = (bare.match(/[\u4e00-\u9fff]|[A-Za-z']+/g) ?? []).length;
-  return /[。.！!？?]$/.test(text) && size >= 5 ? o.shortMs : o.endMs;
+  const size = (bare.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{M}'’]+/gu) ?? []).length;
+  return /[。.！!？?؟۔।]$/.test(text) && size >= (lang === "ko" ? 3 : 5) ? o.shortMs : o.endMs;
 }
 
 export class TurnTaker {

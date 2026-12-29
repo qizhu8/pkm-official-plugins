@@ -3,7 +3,7 @@
 // this page only while the button is down.
 (() => {
   const $ = id => document.getElementById(id), t = (key, vars) => PKM.t(key, vars);
-  const S = { ws: null, who: null, state: "off", mode: "hold", muted: false, ear: false, voice: false, ended: false, began: 0, usage: null, lines: new Map(), held: false };
+  const S = { testing: false, rec: null, ws: null, who: null, state: "off", mode: "hold", muted: false, ear: false, voice: false, ended: false, began: 0, usage: null, lines: new Map(), held: false };
   let session = null, code = new URLSearchParams(location.hash.slice(1)).get("c"), tries = 0;
   // Used once, then it is nobody's: not in the history, not in a bookmark.
   if (code) history.replaceState(null, "", location.pathname);
@@ -34,20 +34,101 @@
 
   // ---- microphone -----------------------------------------------------------------------------------------------------
   let stream = null, mic = null, trailing = null;
-  const wants = () => S.ear && !S.muted && !S.ended && (S.mode === "free" || S.held);
-  const tell = () => mic?.port.postMessage({ on: wants(), keep: S.mode === "hold" && !S.muted });
+  const wants = () => S.ear && !S.testing && !S.muted && !S.ended && (S.mode === "free" || S.held);
+  const tell = () => mic?.port.postMessage({ on: wants() || !!S.rec, keep: !S.testing && S.mode === "hold" && !S.muted });
   async function openMic() {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error(t("ca.mic.none"));
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("", "NotFoundError");
+    // The browser itself brings a quiet voice up (autoGainControl); more than that did not help PKM to understand.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, ...(chosen() ? { deviceId: { ideal: chosen() } } : {}) } });
     await audio.audioWorklet.addModule("call-mic.js");
     mic = new AudioWorkletNode(audio, "mic");
-    mic.port.onmessage = e => { send(null, e.data.pcm); if (e.data.loud !== undefined) $("ring").style.setProperty("--loud", Math.min(1, e.data.loud * 2).toFixed(2)); };
+    mic.port.onmessage = e => {
+      if (e.data.pcm) return S.testing ? record(e.data.pcm) : send(null, e.data.pcm);
+      if (S.testing) return listenTo(e.data);
+      if (!S.muted) level.add(e.data);
+      if (wants()) $("ring").style.setProperty("--loud", Math.min(1, e.data.loud * 2).toFixed(2));
+    };
     // Its output is silence; without a way to the loudspeaker a browser may not run it.
     audio.createMediaStreamSource(stream).connect(mic).connect(audio.destination);
     // Pulled out, or taken away in the browser's settings.
-    stream.getAudioTracks()[0].addEventListener("ended", () => { if (!S.ended) { closeMic(); problem(t("ca.mic.lost")); render(); } });
+    stream.getAudioTracks()[0].addEventListener("ended", () => { if (S.testing) { closeMic(); hint(t("ca.mic.lost.test")); render(); } else if (!S.ended) { closeMic(); problem(t("ca.mic.lost")); render(); } });
   }
-  function closeMic() { stream?.getTracks().forEach(x => x.stop()); mic?.disconnect(); stream = mic = null; }
+  function closeMic() { stream?.getTracks().forEach(x => x.stop()); mic?.disconnect(); stream = mic = null; level.clear(); }
+  const level = MicLevel.meter($("bar"), $("word"), w => t(`mt.is.${w}`));
+  /** The microphone chosen here, for the next call too. */
+  function chosen() { try { return localStorage.getItem("pkm.mic") ?? ""; } catch { return ""; } }
+  const system = () => /win/i.test(navigator.platform) ? "win" : /mac/i.test(navigator.platform) ? "mac" : "other";
+  /** Why there is no microphone, and the way to it. The browser's own words are for the console. */
+  function whyNoMic(error) {
+    console.warn("[voice] microphone:", error?.name, error?.message);
+    if (error?.name === "NotAllowedError" || error?.name === "SecurityError") return /system/i.test(error.message) ? t(`ca.mic.system.${system()}`) : t("ca.mic.denied");
+    return t(error?.name === "NotReadableError" || error?.name === "AbortError" ? "ca.mic.busy" : error?.name === "NotFoundError" || !navigator.mediaDevices ? "ca.mic.none" : "ca.mic.failed");
+  }
+
+  // ---- trying the microphone, before a call ---------------------------------------------------------------------------
+  const testLevel = MicLevel.meter($("testBar"), $("testWord"), w => t(`mt.is.${w}`)), LONGEST = 12;
+  let mine = null, asked = 0;
+  const hint = text => { $("hint").textContent = text ?? ""; $("hint").hidden = !text; };
+  const deaf = () => t("mt.nothing", { way: t(`mt.way.${system()}`) });
+  async function openTest() {
+    S.testing = true; problem(""); hint(""); $("result").textContent = ""; mine = null;
+    render();
+    audio = new AudioContext(); next = 0; void audio.resume();
+    await useMic();
+  }
+  async function useMic() {
+    closeMic(); testLevel.clear(); hint("");
+    try { await openMic(); } catch (error) { closeMic(); hint(whyNoMic(error)); }
+    // Their names are told only after the browser gave one.
+    const list = (await navigator.mediaDevices?.enumerateDevices().catch(() => []) ?? []).filter(d => d.kind === "audioinput" && d.label), now = stream?.getAudioTracks()[0]?.getSettings().deviceId;
+    $("mics").replaceChildren(...(list.length ? list : [{ deviceId: "", label: "–" }]).map(d => Object.assign(document.createElement("option"), { value: d.deviceId, textContent: d.label })));
+    if (list.some(d => d.deviceId === now)) $("mics").value = now;
+    render();
+  }
+  function listenTo(l) {
+    testLevel.add(l);
+    // Exact silence: switched off at the headset, or by the system.
+    if (testLevel.silentFor > 2) { if ($("hint").hidden) { S.deaf = true; hint(deaf()); } } else if (S.deaf && testLevel.silentFor === 0) { S.deaf = false; hint(""); }
+    const r = S.rec;
+    if (!r) return;
+    r.levels.push(MicLevel.db(l.rms)); if (l.loud > 0.985) r.clipped++;
+    const speech = MicLevel.judge(r.levels, 0), room = [...r.levels].sort((a, b) => a - b)[Math.floor(r.levels.length * 0.1)];
+    if (speech && r.levels.at(-1) > room + 10) r.lastWord = r.levels.length;
+    // A second and a half of quiet after some speech: the sentence is over.
+    if (r.lastWord && (r.levels.length - r.lastWord) * 0.032 > 1.5 || r.levels.length * 0.032 > LONGEST) recorded();
+  }
+  function record(pcm) { S.rec?.parts.push(new Int16Array(pcm)); }
+  function recorded() {
+    const r = S.rec;
+    if (!r) return;
+    S.rec = null; tell();
+    const word = MicLevel.judge(r.levels, r.clipped), all = new Int16Array(r.parts.reduce((n, p) => n + p.length, 0));
+    r.parts.reduce((at, p) => { all.set(p, at); return at + p.length; }, 0);
+    if (!word || !all.length) { hint(deaf()); return render(); }
+    mine = all;
+    if (!S.ear) { $("result").textContent = `${t(`mt.level.${word}`)} ${t("mt.noEar")}`; return render(); }
+    $("result").textContent = t("mt.reading"); asked = performance.now(); S.word = word; S.reading = true;
+    send({ t: "try", bytes: all.byteLength });
+    for (let at = 0; at < all.length; at += 64_000) send(null, all.slice(at, at + 64_000).buffer);
+    render();
+  }
+  function tried(m) {
+    if (!S.testing || !S.reading) return;
+    S.reading = false;
+    const seconds = Math.max(0.1, (performance.now() - asked) / 1000).toLocaleString(PKM.i18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    $("result").textContent = `${t(`mt.level.${S.word}`)} ${m.reason ? t(m.reason === "no-ear" ? "mt.noEar" : "ca.earStopped.test") : m.text ? t("mt.understood", { text: m.text, seconds }) : t("mt.noWords")}`;
+  }
+  /** Once, then it is gone. */
+  function hearMine() {
+    if (!mine || !audio) return;
+    const buffer = audio.createBuffer(1, mine.length, 16000), out = buffer.getChannelData(0), source = audio.createBufferSource();
+    for (let i = 0; i < mine.length; i++) out[i] = mine[i] / 32768;
+    mine = null;
+    source.buffer = buffer; source.connect(audio.destination); source.start(); playing.push(source);
+    source.onended = () => { playing = playing.filter(s => s !== source); render(); };
+    render();
+  }
+  function closeTest() { S.testing = S.reading = S.deaf = false; S.rec = mine = null; quiet(); closeMic(); testLevel.clear(); void audio?.close(); audio = null; render(); }
 
   // ---- the button -----------------------------------------------------------------------------------------------------
   function hold(down) {
@@ -65,13 +146,17 @@
   const ICON = { off: "mic", listening: "mic", hearing: "mic", thinking: "mic", speaking: "unmute" };
   const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   function render() {
-    const on = S.state !== "off", idle = S.state === "listening" && (S.mode === "hold" || S.muted || !stream);
-    document.title = `${on ? "● " : ""}${S.who?.name ?? "PKM"}`;
-    $("title").textContent = S.who ? t(S.who.kind === "room" ? "ca.title.room" : "ca.title", { name: S.who.name }) : "PKM";
+    const on = S.state !== "off", idle = S.state === "listening" && (S.mode === "hold" || S.muted || !stream), only = S.who?.kind === "test";
+    document.title = `${on ? "● " : ""}${S.who?.name || "PKM"}`;
+    $("title").textContent = S.who ? only ? t("mt.open") : t(S.who.kind === "room" ? "ca.title.room" : "ca.title", { name: S.who.name }) : "PKM";
     $("ring").dataset.state = idle ? "off" : S.state;
     $("icon").className = `codicon codicon-${S.muted && S.state === "listening" ? "mute" : ICON[S.state]}`;
     $("state").textContent = !on ? "" : S.state === "listening" ? !stream ? t("ca.is.typing") : S.muted ? t("ca.is.muted") : S.mode === "hold" ? t("ca.is.ready") : t("ca.is.listening") : t(`ca.is.${S.state}`);
-    $("begin").hidden = on; $("foot").hidden = !on;
+    $("begin").hidden = on || S.testing || only; $("foot").hidden = !on; $("test").hidden = !S.testing && !(only && !S.lost); $("ring").hidden = $("state").hidden = !on && (S.testing || only);
+    $("level").hidden = !on || !stream; $("bar").classList.toggle("idle", !wants());
+    $("try").hidden = !S.who || S.lost;
+    $("say").disabled = S.testing && !stream || S.reading || playing.length > 0 && !S.rec; $("say").textContent = t(S.rec ? "mt.done" : mine || $("result").textContent ? "mt.again" : S.testing ? "mt.say" : "mt.open");
+    $("hear").hidden = !mine || S.reading; $("close").hidden = only || !S.testing; $("mics").disabled = !stream || !!S.rec;
     $("callText").textContent = S.who ? t(S.ended ? "ca.again" : "ca.call") : t("ca.wait");
     $("call").disabled = !S.who || S.lost;
     $("promise").textContent = S.who && !S.ear ? t("ca.noEar") : t("ca.promise");
@@ -114,7 +199,8 @@
     ws.onclose = e => {
       if (ws !== S.ws) return;
       quiet();
-      if (e.code === 4002) { finish(); S.lost = true; problem(t("ca.moved")); return render(); }
+      // A newer call has its own tab: this one is of no more use. Some browsers do not let it close itself; then it says so.
+      if (e.code === 4002) { finish(); S.lost = true; problem(t("ca.moved")); setTimeout(() => window.close(), 300); return render(); }
       if (e.code === 4003) { finish(); S.lost = true; problem(t("ca.old")); return render(); }
       if (S.lost) return;
       // The line broke (sleep, a network change): the call waits a while for this page.
@@ -126,8 +212,9 @@
     const view = new DataView(data), json = view.getUint32(4, true), m = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 8, json)));
     if (m.t === "sound") sound(m.id, m.rate, new Uint8Array(data.slice(8 + json)));
   }
-  const WHY = { ear: "ca.earStopped", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm" };
-  const why = m => WHY[m.reason] ? t(WHY[m.reason]) : m.text || t("ca.failed");
+  const language = code => { try { return new Intl.DisplayNames([PKM.i18n.locale], { type: "language" }).of(code) ?? code; } catch { return code; } };
+  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor" };
+  const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "" }) : t("ca.failed");
   function hear(m) {
     switch (m.t) {
       case "hello":
@@ -135,7 +222,7 @@
         try { sessionStorage.setItem("pkm.call", session); } catch { /* as above */ }
         S.who = { name: m.name, kind: m.kind }; S.ear = m.ear; S.voice = m.voice;
         window.postMessage({ type: "pkm.theme", kind: m.look.kind, vars: m.look.vars, locale: m.locale }, "*");
-        if (!m.voice) problem(t("ca.noVoice"));
+        if (!m.voice && m.kind !== "test") problem(t("ca.noVoice"));
         // The page was loaded again in a call: a browser wants one click before it gives sound back.
         break;
       case "call":
@@ -145,6 +232,7 @@
         S.state = "listening"; S.ended = false; $("needs").hidden = !m.waits; tell();
         break;
       case "state": if (!audio) return; S.state = m.state; $("partial").textContent = m.tools?.length ? t("ca.tools", { names: m.tools.join(", ") }) : m.state === "hearing" ? $("partial").textContent : ""; break;
+      case "tried": tried(m); break;
       case "partial": $("partial").textContent = m.text; return;
       case "line": line(m.line); return;
       case "sound": return;
@@ -154,7 +242,16 @@
       case "pending": $("pending").hidden = !m.text; $("pendingText").textContent = m.text ? t("ca.pending", { text: m.text }) : ""; return;
       case "needs-you": $("needs").hidden = !m.on; return down();
       case "usage": S.usage = m; return cost();
-      case "ear": S.ear = m.on; closeMic(); break;
+      case "ear":
+        // Another model was chosen, or the last one removed. A page that had no microphone asks for it now.
+        S.ear = m.on;
+        if (S.testing) break;
+        if (!m.on) { closeMic(); problem(t("ca.noEar")); }
+        else if (!stream && audio && !S.ended) void openMic().then(() => { problem(""); tell(); render(); }, error => problem(whyNoMic(error)));
+        else problem("");
+        tell();
+        break;
+      case "voice": S.voice = m.on; if (!m.on) problem(t("ca.noVoice")); break;
       case "problem": problem(why(m)); return;
       case "refused-call": finish(); problem(why(m)); break;
       case "ended": finish(); S.usage = m.usage ?? S.usage; break;
@@ -165,18 +262,32 @@
 
   // ---- the user -------------------------------------------------------------------------------------------------------
   $("call").onclick = async () => {
+    if (S.testing) closeTest();
     const restore = PKM.busy($("call"));
     problem(S.voice ? "" : t("ca.noVoice"));
     audio = new AudioContext(); next = 0;
     void audio.resume();
     S.ended = false;
-    if (S.ear) try { await openMic(); } catch (error) { problem(error.name === "NotAllowedError" ? t("ca.mic.denied") : error.name === "NotFoundError" ? t("ca.mic.none") : t("ca.mic.failed", { text: error.message })); }
+    if (S.ear) try { await openMic(); } catch (error) { closeMic(); problem(whyNoMic(error)); }
     restore();
     if (S.resume) { S.resume = false; S.state = "listening"; tell(); return render(); }
     S.lines.clear(); $("lines").replaceChildren(); S.usage = null; S.muted = false; S.mode = "hold";
     send({ t: "start", mode: "hold" });
     $("callText").textContent = t("ca.wait");
   };
+  $("try").onclick = () => void openTest();
+  $("say").onclick = () => {
+    if (!S.testing) return void openTest();
+    if (S.rec) return recorded();
+    quiet(); mine = null; hint(""); $("result").textContent = t("mt.talk");
+    const r = S.rec = { parts: [], levels: [], clipped: 0, lastWord: 0 };
+    // Also when the device gives nothing at all.
+    setTimeout(() => { if (S.rec === r) recorded(); }, (LONGEST + 1) * 1000);
+    tell(); render();
+  };
+  $("hear").onclick = hearMine;
+  $("close").onclick = closeTest;
+  $("mics").onchange = () => { try { localStorage.setItem("pkm.mic", $("mics").value); } catch { /* only for now */ } mine = null; $("result").textContent = ""; void useMic(); };
   $("hold").onpointerdown = e => { if (e.button) return; $("hold").setPointerCapture(e.pointerId); hold(true); };
   $("hold").onpointerup = $("hold").onpointercancel = () => hold(false);
   $("hold").oncontextmenu = e => e.preventDefault();

@@ -1,5 +1,5 @@
 // What may be answered from the own chat and how, the user's other computers. With a real browser:
-// kernel.e2e.test.mjs. Drafts and automatic answers: answers.test.mjs.
+// the *.e2e.test.mjs files. Drafts and automatic answers: answers.test.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answer, commandOf, OwnChat, readPeer, waiting } from "../dist/index.js";

@@ -8,7 +8,7 @@
  * looked for by pattern, and every reader says `why` when it does not find what it knows, instead of guessing.
  */
 
-export interface Ready { /** Teams' own page is there: its left bar, or the list. */ page: boolean; lines: number; chats: number; account: string; /** Chats open in the page now, and whether one was left just now. */ open: number; left: string }
+export interface Ready { /** Teams' own page is there: its left bar, or the list. */ page: boolean; lines: number; /** Real ones: Teams' own entries are there before the first chat has arrived. */ chats: number; account: string; /** Chats open in the page now, and whether one was left just now. */ open: number; left: string }
 
 /** Fixed ids of Teams' own apps in its left bar. Calls first: it is part of Teams, Calendar brings Outlook with it. */
 export const QUIET_PAGES = ["20c3440d-c67e-4420-9f80-0e50c39693df", "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"];
@@ -25,7 +25,7 @@ export async function ready(pages: string[]): Promise<Ready> {
     const d = await wait(r);
     if (!d) continue;
     try {
-      const kept = [...d.objectStoreNames].find(s => /^conversations(-v?\d+)?$/.test(s)) ?? "", store = d.transaction(kept, "readonly").objectStore(kept), count = wait(store.count()), own = wait(store.get("48:notes"));
+      const kept = [...d.objectStoreNames].find(s => /^conversations(-v?\d+)?$/.test(s)) ?? "", store = d.transaction(kept, "readonly").objectStore(kept), count = wait(store.count(IDBKeyRange.bound("19:", "19;"))), own = wait(store.get("48:notes"));
       chats += await count ?? 0;
       name ||= String((await own as any)?.chatTitle?.shortTitle ?? "");
     } catch { /* built otherwise */ } finally { d.close(); }
@@ -55,9 +55,9 @@ export type Reading = { ok: false; why: string } | { ok: true; total: number; ch
 
 /**
  * The chats. Without `ids`: all of them, for the page where the user chooses. With `ids`: only these are read, for new
- * messages. `why`: Teams stores them otherwise than PKM knows.
+ * messages; `withSections`: also which chats stand in which section now. `why`: Teams stores them otherwise than PKM knows.
  */
-export async function chats(ids: string[] | null): Promise<Reading> {
+export async function chats(ids: string[] | null, withSections = false): Promise<Reading> {
   const wait = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
   const open = (name: string) => new Promise<IDBDatabase | null>(resolve => {
     const r = indexedDB.open(name);
@@ -100,11 +100,32 @@ export async function chats(ids: string[] | null): Promise<Reading> {
   if (!total) return { ok: false, why: "no chats stored" };
   if (odd > known.size || (!ids && ![...known.values()].some(c => last(c)))) return { ok: false, why: "chats are stored differently" };
 
+  // ---- pinned ones and the user's sections. Kinds that Teams makes by itself (recent, meetings, muted) only repeat others.
+  const sections = async (): Promise<Group[]> => {
+    const folders = new Map<string, Raw>();
+    for (const n of all.filter(n => /:conversation-folder-manager:/.test(n))) {
+      const db = await open(n);
+      if (!db) continue;
+      try {
+        for (const store of [...db.objectStoreNames].filter(s => /^folders/.test(s))) for (const f of await wait(db.transaction(store, "readonly").objectStore(store).getAll()) as Raw[]) {
+          if (typeof f?.id !== "string" || !Array.isArray(f.conversations)) continue;
+          // The same one in two stores or languages: the one that names more.
+          const had = folders.get(f.id);
+          if (!had || f.conversations.length > had.conversations.length) folders.set(f.id, { ...had, ...f });
+        }
+      } catch { /* built otherwise */ } finally { db.close(); }
+    }
+    const order = (f: Raw) => { for (const k of Object.keys(f)) if (/^(order|sortorder|index|position|rank)$/i.test(k) && Number.isFinite(Number(f[k]))) return Number(f[k]); return Number(f.createdTime) || 0; };
+    return [...folders.values()].filter(f => f.isDeleted !== true && !/^(RecentChats|MeetingChats|MutedChats|QuickViews|TeamsAndChannels|Chats|Channels|Communities)$/i.test(String(f.folderType))).sort((a, b) => order(a) - order(b)).map(f => {
+      const ids = [...new Set((f.conversations as Raw[]).map(c => text(c?.id)).filter(id => /^19:/.test(id)))];
+      return { id: f.id, name: text(f.name).slice(0, 60), pinned: /^favou?rites$/i.test(String(f.folderType)), ids, ...((f.conversations as Raw[]).length >= 10 ? { cut: true } : {}) };
+    }).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  };
   const horizon = (c: Raw) => time(text(c.properties?.consumptionhorizon).split(";")[0]);
   const by = (c: Raw) => { const m = c.lastMessage ?? {}; for (const k of ["creator", "from", "fromUserId", "imdisplaynameId"]) { const id = /8:orgid:[0-9a-f-]{36}/i.exec(text(m[k]))?.[0]; if (id) return id; } return ""; };
   const called = (c: Raw) => { for (const [k, v] of Object.entries(c.lastMessage ?? {})) if (/^(im|from)?display_?name(intoken)?$/i.test(k) && name(v)) return name(v); return ""; };
   const mine = (c: Raw) => c.lastMessage?.isSentByCurrentUser === true || me.has(by(c));
-  if (ids) return { ok: true, total, chats: [], names: {}, looks: [...known.values()].map(c => ({ id: c.id, at: last(c), read: horizon(c), mine: mine(c), from: called(c), ...(text(c.properties?.consumptionHorizonBookmark) ? { marked: text(c.properties.consumptionHorizonBookmark) } : {}) })) };
+  if (ids) return { ok: true, total, chats: [], names: {}, ...(withSections ? { groups: await sections() } : {}), looks: [...known.values()].map(c => ({ id: c.id, at: last(c), read: horizon(c), mine: mine(c), from: called(c), ...(text(c.properties?.consumptionHorizonBookmark) ? { marked: text(c.properties.consumptionHorizonBookmark) } : {}) })) };
 
   const left: Record<string, number> = { "records": known.size + odd, "left out: no id or no thread data": odd, "left out: Teams' own entries, not chats": [...known.keys()].filter(id => !/^19:/.test(id)).length, "left out: deleted": [...known.values()].filter(c => /^19:/.test(c.id) && String(c.threadProperties?.isdeleted ?? c.threadProperties?.isDeleted) === "true").length };
   // Many records have no last message, although something was written there: then the newest one that Teams has stored counts, else how far the
@@ -126,25 +147,7 @@ export async function chats(ids: string[] | null): Promise<Reading> {
   for (const id of without) if (!later.get(id)) { const h = horizon(known.get(id)!); if (h) later.set(id, h); }
   Object.assign(left, { "without a last message": without.length, "their time from stored messages": stored, "their time from the read mark": later.size - stored, "no time known": without.length - later.size });
 
-  // ---- pinned ones and the user's sections. Kinds that Teams makes by itself (recent, meetings, muted) only repeat others.
-  const folders = new Map<string, Raw>();
-  for (const n of all.filter(n => /:conversation-folder-manager:/.test(n))) {
-    const db = await open(n);
-    if (!db) continue;
-    try {
-      for (const store of [...db.objectStoreNames].filter(s => /^folders/.test(s))) for (const f of await wait(db.transaction(store, "readonly").objectStore(store).getAll()) as Raw[]) {
-        if (typeof f?.id !== "string" || !Array.isArray(f.conversations)) continue;
-        // The same one in two stores or languages: the one that names more.
-        const had = folders.get(f.id);
-        if (!had || f.conversations.length > had.conversations.length) folders.set(f.id, { ...had, ...f });
-      }
-    } catch { /* built otherwise */ } finally { db.close(); }
-  }
-  const order = (f: Raw) => { for (const k of Object.keys(f)) if (/^(order|sortorder|index|position|rank)$/i.test(k) && Number.isFinite(Number(f[k]))) return Number(f[k]); return Number(f.createdTime) || 0; };
-  const groups: Group[] = [...folders.values()].filter(f => f.isDeleted !== true && !/^(RecentChats|MeetingChats|MutedChats|QuickViews|TeamsAndChannels|Chats|Channels|Communities)$/i.test(String(f.folderType))).sort((a, b) => order(a) - order(b)).map(f => {
-    const ids = [...new Set((f.conversations as Raw[]).map(c => text(c?.id)).filter(id => /^19:/.test(id)))];
-    return { id: f.id, name: text(f.name).slice(0, 60), pinned: /^favou?rites$/i.test(String(f.folderType)), ids, ...((f.conversations as Raw[]).length >= 10 ? { cut: true } : {}) };
-  }).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const groups = await sections();
 
   // ---- names: Teams' own title; for people without one the last sender, the people it knows, or the line in the list
   const people = new Map<string, string>(), names: Record<string, number> = { title: 0, topic: 0, person: 0, line: 0, none: 0 };

@@ -3,6 +3,37 @@
  * self-contained: no closures over module scope.
  */
 
+/**
+ * Pages leave parts out of sight undrawn (`content-visibility: auto`), and their words then read as if there were none. Draws
+ * them for the moment of reading; what it returns puts everything back, the scroll position too, before anything is painted.
+ */
+export function drawn(): () => void {
+  const undone: Array<() => void> = [], x = scrollX, y = scrollY;
+  let roots: ParentNode[] = [document];
+  // Layer by layer, and all looked at before any is changed: else the page would be laid out again for each.
+  while (roots.length) {
+    const left: HTMLElement[] = [];
+    const visit = (root: ParentNode) => {
+      for (const e of root.children as HTMLCollectionOf<HTMLElement>) {
+        if (e.style && (getComputedStyle(e) as any).contentVisibility === "auto") { left.push(e); continue; }
+        if (e.shadowRoot) visit(e.shadowRoot);
+        if (e.firstElementChild) visit(e);
+      }
+    };
+    for (const r of roots) { if ((r as Element).shadowRoot) visit((r as Element).shadowRoot!); visit(r); }
+    for (const e of left) {
+      const own = e.hasAttribute("style"), was = e.style.getPropertyValue("content-visibility"), how = e.style.getPropertyPriority("content-visibility");
+      undone.push(() => { e.style.removeProperty("content-visibility"); if (was) e.style.setProperty("content-visibility", was, how); if (!own) e.removeAttribute("style"); });
+      e.style.setProperty("content-visibility", "visible", "important");
+    }
+    roots = left;
+  }
+  return () => { if (!undone.length) return; for (const undo of undone) undo(); if (scrollX !== x || scrollY !== y) scrollTo({ left: x, top: y, behavior: "instant" }); };
+}
+
+/** The source of a call that reads the page's words with all of them drawn. `fn` answers at once, without waiting. */
+export const reading = (fn: (...args: any[]) => unknown, ...args: unknown[]) => `(() => { const undo = (${drawn.toString()})(); try { return (${fn.toString()})(...${JSON.stringify(args)}); } finally { undo(); } })()`;
+
 /** Takeover triggers on the current page: captcha, payment, mfa, login (in that order of precedence). */
 export function detectPage(): { kind: string; evidence: string } | null {
   const visible = (el: Element) => {
@@ -53,7 +84,8 @@ export function classifyElement(el: Element | null, key?: "enter" | "space"): Cl
   const base = { found: true, editable, password: el.tagName === "INPUT" && input.type === "password", host: location.hostname };
   const control = (target.focus ? el : el.closest("button, input[type=submit], input[type=image], input[type=button], a[href], [role=button], [role=link]") ?? el) as HTMLButtonElement;
   const form = (control.form ?? control.closest("form")) as HTMLFormElement | null;
-  const label = ((control as HTMLElement).innerText || control.value || control.getAttribute("aria-label") || control.title || "").trim().replace(/\s+/g, " ").slice(0, 120);
+  // Not drawn yet (out of sight): its words all the same.
+  const label = ((control as HTMLElement).innerText || control.textContent?.trim() || control.value || control.getAttribute("aria-label") || control.title || "").trim().replace(/\s+/g, " ").slice(0, 120);
   const submits = target.focus
     ? !!form && control.tagName === "INPUT" && editable
     : !!form && ((control.type as string) === "submit" || (control.type as string) === "image" || (control.tagName === "BUTTON" && (control.getAttribute("type") ?? "submit") === "submit"));
@@ -61,7 +93,13 @@ export function classifyElement(el: Element | null, key?: "enter" | "space"): Cl
     [/\b(delete|remove|erase)\b/i, "delete"], [/\b(submit|confirm|transfer|apply)\b/i, "submit"]];
   let kind: string | undefined = target.focus ? undefined : words.find(([re]) => re.test(label))?.[1];
   const login = !!form?.querySelector("input[type=password]");
-  const search = !!form && (form.getAttribute("role") === "search" || !!form.querySelector("input[type=search]"));
+  // A search asks and changes nothing: marked as one, or a plain form whose button says so, or that only puts a query into the address.
+  const go = target.focus ? form?.querySelector<HTMLButtonElement>("button:not([type=button]):not([type=reset]), input[type=submit], input[type=image]") : control;
+  const says = (go?.innerText || go?.textContent || go?.value || go?.getAttribute("aria-label") || go?.title || "").trim().replace(/\s+/g, " ");
+  const plain = !!form && !form.querySelector("textarea, [contenteditable], input[type=password], input[type=file], input[type=email], input[type=tel], [autocomplete^=cc-]"), boxes = plain ? [...form.querySelectorAll("input")].filter(i => /^(text|search)$/.test(i.type)) : [];
+  const search = !!form && (form.getAttribute("role") === "search" || !!form.querySelector("input[type=search]")
+    || boxes.length > 0 && says.length < 30 && /^(?:(?:search|find|look ?up|suchen?|finden|rechercher|buscar|cerca|pesquisar|zoeken|sök|szukaj|поиск|найти)(?!\p{L})|搜|查找|查询|查詢|検索|검색)/iu.test(says)
+    || boxes.length === 1 && form.method === "get" && /^(q|query|search|s|keywords?|suche)$/i.test(boxes[0].name));
   if (!kind && submits && !login && !search) kind = "submit";
   if (kind === "submit" && form?.querySelector("[autocomplete^=cc-]")) kind = "purchase";
   if (!kind) return { ...base, risky: false, label };
@@ -93,6 +131,36 @@ export function locate(selector: string): { x: number; y: number; width: number;
   el.scrollIntoView({ block: "center", inline: "center" });
   const r = el.getBoundingClientRect();
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), width: Math.round(r.width), height: Math.round(r.height) };
+}
+
+/** An entry of a menu or list, by its words. `deletes`: a list may act as soon as something is chosen, so nothing is yet; `agreed` chooses it. */
+export function menuOption(selector: string, words: string, agreed: boolean): { chosen: true } | { deletes: string } | { x: number; y: number; selector: string } | { select: true; options: string[] } | { several: number } | null {
+  const flat = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim(), want = flat(words).toLowerCase(), opener = document.querySelector(selector);
+  if (!opener) throw new Error(`no element matches ${selector}`);
+  if (opener.tagName === "SELECT") {
+    const s = opener as HTMLSelectElement, list = [...s.options].filter(o => !o.disabled && !(o.parentElement as HTMLOptGroupElement).disabled), o = list.find(x => flat(x.text).toLowerCase() === want) ?? list.find(x => x.value === words);
+    if (s.matches(":disabled")) throw new Error("the list is disabled");
+    if (!o) return { select: true, options: list.slice(0, 50).map(x => flat(x.text)) };
+    if (!agreed && /\b(delete|remove|erase)\b/i.test(o.text)) return { deletes: flat(o.text) };
+    if (s.multiple) for (const x of s.options) x.selected = x === o; else s.selectedIndex = o.index;
+    s.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    s.dispatchEvent(new Event("change", { bubbles: true }));
+    return { chosen: true };
+  }
+  const shown = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  const own = [opener.getAttribute("aria-controls"), opener.getAttribute("aria-owns")].flatMap(i => i?.split(/\s+/) ?? []).map(i => document.getElementById(i)).filter(e => e && shown(e)) as Element[];
+  const inside = (root: ParentNode) => [...root.querySelectorAll("[role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=treeitem], [role=menu] :is(li, a, button), [role=listbox] li")]
+    .filter(e => shown(e) && !e.contains(opener) && !opener.contains(e) && e.getAttribute("aria-disabled") !== "true" && !e.matches(":disabled") && (flat((e as HTMLElement).innerText).toLowerCase() === want || flat(e.getAttribute("aria-label")).toLowerCase() === want))
+    .filter((e, _, l) => !l.some(x => x !== e && e.contains(x)));
+  const mine = own.flatMap(inside), found = mine.length ? mine : inside(document);
+  if (found.length > 1) return { several: found.length };
+  const e = found[0];
+  if (!e) return null;
+  let id = e.getAttribute("data-pkm-ref");
+  if (!id) { id = String(Number(document.documentElement.getAttribute("data-pkm-refs") ?? 0) + 1); document.documentElement.setAttribute("data-pkm-refs", id); e.setAttribute("data-pkm-ref", id); }
+  e.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const r = e.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), selector: `[data-pkm-ref="${id}"]` };
 }
 
 /** Focus an editable element and clear it; false when it does not exist. */
@@ -146,11 +214,21 @@ export function snapshot(limit: number): { nodes: Array<Record<string, unknown>>
  */
 export function armNavigation(): string {
   const w = window as any;
-  if (!w.__pkmNavHook && w.navigation) {
-    w.__pkmNavHook = true;
-    w.navigation.addEventListener("navigate", (e: any) => { if (!e.destination?.sameDocument) w.__pkmNavs = (w.__pkmNavs ?? 0) + 1; });
-  }
-  w.__pkmNavs = 0;
+  const hook = (f: any) => {
+    try {
+      if (!f.__pkmNavHook && f.navigation) {
+        f.__pkmNavHook = true;
+        f.navigation.addEventListener("navigate", (e: any) => {
+          // A link with `download` (also in a frame): a file comes, no page.
+          if (typeof e.downloadRequest === "string") w.__pkmFiles = (w.__pkmFiles ?? 0) + 1;
+          else if (f === w && !e.destination?.sameDocument) w.__pkmNavs = (w.__pkmNavs ?? 0) + 1;
+        });
+      }
+      for (let i = 0; i < f.frames.length; i++) hook(f.frames[i]);
+    } catch { /* another site's frame */ }
+  };
+  hook(w);
+  w.__pkmNavs = w.__pkmFiles = 0;
   w.__pkmDoc = Math.random().toString(36).slice(2);
   return w.__pkmDoc;
 }
@@ -159,12 +237,12 @@ export function armNavigation(): string {
  * After an input action: let the page run the tasks it queued (form submission is scheduled as a task), then report
  * whether this is still the armed document and how many navigations it started.
  */
-export async function probeNavigation(token: string): Promise<{ same: boolean; navigations: number }> {
+export async function probeNavigation(token: string): Promise<{ same: boolean; navigations: number; files: number }> {
   await new Promise(r => setTimeout(r, 0));
   await new Promise(r => { requestAnimationFrame(() => r(null)); setTimeout(r, 100); });
   await new Promise(r => setTimeout(r, 0));
   const w = window as any;
-  return { same: w.__pkmDoc === token, navigations: w.__pkmNavs ?? 0 };
+  return { same: w.__pkmDoc === token, navigations: w.__pkmNavs ?? 0, files: w.__pkmFiles ?? 0 };
 }
 
 /** Wait condition: a selector exists, or the page text contains a string. */

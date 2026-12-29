@@ -4,10 +4,12 @@
  * submits is pressed at most once for a row: that it is about to be pressed is written down first, and when nobody can tell
  * what came of it the row is "to check", for ever.
  */
-import type { DesktopTask, Sent, StepRecord } from "./desktop.js";
+import { Gone, type DesktopTask, type Sent, type StepRecord } from "./desktop.js";
 import { clean } from "./request.js";
 import { forRow, holds, isElement, locate, nameOf, review, same, took, labelled, textAfter, valueOf, within, type Element, type Miss, type Page, type Shown, type Step, type Values } from "./routine.js";
-import { columnsIn, find, fresh, hasHole, hole, proofs, signsOf, withParts } from "./signs.js";
+import { evidence, valuesOf } from "./proof.js";
+import { Verify } from "./verify.js";
+import { columnsIn, find, hasHole, hole, signsOf, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import { Screen } from "./screen.js";
 import { stopped, type Mark, type Stop, type Web, type WebAction } from "./web.js";
@@ -17,7 +19,7 @@ const WAIT_S = 10, AFTER_SUBMIT_S = 45;
 
 /** The row stops here. `sent`: its submit was pressed, or may have been. */
 export class Different extends Error {
-  constructor(why: string, readonly sent = false, readonly refused = false, /** A value that is there, and another one was expected. */ readonly value?: Odd) { super(why); }
+  constructor(why: string, readonly sent = false, readonly refused = false, /** A value that is there, and another one was expected. */ readonly value?: Odd, /** The page did not answer: nobody can look there now, a model neither. */ readonly unread = false) { super(why); }
 }
 /** `at`: the words beside it, or its element. */
 export interface Odd { what: string; is: string; wanted: string; ref?: string }
@@ -30,7 +32,11 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
     await task.way("browser");
     if (task.watch && task.showPage) await task.watch.place();
     let rows = 0;
+    const steps = task.record.job!.steps!, first = steps[0].do === "open" && !hasHole(steps[0].url) ? steps[0].url! : null, verify = steps.some(s => s.do === "submit") ? new Verify(task, web, lang, first) : null;
+    // Once: read again later, it would have the first rows in it, and nothing would be new in the end.
+    let begun = false;
     while (!task.final && task.nextItem()) {
+      if (!begun) { begun = true; await verify?.begin(); }
       const row = task.current!, begins = task.record.job!.steps![0].do === "open";
       let work = new Row(task, web, lang, row.values!);
       for (;;) {
@@ -38,6 +44,8 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
           work.watch = task.watch;
           task.theirHand = false;
           await work.run(task.record.job!.steps!);
+          // Every step went through; whether the row was taken over is seen on the page only.
+          if (work.pressed && !work.answer) throw new Different(w.unseen, true);
           if (task.watch && !rows++) task.watch.first = false;
           if (!(await task.itemEnds("done", work.answer))) return;
           break;
@@ -109,17 +117,17 @@ export async function theirs(task: DesktopTask, web: Web | null, w: ReturnType<t
 export class Theirs extends Error {}
 
 /** The steps a model chose, in the job's tab. What came of them, for the model. */
-export async function runSteps(task: DesktopTask, web: Web, lang: Lang, steps: Step[]): Promise<{ ok: boolean; text: string }> {
+export async function runSteps(task: DesktopTask, web: Web, lang: Lang, steps: Step[]): Promise<{ ok: boolean; text: string; row?: Row }> {
   await task.way("browser");
-  const row = new Row(task, web, lang);
+  const row = new Row(task, web, lang, task.current ? valuesOf(task.current) : {});
   try {
     if (!web.tab && steps[0]?.do !== "open") await web.open(web.plan.url);
     await row.run(steps);
-    return { ok: true, text: "completed" };
+    return { ok: true, text: "completed", row };
   } catch (error) {
     if (task.final || error instanceof Over) return { ok: false, text: "the task ended" };
     const e = error as Different;
-    return { ok: false, text: `${e.message}. Done: ${row.done} of ${steps.length} steps. ${e.sent ? "It MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status check" : e.refused ? "The user decided: do not do it and do not ask for it again" : "The step that failed was not done; look at the page and go on from there"}` };
+    return { ok: false, row, text: `${e.message}. Done: ${row.done} of ${steps.length} steps. ${e.sent ? "It MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status check" : e.refused ? "The user decided: do not do it and do not ask for it again" : "The step that failed was not done; look at the page and go on from there"}` };
   }
 }
 
@@ -134,6 +142,8 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** How long it is waited for what the first row had, before it counts as different. */
 const SETTLE_S = 8;
+/** So long a click is tried again that provably did nothing because the page drew itself anew under it; for any other reason twice. */
+const AGAIN_MS = 10_000, MOVED = /not in the page|moved away|hold still/;
 /** After so long the list says what is waited for. A value that is another one and stays so is told at once. */
 const SAY_MS = 3000, HOLDS_MS = 1500;
 /** Nothing changes any more: what is not there now does not come. */
@@ -198,13 +208,27 @@ export class Row {
   private readonly isRight = (is: string, wanted: string, what?: string) => this.right.some(r => same(r.is, is) && same(r.wanted, wanted)) || !!this.task.current?.right?.some(r => same(r.is, is) && (!what || same(r.what, what)));
   /** What it waits for, in words with what is there now. */
   private wants: (() => string) | null = null;
-  private tries = 0;
+  /** Since when and how often an action is tried again that provably did nothing. */
+  private tries = { since: 0, n: 0 };
+  private again(error: string | undefined, tries: { since: number; n: number }) {
+    tries.since ||= Date.now();
+    return tries.n++ < 2 || MOVED.test(error ?? "") && Date.now() - tries.since < AGAIN_MS;
+  }
   /** The element of the step. */
   private hit: Element | null = null;
   /** The page's text when the submit was pressed: what it says afterwards must be new. */
-  private before: string | null = null;
+  before: string | null = null;
+  /** What it said when the user was asked. */
+  private asked = "";
   /** The submit of this row was pressed. */
   pressed = false;
+  /** One was tried, whatever came of it. */
+  tried = false;
+  /** What the model wanted in this row and did not get done, in words: the user sees it before a submit. */
+  lost: Array<{ say: string; name?: string; value?: string }> = [];
+  /** The page was loaded for this row; and what it said when the row began. */
+  loaded = false;
+  start: string | null = null;
   /** The number or code the page gave this row. */
   got = "";
   /** Its submit was pressed, and nobody saw yet whether it worked. */
@@ -230,7 +254,7 @@ export class Row {
       const next = steps[i + 1] && forRow(steps[i + 1], this.values);
       this.task.record.next = next ? this.said(next) : undefined;
       if (step.maybe && !(await this.needed(step, steps.slice(i + 1).map(s => forRow(s, this.values)).find(s => !s.maybe && (s.signs || s.name))))) { this.done++; continue; }
-      [this.hit, this.tries] = [null, 0];
+      [this.hit, this.tries] = [null, { since: 0, n: 0 }];
       const record = this.record = this.task.begins(this.said(step), step.do, !there && !!this.web);
       if (step.node) record.node = step.node;
       if (this.task.record.job?.learn) record.who = this.learning ? "model" : "rule";
@@ -271,8 +295,10 @@ export class Row {
 
   /** What Real Browser answers when it is PKM's turn; what came in between is waited for, and then the page is another. */
   private async page(): Promise<Page> {
-    for (;;) {
+    for (const run = this.run_; ; ) {
       const p = await this.by(web => web.see());
+      // Nobody waits for this look any more.
+      if (run !== this.run_) throw new Error("given up");
       if (this.task.final) throw new Over();
       if (p) return p;
       this.fresh = null;
@@ -280,17 +306,37 @@ export class Row {
     }
   }
 
+  private run_ = 0;
   /** Looks until `so` gives something; null after `seconds`. The time in which the user has the tab does not count. */
   private async until<T>(seconds: number, so: (page: Page) => T | null, still = Infinity): Promise<{ page: Page; found: T } | null> {
-    let left = seconds * 1000, quiet = 0;
-    const began = Date.now();
+    let left = seconds * 1000, quiet = 0, unread = false;
+    const began = Date.now(), worked = this.task.workedMs;
+    // The looks take time, too, and one may never answer: after twice the time it is over in any case.
+    const rest = () => 2 * seconds * 1000 - (this.task.workedMs - worked);
+    /** Null: it did not answer, or not yet. */
+    const asks = async <R>(call: () => Promise<R>): Promise<R | null> => {
+      const run = ++this.run_;
+      let over = false;
+      const late = (async () => { while (!over && rest() > 0 && !this.task.final) await sleep(Math.min(500, rest())); return null; })();
+      try { const r = await Promise.race([call(), late]); unread = r === null; return r; } catch (error) {
+        if (this.task.final) throw new Over();
+        if (error instanceof Over || error instanceof Theirs || error instanceof Different || error instanceof Gone) throw error;
+        unread = true;
+        await sleep(Math.min(300, Math.max(0, rest())));
+        return null;
+      } finally { over = true; if (rest() <= 0 && this.run_ === run) this.run_++; }
+    };
     try {
-    for (let page = this.fresh ?? await this.page(); ; page = await this.page()) {
-      this.fresh = page;
-      const found = so(page);
-      if (found !== null) return { page, found };
-      if (left <= 0 || quiet >= still) return null;
-      const from = Date.now(), r = await this.by(web => web.wait(Math.min(1000, Math.max(50, left))));
+    for (let page = this.fresh ?? await asks(() => this.page()); ; page = await asks(() => this.page())) {
+      if (this.task.final) throw new Over();
+      if (page) {
+        this.fresh = page;
+        const found = so(page);
+        if (found !== null) return { page, found };
+      }
+      if (rest() <= 0 && unread) throw new Different(fill(this.w.unread, { n: Math.round(2 * seconds) }), this.sent, false, undefined, true);
+      if (left <= 0 && page || rest() <= 0 || quiet >= still) return null;
+      const from = Date.now(), r = await asks(() => this.by(web => web.wait(Math.min(1000, Math.max(50, left)))));
       if (this.task.final) throw new Over();
       if (r) { left -= Date.now() - from; quiet = r.changed === false ? quiet + Date.now() - from : 0; }
       if (this.wants && Date.now() - began >= SAY_MS) this.task.waitsFor(this.wants());
@@ -330,10 +376,10 @@ export class Row {
     if (r.status !== "ok") {
       const e = new Different(clean(r.results?.[0]?.error ?? r.status, 200));
       // A page that draws itself anew: what was looked at a moment ago is another element now. Nothing was done.
-      if ("ref" in action && r.results?.[0]?.sent === "no" && this.tries++ < 2) return false;
+      if ("ref" in action && r.results?.[0]?.sent === "no" && this.again(r.results[0].error, this.tries)) return false;
       throw e;
     }
-    this.tries = 0;
+    this.tries = { since: 0, n: 0 };
     return true;
   }
 
@@ -343,6 +389,7 @@ export class Row {
         if (!(await this.task.myTurn())) throw new Over();
         // The same page again: in the tab the job has.
         const fresh = !this.web!.tab, r = await this.web!.open(s.url!);
+        this.loaded = this.web!.loaded;
         if (fresh) await this.task.watch?.arrived(this.web!.own && this.task.oneScreen);
         this.fresh = null;
         if (r.status === "site") throw new Different(fill(this.w.site, { site: r.site }));
@@ -427,28 +474,31 @@ export class Row {
 
   /** The page says that it worked: something that it did not say before the submit. */
   private async proof(t: Step) {
-    const say = (text: string) => [t.text!, ...t.or ?? []].map(p => fresh(proofs(text, p, this.values), this.before === null ? [] : proofs(this.before, p, this.values))).find(Boolean) ?? null;
-    const r = await this.until(t.seconds ?? this.task.timing.afterSubmitS ?? AFTER_SUBMIT_S, p => say(p.text));
+    this.wants = () => fill(this.w.waitsText, { what: forRow(t, this.values).text! });
+    const say = (text: string) => [t.text!, ...t.or ?? []].map(p => this.proven(text, p)).find(Boolean) ?? null;
+    const r = await this.until(t.seconds ?? this.task.timing.afterSubmitS ?? AFTER_SUBMIT_S, p => say(p.text)).finally(() => { this.wants = null; });
     if (!r) throw new Different(fill(this.w.expected, { what: t.text! }), this.sent);
     this.worked(r.found.line, r.found.got);
   }
+  /** Whether the page says it for this very row, and did not before (proof.ts). */
+  proven(text: string, pattern: string) { const job = this.task.record.job; return evidence(text, [this.before ?? this.start ?? "", this.asked], pattern, this.values, this.task.current, job?.items ?? [], this.loaded); }
   worked(line: string, got?: string) {
     [this.answer, this.got, this.before] = [clean(line, 200), got ?? "", null];
     this.task.sending(false);
   }
   /** Until the page is still, at most a moment. */
   async rests() {
-    for (let i = 0; i < 6; i++) { const r = await this.by(web => web.wait(250)); if (!r || r.changed === false) break; }
+    for (let i = 0; i < 6; i++) { const r = await this.pauses(250); if (!r || r.changed === false) break; }
     this.fresh = null;
   }
   /** After the submit: until the page says something else, and a moment longer. */
   async settles() {
-    await this.until(this.task.timing.afterSubmitS ?? 20, p => p.text !== this.before ? true : null);
-    await this.by(web => web.wait(300));
+    await this.until(this.task.timing.afterSubmitS ?? 20, p => p.text !== this.before ? true : null).catch(error => { if (!(error instanceof Different && error.unread)) throw error; });
+    await this.pauses(300);
     this.fresh = null;
   }
-  /** What the page said when the submit was pressed. */
-  get saidBefore() { return this.before ?? ""; }
+  /** What was done is done, also when the page does not answer now. */
+  private pauses(ms: number) { return this.by(web => web.wait(ms)).catch(error => { if (error instanceof Over || error instanceof Theirs || error instanceof Gone) throw error; return null; }); }
 
   /**
    * The lines of the review of a model's submit: those it named, and everything that was put into fields in this row. What it did
@@ -472,22 +522,33 @@ export class Row {
   private behind(page: Page, words: string) { return textAfter(page.text, words) ?? ""; }
 
   /** Goes on where another one stopped in this row. */
-  after(row: Row | undefined) { if (row) [this.entered, this.before, this.pressed, this.right] = [row.entered, row.before, row.pressed, row.right]; }
+  after(row: Row | undefined) { if (row) [this.lost, this.entered, this.before, this.asked, this.pressed, this.right, this.tried, this.loaded, this.start] = [row.lost, row.entered, row.before, row.asked, row.pressed, row.right, row.tried, row.loaded, row.start]; }
 
   /** The user's word on exactly what the page shows; then one click, and what came of it. */
   private async submit(s: Step, record: StepRecord, t: Step = s): Promise<void> {
+    // Pressed, and nobody knows yet what came of it: never a second time.
+    if (this.sent) throw new Different(this.w.pressedAlready, true);
+    this.tried = true;
+    let learned: Step | null = null;
+    // Learned is only a submit that was really pressed: one that failed and was tried again would else be in the way twice.
+    const keep = () => { if (learned) this.kept.push(learned); learned = null; };
     if (this.learning) {
-      const { page, found } = await this.element(s), learned = this.lesson(t, page, found);
-      this.kept.push(learned);
+      const { page, found } = await this.element(s);
+      learned = this.lesson(t, page, found);
       [s, t] = [forRow(learned, this.values), learned];
     }
     const scope = t.signs ? JSON.stringify((t.shows ?? []).map(x => [x.label, x.after, x.is])) : undefined;
     const say = { missing: (label: string) => fill(this.w.noSee, { label }), differs: (label: string, is: string, wanted: string) => { odd = { what: label, is, wanted }; return fill(this.w.isNot, { label, is: is || this.w.empty, wanted }); }, was: (label: string, was: string) => fill(this.w.was, { label, was }), right: this.isRight, planned: (label: string, wanted: string) => fill(this.w.planned, { label, wanted }) };
     let odd: Odd | undefined;
     const read = (page: Page, button: Element) => { const r = review(s, page, button, say, this.values); if (typeof r === "string") throw new Different(r, false, false, odd?.is ? odd : undefined); return r; };
+    const more = (r: { lines: Array<{ label: string; value: string; earlier?: boolean }> }) => {
+      if (s.accept) r.lines.push({ label: this.w.pageAsks, value: s.accept, earlier: true });
+      for (const { say: value } of this.lost) r.lines.push({ label: this.w.notEntered, value });
+    };
     /** A yes that was not used because the tab was the user's in that moment: it still counts for exactly the same lines. */
     let kept: { lines: string; d: Sent; at: number } | null = null;
-    let asks = false;
+    let asks = false, asked = 0;
+    const tries = { since: 0, n: 0 };
     for (let round = 0; round < 3; ) {
       this.fresh = null;
       let { page, found } = await this.element(s);
@@ -499,14 +560,14 @@ export class Row {
       const lines = read(page, found);
       if (asks) lines.other = true;
       asks = false;
-      if (s.accept) lines.lines.push({ label: this.w.pageAsks, value: s.accept, earlier: true });
+      more(lines);
       if (!this.onScreen && this.web) await this.web.point([...lines.values.map(v => v.ref), found.ref], "review");
       if (scope !== undefined) lines.scope = scope;
       const still = async () => {
         const p = await this.hand.see();
         if (p.status !== "ok") return true;
         const e = this.look(p, s), now = isElement(e) ? review(s, p, e, say, this.values) : "";
-        if (typeof now !== "string" && s.accept) now.lines.push({ label: this.w.pageAsks, value: s.accept, earlier: true });
+        if (typeof now !== "string") more(now);
         return typeof now !== "string" && JSON.stringify(now.lines) === JSON.stringify(lines.lines);
       };
       const now = JSON.stringify(lines.lines), had: { d: Sent; at: number } | null = kept?.lines === now ? kept : null, at: number = had?.at ?? Date.now();
@@ -524,15 +585,28 @@ export class Row {
       if (!(await this.task.myTurn())) throw new Over();
       if (!this.onScreen && this.web) await this.web.point(found.ref, "submit", Math.min(this.pace.ms, 600));
       await this.did("submit");
+      // As it is right before the click: since the user was asked, an answer to the row before may have come. (In a window another
+      // look would give every element another id.)
+      const last = this.hand === this.screen ? null : await this.hand.see().catch(() => null), text = last?.status === "ok" ? last.text : page.text;
+      this.asked = page.text;
       this.task.sending(true, lines.lines);
       // Before the button, not at the same time: when it cannot be written down, it is not pressed.
       if (!(await this.task.written())) { this.task.sending(false); throw new Different(this.w.notWritten); }
-      const text = page.text;
       let r: Awaited<ReturnType<Web["do"]>>;
       try {
-        r = await this.hand.do([{ type: "click", ref: lines.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${this.task.id}:${record.n}:${round}`, ...(d.approval ? { approval: d.approval } : {}), by: d.by, at, label: lines.button, values: lines.values, shown: lines.lines });
+        r = await this.hand.do([{ type: "click", ref: lines.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${this.task.id}:${record.n}:${asked++}`, ...(d.approval ? { approval: d.approval } : {}), by: d.by, at, label: lines.button, values: lines.values, shown: lines.lines });
         // The page asks once more, in a window of its own, and was told no: what it asks is a line of the review.
         if (!("site" in r) && !stopped(r) && r.kind === "page-dialog" && r.text) {
+          // It asked after it had sent, not before: the form is another one by now.
+          this.before = text;
+          const after = await this.hand.see();
+          if (!(await still()) || s.then && after.status === "ok" && this.proven(after.text, t.then!)) {
+            this.pressed = true;
+            if (this.task.current) this.task.current.pressed = true;
+            keep();
+            throw new Different(fill(this.w.asks, { text: clean(r.text, 200) }), true);
+          }
+          this.before = null;
           asks = true;
           this.task.sending(false);
           s.accept = r.text;
@@ -541,6 +615,9 @@ export class Row {
           continue;
         }
       } catch (error) {
+        [this.before, this.pressed] = [text, true];
+        if (this.task.current) this.task.current.pressed = true;
+        keep();
         throw new Different(clean((error as Error).message, 200), true);
       }
       this.fresh = null;
@@ -551,18 +628,21 @@ export class Row {
         if (r.status === "changed") { round++; continue; }
         if (!("results" in r)) { kept = { lines: now, d, at }; round++; await this.page(); continue; }
         // The button is another one by now (a page that draws itself anew): once more, for exactly the same lines.
-        if (r.status === "failed" && round < 2) { kept = { lines: now, d, at }; round++; continue; }
+        if (r.status === "failed" && this.again(r.results?.[0]?.error, tries)) { kept = { lines: now, d, at }; continue; }
         throw new Different(r.status === "site" ? fill(this.w.site, { site: r.site ?? "?" }) : clean(r.results?.[0]?.error ?? r.status, 200));
       }
-      if (!s.then) { [this.before, this.pressed] = [text, true]; return; }
-      this.pressed = true;
-      let there: unknown = null;
-      try { there = await this.until(s.seconds ?? AFTER_SUBMIT_S, p => { if (!holds({ do: "expect", text: s.then }, p).ok) return null; this.answer = clean(p.text.split("\n").find(l => within(l, s.then!)), 200); return true; }); } catch (error) {
+      [this.before, this.pressed] = [text, true];
+      if (this.task.current) this.task.current.pressed = true;
+      keep();
+      if (!s.then) return;
+      let there: { found: { line: string; got?: string } } | null = null;
+      this.wants = () => fill(this.w.waitsText, { what: s.then! });
+      try { there = await this.until(s.seconds ?? AFTER_SUBMIT_S, p => this.proven(p.text, t.then!)); } catch (error) {
         if (error instanceof Over) throw error;
-        throw new Different(clean((error as Error).message, 200), true);
-      }
-      if (sent === "unknown" && !there || !there) throw new Different(fill(this.w.expected, { what: s.then! }), true);
-      this.task.sending(false);
+        throw new Different(clean((error as Error).message, 200), true, false, undefined, (error as Different).unread);
+      } finally { this.wants = null; }
+      if (!there) throw new Different(fill(this.w.expected, { what: s.then! }), true);
+      this.worked(there.found.line, there.found.got);
       return;
     }
     throw new Different(this.w.changed);

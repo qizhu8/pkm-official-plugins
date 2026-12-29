@@ -17,7 +17,7 @@ export async function openPages() {
     if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); }
     r.setHeader("content-type", TYPE[path.extname(f)] ?? "application/octet-stream");
     // The kit talks to the shell; here to the test.
-    r.end(f.endsWith("app.js") ? String(fs.readFileSync(f)).replace('PKM.capability("pkm.teams", method, args)', "window.fake(method, args)").replace('PKM.events(["teams.*"], ', "(window.changed = ").replace("PKM.onShow(back);", "window.back = back;") : fs.readFileSync(f));
+    r.end(f.endsWith("app.js") ? String(fs.readFileSync(f)).replace('PKM.capability("pkm.teams", method, args)', "window.fake(method, args).finally(() => { if (method === \"state\") window.asked = (window.asked ?? 0) + 1; })").replace('PKM.events(["teams.*"], ', "(window.changed = ").replace("PKM.onShow(back);", "window.back = back;") : fs.readFileSync(f));
   }).listen(0, "127.0.0.1");
   await new Promise(resolve => server.once("listening", resolve));
   const browser = await chromium.launch();
@@ -40,7 +40,7 @@ export async function openPages() {
 
 const HOUR = 3_600_000, auto = { instruction: "Say briefly that I got the message and will answer later.", folders: ["Work"], sign: "— PKM, automatic answer", waitSec: 60, perHour: 5 };
 export const chosen = [
-  { id: "p", name: "Kim Falcon", kind: "person", thread: false, mode: "auto", mention: false, all: false, scope: "all", auto, fresh: 12, unloaded: false },
+  { id: "p", name: "Kim Falcon", kind: "person", thread: false, mode: "auto", until: Date.now() + 2.4 * 86_400_000, mention: false, all: false, scope: "all", auto, fresh: 12, unloaded: false },
   { id: "g", name: "Design weekly with a rather long name that does not fit on a narrow page", kind: "group", thread: false, mode: "tell", mention: true, all: false, scope: "all", fresh: 0, unloaded: false },
   { id: "19:c@thread.tacv2", name: "Orion › Launch", kind: "channel", thread: false, mode: "draft", mention: true, all: false, scope: "mine", fresh: 3, unloaded: false },
   { id: "19:c@thread.tacv2;messageid=5", name: "Orion › Launch › Who has the plan for May?", kind: "channel", thread: true, mode: "tell", mention: false, all: false, scope: "mine", fresh: 1, unloaded: false },
@@ -49,7 +49,7 @@ export const chosen = [
 export function state(more = {}) {
   const now = Date.now();
   return { browser: "ok", phase: "on", why: "", denied: false, account: "Sam Lee · sam@contoso.example", own: [], open: false, uses: "Microsoft Teams", canCheck: true, canList: true, known: true, allowedAt: now - 90 * HOUR, listMs: 2000, memory: 0.78e9, needed: null, others: false, canWrite: true,
-    write: "allowed", writeSince: now - 20 * HOUR, test: null, wait: 0, measured: false, every: 0, rare: false, nextLook: null, loading: "", details: "", unrestored: [], chosen: chosen.slice(0, 1), heard: [], ownChat: true, ownAsking: false, ownThere: false, ownOther: "", ownLast: null, drafts: [], drafting: false, draftFailed: null,
+    write: "allowed", writeSince: now - 20 * HOUR, test: null, wait: 0, measured: false, every: 0, rare: false, nextLook: null, loading: "", details: "", unrestored: [], signedIn: true, notice: { told: false, ends: false }, sections: [], pictures: false, chosen: chosen.slice(0, 1), heard: [], ownChat: true, ownAsking: false, ownThere: false, ownOther: "", ownLast: null, drafts: [], drafting: false, draftFailed: null,
     sent: [], missed: [], tell: "now", agreed: true, stopped: false, quiet: ["22:00", "07:00"], summaries: [], summing: [], sumFailed: null, daily: "", usage: { tokens: 0, tokenLimit: 100000, credits: 1.42, creditLimit: 20, inCredits: true, full: false }, ...more };
 }
 export const used = { tokens: 640, about: false, model: "GPT-6 mini", credits: 0.38 };

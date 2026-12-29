@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.10.0
+
+- **Agents can search the web**, in a browser of its own named "Search", without your sign-ins (or one you choose). You are asked once for searching;
+  each query is typed where you can read it, in one tab, slowly and with a limit per hour. Settings › Real Browser: the engine, the browser, the limit.
+- They get a list with the real addresses; ads are marked and last. They then **read up to 6 pages at once**: text, price, currency, stock and
+  seller as the page itself states them, with the time. Only reading: nothing is filled in, sent or bought.
+- **What only you can do is told at once** in Needs You: a check for people, a cookie question, a sign-in, a code, a payment. *Show me* leads to the page. PKM never
+  does it for you and never gets around it; it notices when you are done and goes on.
+- **You are always asked before something is submitted, sent, bought or deleted**, and sign-ins, codes, payments and checks are always yours. The two
+  settings that could switch this off are gone; what was switched off is on again, and PKM tells you once. For fewer questions: allow it for a task or
+  a time on the question itself, or *OK for the rest* in a job.
+- Click into the search tab and it is yours: PKM lets go at once.
+- What you search for is only in that browser's own history. PKM's list says how many searches, not which.
+- **Words below the visible part of a page are read too.** Some pages leave them undrawn until you scroll; agents saw nothing there.
+- **A click that starts a download goes on at once** (it waited 15 seconds for a page), and the agent gets the file as a file it can save. The same for
+  links that are marked as a download, files the page makes itself, and links inside a frame.
+- An agent can **pick an entry of a menu or list by its words**. What it does (*Delete*) is still asked first, also in a list.
+- A job says that it clicked only when the page itself shows that the button got the click.
+- The button of a search field is no longer asked about. Reading a page no longer sends a picture unless the agent wants one.
+- **Teams can look at a picture that stands in a message**, when you switched that on in Teams. The hidden page lets in exactly that one, only from
+  Teams' own store; it is never written to disk. Never a picture of the page.
+- The hidden page of Teams loads no pictures through the app's service worker either.
+- A hidden browser could stay behind when PKM stopped while it was just being opened.
+
 ## 0.9.2
 
 - **Agents can upload your files by their path.** The browser reads the file itself, as when you choose it: what is in it does not pass through

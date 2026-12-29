@@ -10,6 +10,15 @@ export interface Auto {
   instruction: string;
   folders: string[]; sign: string; waitSec: number; perHour: number;
 }
+/** For how long the user lets PKM answer in one chat. There is no permission without an end, and only their click gives another one. */
+export interface Term { from: number; until: number }
+const DAY_MS = 86_400_000;
+export const DAYS = 3, MOST_DAYS = 7;
+export const termOf = (now: number, days = DAYS): Term => ({ from: now, until: now + Math.min(Math.max(Math.round(days) || DAYS, 1), MOST_DAYS) * DAY_MS });
+/** Is it valid now? Not without an end, not one longer than anybody can give, and not when the clock stands before its beginning. */
+export function lasts(t: Term | undefined, now: number): boolean {
+  return !!t && Number.isFinite(t.from) && Number.isFinite(t.until) && t.until - t.from <= MOST_DAYS * DAY_MS && now >= t.from - 60_000 && now < t.until;
+}
 export const AUTO: Auto = { instruction: "", folders: [], sign: "", waitSec: 60, perHour: 5 };
 export const SIGN = { en: "— PKM, automatic answer", "zh-hans": "— PKM 自动回复" };
 /** Why the user is asked instead, in words for the page and the card. */
@@ -20,7 +29,7 @@ export const WHY = {
   decision: { en: "it is about a decision, money or access", "zh-hans": "涉及决定、金钱或权限" },
   secret: { en: "it is about something confidential", "zh-hans": "涉及机密内容" },
   link: { en: "there is a link or a file", "zh-hans": "有链接或文件" },
-  picture: { en: "there is a picture, a file or a recording that PKM did not look at", "zh-hans": "有 PKM 没有查看的图片、文件或录音" },
+  picture: { en: "there is a picture, a file or a recording in it", "zh-hans": "里面有图片、文件或录音" },
   conflict: { en: "somebody seems upset", "zh-hans": "对方似乎不高兴" },
   time: { en: "it names a time that is not in your instruction", "zh-hans": "提到了你的说明里没有的时间" },
   number: { en: "it names a number that is not in your instruction", "zh-hans": "提到了你的说明里没有的数字" },
@@ -31,6 +40,7 @@ export const WHY = {
   often: { en: "PKM has answered often enough here in this hour", "zh-hans": "这一小时内 PKM 在这里回答得够多了" },
   row: { en: "PKM answered twice and you have not written since", "zh-hans": "PKM 已回答两次，而你之后没有写过" },
   quiet: { en: "it is your quiet time", "zh-hans": "现在是你的安静时段" },
+  ended: { en: "the time you gave PKM for this chat is over", "zh-hans": "你给 PKM 在这个聊天里的期限已过" },
   stopped: { en: "automatic answers are stopped", "zh-hans": "自动回复已停止" },
   yours: { en: "you stopped it", "zh-hans": "你已拦下" },
   typing: { en: "you have a text of your own there", "zh-hans": "你在那里有自己写的文字" },

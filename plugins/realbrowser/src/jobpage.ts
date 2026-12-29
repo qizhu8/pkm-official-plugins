@@ -2,7 +2,7 @@
  * What a job of Desktop Control finds and touches in a page (job.ts). Runs in a world of its own: the page cannot see it, the
  * elements' numbers are not in the page, and nothing here is named by the page. Self-contained, like page.ts.
  */
-import type { classifyElement, Classification } from "./page.js";
+import type { classifyElement, Classification, drawn } from "./page.js";
 
 export interface Around { role: "dialog" | "row" | "menu" | "form" | "group"; name: string }
 export interface JobElement { ref: string; role: string; name: string; value?: string; checked?: boolean; disabled?: boolean; files?: string[]; type?: string; in?: Around[];
@@ -20,12 +20,15 @@ export interface JobElement { ref: string; role: string; name: string; value?: s
 export interface Box { x: number; y: number; width: number; height: number }
 export interface Aim { why?: string; x: number; y: number; name: string; risk: Classification }
 
-export function jobPage(classify: typeof classifyElement) {
+/** How far a click came: pressed on it, clicked, or fallen on something else. */
+export type Click = "down" | "yes" | "no";
+
+export function jobPage(classify: typeof classifyElement, draw: typeof drawn) {
   const g = globalThis as any;
   if (g.__pkmJob) return g.__pkmJob;
   // Another document has other numbers: one from the page before never means something in this one.
   const doc = Math.random().toString(36).slice(2, 7), byRef = new Map<string, WeakRef<Element>>(), refs = new WeakMap<Element, string>();
-  let armed: { of: Element[]; missed: boolean; until: number } | null = null, count = 0, changes = 0, seen = 0, woken: (() => void) | null = null, watching: AbortController | null = null;
+  let armed: { id: number; of: Element[]; state: "" | Click; until: number } | null = null, count = 0, changes = 0, seen = 0, woken: (() => void) | null = null, watching: AbortController | null = null;
   const refOf = (e: Element) => { let r = refs.get(e); if (!r) { r = `e${doc}${++count}`; refs.set(e, r); byRef.set(r, new WeakRef(e)); } return r; };
   const at = (ref: string) => { const e = byRef.get(ref)?.deref(); return e?.isConnected ? e : null; };
   const flat = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
@@ -137,13 +140,19 @@ export function jobPage(classify: typeof classifyElement) {
     return null;
   };
 
+  /** Told as it happens: the page may be another one, or stand still at a question, right after. */
+  const report = (id: number, state: Click) => g.pkmUser?.(JSON.stringify({ click: { id, state } }));
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) addEventListener(type, e => {
     if (!armed || !e.isTrusted || Date.now() > armed.until) return;
+    const own = () => e.composedPath().some(x => armed!.of.includes(x as Element)) || armed!.of.some(x => { for (let q: Element | null = e.target as Element; q; q = up(q)) if (q === x) return true; return false; });
     // Judged where it is pressed: a menu may close, or something may open, before it is let go.
-    if (type === "pointerdown") armed.missed = !e.composedPath().some(x => armed!.of.includes(x as Element)) && !armed.of.some(x => { for (let q: Element | null = e.target as Element; q; q = up(q)) if (q === x) return true; return false; });
-    if (armed.missed) { e.stopImmediatePropagation(); e.preventDefault(); }
+    if (type === "pointerdown") report(armed.id, armed.state = own() ? "down" : "no");
+    // Clicked only when it got the click itself: it may have been replaced in between.
+    else if (type === "click" && armed.state === "down" && own()) report(armed.id, armed.state = "yes");
+    if (armed.state === "no") { e.stopImmediatePropagation(); e.preventDefault(); }
   }, true);
-  new MutationObserver(l => { if (l.every(m => m.target === card || m.type === "childList" && [...m.addedNodes, ...m.removedNodes].every(n => n === lastCard))) return; changes++; woken?.(); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  const watch = new MutationObserver(l => { if (l.every(m => m.target === card || m.type === "childList" && [...m.addedNodes, ...m.removedNodes].every(n => n === lastCard))) return; changes++; woken?.(); });
+  watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   /** What one element is, as `see` tells it. */
   const describe = (e: Element, aid: Element | null = null): JobElement => {
     const f = e as HTMLInputElement, role = roleOf(e), around = surroundings(e), value = valueOf(e), box = f.type === "checkbox" || f.type === "radio" || e.hasAttribute("aria-checked");
@@ -214,7 +223,9 @@ export function jobPage(classify: typeof classifyElement) {
   const pressed = (e: Element | null, key?: "enter") => { const c = e && classify(e, key); if (c?.risky) g.pkmUser?.(JSON.stringify({ pressed: { label: c.label || (e ? nameOf(e) : ""), kind: c.kind } })); };
   addEventListener("click", e => { if (e.isTrusted && e.detail !== 0) pressed(e.composedPath()[0] as Element); }, true);
   addEventListener("keydown", e => { if (e.isTrusted && e.key === "Enter") pressed(e.composedPath()[0] as Element, "enter"); }, true);
-  return g.__pkmJob = {
+  /** Reads with everything drawn; that is no change of the page. */
+  const read = <A extends unknown[], T>(fn: (...args: A) => T) => (...args: A): T => { const undo = draw(); try { return fn(...args); } finally { undo(); watch.takeRecords(); } };
+  const job = {
     /** The value that belongs to the words of a label, and for how long it has been the same. */
     value(label: string, within?: string) {
       const found: Array<{ e: Element; value: string }> = [], add = (x: { e: Element; value: string } | null) => { if (x && !found.some(f => f.e === x.e)) found.push(x); };
@@ -292,7 +303,7 @@ export function jobPage(classify: typeof classifyElement) {
     aim(ref: string): Aim | { why: string } {
       const own = at(ref);
       if (!own) return { why: "it is not in the page any more" };
-      const f = own as HTMLInputElement, risk = classify(own), name = nameOf(own), e = target(own);
+      const f = own as HTMLInputElement, { risk, name } = read(() => ({ risk: classify(own), name: nameOf(own) }))(), e = target(own);
       if (f.disabled || own.matches(":disabled") || own.getAttribute("aria-disabled") === "true") return { why: "it is disabled" };
       if (!e) return { why: "it is not visible" };
       let p = spot(e);
@@ -300,10 +311,10 @@ export function jobPage(classify: typeof classifyElement) {
       if (!hits(e, p)) return { why: "something covers it" };
       return { ...p, name, risk };
     },
-    /** A click made in the page itself: a real mouse press would take the focus from the program the user works in. False: nothing was pressed. */
-    tap(ref: string): boolean {
+    /** A click made in the page itself: a real mouse press would take the focus from the program the user works in. Says how far it came. */
+    tap(ref: string, id: number): Click {
       const own = at(ref), e = own && target(own), p = e && spot(e);
-      if (!e || !p || !hits(e, p)) return false;
+      if (!e || !p || !hits(e, p)) return "no";
       let on = document.elementFromPoint(p.x, p.y)!;
       for (let i; on.shadowRoot && (i = on.shadowRoot.elementFromPoint(p.x, p.y)) && i !== on; ) on = i;
       const say = (type: string, buttons: number, detail: number) => {
@@ -311,18 +322,20 @@ export function jobPage(classify: typeof classifyElement) {
         return on.dispatchEvent(type.startsWith("pointer") ? new PointerEvent(type, { ...how, detail: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }) : new MouseEvent(type, how));
       };
       for (const type of ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"]) say(type, 0, 0);
+      report(id, "down");
       say("pointerdown", 1, 0);
       if (say("mousedown", 1, 1)) { let n: Element | null = on; while (n && !(n as HTMLElement).matches("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]")) n = up(n); if (n) (n as HTMLElement).focus({ preventScroll: true }); else (document.activeElement as HTMLElement | null)?.blur?.(); }
       say("pointerup", 0, 0);
       say("mouseup", 0, 1);
-      if (!on.isConnected) return false;
-      say("click", 0, 1);
-      return true;
+      let got: Click = "down";
+      const seen = () => report(id, got = "yes");
+      addEventListener("click", seen, { capture: true, once: true });
+      if (on.isConnected) say("click", 0, 1);
+      removeEventListener("click", seen, true);
+      return got;
     },
     /** For the click that comes now: should the page move under it, whatever else it falls on does not get it. */
-    arm(ref: string) { const e = at(ref); if (e) armed = { of: [e, ...(e as HTMLInputElement).labels ?? []], missed: false, until: Date.now() + 5000 }; },
-    /** Whether it fell on something else. */
-    missed() { const m = !!armed?.missed; armed = null; return m; },
+    arm(ref: string, id: number): boolean { const e = at(ref); armed = e && { id, of: [e, ...(e as HTMLInputElement).labels ?? []], state: "", until: Date.now() + 5000 }; return !!e; },
     /** Ready to be typed into: focused, with everything in it selected. `set`: done already (dates and the like). */
     ready(ref: string, text: string): { why?: string; set?: boolean } {
       const e = at(ref) as HTMLInputElement | null;
@@ -382,6 +395,7 @@ export function jobPage(classify: typeof classifyElement) {
     /** Until the page changed since the last look, or `ms` passed. */
     moved: (ms: number) => changes !== seen ? true : new Promise<boolean>(done => { const t = setTimeout(() => { woken = null; done(false); }, ms); woken = () => { woken = null; clearTimeout(t); done(true); }; }),
   };
+  return g.__pkmJob = { ...job, see: read(job.see), text: read(job.text), value: read(job.value), around: read(job.around) };
 
   /** Whether a click there is a click on it. */
   function hits(e: Element, p: { x: number; y: number }): boolean {

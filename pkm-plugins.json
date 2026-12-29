@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 49,
+  "sequence": 54,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "cb81890a59c1805f85016c00431f6a024976fca67742932709a503e3bb31b576",
+            "size": 406607,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.4.tgz"
+          },
+          "manifestSha256": "5446258c4b2e2bd6560d6c7189ba4eadcf5c55c168b027e95e3e9b2c361127be",
+          "publishedAt": "2026-12-29T05:57:34.806Z"
+        },
         {
           "version": "0.9.2-beta.5",
           "channel": "prerelease",
@@ -689,9 +706,27 @@
     {
       "id": "pkm.desktop",
       "name": "Desktop Control",
-      "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+      "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.6.0-beta.7",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "7a5b360486996efa8dc49531e589c59e459c94d7b6890ad4b5c79f7daf090a17",
+            "size": 1065757,
+            "path": "artifacts/pkm.desktop-0.6.0-beta.7.tgz"
+          },
+          "manifestSha256": "c58419f529bd6e5f869e779ae582488242d52d9eaf83a2f20f04d597e3132cd9",
+          "changelog": "- **The task list is really there.** It shrank to a thin bar whenever a card was open on its screen, chose its screen by where you had clicked\n  *Allow*, stayed folded once it had been, and said neither row nor count. Now it is always open on some screen: beside the page, on the\n  other screen or in a lower corner, never over tabs; with how far the job is, the rows and their results, the steps with their values, and\n  what waits for you. Drag it from anywhere, change its size, fold it: kept for each arrangement of screens. It stays with the result.\n- **You see what PKM does**: its own pointer glides to each place, also in pages of Real Browser, and says what it does there (click, double\n  click, right-click, drag, wheel, text, keys, file). Slower, faster, step by step; a small live picture when the page is covered.\n- **Any table job, without exact steps**: give the goal, the table and what must be right. The model does the first row, you look it through,\n  PKM does the others without a model. Pages, Windows programs and both in one row. What is different is said at once with both values.\n- **Your open page is used first** instead of another tab (Real Browser 0.9.2-beta.8), or a window of its own that you can watch.\n- **Done means done.** A row is done only when the page says so for this very row after the click; else it is *to check*, never sent again. At\n  the end the tool's own list is compared, and what is missing or there twice is said. Lists of items without steps need proof now, too.\n- **VS Code no longer takes PKM for a screen reader** (*Screen Reader Optimized*, sounds): only windows the task works in are asked for their\n  elements, only while it runs. The card says so when a task is limited to such an app.\n- **No row waits for ever.** After a submit PKM looks 45 seconds (or as long as the step says) whether it worked, at most twice as long when the\n  page is slow or does not answer. Then the row is *to check*, a notification says so, and the job goes on with the next.\n- A stopped job leaves neither its question nor a half filled dialog in the page.\n- **You drive, PKM assists.** A send, post, submit or delete now waits for your click: **the countdown that went on by itself is gone**, and so is\n  its setting. When PKM needs you, Windows tells you at once, and a click leads there; sign-ins and checks for humans in a page, too.\n- `desktop_task`: `job.right`, `job.way`, rows without steps. `desktop_task_status`: `list`, `asked`, `items[].calls` (0: no model was needed);\n  `waitSeconds` returns when it ends or somebody is needed, not at each step.\n  `pkm.desktop`: `ways.list`, `ways.forget`. Settings *Where a job works*, *Remember how a job was done*. Desktop helper rebuilt and re-pinned.",
+          "publishedAt": "2026-12-29T05:57:34.806Z"
+        },
         {
           "version": "0.6.0-beta.6",
           "channel": "prerelease",
@@ -1156,6 +1191,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.5.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "6658800ecc582a89bd9a8d29199e45d4edadb3fcb46be8f678dd55ca4581a0d3",
+            "size": 228086,
+            "path": "artifacts/pkm.teams-0.5.0-beta.4.tgz"
+          },
+          "manifestSha256": "66ca0f5987ed801577c4f7e54da230f926e075a7f07cd06c7285b0c962cb9891",
+          "publishedAt": "2026-12-29T05:57:34.806Z"
+        },
+        {
           "version": "0.5.0-beta.3",
           "channel": "prerelease",
           "minKernel": "0.2.0",
@@ -1299,9 +1351,80 @@
     {
       "id": "pkm.voice",
       "name": "Voice",
-      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. Voices of Windows or macOS, or a local voice; the speech model is a download.",
+      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.3.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "7dbdabb350efd1bc3d3ce6273d58d5b6b40b7e11efd66ad6d8085f8e660330cc",
+            "size": 239409,
+            "path": "artifacts/pkm.voice-0.3.0-beta.4.tgz"
+          },
+          "manifestSha256": "159fcda12ea6b7c7fc2834d05e65668ca432decf706c182ff506815b45352d4b",
+          "changelog": "- **Talk with a Chat that has Allow All**: PKM offers to ask you first, with one click, before the call opens. Until now the page opened and then refused.\n- A new call closes the tab of the one before, where the browser allows it.",
+          "publishedAt": "2026-12-29T04:06:30.917Z"
+        },
+        {
+          "version": "0.3.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f7a82d6ccf423de9c815bdae6d327d61f09592e95e0d40cf3635d3c690996ff5",
+            "size": 238797,
+            "path": "artifacts/pkm.voice-0.3.0-beta.3.tgz"
+          },
+          "manifestSha256": "2b9dcfd1fced2c037ca5376e7de18748b8f0c8140668b3536c44cdcb57e2c782",
+          "changelog": "- The progress of a download is in the row of the language you get, not in the one in use. A second one that fails says so.\n- The sentences on the pages are plainer.",
+          "publishedAt": "2026-12-29T03:33:39.645Z"
+        },
+        {
+          "version": "0.3.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "18c5e03a677f6e9e8ee14fe00afd1553e210876eba1cd6e1b6e552c0986a446d",
+            "size": 238441,
+            "path": "artifacts/pkm.voice-0.3.0-beta.2.tgz"
+          },
+          "manifestSha256": "2a599bdb7579a42980e957082b909a03202d0f0ddd59d53400ecbed745f82b15",
+          "changelog": "- **Not so loud.** The volume begins at 60 % (also for you, if you never changed it), and all voices are about equally loud now: before, one could\n  be 10 dB louder than the next. The volume counts in calls too.\n- **Hear what you change**: after moving the volume or the speed, or choosing a voice, PKM says one short sentence.\n- **Test the microphone**, in Settings › Voice and before a call: choose it, see how loud you are, say a sentence, read what PKM understood, hear\n  yourself once. When nothing arrives, it says why and where to change it. In a call a small bar shows that PKM hears you.\n- PKM offers once, in one sentence, to tell you when something needs you or is finished.\n- **Downloads start on Windows and macOS** from PKM's Set up too: it could show the size for another kind of computer, and then nothing began.\n  A size that is about right needs no new question. When the network or the company blocks the download, PKM says so.",
+          "publishedAt": "2026-12-29T03:28:11.017Z"
+        },
+        {
+          "version": "0.3.0-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "73488e821e7b97bc6539b0226029b1094ba12766db3ce2799e02257a2ed635c9",
+            "size": 226886,
+            "path": "artifacts/pkm.voice-0.3.0-beta.1.tgz"
+          },
+          "manifestSha256": "ef6eedbdd067cf3dd54916aa77cc70f04468b10c6830fda4f1969f4a8461a15c",
+          "publishedAt": "2026-12-29T02:46:22.009Z"
+        },
         {
           "version": "0.2.0",
           "minKernel": "0.1.0",
@@ -1362,6 +1485,14 @@
       "name": "Browser",
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.13.0-beta.6",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.4"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.4"
+        },
         {
           "version": "1.13.0-beta.5",
           "channel": "prerelease",
@@ -1613,6 +1744,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.8.0-beta.7",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.6.0-beta.7"
+          },
+          "changelog": "pkm.desktop 0.6.0-beta.7"
+        },
+        {
           "version": "1.8.0-beta.6",
           "channel": "prerelease",
           "plugins": {
@@ -1805,8 +1944,40 @@
     {
       "id": "voice",
       "name": "Voice (Preview)",
-      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. With the voice of Windows or macOS, or a local voice; listening is a download. Everything runs on your own machines, no cloud.",
+      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
+        {
+          "version": "1.3.0-beta.4",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.4"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.4"
+        },
+        {
+          "version": "1.3.0-beta.3",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.3"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.3"
+        },
+        {
+          "version": "1.3.0-beta.2",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.2"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.2"
+        },
+        {
+          "version": "1.3.0-beta.1",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.1"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.1"
+        },
         {
           "version": "1.2.0",
           "plugins": {
@@ -1831,5 +2002,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T00:30:04.451Z"
+  "generatedAt": "2026-12-29T05:57:34.806Z"
 }

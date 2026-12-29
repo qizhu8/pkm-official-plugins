@@ -10,9 +10,10 @@ import path from "node:path";
 import { Consent, type Line } from "./consent.js";
 import type { DesktopTask } from "./desktop.js";
 import type { Item, Job } from "./job.js";
+import { listedIn } from "./list.js";
 import type { Way } from "./lesson.js";
 import { clean } from "./request.js";
-import { flat, type Step, type Values } from "./routine.js";
+import { type Step, type Values } from "./routine.js";
 import { proofs, put } from "./signs.js";
 import type { Web, WebPlan } from "./web.js";
 
@@ -85,13 +86,6 @@ export function treeOfSteps(steps: Step[], action: Pick<Action, "id" | "name" | 
 
 // ---- the tool's own list -------------------------------------------------------------------------------------------------------
 
-/** `part` in `line` as a whole word: "north" is not in "north-2". */
-export function listedIn(line: string, part: string): boolean {
-  const [a, b] = [flat(line), flat(part)], joined = /[\p{L}\p{N}_-]/u;
-  if (!b) return false;
-  for (let i = a.indexOf(b); i >= 0; i = a.indexOf(b, i + 1)) if (!joined.test(a[i - 1] ?? "") && !joined.test(a[i + b.length] ?? "")) return true;
-  return false;
-}
 interface Seen { state: "there" | "none"; times: number; values: Record<string, string>; line?: string }
 /** Where a row stands in the lines of the list. `gives`: the column its number goes into. */
 export function rowIn(lines: string[], holds: Array<Record<string, unknown>>, values: Values, gives?: string): Seen {
@@ -239,7 +233,7 @@ export class Doer {
     const { p, task } = run, gives = p.action.gives?.[0], link = task?.web?.plan.url;
     return (task?.record.job?.items ?? []).flatMap((i, n): Told[] => {
       const key = p.rows[n].key, note = i.note ? { note: i.note } : {};
-      if (i.state === "done") return i.unproven ? [{ key, state: "unsure", ...note, ...(link ? { link } : {}) }] : [{ key, state: "done", ...(gives && i.got ? { values: { [gives]: i.got } } : {}) }];
+      if (i.state === "done") return [{ key, state: "done", ...(gives && i.got ? { values: { [gives]: i.got } } : {}) }];
       if (i.state === "check" || i.sending && task!.final) return [{ key, state: "unsure", ...note, ...(link ? { link } : {}) }];
       if (i.differs?.what) return [{ key, state: "differs", differs: i.differs, ...note, ...(link ? { link } : {}), ...(i.said ? { said: { ...i.said, by: "user:screen" } } : {}) }];
       return i.state === "failed" ? [{ key, state: "failed", ...note, ...(link ? { link } : {}) }] : [];

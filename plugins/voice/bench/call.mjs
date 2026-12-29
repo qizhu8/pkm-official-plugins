@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 process.env.PKM_KERNEL_BIN ??= process.env.PKM_KERNEL;
-const { startKernel, uiShell } = await import("../../realbrowser/tests/support/kernel.mjs"), { chromium } = await import(process.env.PKM_PLAYWRIGHT), { bytesOf, fromWav, partsFor, toWav } = await import("../dist/index.js");
+const { startKernel, uiShell } = await import("../../realbrowser/tests/support/kernel.mjs"), { chromium } = await import(process.env.PKM_PLAYWRIGHT), { bytesOf, fromWav, modelOf, partsOf, toWav } = await import("../dist/index.js");
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), scratch = path.resolve(process.argv[2]), clips = process.argv.slice(3), root = path.join(scratch, "root"), GAP = 7;
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, f, ms = 60_000) => { for (const end = Date.now() + ms; ;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error(`no ${what}`); await wait(20); } };
 // The microphone: a little room noise between the clips.
@@ -35,11 +35,11 @@ try {
   await k.call("plugins.install", { path: here, bundled: true });
   await k.call("plugins.install", { path: model, allowUnsigned: true });
   const have = new Set();
-  for (const step of ["voice", "listen"]) {
-    const missing = partsFor(step).filter(x => !have.has(x.id)); for (const x of missing) have.add(x.id);
+  for (const [step, choice] of [["voice", "matcha"], ["listen", "x-asr"]]) {
+    const missing = partsOf(modelOf(choice)).filter(x => !have.has(x.id)); for (const x of missing) have.add(x.id);
     const of = async () => (await cap("pkm.setup", "status", {}, { provider: "pkm.voice" })).steps.find(s => s.id === step), began = Date.now();
     if ((await of()).state === "done") continue;
-    await cap("pkm.setup", "run", { step, confirmBytes: bytesOf(missing) }, { provider: "pkm.voice", userAction: true });
+    await cap("pkm.setup", "run", { step, choice, confirmBytes: bytesOf(missing) }, { provider: "pkm.voice", userAction: true });
     await until(step, async () => { const s = await of(); if (s.state === "failed") throw new Error(JSON.stringify(s)); return s.state === "done"; }, 600_000);
     console.log(`${step}: downloaded and checked in ${((Date.now() - began) / 1000).toFixed(1)} s`);
   }

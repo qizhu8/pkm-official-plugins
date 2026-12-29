@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setup, skip } from "./support/session.mjs";
+import { pidOf } from "./support/sim.mjs";
 import { NOTES, PARCELS, ROOMS, SHIRTS, site, TICKETS, TRAVEL } from "./support/sites.mjs";
 import { SITE } from "./support/realbrowser.mjs";
 
@@ -35,7 +36,7 @@ async function job(t, html, rows, script, { page = true, scene, right, title = "
   let asked;
   /** The next review, or the end. */
   const next = async taskId => env.until(taskId, x => x.state === "confirm" && x.confirm && !answered.has(x.confirm.confirmId) || x.request || x.endedAt, 25_000);
-  const yes = async (x, how = "rest") => { answered.add(x.confirm.confirmId); await env.click(x.confirm.confirmId, how); };
+  const yes = async (x, how = "rest") => { assert.ok(x.confirm, JSON.stringify([x.state, x.reason, x.request, x.steps])); answered.add(x.confirm.confirmId); await env.click(x.confirm.confirmId, how); };
   return { ...env, asked: () => asked, browser, start, next, yes, lines: x => { assert.ok(x.confirm, JSON.stringify([x.state, x.reason, x.request, x.job?.items, x.steps.at(-1)])); return x.confirm.lines.map(l => [l.label, l.value]); } };
 }
 const FOLDER = "C:\\Lists";
@@ -131,6 +132,8 @@ test("an app that draws everything anew all the time", { skip, timeout: 60_000 }
   await j.yes(first);
   const end = await j.next(taskId);
   assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  // Never done without a record at the server, whatever else happens.
+  for (const i of end.job.items) if (i.state === "done") assert.ok(j.browser.posted.some(p => p.name === i.name), `${i.name} is said to be done, but the server never got it: ${JSON.stringify(end.job.items)}`);
   assert.deepEqual(j.browser.posted, rows.map(r => ({ name: r.name, mail: r.mail, vip: true })));
 });
 
@@ -362,7 +365,7 @@ test("the open tab of the page is used first, as the card says; the pointer goes
   const at = { x: 40, y: 20, width: 1100, height: 840 }, scene = { show: "job-page", title: "Task groups", ...at };
   const make = async (more = {}) => {
     const j = await job(t, PARCELS, parcels("a", "b"), PARCEL, { scene, timing: { pace: { follow: 20, fast: 5 } } });
-    Object.assign(j.browser, { features: ["draw", "places", "pages", "open"], pid: 1000 + scene.title.length, open: {} }, more);
+    Object.assign(j.browser, { features: ["draw", "places", "pages", "open"], pid: pidOf("browser.exe"), open: {} }, more);
     return j;
   };
   const j = await make(), taskId = await j.start(), first = await j.next(taskId), calls = n => j.browser.calls.filter(([m]) => m === n).map(([, p]) => p);
@@ -400,7 +403,8 @@ test("how a job is done is kept as a tree of purposes: a repair is another form 
   assert.equal(jobs.length, 1);
   assert.ok(jobs[0].steps.length > 1 && jobs[0].steps.every(s => s.purpose && s.ways === 1), JSON.stringify(jobs));
   assert.ok(!/D-11[456]|a\.csv/.test(JSON.stringify(jobs)), `nothing of the table: ${JSON.stringify(jobs)}`);
-  assert.ok(end.steps.filter(s => s.item === 2).every(s => s.node), "each step says what it is for");
+  // Loading the page for the row, and PKM's own look at the list at the end, belong to no purpose.
+  assert.ok(end.steps.filter(s => s.item === 2).every(s => s.node || String(s.actions) === "open"), "each step says what it is for");
   await j.host.call("pkm.desktop", "ways.forget", user);
   assert.deepEqual(await list(), []);
 });
@@ -412,7 +416,9 @@ test("a sign-in or a check for humans in the page is theirs: said at once, once,
     j.browser.before.upload = p => { if (/b\.csv$/.test(p.files[0]) && !once) { once = true; j.browser.state = state; } };
     const taskId = await j.start();
     await j.yes(await j.next(taskId));
-    const x = await j.until(taskId, y => y.request), { overlay } = await j.helper().request("sim.state");
+    const x = await j.until(taskId, y => y.request);
+    let overlay;
+    for (let i = 0; i < 100 && !overlay?.notes.some(n => n.note === x.request.id); i++, await wait(10)) ({ overlay } = await j.helper().request("sim.state"));
     assert.deepEqual([x.state, x.request.type, x.request.attempt], ["handoff", "do", 1]);
     const mine = overlay.notes.filter(n => n.note === x.request.id);
     assert.equal(mine.length, 1, JSON.stringify(overlay.notes));

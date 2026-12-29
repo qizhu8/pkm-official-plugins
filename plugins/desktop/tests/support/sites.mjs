@@ -34,7 +34,7 @@ export const PARCELS = page("Parcels", `<h1>Depots</h1><p id="said"></p><table i
     else if (d.new) later(60, () => { const l = (w, f) => "<tr><td>" + w + ":</td><td>" + f + "</td></tr>";
       $("#here").innerHTML = "<div role='dialog' aria-label='New list'><form><table>" + l("Depot", "<input name='dep' readonly value='" + d.new + "'>") + l("List", "<input type='file' name='f'>") + l("Title", "<input name='ti'>") + l("Lines read", "<b id='ln'></b>") + l("Drivers", "<input name='dr' value='1'>") + l("Speed", "<input name='sp' value='50'>") + "</table><button>Submit</button></form></div>";
       const f = $("form"); f.f.onchange = () => later(120, () => { $("#ln").textContent = /bad/.test(f.f.files[0].name) ? "190" : "250"; f.ti.value = f.f.files[0].name.replace(/\\\\.csv$/, ""); });
-      f.onsubmit = async e => { e.preventDefault(); await send({ depot: f.dep.value, file: f.f.files[0]?.name, title: f.ti.value, drivers: f.dr.value, speed: f.sp.value }); location.search = "n=" + (70000 + Math.floor(performance.now())); }; }); });`);
+      f.onsubmit = async e => { e.preventDefault(); await send({ depot: f.dep.value, file: f.f.files[0]?.name, title: f.ti.value, drivers: f.dr.value, speed: f.sp.value }); localStorage.no = Number(localStorage.no ?? 70100) + 7; location.search = "n=" + localStorage.no; }; }); });`);
 
 /** The list of a tool, 60 entries in three pages; "north-2" is there twice, "south" is not, only "south-2". */
 export const LISTS = page("Lists", `<h1>Lists</h1><table id="t"></table><p id="n"></p><button id="next">Next</button>`, `
@@ -68,7 +68,7 @@ export const NOTES = page("Contacts", `<div id="app"></div>`, `
   document.addEventListener("input", e => { const k = e.target.dataset.k; if (k) s[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; });
   document.addEventListener("click", async e => { const d = e.target.dataset?.do; if (d === "open") { s.open = true; s.name = s.mail = ""; s.vip = false; } if (d === "shut") s.open = false; if (d === "save") { await send({ name: s.name, mail: s.mail, vip: s.vip }); s.list.push(s.name); s.said = s.name + " was saved"; s.open = false; } if (d) draw(); });
   let down = false; addEventListener("mousedown", () => { down = true; }, true); addEventListener("mouseup", () => later(0, () => { down = false; }), true);
-  draw(); setInterval(() => { if (!down) draw(); }, 120);`);
+  draw(); const again = () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (!down) draw(); again(); }, 120))); again();`);
 
 /** 6. A form that is another one from the third time on: a message in the way now and then, a field with other words, a button with another name. */
 export const TICKETS = page("Tickets", `<h1>Help desk</h1><div id="here"></div>`, `

@@ -14,7 +14,9 @@ import { HIDDEN_TAB } from "./blind.js";
 import { pageLook } from "./pages.js";
 import { Lesson, type Way, type Went } from "./lesson.js";
 import { readSteps, type Page } from "./routine.js";
-import { runSteps } from "./rows.js";
+import { evidence, valuesOf } from "./proof.js";
+import { runSteps, type Row } from "./rows.js";
+import { hole, proofOf } from "./signs.js";
 import { MODEL_CAPABILITY, readChatChunks, type ChatMessage, type ChatResult, type ContentPart, type ModelInfo, type ProviderDescription,
   type ToolDefinition } from "@pkm/sdk/contracts/model";
 import type { ActV2Result, Expectation } from "@pkm/sdk/contracts/computer-v2";
@@ -24,6 +26,7 @@ import type { Raw } from "./plan.js";
 import { ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestion, shortOf } from "./request.js";
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
+import { words as textOf } from "./text.js";
 import { tidyActions } from "./tidy.js";
 import { TreeView, type Line } from "./tree.js";
 import { callUsage, estimateInput, type Source } from "./usage.js";
@@ -180,9 +183,9 @@ const WINDOW: Glance = { what: "window", maxEdge: 1024 };
 const LARGER: Glance = { what: "window", maxEdge: 1366 };
 
 /** Whether this look needs a picture, from what the elements say. `last`: the window of the look before. */
-export function needsPicture(frame: Pick<Frame, "foreground" | "elsewhere">, tree: Pick<TreeView, "readable">): boolean {
+export function needsPicture(frame: Pick<Frame, "foreground" | "elsewhere" | "unread">, tree: Pick<TreeView, "readable">): boolean {
   // In a window PKM never touches there is nothing to see for it.
-  return !frame.foreground.refused && !frame.elsewhere && (!tree.readable || !frame.foreground.app);
+  return !frame.foreground.refused && !frame.elsewhere && !frame.unread && (!tree.readable || !frame.foreground.app);
 }
 
 /** What the user said and what is done, for every new start of the conversation. */
@@ -218,8 +221,25 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     task.record.apps?.length ? `Use only these apps: ${task.record.apps.join(", ")}. Actions in any other window are refused; open or focus one of them.` : "", item?.note ?? ""].filter(Boolean).join("\n");
   let tree = new TreeView(), said: string[] = [];
   let told: string[] = [];
+  /** Of an item without recorded steps: what the page or the window said before its submit, and how often "done" was not believed. */
+  let sent: { before: string | null; row: Row | null; refused: number } = { before: null, row: null, refused: 0 };
+  /** Null: the item may be called done. Else what the model has to do; `check`: nobody saw that it worked; `failed`: nothing was sent. */
+  const unproven = async (proof: unknown): Promise<string | null> => {
+    const item = task.current;
+    if (!task.record.job || !item || sent.row?.answer) return null;
+    // Something was sent for another item: then for this one, too, or it is not done.
+    if (!task.submitted) return !task.record.job.items.some(i => i !== item && i.pressed) ? null : ++sent.refused > 2 ? "failed" : "not accepted: nothing was submitted for this item, but for another one of this job. Do the rest of it, or call done with status failed and say why it cannot be done";
+    const text = clean(proof, 300), pattern = proofOf(text, valuesOf(item)), page = sent.row && text ? await seePage(task) : null;
+    const found = !text ? null : sent.row ? page && sent.row.proven(page.text, pattern)
+      // Another window may be in front by now, which always showed the name: the words have to say more than that.
+      : sent.before !== null && /\p{L}{3}/u.test(pattern.replace(/\{[^{}]*\}/g, "")) ? evidence(tree.full(), [sent.before], pattern, valuesOf(item), item, task.record.job.items, false) : null;
+    // The page's own number, which is then no proof for another item.
+    if (found) { if (found.got) item.got = found.got; return null; }
+    return ++sent.refused > 2 ? "check" : `not accepted: something was submitted for this item, so done needs proof: words that are there now, that were not there before the submit, and that are about this item (its name, or a number of its own). ${text ? `“${text}” is not that. ` : ""}Look; never submit again. If nothing says that it worked, call done with status check`;
+  };
   const begin = (item: { goal: string; note: string } | null) => {
     [tree, said, told] = [new TreeView(), [], []];
+    sent = { before: null, row: null, refused: 0 };
     return new Talk(task.web ? SYSTEM + WEB_HELP(task.web.plan.browser, task.web.plan.url) : SYSTEM, goalOf(item), () => soFar(task, said));
   };
   /** The next item for the model; null: the job is over. What the model did before goes without it. */
@@ -242,7 +262,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   /** Windows whose elements said too little lately, or whose picture the model asked for: a picture comes with the next
    *  look at once. It costs less than a second call. By program: until which turn, and how large. */
   const pictured = new Map<string, { until: number; glance: Glance }>();
-  const tools = lesson ? [...TOOLS.map(t => t.name === "done" ? DONE_ROW : t.name === "act" ? LESSON_ACT : t), ...(task.web ? [LESSON_TOOL] : [])] : task.web ? [...TOOLS, WEB_TOOL] : TOOLS;
+  const tools = lesson ? [...TOOLS.map(t => t.name === "done" ? DONE_ROW : t.name === "act" ? LESSON_ACT : t), ...(task.web ? [LESSON_TOOL] : [])] : [...task.record.job ? TOOLS.map(t => t.name === "done" ? DONE_ROW : t) : TOOLS, ...(task.web ? [WEB_TOOL] : [])];
   /** The model works in the page now: the screen is not looked at. */
   let inPage = !!task.web, words = false;
   /** The row is over, or goes on differently, after what the model did. */
@@ -259,11 +279,15 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         turned = r;
         return "";
       }
-      const steps = args.steps?.length ? readSteps(args.steps, []) : [];
+      const item = task.record.job && task.current, steps = args.steps?.length ? readSteps(item ? args.steps.map((s: any) => typeof s?.then === "string" ? { ...s, then: hole(s.then, valuesOf(item)) } : s) : args.steps, [], false, !item) : [];
       if (typeof args.next === "string") task.record.next = clean(args.next, 200);
       // What the user reads is the model's sentence; the single steps are in the record.
       if (steps.length) steps[0].say ??= clean(args.intent, 160) || undefined;
-      return steps.length ? (await task.timed("act", runSteps(task, task.web!, lang, steps))).text : "the next message has the page";
+      if (!steps.length) return "the next message has the page";
+      if (item && item.pressed && steps.some(s => s.do === "submit")) return "not done: the submit of this item was pressed already; it is never pressed again. Look whether it worked";
+      const r = await task.timed("act", runSteps(task, task.web!, lang, steps));
+      if (r.row?.pressed) sent.row = r.row;
+      return r.text;
     } catch (error) { return `not done: ${(error as Error).message}`; }
   };
   /** What is the same on the screen and in a page. Its outcome for the model; `next`: another item begins; `ended`. */
@@ -278,6 +302,12 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (!t) return "ended";
             talk = t;
             return "next";
+          }
+          if (args.status === "done") {
+            const why = await unproven(args.proof);
+            if (task.final) return "ended";
+            if (why === "check" || why === "failed") Object.assign(args, { status: why, summary: textOf(lang).web[why === "check" ? "unseen" : "notSent"] });
+            else if (why) { words = true; return why; }
           }
           // Of a job only this item is over; the next one starts afresh.
           if (task.record.job && task.record.job.only === undefined) {
@@ -372,7 +402,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         const settleMs = turn > 0 ? 70 : 0;
         const habit = pictured.get(wasThere || shown);
         if ((!want || want.why === "went-wrong") && habit && turn <= habit.until) want = { why: "habit", glance: habit.glance };
-        frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? want.glance : { what: "none" }, screen: want?.screen }));
+        frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? { ...want.glance, ...(want.why === "asked" ? {} : { own: true }) } : { what: "none" }, screen: want?.screen }));
         lines = tree.update(frame.uiTree, frame.foreground.app);
         // Nothing moved: the model saw this already.
         if (want?.why === "went-wrong" && frame.changed < 0.002) want = null;
@@ -381,8 +411,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         // Something is different on the screen, and the elements do not say what.
         else if (!frame.ref && acted && !want && frame.changed > 0.01 && app === shown && tree.since(before) === "(no element changed)") want = { why: "unclear", glance: WINDOW };
         // Another program came to the front that no step named: look at what it is.
-        else if (!frame.ref && wasThere && frame.foreground.app !== wasThere && !frame.foreground.refused) want = { why: "went-wrong", glance: WINDOW };
-        if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere) {
+        else if (!frame.ref && wasThere && frame.foreground.app !== wasThere && !frame.foreground.refused && !frame.unread) want = { why: "went-wrong", glance: WINDOW };
+        if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere && (!frame.unread || want.why === "asked")) {
           // The tree stays: only the picture is added.
           const { uiTree } = frame;
           frame = { ...await task.timed("look", task.observe({ uiTree: true, image: want.glance })) };
@@ -408,7 +438,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       opened = "";
       const w = frame.foreground, picture: ContentPart | undefined = frame.ref ? { type: "image", image: frame.ref, mime: "image/jpeg" } : undefined;
       const messages = talk.look({
-        window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : ""}`,
+        window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
         app: w.app, screens: screensText(frame), full: () => tree.full(), since: before => tree.since(before), lines: [...lines],
         notes: [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])],
         ...(picture ? { picture, shows: `Picture ${frame.width}×${frame.height}: ${want?.glance.what === "area" ? "the part you asked for" : want?.glance.what === "screen" ? "the screen" : "the active window"}` } : {}),
@@ -473,9 +503,14 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (went && !(typeof went === "object" && "text" in went)) { const t = await nextFor(went); if (!t) return; talk = t; tree = new TreeView(); continue; }
             if (went) { acted = true; wasThere = ""; outcome = (went as { text: string }).text; break; }
           }
+          const text = tree.full(), was = task.submitted;
           const r = !actions.length ? { status: "failed", results: [], reason: "act needs actions" } as ActV2Result
             : await task.timed("act", task.plan(actions, intent, tree, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined));
           acted = r.status === "completed";
+          if (!was && task.submitted) {
+            sent.before = text;
+            if (task.current) task.current.pressed = true;
+          }
           const page = actions.findLast(a => a.type === "open" && a.target);
           if (acted && page) opened = String(page.target);
           outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}`;

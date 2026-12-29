@@ -22,6 +22,12 @@ export const SPOKEN = "(I am talking to you in a voice call; your answer is read
 const ALLOW_ALL = "This Chat is set to Allow All, so what is heard could act without asking you. Change its permissions, or call a new Chat.";
 const sleep = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => { const t = setTimeout(resolve, ms); signal.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true }); });
 
+/** The Chat would act on what is heard without asking (Allow All), and this PKM cannot make spoken messages ask. */
+export async function actsUnasked(ctx: PluginContext, id: string): Promise<boolean> {
+  if ((await ctx.call<any>("pkm.chat", "get", { chatId: id, light: true })).chat.permissionMode !== "allow-all") return false;
+  return (await ctx.call<any>("pkm.chat", "config.get", {}).catch(() => ({}))).spokenAsks !== true;
+}
+
 export class ChatCallee implements Callee {
   readonly kind = "chat" as const;
   private first = true;
@@ -29,20 +35,20 @@ export class ChatCallee implements Callee {
   private tools = false;
   private stopping: Promise<unknown> | null = null;
   private before: { input: number; output: number } | null = null;
-  private constructor(private readonly ctx: PluginContext, readonly id: string, readonly name: string, readonly link: string | null, private readonly native: boolean) {}
+  private constructor(private readonly ctx: PluginContext, readonly id: string, readonly name: string, readonly link: string | null, private readonly native: boolean, private readonly asks: boolean) {}
 
   static async open(ctx: PluginContext, id: string | undefined, title: string): Promise<ChatCallee> {
-    const features = await ctx.call<{ spoken?: boolean }>("pkm.chat", "config.get", {}).catch(() => ({ spoken: false }));
+    const features: { spoken?: boolean; spokenAsks?: boolean } = await ctx.call<object>("pkm.chat", "config.get", {}).catch(() => ({}));
     let chat: any;
     if (id) {
       chat = (await ctx.call<any>("pkm.chat", "get", { chatId: id, light: true })).chat;
-      // A recording or a guest must not run what this Chat runs without asking.
-      if (chat.permissionMode === "allow-all") throw new CallError(ALLOW_ALL, "allow-all");
+      // A recording or a guest must not run what this Chat runs without asking. From PKM 5.1.45 a spoken message always asks.
+      if (chat.permissionMode === "allow-all" && !features.spokenAsks) throw new CallError(ALLOW_ALL, "allow-all");
     } else {
       const { preferred } = await ctx.call<any>("pkm.chat", "models", {}, { deadlineMs: 20_000 }).catch(() => ({ preferred: null }));
       chat = (await ctx.call<any>("pkm.chat", "create", { title, permissionMode: "protective", ...(preferred ? { model: preferred } : {}) })).chat;
     }
-    const callee = new ChatCallee(ctx, chat.id, String(chat.title ?? title), typeof chat.url === "string" ? chat.url : null, features.spoken === true);
+    const callee = new ChatCallee(ctx, chat.id, String(chat.title ?? title), typeof chat.url === "string" ? chat.url : null, features.spoken === true, features.spokenAsks === true);
     callee.before = await callee.total();
     return callee;
   }
@@ -119,7 +125,7 @@ export class ChatCallee implements Callee {
       }
     };
     try {
-      if ((await this.ctx.call<any>("pkm.chat", "get", { chatId: this.id, light: true })).chat.permissionMode === "allow-all") throw new CallError(ALLOW_ALL, "allow-all");
+      if (!this.asks && (await this.ctx.call<any>("pkm.chat", "get", { chatId: this.id, light: true })).chat.permissionMode === "allow-all") throw new CallError(ALLOW_ALL, "allow-all");
       // Listen first, then send: no word is missed.
       void read().catch(error => { failure = error as Error; done = true; wake(); });
       await this.ctx.call("pkm.chat", "live", { chatId: this.id });
