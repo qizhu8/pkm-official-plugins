@@ -146,6 +146,8 @@ function page(big, heavy, o) {
       const view = main.querySelector("[data-tid=message-pane-list-viewport]");
       view.onscroll = () => { if (view.scrollTop === 0 && !how.noLoad) void loadMore(id); };
       compose(id, how, main.querySelector("[contenteditable]"), main.querySelector("button"));
+      // It shows the pictures of the messages: its script asks for them with its key.
+      for (const src of String(chats.find(c => c.id === id)?.lastMessage?.content ?? "").matchAll(/<img[^>]+src="([^"]+)"/g)) void fetch(src[1], { headers: { authorization: "skype_token x" } }).catch(() => undefined);
     };
     // A channel: a box for a new post, and under each post a button that opens the box for a reply.
     const channelRoom = (id, how) => {
@@ -177,8 +179,12 @@ function page(big, heavy, o) {
     // A page that was loaded with such an address goes there.
     if (/^#\/l\//.test(location.hash) && o.routes) route(); else setTimeout(openChat, 300);
     // What happens in Teams meanwhile: the test says it, the page stores it.
+    let storing = false;
     setInterval(async () => {
-      for (const e of await (await fetch("/happens")).json()) {
+      if (storing) return;
+      storing = true;
+      const events = await (await fetch("/happens")).json().catch(() => []);
+      for (const e of events) {
         const x = chats.find(c => c.id.startsWith(e.id)), at = Date.now();
         if (e.html !== undefined) { await store(e.root ? `${x.id};messageid=${e.root}` : x.id, { id: String(at), content: e.html, properties: { mentions: e.mention ? JSON.stringify([{ "@type": "http://schema.skype.com/Mention", itemid: 0, mri: e.mention === "me" ? `8:orgid:${user}` : x.id, mentionType: e.mention === "me" ? "person" : "channel" }]) : "[]" } }, e.mine !== false, e.unstored ? { unstored: true } : {}); await new Promise(r => setTimeout(r, 5)); continue; }
         Object.assign(x, { lastMessageTimeUtc: at, lastMessage: { ...x.lastMessage, id: String(at), imdisplayname: e.from, from: `8:orgid:${e.mine ? user : guid(77)}`, content: "<p>the salary</p>" }, ...(e.read ? { properties: { consumptionhorizon: `${at};${at};0` } } : {}) });
@@ -186,7 +192,9 @@ function page(big, heavy, o) {
         if (d) await put(d, "conversations", [x]);
         else await put(c, "conversations", (await new Promise(r => { const q = c.transaction("conversations").objectStore("conversations").getAll(); q.onsuccess = () => r(q.result); })).map(y => ({ id: y.id, moved: true })));
       }
-    }, 500);
+      if (events.length) await fetch("/stored", { method: "POST" });
+      storing = false;
+    }, 150);
   })();
 }
 
@@ -204,11 +212,21 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60, heavy = fals
       return html(`<button id="go" onclick="location='${app}?in=1'">Alice Zhang</button>`);
     }
     if (host === "browser.events.data.microsoft.com") { res.writeHead(200, { "access-control-allow-origin": "*" }); return res.end("{}"); }
+    // Pictures of messages: with the page's cookie at once, or (`how.key`) only when Teams' own script asks with its key.
+    if (/\/objects\//.test(req.url)) {
+      const cors = { "access-control-allow-origin": app.slice(0, -1), "access-control-allow-headers": "authorization", "access-control-allow-credentials": "true" };
+      if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
+      if (server.how.key && !req.headers.authorization) { res.writeHead(401, cors); return res.end(); }
+      if (/webp/.test(req.url)) { res.writeHead(200, { ...cors, "content-type": "image/png" }); return res.end("RIFFxxxxWEBP"); }
+      res.writeHead(200, { ...cors, "content-type": "image/png" });
+      return res.end(picture(1));
+    }
     if (host !== "teams.cloud.microsoft") return html("elsewhere");
     if (/^\/(pic\/|ring|f\.woff2)|profilepicture/.test(req.url)) { const pic = /pic/.test(req.url); res.setHeader("content-type", pic ? "image/png" : req.url === "/ring.wav" ? "audio/wav" : "font/woff2"); return res.end(pic ? picture(Number(/\d+/.exec(req.url)?.[0] ?? 0)) : Buffer.alloc(2_000_000)); }
     if (req.url.startsWith("/?in=1")) { res.writeHead(302, { location: "/v2/", "set-cookie": "session=1; path=/" }); return res.end(); }
     if (server.signIn !== "none" && (!inside || server.signIn === "refuse")) { res.writeHead(302, { location: "https://login.microsoftonline.com/authorize" }); return res.end(); }
-    if (req.url === "/happens") { const now = JSON.stringify(server.events); server.events = []; res.setHeader("content-type", "application/json"); log.pop(); return res.end(now); }
+    if (req.url === "/happens") { const now = JSON.stringify(server.events); if (server.events.length) server.open++; server.events = []; res.setHeader("content-type", "application/json"); log.pop(); return res.end(now); }
+    if (req.url === "/stored") { server.open--; log.pop(); return res.end("{}"); }
     if (req.url.endsWith(".js")) { res.setHeader("content-type", "text/javascript"); return res.end(req.url === "/worker.js" ? "onmessage = e => fetch(e.data, { method: 'PUT', body: '{}' })"
       : "addEventListener('install', () => skipWaiting()); addEventListener('activate', e => e.waitUntil(clients.claim())); addEventListener('fetch', e => { if (e.request.url.includes('viasw')) e.respondWith(fetch(e.request)); });"); }
     if (req.url === "/how") { log.pop(); res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(server.how)); }
@@ -229,13 +247,15 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60, heavy = fals
     if (/^\/(opened|quiet|room|route|api|favicon)/.test(req.url)) return res.end("{}");
     html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><div data-tid="app-bar-wrapper"><button data-tid="14d6962d-6eeb-4f48-8890-de55454bb136" aria-label="Activity (Ctrl+Shift+1)"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df" data-tid="20c3440d-c67e-4420-9f80-0e50c39693df" aria-label="Calls"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c" aria-label="Calendar"></button></div><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats}, ${heavy}, ${JSON.stringify({ chat, routes, rows, history, sections })})</script>`);
   });
-  Object.assign(server, { signIn, chats, events: [], how: {}, sent: [], marks: [] });
+  Object.assign(server, { signIn, chats, events: [], open: 0, how: {}, sent: [], marks: [] });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port, at = { host: "127.0.0.1", port };
   return {
-    port, log, url: "https://teams.cloud.microsoft/", hosts: { "teams.cloud.microsoft": at, "login.microsoftonline.com": at, "evil.test": at, "browser.events.data.microsoft.com": at },
+    port, log, url: "https://teams.cloud.microsoft/", hosts: { "teams.cloud.microsoft": at, "login.microsoftonline.com": at, "evil.test": at, "eu-api.asm.skype.com": at, "browser.events.data.microsoft.com": at },
     /** A message in a chat, by the start of its id. `mine`, `read`; `break`: Teams stores everything otherwise. */
     happens: e => { server.events.push(e); },
+    /** All of that is in Teams' own data now. */
+    arrived: () => !server.events.length && !server.open,
     /** What Teams' server got, and how Teams behaves: `draft` (the user's own text in the box), `alter`, `attach`, `twice`, `slow`, `hang`, `status`, `late`, `lost`, `changed`, `reads` (Teams counts the chat as read when one writes there), `userReads`. */
     get sent() { return server.sent; },
     /** Read marks that reached Teams. */

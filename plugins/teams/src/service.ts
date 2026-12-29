@@ -249,7 +249,7 @@ export class Connection {
         for (const until = this.now() + LOAD_MS; !enough(now) && this.now() < until && quiet < 4;) {
           const before = `${now.kept.n} ${now.kept.oldest}`, up = now.kept.newest >= last - 2000 && now.kept.n > 0;
           if (up) await this.run(older, [], 10_000);
-          await this.sleep(1500);
+          await this.sleep(pace(1500, 500));
           now = await state();
           quiet = `${now.kept.n} ${now.kept.oldest}` === before ? quiet + 1 : 0;
         }
@@ -898,7 +898,7 @@ export class Connection {
       const at = this.now(), before = await count(id);
       try {
         const way = await this.writer.best(), o = await this.keepingUnread(id, () => this.writer.open(id, { only: way })), p = o.parts;
-        await this.sleep(3000);
+        await this.sleep(pace(3000, 1000));
         out[`opened, ${name}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"} (${o.tries.map(x => `${x.way} ${x.end}`).join(", ")}), ${sec(at)}; whose ${p.whose}, panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, reply buttons ${p.replies}; messages stored before ${before}, after ${await count(id)}`;
       } catch (error) { out[`opened, ${name}`] = `no, ${(error as { reason?: string }).reason ?? "failed"}`; }
       await this.writer.leave();

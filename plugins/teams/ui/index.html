@@ -51,7 +51,8 @@
     .tm-link { padding: 0; border: 0; background: none; color: var(--vscode-textLink-foreground, var(--pkm-accent)); font: inherit; text-align: start; cursor: pointer; }
     .tm-link:hover { text-decoration: underline; }
     .tm-end { justify-content: flex-end; }
-    @container pkm-content (max-width: 560px) { .tm-panel { padding-inline-start: 0; } .tm-sum .tm-word, .tm-when { display: none; } }
+    @container pkm-content (max-width: 560px) { .tm-panel { padding-inline-start: 0; } .tm-sum .tm-word, .tm-when { display: none; }
+      .tm-line:has(.tm-until) { flex-wrap: wrap; row-gap: 0; } .tm-line:has(.tm-until) .tm-name { flex: 1 1 0; } .tm-until { flex: 1 0 100%; padding-inline-start: 24px; } }
     [hidden] { display: none !important; }
   </style>
 </head>

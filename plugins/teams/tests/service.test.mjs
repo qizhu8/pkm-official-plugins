@@ -1,5 +1,5 @@
 // The connection on a clock, with a browser plugin that the test plays: what PKM does when Teams does not do as expected.
-// What works, with a real browser and kernel, is in kernel.e2e.test.mjs.
+// What works, with a real browser and kernel, is in the *.e2e.test.mjs files.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { enough, leaks } from "../dist/index.js";

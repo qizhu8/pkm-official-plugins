@@ -42,7 +42,7 @@
     return days === 0 ? clock : days === 1 ? t("tm.yesterday", { time: clock }) : days < 7 ? `${d.toLocaleDateString(lang(), { weekday: "short" })} ${clock}` : d.toLocaleDateString(lang(), { year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
   };
   /** The end of a permission: day and clock. */
-  const until = at => new Date(at).toLocaleString(lang(), { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const until = at => new Date(at).toLocaleString(lang(), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const number = (n, digits = 0) => Number(n).toLocaleString(lang(), { maximumFractionDigits: digits });
   const credits = n => t("tm.credits", { n: n > 0 && n < 0.01 ? "< 0.01" : number(n, n < 1 ? 2 : 1) });
   /** Which model, and what it cost: right under a title. */

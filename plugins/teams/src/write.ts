@@ -7,6 +7,7 @@
  */
 import type { PluginContext } from "@pkm/sdk";
 import { CHANNEL_APPS, CHAT_APPS, menu, messages, parts, reach, type Messages, type Parts, type Way } from "./page.js";
+import { pace } from "./pace.js";
 import { QUIET_PAGES } from "./read.js";
 
 /** What was missing in Teams' page, in words for the user. */
@@ -46,7 +47,7 @@ export interface Tools {
   browser<T>(method: string, params?: Record<string, unknown>, deadlineMs?: number): Promise<T>;
   run<T>(fn: (...args: any[]) => T | Promise<T>, args: unknown[], timeoutMs: number): Promise<T>;
 }
-const POLL_MS = 250, ADDRESS_MS = 9000, LIST_MS = 6000, OPEN_MS = 7000, RELOAD_MS = 45_000, SETTLE_MS = 1500, FILL_MS = 4000, RESULT_MS = 25_000;
+const POLL_MS = pace(250, 100), ADDRESS_MS = pace(9000, 3500), LIST_MS = pace(6000, 2500), OPEN_MS = pace(7000, 3500), RELOAD_MS = 45_000, SETTLE_MS = pace(1500, 1000), FILL_MS = 4000, RESULT_MS = pace(25_000, 12_000);
 export const WAYS: Way[] = ["address", "button", "label", "more", "reload"];
 /** Teams' own addresses for its pages (the form of its links), as a route inside the open page. Without the `#` they would open Teams' launcher page. */
 export function routesOf(id: string, ids: { tenant?: string; group?: string } = {}): string[] {

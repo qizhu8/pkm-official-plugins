@@ -1,5 +1,5 @@
 // Drafts, answers by themselves, summaries and tokens on a clock, with a model that the test plays. With a real browser:
-// kernel.e2e.test.mjs.
+// the *.e2e.test.mjs files.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
