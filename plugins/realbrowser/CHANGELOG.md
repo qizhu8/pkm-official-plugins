@@ -16,6 +16,8 @@
 - **Desktop Control can work through web pages**, for one job you allowed, in the tab that shows the page already; else in a window of its own
   beside yours, or in a tab behind it. It never takes the focus. You see what comes next: a frame and PKM's pointer on it, and before something is sent, frames around every value. The page does not
   see them. Your click or key there stops it.
+- **A job can download**: each row's file goes into the folder you chose for this job, under the name you agreed to. Never over another file without
+  your yes, never a program or script, and told when it is empty or a web page instead. What is in it is read by nobody; only size and number of lines.
 - **What is open already is used first**, by jobs and by agents, so tabs no longer pile up. Not touched: a tab with something typed and not sent, a
   running download, a call, or one you hid. When a job had to open another address in your tab, yours comes back at its end.
 - A page that opened another one with `window.open` could hang, and the new one stayed empty.

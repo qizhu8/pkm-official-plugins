@@ -198,6 +198,10 @@ into its fields' attributes cannot be told from what the page came with. In a ta
 it uses the real mouse. `point` draws frames and PKM's pointer in DevTools' overlay (`src/highlight.ts`), so neither the page nor `see` has them.
 `picture` is a small JPEG for this computer's screen, kept nowhere. A review's lines are compared with the page before the click.
 
+Downloads (`src/fetching.ts`): `expect {tab, folder, name}` before the click, `got {expect}` until it is saved. The file belongs to the job when its
+tab, a frame in it or a tab it opened started it; it is written into this plugin's folder and moved by `src/saver.ts` (a `pkm.process` child).
+Folders come only with `allow {saveTo}`, the user's choice. `begin {look: true}`: a job that can only look.
+
 **Updates**: when this plugin is replaced while PKM runs, `letGo` / `adopt` (`src/window.ts`) hand the running browser's pipe to the new version;
 nothing an agent was allowed goes along.
 

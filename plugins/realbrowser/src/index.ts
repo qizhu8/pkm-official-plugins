@@ -285,6 +285,7 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
   w.onEye = (tab, want) => { try { hideTab(w, tab, want === "hide"); } catch { /* the tab is gone */ } };
   w.onHidden = () => noteHidden(w);
   w.onTabs = () => jobs.look();
+  w.onDownload = (d, frame) => { if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
   if (!w.options.headless) void pidOf(w).then(() => jobs.look());
   w.label.place = placeOf(ctx) ?? w.label.place;
   w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
@@ -1158,8 +1159,8 @@ function agentTools() {
       const w = windowOf(p.window);
       await need(w, "control");
       // Of a hidden tab, or not known of which while one is hidden: not for agents.
-      const hidden = control.hiddenTabs(w.id), kept = (d: { tab?: string; hidden?: boolean }) => d.hidden || (d.tab ? hidden.includes(d.tab) : hidden.length > 0);
-      if (!p.guid) return { downloads: [...w.downloads.values()].filter(d => !kept(d)).map(({ path: _p, hidden: _h, ...d }) => d) };
+      const hidden = control.hiddenTabs(w.id), kept = (d: { tab?: string; hidden?: boolean; job?: string; aside?: boolean }) => d.hidden || !!d.job || d.aside || (d.tab ? hidden.includes(d.tab) : hidden.length > 0);
+      if (!p.guid) return { downloads: [...w.downloads.values()].filter(d => !kept(d)).map(({ path: _p, hidden: _h, aside: _a, ...d }) => d) };
       const d = w.downloads.get(p.guid);
       if (d && kept(d)) throw tabHidden();
       if (!d) throw fail(`no download ${p.guid}`);

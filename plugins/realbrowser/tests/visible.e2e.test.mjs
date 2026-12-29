@@ -107,7 +107,7 @@ test("a job in a window of its own: in sight beside the user's, whose page keeps
   assert.equal((await press("3", "Ada", [{ label: "Batch", value: "77", earlier: true }, { label: "Title", value: "Tasks" }])).status, "ok");
   assert.equal(await p.page("sent.join()"), "Ada", "once");
   assert.equal(await p.focused(), p.kept, "nothing of it took the focus");
-  assert.equal((await job("show", { tab: p.tab, by: "approval:1" })).front, false);
+  assert.equal((await job("show", { tab: p.tab, by: "approval:1" })).raised, false);
   assert.equal(await p.focused(), p.kept);
 });
 
@@ -180,7 +180,7 @@ test("something is wrong on the page: the value that belongs to the words, a red
   await bounds({ windowState: "minimized" });
   await p.eyes.press(p.own, { x: 60, y: 200 });
   const shown = await job("show", { tab, by: "task:problem" });
-  assert.deepEqual([shown.front, shown.minimized], [false, !!process.env.PKM_TEST_WM], "(without a window manager nothing can be minimized)");
+  assert.deepEqual([shown.raised, shown.minimized], [false, !!process.env.PKM_TEST_WM], "(without a window manager nothing can be minimized)");
   await new Promise(r => setTimeout(r, 200));
   assert.equal(await p.focused(), p.kept);
 });
@@ -218,6 +218,7 @@ test("what is shown before and after a click: the pointer comes from its last pl
   const { job, tab } = p, name = await p.el("Name"), add = await p.el("Add"), look = async () => (await job("picture", { tab, maxEdge: 700 })).data, bare = await look();
   const mine = await job("point", { tab, ref: name.ref, kind: "fill", draw: false });
   assert.deepEqual([mine.status, Object.keys(mine.screen).join(), mine.still], ["ok", "x,y,scale", false]);
+  assert.equal(mine.front, true, "in its own window");
   assert.ok(mine.screen.x >= 620 && mine.screen.y > 40, JSON.stringify(mine.screen));
   assert.deepEqual((await job("places", { tab, refs: [name.ref, "gone"] })).rects, [mine.rect, null]);
   assert.equal(await look(), bare, "nothing is drawn");
