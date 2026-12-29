@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 58,
+  "sequence": 59,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1040,9 +1040,27 @@
     {
       "id": "pkm.voice",
       "name": "Voice",
-      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.4.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "e1e4aac814e3af6abba5d66097ae4a6cbe82de46b1905988ca5698324aaf9d6d",
+            "size": 249999,
+            "path": "artifacts/pkm.voice-0.4.0-beta.2.tgz"
+          },
+          "manifestSha256": "57311d2ebe41043c21761b6f37f7497b7a02b7f3b1f4bb1d8c76fc5ed2f7fa2b",
+          "changelog": "- **Dictate**: click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor while you speak, grey until final. Enter,\n  Esc or another click stops; nothing is sent by it. Needs a PKM that has this microphone (after 5.1.44).\n- **Auto · 中 · EN** beside the microphone, also in the middle of a sentence. It is remembered.\n- With such a PKM the page **Talk** is gone. An older PKM keeps Talk and the call page.\n- In a call the model's effort can be chosen too, where PKM Chat offers it.\n- No sentence is lost when the model is slow or still loading. A quiet microphone is made louder.",
+          "publishedAt": "2026-12-29T08:15:09.675Z"
+        },
         {
           "version": "0.3.0-beta.5",
           "channel": "prerelease",
@@ -1517,6 +1535,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.6",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.2"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.2"
+        },
+        {
           "version": "1.3.0-beta.5",
           "channel": "prerelease",
           "plugins": {
@@ -1580,5 +1606,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T07:47:00.577Z"
+  "generatedAt": "2026-12-29T08:15:09.675Z"
 }
