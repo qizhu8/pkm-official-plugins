@@ -138,3 +138,15 @@ test("whose the tab is: the user's click or key, a hidden tab, a sign-in page, a
   assert.deepEqual(await job("see", { tab: next }), { status: "ended", why: "the user stopped it" });
   await until(async () => (await p.heard("job")).some(h => h.state === "ended"), "Desktop Control hears of it");
 });
+
+test("a click only on what holds still, and never on what moved under it", options, async t => {
+  const p = await open(t), { job } = p, tab = await p.start();
+  await p.eyes.evaluate(tab, `(() => { document.body.insertAdjacentHTML("beforeend", '<button id="slide" style="position:fixed;left:0;top:0">Slide</button><button id="flee" style="position:fixed;left:0;top:200px">Flee</button><button id="bad" style="position:fixed;left:0;top:200px;z-index:-1">Bad</button>');
+    window.got = []; for (const i of ["slide", "flee", "bad"]) document.getElementById(i).onclick = () => got.push(i);
+    const s = document.getElementById("slide"), at = performance.now(); requestAnimationFrame(function step() { const d = Math.min(400, (performance.now() - at) / 2); s.style.left = d + "px"; if (d < 400) requestAnimationFrame(step); });
+    document.getElementById("flee").onpointermove = e => { e.target.style.left = "300px"; }; })()`);
+  assert.equal((await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Slide")).ref }] })).status, "ok");
+  // It jumps away as the pointer comes: what lies under it does not get the click.
+  const r = await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Flee")).ref }] });
+  assert.deepEqual([r.results[0].status, r.results[0].sent, await p.eyes.evaluate(tab, "got")], ["failed", "no", ["slide"]], JSON.stringify(r));
+});
