@@ -4,6 +4,8 @@
  *
  * One model does the live text and the final text: it is fast enough (5 s of speech in 0.2 s) to read the sentence again
  * while it grows. The first look happens early in a pause, so when the pause is long enough the text is usually ready.
+ *
+ * A model that streams (`along`) gets each piece of sound once instead, and has the words while one speaks.
  */
 import { NO_SPACES } from "../core/language.js";
 import { TURN, TurnTaker, type TurnOptions } from "../core/turns.js";
@@ -16,8 +18,12 @@ const PREROLL = Math.ceil(400 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, M
 /** What the recognizer read; some also tell the language. */
 export interface Read { text: string; lang?: string }
 export interface Heard extends Read { /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
+/** One sentence, read while it is spoken. `settle`: everything up to now is read, as if silence came next; more may still come. */
+export interface Along { feed(samples: Float32Array): void; settle(): Promise<Read>; close(): void }
 export interface ListenDeps {
   voice(window: Float32Array): boolean;
+  /** Only for a model that streams; `on` gets the words each time there are more. */
+  along?(on: (text: string) => void): Along;
   recognize(samples: Float32Array): Promise<Read>;
   on(event: { ev: "start" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard)): void;
   now?(): number;
@@ -30,6 +36,7 @@ export class Listener {
   /** Text of the parts already read for good (long speech). */
   private done = "";
   private read: Read & { windows: number } = { windows: 0, text: "" };
+  private stream: Along | null = null;
   private lang: string | undefined;
   private busy: Promise<void> | null = null;
   private sinceLive = 0;
@@ -43,7 +50,7 @@ export class Listener {
 
   setMode(mode: "free" | "hold") { if (mode !== this.mode) { this.mode = mode; this.drop(); } }
   /** Forget what was heard so far (mute, mode change, hang up). */
-  drop() { this.turn++; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
+  drop() { this.turn++; this.stream?.close(); this.stream = null; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
 
   push(samples: Float32Array) {
     if (this.mode === "hold" && !this.held) return;
@@ -65,25 +72,35 @@ export class Listener {
     const voice = this.deps.voice(w);
     if (this.mode === "hold") {
       this.spoke ||= voice;
-      this.sound.push(w);
+      this.take(w);
       this.live();
-      if (this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
+      if (!this.stream && this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
       return;
     }
     const was = this.taker.talking, event = this.taker.frame(voice, WINDOW_MS, this.speaking);
-    if (event === "start") { this.sound = [...this.pre, w]; this.pre = []; this.deps.on({ ev: "start" }); return; }
+    if (event === "start") { for (const p of [...this.pre, w]) this.take(p); this.pre = []; this.deps.on({ ev: "start" }); return; }
     if (!was) { this.pre.push(w); if (this.pre.length > PREROLL) this.pre.shift(); return; }
-    this.sound.push(w);
+    this.take(w);
     if (event === "end") return void this.finish(this.pauseBefore);
     this.pauseBefore = this.taker.pause;
     if (event === "peek") {
       if (this.sound.length * WINDOW_MS >= COMMIT_MS) this.commit(); else this.look();
     } else if (voice) this.live();
-    if (this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
+    // A model that streams has no longest sentence: no need to cut in a word.
+    if (!this.stream && this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
   }
   private pauseBefore = 0;
+  private take(w: Float32Array) {
+    this.sound.push(w);
+    if (!this.deps.along) return;
+    const turn = this.turn;
+    this.stream ??= this.deps.along(text => { if (turn !== this.turn) return; if (this.read.windows) this.read.text = text; this.words(text); });
+    this.stream.feed(w);
+  }
+  private words(text: string) { this.taker.words = join(this.done, text); if (this.taker.words) this.deps.on({ ev: "partial", text: this.taker.words }); }
 
   private live() {
+    if (this.stream) return;
     this.sinceLive += WINDOW_MS;
     if (this.sinceLive >= LIVE_MS && !this.busy) { this.sinceLive = 0; this.look(); }
   }
@@ -99,21 +116,22 @@ export class Listener {
     const turn = this.turn, before = this.busy ?? Promise.resolve();
     const work = before.then(async () => {
       if (turn !== this.turn) return;
-      const windows = this.sound.length, { text, lang } = await this.deps.recognize(this.samples(windows));
+      const windows = this.sound.length, { text, lang } = await (this.stream ? this.stream.settle() : this.deps.recognize(this.samples(windows)));
       if (turn !== this.turn || windows < this.read.windows) return;
       this.read = { windows, text, lang };
-      this.taker.words = join(this.done, text);
-      if (this.taker.words) this.deps.on({ ev: "partial", text: this.taker.words });
+      this.words(text);
     }).catch(() => undefined).finally(() => { if (this.busy === work) this.busy = null; });
     return this.busy = work;
   }
 
   /** Long speech: this part is read for good and its sound dropped. */
   private commit() {
-    const turn = this.turn, sound = this.samples();
+    const turn = this.turn, sound = this.samples(), stream = this.stream;
+    this.stream = null;
     this.sound = []; this.read = { windows: 0, text: "" }; this.sinceLive = 0;
     const work = (this.busy ?? Promise.resolve()).then(async () => {
-      const { text, lang } = await this.deps.recognize(sound);
+      const { text, lang } = await (stream ? stream.settle() : this.deps.recognize(sound));
+      stream?.close();
       if (turn !== this.turn) return;
       this.done = join(this.done, text); this.lang ??= lang;
       this.deps.on({ ev: "partial", text: this.done });
@@ -124,12 +142,13 @@ export class Listener {
   private async finish(pauseMs: number) {
     const turn = this.turn, windows = this.sound.length, began = this.now(), quiet = Math.floor(pauseMs / WINDOW_MS);
     const audioMs = Math.round(Math.max(0, windows - quiet) * WINDOW_MS);
-    const sound = this.samples(Math.max(1, windows - Math.max(0, quiet - 8)));
-    this.sound = [];
+    const sound = this.samples(Math.max(1, windows - Math.max(0, quiet - 8))), stream = this.stream;
+    this.sound = []; this.stream = null;
     await this.busy;
-    if (turn !== this.turn) return;
+    if (turn !== this.turn) return stream?.close();
     // Everything up to the pause was read during the pause: that is the text.
-    const { text, lang } = quiet && this.read.windows >= windows - quiet ? this.read : await this.deps.recognize(sound).catch(() => this.read);
+    const { text, lang } = quiet && this.read.windows >= windows - quiet ? this.read : await (stream ? stream.settle() : this.deps.recognize(sound)).catch(() => this.read);
+    stream?.close();
     if (turn !== this.turn) return;
     const words = join(this.done, text), language = this.lang ?? lang;
     this.turn++;
@@ -140,5 +159,5 @@ export class Listener {
 }
 
 const join = (a: string, b: string) => !a ? b.trim() : !b.trim() ? a : NO_SPACES.test(a.slice(-1)) ? a + b.trim() : `${a} ${b.trim()}`;
-/** Some recognizers write a space after Chinese punctuation, or in the middle of a Japanese sentence. */
-export const tidy = (text: string) => text.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])/gu, "$1").replace(/([，。！？、；：])\s+/g, "$1").replace(/\s+([，。！？、；：])/g, "$1").replace(/\s{2,}/g, " ").trim();
+/** Some recognizers write a space after Chinese punctuation, an English comma between Chinese words, or in the middle of a Japanese sentence. */
+export const tidy = (text: string) => text.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])/gu, "$1").replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]),(?:\s+|$)/gu, "，").replace(/([，。！？、；：])\s+/g, "$1").replace(/\s+([，。！？、；：])/g, "$1").replace(/\s{2,}/g, " ").trim();

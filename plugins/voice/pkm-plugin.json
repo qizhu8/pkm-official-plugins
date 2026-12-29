@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.3.0-beta.4",
+  "version": "0.3.0-beta.5",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -267,6 +267,20 @@
               "en": "Parakeet TDT 0.6B v3 by NVIDIA, CC-BY-4.0. Needs about 1.5 GB of memory during a call.",
               "zh-hans": "NVIDIA 的 Parakeet TDT 0.6B v3，CC-BY-4.0。通话时约需 1.5 GB 内存。"
             }
+          },
+          {
+            "id": "nemotron",
+            "title": {
+              "en": "Arabic, Hindi, Turkish, Vietnamese, Norwegian and 23 more languages",
+              "zh-hans": "阿拉伯文、印地文、土耳其文、越南文、挪威文等 28 种语言"
+            },
+            "downloadBytes": 696415933,
+            "diskBytes": 822000000,
+            "seconds": 180,
+            "description": {
+              "en": "Nemotron 3.5 ASR Streaming by NVIDIA, OpenMDW-1.1. One model for many languages; in the languages of the other choices it makes more mistakes than they do. Needs about 1.2 GB of memory during a call.",
+              "zh-hans": "NVIDIA 的 Nemotron 3.5 ASR Streaming，OpenMDW-1.1。一个模型听懂很多语言；其他选项已有的语言，它听错的更多。通话时约需 1.2 GB 内存。"
+            }
           }
         ]
       }
@@ -389,23 +403,23 @@
     "assets/vox-m1.wav": "7eaa842fa15e7fba5833c18de6e2993efc16b80e3ca8b02fd5a6d9c4456e1b5a",
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
-    "dist/engine.js": "817d4b2e3e0f8af6d96d212e9c537b26c6e6dd5747028e9c6d8b1fdf237d6af7",
-    "dist/index.js": "602746e70860beadadeb536eb362e496239b4e935434b3940c0bc1a3327ae79e",
+    "dist/engine.js": "59998867287b68b8f986c43d2b8c491a33204146cfbce4753fb5c55363be2392",
+    "dist/index.js": "aa0c67229b54448c34815a87ba440e51253d46faff7f730ff018a1fce093f7de",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
     "ui/app.js": "645429c00400b2ca24cd6efeb34052e9f1a79e6ffc1aea62222fe82a58fca0cc",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
-    "ui/call.html": "b4da55588be8ebd198ab6790b4a52fbbd4ec70ab7f386c2830231f587a3b88b7",
-    "ui/call.js": "1ff1a485cd51f49bdce5c046a78aadc09afc32da51538db57f6b96c91033df6a",
+    "ui/call.html": "1ad734dccc3d8108692fbceb05f5d49c9f796815bd9d48427a56cdaea58a533f",
+    "ui/call.js": "6be18aac65ddc0d5074f7208be1734ee684710a513b38908959891f0477876c4",
     "ui/index.html": "608993c13ab5c2a7df2835d9ab1e35e990d3360a2c95617d03263f32a52f7ba7",
-    "ui/locales/en.js": "21cd7719c87b4b6709e548199f4d56a1a41c73bdf2bf76a124c02996376037b7",
-    "ui/locales/zh-hans.js": "8d514f2fd846a527fb2e8d87d283dedf074ef1bea290a5f7bd15e9f93dee6685",
-    "ui/models.js": "4faf20112b8b751cb13f662de786eceb5e3b60178aed03c29edfc48182773f4c",
+    "ui/locales/en.js": "ca65b36442971e51591636329ad5fa85c99ae3bd58bfc8ddb896556f51037ed6",
+    "ui/locales/zh-hans.js": "3353dd2b2a1a7b6af0bb2fed95814fb5e630889d816f9225046d502f4d771c6c",
+    "ui/models.js": "eb254d0d4a98a08f36c1f9f2902b9469d042f7420a9ea2154919d58db17b20cb",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
     "ui/talk.html": "8b860d86eccff16bc5d279c5d1bd015db1893317fbef467c272ebd0faf09cb44",
-    "ui/talk.js": "71e29b7259986c59b4694d315c71ad3b88ffa8b916674650b246d3386bbbe2f0"
+    "ui/talk.js": "deb4079e12a70cb1d3baf896134ed677a614208b99a6ef6eb4d386871e0fa6d6"
   }
 }

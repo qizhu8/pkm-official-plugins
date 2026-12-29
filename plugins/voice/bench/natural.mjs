@@ -18,7 +18,7 @@ export const ctx = { dataDir, log: { warn: console.error, info: console.error },
 }, callStream(_c, _m, p) { const s = children.get(p.process)[p.stream]; let end; const result = new Promise(r => { end = r; }); return { result, async *[Symbol.asyncIterator]() { for await (const d of s) yield d; end({ eof: true }); } }; } };
 const leveler = new Leveler(), used = () => Number(execFileSync("nvidia-smi", ["--query-gpu=memory.used", "--format=csv,noheader,nounits", "-i", process.env.CARD ?? "1"]).toString());
 export const voiceOf = model => new NaturalVoice(modelOf(model), ctx, () => ({ program: path.resolve(process.env.PROGRAM), model: path.resolve(process.env.MODELS, `${model}.gguf`) }), path.join(here, "assets"), leveler, () => undefined);
-const list = wanted?.length ? SPEAKERS.filter(s => wanted.includes(`${s.model}/${s.id}`)) : SPEAKERS;
+const list = wanted?.length ? SPEAKERS.filter(s => wanted.includes(`${s.model}/${s.id}`)) : SPEAKERS.filter(s => modelOf(s.model).card);
 if (mode === "samples") for (const model of ["qwen3-tts", "voxcpm2"]) {
   const v = voiceOf(model);
   for (const lang of ["zh", "en"]) { const s = await v.whole(SAMPLE[lang], { speed: 1, lang }), pcm = s.rate === 24_000 ? s.pcm : resample(s, 24_000), file = path.join(here, "assets", `sample-${model}-${lang}.adpcm`); fs.writeFileSync(file, toAdpcm(pcm)); console.log(file, fs.statSync(file).size, (pcm.length / 48_000).toFixed(2)); }

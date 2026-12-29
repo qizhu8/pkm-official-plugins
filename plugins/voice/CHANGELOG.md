@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0-beta.5
+
+- **The model behind the call**, at the top right of the call page: which one answers, its effort, and its context (how much of the conversation it
+  sees, and how full that is). One click changes model or context, also in the middle of a call, from the next answer on. The menu says what costs
+  more, where that is known. It is the Chat's own setting, and the next new Chat of a call begins with it. In a room you see who answers.
+- **What the call used**: tokens and Copilot credits, after each answer. Point at them for in, out, cached and the whole Chat. Credits that nobody
+  reported are not shown. Talk shows the credits of the last call instead of its tokens.
+- **The microphone test shows the words while you speak**, as the call does.
+- **One model for 28 languages**, among them Arabic, Hindi, Turkish, Vietnamese and Norwegian, which PKM did not understand before: Nemotron 3.5 by
+  NVIDIA, 682 MB. In the languages PKM already had, it makes more mistakes than what is there, so nothing changes by itself.
+
 ## 0.3.0-beta.4
 
 - **Talk with a Chat that has Allow All**: PKM offers to ask you first, with one click, before the call opens. Until now the page opened and then refused.
