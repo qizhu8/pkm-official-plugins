@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 49,
+  "sequence": 50,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1299,9 +1299,26 @@
     {
       "id": "pkm.voice",
       "name": "Voice",
-      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. Voices of Windows or macOS, or a local voice; the speech model is a download.",
+      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.3.0-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "73488e821e7b97bc6539b0226029b1094ba12766db3ce2799e02257a2ed635c9",
+            "size": 226886,
+            "path": "artifacts/pkm.voice-0.3.0-beta.1.tgz"
+          },
+          "manifestSha256": "ef6eedbdd067cf3dd54916aa77cc70f04468b10c6830fda4f1969f4a8461a15c",
+          "publishedAt": "2026-12-29T02:46:22.009Z"
+        },
         {
           "version": "0.2.0",
           "minKernel": "0.1.0",
@@ -1805,8 +1822,16 @@
     {
       "id": "voice",
       "name": "Voice (Preview)",
-      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. With the voice of Windows or macOS, or a local voice; listening is a download. Everything runs on your own machines, no cloud.",
+      "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
+        {
+          "version": "1.3.0-beta.1",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.1"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.1"
+        },
         {
           "version": "1.2.0",
           "plugins": {
@@ -1831,5 +1856,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T00:30:04.451Z"
+  "generatedAt": "2026-12-29T02:46:22.009Z"
 }
