@@ -79,7 +79,12 @@ export function reach(q: { route: string; way: Way; apps: string[] }): { did: bo
   const known = (list: HTMLElement[]) => q.apps.flatMap(id => list.filter(e => e.id === id || (e.dataset.tid ?? "").endsWith(id)));
   const press = (list: HTMLElement[]) => { list[0]?.click(); return { did: list.length > 0, found: list.length }; };
   if (q.way === "address") { if (location.hash === q.route) history.replaceState(history.state, "", location.pathname + location.search); location.hash = q.route; return { did: true, found: 1 }; }
-  if (q.way === "reload") { const to = `${location.origin}/v2/${q.route}`; setTimeout(() => { location.replace(to); location.reload(); }, 50); return { did: true, found: 1 }; }
+  // The browser needs a moment to take the new address: loaded again at once, it would open the chat before this one.
+  if (q.way === "reload") {
+    const to = `${location.origin}/v2/${q.route}`;
+    setTimeout(() => { location.replace(to); setTimeout(() => { if (location.hash !== q.route) history.replaceState(history.state, "", to); setTimeout(() => location.reload(), 150); }, 250); }, 50);
+    return { did: true, found: 1 };
+  }
   if (q.way === "button") return press(known(buttons(document)));
   if (q.way === "label") return press(buttons(bars[0] ?? document.createElement("i")).filter(e => /^(chats?|chatten|conversations?|discussions?|czat|чат|чаты|聊天|聊天室|チャット|채팅|دردشة|צ'אט|แชท|sohbet|trò chuyện)(\s|\(|,|$)/i.test((e.getAttribute("aria-label") ?? e.textContent ?? "").trim())));
   // The menu: opened by the first call, looked into by the next ones.

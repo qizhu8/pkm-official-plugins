@@ -154,6 +154,8 @@ for (const [name, options, way] of [["the bar's menu", { routes: false, chat: "m
   const { text } = await tm("check");
   assert.match(text, new RegExp(`^way to the own chat, ${way}: yes, `, "m"));
   assert.match(text, new RegExp(`send \\(own chat\\): sent;.*${way}: open`));
+  // Not only to the chat that was open before.
+  if (way !== "more") for (const kind of ["person", "group", "meeting"]) assert.match(text, new RegExp(`^opened, newest ${kind}: yes \\(${way} open\\)`, "m"));
 });
 
 test("read and unread: put back after sending, the user's own reading wins, and \u201cread\u201d ends where the summary ended", { skip, timeout: 280_000 }, async t => {

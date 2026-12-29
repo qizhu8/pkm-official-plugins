@@ -10,7 +10,6 @@ import { atEnd } from "../../../../test-support/end.mjs";
 import { needsPkm, pkmRepo, removeScratch } from "../../../../test-support/pkm.mjs";
 import { cachedEngine } from "../../../realbrowser/tests/support/engine.mjs";
 import { startKernel } from "../../../realbrowser/tests/support/kernel.mjs";
-import { startProxy } from "../../../realbrowser/tests/support/proxy.mjs";
 import { fakeTeams } from "./fake-teams.mjs";
 import { PACE, quickPlugin } from "./quick.mjs";
 
@@ -25,11 +24,11 @@ export async function setup(t, { before: older, shipped = false, notes, ...optio
   atEnd(t, () => removeScratch(scratch));
   const teams = await fakeTeams(scratch, options);
   atEnd(t, () => teams.close());
-  const proxy = await startProxy({ hosts: teams.hosts });
-  atEnd(t, () => proxy.close());
   const plugin = shipped ? here : await quickPlugin(here, path.join(scratch, "teams"));
   const exe = path.join(scratch, "chrome");
-  fs.writeFileSync(exe, `#!/bin/sh\ncase " $* " in *" --headless"*) exec "${engine.executable}" --ignore-certificate-errors "$@";; *) exec "${engine.executable}" --ignore-certificate-errors --headless=new "$@";; esac\n`);
+  // Teams' addresses lead to the fake, and no other one anywhere: this browser can never reach the real Teams.
+  const map = [...Object.entries(teams.hosts).map(([host, to]) => `MAP ${host}:443 ${to.host}:${to.port}`), `MAP * ~NOTFOUND`, "EXCLUDE 127.0.0.1", "EXCLUDE localhost"].join(", ");
+  fs.writeFileSync(exe, `#!/bin/sh\ncase " $* " in *" --headless"*) ;; *) set -- --headless=new "$@";; esac\nexec "${engine.executable}" --ignore-certificate-errors "--host-resolver-rules=${map}" "$@"\n`);
   fs.chmodSync(exe, 0o755);
   const root = path.join(scratch, "root");
   // The browsers here have no screen; PKM thinks there is one.
@@ -49,9 +48,7 @@ export async function setup(t, { before: older, shipped = false, notes, ...optio
   await k.call("plugins.install", { path: asker, bundled: true });
   const call = capability => (method, params = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 290_000 });
   const rb = call("pkm.realbrowser"), tm = call("pkm.teams");
-  // The test's browser reaches the fake hosts through a proxy, which a browser of the user's may have.
   const own = await rb("identities.create", { name: "Teams", engine: "system", systemBrowser: exe });
-  await rb("proxy.set", { id: own.id, url: `http://127.0.0.1:${proxy.httpPort}` });
   const allow = async (decision = "approve") => {
     const a = await until("the question", async () => (await k.call("approvals.list", { state: "pending" })).approvals.find(x => x.action === "realbrowser.app"));
     await k.call("approvals.decide", { id: a.id, decision });

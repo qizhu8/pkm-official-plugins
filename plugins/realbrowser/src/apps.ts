@@ -255,6 +255,8 @@ export class PluginApps {
     const { requestId, request, responseStatusCode, responseErrorReason, responseHeaders } = e.params, answered = responseStatusCode !== undefined || !!responseErrorReason;
     const ref = pictureOf(site.pictures, String(request?.url ?? "")), p = [...this.wanted.get(w.id)?.values() ?? []].find(p => p.ref === ref && p.state === "waiting" && Date.now() < p.until);
     const go = (method: string, params: Record<string, unknown> = {}) => w.cdp.send<any>(method, { requestId, ...params }, e.sessionId, 20_000).catch(() => null);
+    // A script that asks with a key of its own is asked by the browser first whether it may (OPTIONS): that brings no picture.
+    if (p && !answered && /^OPTIONS$/i.test(String(request?.method))) { void go("Fetch.continueRequest"); return true; }
     if (!p || !/^GET$/i.test(String(request?.method))) { if (answered) void go("Fetch.continueRequest"); return answered; }
     if (!answered) { void go("Fetch.continueRequest", { interceptResponse: true }); return true; }
     const fail = (why: string) => Object.assign(p, { state: "failed", why });
