@@ -8,8 +8,8 @@ fixed program, no agent, no Microsoft Graph, app registration or admin. It works
 keyboard, focus and clipboard are never used. This is a hard requirement, and why the way of 0.3.x (the user's own window through
 Desktop Control) was given up.
 
-**Method: read, never look.** Teams' stored data (IndexedDB) and the page's structure (ids, `data-tid`, roles). No screenshots, no image
-model, anywhere in this plugin; `pkm.realbrowser.app` has no way to take a picture. `tests/answers.test.mjs` keeps it.
+**Method: read, never look.** Teams' stored data (IndexedDB) and the page's structure (ids, `data-tid`, roles). No screenshots anywhere in this
+plugin; `pkm.realbrowser.app` has no way to take a picture of the page. A model sees a picture only when it stands in a message ("Pictures"). `tests/answers.test.mjs` keeps it.
 
 **What it is not.** Not for bulk work. Nothing runs without the computer on, awake and signed in. A Teams update can stop it.
 
@@ -25,6 +25,7 @@ itself may count too; "Answer by PKM" is that case, so the note is in its confir
 | `pkm.teams`, `src/service.ts` | connects, notices sign-outs, shows the account |
 | `pkm.teams`, `src/listen.ts` | the chosen chats, what is new, who is told |
 | `pkm.teams`, `src/draft.ts`, `src/rules.ts` | drafts and automatic answers; what may go out without the user |
+| `pkm.teams`, `src/pictures.ts` | pictures of messages, for the model |
 | `pkm.teams`, `src/summary.ts`, `src/model.ts`, `src/notes.ts` | summaries; the one way to a model, tokens; chosen notes |
 | `pkm.teams`, `src/own.ts`, `status.ts`, `requests.ts`, `text.ts` | the own chat |
 | `pkm.teams`, `src/write.ts` | sends one message, marks one chat, and proves it |
@@ -40,6 +41,7 @@ Real Browser names the sites itself. A plugin says `teams`, never an address, so
 | the user presses Connect | card in Needs You; a yes makes the browser (Edge first: it signs in with the Windows work account) and opens it hidden |
 | hidden, sign-in page for less than 15 s | waits: single sign-on passes by itself |
 | hidden, sign-in page stays, just connecting | shows the window, once; hides it after 8 s in Teams |
+| signed in, no chat stored yet | `starting`, with `signedIn` and the account, until the first real chat is there (Teams' own entries, `48:…`, come earlier and do not count) |
 | the same later (signed out) | says so on the page, with a button. No window from nowhere |
 | signed in with a window, sign-in page again without | says so and stops: the hidden way does not work there |
 | Teams without chats for 3 min | says so, with a button for the window; the check still works |
@@ -156,6 +158,31 @@ system part. The gate would stop anything but plain text to that chat, whatever 
 
 The word rules are a net with holes, in two languages. What limits the damage is the instruction, one chat, five an hour, two in a row, and the sign.
 
+## The fixed rule
+
+Set by the user, not to be changed: he is always told of an automatic answer, and every permission for one has an end that only his click moves.
+
+- **Told.** `tell` is `now`, `hour` or `day`; anything else is refused at the call and lifted when it is stored (`draft.ts`, `all`), at every start. The answer
+  and "still to be told" are one commit, so an end of PKM in between loses nothing. `day` needs no daily summary: 24 hours at the latest.
+- **End.** `term: {from, until}` at the chat, 3 days, at most 7. `lasts` (`rules.ts`) is the one place that decides, from the clock, each time: no end, a longer
+  one than can be given, or a clock before `from` is no permission. It is asked for the decision, when the wait is over, and once more right before Send is
+  pressed (`Writer.send`, `may`), because opening a chat takes a while. Over: `howOf` says `draft` and `ended`; nothing has to be swept.
+- **Old ones** got 3 days once. That this happened is stored apart (`terms`): an old record that comes back later gets nothing.
+- **Only the user**: `extend`, `listen`, `begin`, `section`, `auto`, `noted` take calls from PKM's own window on this computer only. `until` is no parameter of any of them.
+
+`tests/limits.test.mjs` tries to get around each of these.
+
+## Sections
+
+A rule belongs to a section of Teams' list (`folders`), not to its chats. Each look compares the section's ids with what is known; when they differ, all chats are read once and
+the rules put on them (`Listener.follow`). `tell` or `draft` only. A chat's own choice, also "off", goes first; in two sections the first one in Teams' order counts.
+
+## Pictures
+
+Teams keeps a picture under an id (`…/objects/<id>/views/…`, in the message's text). Real Browser (`picture.start`) lets in exactly this one, from Teams' hosts, and gives its
+bytes in a memory blob; the page itself still loads none. First by the address in the message, with the page's cookies; when that is refused, the chat is opened, so that Teams asks with its
+own key (?). No key is ever read. PNG and JPEG up to 6 MB. Which of the two ways the real Teams needs is not known yet.
+
 ## Summaries
 
 Messages are numbered; the model gives points with numbers; PKM makes name, time and link of them. A number that does not exist drops the point.
@@ -170,7 +197,7 @@ chats stay in the page's memory until ten minutes after it was left, and nowhere
 ## What is no text
 
 Pictures, files, cards, recordings stand in the text as `[picture]`, `[file: name]` …, and as `parts` with their kind and Teams' id. A message with one is never answered
-without the user. Looking at pictures comes next.
+without the user.
 
 ## Next
 

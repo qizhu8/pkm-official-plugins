@@ -83,9 +83,11 @@ test("allowed while PKM is just looking: it goes on at once, not a minute later"
   const w = world();
   w.list = LIST();
   await w.c.connect();
-  const looking = w.c.step(); // reads "asked"
-  w.b.access = "allowed";
-  await Promise.all([looking, w.c.poke()]);
+  // The look has read "asked"; in this moment the user allows it, and Real Browser says so.
+  let told;
+  w.read = () => { delete w.read; w.b.access = "allowed"; told = w.c.poke(); };
+  await w.c.step();
+  await told;
   assert.equal((await w.c.state()).phase, "starting");
 });
 

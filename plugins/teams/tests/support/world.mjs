@@ -5,8 +5,10 @@ export const MINUTE = 60_000, LIST = () => ({ page: true, lines: 3, chats: 3, ac
 
 export function world({ store = {}, installed = true } = {}) {
   const w = { messages: () => ({ ok: true, newest: null, stored: 0, oldest: 0, kept: { n: 0, newest: 0, oldest: 0 }, created: 0, list: [], threads: [] }), now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { page: false, lines: 0, chats: 0, account: "", open: 0, left: "" }, looks: [], chats: [], report: null, memory: 0.7e9, cpu: 0, pushes: [], raised: [] };
+  const state = ({ memory } = {}) => ({ ...w.b, ...(memory && w.b.window !== "closed" ? { memory: { bytes: w.memory, commit: null, rough: false, processes: [{ type: "renderer", bytes: w.memory }] }, cpuSeconds: w.cpu } : {}), ...(w.b.window === "closed" ? {} : { since: w.since }) });
   const browser = {
-    state: ({ memory } = {}) => ({ ...w.b, ...(memory && w.b.window !== "closed" ? { memory: { bytes: w.memory, commit: null, rough: false, processes: [{ type: "renderer", bytes: w.memory }] }, cpuSeconds: w.cpu } : {}), ...(w.b.window === "closed" ? {} : { since: w.since }) }),
+    /** `w.read`: something happens right after the state was read. */
+    state: p => { const now = state(p); w.read?.(); return now; },
     browsers: () => ({ browsers: [{ id: "a", name: "Work" }, { id: "t", name: "My Teams" }] }),
     ask: () => { w.b.access = "asked"; return { access: "asked" }; },
     open: (p = {}) => { w.opened = p; if (w.b.window === "hidden" && w.b.page === "loading") { w.b.page = "app"; w.cpu += 18; w.memory = p.full ? 1.4e9 : 0.9e9; } if (w.b.window !== "hidden") { w.since = w.now; Object.assign(w.b, { window: w.broken ? "closed" : "hidden", page: w.lands ?? "app", forSignIn: false }); } },

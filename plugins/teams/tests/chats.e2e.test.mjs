@@ -30,6 +30,7 @@ test("choose chats, and be told what is new in them", { skip, timeout: 240_000 }
   assert.deepEqual(s.heard.map(({ at, ...h }) => h), [{ name: group.name, kind: group.kind, from: "Wei Zhang" }]);
   teams.happens({ id: person.id, from: "Alice Zhang", read: true });
   const items = async () => (await kernel().call("capabilities.call", { capability: "pkm.attention", method: "list", params: {} })).items.filter(i => i.key.startsWith("pkm.teams/"));
+  await until("the mark", async () => (await items()).length);
   assert.deepEqual((await items()).map(i => [i.key, i.count]), [["pkm.teams/new", 1]]);
   assert.doesNotMatch(JSON.stringify(await items()), /Zhang|merger/, "others see a number, no names");
   // Kept: the chosen ones and who wrote when. No text, and nothing of the chats that are off, anywhere in PKM.

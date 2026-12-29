@@ -46,7 +46,8 @@ function page(big, heavy, o) {
     };
   };
   return (async () => {
-    const now = Date.now(), chats = Array.from({ length: big }, (_, n) => chat(n + 1, now));
+    // The same after the page was loaded again: a server does not make its messages younger.
+    const now = o.now, chats = Array.from({ length: big }, (_, n) => chat(n + 1, now));
     // A team (its first channel) and one of its channels; a person without a title; an old one with a name nowhere.
     chats.push({ id: "19:space1@thread.tacv2", type: "Space", lastMessageTimeUtc: 0, threadProperties: { threadType: "space", spaceThreadTopic: "Orion", topic: null, spaceId: "19:space1@thread.tacv2" }, properties: {}, members: undefined },
       { id: "19:space2@thread.tacv2", type: "Topic", lastMessageTimeUtc: now - 90 * HOUR, threadProperties: { threadType: "topic", topic: "Launch", spaceId: "19:space1@thread.tacv2" }, properties: {}, parentId: "19:space1@thread.tacv2" },
@@ -246,9 +247,9 @@ export async function fakeTeams(dir, { signIn = "none", chats = 60, heavy = fals
     if (req.method === "PUT" && /\/properties\?name=/.test(req.url)) { let body = ""; req.on("data", d => { body += d; }).on("end", () => { server.marks.push({ to: decodeURIComponent(/conversations\/([^/]+)/.exec(req.url)[1]), ...JSON.parse(body) }); res.end("{}"); }); return; }
     if (/^\/(l|dl)\//.test(req.url)) return html("launcher");
     if (/^\/(opened|quiet|room|route|api|favicon)/.test(req.url)) return res.end("{}");
-    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><div data-tid="app-bar-wrapper"><button data-tid="14d6962d-6eeb-4f48-8890-de55454bb136" aria-label="Activity (Ctrl+Shift+1)"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df" data-tid="20c3440d-c67e-4420-9f80-0e50c39693df" aria-label="Calls"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c" aria-label="Calendar"></button></div><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats}, ${heavy}, ${JSON.stringify({ chat, routes, rows, history, sections })})</script>`);
+    html(`<button id="idna-me-control-avatar-trigger" aria-label="Profile, Alice Zhang, alice.zhang@example.com"></button><div id="app" data-tid="app-layout" hidden><div data-tid="app-bar-wrapper"><button data-tid="14d6962d-6eeb-4f48-8890-de55454bb136" aria-label="Activity (Ctrl+Shift+1)"></button><button id="20c3440d-c67e-4420-9f80-0e50c39693df" data-tid="20c3440d-c67e-4420-9f80-0e50c39693df" aria-label="Calls"></button><button id="ef56c0de-36fc-4ef8-b417-3d82ba9d073c" aria-label="Calendar"></button></div><div id="tree" role="tree"></div><div id="main"></div></div><script>(${page})(${server.chats}, ${heavy}, ${JSON.stringify({ chat, routes, rows, history, sections, now: server.began })})</script>`);
   });
-  Object.assign(server, { signIn, chats, events: [], open: 0, how: {}, sent: [], marks: [] });
+  Object.assign(server, { began: Date.now(), signIn, chats, events: [], open: 0, how: {}, sent: [], marks: [] });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port, at = { host: "127.0.0.1", port };
   return {

@@ -29,7 +29,8 @@ test("a draft: made by the user's model, sent only as the user saw it, outdated 
   assert.equal(prompts[0].tools, undefined);
   assert.ok(!/HACKED/.test(prompts[0].messages[0].content) && /HACKED/.test(JSON.parse(prompts[0].messages[1].content.split("\n").slice(1).join("\n")).messages.at(-1).text));
   const items = async () => (await kernel().call("capabilities.call", { capability: "pkm.attention", method: "list", params: { asks: true } })).items.filter(i => i.key.startsWith("pkm.teams/draft:"));
-  let [card] = await items();
+  const cards = n => until(`${n} card(s)`, async () => { const l = await items(); return l.length === n && l; });
+  let [card] = await cards(1);
   assert.deepEqual([card.ask.context[0].text, card.localOnly, card.ask.actions.map(a => [a.id, a.remote])], [d.text, true, [["send", "computer"], ["edit", "computer"], ["drop", "computer"]]]);
 
   come("<p>Or on Friday?</p>");
@@ -45,12 +46,12 @@ test("a draft: made by the user's model, sent only as the user saw it, outdated 
   assert.equal(sent.result.state, "sent", JSON.stringify(sent));
   assert.deepEqual([teams.sent.length, teams.sent[0].to, sent.drafts], [1, person.id, []]);
   assert.match(teams.sent[0].content, /Friday is perfect &lt;3 &amp; thanks/);
-  assert.deepEqual(await items(), []);
+  await cards(0);
 
   // From the card in Needs You, with the words on it.
   come("<p>Great! Which place?</p>");
   d = await draft();
-  [card] = await items();
+  [card] = await cards(1);
   const click = (action, version) => kernel().call("capabilities.call", { capability: "pkm.attention", method: "respond", params: { key: card.key, version, action, requestId: `request-${action}` }, userAction: true });
   assert.equal((await click("send", card.ask.version)).state, "done");
   assert.deepEqual([teams.sent.length, teams.sent[1].content.includes("Friday is fine.")], [2, true]);

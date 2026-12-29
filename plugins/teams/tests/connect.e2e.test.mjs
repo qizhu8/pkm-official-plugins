@@ -7,7 +7,7 @@ import { browserDir, connected, mayWrite, nothingFor, older, setup, skip, until 
 // Each has its own kernel, browser, fake and folder: they run side by side.
 describe("connect", { concurrency: true }, () => {
 test("connect, come back, and nobody else gets in, with the plugin as it ships", { skip, timeout: 240_000 }, async t => {
-  const { teams, rb, tm, own, allow, phase, kernel, restart } = await setup(t, { signIn: "redirect", shipped: true });
+  const { teams, rb, tm, own, allow, phase, left, kernel, restart } = await setup(t, { signIn: "redirect", shipped: true });
   let s = await tm("state");
   assert.deepEqual([s.phase, s.browser, s.canCheck], ["off", "ok", false]);
   assert.equal((await tm("connect", { browser: own.id })).phase, "asked");
@@ -24,6 +24,7 @@ test("connect, come back, and nobody else gets in, with the plugin as it ships",
   assert.ok(s.listMs > 0 && s.memory > 1e8, JSON.stringify(s));
 
   // Teams opened a chat by itself: on a hidden page, left at once for the page Calls; and nobody was told that it was read.
+  await left();
   const did = teams.log.filter(l => /\/(opened|quiet|clicked|room)/.test(l)).map(l => l.replace(/^POST teams\.cloud\.microsoft\//, ""));
   assert.deepEqual([did[0], [...new Set(did)].sort()], ["opened?visible=hidden", ["opened?visible=hidden", "quiet?20c3"]]);
   assert.equal(s.oldBrowser, false);

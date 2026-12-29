@@ -59,7 +59,9 @@ export async function setup(t, { before: older, shipped = false, notes, ...optio
     try { return await until(want, async () => { s = await tm("state"); return s.phase === want && s; }, ms); }
     catch (error) { throw new Error(`${error.message}: ${JSON.stringify(s)}\n${teams.log.slice(-8).join("\n")}\n${(await k.call("logs.list", {}).catch(() => ({ entries: [] }))).entries?.slice(-10).map(l => l.message).join("\n")}\n${k.stderr().slice(-1500)}`); }
   };
-  return { plugin, teams, rb, tm, ask: call("pkm.asker"), own, allow, phase, scratch, kernel: () => k, restart: async () => { await k.stop(); k = await start(); } };
+  /** Teams opens its last chat by itself a moment after it started; with short waits PKM may be faster. Until that is over. */
+  const left = () => until("Teams' own chat to be left", () => teams.log.some(l => /\/opened/.test(l)) && /quiet/.test(teams.log.filter(l => /\/(opened|quiet)/.test(l)).at(-1)));
+  return { left, plugin, teams, rb, tm, ask: call("pkm.asker"), own, allow, phase, scratch, kernel: () => k, restart: async () => { await k.stop(); k = await start(); } };
 }
 
 /** The usual beginning: connected, allowed, the chats are there. `write`: may send too. */
@@ -68,6 +70,7 @@ export async function connected(t, options = {}) {
   await w.tm("connect", { browser: w.own.id });
   await w.allow();
   await w.phase("on");
+  await w.left();
   w.mayWrite = () => mayWrite(w.kernel, w.tm);
   /** Until PKM has looked at every chosen chat once: only what comes after that is new. */
   w.looked = () => until("a first look", async () => (await w.tm("state")).chosen.every(c => c.fresh !== null || c.unloaded));
