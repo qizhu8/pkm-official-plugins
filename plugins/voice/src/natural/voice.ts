@@ -77,7 +77,7 @@ export class NaturalVoice implements Voice {
       const end = (left: Left | null) => { if (over) return; over = true; clearInterval(poll); if (left) this.engine.hush(group); resolve(left); };
       const behind = () => end({ text: heardFrom ? rest(text, sent / about(text)) : text, why: this.failed("slow") });
       const give = (pcm: Buffer, rate: number) => { if (!pcm.length) return; heardFrom ||= performance.now(); sent += pcm.length / 2 / rate * 1000; on(pcm, rate); };
-      const poll = setInterval(() => { const now = performance.now(); if (heardFrom ? now - heardFrom > sent + 60 : now - began > this.times.first + this.times.lead) behind(); }, 50);
+      const poll = setInterval(() => { const now = performance.now(); if (heardFrom ? now - heardFrom > sent + out.madeMs + 60 : now - began > this.times.first + this.times.lead) behind(); }, 50);
       this.engine.say(what, group, p => {
         if (over) return;
         const now = performance.now();
@@ -137,7 +137,7 @@ export class NaturalVoice implements Voice {
     const take = () => { const all = Buffer.concat(kept); kept = []; size = 0; return level(all); };
     return {
       push: (p: Piece) => { rate = p.rate; trim ??= new Trim(rate); stretch ??= new Stretch(rate, speed); add(stretch.push(trim.push(p.pcm))); },
-      get ms() { return size / 2 / rate * 1000; }, get rate() { return rate; }, get stuck() { return trim?.stuck === true; }, take,
+      get ms() { return size / 2 / rate * 1000; }, /** All that is made and not given out: a pause inside a sentence is no delay. */ get madeMs() { return size / 2 / rate * 1000 + (trim?.waitingMs ?? 0); }, get rate() { return rate; }, get stuck() { return trim?.stuck === true; }, take,
       end: () => { if (trim && stretch) { add(stretch.push(trim.end(260))); add(stretch.end()); } return take(); },
     };
   }

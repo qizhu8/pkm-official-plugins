@@ -21,6 +21,8 @@ export class Trim {
   private bytes(ms: number) { return Math.round(this.rate * ms / 1000) * 2; }
   /** Silent for so long that nothing more will come. */
   get stuck() { return this.quietBytes > this.bytes(STUCK_MS); }
+  /** A pause that may be the end or may go on: made, but not given out yet. */
+  get waitingMs() { return this.started ? this.quietBytes / 2 / this.rate * 1000 : 0; }
   push(pcm: Buffer): Buffer {
     let first = -1, last = -1;
     for (let i = 0; i + 1 < pcm.length; i += 2) if (Math.abs(pcm.readInt16LE(i)) > LOUD) { if (first < 0) first = i; last = i; }

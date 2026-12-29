@@ -78,6 +78,8 @@ test("in a call: the natural voice speaks at once; brackets and numbers as its m
   const w = await world(t), out = await w.say("Hello there, this is a test.");
   assert.ok(out.every(p => p.who === "natural") && w.hole(out) < 60, JSON.stringify(out));
   assert.ok(Math.abs(out.reduce((n, p) => n + p.ms, 0) - 2300) < 80, "all of it and a short gap");
+  const paused = await w.say("This is it. PAUSE And now the rest.");
+  assert.ok(paused.every(p => p.who === "natural") && paused.reduce((n, p) => n + p.ms, 0) > 3300, "a long pause of the speaker is not a slow card");
   await w.say("Es sind 800 000 Euro.", "de");
   const said = asked().filter(m => m.op === "say").at(-1);
   assert.deepEqual([said.text, said.language, said.options.voice_id, said.options.seed], ["Es sind 800000 Euro.", "de", "serena", "7"], "digits stay digits: the model reads them itself");

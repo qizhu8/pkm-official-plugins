@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stands in for pkm-natural in tests: the same messages, a tone instead of a voice, no graphics card. The text decides what
-// happens: LATE (slower than one can listen), STALL (stops in the middle), ENDLESS (does not stop by itself), CRASH.
+// happens: PAUSE (silence inside), LATE (slower than one can listen), STALL (stops in the middle), ENDLESS (does not stop by itself), CRASH.
 import fs from "node:fs";
 let rest = Buffer.alloc(0);
 const hushed = new Set(), queue = []; let busy = false;
@@ -10,12 +10,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const tone = ms => { const pcm = Buffer.alloc(24 * ms * 2); for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(Math.round(Math.sin(i / 8) * 4000), i * 2); return pcm; };
 async function say(m) {
   if (/CRASH/.test(m.text)) { console.error("the driver is gone"); process.exit(3); }
-  const parts = /ENDLESS/.test(m.text) ? 1e9 : 10, pause = /LATE/.test(m.text) ? 260 : 5;
+  const parts = /ENDLESS/.test(m.text) ? 1e9 : 10, pause = /LATE/.test(m.text) ? 260 : /PAUSE/.test(m.text) ? 90 : 5;
   let made = 0, cut = false;
   for (let i = 0; i < parts; i++) {
     if (hushed.has(m.n)) break;
     if (/STALL/.test(m.text) && i === 6) await wait(1500);
     await wait(pause);
+    if (/PAUSE/.test(m.text) && i === 4) for (let k = 0; k < 6; k++) { await wait(90); send({ ev: "sound", n: m.n, seq: i, rate: 24_000 }, Buffer.alloc(9600)); }
     send({ ev: "sound", n: m.n, seq: i, rate: 24_000 }, tone(200)); made += 200;
     if (m.mostMs && made > m.mostMs) { cut = true; break; }
   }
