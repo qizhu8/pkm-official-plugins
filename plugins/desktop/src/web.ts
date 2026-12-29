@@ -109,7 +109,7 @@ export class Web {
   async open(url: string): Promise<{ status: "ok" } | { status: "site"; site: string }> {
     type At = { x: number; y: number; width: number; height: number };
     const apart = this.place ? "window" : "tab", can = this.can("open");
-    const ask = (where: string) => this.call<{ status: "ok"; tab: string; where?: string; bounds?: At; pid?: number; front?: boolean } | { status: "site"; site: string } | { status: "protected"; why: string } | Stop>("open",
+    const ask = (where: string) => this.call<{ status: "ok"; tab: string; where?: string; bounds?: At; pid?: number; front?: boolean; navigated?: boolean } | { status: "site"; site: string } | { status: "protected"; why: string } | Stop>("open",
       { window: this.plan.window, url, where, ...(where === "open" ? { else: apart } : {}), ...(this.place ? { place: this.place } : {}) });
     let r = await ask(can && this.plan.in !== "window" && !this.kept ? "open" : apart);
     // Typed there since the card: his page stays as it is.
@@ -117,16 +117,24 @@ export class Web {
     if (r.status === "ok") {
       const first = !this.tab;
       this.tab = r.tab;
+      this.loaded = r.navigated !== false;
       this.stateNow = "ok";
       this.own = r.where === "window";
       this.shown = r.pid || r.where === "window" ? { bounds: r.bounds, pid: r.pid } : null;
       // In the user's own window it is the tab in front, right after their yes.
       if (first && r.where === "open") await this.show("user:card").catch(() => undefined);
+      // As he has it open, nothing is loaded. A dialog that is open there would be over everything (often left by a job that was stopped).
+      if (first && !this.loaded) {
+        const p = await this.see().catch(() => null);
+        if (p && "elements" in p && p.elements.some(e => e.role === "dialog" || e.in?.some(a => a.role === "dialog"))) { const again = await ask("open"); this.loaded = again.status === "ok" && again.navigated !== false; }
+      }
       return { status: "ok" };
     }
     if (r.status !== "site") throw new Error(`the job's page cannot be opened now (${r.status})`);
     return r;
   }
+  /** The page was loaded by the last `open`, not only used as it was. */
+  loaded = true;
   can(feature: string) { return this.plan.features?.includes(feature) === true; }
   allowSite(site: string, by: string) { return this.call("allowSite", { site, by, at: Date.now() }); }
   see() { return this.call<({ status: "ok" } & Page) | Stop>("see", { tab: this.tab, limit: 1500 }); }

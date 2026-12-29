@@ -121,7 +121,7 @@ export interface TaskRecord {
   steering: string[];
   model?: string;
   speed: string;
-  result?: { status: "done" | "failed" | "stopped"; summary: string };
+  result?: { status: "done" | "partly" | "failed" | "stopped"; summary: string };
 }
 
 export interface Settings {
@@ -175,6 +175,8 @@ export interface Timing {
   pace?: { follow: number; fast: number };
   /** How long (s) a page may take to say that a submit worked. */
   afterSubmitS?: number;
+  /** How long the tool's list may take to have the last rows. */
+  listS?: number;
   /** How long a row that is different waits for the user before the others go on. */
   laterMs?: number;
   /** How often it is looked whether the list can be seen. */
@@ -725,7 +727,7 @@ export class DesktopTask {
     this.sendDecision?.({ answer: "end", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
-      result: state === "denied" ? undefined : { status: state === "done" ? "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
+      result: state === "denied" ? undefined : { status: state === "done" ? job && job.only === undefined && job.items.some(i => i.state !== "done") ? "partly" : "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
     await this.link.request("control", { action: "stop" }, 3000).catch(() => undefined);
     // The user's own windows that PKM moved go back, when the task is over and not when somebody stopped it.
     const back = !this.emergency && (state !== "stopped" || reason.startsWith("not finished;"));
@@ -812,6 +814,8 @@ export class DesktopTask {
   }
 
   private callsBefore = 0;
+  /** After the last row: whether they are all in the tool's list (verify.ts). */
+  verify: (() => Promise<void>) | null = null;
   /** What came of the item. Whether the job goes on. */
   async itemEnds(state: ItemState, note: string): Promise<boolean> {
     const job = this.record.job;
@@ -823,6 +827,8 @@ export class DesktopTask {
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);
     if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
+    await this.verify?.().catch(error => this.ctx.log.warn(`looking in the tool's list: ${(error as Error).message}`));
+    if (this.final) return false;
     const stopped = this.inARow >= IN_A_ROW ? `${fill(words(this.lang).job.row, { n: IN_A_ROW })} ` : "";
     await this.end(stopped ? "failed" : "done", stopped ? "several items in a row did not work" : "done", `${stopped}${jobOutcome(job, this.lang)}`);
     return false;

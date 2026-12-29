@@ -72,7 +72,7 @@ const EN = {
   /** A task for each item of a list (job.ts). */
   job: {
     of: "{done} of {all}", check: "{n} to check", failed: "{n} not done", comma: ", ", each: "[each item]", items: "{n} items, one after the other:", more: "and {n} more",
-    done: "{done} of {all} done.", toCheck: "Please check: {names}.", notDone: "Not done: {names}.", left: "{n} not begun.",
+    done: "{done} of {all} done.", toCheck: "Please check: {names}.", notDone: "Not done: {names}.", allListed: "All {n} are in the list, none twice.", notListed: "Not in the list: {names}.", listedTwice: "More than once in the list: {names}.", notVerified: "Sent, but not verified in a list: the page the job began at has none.", left: "{n} not begun.",
     ends: "It ends when all items are done. If one item needs more than {minutes} minutes or {tokens} tokens, PKM asks you before it goes on.",
     row: "Stopped: {n} items in a row did not work.",
   },
@@ -97,7 +97,7 @@ const EN = {
     differs: "{row}: the page is different here.", unknown: "{row}: it was submitted, but PKM cannot see whether it worked. PKM will not submit it again.",
     skip: "Leave this one out", again: "Try again", next: "Go on with the next", stopJob: "Stop",
     notOk: "you said: not this one", noAnswer: "nobody answered", noSee: "the page does not show {label}", isNot: "{label}: {is}, expected {wanted}", was: "{label} (in the first row: “{was}”)",
-    none: "“{name}” is not there", several: "“{name}” is there {n} times", disabled: "“{name}” cannot be used now", took: "{name}: {is}, expected {wanted}", expected: "“{what}” is not there", expectedGone: "“{what}” is still there", isValue: "{what}: {is}, expected {wanted}", look: "Stop here, I look", looks: "{row}: stopped for you. Take the time you need, then click Resume", yours: "{row}: did you do this row yourself?", yoursSeen: "In the page you clicked “{label}”", yoursYes: "Yes, next row", yoursNo: "No, go on", byUser: "done by you", wanted: "expected {wanted}", empty: "empty", waitsFor: "Waiting for “{what}: {wanted}” … now: {is}", waitsText: "Waiting for “{what}” …", isRight: "“{is}” is right, go on", planned: "{label} (planned: {wanted})", nobody: "{why}. Nobody answered; it comes again at the end", doAgain: "Do these again", leftOut: "Left out", result: "Result", why: "Why",
+    listBefore: "Read the list before the first row", listAfter: "Look whether every row is in the list", notInList: "it is not in the list", twiceInList: "it is in the list {n} times", inList: "found in the list", unseen: "Nothing on the page says that this row was taken over", pressedAlready: "The submit of this row was pressed already", none: "“{name}” is not there", several: "“{name}” is there {n} times", disabled: "“{name}” cannot be used now", took: "{name}: {is}, expected {wanted}", expected: "“{what}” is not there", expectedGone: "“{what}” is still there", isValue: "{what}: {is}, expected {wanted}", look: "Stop here, I look", looks: "{row}: stopped for you. Take the time you need, then click Resume", yours: "{row}: did you do this row yourself?", yoursSeen: "In the page you clicked “{label}”", yoursYes: "Yes, next row", yoursNo: "No, go on", byUser: "done by you", wanted: "expected {wanted}", empty: "empty", waitsFor: "Waiting for “{what}: {wanted}” … now: {is}", waitsText: "Waiting for “{what}” …", isRight: "“{is}” is right, go on", planned: "{label} (planned: {wanted})", nobody: "{why}. Nobody answered; it comes again at the end", doAgain: "Do these again", leftOut: "Left out", result: "Result", why: "Why",
     site: "the page leads to {site}, which is not part of this job", changed: "the page changed three times while you were asked", refusedFile: "the page did not take the file ({why})",
     sends: "“{name}” sends something, and the step does not say so (do: submit)",
     done: { open: "Open {what}", start: "Open {what}", click: "Click “{name}”", fill: "Fill in “{name}”", choose: "Choose “{option}” in “{name}”", check: "Tick “{name}”", uncheck: "Untick “{name}”", upload: "Give the page {file}", press: "Press {key}", expect: "Check: “{what}”", submit: "Click “{name}”", at: "{step} ({in})" } as Record<string, string>,
@@ -211,7 +211,7 @@ const ZH: typeof EN = {
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
   job: {
     of: "{done} / {all}", check: "{n} 项待检查", failed: "{n} 项没有完成", comma: "，", each: "［每一项］", items: "共 {n} 项，逐一进行：", more: "还有 {n} 项",
-    done: "{all} 项中完成了 {done} 项。", toCheck: "请检查：{names}。", notDone: "没有完成：{names}。", left: "还有 {n} 项没有开始。",
+    done: "{all} 项中完成了 {done} 项。", toCheck: "请检查：{names}。", notDone: "没有完成：{names}。", allListed: "这 {n} 项都在列表里，没有重复。", notListed: "列表里没有：{names}。", listedTwice: "列表里不止一次：{names}。", notVerified: "已提交，但没有在列表中核对：任务开始的页面上没有列表。", left: "还有 {n} 项没有开始。",
     ends: "全部完成就结束。某一项操作超过 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
     row: "已停止：连续 {n} 项没有成功。",
   },
@@ -235,7 +235,7 @@ const ZH: typeof EN = {
     differs: "{row}：这里的页面不一样。", unknown: "{row}：已经提交，但 PKM 看不出是否成功。PKM 不会再提交一次。",
     skip: "跳过这一个", again: "再试一次", next: "继续下一个", stopJob: "停止",
     notOk: "你选择了不要这一个", noAnswer: "没有人回答", noSee: "页面上没有显示 {label}", isNot: "{label}：{is}，应为 {wanted}", was: "{label}（第一行是“{was}”）",
-    none: "没有找到“{name}”", several: "“{name}”有 {n} 个", disabled: "“{name}”现在不能用", took: "“{name}”显示的是“{is}”，不是“{wanted}”", expected: "没有出现“{what}”", expectedGone: "“{what}”还在", isValue: "{what}：{is}，应为 {wanted}", look: "停在这里，我看看", looks: "{row}：已为你停下。慢慢看，看完点“继续”", yours: "{row}：这一行是你自己做的吗？", yoursSeen: "你在页面里点过“{label}”", yoursYes: "是，做下一行", yoursNo: "不是，继续", byUser: "由你完成", wanted: "应为 {wanted}", empty: "空", waitsFor: "正在等“{what}：{wanted}”……现在：{is}", waitsText: "正在等“{what}”……", isRight: "{is} 没错，继续", planned: "{label}（原计划：{wanted}）", nobody: "{why}。没有人回答，最后再处理", doAgain: "把这些再做一遍", leftOut: "跳过的", result: "结果", why: "原因",
+    listBefore: "第一行之前先读一遍列表", listAfter: "核对每一行是否都在列表里", notInList: "列表里没有它", twiceInList: "列表里有 {n} 次", inList: "在列表里找到了", unseen: "页面上没有任何内容表明这一行已被接收", pressedAlready: "这一行已经提交过", none: "没有找到“{name}”", several: "“{name}”有 {n} 个", disabled: "“{name}”现在不能用", took: "“{name}”显示的是“{is}”，不是“{wanted}”", expected: "没有出现“{what}”", expectedGone: "“{what}”还在", isValue: "{what}：{is}，应为 {wanted}", look: "停在这里，我看看", looks: "{row}：已为你停下。慢慢看，看完点“继续”", yours: "{row}：这一行是你自己做的吗？", yoursSeen: "你在页面里点过“{label}”", yoursYes: "是，做下一行", yoursNo: "不是，继续", byUser: "由你完成", wanted: "应为 {wanted}", empty: "空", waitsFor: "正在等“{what}：{wanted}”……现在：{is}", waitsText: "正在等“{what}”……", isRight: "{is} 没错，继续", planned: "{label}（原计划：{wanted}）", nobody: "{why}。没有人回答，最后再处理", doAgain: "把这些再做一遍", leftOut: "跳过的", result: "结果", why: "原因",
     site: "页面要转到 {site}，它不属于这个任务", changed: "问你的时候页面变了三次", refusedFile: "页面没有接受这个文件（{why}）",
     sends: "“{name}”会发送内容，但这个步骤没有说明（do: submit）",
     done: { open: "打开 {what}", start: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", at: "{step}（{in}）" } as Record<string, string>,

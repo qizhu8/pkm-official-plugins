@@ -24,6 +24,8 @@ export interface Item {
   earlier?: boolean;
   /** The number or code the page gave it. */
   got?: string;
+  /** Its submit was pressed. */
+  pressed?: boolean;
   /** How often a model was asked for it: 0 once the way is known. */
   calls?: number;
   /** What was submitted, as it was read back from the page just before. */
@@ -33,6 +35,8 @@ export interface Job {
   title: string; items: Item[];
   /** Only this one now, by its place. */
   only?: number;
+  /** Whether the tool's own list has every row, once (verify.ts). `none`: there is no list to look in. */
+  checked?: { how: "none" } | { how: "list"; n: number; missing: string[]; twice: string[] };
   /** The same steps for each row, done without a model (rows.ts). */
   steps?: Step[];
   /** A table without steps: the model does the first row, and that is repeated (lesson.ts). `right`: what must be so before a submit. */
@@ -92,10 +96,16 @@ export function progress(job: Job, lang: Lang): string {
 }
 
 /** What came of it, with the names of those somebody has to look at. */
+function verified(job: Job, w: ReturnType<typeof words>["job"]): string[] {
+  const c = job.checked;
+  if (!c) return [];
+  if (c.how === "none") return [w.notVerified];
+  return [...(c.missing.length ? [fill(w.notListed, { names: c.missing.join("; ") })] : []), ...(c.twice.length ? [fill(w.listedTwice, { names: c.twice.join("; ") })] : []), ...(c.missing.length || c.twice.length ? [] : [fill(w.allListed, { n: c.n })])];
+}
 export function outcome(job: Job, lang: Lang): string {
   const w = words(lang).job, names = (s: ItemState) => job.items.filter(i => i.state === s).map(i => `${i.name}${i.note ? ` (${i.note})` : ""}`).join("; ");
   return [fill(w.done, { done: count(job, "done"), all: job.items.length }), ...(count(job, "check") ? [fill(w.toCheck, { names: names("check") })] : []), ...(count(job, "failed") ? [fill(w.notDone, { names: names("failed") })] : []),
-    ...(count(job, "open", "working") ? [fill(w.left, { n: count(job, "open", "working") })] : [])].join(lang === "en" ? " " : "");
+    ...(count(job, "open", "working") ? [fill(w.left, { n: count(job, "open", "working") })] : []), ...verified(job, w)].join(lang === "en" ? " " : "");
 }
 
 /** The goal for one item; without `{item}` in it the item is named after it. */

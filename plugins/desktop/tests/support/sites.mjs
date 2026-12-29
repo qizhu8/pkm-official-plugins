@@ -62,7 +62,7 @@ export const NOTES = page("Contacts", `<div id="app"></div>`, `
   document.addEventListener("input", e => { const k = e.target.dataset.k; if (k) s[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; });
   document.addEventListener("click", async e => { const d = e.target.dataset?.do; if (d === "open") { s.open = true; s.name = s.mail = ""; s.vip = false; } if (d === "shut") s.open = false; if (d === "save") { await send({ name: s.name, mail: s.mail, vip: s.vip }); s.list.push(s.name); s.said = s.name + " was saved"; s.open = false; } if (d) draw(); });
   let down = false; addEventListener("mousedown", () => { down = true; }, true); addEventListener("mouseup", () => later(0, () => { down = false; }), true);
-  draw(); setInterval(() => { if (!down) draw(); }, 120);`);
+  draw(); const again = () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (!down) draw(); again(); }, 120))); again();`);
 
 /** 6. A form that is another one from the third time on: a message in the way now and then, a field with other words, a button with another name. */
 export const TICKETS = page("Tickets", `<h1>Help desk</h1><div id="here"></div>`, `

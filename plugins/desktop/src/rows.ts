@@ -7,7 +7,9 @@
 import type { DesktopTask, Sent, StepRecord } from "./desktop.js";
 import { clean } from "./request.js";
 import { forRow, holds, isElement, locate, nameOf, review, same, took, labelled, textAfter, valueOf, within, type Element, type Miss, type Page, type Shown, type Step, type Values } from "./routine.js";
-import { columnsIn, find, fresh, hasHole, hole, proofs, signsOf, withParts } from "./signs.js";
+import { evidence } from "./proof.js";
+import { Verify } from "./verify.js";
+import { columnsIn, find, hasHole, hole, signsOf, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import { Screen } from "./screen.js";
 import { stopped, type Mark, type Stop, type Web, type WebAction } from "./web.js";
@@ -30,7 +32,9 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
     await task.way("browser");
     if (task.watch && task.showPage) await task.watch.place();
     let rows = 0;
+    const steps = task.record.job!.steps!, first = steps[0].do === "open" && !hasHole(steps[0].url) ? steps[0].url! : null, verify = steps.some(s => s.do === "submit") ? new Verify(task, web, lang, first) : null;
     while (!task.final && task.nextItem()) {
+      if (!rows && verify) await verify.begin();
       const row = task.current!, begins = task.record.job!.steps![0].do === "open";
       let work = new Row(task, web, lang, row.values!);
       for (;;) {
@@ -38,6 +42,8 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
           work.watch = task.watch;
           task.theirHand = false;
           await work.run(task.record.job!.steps!);
+          // Every step went through; whether the row was taken over is seen on the page only.
+          if (work.pressed && !work.answer) throw new Different(w.unseen, true);
           if (task.watch && !rows++) task.watch.first = false;
           if (!(await task.itemEnds("done", work.answer))) return;
           break;
@@ -192,6 +198,11 @@ export class Row {
   private before: string | null = null;
   /** The submit of this row was pressed. */
   pressed = false;
+  /** One was tried, whatever came of it. */
+  tried = false;
+  /** The page was loaded for this row; and what it said when the row began. */
+  loaded = false;
+  start: string | null = null;
   /** The number or code the page gave this row. */
   got = "";
   /** Its submit was pressed, and nobody saw yet whether it worked. */
@@ -335,6 +346,7 @@ export class Row {
         if (!(await this.task.myTurn())) throw new Over();
         // The same page again: in the tab the job has.
         const fresh = !this.web!.tab, r = await this.web!.open(s.url!);
+        this.loaded = this.web!.loaded;
         if (fresh) await this.task.watch?.arrived(this.web!.own && this.task.oneScreen);
         this.fresh = null;
         if (r.status === "site") throw new Different(fill(this.w.site, { site: r.site }));
@@ -419,11 +431,13 @@ export class Row {
 
   /** The page says that it worked: something that it did not say before the submit. */
   private async proof(t: Step) {
-    const say = (text: string) => [t.text!, ...t.or ?? []].map(p => fresh(proofs(text, p, this.values), this.before === null ? [] : proofs(this.before, p, this.values))).find(Boolean) ?? null;
+    const say = (text: string) => [t.text!, ...t.or ?? []].map(p => this.proven(text, p)).find(Boolean) ?? null;
     const r = await this.until(t.seconds ?? this.task.timing.afterSubmitS ?? AFTER_SUBMIT_S, p => say(p.text));
     if (!r) throw new Different(fill(this.w.expected, { what: t.text! }), this.sent);
     this.worked(r.found.line, r.found.got);
   }
+  /** Whether the page says it for this very row, and did not before (proof.ts). */
+  proven(text: string, pattern: string) { const job = this.task.record.job; return evidence(text, this.before ?? this.start ?? "", pattern, this.values, this.task.current, job?.items ?? [], this.loaded); }
   worked(line: string, got?: string) {
     [this.answer, this.got, this.before] = [clean(line, 200), got ?? "", null];
     this.task.sending(false);
@@ -439,8 +453,6 @@ export class Row {
     await this.by(web => web.wait(300));
     this.fresh = null;
   }
-  /** What the page said when the submit was pressed. */
-  get saidBefore() { return this.before ?? ""; }
 
   /**
    * The lines of the review of a model's submit: those it named, and everything that was put into fields in this row. What it did
@@ -464,13 +476,19 @@ export class Row {
   private behind(page: Page, words: string) { return textAfter(page.text, words) ?? ""; }
 
   /** Goes on where another one stopped in this row. */
-  after(row: Row | undefined) { if (row) [this.entered, this.before, this.pressed, this.right] = [row.entered, row.before, row.pressed, row.right]; }
+  after(row: Row | undefined) { if (row) [this.entered, this.before, this.pressed, this.right, this.tried, this.loaded, this.start] = [row.entered, row.before, row.pressed, row.right, row.tried, row.loaded, row.start]; }
 
   /** The user's word on exactly what the page shows; then one click, and what came of it. */
   private async submit(s: Step, record: StepRecord, t: Step = s): Promise<void> {
+    // Pressed, and nobody knows yet what came of it: never a second time.
+    if (this.sent) throw new Different(this.w.pressedAlready, true);
+    this.tried = true;
+    let learned: Step | null = null;
+    // Learned is only a submit that was really pressed: one that failed and was tried again would else be in the way twice.
+    const keep = () => { if (learned) this.kept.push(learned); learned = null; };
     if (this.learning) {
-      const { page, found } = await this.element(s), learned = this.lesson(t, page, found);
-      this.kept.push(learned);
+      const { page, found } = await this.element(s);
+      learned = this.lesson(t, page, found);
       [s, t] = [forRow(learned, this.values), learned];
     }
     const scope = t.signs ? JSON.stringify((t.shows ?? []).map(x => [x.label, x.after, x.is])) : undefined;
@@ -531,6 +549,9 @@ export class Row {
           continue;
         }
       } catch (error) {
+        [this.before, this.pressed] = [text, true];
+        if (this.task.current) this.task.current.pressed = true;
+        keep();
         throw new Different(clean((error as Error).message, 200), true);
       }
       this.fresh = null;
@@ -544,15 +565,17 @@ export class Row {
         if (r.status === "failed" && round < 2) { kept = { lines: now, d, at }; round++; continue; }
         throw new Different(r.status === "site" ? fill(this.w.site, { site: r.site ?? "?" }) : clean(r.results?.[0]?.error ?? r.status, 200));
       }
-      if (!s.then) { [this.before, this.pressed] = [text, true]; return; }
-      this.pressed = true;
-      let there: unknown = null;
-      try { there = await this.until(s.seconds ?? AFTER_SUBMIT_S, p => { if (!holds({ do: "expect", text: s.then }, p).ok) return null; this.answer = clean(p.text.split("\n").find(l => within(l, s.then!)), 200); return true; }); } catch (error) {
+      [this.before, this.pressed] = [text, true];
+      if (this.task.current) this.task.current.pressed = true;
+      keep();
+      if (!s.then) return;
+      let there: { found: { line: string; got?: string } } | null = null;
+      try { there = await this.until(s.seconds ?? AFTER_SUBMIT_S, p => this.proven(p.text, t.then!)); } catch (error) {
         if (error instanceof Over) throw error;
         throw new Different(clean((error as Error).message, 200), true);
       }
-      if (sent === "unknown" && !there || !there) throw new Different(fill(this.w.expected, { what: s.then! }), true);
-      this.task.sending(false);
+      if (!there) throw new Different(fill(this.w.expected, { what: s.then! }), true);
+      this.worked(there.found.line, there.found.got);
       return;
     }
     throw new Different(this.w.changed);

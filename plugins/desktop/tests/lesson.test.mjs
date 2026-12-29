@@ -131,6 +131,8 @@ test("an app that draws everything anew all the time", { skip, timeout: 60_000 }
   await j.yes(first);
   const end = await j.next(taskId);
   assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
+  // Never done without a record at the server, whatever else happens.
+  for (const i of end.job.items) if (i.state === "done") assert.ok(j.browser.posted.some(p => p.name === i.name), `${i.name} is said to be done, but the server never got it: ${JSON.stringify(end.job.items)}`);
   assert.deepEqual(j.browser.posted, rows.map(r => ({ name: r.name, mail: r.mail, vip: true })));
 });
 

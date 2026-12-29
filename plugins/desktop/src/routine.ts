@@ -3,6 +3,7 @@
  * compared. Targets are named by what the page calls them and what surrounds them ("Actions" in the row "219747"), never by
  * place. Anything that is not exactly as the steps say ends the row before the next action (rows.ts).
  */
+import { general } from "./proof.js";
 import { clean } from "./request.js";
 import { find, put as putIn, type Signs } from "./signs.js";
 
@@ -89,6 +90,8 @@ export function readSteps(value: unknown, columns: string[], learning = false): 
     }
     if (s.do === "submit") {
       if (!s.then && !learning) throw bad("submit needs then: a text the page shows only when it worked");
+      // "Saved" may be about the row before.
+      if (!learning && general(s.then!) && (value[0] as { do?: string })?.do !== "open") throw bad("submit: then has to be about this row: put a {column} of it in, or * for a number of its own. General words like “Saved” count only on a page that is loaded for each row: begin the steps with open");
       s.shows = (Array.isArray(v.shows) ? v.shows : []).slice(0, 14).map((x: any) => {
         const line: Shown = { label: clean(x?.label, 60), ...(text(x?.name, 200) ? { name: text(x.name, 200) } : {}), ...(text(x?.after, 200) ? { after: text(x.after, 200) } : {}), ...(text(x?.in, 200) ? { in: text(x.in, 200) } : {}), ...(typeof x?.is === "string" ? { is: x.is.slice(0, 300) } : {}) };
         if (learning && text(x?.id, 40)) (line as Shown & { id?: string }).id = text(x.id, 40);
