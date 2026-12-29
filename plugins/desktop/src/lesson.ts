@@ -11,7 +11,7 @@ import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
 import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
 import { asks, Different, Over, Row, Theirs } from "./rows.js";
-import { fresh, plain, proofOf, proofs, withParts } from "./signs.js";
+import { fresh, hole, plain, proofOf, proofs, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import type { Raw } from "./plan.js";
 import { elementOf, stepsOf, type Node } from "./screen.js";
@@ -135,7 +135,7 @@ export class Lesson {
 
   private async taught(plan: Step[], resume: unknown, aim: unknown): Promise<Went | { text: string }> {
     // What gets past a step that did not fit serves the purpose of that step, in another way.
-    const at = this.way && this.stuck >= 0 ? this.way.steps[this.stuck] : undefined, node = at?.node ?? randomUUID().slice(0, 8), purpose = at?.aim ?? clean(aim, 200);
+    const at = this.way && this.stuck >= 0 ? this.way.steps[this.stuck] : undefined, node = at?.node ?? randomUUID().slice(0, 8), purpose = at?.aim ?? hole(clean(aim, 200), this.values);
     const steps = plan.map(s => ({ ...s, node, ...(purpose ? { aim: purpose } : {}) }));
     let text = "completed";
     if (steps.length) {

@@ -519,8 +519,8 @@ export function createPlugin(options: Options = {}) {
           return { decided: true };
         },
         /** How jobs are done, as PKM keeps it: the names of their steps; all of it can be deleted. */
-        "ways.list": async (args: any, _c, info) => {
-          needUser(info, args);
+        "ways.list": async (_args: any, _c, info) => {
+          if (other(info)) throw new Error("only PKM's own pages show this");
           const { entries } = await ctx.store.list<Concept>({ prefix: TREE, limit: 200 });
           return { jobs: entries.map(e => ({ name: e.key.slice(TREE.length), title: e.value.purpose, steps: (e.value.parts ?? []).map(p => ({ purpose: p.purpose, holds: p.holds, ways: p.forms?.length ?? 0 })) })) };
         },

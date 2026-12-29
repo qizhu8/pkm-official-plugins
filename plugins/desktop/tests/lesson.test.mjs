@@ -387,7 +387,8 @@ test("the open tab of the page is used first, as the card says; the pointer goes
 });
 
 test("how a job is done is kept as a tree of purposes: a repair is another form of the same purpose; it can be read and deleted, and counts what needed a model", { skip, timeout: 60_000 }, async t => {
-  const j = await job(t, PARCELS, parcels("a", "b", "c"), PARCEL), taskId = await j.start();
+  const named = [m => { const c = PARCEL[0](m); return { ...c, arguments: { ...c.arguments, intent: "Open the list of D-114 and give it a.csv" } }; }, ...PARCEL.slice(1)];
+  const j = await job(t, PARCELS, parcels("a", "b", "c"), named), taskId = await j.start();
   await j.yes(await j.next(taskId));
   const end = await j.next(taskId);
   assert.equal(end.state, "done", JSON.stringify([end.reason, end.request]));
@@ -398,6 +399,7 @@ test("how a job is done is kept as a tree of purposes: a repair is another form 
   for (let i = 0; i < 100 && !jobs.length; i++, await wait(20)) jobs = await list();
   assert.equal(jobs.length, 1);
   assert.ok(jobs[0].steps.length > 1 && jobs[0].steps.every(s => s.purpose && s.ways === 1), JSON.stringify(jobs));
+  assert.ok(!/D-11[456]|a\.csv/.test(JSON.stringify(jobs)), `nothing of the table: ${JSON.stringify(jobs)}`);
   assert.ok(end.steps.filter(s => s.item === 2).every(s => s.node), "each step says what it is for");
   await j.host.call("pkm.desktop", "ways.forget", user);
   assert.deepEqual(await list(), []);
@@ -428,4 +430,14 @@ test("a sign-in or a check for humans in the page is theirs: said at once, once,
     assert.deepEqual(j.browser.posted.map(p => p.file), ["a.csv", "b.csv"]);
     assert.equal((await j.helper().request("sim.state")).overlay.note ?? null, null, "answered: it is gone");
   }
+});
+
+test("in Chinese the list has every step in Chinese; only what the page calls its buttons stays as it is there", { skip, timeout: 60_000 }, async t => {
+  const j = await job(t, PARCELS, parcels("a", "b"), PARCEL, { lang: "zh-hans" }), taskId = await j.start(), first = await j.next(taskId);
+  let steps = [];
+  for (let i = 0; i < 100 && steps.length < 5; i++, await wait(20)) steps = (await j.helper().request("sim.state")).overlay.panel.steps.filter(s => s.inner && s.state === "done").map(s => s.text);
+  assert.ok(steps.length >= 5, JSON.stringify(steps));
+  for (const s of steps) assert.match(s, /^(点击|把|检查|填写|打开|选择|在|勾选|按)/, s);
+  await j.yes(first);
+  assert.equal((await j.next(taskId)).state, "done");
 });

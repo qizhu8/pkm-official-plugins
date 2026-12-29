@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="dc.title">Desktop Control</title>
+  <link rel="stylesheet" href="pkm-ui/codicon.css">
+  <link rel="stylesheet" href="pkm-ui/pkm-ui.css">
+  <script src="pkm-ui/pkm-ui.js"></script>
+  <script src="locales/en.js"></script>
+  <script src="locales/zh-hans.js"></script>
+  <style>
+    .dc-stack { display: grid; gap: var(--pkm-gap-m); margin-top: var(--pkm-gap-m); min-width: 0; }
+    .dc-stack > * { min-width: 0; margin-top: 0; margin-bottom: 0; }
+    .dc-stack p { overflow-wrap: anywhere; }
+    .dc-card h3 { margin: 0; font-size: var(--pkm-fs-m); }
+    .dc-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
+    .dc-jobs { display: grid; }
+    .dc-job { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--pkm-gap-m); padding: 8px 0; border-top: 1px solid var(--pkm-border); }
+    .dc-job:first-child { border-top: 0; }
+    .dc-job details { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+    .dc-job summary { font-weight: 600; cursor: pointer; }
+    .dc-job ol { margin: 6px 0 0; padding-inline-start: 22px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="pkm-view">
+    <div class="pkm-content">
+      <div class="pkm-section-head"><h2 data-i18n="dc.title">Desktop Control</h2></div>
+      <div class="dc-stack">
+        <p data-i18n="dc.text"></p>
+        <div class="pkm-card dc-card dc-stack">
+          <h3 data-i18n="dc.jobs.title"></h3>
+          <p data-i18n="dc.jobs.text"></p>
+          <p id="state" class="pkm-muted" role="status" hidden></p>
+          <div id="jobs" class="dc-jobs"></div>
+          <div class="dc-row"><button id="all" class="pkm-btn" data-i18n="dc.jobs.all" hidden></button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
