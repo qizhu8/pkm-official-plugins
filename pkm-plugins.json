@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 64,
+  "sequence": 65,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1040,9 +1040,27 @@
     {
       "id": "pkm.voice",
       "name": "Voice",
-      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+      "description": "Optional (Preview): talk with PKM. Call it from PKM Chat: a page opens in your browser, and it speaks and listens there. Or click the microphone in an input and your words appear in it. It reads a reply aloud when you click for it, and by itself it says nothing. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.4.0-beta.8",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "a3c7f2829062bbef54702ee7cf8105959efa28508a13079c1cbad485db0ae9e2",
+            "size": 962365,
+            "path": "artifacts/pkm.voice-0.4.0-beta.8.tgz"
+          },
+          "manifestSha256": "423f394505ae0d1eb1fe8be52b543cf680723245d73018f10e83cd99a44b0a84",
+          "changelog": "**PKM speaks and listens only in a call**\n- By itself it says nothing any more: no \"needs you\", no \"finished\", no reports outside of a call. \"Let PKM speak\", quiet hours and the rest of it are gone from Settings › Voice, and what was\n  switched on is switched off with this update. All of it is still on the screen, as before.\n- It listens only in a call and while you have clicked a microphone. A reply or a note is read aloud only when you click its loudspeaker.\n- Outside of that nothing runs: the models end about 15 seconds after a call. Other plugins and agents get no voice without your click.\n\n**Your short answers**\n- While PKM waits for your yes or no, it listens for exactly that: \"发送\" is no longer \"Psome.\". Of 300 recorded yeses 252 count at once instead of 210, and 6 instead of 40 are lost. If it is\n  not sure, it says so to PKM instead of a wrong word.\n\n**Fixed**\n- Voice started `nvidia-smi` many times a second. Now once in ten seconds at most, only while somebody talks.",
+          "publishedAt": "2026-12-29T19:33:59.712Z"
+        },
         {
           "version": "0.4.0-beta.7",
           "channel": "prerelease",
@@ -1625,6 +1643,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.12",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.8"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.8"
+        },
+        {
           "version": "1.3.0-beta.11",
           "channel": "prerelease",
           "plugins": {
@@ -1736,5 +1762,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T13:46:33.744Z"
+  "generatedAt": "2026-12-29T19:33:59.712Z"
 }
