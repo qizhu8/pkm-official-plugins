@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.4
+
+- You talk with **PKM** itself: what was called "PKM's Manager" is now simply PKM, in Chinese "PKM 管家". It has the same small icon as in PKM.
+
 ## 0.4.0-beta.3
 
 **Speak instead of type**

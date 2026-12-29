@@ -87,6 +87,8 @@ test("the call with PKM's manager: phrases are one message, read back, his yes s
   await cap("pkm.chat", "send", { chatId: chat.id, text: "Make the plan" });
 
   await page.goto((await cap("pkm.voice", "call.open", { target: { kind: "manager" }, locale: "en" })).url);
+  assert.equal(await page.locator("#title").innerText(), "Talk with PKM");
+  assert.ok(await page.locator("#me").isVisible(), "with PKM's own icon");
   await page.getByRole("button", { name: "Start talking" }).click();
   await page.locator("#state", { hasText: "Listening" }).waitFor();
   assert.ok(await page.locator("#free").isChecked(), "nothing to press");
@@ -99,6 +101,8 @@ test("the call with PKM's manager: phrases are one message, read back, his yes s
   await page.locator(".pkm-message.user", { hasText: "Tell the plans to leave out Friday." }).waitFor();
   await page.locator("#askItems", { hasText: "leave out Friday" }).waitFor();
   await page.locator("#askIn", { hasText: /\d+ s/ }).waitFor();
+  assert.equal(await page.locator("#title").innerText(), "Talk with PKM");
+  assert.ok(await page.locator("#me").isVisible());
   await shot(page, "manager-asks");
   assert.equal((await cap("pkm.chat", "manager.get")).forwards[0].state, "held", "nothing goes before his yes");
   await page.waitForTimeout(300);

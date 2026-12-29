@@ -149,7 +149,9 @@
   function render() {
     const on = S.state !== "off", idle = S.state === "listening" && (S.mode === "hold" || S.muted || !stream), only = S.who?.kind === "test";
     document.title = `${on ? "● " : ""}${S.who?.name || "PKM"}`;
-    $("title").textContent = S.who ? only ? t("mt.open") : t(S.who.kind === "room" ? "ca.title.room" : "ca.title", { name: S.who.name }) : "PKM";
+    $("title").textContent = S.who ? only ? t("mt.open") : t({ room: "ca.title.room", manager: "ca.title.pkm" }[S.who.kind] ?? "ca.title", { name: S.who.name, me: t("tk.me") }) : "PKM";
+    // The same drawing as in PKM (ui-kit/icons/pkm-helper.svg there). Its `hidden` is an attribute only: it is no HTML element.
+    $("me").toggleAttribute("hidden", S.who?.kind !== "manager" || only);
     $("ring").dataset.state = idle ? "off" : S.state;
     $("icon").className = `codicon codicon-${S.muted && S.state === "listening" ? "mute" : ICON[S.state]}`;
     $("state").textContent = !on ? "" : S.state === "listening" ? !stream ? t("ca.is.typing") : S.muted ? t("ca.is.muted") : S.mode === "hold" ? t("ca.is.ready") : t("ca.is.listening") : t(`ca.is.${S.state}`);
@@ -264,7 +266,7 @@
   }
   const language = code => { try { return new Intl.DisplayNames([PKM.i18n.locale], { type: "language" }).of(code) ?? code; } catch { return code; } };
   const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", model: "ca.modelFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor", "not-known": "ca.notKnown", "other-voice": "ca.otherVoice" };
-  const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "" }) : t("ca.failed");
+  const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "", me: t("tk.me") }) : t("ca.failed");
   function hear(m) {
     switch (m.t) {
       case "hello":
@@ -277,7 +279,8 @@
         break;
       case "call":
         for (const l of m.lines) line(l);
-        S.who = { name: m.name, kind: m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.joins = m.joins === true; asks.ask(m.ask); S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
+        // (Only the call with PKM itself joins phrases; to the call it is a Chat like the others.)
+        S.who = { name: m.name, kind: m.joins ? "manager" : m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.joins = m.joins === true; asks.ask(m.ask); S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
         if (!audio) { S.resume = true; return render(); }
         S.state = "listening"; S.ended = false; $("needs").hidden = !m.waits; tell();
         break;
