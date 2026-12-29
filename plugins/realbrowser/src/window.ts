@@ -504,6 +504,8 @@ export class BrowserWindow {
     const work: Array<Promise<unknown>> = [];
     try {
       if (type === "page" && this.gone.has(targetInfo.targetId)) return;
+      // One more connection to a tab, for what is drawn over it (highlight.ts).
+      if (type === "page" && this.tabs.get(targetInfo.targetId)?.sessionId) return;
       this.attached.set(sessionId, { sessionId, targetId: targetInfo.targetId, type, parent });
       if (type === "page") {
         (this.tabs.get(targetInfo.targetId) ?? this.addTab(targetInfo)).sessionId = sessionId;
@@ -706,6 +708,7 @@ export class BrowserWindow {
     const was = control.isHidden(this.id, targetId);
     control.forget(this.id, targetId);
     this.unsure.delete(targetId);
+    this.apart.delete(targetId);
     this.label.gone(targetId);
     if (was) this.onHidden?.();
     this.onTabs?.();
@@ -753,10 +756,11 @@ export class BrowserWindow {
     return { targetId: id, sessionId: tab.sessionId };
   }
 
-  async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean; /** The user's tab stays in front. */ background?: boolean } = {}): Promise<string> {
+  async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean; /** The user's tab stays in front. */ background?: boolean;
+    /** In a window of its own, in sight, without taking the focus. */ apart?: { left: number; top: number; width: number; height: number } } = {}): Promise<string> {
     this.creating++;
     let targetId: string;
-    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.background ? { background: true } : {}) })); }
+    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.apart ? { newWindow: true, background: true, ...opts.apart } : opts.background ? { background: true } : {}) })); }
     finally { setTimeout(() => { this.creating--; }, 200); }
     // This one is known: from no page.
     this.unsure.delete(targetId);
@@ -767,7 +771,8 @@ export class BrowserWindow {
     while (!this.tabs.get(targetId)?.sessionId && Date.now() < until && !this.cdp.closed) await new Promise(r => setTimeout(r, 20));
     this.unsure.delete(targetId);
     mine();
-    if (!opts.background) this.activeTarget = targetId;
+    if (opts.apart) this.apart.add(targetId);
+    if (!opts.background && !opts.apart) this.activeTarget = targetId;
     if (url !== "about:blank") await this.cdp.send("Page.navigate", { url }, this.tabs.get(targetId)?.sessionId);
     return targetId;
   }
@@ -781,11 +786,25 @@ export class BrowserWindow {
     if (sessionId) await this.cdp.send("Page.bringToFront", {}, sessionId, 5000).catch(() => undefined);
   }
 
+  /** Tabs of jobs in windows of their own: in sight too, but not what the user works in. */
+  private readonly apart = new Set<string>();
+  /** Where a window for a job goes when nobody says it: on another screen, else beside the user's. */
+  async roomApart(): Promise<{ left: number; top: number; width: number; height: number }> {
+    const { targetId, sessionId } = this.sessionOf(), { bounds: b } = await this.cdp.send("Browser.getWindowForTarget", { targetId }, undefined, 5000);
+    const { screenInfos: screens } = await this.cdp.send<{ screenInfos: any[] }>("Emulation.getScreenInfos", {}, sessionId, 5000).catch(() => ({ screenInfos: [] }));
+    const on = (s: any) => b.left + b.width / 2 >= s.left && b.left + b.width / 2 < s.left + s.width && b.top + b.height / 2 >= s.top && b.top + b.height / 2 < s.top + s.height;
+    const mine = screens.find(on) ?? screens[0], other = screens.find(s => s !== mine), at = other ?? mine;
+    if (!at) return { left: 60, top: 60, width: 1100, height: 800 };
+    const width = Math.min(1280, Math.round(at.availWidth * .9)), height = Math.min(960, Math.round(at.availHeight * .9));
+    const left = other ? at.availLeft + (at.availWidth - width) / 2 : b.left + b.width / 2 < at.availLeft + at.availWidth / 2 ? at.availLeft + at.availWidth - width : at.availLeft;
+    return { left: Math.round(left), top: Math.round(at.availTop + (at.availHeight - height) / 2), width, height };
+  }
+
   /** The tab the user sees in the window (they switch tabs there, and the browser does not tell us). */
   async visibleTab(): Promise<string | null> {
     const seen = this.tabs.size < 2 ? [] : await Promise.all([...this.tabs].map(async ([id, t]) => t.sessionId
       && (await this.cdp.send("Runtime.evaluate", { expression: "document.visibilityState === 'visible'", returnByValue: true }, t.sessionId, 2000).catch(() => null))?.result?.value === true ? id : null));
-    return this.activeTarget = seen.find(Boolean) ?? this.activeTarget;
+    return this.activeTarget = seen.find(id => id && !this.apart.has(id)) ?? this.activeTarget;
   }
 
   /** Bring the user's window to the front, at `tab` or the tab it shows. */

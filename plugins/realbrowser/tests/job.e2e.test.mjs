@@ -75,7 +75,7 @@ test("a job works in a tab of its own behind the user's; it finds, fills and cho
   // What sends: first the user's word, on exactly these values.
   const ref = el("Submit").ref, ask = await job("do", { tab, actions: [{ type: "click", ref }] });
   assert.deepEqual([ask.status, ask.kind, ask.label, p.sent], ["review", "submit", "Submit", []]);
-  const reviewed = { id: "r1", by: "user:screen", at: Date.now(), label: "Submit", values: [{ ref: el("Name").ref, value: "Ada" }, { ref: el("Kind").ref, value: "Training" }, { ref: el("Choose file").ref, value: "a.tsv" }], shown: [{ label: "Name", value: "Ada" }] };
+  const reviewed = { id: "r1", by: "user:screen", at: Date.now(), label: "Submit", values: [{ ref: el("Name").ref, value: "Ada" }, { ref: el("Kind").ref, value: "Training" }, { ref: el("Choose file").ref, value: "a.tsv" }], shown: [{ label: "Name", value: "Ada" }, { label: "Kind", value: "Training" }, { label: "File", value: "a.tsv" }] };
   await p.eyes.evaluate(tab, `n.value = "Eve"`);
   const changed = await job("do", { tab, actions: [{ type: "click", ref }], reviewed });
   assert.deepEqual([changed.status, changed.now[0].value, changed.results, p.sent], ["changed", "Eve", [{ status: "failed", sent: "no" }], []]);
