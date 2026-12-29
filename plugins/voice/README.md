@@ -1,8 +1,8 @@
 # Voice (`pkm.voice`, Preview)
 
 PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
-reads a reply or a note aloud. You can **dictate**: click the microphone, and your words appear in the input. And you can **talk** with PKM's
-Manager, a Chat or a room, as on the phone.
+reads a reply or a note aloud. You can **dictate**: click the microphone, and your words appear in the input. And you can **talk** with
+PKM itself, a Chat or a room, as on the phone.
 
 There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone opens only when you click it, and you
 see that it is open.
@@ -74,9 +74,9 @@ Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of
 - With the model for many languages (Nemotron) the words come every half second. With the others the sentence is read again while it grows.
 - **Test the microphone** in Settings › Voice uses your browser's microphone.
 
-## Talk with the Manager
+## Talk with PKM
 
-The **Manager** is the first row of PKM Chat. Needs a PKM that has it. Click **Talk** there: a page opens in your browser, because
+**PKM** itself (in Chinese PKM 管家) is the first row of PKM Chat. Needs a PKM that has it. Click the phone there, or right-click its button at the top: a page opens in your browser, because
 only that may use the microphone. Click **Start talking**, then there is nothing more to press.
 
 - **Say everything in one go.** Pauses do not matter: it is one message. It goes three seconds after your last word (you see them count), or at once when
@@ -90,7 +90,7 @@ only that may use the microphone. Click **Start talking**, then there is nothing
 
 | Your PKM | Where Talk is |
 | --- | --- |
-| has the Manager (from 5.1.46) | only at the Manager, the first row of PKM Chat. In other Chats and rooms you dictate |
+| lets you talk with PKM itself (from 5.1.46; there it was called Manager) | only there, the first row of PKM Chat. In other Chats and rooms you dictate |
 | 5.1.45 | the card **Talk** in Settings › Voice |
 | 5.1.44 and older | the page **Talk**, and the microphone button in a Chat or a room if your PKM has one |
 
@@ -167,7 +167,7 @@ Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publ
 Natural voices: Qwen3-TTS 1.7B CustomVoice by Qwen, Alibaba Group (Apache-2.0) and VoxCPM2 by OpenBMB (Apache-2.0; no impersonation, fraud or
 disinformation, and what it says for others is to be labelled as made by a machine), both as 8-bit files of the audio.cpp project. The program that runs them,
 `pkm-natural`, is audio.cpp 0.9.9 (Apache-2.0) built by us from source with [native/](native/build.sh); it lies in this repository under `binaries/`.
-`bench/manager.mjs` a call with the Manager, `bench/sure.mjs` how certain a yes must be, `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
+`bench/manager.mjs` a call with PKM itself, `bench/sure.mjs` how certain a yes must be, `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
 `bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
 `bench/microphone.mjs` how loud a speaker must be, `bench/natural.mjs` the natural voices, `bench/persons.py` how alike the persons are.
 [DESIGN.md](DESIGN.md) has the decisions.

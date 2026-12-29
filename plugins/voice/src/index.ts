@@ -18,7 +18,7 @@ import { plain } from "./core/text.js";
 import { Calls, lookOf } from "./calls.js";
 import type { CallTools } from "./call.js";
 import { Engine } from "./engine/client.js";
-import { hasManager, ManagerCallee } from "./manager.js";
+import { hasManager, ManagerCallee, PKM_NAME } from "./manager.js";
 import { actsUnasked, ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
 import { Here, type Machine, machines, OtherMachine, Windows } from "./outputs.js";
 import { ask, permitted, type Verdict } from "./natural/card.js";
@@ -293,8 +293,8 @@ export class Service {
     const raw = (p.target ?? {}) as { kind?: unknown; id?: unknown; member?: unknown }, id = str(raw.id, 200), zh = (this.uiLang() ?? (String(p.locale ?? "").startsWith("zh") ? "zh" : "en")) === "zh";
     // Whom he always talks to: nothing to choose. It cannot be set to act without asking.
     if (raw.kind === "manager") {
-      if (!await hasManager(this.ctx)) throw new PkmCallError("failed", "This PKM has no manager yet.", "no-manager");
-      return this.calls.open({ kind: "manager" }, zh ? "PKM 管家" : "PKM's Manager", lookOf(p.look), str(p.locale, 20) || (zh ? "zh-hans" : "en"));
+      if (!await hasManager(this.ctx)) throw new PkmCallError("failed", "PKM itself cannot be called here yet: update PKM.", "no-manager");
+      return this.calls.open({ kind: "manager" }, PKM_NAME[zh ? "zh" : "en"], lookOf(p.look), str(p.locale, 20) || (zh ? "zh-hans" : "en"));
     }
     if (raw.kind !== "room" && raw.kind !== "chat" || raw.kind === "room" && !id) throw new PkmCallError("failed", "target: a Chat or a room", "invalid");
     const who = await this.partners(), at = new Date().toLocaleString(zh ? "zh-CN" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

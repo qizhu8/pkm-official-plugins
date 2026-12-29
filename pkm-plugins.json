@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 58,
+  "sequence": 61,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1040,9 +1040,63 @@
     {
       "id": "pkm.voice",
       "name": "Voice",
-      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.4.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "47468e0a45daeec6c6386238cc7e8c4fe5e564904ca3805cf19130d33cd19d29",
+            "size": 912929,
+            "path": "artifacts/pkm.voice-0.4.0-beta.4.tgz"
+          },
+          "manifestSha256": "29c8f6aef21402e701192c81d128e2840a9948c44a7341bbb956ef8f047160d0",
+          "changelog": "- You talk with **PKM** itself: what was called \"PKM's Manager\" is now simply PKM, in Chinese \"PKM 管家\". It has the same small icon as in PKM.",
+          "publishedAt": "2026-12-29T10:17:13.954Z"
+        },
+        {
+          "version": "0.4.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "4a1dc6d68105c41fbf09d81551b763dd41b80355731cce4dec341a6bf43ab09e",
+            "size": 912446,
+            "path": "artifacts/pkm.voice-0.4.0-beta.3.tgz"
+          },
+          "manifestSha256": "786d32944d50ca5ca5c4e5c5702eebcbdef246eb511fba255543ac6635f3dee2",
+          "changelog": "**Speak instead of type**\n- Click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor while you speak, grey until final. Enter, Esc or another\n  click stops; nothing is sent by it. Needs PKM 5.1.45.\n- **Auto · 中 · EN** beside the microphone, also in the middle of a sentence. It is remembered.\n- No sentence is lost when the model is slow or still loading. A quiet microphone is made louder.\n\n**Talk with PKM's Manager** (PKM 5.1.46)\n- One click, no choice of Chats. What you say in one go is one message, also with pauses. PKM reads back to whom and what it would send, and only your\n  clear yes, or a click, sends it. Failures are said at once, results in between.\n- With a PKM that has no Manager you call a Chat or a room as before. Where such a PKM does not list the page Talk, the same is in Settings › Voice.\n- The model's effort can be chosen in a call too, where PKM Chat offers it.\n- When the call page is loaded again or the connection changes in the middle of an answer, the call no longer stays at \"Speaking\".\n- PKM no longer takes its own voice from the loudspeaker for you. A single short word that was read as nothing is read once more.\n\n**Choose who speaks**\n- Every voice has a few persons with fixed names, each with a play button: Mei, Lan, Bo and Xi for Chinese and English, Ada, Eva, Leo and Max for the\n  other languages. A name always sounds the same. Nothing new has to be fetched for it.\n- **Natural voices, if the computer has a graphics card**: Qwen3-TTS or VoxCPM2 (3 GB each), each with five persons and ten languages, free, on your own\n  computer. They are only offered. You can hear a sample first. If the card is missing, too small or busy, PKM says so and downloads nothing.\n- When the card is busy or too slow while PKM speaks, the voice from before goes on without a gap. The card's memory is free again 90 seconds after the\n  last sentence, or a few seconds after another program begins to use it.\n- A download that breaks off goes on where it stopped. One that gets no answer is asked for again after 30 seconds; before, it could wait for minutes.\n- **Settings › Voice is shorter**: what you have, the rest behind More voices, More languages and More settings.\n- **For other plugins**: `pkm.speech voices` lists everybody with name, languages and how they sound, and `synthesize` takes a `voice`.\n- **PKM asks for one more permission with this update**: to start programs through PKM's own process service. The graphics card is only visible to\n  such a program, and only after your click on a natural voice.",
+          "publishedAt": "2026-12-29T09:26:48.974Z"
+        },
+        {
+          "version": "0.4.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "e1e4aac814e3af6abba5d66097ae4a6cbe82de46b1905988ca5698324aaf9d6d",
+            "size": 249999,
+            "path": "artifacts/pkm.voice-0.4.0-beta.2.tgz"
+          },
+          "manifestSha256": "57311d2ebe41043c21761b6f37f7497b7a02b7f3b1f4bb1d8c76fc5ed2f7fa2b",
+          "changelog": "- **Dictate**: click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor while you speak, grey until final. Enter,\n  Esc or another click stops; nothing is sent by it. Needs a PKM that has this microphone (after 5.1.44).\n- **Auto · 中 · EN** beside the microphone, also in the middle of a sentence. It is remembered.\n- With such a PKM the page **Talk** is gone. An older PKM keeps Talk and the call page.\n- In a call the model's effort can be chosen too, where PKM Chat offers it.\n- No sentence is lost when the model is slow or still loading. A quiet microphone is made louder.",
+          "publishedAt": "2026-12-29T08:15:09.675Z"
+        },
         {
           "version": "0.3.0-beta.5",
           "channel": "prerelease",
@@ -1517,6 +1571,30 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.8",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.4"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.4"
+        },
+        {
+          "version": "1.3.0-beta.7",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.3"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.3"
+        },
+        {
+          "version": "1.3.0-beta.6",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.2"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.2"
+        },
+        {
           "version": "1.3.0-beta.5",
           "channel": "prerelease",
           "plugins": {
@@ -1580,5 +1658,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T07:47:00.577Z"
+  "generatedAt": "2026-12-29T10:17:13.954Z"
 }

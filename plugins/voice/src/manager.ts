@@ -8,6 +8,9 @@ import type { MindEvent } from "./core/conversation.js";
 import type { Asked, Asks, Heard, Verdict } from "./core/readback.js";
 import { ChatCallee, type Callee } from "./minds.js";
 
+/** What the user calls it (texts of the pages: `tk.manager`, and `tk.me` inside a sentence). In code it is the manager. */
+export const PKM_NAME = { en: "PKM", zh: "PKM 管家" };
+
 /** Tools of the manager after which PKM may put a question under the answer. */
 const HOLDS = /^(?:tell_chat|delegate_task)$/;
 
