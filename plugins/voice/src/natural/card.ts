@@ -46,8 +46,21 @@ export function parseSmi(text: string): Card[] {
     return total && Number(total) > 0 ? [{ id: pci(id), name, freeMb: Number(free) || 0, totalMb: Number(total), busy: /^\d+$/.test(busy ?? "") ? Number(busy) : null }] : [];
   });
 }
-/** What NVIDIA's tool says; null where it is not there. */
-export async function nvidia(ctx: PluginContext, platform = process.platform): Promise<Card[] | null> {
+/** So long an answer about the card counts, for everybody who asks: one process for all of them. */
+const CARD_MS = 10_000;
+export const cardMs = () => Number(process.env.PKM_VOICE_CARD_MS) || CARD_MS;
+/** Set by the programs: one of them works now, or did a moment ago. "Busy" is the mean of about a second, so that is ours. */
+export const ours = { work: () => false };
+const answers = new WeakMap<PluginContext, { at: number; cards: Promise<Card[] | null> }>();
+/** What NVIDIA's tool says; null where it is not there. `click`: he just asked, perhaps after he closed another program. */
+export function nvidia(ctx: PluginContext, click = false): Promise<Card[] | null> {
+  const last = click ? undefined : answers.get(ctx);
+  if (last && Date.now() - last.at < cardMs()) return last.cards;
+  const mine = ours.work(), cards = look(ctx).then(all => mine ? all?.map(c => ({ ...c, busy: 0 })) ?? null : all);
+  answers.set(ctx, { at: Date.now(), cards });
+  return cards;
+}
+async function look(ctx: PluginContext, platform = process.platform): Promise<Card[] | null> {
   const tool = process.env.PKM_VOICE_SMI ?? (platform === "win32" ? `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\nvidia-smi.exe` : "nvidia-smi");
   try {
     const r = await ctx.call<{ exitCode: number | null; stdout: string }>("pkm.process", "run", { argv: [tool, "--query-gpu=pci.bus_id,name,memory.free,memory.total,utilization.gpu", "--format=csv,noheader,nounits"], limits: { timeoutMs: 8000 } }, { deadlineMs: 10_000 });

@@ -1,7 +1,7 @@
 // What is said, by rules: numbers, markup, the one sentence of an event, secrets, long texts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { codeOf, firstSentence, Front, joined, languageOf, pauseFor, phrase, secret, Sentences, speakNumbers, speaksLanguage, toRead, voiceLanguage, weigh } from "../dist/index.js";
+import { codeOf, firstSentence, Front, languageOf, pauseFor, phrase, secret, Sentences, speakNumbers, speaksLanguage, toRead, voiceLanguage, weigh } from "../dist/index.js";
 
 test("numbers, times, dates and money become words in the language around them", () => {
   for (const [text, want] of [
@@ -21,15 +21,8 @@ test("a streamed answer gives complete sentences without markup, code, tables an
   assert.deepEqual(soon.push("我找到了两篇相关的笔记，第一篇").map(x => x.text), ["我找到了两篇相关的笔记，"], "the first sound may start at a comma");
 });
 
-test("one event is one short sentence, several are joined", () => {
+test("the first sentence of an answer, not longer than one can listen", () => {
   const at = 0, needs = (name, text, lang = "en") => ({ kind: "needs", key: text, name, text, lang, at }), done = (name, text, lang = "en") => ({ kind: "done", key: name, name, text, lang, at }), failed = name => ({ kind: "failed", key: name, name, lang: "en", at });
-  assert.equal(joined([needs("Tone study", "Is this the goal?")]).sentences.join(" | "), "Tone study asks: Is this the goal?");
-  assert.equal(joined([needs("语气研究", "目标对吗？", "zh")]).sentences.join(" | "), "语气研究问：目标对吗？");
-  assert.equal(joined([done("Weekly report", "All 12 sections are written.")]).sentences.join(" | "), "Weekly report is finished. All 12 sections are written.");
-  assert.equal(joined([failed("Backup")]).sentences.join(" | "), "Backup failed.");
-  assert.equal(joined([done("a"), done("b"), done("c")]).sentences.join(" | "), "Three tasks are finished.");
-  assert.equal(joined([needs("a", "x"), failed("b"), done("c"), done("d")]).sentences.join(" | "), "a asks: x. b failed. Two tasks are finished.");
-  assert.equal(joined([done("甲", "", "zh"), done("乙", "", "zh")]).sentences.join(" | "), "两项任务完成了。");
   assert.equal(firstSentence("Done. The report has 12 sections and two open questions. More text."), "Done. The report has 12 sections and two open questions.");
   assert.ok(firstSentence(`The answer is ${"very ".repeat(200)}long, and then more.`).length < 400);
 });
@@ -37,7 +30,6 @@ test("one event is one short sentence, several are joined", () => {
 test("keys and passwords are never said", () => {
   for (const s of ["the token is ghp_abcdefghij0123456789KLMN", "password: hunter2hunter2", "密码是 abcd1234", "use sk-proj-abcdefghijklmnop1234", "key 3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"]) assert.ok(secret(s), s);
   for (const s of ["The secret of good notes", "Chat 12 is finished", "internationalization is a long word"]) assert.ok(!secret(s), s);
-  assert.equal(joined([{ kind: "needs", key: "k", name: "Setup", text: "The password is hunter2hunter2", lang: "en", at: 0 }]).sentences.join(" | "), "This needs you: Setup.");
   assert.deepEqual(toRead("First line. The api key: abcd1234efgh. Last line.").sentences, ["First line.", "Last line."]);
 });
 
@@ -74,8 +66,6 @@ test("the language of a sentence: by its script, by its words, and by the text a
 
 test("other languages keep their own words: no Chinese or English is put into them", () => {
   const item = (kind, name, text, lang) => ({ kind, key: "k", name, text, lang, at: 0 });
-  assert.deepEqual(joined([item("needs", "Étude", "Est-ce le but ?", "fr")]), { sentences: ["Étude.", "Est-ce le but ?"], lang: "fr" });
-  assert.deepEqual(joined([item("done", "週報", "12のセクションをすべて書きました。", "ja")]).sentences, ["週報 is finished.", "12のセクションをすべて書きました。"]);
   assert.deepEqual(toRead("# Titre\n\nVoici le texte de la note, il est en français.\n\n```\nx\n```\nEt la fin de la note.").sentences, ["Titre.", "Voici le texte de la note, il est en français.", "Il y a du code ici.", "Et la fin de la note."]);
   assert.deepEqual(toRead("Dit is de tekst van de notitie en die is in het Nederlands.\n\n```\nx\n```").sentences, ["Dit is de tekst van de notitie en die is in het Nederlands."], "no notice in a language PKM has no words in");
   assert.equal(phrase("rest", "fr"), "La suite est à l’écran.");

@@ -18,7 +18,7 @@ const WINDOW_MS = WINDOW / RATE * 1000;
 const PREROLL = Math.ceil(400 / WINDOW_MS), RUNUP = Math.ceil(1500 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
 
 /** What the recognizer read; some also tell the language. */
-export interface Read { text: string; lang?: string; /** The word it was least sure of, 0 to 1. */ sure?: number }
+export interface Read { text: string; lang?: string; /** The word it was least sure of, 0 to 1. */ sure?: number; /** What a short answer may have been, the likeliest first, when that is not sure. */ readings?: string[] }
 export interface Heard extends Read { /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
 /** One sentence, read while it is spoken. `settle`: everything up to now is read, as if silence came next; more may still come. */
 export interface Along { feed(samples: Float32Array): void; settle(): Promise<Read>; close(): void }
@@ -176,12 +176,12 @@ export class Listener {
     if (turn !== this.turn) return;
     const early = this.better;
     this.better = null;
-    const { text, lang, sure } = first.text.trim() && this.deps.second && await (early && quiet && early.windows >= windows - quiet ? early.read : this.deps.second(sound, first)) || first;
+    const { text, lang, sure, readings } = first.text.trim() && this.deps.second && await (early && quiet && early.windows >= windows - quiet ? early.read : this.deps.second(sound, first)) || first;
     if (turn !== this.turn) return;
     const words = join(this.done, text), language = this.lang ?? lang;
     this.turn++;
     this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = false; this.sinceLive = 0;
-    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), ...(sure !== undefined ? { sure } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
+    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), ...(sure !== undefined ? { sure } : {}), ...(readings ? { readings } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
   }
   private now() { return this.deps.now?.() ?? performance.now(); }
 }

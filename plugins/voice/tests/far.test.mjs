@@ -19,7 +19,7 @@ async function pair(t, { key, times } = {}) {
     allowed: () => there.off !== true, can: async () => ({ ear: true, tidy: true, voice: { name: "Mia", languages: ["zh", "en"] }, card: true }),
     better: () => ({ start: () => woken.push("ear"), read: async (pcm, first, ms, terms) => { heard.push({ pcm, first, ms, terms }); await wait(there.ms); return there.text ? { ...first, text: there.text, sure: 0 } : null; } }),
     tidy: () => ({ start: () => woken.push("tidy"), clean: async (text, _ms, _terms, wishes) => { wrote.push({ text, wishes }); return text; } }),
-    wakeVoice: () => woken.push("voice"), speak: (text, how, _group, on) => { there.how = how; return there.say(text, on); }, hush: g => hushed.push(g),
+    wakeVoice: () => woken.push("voice"), awake: () => woken.push("awake"), asleep: () => woken.push("asleep"), speak: (text, how, _group, on) => { there.how = how; return there.say(text, on); }, hush: g => hushed.push(g),
   });
   const ctx = { log: { warn() {}, info() {} }, call: async (_c, method, p) => {
     assert.equal(method, "plugin.call"); assert.equal(p.tool, "voice_far");
@@ -45,6 +45,7 @@ test("a finished sentence is read again there, with the names and wishes of here
   assert.ok(w.heard[0].terms.all.includes("Tone study")); assert.equal(w.wrote[0].wishes, "No full stop.");
   assert.doesNotMatch(JSON.stringify(w.net.seen), /PPM|Tone study|full stop/, "all of it is sealed");
   assert.equal(fs.statSync(path.join(w.dir, "far.key")).mode & 0o077, 0);
+  w.far.need(-1); await until("the end there", () => w.woken.includes("asleep"));
 });
 
 test("a long sentence goes in parts that Portal takes", async t => {

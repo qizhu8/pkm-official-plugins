@@ -18,7 +18,7 @@ export type Mode = "hold" | "free";
 export interface CallPage { send(message: object, bytes?: Uint8Array): void }
 /** How the call listens and speaks. `ear` gives the recognizer in use now, null when none is set up (then the user types). */
 export interface CallTools {
-  ear(): { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: Mode, options?: object, /** The longest wait for a better text. */ wait?: number): Ear } | null;
+  ear(): { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: Mode, options?: object, /** The longest wait for a better text. */ wait?: number, /** PKM waits for a yes or a no. */ answering?: () => boolean): Ear } | null;
   voice: { speak(text: string, lang: Lang, group: string, on: (pcm: Buffer, rate: number) => void): Promise<unknown>; hush(group: string): void; ready(): Promise<boolean>; /** The user begins to talk: a voice that sleeps wakes up now. */ warm?(): void };
 }
 /** One answer, in ms from the end of the user's speech. Parts: `pause` (until PKM is sure that it was the end), `read` (recognizer), `model` (Chat and model, first words), `sentence` (the first sentence is complete), `voice` (its sound is made), `play` (it is heard). */
@@ -90,7 +90,7 @@ export class Call {
     if (!ear) return;
     await ear.start();
     if (this.ended || id !== this.earId) return;
-    this.ear = ear.listen(e => { if (id === this.earId) this.hears(e); }, this.mode);
+    this.ear = ear.listen(e => { if (id === this.earId) this.hears(e); }, this.mode, undefined, undefined, () => !!this.back?.open);
   }
 
   /** Another model was chosen, or the one in use was removed: the call goes on with what is there now. */
@@ -157,8 +157,9 @@ export class Call {
         this.gather(e.text, this.options.takeBackMs ?? TAKE_BACK_MS, text => this.heard(text));
       } else if (this.back?.open) {
         this.sure = Math.min(this.pending ? this.sure : 1, e.text.trim() ? e.sure ?? 0 : 1);
+        const alone = !this.pending;
         if (!e.text.trim() && !this.pending) this.back.heard("", false);
-        else this.gather(e.text, this.mode === "free" ? this.options.answerMs ?? ANSWER_MS : 0, text => this.back!.heard(text, this.sure >= SURE), true);
+        else this.gather(e.text, this.mode === "free" ? this.options.answerMs ?? ANSWER_MS : 0, text => this.back!.heard(text, this.sure >= SURE, alone ? e.readings : undefined), true);
       } else if (this.back && this.mode === "free" && (e.text.trim() || this.pending)) {
         const done = saysDone(join(this.pending?.text, e.text));
         if (done) { this.takeBack(); this.heard(done, e.lang); }

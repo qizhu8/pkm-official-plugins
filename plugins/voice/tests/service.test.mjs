@@ -28,112 +28,47 @@ async function world(t, { voice = computer(), options = {}, attention = [], chat
   const host = await createTestHost([await loadPlugin(here).then(p => ({ ...p, definition })),
     stub("pkm.settings", { "pkm.attention": { list: () => ({ items: w.attention, mutes: w.mutes ?? [] }) }, "pkm.settings": { get: () => ({ value: "auto" }) } }),
     stub("pkm.chat", { "pkm.chat": { get: ({ chatId }) => w.chats[chatId], list: () => ({ chats: Object.entries(w.chats).map(([id, c]) => ({ id, title: c.chat.title })) }) } }),
+    (r => ({ ...r, manifest: { ...r.manifest, requires: { capabilities: { "pkm.speech": 1 } } } }))(stub("example.recipes", { "example.recipe": { run: (_p, ctx) => ctx.call("pkm.speech", "synthesize", { text: "Hello." }) } })),
     stub("pkm.portal-network", { "pkm.portal": { "plugin.call": p => w.portal(p) } })]);
   t.after(() => host.dispose());
   const call = (method, params = {}, caller, more) => host.call("pkm.voice", method, params, caller, more);
   return Object.assign(w, { host, call, said: voice?.said, quiet: async () => { await new Promise(r => setTimeout(r, 150)); return voice.said; } });
 }
-const on = { on: true, quiet: null };
 
-test("Needs You: what was there before is not told, what comes is, once; approvals only by their title", async t => {
-  const w = await world(t, { attention: [{ key: "pkm.chat/old", ref: "r0", requiresAction: true, visible: true, reason: "Old thing" }] });
-  await w.host.emit("attention.changed", {}, "pkm.settings");
-  assert.deepEqual(await w.quiet(), [], "off until the user switches it on");
-  await w.call("set", on);
-  const ask = { key: "pkm.chat/goal:1", ref: "r1", requiresAction: true, visible: true, reason: "x", ask: { title: { en: "Is this the goal?", "zh-hans": "目标对吗？" }, from: { name: "Tone study" }, essence: "SECRET DETAIL" } };
-  w.attention.push(ask, { key: "pkm.x/muted", ref: "r2", requiresAction: true, visible: true, muted: true, reason: "Muted" });
-  for (let i = 0; i < 2; i++) await w.host.emit("attention.changed", {}, "pkm.settings");
-  await until("sentence", () => w.said.length);
-  await w.host.emit("attention.changed", {}, "pkm.settings");
-  assert.deepEqual(await w.quiet(), ["Tone study asks: Is this the goal?"]);
-  // Put aside and taken back: it is no news. An approval: its title, unless the user muted it or decided at once.
-  const all = w.attention.splice(0);
-  await w.host.emit("attention.changed", {}, "pkm.settings");
-  w.attention.push(...all);
-  await w.host.emit("attention.changed", {}, "pkm.settings");
-  w.mutes = [{ approvals: ["m"] }];
-  for (const id of ["m", "fast", "slow"]) await w.host.emit("pkm.approval.changed", { id, state: "pending", owner: "pkm.x", title: `Write the ${id} file`, detail: "SECRET" }, "kernel");
-  await w.host.emit("pkm.approval.changed", { id: "fast", state: "approved", owner: "pkm.x" }, "kernel");
-  await until("approval", () => w.said.length > 1);
-  assert.deepEqual((await w.quiet()).slice(1), ["This needs you: Write the slow file."]);
-  assert.ok(!JSON.stringify(w.host.storeOf("pkm.voice")).includes("goal?"), "nothing that was said is stored");
+test("outside of a call PKM says nothing by itself: whatever happens, whatever was switched on before, not one sound is made", async t => {
+  const reply = (id, more) => ({ chat: { title: id, ...more }, messages: [{ role: "assistant", id: `m-${id}`, status: "complete", elapsedMs: 90_000, content: "Done. All 12 sections are written." }] });
+  const w = await world(t, { attention: [{ key: "pkm.chat/goal:1", ref: "r1", requiresAction: true, visible: true, reason: "x", ask: { title: "Is this the goal?" } }], chats: { long: reply("Weekly report", {}), mine: reply("Diary", {}) }, options: { engines: { matcha: engine("matcha", []) } } });
+  // As beta.7 kept it, with everything on.
+  await w.ctx.store.commit({ changes: [{ key: "settings", value: { on: true, silent: false, needs: true, done: true, others: true, machines: true, quiet: null, where: "auto", chats: [{ id: "mine", title: "Diary" }], offered: true, speed: 1.2 } }, { key: "sources", value: [{ id: "mcp:external", label: "external", state: "allowed" }] }] });
+  await w.host.restartPlugin("pkm.voice");
+  const kept = (await w.call("state")).settings;
+  assert.deepEqual([kept.speed, ...["on", "silent", "needs", "done", "others", "machines", "quiet", "where", "chats", "offered"].map(k => k in kept)], [1.2, ...Array(10).fill(false)]);
+  assert.ok(!/"on"|"chats"|external/.test(JSON.stringify(w.host.storeOf("pkm.voice"))), "gone from the store too");
+  const manifest = JSON.parse(fs.readFileSync(path.join(here, "pkm-plugin.json"), "utf8"));
+  assert.deepEqual(manifest.events.subscribe, [{ topic: "pkm.approval.changed" }, { topic: "pkm.chatroom.message" }, { topic: "pkm.chat.reply.end" }, { topic: "chat.manager.say" }], "only what a call needs, and nothing wakes it");
+  assert.deepEqual(manifest.contributes.tools.map(x => x.name), ["voice_far"], "no other computer can let it speak");
+  for (const [topic, payload, from] of [["attention.changed", {}, "pkm.settings"], ["pkm.approval.changed", { id: "a", state: "pending", owner: "pkm.x", title: "Write a file" }, "kernel"], ["pkm.approval.changed", { id: "b", state: "pending", owner: "pkm.outbound", title: "Send" }, "kernel"], ["chat.session.idle", { sessionId: "long" }, "pkm.chat"], ["chat.session.idle", { sessionId: "mine" }, "pkm.chat"],
+    ["workflows.actions.run", { runId: "1", actionId: "ops/backup", state: "failed" }, "pkm.workflows"], ["agent.session.message", { state: "complete", title: "x" }, "pkm.agent-bridge"], ["pkm.chatroom.message", { text: "Hello all" }, "pkm.chatroom"], ["pkm.chat.reply.end", { chatId: "long", replyId: "m-long" }, "pkm.chat"], ["chat.manager.say", { say: "The upload is finished.", report: true }, "pkm.chat"]]) await w.host.emit(topic, payload, from);
+  for (const actor of [undefined, "mcp:external/session-1", "agent:chat-1"]) assert.deepEqual(await w.call("announce", { text: "Hi", kind: "done" }, undefined, actor && { actor }), { state: "off" });
+  assert.deepEqual([await w.quiet(), w.voice.made ?? 0, w.host.published.filter(e => e.topic === "voice.window").length, (await w.call("now")).now], [[], 0, 0, null]);
 });
 
-test("Chats: long ones and failures, with the first sentence; a worker's and a quick answer are not told; a chosen Chat is read", async t => {
-  const reply = (id, more) => ({ chat: { title: id, ...more.chat }, messages: [{ role: "assistant", id: `m-${id}`, status: "complete", elapsedMs: 90_000, content: "Done. All **12** sections are written. More.", ...more.reply }] });
-  const w = await world(t, { chats: { long: reply("Weekly report", {}), quick: reply("Quick", { reply: { elapsedMs: 4000 } }), bad: reply("Import", { reply: { status: "failed", elapsedMs: 10 } }), worker: reply("Worker", { chat: { worker: { parentChatId: "long" } } }), mine: reply("Diary", { reply: { elapsedMs: 100, content: "First.\n\n```\nx\n```\nLast." } }) } });
-  await w.call("set", { ...on, chat: { id: "mine", title: "Diary", on: true } });
-  for (const id of ["quick", "worker", "long"]) await w.host.emit("chat.session.idle", { sessionId: id }, "pkm.chat");
-  await until("sentence", () => w.said.length);
-  assert.deepEqual(await w.quiet(), ["Weekly report is finished. Done. All 12 sections are written."]);
-  await w.host.emit("chat.session.idle", { sessionId: "bad" }, "pkm.chat");
-  await w.host.emit("workflows.actions.run", { runId: "1", actionId: "ops/nightly-backup", state: "failed" }, "pkm.workflows");
-  await until("sentence", () => w.said.length === 2);
-  assert.equal(w.said[1], "Two tasks failed.");
-  w.voice.next = ["First.", "There is code here.", "Last."];
-  await w.host.emit("chat.session.idle", { sessionId: "mine" }, "pkm.chat");
-  await until("reading", () => w.said.length === 5);
-  assert.equal(w.voice.last, "Last.");
-});
-
-test("other plugins and agents: the user's yes once, a limit a minute, no secrets; only the user reads, tests and switches", async t => {
-  const w = await world(t);
-  assert.equal((await w.call("announce", { text: "Hi" })).state, "off");
-  await w.call("set", on);
-  await assert.rejects(w.call("announce", { text: "the password is hunter2hunter2" }), /key or a password/);
-  assert.equal((await w.call("announce", { text: "I may." })).state, "queued", "the user needs no permission");
-  for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "test", "set", "stop", "silence", "take", "piece", "state", "call.partners", "call.open", "call.state", "call.end", "models", "models.use", "models.remove"])
-    await assert.rejects(w.call(method, { text: "x" }, undefined, { actor }), /Only you/, `${method} by ${actor}`);
-  const agent = (text, key) => w.call("announce", { text, key }, undefined, { actor: "mcp:external/session-1" });
-  const asked = await agent("The build is green.");
-  assert.equal(asked.state, "waiting-for-you");
-  assert.deepEqual(await agent("Again."), asked, "it asks once");
-  assert.match(w.host.approvals("pending")[0].title, /agent or program “external” wants to speak/);
-  await w.host.decideApproval(asked.approval, "approve");
-  await until("yes", async () => (await w.call("state")).sources[0].state === "allowed");
-  const states = [];
-  for (let i = 0; i < 7; i++) states.push((await agent(`Step ${i}.`, `s${i}`)).state);
-  assert.deepEqual(states, [...Array(6).fill("queued"), "limited"]);
-  await w.call("source", { id: "mcp:external", state: "blocked" });
-  assert.equal((await agent("Hello?", "z")).state, "blocked");
-});
-
-test("another machine of mine speaks here; nobody else does, and the switches here count", async t => {
-  const w = await world(t), tool = async (args, actor = "plugin:pkm.portal-network") => JSON.parse((await plugin.tools.voice_say(args, w.ctx, { actor, caller: actor.startsWith("plugin:") ? actor.slice(7) : null })).content[0].text).state;
-  const peer = { hostId: "h1", alias: "devbox", ownership: "mine" }, say = (more = {}) => ({ op: "say", id: "v1", sentences: ["Backup failed."], lang: "en", kind: "announcement", keys: ["job:9"], portalPeer: peer, ...more });
-  assert.equal(await tool(say(), "mcp:external"), "refused");
-  assert.equal(await tool(say({ portalPeer: { ...peer, ownership: "guest" } })), "refused");
-  assert.equal(await tool(say()), "off");
-  await w.call("set", on);
-  assert.equal(await tool(say()), "taken");
-  assert.equal(await tool(say({ id: "v2" })), "known", "the same event told by two machines");
-  await until("sentence", () => w.said.length);
-  assert.deepEqual(await w.quiet(), ["Backup failed."]);
-  await w.call("silence", { on: true });
-  assert.equal(await tool(say({ keys: ["job:10"] })), "silent");
-});
-
-test("a server hands the words to the user's computer; without an answer nobody repeats them", async t => {
-  const machines = async () => [{ hostId: "nas", alias: "nas", os: "linux", online: true }, { hostId: "pc", alias: "DESKTOP", os: "win32", online: true }];
-  const w = await world(t, { voice: null, options: { host: null, windowTimes: { take: 40, start: 50, silent: 50 }, machines } }), sent = [], offers = () => w.host.published.filter(e => e.topic === "voice.window" && e.payload.op === "offer").length;
-  let answer = "taken";
-  w.portal = async p => { if (p.tool !== "voice_say") return { result: { content: [{ type: "text", text: "{}" }] } }; sent.push(p); if (answer instanceof Error) throw answer; return { result: { content: [{ type: "text", text: JSON.stringify({ state: answer }) }] } }; };
-  await w.call("set", on);
-  await w.call("announce", { text: "The backup is finished.", key: "a" });
-  await until("call", () => sent.length);
-  assert.deepEqual([sent[0].node, sent[0].tool, sent[0].arguments.sentences, offers()], ["pc", "voice_say", ["The backup is finished."], 0]);
-  assert.equal((await w.call("state")).now.where, "machine:DESKTOP");
-  await w.call("stop");
-  await until("stop there", () => sent.at(-1).arguments.op === "stop");
-  // It does not speak there (switched off): a PKM window may. No answer in time: it may be speaking, so nobody else does.
-  for (const [a, windows] of [["off", 1], ["quiet", 1], [new PkmCallError("dispatched-unresolved", "no answer"), 1], [new PkmCallError("failed", "NOT_A_MEMBER"), 2]]) {
-    answer = a;
-    const n = sent.length;
-    await w.call("announce", { text: "Next.", key: String(a) + windows });
-    await until("call", () => sent.length > n);
-    await until("end", async () => !(await w.call("now")).now);
-    assert.equal(offers(), windows, String(a));
+test("sound and text for other plugins only for what the user started; an agent, a clock or a plugin by itself gets none", async t => {
+  const w = await world(t), speak = more => w.host.call("pkm.speech", "synthesize", { text: "Hello." }, undefined, more);
+  for (const more of [{ actor: "mcp:external" }, { actor: "agent:chat-1" }, { actor: "plugin:pkm.teams" }, { actor: "plugin:pkm.workflows", origin: "kernel" }]) {
+    await assert.rejects(speak(more), /only when the user asked for it/, JSON.stringify(more));
+    await assert.rejects(w.host.call("pkm.speech", "transcribe", { base64: "AA==" }, undefined, more), /only when the user asked for it/);
   }
+  assert.ok((await w.host.call("example.recipe", "run", {})).ms > 0, "a recipe he started");
+  await assert.rejects(w.host.call("example.recipe", "run", {}, undefined, { actor: "mcp:external" }), /only when the user asked for it/, "the same, by an agent");
+  for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "set", "stop", "silence", "take", "piece", "state", "call.partners", "call.open", "call.state", "call.end", "models", "models.use", "models.remove", "dictate.open", "far"])
+    await assert.rejects(w.call(method, { text: "x" }, undefined, { actor }), /Only you/, `${method} by ${actor}`);
+});
+
+test("reading aloud is his click: this computer says it when no window does", async t => {
+  const w = await world(t);
+  await w.call("read", { text: "Hello there. Good bye.", title: "Report" });
+  await until("the end", async () => w.said.length === 2 && !(await w.call("now")).now);
 });
 
 test("sound for other plugins: WAV, the sentences in order; the voice fits the language", async t => {
@@ -289,14 +224,8 @@ test("each sentence gets a voice that speaks its language: the chosen one, else 
   // A caller that knows the language says it.
   await speak("東京都", { lang: "ja-JP" });
   assert.deepEqual(supertonic.said.at(-1), ["東京都。", "ja"]);
-  // "Say something" speaks the language of the page.
-  await w.call("test", { locale: "fr" });
-  assert.match(supertonic.said.at(-1)[0] + w.voice.last, /quand quelque chose vous attend/);
-  await w.call("test", { locale: "zh-Hans" });
-  assert.match(w.voice.last, /我会这样告诉你/);
   // Reading aloud: the sentence without a voice is left out, and the page says which language is missing.
   const poor = await world(t, { options: { engines: {} } });
-  await poor.call("set", on);
   await poor.call("read", { text: "Hello there. 회의는 오후 세 시입니다. Good bye." });
   await until("the end", async () => poor.said.length === 2 && !(await poor.call("now")).now);
   assert.deepEqual([poor.said.length, (await poor.call("state")).noVoice], [2, ["ko"]]);
@@ -460,38 +389,4 @@ test("the volume: 60 % for who never moved it, also after an update; a chosen 10
   await w.call("set", { volume: 1 });
   await w.host.restartPlugin("pkm.voice");
   assert.equal(await volume(), 1);
-});
-
-test("a sample after a change: with the new volume, in the voice in use; the newest replaces the one before; not in Silence, quiet hours or a call", async t => {
-  const voice = computer({ langs: ["fr-FR"] }), tops = [];
-  voice.speak = async text => { voice.last = text; return tone(0.5, 0.3); };
-  voice.play = async (sound, signal) => { tops.push(top(sound)); await new Promise((yes, no) => { const e = setTimeout(yes, 80); signal.addEventListener("abort", () => { clearTimeout(e); no(new Error("stopped")); }); }); voice.said.push(voice.last); };
-  const w = await world(t, { voice });
-  await w.call("set", { quiet: null, volume: 1 });
-  assert.equal((await w.call("sample", { locale: "zh-hans" })).ended, "done", "also while announcements are off");
-  assert.deepEqual(voice.said, ["Voilà le volume de ma voix."], "this voice speaks no Chinese");
-  await w.call("set", { volume: 0.5 });
-  const all = await Promise.all([w.call("sample"), w.call("sample"), w.call("sample")]);
-  assert.deepEqual([all.map(r => r.ended), voice.said.length], [["stopped", "stopped", "done"], 2]);
-  assert.ok(Math.abs(tops.at(-1) / tops[0] - 0.5) < 0.02, String(tops));
-  await w.call("set", { silent: true });
-  assert.deepEqual(await w.call("sample"), { hint: "silent" });
-  await w.call("set", { silent: false, quiet: { from: "00:00", to: "23:59" } });
-  if (new Date().getHours() * 60 + new Date().getMinutes() < 1439) assert.deepEqual(await w.call("sample"), { hint: "quiet" });
-  await w.call("set", { quiet: null });
-  voice.mic = true;
-  assert.deepEqual(await w.call("sample"), { hint: "call" });
-  assert.equal(voice.said.length, 2);
-});
-
-test("announcements are offered once there is a voice, until the user answers", async t => {
-  const w = await world(t), offer = async () => (await w.call("models")).offer;
-  assert.equal(await offer(), true);
-  await w.call("set", { offer: false });
-  assert.deepEqual([await offer(), (await w.call("state")).settings.on], [false, false]);
-  const second = await world(t);
-  await second.call("set", { on: true }); await second.call("set", { on: false });
-  assert.equal((await second.call("models")).offer, false, "who found the switch is not asked");
-  const mute = await world(t, { voice: null, options: { host: null } });
-  assert.equal((await mute.call("models")).offer, false, "nothing can speak yet");
 });

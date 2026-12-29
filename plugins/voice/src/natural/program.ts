@@ -1,13 +1,13 @@
 /**
  * The program that speaks or listens on the graphics card (`native/`), as a process of PKM's kernel (`pkm.process`): only such a process
  * can be given the card, and it has no network. It is started when something is said, looks for a card that is free, and
- * ends after 90 s without use, or at once when somebody else needs the card. The card's memory is free as soon as it is gone.
+ * ends seconds after the talk, or at once when somebody else needs the card. The card's memory is free as soon as it is gone.
  */
 import type { PluginContext, Stream } from "@pkm/sdk";
 import { AsyncResource } from "node:async_hooks";
 import path from "node:path";
 import { Decoder, encode } from "../engine/frames.js";
-import { BUSY, type Card, type CardProblem, judge, nvidia, permitted, together, type Verdict } from "./card.js";
+import { BUSY, cardMs, type Card, type CardProblem, judge, nvidia, ours, permitted, together, type Verdict } from "./card.js";
 
 export interface Piece { pcm: Buffer; rate: number }
 export interface Said { stopped: boolean; /** It was stopped because it became too long. */ cut: boolean }
@@ -19,11 +19,15 @@ export interface Writing { before: string; text: string; after: string; most: nu
 export interface Thinking { parts: Array<{ text: string; sign?: true; mark?: true }>; grammar: string; most: number }
 export interface Loading { program: string; model: string; family: string; session?: Record<string, string>; needMb: number; /** The first thing of all, which nobody waits for: something to say, or to listen to. */ warm: Speaking | Listening | Writing | Thinking; /** How long a text it can see, in tokens. */ context?: number }
 export class NoCard extends Error { constructor(readonly problem: CardProblem, readonly verdict: Verdict) { super(`no graphics card for it: ${problem}`); } }
-/** Our programs that run now. A card that is busy with another one of them (the voice, while this one listens) is not busy. */
+/** Our programs that run now. A card that is busy with one of them (the voice, while another one listens) is not busy. */
 const running = new Set<Program>();
 const OURS_MS = 3000;
+/** Until then the work of one that ended may still count. */
+let echoes = 0;
+ours.work = () => Date.now() < echoes || [...running].some(p => p.works);
 
-const IDLE_MS = 90_000, WATCH_MS = 15_000, START_MS = 90_000;
+/** After the last word of a call, a dictation or a click. While somebody talks: not after a pause, but not all day either. */
+const IDLE_MS = 15_000, TALK_MS = 10 * 60_000, WATCH_MS = 10_000, START_MS = 90_000;
 const outside = new AsyncResource("pkm.voice.natural");
 /** Outside of the call that began it: that one may end long before the process does. */
 const detached = <T>(work: () => T) => outside.runInAsyncScope(work);
@@ -44,9 +48,13 @@ export class Program {
   private ended: Promise<unknown> = Promise.resolve();
   /** Somebody is listening or in a call: it stays although nothing is said for a while, but not all day (VS Code's Voice Mode can be open for hours). */
   needed = false;
+  /** The same, asked by the program itself. */
+  wanted: () => boolean = () => false;
   constructor(private readonly ctx: PluginContext, private readonly what: () => Loading | null, private readonly times = { idle: IDLE_MS, watch: WATCH_MS }, private readonly name = "the natural voice") {}
 
-  private calm(cards: Card[] | null) { return cards && [...running].some(p => p !== this && Date.now() - p.used < OURS_MS) ? cards.map(c => ({ ...c, busy: 0 })) : cards; }
+  /** Now, or a moment ago. */
+  get works() { return this.waiting.size > 0 || !!this.card && Date.now() - this.used < this.echo; }
+  private get echo() { return Math.min(OURS_MS, cardMs()); }
 
   start(): Promise<void> {
     this.used = Date.now();
@@ -61,13 +69,8 @@ export class Program {
   private async see(needMb: number, program?: string): Promise<Verdict> {
     const p = await permitted(this.ctx);
     if (!p.available) return { problem: "none", needMb };
-    // "Busy" is the mean of about a second: what has just ended still counts, also our own.
-    for (let i = 0; p.granted; i++) {
-      const smi = this.calm(await nvidia(this.ctx)), v = smi && judge(smi, needMb);
-      if (!v) break;
-      if (v.problem !== "busy" || i === 2) return v;
-      await new Promise(r => setTimeout(r, 700));
-    }
+    const smi = p.granted ? (await nvidia(this.ctx)) : null;
+    if (smi) return judge(smi, needMb);
     if (!program || !p.granted) return { unknown: true, needMb };
     try { await detached(() => this.open(program)); return judge(together(await this.devices(), null), needMb); } catch { return { problem: "none", needMb }; } finally { this.kill(); }
   }
@@ -97,7 +100,7 @@ export class Program {
     if (first.problem) throw new NoCard(first.problem, first);
     this.state = "starting"; this.problem = null;
     await this.open(w.program);
-    const [list, smi] = [await this.devices(), first.unknown ? null : this.calm(await nvidia(this.ctx))], v = judge(together(list, smi?.map(c => c.id === first.card?.id ? { ...c, busy: first.card.busy } : c) ?? null), w.needMb);
+    const [list, smi] = [await this.devices(), first.unknown ? null : (await nvidia(this.ctx))], v = judge(together(list, smi?.map(c => c.id === first.card?.id ? { ...c, busy: first.card.busy } : c) ?? null), w.needMb);
     if (!v.card) throw new NoCard(v.problem!, v);
     this.card = v.card;
     await this.ask({ op: "load", family: w.family, model: w.model, device: v.card.index, threads: 4, compiled: path.join(this.ctx.dataDir, "voice", `compiled-${w.family}-${(v.card.id || String(v.card.index)).replace(/\W/g, "-")}.bin`), session: w.session ?? {}, ...(w.context ? { context: w.context } : {}), ...("pcm" in w.warm ? { task: "asr" } : {}) }, "ready", START_MS);
@@ -131,6 +134,8 @@ export class Program {
     if (id !== this.id) return;
     const wanted = this.state === "off", why = this.last.trim().split("\n").pop() || "it ended";
     running.delete(this);
+    // One that was only asked for the cards has not worked.
+    if (this.card) echoes = Math.max(echoes, this.used + this.echo);
     this.id = null; this.ready = null; this.state = "off"; this.card = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
@@ -143,9 +148,9 @@ export class Program {
     this.timer = setInterval(() => void (async () => {
       if (this.waiting.size) return;
       const idle = Date.now() - this.used, card = this.card;
-      if (idle >= this.times.idle * (this.needed ? 7 : 1)) return void this.stop();
+      if (idle >= (this.needed || this.wanted() ? Math.max(TALK_MS, this.times.idle) : this.times.idle)) return void this.stop();
       if (!card?.id || idle < Math.min(3000, this.times.watch)) return;
-      const now = this.calm(await nvidia(this.ctx))?.find(c => c.id === card.id);
+      const now = (await nvidia(this.ctx))?.find(c => c.id === card.id);
       if (!this.waiting.size && now && ((now.busy ?? 0) >= BUSY || now.freeMb < 300)) { this.ctx.log.info?.(`${this.name} leaves the graphics card to another program`); void this.stop(); }
     })().catch(() => undefined), Math.min(this.times.watch, this.times.idle));
     this.timer.unref?.();

@@ -8,7 +8,7 @@
 import type { Lang } from "./language.js";
 
 export interface Asked { hash: string; say: string; zh: boolean; items: Array<{ to: string; words: string; task?: boolean; /** What was understood, when PKM put it right before sending. */ heard?: string }> }
-export interface Heard { text?: string; startedAt?: number; /** How long PKM had been silent then: its own words from the loudspeaker are no answer. */ quietMs?: number; sure?: boolean; silence?: boolean; click?: "send" | "drop" }
+export interface Heard { text?: string; startedAt?: number; /** How long PKM had been silent then: its own words from the loudspeaker are no answer. */ quietMs?: number; sure?: boolean; /** Not sure: what it may have been, the likeliest first. */ readings?: string[]; silence?: boolean; click?: "send" | "drop" }
 export interface Verdict { sent: boolean; /** It does not count: keep listening. */ ignored?: boolean; /** Not an answer: his next message. */ passOn?: boolean; /** To be said at once. */ say?: string }
 /** The manager in PKM Chat. */
 export interface Asks { read(hash: string): Promise<{ listening: boolean }>; answer(hash: string, heard: Heard): Promise<Verdict> }
@@ -68,11 +68,11 @@ export class ReadBack {
   /** He begins to talk now. */
   started(quietMs = 0): void { this.startedAt = Date.now(); this.quietMs = quietMs; }
   /** What he said, whole; empty: it was only a noise. */
-  heard(text: string, sure: boolean): void {
+  heard(text: string, sure: boolean, readings?: string[]): void {
     const asked = this.asked;
     if (!asked) return;
     if (!text.trim()) { this.deps.goOn(); if (this.ready && !this.timer) this.silent(asked); return; }
-    void this.settle(asked, { text, startedAt: this.startedAt, quietMs: this.quietMs, sure });
+    void this.settle(asked, { text, startedAt: this.startedAt, quietMs: this.quietMs, sure, ...(!sure && readings?.length ? { readings } : {}) });
   }
   click(send: boolean): void { if (this.asked) void this.settle(this.asked, { click: send ? "send" : "drop" }); }
   /** He writes or does something else: PKM Chat hears of it with that message. */

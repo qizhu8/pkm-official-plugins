@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
-import plugin, { digitsIn, echoes, Engine, Listener, merge, Sentences, serviceOf, soundsLike, Terms, useOptions, WINDOW } from "../dist/index.js";
+import plugin, { answerIn, digitsIn, echoes, Engine, Listener, merge, readAnswer, Sentences, serviceOf, soundsLike, Terms, useOptions, WINDOW } from "../dist/index.js";
 import { loadPlugin } from "../../../test-support/pkm.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), skip = process.platform === "win32" && "the pretend program is a script", wait = ms => new Promise(r => setTimeout(r, ms));
@@ -70,7 +70,7 @@ test("of what the language model writes only known words that sound alike, fille
 async function world(t, more = {}) {
   const card = busy => { fs.writeFileSync(`${smi}.new`, `#!/bin/sh\necho "00000000:41:00.0, Card, 7000, 8000, ${busy}"\n`, { mode: 0o755 }); fs.renameSync(`${smi}.new`, smi); };
   card(3); for (const f of [seen, hears, said, writes]) fs.rmSync(f, { force: true });
-  process.env.PKM_VOICE_SMI = smi; process.env.PKM_FAKE_LOG = seen; process.env.PKM_FAKE_HEARS = hears; process.env.PKM_FAKE_WRITES = writes;
+  process.env.PKM_VOICE_SMI = smi; process.env.PKM_VOICE_CARD_MS = "20"; process.env.PKM_FAKE_LOG = seen; process.env.PKM_FAKE_HEARS = hears; process.env.PKM_FAKE_WRITES = writes;
   const light = new Engine(path.join(here, "tests/support/fake-engine.mjs"), () => ({ runtime: path.join(scratch, "runtime") }));
   useOptions({ host: null, machines: async () => [], engines: { "x-asr": light }, natural: { models: ["qwen3-asr", ...(more.also ?? [])], program: path.join(here, "tests/support/fake-natural.mjs"), assets: path.join(here, "assets"), idle: { idle: 90_000, watch: 90_000 }, ear: { wait: 400, rest: 300 }, ...more } });
   let ctx;
@@ -147,4 +147,37 @@ test("the clean-up: on this computer only, told the user's wishes; late or odd, 
   assert.ok(Date.now() - began < 2500);
   const row = (await w.models()).find(m => m.id === "gemma-4");
   assert.deepEqual([row.use, row.installed, row.inUse], ["write", true, true]);
+});
+
+test("a short answer: what is a yes or a no; a yes only when two read it, else the two best readings and never a wrong word", async () => {
+  for (const [text, want] of [["发吧。", "yes"], ["好的，发送。", "yes"], ["嗯，对。", "yes"], ["没错儿。", "yes"], ["Yes, send it.", "yes"], ["okay", "yes"], ["不要。", "no"], ["先别发。", "no"], ["不发送", "no"], ["等一下", "no"], ["Don't.", "no"], ["No, stop.", "no"], ["Psome.", null], ["爸爸。", null], ["改成十二。", null], ["好的，不过先看日志", null], ["", null]]) assert.equal(answerIn(text), want, text);
+  const say = async (light, ...card) => { const told = []; const r = await readAnswer({ text: light, sure: 0.9 }, async t => { told.push(t); return card.shift() ?? null; }); return [r && r.text, r?.sure, r?.readings, told.length]; };
+  assert.deepEqual(await say("Psome.", "发送。", "发送。"), ["发送。", 1, undefined, 2], "the better one twice");
+  assert.deepEqual(await say("好的。", "好的。"), ["好的。", 1, undefined, 1]);
+  assert.deepEqual(await say("Psome.", "发送。", "大宋。"), ["发送。", 0, ["发送。", "Psome."], 2]);
+  assert.deepEqual(await say("爸爸", "爸爸。"), ["爸爸。", 0.9, undefined, 1], "both heard the same word");
+  assert.deepEqual(await say("芳芳", "爸爸。"), ["发吧", 0, ["发吧", "爸爸。"], 1], "what that has been before");
+  assert.deepEqual(await say("没有", "要。", "没有。"), ["要。", 0, ["要。", "没有"], 2]);
+  assert.deepEqual((await say("不要。", "要。", "要。")).slice(1, 2), [0], "a no in one of them: never a yes");
+  assert.deepEqual(await say("听", "停。"), ["停。", 0.9, undefined, 1], "a no needs only one");
+  assert.deepEqual(await say("什么？", "什么？"), ["什么？", 0.9, undefined, 1]);
+  assert.deepEqual(await say("可以", "可能出现的词：发送、发吧、都发。"), ["可以", 0, undefined, 1], "the list itself is no answer: it heard nothing");
+  assert.deepEqual(await say("可以"), [null, undefined, undefined, 1], "the card is away: the light one counts");
+  assert.deepEqual(await say("改成时二", "改成十二。", "改成十二行。"), ["改成十二行。", 0.9, undefined, 2], "something else he said, read with the usual words");
+  assert.deepEqual((await readAnswer({ text: "Psome.", sure: 0.8 }, null)), { text: "Psome.", sure: 0 }, "without a graphics card: not sure");
+});
+
+test("only while PKM waits for a yes or a no the short words are read as an answer, without the clean-up", { skip }, async t => {
+  const w = await world(t, { also: ["gemma-4"] }), wrote = () => fs.readFileSync(seen, "utf8").trim().split("\n").map(l => JSON.parse(l)).filter(m => m.op === "write" && m.n !== "1").length;
+  await until("both", () => w.s.better.engine.state === "ready" && w.s.tidy.engine.state === "ready");
+  let asks = true; const listen = w.ear.listen.bind(w.ear);
+  w.ear = { start: () => {}, listen: (on, mode) => listen(on, mode, undefined, undefined, () => asks) };
+  let f = await w.say("Psome.", { text: "发吧。" }, { text: "发吧。" });
+  assert.deepEqual([f.text, f.sure, wrote()], ["发吧。", 1, 0]);
+  assert.match(w.asked().at(-2).context, /发送、发吧/); assert.equal(w.asked().at(-2).options.language, "zh");
+  f = await w.say("Psome.", { text: "发吧。" }, { text: "爸爸。" });
+  assert.deepEqual([f.sure, f.readings], [0, ["发吧。", "Psome."]]);
+  asks = false;
+  await w.say("看一下这个文件夹", { text: "看一下这个文件夹。" });
+  assert.deepEqual([/发送、发吧/.test(w.asked().at(-1).context), wrote()], [false, 1]);
 });

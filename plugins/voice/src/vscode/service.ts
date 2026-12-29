@@ -102,11 +102,13 @@ abstract class Line {
     try {
       await tool.start();
       if (this.over) return;
-      this.ear = tool.listen(e => { if (!this.over) this.hears(e); }, mode, undefined, wait);
+      this.ear = tool.listen(e => { if (!this.over) this.hears(e); }, mode, undefined, wait, () => this.answering());
       then?.();
       for (const pcm of this.early.splice(0)) this.ear.push(pcm);
     } catch (error) { this.options.log?.(`VS Code's voice: ${(error as Error).message}`); this.failed(); }
   }
+  /** PKM waits for a yes or a no. */
+  protected answering(): boolean { return false; }
   protected sound(base64: unknown) {
     if (typeof base64 !== "string") return;
     const raw = Buffer.from(base64, "base64"), pcm = this.gain.apply(raw.subarray(0, raw.length & ~1));
@@ -266,7 +268,7 @@ class VoiceSession extends Line {
     }
     this.hearing = false;
     if (this.saying) { if (echo(e.text, this.saying.text) || !e.text.trim()) return; this.quiet(true); }
-    if (e.text.trim()) { this.words = all; this.sure = Math.min(this.sure, e.sure ?? 1); }
+    if (e.text.trim()) { this.readings = this.words ? undefined : e.readings; this.words = all; this.sure = Math.min(this.sure, e.sure ?? 1); }
     if (!this.free) return this.ends(this.ending);
     if (this.closing) return; // "flushed" follows
     if (!this.words) { this.back.heard("", false); return; }
@@ -280,6 +282,8 @@ class VoiceSession extends Line {
       this.ends("vad_silence");
     }, ms);
   }
+  protected answering() { return this.back.open; }
+  private readings: string[] | undefined;
   private ending: "vad_silence" | "stop_phrase" | null = null;
   private stopPause() { if (this.pause) clearTimeout(this.pause); this.pause = null; }
   private withoutPhrase(text: string): string | null {
@@ -295,7 +299,7 @@ class VoiceSession extends Line {
     if (by) this.send({ type: "turn_auto_ended", reason: by, turn_id: this.turn });
     this.tell(text, true);
     this.options.on?.("heard");
-    if (this.back.open) return this.back.heard(text, sure >= SURE);
+    if (this.back.open) return this.back.heard(text, sure >= SURE, this.readings);
     if (!text) return this.nothing();
     void this.act(text);
   }

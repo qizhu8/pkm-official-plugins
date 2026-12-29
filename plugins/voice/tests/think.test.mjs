@@ -48,7 +48,7 @@ test("in Settings it is one row: chosen, the manager works with it; it speaks as
   after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const card = total => { fs.writeFileSync(`${smi}.new`, `#!/bin/sh\necho "00000000:41:00.0, Card, ${total}, ${total}, 3"\n`, { mode: 0o755 }); fs.renameSync(`${smi}.new`, smi); };
   card(48_000);
-  Object.assign(process.env, { PKM_VOICE_SMI: smi, PKM_FAKE_THINKS: thinks, PKM_FAKE_LOG: log, PKM_FAKE_CARD_MB: "48000" });
+  Object.assign(process.env, { PKM_VOICE_CARD_MS: "20", PKM_VOICE_SMI: smi, PKM_FAKE_THINKS: thinks, PKM_FAKE_LOG: log, PKM_FAKE_CARD_MB: "48000" });
   const light = new Engine(path.join(here, "tests/support/fake-engine.mjs"), () => ({ runtime: scratch })), models = ["qwen4-35b"];
   useOptions({ host: null, machines: async () => [], engines: { "x-asr": light }, natural: { models, program: path.join(here, "tests/support/fake-natural.mjs"), assets: path.join(here, "assets"), idle: { idle: 90_000, watch: 90_000 } } });
   let ctx, model = { provider: "pkm.model-copilot", id: "luna" };
@@ -72,6 +72,7 @@ test("in Settings it is one row: chosen, the manager works with it; it speaks as
   await assert.rejects(ask(), /unavailable: The model on this computer stopped/);
   card(8000);
   await assert.rejects(ask(), /no room for the model on this computer now/);
+  await v("card", { id: "qwen4-35b" }, { userAction: true });
   await v("models.use", { id: "qwen4-35b", on: false });
   assert.deepEqual([model, (await row()).inUse, (await row()).card.there], [null, false, false]);
   models.length = 0;

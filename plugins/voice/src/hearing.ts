@@ -6,6 +6,7 @@ import type { CardEar } from "./natural/ear.js";
 import type { Tidy } from "./natural/tidy.js";
 import type { Second } from "./engine/client.js";
 import { alike } from "./core/vocabulary.js";
+import { ANSWER_S, readAnswer } from "./core/answers.js";
 import type { Terms } from "./core/terms.js";
 import type { Read } from "./engine/listen.js";
 import type { Far } from "./far/far.js";
@@ -20,20 +21,29 @@ export async function readAgain(better: CardEar | null, tidy: Tidy | null, pcm: 
   return text === now.text ? read : { ...now, text, ...(alike(text, now.text) ? {} : { sure: 0 }) };
 }
 
+/** Short enough to be an answer, when one is waited for. */
+export const isShort = (pcm: Buffer) => pcm.length <= ANSWER_S * 32_000;
+/** An answer to a question of PKM: no clean-up, no other words. */
+export function readShort(better: CardEar | null, pcm: Buffer, first: Read, wait: number): Promise<Read | null> {
+  const until = Date.now() + wait;
+  return readAnswer(first, better && (told => better.short(pcm, told, until - Date.now())));
+}
+
 export class Hearing {
   private open = 0;
   constructor(readonly engine: Engine, readonly better: CardEar | null, readonly tidy: Tidy | null, private readonly names: Names, /** His other computer with a graphics card, asked first. */ readonly far: Far | null = null, private readonly wishes: () => string = () => "") {}
   start(): Promise<void> { void this.names.refresh(); this.better?.start(); this.tidy?.start(); return this.engine.start(); }
-  private second(wait: number): Second | undefined {
-    if (!this.better && !this.tidy && !this.far) return undefined;
+  private second(wait: number, answering?: () => boolean): Second | undefined {
+    if (!this.better && !this.tidy && !this.far && !answering) return undefined;
     return async (pcm, first) => {
+      if (answering?.() && isShort(pcm)) return await this.far?.read(pcm, first, [], "", wait, true) ?? readShort(this.better, pcm, first, wait);
       const until = Date.now() + wait, there = await this.far?.read(pcm, first, this.names.terms.all, this.wishes(), wait) ?? null;
       return there ?? (this.better || this.tidy ? readAgain(this.better, this.tidy, pcm, first, this.names.terms, this.wishes(), until - Date.now()) : null);
     };
   }
   private need(more: number) { this.open += more; this.far?.need(more); for (const c of [this.better, this.tidy]) if (c) c.engine.needed = this.open > 0; }
-  listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object, wait = WAIT_MS.call): Ear {
-    const ear = this.engine.listen(e => on("text" in e ? { ...e, text: written(e.text, this.names.terms) } : e), mode, options, this.second(wait));
+  listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object, wait = WAIT_MS.call, answering?: () => boolean): Ear {
+    const ear = this.engine.listen(e => on("text" in e ? { ...e, text: written(e.text, this.names.terms) } : e), mode, options, this.second(wait, answering));
     this.need(1);
     let closed = false;
     return { ...ear, close: () => { ear.close(); if (!closed) this.need(-1); closed = true; } };

@@ -3,6 +3,7 @@
  * recognizer finds the pauses and shows the words at once; what the card cannot read in time stays as that one read it.
  */
 import type { PluginContext } from "@pkm/sdk";
+import { ANSWER_CONTEXT } from "../core/answers.js";
 import type { Terms } from "../core/terms.js";
 import { alike, contextFor, echoes, written } from "../core/vocabulary.js";
 import type { Read } from "../engine/listen.js";
@@ -55,6 +56,12 @@ export class CardEar {
       // Two that read the same are as sure as the first was; two that differ are not.
       return { text: now, ...(first.lang ? { lang: first.lang } : {}), ...(same ? first.sure !== undefined ? { sure: first.sure } : {} : { sure: 0 }) };
     } catch (error) { this.failed(this.whyOf(error)); return null; }
+  }
+  /** A short answer: told which answers there are, or read in the usual way. null: it cannot now. */
+  async short(pcm: Buffer, told: boolean, ms: number): Promise<string | null> {
+    if (this.off || ms < 150 || pcm.length < LEAST_BYTES) return null;
+    if (this.engine.state !== "ready") { this.start(); return null; }
+    try { const { text } = await this.engine.hear(pcm, told ? ANSWER_CONTEXT : contextFor(this.terms().all), { language: "zh" }, ms); this.bad = 0; return text; } catch (error) { this.failed(this.whyOf(error)); return null; }
   }
   /** After the download: does it run here, and fast enough? */
   async trial(): Promise<Why | null> {

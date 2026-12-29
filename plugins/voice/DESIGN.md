@@ -1,7 +1,7 @@
 # Voice: design
 
-Four steps, each usable alone: **(1) announcements**, **(2) conversation** (this version), (3) secretary, (4) meetings. How 3 and 4 fit in is
-at the end.
+Since 0.4.0-beta.8 PKM speaks and listens only in a call. The first step, announcements outside of a call, was built and taken out again: the user does not want a program that
+reads things out. What is below about it is history.
 
 ## Where the sound comes out
 
@@ -25,12 +25,10 @@ What a webview may do, measured in VS Code 1.143 on Linux (Electron, `autoplayPo
 
 So a window keeps the one context it made at the first click.
 
-**Main way:** this computer itself when it has a voice (Windows, macOS); on a server the user's own computer through Portal.
-**Fallback:** a PKM window. The user can fix one way in Settings.
+In a call the sound comes from the call's own page. A text he clicked is read in the window where he clicked, else by this computer itself.
 
-**Never twice.** One announcer owns each sentence. It tries the ways in order and goes on only after the answer "nothing was heard here".
-"Not known" (no answer in time, a window that went away) ends the search: silence is better than an echo. A window must ask for the words by
-an id that is given out once. The same event told by two machines has the same key and is said once in ten minutes.
+**Never twice.** The ways are tried in order, and the next one only after the answer "nothing was heard here". "Not known" ends the search. A window must ask for the words by an
+id that is given out once.
 
 **VS Code's own Voice Mode and dictation** can use PKM as their backend on the same computer (prototype, off): [docs/VSCODE-VOICE.md](docs/VSCODE-VOICE.md).
 
@@ -59,13 +57,13 @@ Chinese, and a change inside the sentence would sound like two people.
 
 **Not used:** voices of the browser that send text to a server (`localService: false`).
 
-## What is said
+## When something runs
 
-By rules, without a model (`core/brief.ts`). Wait 1.5 s for other news, then one sentence for each kind. Finished tasks are no news after five
-minutes, questions after fifteen. Not told: Chats under a minute (the user is there), workers of other Chats, what was open before the switch was
-turned on. Stored are only the settings, who may speak, and the ids of the questions already told.
-
-An agent that comes through a plugin counts as that agent and needs its own yes.
+- **No event leads to a sound.** The plugin subscribes only to what a call needs (the reply of the manager, a room's messages) and is not woken by it. A test sends the other
+  events of PKM and counts the sounds: none.
+- **Models** start with a call, a dictation, a microphone test or a click on a loudspeaker. Each program asks itself whether somebody talks (`wanted`, `needed`); if not, it ends after 15 s.
+- **The graphics card** is asked by one `nvidia-smi` for all programs, whose answer counts for ten seconds (`natural/card.ts`), and never because a page is looked at. beta.7 asked
+  once for each time a window repainted Settings.
 
 ## Measured
 
@@ -77,7 +75,7 @@ Real kernel with its sandbox, real download, Chromium window, 4 threads, local v
 | the same, voice running | about 1.6 s |
 | text to sound (`synthesize`), warm | 87 to 162 ms for 1.6 to 3.6 s of sound |
 | memory of the voice | 306 to 329 MB; no process at rest |
-| ends without use | after 90 s (local voice), 60 s (Windows voice) |
+| ends without use | after 15 s (local voice), 60 s (Windows voice) |
 | processor time | 5 s for 9 sentences and the start |
 | download and check | 149 MB in 5 s on this server |
 
@@ -350,7 +348,7 @@ The click on *Get it* is the click for the card. On Windows the process is in an
 - **After the download** it speaks two sentences. Slower than 0.85 of real time: it is not chosen.
 - **While it speaks**, the first sound leaves when 0.24 s of it are there: by then its speed is known. If it is too slow, does not come within 1.7 s, or stops,
   the voice from before says the sentence, or its rest from the comma before. After a failure it is left alone for a minute. In a call and in Settings that is said once.
-- **It leaves the card** after 90 s without a sentence; while it rests, it looks every 15 s and leaves when somebody else works on the card.
+- **It leaves the card** 15 s after the call; in a call it looks every 10 s at most and leaves when somebody else works on the card.
 - Without another voice on the computer, Matcha is fetched with it, so there is always one that can take over.
 
 **Running away.** A sentence may last 1.9 times as long as expected from its text, and 1.2 s more. Longer, or two seconds of silence: it is stopped. An
@@ -512,6 +510,21 @@ The voices are synthetic, and some words are said wrongly by them: every recogni
 - **Rules after every recognizer**: `core/digits.ts` (numbers), `core/terms.ts` (known words). A word is changed only to a known one and only where what stands there is no
   word (`neighbours.ts` has the real words that look alike) or is in a short list of what was really heard.
 - The program warms up with a recorded sentence: with silence the card's driver translated only a part, and the first thing he said waited four seconds.
+
+### A yes is one syllable
+
+His "发送" was heard as "Psome.". While PKM waits for a yes or a no, the better ear is told the short answers instead of the usual words, and that he speaks Chinese; there is no clean-up. A yes
+counts as sure when the light recognizer read one too, or the better ear reads it twice (told the answers, and in the usual way). Else PKM gets `sure: false` and the two best readings
+(`core/answers.ts`). 84 short answers, each by two of seven synthetic voices, clean, with noise (8 dB) and fast: 300 yes, 204 no; 84 other short remarks; 150 pieces of people's speech.
+
+| | yes: counts | asked again | lost | no: stops | taken for a yes that was none |
+| --- | --- | --- | --- | --- | --- |
+| beta.7, X-ASR with it | 210 | 50 | 40 | 173 | 2 |
+| **beta.8, X-ASR with it** | **252** | 42 | 6 | 190 | 0 |
+| beta.7, SenseVoice with it | 184 | 68 | 48 | 169 | 2 |
+| **beta.8, SenseVoice with it** | **248** | 48 | 4 | 194 | 0 |
+
+Told only a few examples, the model heard a yes in 27 of the 150 pieces; told the question too, it wrote the question down when there was only noise.
 
 ### A small language model puts it right
 
