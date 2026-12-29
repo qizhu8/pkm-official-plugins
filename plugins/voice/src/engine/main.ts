@@ -62,10 +62,16 @@ function recognize(samples: Float32Array): Promise<Read> {
   // Too short for the model's first layers ("yes", a click): silence around it.
   if (samples.length < RATE * 0.6) { const longer = new Float32Array(samples.length + RATE / 2); longer.set(samples, RATE / 4); samples = longer; }
   const work = reading.then(async () => {
-    const stream = addon.createOfflineStream(recognizer);
-    addon.acceptWaveformOffline(stream, { samples, sampleRate: RATE });
-    const r = JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, stream)), lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1];
-    const again = async () => { const s = addon.createOfflineStream(recognizer), more = new Float32Array(samples.length + RATE * 0.3); more.set(samples, RATE * 0.15); addon.acceptWaveformOffline(s, { samples: more, sampleRate: RATE }); return String(JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, s)).text ?? ""); };
+    const read = async (around: number) => {
+      const s = addon.createOfflineStream(recognizer), sound = around ? new Float32Array(samples.length + RATE * around * 2) : samples;
+      if (around) sound.set(samples, RATE * around);
+      addon.acceptWaveformOffline(s, { samples: sound, sampleRate: RATE });
+      return JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, s));
+    };
+    let r = await read(0);
+    // One short word is sometimes read as nothing; with other silence around it the model finds it.
+    if (!String(r.text ?? "").trim() && samples.length < RATE * 2) r = await read(0.2);
+    const lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1], again = async () => String((await read(0.15)).text ?? "");
     const sure = await leastSure(r, samples.length / RATE, again);
     return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}), ...(sure !== undefined ? { sure } : {}) };
   });
