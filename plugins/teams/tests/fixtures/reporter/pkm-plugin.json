@@ -1,0 +1,13 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.reporter",
+  "name": "Reporter",
+  "description": "Test fixture: another plugin of PKM that asks Teams what was answered. Not part of the asker: a plugin may not decide requests of one that depends on it.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "index.mjs",
+  "provides": { "capabilities": { "pkm.reporter": 1 } },
+  "requires": { "capabilities": { "pkm.teams": 1 } },
+  "files": {}
+}

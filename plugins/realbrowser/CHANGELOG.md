@@ -19,6 +19,7 @@
 - **Teams can look at a picture that stands in a message**, when you switched that on in Teams. The hidden page lets in exactly that one, only from
   Teams' own store; it is never written to disk. Never a picture of the page.
 - The proxy no longer refuses its own browser now and then (Linux).
+- The hidden page loads no pictures through the app's service worker either.
 - A hidden browser could stay behind when PKM stopped while it was just being opened.
 - An agent cannot open one of your browsers through `pkm.computer` any more without your permission.
 - `cookies_get` and `downloads` no longer count as reading: they hand out sign-ins and files.

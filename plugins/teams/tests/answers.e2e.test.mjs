@@ -121,7 +121,7 @@ test("a channel's thread, an answer by itself and a summary: mentions only, into
 });
 
 for (const where of ["group", "thread"]) test(`an answer by PKM in a ${where}: a mention, half a minute, \u201cdon't send\u201d, then one that goes out`, { skip, timeout: 280_000 }, async t => {
-  const { teams, tm, ask, kernel, looked, arrived } = await connected(t, {});
+  const { teams, tm, ask, report, kernel, looked, arrived } = await connected(t, {});
   const { chats } = await tm("chats"), group = chats.find(c => c.kind === "group" && c.name), channel = chats.find(c => c.name === "Contoso merger 7");
   let to = group.id, more = {};
   if (where === "thread") {
@@ -155,7 +155,7 @@ for (const where of ["group", "thread"]) test(`an answer by PKM in a ${where}: a
   s = await until("sent", async () => { const x = await tm("state"); return x.sent.some(y => y.name === s.missed[0].name) && x; }, 60_000);
   assert.deepEqual([teams.sent.map(m => m.to), s.missed], [[to], []]);
   // For others: where and when, no text.
-  const out = await ask("answers");
+  const out = await report("answers");
   assert.deepEqual([out.sent.length, Object.keys(out.sent[0]).sort(), /Got it/.test(JSON.stringify(out))], [1, ["at", "by", "chat", "link"], false]);
 });
 

@@ -22,4 +22,5 @@ export const LEAN: Skip[] = [
 const like = (p: string) => new RegExp(`^${p.split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
 const urls = LEAN.flatMap(s => (s.urls ?? []).map(u => ({ s, r: like(u) })));
 export const leanPatterns = () => [...LEAN.flatMap(s => (s.types ?? []).map(resourceType => ({ urlPattern: "*", resourceType, requestStage: "Request" }))), ...LEAN.flatMap(s => (s.urls ?? []).map(urlPattern => ({ urlPattern, requestStage: "Request" })))];
-export const skipOf = (type: string, url: string): Skip | null => LEAN.find(s => s.types?.includes(type)) ?? urls.find(u => u.r.test(url))?.s ?? null;
+/** `accept`: a service worker's request is always "XHR"; that it is for a picture stands in what it accepts. */
+export const skipOf = (type: string, url: string, accept = ""): Skip | null => LEAN.find(s => s.types?.includes(/^image\//.test(accept) ? "Image" : type)) ?? urls.find(u => u.r.test(url))?.s ?? null;

@@ -42,10 +42,12 @@ export async function setup(t, { before: older, shipped = false, notes, ...optio
     for (const [file, text] of Object.entries(notes)) { fs.mkdirSync(path.dirname(path.join(root, "notes", file)), { recursive: true }); fs.writeFileSync(path.join(root, "notes", file), text); }
     for (const p of ["links", "knowledge"]) await k.call("plugins.install", { path: path.join(pkmRepo, "plugins", p), bundled: true });
   }
-  const asker = path.join(scratch, "asker");
-  fs.cpSync(path.join(here, "tests/fixtures/asker"), asker, { recursive: true });
-  execFileSync(process.execPath, [path.join(pkmRepo, "framework/sdk/bin/pkm-plugin.mjs"), "pin", asker, "."], { stdio: "ignore" });
-  await k.call("plugins.install", { path: asker, bundled: true });
+  for (const name of ["asker", "reporter"]) {
+    const to = path.join(scratch, name);
+    fs.cpSync(path.join(here, "tests/fixtures", name), to, { recursive: true });
+    execFileSync(process.execPath, [path.join(pkmRepo, "framework/sdk/bin/pkm-plugin.mjs"), "pin", to, "."], { stdio: "ignore" });
+    await k.call("plugins.install", { path: to, bundled: true });
+  }
   const call = capability => (method, params = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 290_000 });
   const rb = call("pkm.realbrowser"), tm = call("pkm.teams");
   const own = await rb("identities.create", { name: "Teams", engine: "system", systemBrowser: exe });
@@ -61,7 +63,7 @@ export async function setup(t, { before: older, shipped = false, notes, ...optio
   };
   /** Teams opens its last chat by itself a moment after it started; with short waits PKM may be faster. Until that is over. */
   const left = () => until("Teams' own chat to be left", () => teams.log.some(l => /\/opened/.test(l)) && /quiet/.test(teams.log.filter(l => /\/(opened|quiet)/.test(l)).at(-1)));
-  return { left, plugin, teams, rb, tm, ask: call("pkm.asker"), own, allow, phase, scratch, kernel: () => k, restart: async () => { await k.stop(); k = await start(); } };
+  return { left, plugin, teams, rb, tm, ask: call("pkm.asker"), report: call("pkm.reporter"), own, allow, phase, scratch, kernel: () => k, restart: async () => { await k.stop(); k = await start(); } };
 }
 
 /** The usual beginning: connected, allowed, the chats are there. `write`: may send too. */
