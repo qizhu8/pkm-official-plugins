@@ -7,7 +7,7 @@
 import type { DesktopTask, Sent, StepRecord } from "./desktop.js";
 import { clean } from "./request.js";
 import { forRow, holds, isElement, locate, nameOf, review, same, took, labelled, textAfter, valueOf, within, type Element, type Miss, type Page, type Shown, type Step, type Values } from "./routine.js";
-import { evidence } from "./proof.js";
+import { evidence, valuesOf } from "./proof.js";
 import { Verify } from "./verify.js";
 import { columnsIn, find, hasHole, hole, signsOf, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
@@ -109,17 +109,17 @@ export async function theirs(task: DesktopTask, web: Web | null, w: ReturnType<t
 export class Theirs extends Error {}
 
 /** The steps a model chose, in the job's tab. What came of them, for the model. */
-export async function runSteps(task: DesktopTask, web: Web, lang: Lang, steps: Step[]): Promise<{ ok: boolean; text: string }> {
+export async function runSteps(task: DesktopTask, web: Web, lang: Lang, steps: Step[]): Promise<{ ok: boolean; text: string; row?: Row }> {
   await task.way("browser");
-  const row = new Row(task, web, lang);
+  const row = new Row(task, web, lang, task.current ? valuesOf(task.current) : {});
   try {
     if (!web.tab && steps[0]?.do !== "open") await web.open(web.plan.url);
     await row.run(steps);
-    return { ok: true, text: "completed" };
+    return { ok: true, text: "completed", row };
   } catch (error) {
     if (task.final || error instanceof Over) return { ok: false, text: "the task ended" };
     const e = error as Different;
-    return { ok: false, text: `${e.message}. Done: ${row.done} of ${steps.length} steps. ${e.sent ? "It MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status check" : e.refused ? "The user decided: do not do it and do not ask for it again" : "The step that failed was not done; look at the page and go on from there"}` };
+    return { ok: false, row, text: `${e.message}. Done: ${row.done} of ${steps.length} steps. ${e.sent ? "It MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status check" : e.refused ? "The user decided: do not do it and do not ask for it again" : "The step that failed was not done; look at the page and go on from there"}` };
   }
 }
 
@@ -202,7 +202,9 @@ export class Row {
   /** The element of the step. */
   private hit: Element | null = null;
   /** The page's text when the submit was pressed: what it says afterwards must be new. */
-  private before: string | null = null;
+  before: string | null = null;
+  /** What it said when the user was asked. */
+  private asked = "";
   /** The submit of this row was pressed. */
   pressed = false;
   /** One was tried, whatever came of it. */
@@ -446,7 +448,7 @@ export class Row {
     this.worked(r.found.line, r.found.got);
   }
   /** Whether the page says it for this very row, and did not before (proof.ts). */
-  proven(text: string, pattern: string) { const job = this.task.record.job; return evidence(text, this.before ?? this.start ?? "", pattern, this.values, this.task.current, job?.items ?? [], this.loaded); }
+  proven(text: string, pattern: string) { const job = this.task.record.job; return evidence(text, [this.before ?? this.start ?? "", this.asked], pattern, this.values, this.task.current, job?.items ?? [], this.loaded); }
   worked(line: string, got?: string) {
     [this.answer, this.got, this.before] = [clean(line, 200), got ?? "", null];
     this.task.sending(false);
@@ -485,7 +487,7 @@ export class Row {
   private behind(page: Page, words: string) { return textAfter(page.text, words) ?? ""; }
 
   /** Goes on where another one stopped in this row. */
-  after(row: Row | undefined) { if (row) [this.lost, this.entered, this.before, this.pressed, this.right, this.tried, this.loaded, this.start] = [row.lost, row.entered, row.before, row.pressed, row.right, row.tried, row.loaded, row.start]; }
+  after(row: Row | undefined) { if (row) [this.lost, this.entered, this.before, this.asked, this.pressed, this.right, this.tried, this.loaded, this.start] = [row.lost, row.entered, row.before, row.asked, row.pressed, row.right, row.tried, row.loaded, row.start]; }
 
   /** The user's word on exactly what the page shows; then one click, and what came of it. */
   private async submit(s: Step, record: StepRecord, t: Step = s): Promise<void> {
@@ -548,13 +550,26 @@ export class Row {
       if (!(await this.task.myTurn())) throw new Over();
       if (!this.onScreen && this.web) await this.web.point(found.ref, "submit", Math.min(this.pace.ms, 600));
       await this.did("submit");
+      // As it is right before the click: since the user was asked, an answer to the row before may have come. (In a window another
+      // look would give every element another id.)
+      const last = this.hand === this.screen ? null : await this.hand.see().catch(() => null), text = last?.status === "ok" ? last.text : page.text;
+      this.asked = page.text;
       this.task.sending(true, lines.lines);
-      const text = page.text;
       let r: Awaited<ReturnType<Web["do"]>>;
       try {
         r = await this.hand.do([{ type: "click", ref: lines.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${this.task.id}:${record.n}:${asked++}`, ...(d.approval ? { approval: d.approval } : {}), by: d.by, at, label: lines.button, values: lines.values, shown: lines.lines });
         // The page asks once more, in a window of its own, and was told no: what it asks is a line of the review.
         if (!("site" in r) && !stopped(r) && r.kind === "page-dialog" && r.text) {
+          // It asked after it had sent, not before: the form is another one by now.
+          this.before = text;
+          const after = await this.hand.see();
+          if (!(await still()) || s.then && after.status === "ok" && this.proven(after.text, t.then!)) {
+            this.pressed = true;
+            if (this.task.current) this.task.current.pressed = true;
+            keep();
+            throw new Different(fill(this.w.asks, { text: clean(r.text, 200) }), true);
+          }
+          this.before = null;
           asks = true;
           this.task.sending(false);
           s.accept = r.text;

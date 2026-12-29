@@ -175,6 +175,10 @@ pub trait Desktop: Send + open::Shell {
     fn window_at(&self, p: Point) -> WindowInfo;
     /// Which windows may be asked for what is in them; the three below ask it first.
     fn reads(&self) -> &reads::Reads;
+    /// The task is over: nothing is asked any more, and what asking needs is let go, although the result stays on the screen.
+    fn stops_reading(&self) {
+        self.reads().end();
+    }
     /// Whether the window in front may be asked.
     fn may_ask_front(&self) -> bool;
     /// The processes that have a window, also a hidden or minimized one.

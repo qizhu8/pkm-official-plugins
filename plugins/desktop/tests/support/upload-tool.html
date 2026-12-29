@@ -9,7 +9,8 @@
 const GROUPS = [["219746", "EN - System task group", "en-us"], ["510747", "Address List EN - Default", "en-us"], ["510729", "Address List DE - Default", "de-de"], ["510730", "Address List ES - Default", "es-es"], ["510731", "Address List IT - Default", "it-it"],
   ["510732", "Address List NL - Default", "nl-nl"], ["510733", "Address List PT - Default", "pt-pt"], ["510734", "Address List JP - Default", "jp-jp"], ["510735", "Address List ZH - Default", "zh-cn"], ["510764", "Address List FR - Default", "fr-fr"]];
 // What the server got, and what a test makes different.
-window.sent = []; window.odd = {};
+window.sent = JSON.parse(sessionStorage.sent ?? "[]"); window.odd = {};
+window.sent.push = function (o) { this[this.length] = o; sessionStorage.sent = JSON.stringify([...this]); };
 const $ = s => document.querySelector(s), here = $("#here"), wait = (ms, f) => setTimeout(f, ms);
 $("#rows").innerHTML = GROUPS.map(([id, name, market]) => `<tr><td>${id}</td><td>${name}</td><td>${market}</td><td><button aria-haspopup="menu" data-id="${id}">Actions</button></td></tr>`).join("");
 document.addEventListener("click", e => {

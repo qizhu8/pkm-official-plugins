@@ -62,7 +62,8 @@ const HOLE = /\{([\p{L}\p{N}_ #-]{1,46})\}/gu;
 const text = (v: unknown, most: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, most) : undefined;
 
 /** The steps of a call, each checked; an error says which one is wrong and why. */
-export function readSteps(value: unknown, columns: string[], learning = false): Step[] {
+/** `one`: no table and no list, so "Saved" cannot be about the row before. */
+export function readSteps(value: unknown, columns: string[], learning = false, one = false): Step[] {
   if (!Array.isArray(value) || !value.length || value.length > MOST_STEPS) throw new Error(`job.steps: 1 to ${MOST_STEPS} steps`);
   const known = new Set(["name", ...columns]);
   return value.map((raw, i) => {
@@ -91,7 +92,7 @@ export function readSteps(value: unknown, columns: string[], learning = false): 
     if (s.do === "submit") {
       if (!s.then && !learning) throw bad("submit needs then: a text the page shows only when it worked");
       // "Saved" may be about the row before.
-      if (!learning && general(s.then!) && (value[0] as { do?: string })?.do !== "open") throw bad("submit: then has to be about this row: put a {column} of it in, or * for a number of its own. General words like “Saved” count only on a page that is loaded for each row: begin the steps with open");
+      if (!learning && !one && general(s.then!) && (value[0] as { do?: string })?.do !== "open") throw bad("submit: then has to be about this row: put a {column} of it in, or * for a number of its own. General words like “Saved” count only on a page that is loaded for each row: begin the steps with open");
       s.shows = (Array.isArray(v.shows) ? v.shows : []).slice(0, 14).map((x: any) => {
         const line: Shown = { label: clean(x?.label, 60), ...(text(x?.name, 200) ? { name: text(x.name, 200) } : {}), ...(text(x?.after, 200) ? { after: text(x.after, 200) } : {}), ...(text(x?.in, 200) ? { in: text(x.in, 200) } : {}), ...(typeof x?.is === "string" ? { is: x.is.slice(0, 300) } : {}) };
         if (learning && text(x?.id, 40)) (line as Shown & { id?: string }).id = text(x.id, 40);

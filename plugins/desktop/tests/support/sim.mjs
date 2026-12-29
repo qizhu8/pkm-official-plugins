@@ -21,6 +21,9 @@ export function simHelper() {
   return bin;
 }
 
+/** The process of a program on the fake desktop (core/sim.rs). */
+export const pidOf = app => [...app.toLowerCase()].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1_000_003, 1000) + 1000;
+
 /** A HelperLink over a child process's stdio. `args`: `--teams <chat>` for the fake Teams. */
 export function stdioLink(bin, args = []) {
   const child = spawn(bin, ["--backend", "sim", ...args], { stdio: ["pipe", "pipe", "inherit"] });

@@ -568,6 +568,13 @@ mod tests {
 
     const WHOLE: Mapping = Mapping { region: Rect { x: 0, y: 0, width: 1280, height: 800 }, width: 1280, height: 800 };
 
+    /// In a task, which may read what it works in.
+    fn scene() -> SimDesktop {
+        let d = SimDesktop::scene();
+        d.reads.begin(Vec::new(), &[]);
+        d
+    }
+
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
@@ -576,7 +583,7 @@ mod tests {
 
     #[test]
     fn the_panel_makes_way_before_anything_is_checked_or_moved() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let (i, before) = (Interrupt::default(), d.cursor());
         let asked = std::cell::RefCell::new(Vec::new());
         let moved = std::cell::Cell::new(false);
@@ -593,7 +600,7 @@ mod tests {
 
     #[test]
     fn clicks_types_and_presses_keys() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let body = d.element_center("Message body");
         let out = run(&mut d, &[json!({ "type": "focus_app", "app": "outlook" }), json!({ "type": "click", "x": body.x, "y": body.y }),
@@ -606,21 +613,21 @@ mod tests {
     #[test]
     fn hands_password_fields_admin_and_blocked_windows_to_the_user() {
         let i = Interrupt::default();
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.show_password_dialog();
         let field = d.element_center("Password");
         let out = run(&mut d, &[json!({ "type": "click", "x": field.x, "y": field.y }), json!({ "type": "type", "text": "secret" })], &ctx(&i, &[]));
         assert_eq!((out.status, out.handoff.as_ref().map(|h| h.0.as_str())), ("handoff", Some("password")));
         assert!(d.value_of("Password").unwrap_or_default().is_empty(), "nothing typed");
 
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.show_uac();
         let yes = d.element_center("Yes");
         let out = run(&mut d, &[json!({ "type": "click", "x": yes.x, "y": yes.y })], &ctx(&i, &[]));
         assert_eq!(out.status, "handoff");
         assert!(!d.log.iter().any(|l| l.starts_with("click Yes")));
 
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let notepad = d.element_center("Text editor");
         let blocked = vec!["notepad.exe".to_string()];
         let out = run(&mut d, &[json!({ "type": "click", "x": notepad.x, "y": notepad.y })], &ctx(&i, &blocked));
@@ -633,7 +640,7 @@ mod tests {
         let i = Interrupt::default();
         let blocked = vec!["code.exe".to_string()];
         let page = r"C:\Users\someone\Local\pkm-desktop-test.html";
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.show_vscode();
         let c = ctx(&i, &blocked);
         let typed = run(&mut d, &[json!({ "type": "type", "text": "msedge" })], &c);
@@ -644,7 +651,7 @@ mod tests {
         assert!(d.foreground().title.contains("pkm-desktop-test.html") && d.log.iter().all(|l| !l.contains("in Code.exe")), "{:?}", d.log);
         // Another window of the task, or Start, from the same situation.
         for a in [json!({ "type": "focus_app", "app": "notepad" }), json!({ "type": "keypress", "keys": ["WIN"] })] {
-            let mut d = SimDesktop::scene();
+            let mut d = scene();
             d.show_vscode();
             assert_eq!(run(&mut d, &[a], &c).status, "completed");
         }
@@ -654,7 +661,7 @@ mod tests {
     #[test]
     fn open_starts_only_what_the_rules_and_the_user_allow() {
         let i = Interrupt::default();
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let setup = json!({ "type": "open", "target": r"C:\Users\me\Downloads\setup.exe" });
         let out = run(&mut d, &[setup.clone()], &ctx(&i, &[]));
         assert!(out.status == "failed" && out.reason.unwrap().contains("needs the user's review") && !d.log.iter().any(|l| l.starts_with("start")));
@@ -673,7 +680,7 @@ mod tests {
         let page = json!({ "type": "open", "target": "https://example.com/a" });
         let home = Some(Rect { x: 0, y: 0, width: 1280, height: 800 });
         let started = |x: Option<i32>, home| {
-            let mut d = SimDesktop::scene();
+            let mut d = scene();
             if let Some(x) = x {
                 d.show_password_dialog();
                 d.place("msedge.exe", x, 50);
@@ -693,7 +700,7 @@ mod tests {
 
     #[test]
     fn a_takeover_stops_the_batch_and_releases_keys() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Arc::new(Interrupt::default());
         let flag = i.clone();
         let sleeps = std::cell::Cell::new(0);
@@ -708,7 +715,7 @@ mod tests {
 
     #[test]
     fn refuses_the_users_chords_and_stale_targets() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let out = run(&mut d, &[json!({ "type": "keypress", "keys": ["CTRL", "ALT", "SPACE"] })], &ctx(&i, &[]));
         assert_eq!(out.status, "failed");
@@ -752,7 +759,7 @@ mod tests {
 
     /// Notepad is on a second screen at 150 %, left of the first one and higher up.
     fn two_screens() -> SimDesktop {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.monitors.push(screens::desks::monitor("sim2", -1920, -300, 1920, 1080, 1.5));
         d.monitors[1].number = 2;
         d.place("notepad.exe", -1500, -100);
@@ -808,7 +815,7 @@ mod tests {
 
     #[test]
     fn it_waits_while_the_user_drags_the_task_list() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let left = std::cell::Cell::new(5);
         let c = Context { held: &|| left.get() > 0, sleep: &|_| left.set(left.get() - 1), ..ctx(&i, &[]) };
@@ -820,7 +827,7 @@ mod tests {
 
     #[test]
     fn pkms_pointer_leads_and_the_real_one_follows() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let (log, slept) = (std::cell::RefCell::new(Vec::new()), std::cell::Cell::new(0));
         let c = Context { speed: Speed::Instant, point: &|p| { log.borrow_mut().push(format!("to {},{}", p.x, p.y)); 250 }, on_act: &|act, _| log.borrow_mut().push(act.name().into()),

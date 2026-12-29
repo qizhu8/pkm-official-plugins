@@ -104,14 +104,18 @@ export function find(elements: Element[], signs: Signs, values: Values, doing: k
 /** What a page says when it worked, for any row: `{column}` for the row's values, `*` for numbers and codes of its own. */
 export const proofOf = (line: string, values: Values): string => hole(line, values).split(/(\{[^{}]*\})/).map(p => p.startsWith("{") ? p : p.replace(/[\p{L}\p{N}_-]*\d[\p{L}\p{N}_-]*/gu, m => m.length >= 2 ? "*" : m)).join("");
 /** Every place in the text where it says so: the words, and what stands at the first `*`. */
-export function proofs(text: string, pattern: string, values: Values): Array<{ line: string; got?: string }> {
+export interface Found { line: string; got?: string; /** The whole line of the page it stands in. */ around: string }
+export function proofs(text: string, pattern: string, values: Values): Found[] {
   const quote = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), p = flat(put(pattern, values));
   if (!p) return [];
-  const re = new RegExp(p.split("*").map(quote).join("([\\p{L}\\p{N}_-]+)"), "giu");
-  return [...text.replace(/[\s\u200b\u00a0]+/g, " ").matchAll(re)].map(m => ({ line: m[0].trim(), ...(m[1] ? { got: m[1] } : {}) }));
+  const re = new RegExp(p.split("*").map(t => quote(t).replaceAll(" ", "[ \\n]")).join("([\\p{L}\\p{N}_-]+)"), "giu"), all = text.replace(/[\s\u200b\u00a0]+/g, s => s.includes("\n") ? "\n" : " ");
+  return [...all.matchAll(re)].map(m => {
+    const end = all.indexOf("\n", m.index + m[0].length);
+    return { line: m[0].replaceAll("\n", " ").trim(), ...(m[1] ? { got: m[1] } : {}), around: all.slice(all.lastIndexOf("\n", m.index) + 1, end < 0 ? undefined : end).replaceAll("\n", " ") };
+  });
 }
 /** The first that was not there before. */
-export function fresh(now: Array<{ line: string; got?: string }>, before: Array<{ line: string }>): { line: string; got?: string } | null {
+export function fresh(now: Found[], before: Array<{ line: string }>): Found | null {
   const left = before.map(b => flat(b.line));
   for (const x of now) { const i = left.indexOf(flat(x.line)); if (i < 0) return x; left.splice(i, 1); }
   return null;

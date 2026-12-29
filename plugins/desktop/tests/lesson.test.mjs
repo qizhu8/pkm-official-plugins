@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setup, skip } from "./support/session.mjs";
+import { pidOf } from "./support/sim.mjs";
 import { NOTES, PARCELS, ROOMS, SHIRTS, site, TICKETS, TRAVEL } from "./support/sites.mjs";
 import { SITE } from "./support/realbrowser.mjs";
 
@@ -364,7 +365,7 @@ test("the open tab of the page is used first, as the card says; the pointer goes
   const at = { x: 40, y: 20, width: 1100, height: 840 }, scene = { show: "job-page", title: "Task groups", ...at };
   const make = async (more = {}) => {
     const j = await job(t, PARCELS, parcels("a", "b"), PARCEL, { scene, timing: { pace: { follow: 20, fast: 5 } } });
-    Object.assign(j.browser, { features: ["draw", "places", "pages", "open"], pid: 1000 + scene.title.length, open: {} }, more);
+    Object.assign(j.browser, { features: ["draw", "places", "pages", "open"], pid: pidOf("browser.exe"), open: {} }, more);
     return j;
   };
   const j = await make(), taskId = await j.start(), first = await j.next(taskId), calls = n => j.browser.calls.filter(([m]) => m === n).map(([, p]) => p);

@@ -42,7 +42,7 @@ test("43 uploads: one permission with the whole table, one review, OK for the re
   assert.equal(submits.length, 43);
   assert.deepEqual(submits.map(([, p]) => values(p)), ROWS.map((x, i) => [values(submits[i][1])[0], `${x.name}.tsv`, `${x.name}-1k`, String(x.readers)]));
   assert.deepEqual([end.usage.calls, job.model.state.calls, (await state(job)).looks], [0, 0, 0], "no model and no picture");
-  assert.match(end.result.summary, /^43 of 43 done\.$/);
+  assert.match(end.result.summary, /^43 of 43 done\. Sent, but not verified in a list/);
   for (let i = 0; i < 100 && job.browser.jobs.size; i++) await wait(20);
   assert.equal(job.browser.jobs.size, 0, "Real Browser is let go");
   assert.equal(await job.browser.own.evaluate(() => document.title), "Task groups");
@@ -73,7 +73,7 @@ test("the first difference stops the row before anything is sent; the user leave
   const q = await job.card("answer");
   assert.match(q.title, /^South_English: the page is different here\.$/);
   assert.match(texts(q), /Records loaded: 998, expected 1000/);
-  assert.ok(!(await job.browser.sent()).length);
+  assert.deepEqual((await job.browser.sent()).map(s => s.file), ["North_English.tsv"]);
   await job.click(q.card, "choice-2");
   r = await job.review(r.card);
   await job.click(r.card, "proceed");

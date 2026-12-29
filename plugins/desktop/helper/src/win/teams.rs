@@ -1,7 +1,7 @@
 //! The real Teams for `core::teams`: UI Automation patterns only. Nothing here sends input, takes the focus or looks at
 //! the screen; opening Teams' link is what brings Teams to the front.
 
-use super::{process_of, UIA};
+use super::{process_of, uia};
 use crate::core::teams::{Node, Teams};
 use crate::report;
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
@@ -53,8 +53,8 @@ fn kind_name(id: i32) -> &'static str {
 
 /// `root` and everything in it, in document order. Names only when asked for.
 fn walk(root: &IUIAutomationElement, names: bool) -> windows::core::Result<Vec<(Node, IUIAutomationElement)>> {
-    UIA.with(|uia| unsafe {
-        let uia = uia.as_ref().ok_or(windows::core::Error::from(E_FAIL))?;
+    let uia = uia().ok_or(windows::core::Error::from(E_FAIL))?;
+    unsafe {
         let request = uia.CreateCacheRequest()?;
         for id in [UIA_ControlTypePropertyId, UIA_AutomationIdPropertyId, UIA_IsInvokePatternAvailablePropertyId] {
             request.AddProperty(id)?;
@@ -86,7 +86,7 @@ fn walk(root: &IUIAutomationElement, names: bool) -> windows::core::Result<Vec<(
             }
         }
         Ok(out)
-    })
+    }
 }
 
 impl Teams for RealTeams {
@@ -114,7 +114,7 @@ impl Teams for RealTeams {
         if !is_teams(process_of(hwnd)) {
             return Err("the window is gone".into());
         }
-        let root = UIA.with(|uia| uia.as_ref().ok_or("no UI Automation".to_string()).and_then(|uia| unsafe { uia.ElementFromHandle(hwnd) }.map_err(|e| e.message())))?;
+        let root = uia().ok_or("no UI Automation".to_string()).and_then(|uia| unsafe { uia.ElementFromHandle(hwnd) }.map_err(|e| e.message()))?;
         let (nodes, elements) = walk(&root, false).map_err(|e| e.message())?.into_iter().unzip();
         self.shown = elements;
         Ok(nodes)

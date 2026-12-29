@@ -45,8 +45,9 @@ impl Reads {
             return false;
         }
         let t = self.task();
+        let Some(there) = &t.there else { return false };
         t.own.contains(&w.pid)
-            || t.there.as_ref().is_some_and(|there| !there.contains(&w.pid))
+            || !there.contains(&w.pid)
             || !t.only.is_empty() && policy::outside(w, &t.only).is_none()
             || t.own.is_empty() && !web()
     }
@@ -59,7 +60,7 @@ pub fn web_class(class: &str) -> bool {
 }
 
 /// Elements of a web engine, by the name of their framework. They are never asked for their text as a whole (the Text pattern):
-/// for Chromium that is the last thing that tells a program that reads for its user, and VS Code then says "Screen Reader Optimized".
+/// for Chromium that is the surest sign of a program that reads for its user, and VS Code then says "Screen Reader Optimized".
 pub fn web_framework(id: &str) -> bool {
     ["chrome", "gecko"].contains(&id.to_ascii_lowercase().as_str())
 }
@@ -86,7 +87,7 @@ mod tests {
         r.begin(vec![1, 2, 3], &["OUTLOOK.EXE".into()]);
         assert!(r.may(&mail, || true) && !r.may(&code, || true), "the program the task is limited to");
         r.end();
-        assert!(!r.may(&code, || true));
+        assert!(!r.may(&code, || true) && !r.may(&notes, || false), "nothing outside of a task");
     }
 
     #[test]

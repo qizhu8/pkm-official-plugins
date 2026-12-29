@@ -214,10 +214,33 @@ fn window_info(hwnd: HWND) -> WindowInfo {
 thread_local! {
     /// Where the button went down on a window of ours.
     static PRESSED: std::cell::Cell<Option<Point>> = const { std::cell::Cell::new(None) };
-    static UIA: Option<IUIAutomation> = unsafe {
+    static COM: () = unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
     };
+}
+
+/// COM is ready on this thread.
+fn com() {
+    COM.with(|_| ());
+}
+
+/// UI Automation. A program notices when it is asked: at the first `ElementFromHandle`, `ElementFromPoint` or `GetFocusedElement`
+/// that reaches one of its windows, Windows sends it WM_GETOBJECT, and a web engine (VS Code, Teams, a browser) then builds its
+/// accessibility tree. By what is asked then, at the latest by the Text pattern, it takes the caller for a screen reader: VS Code
+/// says "Screen Reader Optimized" and plays its sounds. So every call here is for a window that `Reads` lets through, there is no event handler (one
+/// on the desktop would reach every program), and the client exists only while a task runs.
+struct Client(IUIAutomation);
+// It is made in the multithreaded apartment, which every thread that uses it is in (`com`).
+unsafe impl Send for Client {}
+static UIA: std::sync::Mutex<Option<Client>> = std::sync::Mutex::new(None);
+
+fn uia() -> Option<IUIAutomation> {
+    com();
+    let mut client = UIA.lock().unwrap_or_else(|e| e.into_inner());
+    if client.is_none() {
+        *client = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok().map(Client);
+    }
+    client.as_ref().map(|c| c.0.clone())
 }
 
 fn role_name(id: i32) -> &'static str {
@@ -293,39 +316,37 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
 }
 
 fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
-    UIA.with(|uia| {
-        let Some(uia) = uia else { return Vec::new() };
-        unsafe {
-            let Ok(root) = uia.ElementFromHandle(hwnd) else { return Vec::new() };
-            let Ok(request) = uia.CreateCacheRequest() else { return Vec::new() };
-            for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
-                UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_AutomationIdPropertyId, UIA_ToggleToggleStatePropertyId,
-                UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
-                let _ = request.AddProperty(id);
-            }
-            let _ = request.SetTreeScope(TreeScope_Subtree);
-            // Only what is on screen, in the control view.
-            if let (Ok(view), Ok(onscreen)) = (uia.ControlViewCondition(), uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))) {
-                if let Ok(both) = uia.CreateAndCondition(&view, &onscreen) {
-                    let _ = request.SetTreeFilter(&both);
-                }
-            }
-            let Ok(cached) = root.BuildUpdatedCache(&request) else { return Vec::new() };
-            let texts = std::cell::Cell::new(0);
-            crate::core::tree::pick(cached, max_nodes, depth, |e| {
-                let Ok(children) = e.GetCachedChildren() else { return Vec::new() };
-                (0..children.Length().unwrap_or(0)).filter_map(|i| children.GetElement(i).ok()).collect()
-            }, |e| {
-                let mut element = cached_element(e);
-                // Without a picture the text of a field is only known from here. Each costs a call to the other program.
-                if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts.get() < 40 {
-                    texts.set(texts.get() + 1);
-                    element.value = text_of(e);
-                }
-                element
-            })
+    let Some(uia) = uia() else { return Vec::new() };
+    unsafe {
+        let Ok(root) = uia.ElementFromHandle(hwnd) else { return Vec::new() };
+        let Ok(request) = uia.CreateCacheRequest() else { return Vec::new() };
+        for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
+            UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_AutomationIdPropertyId, UIA_ToggleToggleStatePropertyId,
+            UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
+            let _ = request.AddProperty(id);
         }
-    })
+        let _ = request.SetTreeScope(TreeScope_Subtree);
+        // Only what is on screen, in the control view.
+        if let (Ok(view), Ok(onscreen)) = (uia.ControlViewCondition(), uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))) {
+            if let Ok(both) = uia.CreateAndCondition(&view, &onscreen) {
+                let _ = request.SetTreeFilter(&both);
+            }
+        }
+        let Ok(cached) = root.BuildUpdatedCache(&request) else { return Vec::new() };
+        let texts = std::cell::Cell::new(0);
+        crate::core::tree::pick(cached, max_nodes, depth, |e| {
+            let Ok(children) = e.GetCachedChildren() else { return Vec::new() };
+            (0..children.Length().unwrap_or(0)).filter_map(|i| children.GetElement(i).ok()).collect()
+        }, |e| {
+            let mut element = cached_element(e);
+            // Without a picture the text of a field is only known from here. Each costs a call to the other program.
+            if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts.get() < 40 {
+                texts.set(texts.get() + 1);
+                element.value = text_of(e);
+            }
+            element
+        })
+    }
 }
 
 /// The address bar and the tabs of a browser window, never anything of its pages.
@@ -740,6 +761,11 @@ impl Desktop for WinDesktop {
         &self.0
     }
 
+    fn stops_reading(&self) {
+        self.0.end();
+        UIA.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
     fn may_ask_front(&self) -> bool {
         self.0.may(&self.foreground(), || web(unsafe { GetForegroundWindow() }))
     }
@@ -765,12 +791,13 @@ impl Desktop for WinDesktop {
         if !self.0.may(&self.window_at(p), || web(root)) {
             return None;
         }
-        UIA.with(|uia| unsafe {
-            let e = uia.as_ref()?.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
+        let uia = uia()?;
+        unsafe {
+            let e = uia.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
             // The overlay is no part of what the agent sees.
             let own = e.CurrentProcessId().is_ok_and(|pid| pid as u32 == GetCurrentProcessId());
             (!own).then(|| current_element(&e))
-        })
+        }
     }
 
     fn focused(&self) -> Option<Element> {
@@ -778,11 +805,14 @@ impl Desktop for WinDesktop {
         if !self.may_ask_front() {
             return None;
         }
-        UIA.with(|uia| unsafe { uia.as_ref()?.GetFocusedElement().ok().map(|e| current_element(&e)) })
+        let uia = uia()?;
+        unsafe { uia.GetFocusedElement() }.ok().map(|e| current_element(&e))
     }
 
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
-        self.may_ask_front().then(|| tree(unsafe { GetForegroundWindow() }, max_nodes, depth))
+        // The same window is asked about and read, also when another one comes to the front meanwhile.
+        let front = unsafe { GetForegroundWindow() };
+        (self.may_ask_front() && front == unsafe { GetForegroundWindow() }).then(|| tree(front, max_nodes, depth))
     }
 
     fn move_to(&mut self, p: Point) {
@@ -863,31 +893,29 @@ impl Desktop for WinDesktop {
     }
 
     fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> {
-        UIA.with(|uia| {
-            let uia = uia.as_ref()?;
-            windows.iter().copied().find(|w| {
-                let shows = |found: &(Vec<IUIAutomationElement>, Vec<IUIAutomationElement>)| found.0.iter().any(|e| text_of(e).is_some_and(|v| crate::core::open::same_page(&v, page)));
-                let Some(parts) = browser_parts(uia, HWND(*w as _)) else { return false };
+        let uia = &uia()?;
+        windows.iter().copied().find(|w| {
+            let shows = |found: &(Vec<IUIAutomationElement>, Vec<IUIAutomationElement>)| found.0.iter().any(|e| text_of(e).is_some_and(|v| crate::core::open::same_page(&v, page)));
+            let Some(parts) = browser_parts(uia, HWND(*w as _)) else { return false };
+            if shows(&parts) {
+                return true;
+            }
+            // Which address another tab has is not known without going there; its name is, if PKM opened it before.
+            let selection = |e: &IUIAutomationElement| unsafe { e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) }.ok();
+            let named: Vec<&IUIAutomationElement> = parts.1.iter().filter(|e| !title.is_empty() && unsafe { e.CurrentName() }.is_ok_and(|n| n.to_string().starts_with(title))).collect();
+            let (&[tab], Some(before)) = (named.as_slice(), parts.1.iter().find(|e| selection(e).is_some_and(|s| unsafe { s.CurrentIsSelected() }.is_ok_and(|b| b.as_bool())))) else { return false };
+            if selection(tab).is_none_or(|s| unsafe { s.Select() }.is_err()) {
+                return false;
+            }
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(80));
                 if shows(&parts) {
                     return true;
                 }
-                // Which address another tab has is not known without going there; its name is, if PKM opened it before.
-                let selection = |e: &IUIAutomationElement| unsafe { e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) }.ok();
-                let named: Vec<&IUIAutomationElement> = parts.1.iter().filter(|e| !title.is_empty() && unsafe { e.CurrentName() }.is_ok_and(|n| n.to_string().starts_with(title))).collect();
-                let (&[tab], Some(before)) = (named.as_slice(), parts.1.iter().find(|e| selection(e).is_some_and(|s| unsafe { s.CurrentIsSelected() }.is_ok_and(|b| b.as_bool())))) else { return false };
-                if selection(tab).is_none_or(|s| unsafe { s.Select() }.is_err()) {
-                    return false;
-                }
-                for _ in 0..10 {
-                    std::thread::sleep(Duration::from_millis(80));
-                    if shows(&parts) {
-                        return true;
-                    }
-                }
-                // Another page by now: back to the tab that was there.
-                let _ = selection(before).map(|s| unsafe { s.Select() });
-                false
-            })
+            }
+            // Another page by now: back to the tab that was there.
+            let _ = selection(before).map(|s| unsafe { s.Select() });
+            false
         })
     }
 
@@ -977,7 +1005,7 @@ impl Desktop for WinDesktop {
 
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
         let (file, argument) = (HSTRING::from(file), argument.map(HSTRING::from));
-        UIA.with(|_| ()); // COM is ready on this thread.
+        com();
         let mut info = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI, lpVerb: w!("open"),
             lpFile: PCWSTR(file.as_ptr()), lpParameters: argument.as_ref().map_or(PCWSTR::null(), |a| PCWSTR(a.as_ptr())), nShow: SW_SHOWNORMAL.0, ..Default::default() };
         unsafe {
@@ -1176,7 +1204,7 @@ fn unseen_why(h: HWND, clicks: bool) -> Option<String> {
 /// Our windows come along to the virtual desktop the user is on.
 fn to_this_desktop() {
     unsafe {
-        UIA.with(|_| ()); // COM is ready on this thread.
+        com();
         let Ok(desktops) = CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) else { return };
         let Ok(id) = desktops.GetWindowDesktopId(GetForegroundWindow()) else { return };
         for w in WINDOWS.iter().map(|w| HWND(w.load(Ordering::SeqCst) as _)).filter(|w| !w.0.is_null()) {

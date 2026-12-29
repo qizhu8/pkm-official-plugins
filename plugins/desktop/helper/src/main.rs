@@ -948,7 +948,8 @@ fn probe(shared: &Shared, p: &Value) -> Value {
         shared.overlay.make_way(&[at]);
         let info = desktop.window_at(at);
         let readable = !policy::blind(info.pid) && allowed(&info);
-        if readable {
+        // `later`: another window will be there by then.
+        if readable && pt["later"] != true {
             desktop.reads().choose(&info);
         }
         let mut window = serde_json::to_value(shown(info)).unwrap_or(Value::Null);
@@ -1315,7 +1316,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 s.handed = false;
             }
             shared.quit();
-            lock(&shared.desktop).reads().end();
+            lock(&shared.desktop).stops_reading();
             let back = if back { shared.put_back() } else { 0 };
             Ok(json!({ "ended": true, "putBack": back }))
         }
@@ -1422,6 +1423,7 @@ impl Desktop for SimBox {
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
+    fn stops_reading(&self) { self.0.stops_reading() }
     fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
     fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
     fn move_to(&mut self, p: Point) { self.0.move_to(p) }

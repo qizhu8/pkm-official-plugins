@@ -822,12 +822,14 @@ export class DesktopTask {
   private callsBefore = 0;
   /** After the last row: whether they are all in the tool's list (verify.ts). */
   verify: (() => Promise<void>) | null = null;
+  /** Something was sent for this item, or may have been. */
+  get submitted() { return !!this.current?.sending || !!this.current?.pressed || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))); }
   /** What came of the item. Whether the job goes on. */
   async itemEnds(state: ItemState, note: string): Promise<boolean> {
     const job = this.record.job;
     if (!job || this.item < 0 || job.only !== undefined) return false;
     // What the user allowed was sent, or may have been: whatever the model says, that is no plain failure to be done again.
-    if (state === "failed" && (this.current?.sending || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))))) state = "check";
+    if (state === "failed" && this.submitted) state = "check";
     Object.assign(job.items[this.item], { state, calls: (job.items[this.item].calls ?? 0) + this.record.usage.calls - this.callsBefore, ...(note ? { note: clean(note, 200) } : {}) });
     delete job.items[this.item].sending;
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
@@ -1215,8 +1217,11 @@ export class DesktopTask {
     await this.blind.more();
     // What is under each pointer action, and what receives typing.
     const pointerIndex = resolved.actions.map((a, i) => (typeof a.x === "number" && a.type !== "annotate" ? i : -1)).filter(i => i >= 0);
+    // What is there now is meant only as long as no step before brings another window there.
+    const at = (so: (a: (typeof resolved.actions)[number]) => boolean) => { const i = resolved.actions.findIndex(so); return i < 0 ? Infinity : i; };
+    const turns = at(a => a.type === "focus_app" || a.type === "open"), keys = at(a => a.type === "type" || a.type === "keypress"), stays = Math.min(turns, at(a => typeof a.x === "number"));
     const probe = await this.link.request<{ targets: Probe[]; focused: Probe["element"]; foreground: Probe["window"] }>("probe",
-      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space })), keys: resolved.actions.some(a => a.type === "type" || a.type === "keypress") }).catch(() => ({ targets: [], focused: null, foreground: null }));
+      { points: pointerIndex.map(i => ({ x: resolved.actions[i].x, y: resolved.actions[i].y, space: resolved.actions[i].space, ...(i > turns ? { later: true } : {}) })), keys: keys < stays }).catch(() => ({ targets: [], focused: null, foreground: null }));
     const probes: Array<Probe | null> = resolved.actions.map((_, i) => { const k = pointerIndex.indexOf(i); return k >= 0 ? probe.targets[k] ?? null : null; });
     const openings = await Promise.all(actions.flatMap(a => a.type === "open" ? [this.link.request<Opening>("open.check", { app: a.app, target: a.target }).catch((e: Error): Opening => ({ level: "refused", why: e.message }))] : []));
     const verdict = of.reviewed ? { level: "ok" as const, open: undefined } as unknown as Review : review(actions as ActionV2[], intent, probes, probe.focused, probe.foreground ?? frame.foreground, openings, of.more);
