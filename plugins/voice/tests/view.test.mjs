@@ -155,11 +155,12 @@ async function withNatural(t, { more, card, answer = { ok: true }, locale = "en-
   return w;
 }
 test("understanding with a graphics card: one short row that is recommended, one for the clean-up with the user's wishes; without a card neither", { skip: needsBrowser }, async t => {
-  const card = { by: "Qwen", licence: "Apache-2.0", licenceUrl: "https://x.example/l", source: "https://x.example/s", languages: ["zh", "en"], bytes: 2.5e9, megabytes: 2487, card: { there: true, needGb: 4 } }, sets = [];
+  const card = { by: "Qwen", licence: "Apache-2.0", licenceUrl: "https://x.example/l", source: "https://x.example/s", languages: ["zh", "en"], bytes: 2.5e9, megabytes: 2487, card: { there: true, needGb: 4 } }, sets = [], used = [];
   const open = (there, installed, more = {}) => openView(t, ui, { width: 420, ...more, capability: (c, method, args) => {
     if (c === "pkm.setup") return { steps: [] };
     if (method === "set") { sets.push(args); return { ...STATES.windows, settings: { ...STATES.windows.settings, ...args } }; }
-    const models = { possible: true, offer: false, system: null, models: [{ ...MODEL, installed: true, inUse: !installed, helps: installed }, { ...MODEL, id: "sense-voice", installed: true, inUse: false }, { ...card, id: "qwen3-asr", use: "listen", name: "Qwen3-ASR 1.7B (8 bit)", installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "gemma-4", use: "write", name: "Gemma 4 E4B (4 bit)", megabytes: 4221, installed, inUse: installed, card: { there, needGb: 4 } }] };
+    if (method === "models.use") used.push(args);
+    const models = { possible: true, offer: false, system: null, models: [{ ...MODEL, installed: true, inUse: !installed, helps: installed }, { ...MODEL, id: "sense-voice", installed: true, inUse: false }, { ...card, id: "qwen3-asr", use: "listen", name: "Qwen3-ASR 1.7B (8 bit)", installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "gemma-4", use: "write", name: "Gemma 4 E4B (4 bit)", megabytes: 4221, installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "qwen4-35b", use: "think", name: "Qwen4 35B-A3B (4 bit)", megabytes: 35_190, installed, inUse: installed, card: { there, needGb: 23 } }] };
     return method === "models" ? models : method === "chats" ? { chats: [] } : { ...STATES.windows, ...models };
   } });
   const fresh = await open(true, false), row = fresh.locator('#listens li[data-model="qwen3-asr"]');
@@ -169,6 +170,7 @@ test("understanding with a graphics card: one short row that is recommended, one
   assert.equal(await fresh.getByRole("button", { name: "Hear it" }).count(), 0, "there is nothing to hear");
   assert.match(await fresh.locator("#writes").innerText(), /Put right what was heard[\s\S]*Nothing leaves this computer[\s\S]*Get it \(4\.2 GB\)/);
   assert.equal(await fresh.locator("#wishesRow").isVisible(), false);
+  assert.match(await fresh.locator("#thinks").innerText(), /Think on this computer[\s\S]*Only what PKM passes on for you leaves this computer[\s\S]*Get it \(35\.2 GB\)/);
   const here = await open(true, true);
   assert.deepEqual(await here.locator("#listens > li[data-model]").evaluateAll(all => all.map(e => e.dataset.model)), ["qwen3-asr", MODEL.id], "the two that work together; the rest is behind one line");
   await here.locator("#more > summary").click();
@@ -176,9 +178,12 @@ test("understanding with a graphics card: one short row that is recommended, one
   await here.waitForTimeout(50);
   assert.deepEqual(sets, [{ wishes: "Write pkm as PKM." }]);
   assert.equal(await here.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await here.locator("#thinks").getByRole("button", { name: "Stop using it" }).click();
+  await here.waitForTimeout(50);
+  assert.deepEqual(used, [{ id: "qwen4-35b", on: false }]);
   const none = await open(false, false);
   await none.locator("#listens li").first().waitFor();
-  assert.doesNotMatch(await none.locator("body").innerText(), /Better at Chinese|Put right what was heard/);
+  assert.doesNotMatch(await none.locator("body").innerText(), /Better at Chinese|Put right what was heard|Think on this computer/);
 });
 
 test("natural voices, before the download: heard first; a card that cannot do it is one sentence and no download", { skip: needsBrowser }, async t => {

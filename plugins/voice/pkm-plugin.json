@@ -14,6 +14,10 @@
     "capabilities": {
       "pkm.speech": 1,
       "pkm.voice": 1,
+      "pkm.model": {
+        "major": 1,
+        "multi": true
+      },
       "pkm.setup": {
         "major": 1,
         "multi": true
@@ -325,12 +329,43 @@
               "en": "Gemma 4 E4B (needs a graphics card)",
               "zh-hans": "Gemma 4 E4B（需要显卡）"
             },
-            "downloadBytes": 4220609124,
+            "downloadBytes": 4220667098,
             "diskBytes": 4270000000,
             "seconds": 600,
             "description": {
               "en": "By Google, Apache-2.0. Needs a graphics card with 4 GB of free memory.",
               "zh-hans": "Google，Apache-2.0。需要显卡有 4 GB 空闲显存。"
+            }
+          }
+        ]
+      },
+      {
+        "id": "think",
+        "kind": "download",
+        "required": false,
+        "title": {
+          "en": "Think on this computer (optional)",
+          "zh-hans": "在这台电脑上思考（可选）"
+        },
+        "description": {
+          "en": "A language model on your graphics card answers when you talk with PKM, instead of one in the cloud. From huggingface.co and PKM's own plugin repository on GitHub, checked against fixed checksums.",
+          "zh-hans": "你和 PKM 说话时，由你显卡上的语言模型来回答，不用云端的模型。来自 huggingface.co 和 PKM 在 GitHub 上的插件仓库，并按固定的校验和检查。"
+        },
+        "seconds": 3600,
+        "cpu": "low",
+        "choices": [
+          {
+            "id": "qwen4-35b",
+            "title": {
+              "en": "Qwen4 35B (needs a big graphics card)",
+              "zh-hans": "Qwen4 35B（需要大显存的显卡）"
+            },
+            "downloadBytes": 35189558362,
+            "diskBytes": 35300000000,
+            "seconds": 3600,
+            "description": {
+              "en": "By Qwen, Alibaba Group, Apache-2.0. Needs a graphics card with 23 GB of free memory.",
+              "zh-hans": "通义千问（阿里巴巴），Apache-2.0。需要显卡有 23 GB 空闲显存。"
             }
           }
         ]
@@ -476,18 +511,18 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "277f8124123c5a0bc8a1219bb9ce21c85b52aebb8907ce81cf7866e6099a7c65",
-    "dist/index.js": "003c1ec32bb6bf47a2b39e99f40c5274e86e1af382bbd0d828a418a6669d58fa",
+    "dist/index.js": "8d5ed6b6268f60e44c057599a94e79acbcdef315d070ae1327d0fc9256fa7cd4",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
-    "ui/app.js": "b9883cf5de84f94134ade4cb12c2f41529cd08fc9a02e1ddc7efb806bb1c080e",
+    "ui/app.js": "be987b29b5b0caadee70ace957c2eae7b3e46817c9cd0c39e8d60413a50f8b7b",
     "ui/call-ask.js": "34a6d6676282a1598f76867eb1dad6b46cc9f3bae6793cff2c0685303a7ea6f6",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "a367701a3cf4919e631fd2eda8942f3614ea182725c5a8531711430fda7e9109",
     "ui/call.js": "55a89f99d1729ada2887632a0da076c954bca772208022b33fec07af5dfdd0d6",
-    "ui/index.html": "9a9e88ad20370491787e7029c52fe42c3e393af66c573d05abd06e0d0385f925",
-    "ui/locales/en.js": "9fda6ffe3e4e8a49d168991f0fa350084e0aca7f0b41d7cdbdc682870072a6c2",
-    "ui/locales/zh-hans.js": "55cf3484d91da5a96c81da854ac52ada16d176fb9a41c83feb1e91e28463815e",
-    "ui/models.js": "e9ffd7159ce6a02d709ae5cbe645f7e1024acca206a95d150995f73a61175131",
+    "ui/index.html": "5bb5e88828652c1375164a165efe4b4b9736ec4c3ba136629bcf84a9126db6ce",
+    "ui/locales/en.js": "0484dc2744df028c64d0a5bfe38be436cf7536f5567e430979a8809e7c0772ec",
+    "ui/locales/zh-hans.js": "84d632a0cffeb8e5f5b81fc5d9e776a4b30b47a5ba42bc9d064949d825a79561",
+    "ui/models.js": "96be099f30f8aec4c3798fbb8c2f04e46cc26987413a5ff69a68af2cf091796c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

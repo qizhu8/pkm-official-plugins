@@ -12,7 +12,7 @@ import type { Lang } from "./core/language.js";
 import type { Paths } from "./engine/main.js";
 
 export interface PartFile { name: string; url: string; bytes: number; sha256: string; /** A package (.tgz): these files are taken out of it, the package itself is not kept. */ unpack?: RegExp }
-export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "nemotron" | "tts" | "supertonic" | "natural" | "qwen3tts" | "voxcpm2" | "qwen3asr" | "writer" | "gemma4"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
+export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "nemotron" | "tts" | "supertonic" | "natural" | "qwen3tts" | "voxcpm2" | "qwen3asr" | "writer" | "gemma4" | "qwen4"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
 
 const hf = (repo: string, revision: string) => (name: string, bytes: number, sha256: string, from = name): PartFile => ({ name, bytes, sha256, url: `https://huggingface.co/${repo}/resolve/${revision}/${from}` });
 const RUNTIME = "2.0.4";
@@ -31,10 +31,12 @@ const NATURAL: Record<string, [bytes: number, sha256: string]> = {
 };
 /** Our own build of llama.cpp, for the clean-up. */
 const WRITER: Record<string, [bytes: number, sha256: string]> = {
-  "linux-x64": [4_913_348, "4a775504b4e213b33ca3d6f6373b11fcb89a33952f1903b6c6365bba797fd4ab"],
-  "win-x64": [4_799_152, "70834cb5b65c1236cb493a4a64850d2cd6e5d3965d810f32b4d6b42c2a3d98bb"],
+  "linux-x64": [4_971_278, "fe2e87ace3e058bf8265338d2e5260bac60fcf01283515f0423486e8cc16e568"],
+  "win-x64": [4_858_467, "1fec14e47f4e06867bcd35c3c2dd9dcaa198ed8a5996ca6aa09decec32e23688"],
 };
-const WRITER_VERSION = "1";
+const WRITER_VERSION = "2";
+/** The first one can put right, but not think. */
+const WRITER_BEFORE = ["1"];
 export const NATURAL_VERSION = "2";
 /** The programs that can do it too: the first one can speak, but not listen. */
 const NATURAL_BEFORE = ["1"];
@@ -49,6 +51,7 @@ const matcha = hf("csukuangfj/matcha-icefall-zh-en", "fbe59d77057428c32111d5f3ea
 const vocoder = hf("csukuangfj/sherpa-onnx-vocoders", "ba83e216a24b2b756cccd01291cbd9953ba46079");
 const gguf = hf("audio-cpp/audio.cpp-gguf", "b0cc520b36ebcf0434a97184224a670677379895");
 const gemma = hf("unsloth/gemma-4-E4B-it-qat-GGUF", "8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265");
+const qwen4 = hf("unsloth/Qwen4-35B-A3B-GGUF", "e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda");
 const words = hf("csukuangfj/kokoro-multi-lang-v1_1", "ab6064781289267ddf04cba00aeb701911449da0");
 
 export const platformOf = (platform = process.platform, arch = process.arch) => `${platform === "win32" ? "win" : platform}-${arch}`;
@@ -101,16 +104,20 @@ export function catalog(platform = platformOf()): Part[] {
     ...(writer ? [{ id: "writer" as const, version: `${WRITER_VERSION}-${platform}`, name: "llama.cpp b13793, built by PKM", licence: "MIT", source: "https://github.com/ggml-org/llama.cpp",
       files: [{ name: "writer.tgz", url: ours(`pkm-writer-${WRITER_VERSION}`), bytes: writer[0], sha256: writer[1], unpack: /pkm-writer(?:\.exe)?$|LICENSE/ }] },
     { id: "gemma4" as const, version: "e4b-qat-2026-06", name: "Gemma 4 E4B (4 bit)", licence: "Apache-2.0", source: "https://huggingface.co/google/gemma-4-E4B-it", files: [
-      gemma("model.gguf", 4215695776, "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3", "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf")] }] : []),
+      gemma("model.gguf", 4215695776, "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3", "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf")] },
+    // The second file is found by its name.
+    { id: "qwen4" as const, version: "35b-a3b-q4-2026-12", name: "Qwen4 35B-A3B (4 bit)", licence: "Apache-2.0", source: "https://huggingface.co/Qwen/Qwen4-35B-A3B", files: [
+      qwen4("model-00001-of-00002.gguf", 23_664_328_800, "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"),
+      qwen4("model-00002-of-00002.gguf", 11_520_258_240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf")] }] : []),
     { id: "vad", version: "silero-5", name: "Silero VAD", licence: "MIT", source: "https://github.com/snakers4/silero-vad", files: [
       silero("model.onnx", 2_243_022, "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808", "onnx/model.onnx")] },
   ];
 }
-/** `write`: puts right what was heard. */
-export type Use = "voice" | "listen" | "write";
+/** `write`: puts right what was heard. `think`: answers as the manager. */
+export type Use = "voice" | "listen" | "write" | "think";
 /** A model the user can choose. The first of each use is the default. */
 export interface Model {
-  id: "x-asr" | "sense-voice" | "parakeet" | "nemotron" | "qwen3-asr" | "gemma-4" | "matcha" | "supertonic" | "qwen3-tts" | "voxcpm2"; use: Use;
+  id: "x-asr" | "sense-voice" | "parakeet" | "nemotron" | "qwen3-asr" | "gemma-4" | "qwen4-35b" | "matcha" | "supertonic" | "qwen3-tts" | "voxcpm2"; use: Use;
   /** What it understands or speaks, the most asked for first. */
   languages: Lang[];
   part: Part["id"]; by: string; licenceUrl: string;
@@ -139,11 +146,12 @@ export const MODELS: readonly Model[] = [
   { id: "voxcpm2", use: "voice", part: "voxcpm2", by: "OpenBMB", licenceUrl: "https://huggingface.co/openbmb/VoxCPM2#limitations", limits: true, languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"],
     card: { family: "voxcpm2", needMb: 4000, options: { retry_badcase: "false" } } },
   { id: "gemma-4", use: "write", part: "gemma4", by: "Google", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en"], card: { family: "gemma4", needMb: 3000, options: {} } },
+  { id: "qwen4-35b", use: "think", part: "qwen4", by: "Qwen, Alibaba Group", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en"], card: { family: "qwen4", needMb: 22_700, options: {} } },
 ];
 /** The models there are for this kind of computer. */
 export const offered = (platform = platformOf()) => { const parts = catalog(platform); return MODELS.filter(m => parts.some(p => p.id === m.part)); };
 /** Our program that runs it on the card. */
-const programOf = (m: Model): Part["id"] => m.use === "write" ? "writer" : "natural";
+const programOf = (m: Model): Part["id"] => m.use === "write" || m.use === "think" ? "writer" : "natural";
 export const modelOf = (id: unknown) => MODELS.find(m => m.id === id);
 export const partsOf = (m: Model, platform = platformOf()) => catalog(platform).filter(p => m.card ? p.id === programOf(m) || p.id === m.part : p.id === "runtime" || p.id === m.part || m.use === "listen" && p.id === "vad");
 /** Whether there is a runtime for this kind of computer at all. */
@@ -157,13 +165,13 @@ export function pathsFor(ctx: PluginContext, m: Model): Paths | null {
 /** The program and the weights of a voice for the graphics card, when both are there. */
 export function naturalFor(ctx: PluginContext, m: Model): { program: string; model: string } | null {
   const own = partsOf(m).find(p => p.id === m.part), program = programFor(ctx, m);
-  return m.card && own && program && installed(ctx, own) ? { program, model: path.join(folderOf(ctx, own), "model.gguf") } : null;
+  return m.card && own && program && installed(ctx, own) ? { program, model: path.join(folderOf(ctx, own), own.files[0].name) } : null;
 }
 /** The program for it that is here. */
 export function programFor(ctx: PluginContext, m: Model): string | null {
   const now = partsOf(m).find(p => p.id === programOf(m));
   if (!now) return null;
-  const all = [now, ...(m.use === "voice" ? NATURAL_BEFORE.map(v => ({ ...now, version: now.version.replace(/^\d+/, v) })) : [])], here = all.find(p => installed(ctx, p));
+  const all = [now, ...(m.use === "voice" ? NATURAL_BEFORE : m.use === "write" ? WRITER_BEFORE : []).map(v => ({ ...now, version: now.version.replace(/^\d+/, v) }))], here = all.find(p => installed(ctx, p));
   return here ? programIn(ctx, here) : null;
 }
 /** What has to be fetched for it. */

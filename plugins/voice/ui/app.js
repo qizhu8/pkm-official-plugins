@@ -125,6 +125,7 @@
   VoiceModels.mount($("voices"), "voice");
   VoiceModels.mount($("listens"), "listen");
   VoiceModels.mount($("writes"), "write");
+  VoiceModels.mount($("thinks"), "think");
   VoiceModels.watch(s => { models = s.models; rows(); });
   $("wishes").onchange = () => save({ wishes: $("wishes").value });
   PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });

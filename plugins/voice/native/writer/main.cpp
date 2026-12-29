@@ -1,14 +1,18 @@
-// The small language model of PKM's Voice plugin: a heard sentence comes in, a better written one goes out. No network, no
-// files but the model. Messages both ways as in ../main.cpp: [u32 total][u32 json length][json], little endian.
-//   in   devices | load {model, device, compiled?} | write {n, before, text, after, most} | hush {n}
-//   out  devices {list} | ready {ms} | failed {message} | written {n, text, ms, whole} | error {n, message}
+// The language models of PKM's Voice plugin: a heard sentence comes in, a better written one goes out; or the next step of the
+// manager in a call, held to a grammar. No network, no files but the model. Messages both ways as in ../main.cpp: [u32 total][u32 json length][json], little endian.
+//   in   devices | load {model, device, compiled?, context?} | write {n, before, text, after, most} | think {n, parts, grammar, most} | hush {n}
+//   out  devices {list} | ready {ms} | failed {message} | part {n, text} | written {n, text, ms, whole, tokens?, read?, kept?, first?} | error {n, message}
+// A part of `think` is {text, sign?, mark?}: only a `sign` may have signs for the model in it; what is before a `mark` will come again.
 // `before` (the instructions) stays in the card's memory from one sentence to the next. Everything ends when stdin does.
 #include "loader.h"
 #include <nlohmann/json.hpp>
 #include <llama.h>
 #include <ggml-backend.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <memory>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -90,7 +94,8 @@ static void devices() {
     send({{"ev", "devices"}, {"list", list}});
 }
 
-static const int CONTEXT = 4096, BATCH = 512;
+static int CONTEXT = 4096;
+static const int BATCH = 512;
 static llama_model * model;
 static llama_context * ctx;
 static llama_sampler * greedy;
@@ -110,6 +115,7 @@ static void load(const json & m) {
     model = llama_model_load_from_file(m.value("model", "").c_str(), p);
     if (!model) throw std::runtime_error("the model could not be loaded");
     llama_context_params c = llama_context_default_params();
+    CONTEXT = std::min(131072, std::max(1024, m.value("context", CONTEXT)));
     // The whole past stays, so that only the last sentence has to be taken out again.
     c.n_ctx = CONTEXT; c.n_batch = BATCH; c.n_ubatch = BATCH; c.n_threads = c.n_threads_batch = m.value("threads", 4); c.swa_full = true; c.no_perf = true;
     ctx = llama_init_from_model(model, c);
@@ -164,6 +170,117 @@ static void write(const json & m) {
     send({{"ev", "written"}, {"n", n}, {"text", text}, {"whole", whole}, {"ms", ms_since(began)}});
 }
 
+/// Some models cannot forget only the end of what they read. So the whole state is kept at the places up to which a later prompt will be the same.
+struct Mark { std::vector<llama_token> tokens; std::vector<uint8_t> state; };
+static std::deque<Mark> marks;
+static const size_t MOST_MARKS = 6;
+/// All that is in memory now, the answer too.
+static std::vector<llama_token> past;
+
+static bool starts_with(const std::vector<llama_token> & all, const std::vector<llama_token> & head) {
+    return head.size() <= all.size() && std::equal(head.begin(), head.end(), all.begin());
+}
+static void remember(const std::vector<llama_token> & head) {
+    for (const Mark & k : marks) if (k.tokens == head) return;
+    Mark k; k.tokens = head;
+    k.state.resize(llama_state_seq_get_size(ctx, 0));
+    if (llama_state_seq_get_data(ctx, k.state.data(), k.state.size(), 0) != k.state.size()) return;
+    marks.push_back(std::move(k));
+    if (marks.size() > MOST_MARKS) marks.pop_front();
+}
+/// How much of `want` is in memory already; the rest of the memory is empty then.
+static size_t rewind(const std::vector<llama_token> & want) {
+    if (past.size() < want.size() && starts_with(want, past)) return past.size();
+    llama_memory_clear(llama_get_memory(ctx), true);
+    auto best = marks.end();
+    for (auto k = marks.begin(); k != marks.end(); k++) if (k->tokens.size() < want.size() && starts_with(want, k->tokens) && (best == marks.end() || k->tokens.size() > best->tokens.size())) best = k;
+    if (best == marks.end()) return 0;
+    Mark used = std::move(*best);
+    marks.erase(best);
+    if (llama_state_seq_set_data(ctx, used.state.data(), used.state.size(), 0) != used.state.size()) { llama_memory_clear(llama_get_memory(ctx), true); return 0; }
+    marks.push_back(std::move(used));
+    return marks.back().tokens.size();
+}
+/// The likeliest word the grammar allows. Mostly the likeliest of all is allowed: then only that one is looked at.
+static llama_token pick(llama_sampler * grammar) {
+    const float * logits = llama_get_logits_ith(ctx, -1);
+    const int size = llama_vocab_n_tokens(llama_model_get_vocab(model));
+    const llama_token top = llama_token(std::max_element(logits, logits + size) - logits);
+    llama_token_data one{top, 1.0f, 0.0f};
+    llama_token_data_array few{&one, 1, -1, false};
+    llama_sampler_apply(grammar, &few);
+    if (few.size == 1 && one.logit != -INFINITY) return top;
+    std::vector<llama_token_data> all(static_cast<size_t>(size));
+    for (int i = 0; i < size; i++) all[size_t(i)] = {i, logits[i], 0.0f};
+    llama_token_data_array every{all.data(), all.size(), -1, false};
+    llama_sampler_apply(grammar, &every);
+    const auto best = std::max_element(every.data, every.data + every.size, [](const auto & a, const auto & b) { return a.logit < b.logit; });
+    if (best->logit == -INFINITY) throw std::runtime_error("nothing fits the grammar");
+    return best->id;
+}
+static size_t whole_letters(const std::string & s) {
+    size_t n = s.size();
+    for (size_t back = 1; back <= 3 && back <= n; back++) {
+        const auto c = static_cast<unsigned char>(s[n - back]);
+        if ((c & 0xC0) == 0x80) continue;
+        const size_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+        return need > back ? n - back : n;
+    }
+    return n;
+}
+static void think(const json & m) {
+    const auto began = Clock::now();
+    const std::string n = m.value("n", "");
+    if (!ctx) throw std::runtime_error("nothing is loaded");
+    const llama_vocab * v = llama_model_get_vocab(model);
+    std::vector<llama_token> want;
+    std::vector<size_t> stops;
+    for (const json & p : m.at("parts")) {
+        const std::string text = p.value("text", "");
+        std::vector<llama_token> some(text.size() + 8);
+        const int k = llama_tokenize(v, text.data(), int(text.size()), some.data(), int(some.size()), want.empty(), p.value("sign", false));
+        if (k < 0) throw std::runtime_error("the text is too long");
+        want.insert(want.end(), some.begin(), some.begin() + k);
+        if (p.value("mark", false)) stops.push_back(want.size());
+    }
+    const int most = m.value("most", 400);
+    if (want.empty() || want.size() + size_t(most) + 8 > size_t(CONTEXT)) throw std::runtime_error("the text is too long");
+    std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> grammar(llama_sampler_init_grammar(v, m.value("grammar", "").c_str(), "root"), llama_sampler_free);
+    if (!grammar) throw std::runtime_error("the grammar is wrong");
+    const size_t had = rewind(want);
+    std::string text;
+    size_t told = 0, made = 0;
+    int first = 0;
+    bool whole = false;
+    try {
+        size_t at = had;
+        past.assign(want.begin(), want.begin() + long(had));
+        for (size_t stop : stops) if (stop > at && stop < want.size()) {
+            std::vector<llama_token> some(want.begin() + long(at), want.begin() + long(stop));
+            feed(some, 0); at = stop; past.assign(want.begin(), want.begin() + long(at)); remember(past);
+        }
+        std::vector<llama_token> some(want.begin() + long(at), want.end());
+        feed(some, 0); past = want;
+        llama_synchronize(ctx);
+        first = ms_since(began);
+        for (; made < size_t(most) && !is_hushed(n); made++) {
+            llama_token t = pick(grammar.get());
+            if (llama_vocab_is_eog(v, t)) { whole = true; break; }
+            llama_sampler_accept(grammar.get(), t);
+            char piece[256];
+            const int k = llama_token_to_piece(v, t, piece, sizeof piece, 0, true);
+            if (k > 0) text.append(piece, size_t(k));
+            if (const size_t now = whole_letters(text); now > told) { send({{"ev", "part"}, {"n", n}, {"text", text.substr(told, now - told)}}); told = now; }
+            llama_batch b = llama_batch_get_one(&t, 1);
+            if (llama_decode(ctx, b)) throw std::runtime_error("the card did not do it");
+            past.push_back(t);
+        }
+    } catch (...) { llama_memory_clear(llama_get_memory(ctx), true); past.clear(); marks.clear(); throw; }
+    { std::lock_guard<std::mutex> g(lock); hushed.erase(n); }
+    save_compiled();
+    send({{"ev", "written"}, {"n", n}, {"text", text}, {"whole", whole}, {"tokens", made}, {"read", want.size()}, {"kept", had}, {"first", first}, {"ms", ms_since(began)}});
+}
+
 int main() {
 #ifdef _WIN32
     _setmode(0, _O_BINARY); _setmode(1, _O_BINARY);
@@ -184,8 +301,9 @@ int main() {
             if (op == "devices") devices();
             else if (op == "load") load(m);
             else if (op == "write") write(m);
+            else if (op == "think") think(m);
         } catch (const std::exception & e) {
-            if (op == "write") send({{"ev", "error"}, {"n", m.value("n", "")}, {"message", e.what()}});
+            if (op == "write" || op == "think") send({{"ev", "error"}, {"n", m.value("n", "")}, {"message", e.what()}});
             else { send({{"ev", "failed"}, {"message", e.what()}}); if (op == "load") std::_Exit(1); }
         }
     }

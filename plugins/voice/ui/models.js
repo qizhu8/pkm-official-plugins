@@ -55,8 +55,8 @@ window.VoiceModels = (() => {
     state = await call("models.remove", { id: m.id });
     await load();
   }
-  const use = async m => {
-    state = await call("models.use", { id: m.id });
+  const use = async (m, on = true) => {
+    state = await call("models.use", { id: m.id, ...(on ? {} : { on }) });
     void load();
     if (m.use === "voice") { const hint = await sample(); if (hint) PKM.toast(hint); }
   };
@@ -116,18 +116,19 @@ window.VoiceModels = (() => {
   }
 
   /** Works together with another one, and only on a graphics card. */
-  const better = m => (m.use === "listen" || m.use === "write") && !!m.card;
+  const better = m => m.use !== "voice" && !!m.card;
   function row(m, open) {
     const step = steps[m.use], other = step?.state === "running" && step.choice !== m.id, running = step?.state === "running" && step.choice === m.id, failed = step?.state === "failed" && step.choice === m.id && !(m.installed && (!m.card || m.inUse));
     const actions = running ? [el("span", { className: "pkm-muted", role: "status", textContent: typeof step.detail === "string" ? step.detail : step.detail?.[PKM.i18n.locale] ?? step.detail?.en ?? t("ca.wait") }), button(t("vo.stop"), async () => { await setup("cancel", { step: m.use }); await load(); })]
       : !m.installed ? [button(size(failed ? "vm.again" : "vm.get", m.megabytes), () => get(m))].map(b => Object.assign(b, { disabled: other, title: other ? t("vm.busy") : "" }))
-      : [m.inUse ? el("span", { className: "pkm-chip ok", textContent: t("vm.inUse") }) : button(t("vm.use"), () => use(m)), ...(m.system ? [] : [button(t("vm.remove"), () => remove(m))])];
+      : [m.inUse && m.use === "think" ? button(t("vm.stopUse"), () => use(m, false)) : m.inUse ? el("span", { className: "pkm-chip ok", textContent: t("vm.inUse") }) : button(t("vm.use"), () => use(m)), ...(m.system ? [] : [button(t("vm.remove"), () => remove(m))])];
     // Who speaks: at once for the voice in use, for the others with their details.
     const persons = m.installed && m.speakers?.length > 1 ? speakers(m) : null;
     const details = m.system ? [] : [el("details", { className: "vm-more", open: open.has(m.id) }, el("summary", { className: "pkm-muted", textContent: t("vm.details") }), ...(persons && !m.inUse ? [persons] : []),
       el("p", { textContent: and(m.languages.map(name)) }), el("p", { textContent: size("vm.model", m.megabytes, { name: m.name, by: m.by }) }), ...(m.card ? [el("p", { textContent: t("vm.card", { n: m.card.needGb }) })] : []),
       el("p", {}, `${t("vm.licence")}: ${m.licence} · `, link(m.licenceUrl)), el("p", {}, `${t("vm.source")}: `, link(m.source)))];
-    const item = el("li", {}, el("div", { className: "vm-text" }, el("strong", { textContent: m.system ? t("vm.system") : better(m) ? t(`vm.better.${m.use}`) : m.card ? m.name.split(/ (?:\d|\()/)[0] : short(m.languages) }), ...(better(m) ? [...(m.inUse || !m.card.there || m.use === "write" ? [] : [el("span", {}, el("span", { className: "pkm-chip ok", textContent: t("vm.recommended") }))]), el("small", { className: "pkm-muted", textContent: t(`vm.better.${m.use}.text`) })] : m.card ? [el("small", { className: "pkm-muted", textContent: short(m.languages) })] : []), ...(m.system ? [el("small", { className: "pkm-muted", textContent: m.languages.length ? short(m.languages) : "" })] : []),
+    const item = el("li", {}, el("div", { className: "vm-text" }, el("strong", { textContent: m.system ? t("vm.system") : better(m) ? t(`vm.better.${m.use}`) : m.card ? m.name.split(/ (?:\d|\()/)[0] : short(m.languages) }), ...(better(m) ? [...(m.inUse || !m.card.there || m.use !== "listen" ? [] : [el("span", {}, el("span", { className: "pkm-chip ok", textContent: t("vm.recommended") }))]), el("small", { className: "pkm-muted", textContent: t(`vm.better.${m.use}.text`) })] : m.card ? [el("small", { className: "pkm-muted", textContent: short(m.languages) })] : []), ...(m.system ? [el("small", { className: "pkm-muted", textContent: m.languages.length ? short(m.languages) : "" })] : []),
+      ...(m.use === "think" && m.inUse ? [el("span", {}, el("span", { className: "pkm-chip ok", textContent: t("vm.inUse") }))] : []),
       ...(m.helps ? [el("small", { className: "pkm-muted", textContent: t("vm.helps") })] : []),
       ...(m.rough ? [el("small", { className: "pkm-muted", textContent: t("vm.rough") })] : []),
       ...(notes[m.id] ? [el("p", { className: "pkm-form-note warn", role: "alert", textContent: say(notes[m.id]) })] : []),
@@ -148,7 +149,7 @@ window.VoiceModels = (() => {
         fold.firstChild.onclick = () => { list.more = !fold.open; };
         return el("li", {}, fold);
       };
-      box.replaceChildren(...now.map(m => row(m, open)), ...(rest.length ? [more()] : []), ...(state.possible || use === "write" ? [] : [el("li", { className: "pkm-muted", textContent: t("vo.local.none") })]));
+      box.replaceChildren(...now.map(m => row(m, open)), ...(rest.length ? [more()] : []), ...(state.possible || use === "write" || use === "think" ? [] : [el("li", { className: "pkm-muted", textContent: t("vo.local.none") })]));
     } };
     box.classList.add("vm-list");
     lists.push(list); list.paint();

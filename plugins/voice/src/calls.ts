@@ -36,7 +36,7 @@ export function lookOf(raw: unknown): Look {
   return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
 }
 interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean; /** The model behind it; a room has none of its own. */ brain?: Brain }
-export interface CallsDeps { /** His other computer that hears him, by name; null: this one. */ heard?(): string | null; tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number; joinMs?: number }
+export interface CallsDeps { /** A call began or ended. */ changed?(active: boolean): void; /** His other computer that hears him, by name; null: this one. */ heard?(): string | null; tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number; joinMs?: number }
 
 /** One sentence to try the microphone with: its words go back to the page while it is spoken, as in a call, and nothing is kept. */
 class Try {
@@ -231,7 +231,7 @@ export class Calls {
       page.send({ t: "refused-call", reason: error instanceof CallError || error instanceof PkmCallError ? error.reason ?? "other" : "other" });
     } finally { this.starting = false; }
   }
-  private changed() { void this.ctx.publish("voice.call", { active: !!this.active }, { durable: false }).catch(() => undefined); }
+  private changed() { this.deps.changed?.(!!this.active); void this.ctx.publish("voice.call", { active: !!this.active }, { durable: false }).catch(() => undefined); }
   /** Without a page nothing listens on the port. */
   private restSoon(ms: number) {
     if (this.rest) clearTimeout(this.rest);

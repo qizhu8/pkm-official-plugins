@@ -38,16 +38,24 @@ async function write(m) {
   if (m.n !== "1" && f) fs.writeFileSync(f, JSON.stringify(list));
   await wait(ms); send({ ev: "written", n: m.n, text, whole, ms });
 }
+// The next step of the manager: PKM_FAKE_THINKS has what it writes, else it says hello.
+async function think(m) {
+  const f = process.env.PKM_FAKE_THINKS, text = m.n !== "1" && f && fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "<tool_call>\n<function=answer>\n<parameter=text>\nHello.\n</parameter>\n</function>\n</tool_call>";
+  if (/CRASH/.test(text)) process.exit(3);
+  for (let i = 0; i < text.length && !hushed.has(m.n); i += 7) { send({ ev: "part", n: m.n, text: text.slice(i, i + 7) }); await wait(1); }
+  send({ ev: "written", n: m.n, text, whole: true, tokens: 9, read: 100, kept: 60, first: 1, ms: 5 });
+}
 process.stdin.on("data", chunk => {
   rest = Buffer.concat([rest, chunk]);
   while (rest.length >= 4 && rest.length >= 4 + rest.readUInt32LE(0)) {
     const total = rest.readUInt32LE(0), j = rest.readUInt32LE(4), m = JSON.parse(rest.subarray(8, 8 + j).toString());
     rest = rest.subarray(4 + total); log({ ...m, ...(m.op === "hear" ? { bytes: total - 4 - j } : {}) });
-    if (m.op === "devices") send({ ev: "devices", list: [{ index: 0, name: "Slow part of the processor", id: "0000:00:02.0", own: false, freeMb: 9000, totalMb: 9000 }, { index: 1, name: "Card", id: "0000:41:00.0", own: true, freeMb: 7000, totalMb: 8000 }] });
+    if (m.op === "devices") send({ ev: "devices", list: [{ index: 0, name: "Slow part of the processor", id: "0000:00:02.0", own: false, freeMb: 9000, totalMb: 9000 }, { index: 1, name: "Card", id: "0000:41:00.0", own: true, freeMb: Number(process.env.PKM_FAKE_CARD_MB ?? 7000), totalMb: Number(process.env.PKM_FAKE_CARD_MB ?? 8000) }] });
     else if (m.op === "load") send({ ev: "ready", ms: 1 });
     else if (m.op === "say") { queue.push(m); void next(); }
     else if (m.op === "hear") void hear(m, total - 4 - j);
     else if (m.op === "write") void write(m);
+    else if (m.op === "think") void think(m);
     else if (m.op === "hush") hushed.add(m.n);
   }
 });
