@@ -7,5 +7,5 @@ PKM.i18n.register("zh-hans", {
   "dc.jobs.step": "{step}：{sign}",
   "dc.jobs.delete": "删除", "dc.jobs.deleteOne": "删除“{name}”", "dc.jobs.all": "全部删除",
   "dc.jobs.ask": "删除“{name}”的做法吗？下次第一行会重新由模型来做。",
-  "dc.jobs.askAll": "删除全部 {n} 个任务的做法吗？下次每个任务的第一行会重新由模型来做。",
+  "dc.jobs.askAll": "删除全部 {n} 个任务的做法吗？下次每个任务的第一行会重新由模型来做。"
 });

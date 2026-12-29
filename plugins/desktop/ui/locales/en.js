@@ -7,5 +7,5 @@ PKM.i18n.register("en", {
   "dc.jobs.step": "{step}: {sign}",
   "dc.jobs.delete": "Delete", "dc.jobs.deleteOne": "Delete “{name}”", "dc.jobs.all": "Delete all",
   "dc.jobs.ask": "Delete how “{name}” is done? Next time PKM's model does the first row again.",
-  "dc.jobs.askAll": "Delete how all {n} jobs are done? Next time PKM's model does the first row of each again.",
+  "dc.jobs.askAll": "Delete how all {n} jobs are done? Next time PKM's model does the first row of each again."
 });
