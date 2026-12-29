@@ -14,7 +14,7 @@ import path from "node:path";
 import { Call, delays, type CallPage, type CallTools, type Mode } from "./call.js";
 import { encode } from "./engine/frames.js";
 import { KeepAlive } from "./keepalive.js";
-import { CallError, ChatCallee, RoomCallee, type Callee, type Target } from "./minds.js";
+import { CallError, ChatCallee, RoomCallee, type Callee, type Target, type Usage } from "./minds.js";
 import { acceptWebSockets, serveIngress, type WsConnection } from "./ws.js";
 
 /** Always the same port when it is free: a browser remembers the microphone's permission for one address. */
@@ -37,7 +37,7 @@ export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>;
 
 export class Calls {
   active: Call | null = null;
-  last: { name: string; seconds: number; usage: { input: number; output: number } | null; delays: ReturnType<typeof delays> } | null = null;
+  last: { name: string; seconds: number; usage: Usage | null; delays: ReturnType<typeof delays> } | null = null;
   private ticket: Ticket | null = null;
   private server: { port: number; close(): Promise<void> } | null = null;
   private opening: Promise<{ port: number }> | null = null;

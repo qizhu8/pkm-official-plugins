@@ -90,7 +90,7 @@ test("long work: one holding sentence, no promise; what needs a click is said on
 /** A call with a pretend ear and voice; the page is a list. */
 function call(kind, options = {}) {
   const w = { sent: [], asked: [], pushed: 0, ear: {} };
-  const callee = { kind, name: "X", link: null, async *ask(t) { w.asked.push(t); if (kind === "chat") { yield text("Fine. "); yield end(); } }, heard: on => { w.others = on; }, usage: async () => ({ input: 7, output: 3 }), close() {} };
+  const callee = { kind, name: "X", link: null, async *ask(t) { w.asked.push(t); if (kind === "chat") { yield text("Fine. "); yield end(); } }, heard: on => { w.others = on; }, usage: async () => ({ credits: 0.5 }), close() {} };
   w.call = new Call(callee, { ear: () => options.deaf ? null : ({ start: async () => {}, listen: on => { w.hear = on; w.ears = (w.ears ?? 0) + 1; return { push: () => w.pushed++, mode() {}, hold() {}, speaking: s => { w.loud = s; }, drop() {}, close() { w.closed = true; } }; } }), voice: { speak: async (t, lang, _g, on) => { (w.langs ??= []).push(lang); if (options.mute?.includes(lang)) throw new NoVoice(lang); on(Buffer.alloc(4), 16_000); }, hush() {}, ready: async () => true } }, options);
   w.page = { send: (m, bytes) => w.sent.push(bytes ? { ...m, bytes: bytes.length } : m) };
   w.types = t => w.sent.filter(m => m.t === t);
@@ -98,7 +98,7 @@ function call(kind, options = {}) {
 }
 const final = t => ({ ev: "final", text: t, audioMs: 900, pauseMs: 600, asrMs: 100 });
 
-test("a call: every part of the delay is measured, the page gets sound and text, the end tells length and tokens", async () => {
+test("a call: every part of the delay is measured, the page gets sound and text, the end tells length and credits", async () => {
   const w = call("chat");
   await w.call.start("free"); w.call.attach(w.page);
   w.hear({ ev: "start" }); assert.equal(w.types("state").at(-1).state, "hearing");
@@ -114,7 +114,7 @@ test("a call: every part of the delay is measured, the page gets sound and text,
   assert.deepEqual([w.types("state").at(-1).state, w.loud], ["listening", false]);
   w.call.setMuted(true); w.call.sound(new Uint8Array(4)); assert.equal(w.pushed, 0);
   await w.call.end();
-  assert.deepEqual([w.closed, w.types("ended")[0].usage], [true, { input: 7, output: 3 }]);
+  assert.deepEqual([w.closed, w.types("ended")[0].usage], [true, { credits: 0.5 }]);
 });
 
 test("a room without the button: what was understood is shown first and can be taken back; the one asked is read aloud with the name", async () => {

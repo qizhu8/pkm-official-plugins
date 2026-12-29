@@ -8,7 +8,7 @@
 import { type Lang, NO_SPACES, voiceLanguage } from "./core/language.js";
 import { Conversation, type ConversationEvent, type ConversationOptions, type Mouth } from "./core/conversation.js";
 import type { Ear, EarEvent } from "./engine/client.js";
-import type { Callee } from "./minds.js";
+import type { Callee, Usage } from "./minds.js";
 import { NoVoice } from "./voices.js";
 
 export type Mode = "hold" | "free";
@@ -30,7 +30,7 @@ export class Call {
   readonly began = Date.now();
   readonly timings: Timing[] = [];
   readonly talk: Conversation;
-  usage: { input: number; output: number } | null = null;
+  usage: Usage | null = null;
   ended = false;
   mode: Mode = "hold";
   muted = false;

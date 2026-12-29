@@ -3,6 +3,8 @@ import { type PkmEvent, type PluginContext } from "@pkm/sdk";
 import type { Mind, MindEvent } from "./core/conversation.js";
 
 export type Target = { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
+/** Copilot credits, as PKM Chat counts them. */
+export interface Usage { credits: number }
 export interface Callee extends Mind {
   readonly name: string;
   readonly kind: "chat" | "room";
@@ -10,7 +12,8 @@ export interface Callee extends Mind {
   readonly link: string | null;
   /** Somebody else said something (a room). `asked`: the one who was asked. */
   heard?(on: (who: string, text: string, asked: boolean) => void): void;
-  usage(): Promise<{ input: number; output: number } | null>;
+  /** Copilot credits this call has cost so far, as the Chat's provider reports them. Null: not known. */
+  usage(): Promise<Usage | null>;
   close(): void;
 }
 export class CallError extends Error { constructor(message: string, readonly reason: string) { super(message); } }
@@ -34,7 +37,7 @@ export class ChatCallee implements Callee {
   private running = false;
   private tools = false;
   private stopping: Promise<unknown> | null = null;
-  private before: { input: number; output: number } | null = null;
+  private before: number | null = null;
   private constructor(private readonly ctx: PluginContext, readonly id: string, readonly name: string, readonly link: string | null, private readonly native: boolean, private readonly asks: boolean) {}
 
   static async open(ctx: PluginContext, id: string | undefined, title: string): Promise<ChatCallee> {
@@ -155,9 +158,9 @@ export class ChatCallee implements Callee {
     try { return ((await this.ctx.call<any>("pkm.chat", "get", { chatId: this.id, light: true })).messages as any[]).filter(m => m.role === "assistant").at(-1) ?? null; } catch { return null; }
   }
   private async total() {
-    try { const { own } = await this.ctx.call<any>("pkm.chat", "usage", { chatId: this.id }); return { input: (own.inputTokens ?? 0) + (own.estimatedInputTokens ?? 0), output: (own.outputTokens ?? 0) + (own.estimatedOutputTokens ?? 0) }; } catch { return null; }
+    try { const { own } = await this.ctx.call<any>("pkm.chat", "usage", { chatId: this.id }), credits = own.credits ?? own.copilotNanoAiu / 1e9; return Number.isFinite(credits) ? credits as number : null; } catch { return null; }
   }
-  async usage() { const now = await this.total(); return now && { input: Math.max(0, now.input - (this.before?.input ?? 0)), output: Math.max(0, now.output - (this.before?.output ?? 0)) }; }
+  async usage() { const now = await this.total(), credits = now === null || this.before === null ? 0 : now - this.before; return credits > 0 ? { credits } : null; }
   close() { /* the Chat stays, with everything that was said */ }
 }
 

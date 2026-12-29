@@ -171,9 +171,11 @@
     $("stop").disabled = S.state !== "speaking";
     cost(); down();
   }
+  /** As PKM Chat writes credits. */
+  const amount = n => new Intl.NumberFormat(PKM.i18n.locale, n < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(n);
   function cost() {
-    const s = S.began ? Math.max(0, ((S.stopped || Date.now()) - S.began) / 1000) : 0, tokens = S.usage ? S.usage.input + S.usage.output : null;
-    $("cost").textContent = !S.began ? "" : tokens === null ? clock(s) : t("ca.cost", { time: clock(s), n: tokens.toLocaleString() });
+    const s = S.began ? Math.max(0, ((S.stopped || Date.now()) - S.began) / 1000) : 0, credits = S.usage?.credits;
+    $("cost").textContent = !S.began ? "" : credits ? t("ca.cost", { time: clock(s), n: amount(credits) }) : clock(s);
   }
   const down = () => { $("lines").scrollTop = $("lines").scrollHeight; };
   function line(l) {

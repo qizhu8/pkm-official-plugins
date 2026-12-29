@@ -88,7 +88,7 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   await shot(page, "call-start");
 
   // By voice, with the button.
-  await script([{ content: "It is at **three**. In room seven.\n\n- bring the plan\n", usage: { inputTokens: 900, outputTokens: 20 } }, { content: "At four." }]);
+  await script([{ content: "It is at **three**. In room seven.\n\n- bring the plan\n", usage: { inputTokens: 900, outputTokens: 20, copilotNanoAiu: 420_000_000 } }, { content: "At four." }]);
   await page.getByRole("button", { name: "Start talking" }).click();
   await page.getByText("Hold the button and talk").waitFor();
   const talk = async () => { const box = await page.locator("#hold").boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.getByText("I hear you").waitFor(); await page.waitForTimeout(700); await page.mouse.up(); };
@@ -97,7 +97,7 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   await page.locator("#state", { hasText: "Speaking" }).waitFor();
   await shot(page, "call-speaking");
   await page.locator(".pkm-message", { hasText: "bring the plan" }).waitFor();
-  await until("length and tokens", async () => /0:\d\d · 9\d\d tokens/.test(await page.locator("#cost").innerText()));
+  await until("length and credits", async () => /0:\d\d · 0\.42 Copilot credits/.test(await page.locator("#cost").innerText()));
   await page.getByText("Hold the button and talk").waitFor();
   const asked = (await cap("pkm.chat", "get", { chatId: chat.id })).messages.filter(m => m.role === "user");
   if (native) assert.deepEqual(asked.map(m => [m.content, m.inputOrigin, m.spoken]), [["When is the meeting?", "local-user", true]]);

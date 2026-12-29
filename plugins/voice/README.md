@@ -3,7 +3,7 @@
 PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
 reads a reply or a note aloud. And you can **call** a Chat or a Chatroom room and talk, as on the phone.
 
-There is no cloud: speaking and listening run on your own machines and cost no tokens. The microphone is used only on the call page,
+There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone is used only on the call page,
 during a call you started.
 
 ## Set up
@@ -62,7 +62,7 @@ uses the model at once. They are in Talk too.
 - **A voice approves nothing.** What needs your click in a Chat needs it in a call too, and waits in Needs You. A Chat set to
   *Allow All* cannot be called. What you allowed for good before ("do not ask again") stays allowed.
 - **Hands-free** is off at first: others in the room are heard too.
-- The page shows the length of the call and its tokens. Closing the page hangs up after 20 seconds.
+- The page shows the length of the call and its Copilot credits, when the Chat's model reports them. Closing the page hangs up after 20 seconds.
 
 ## What PKM says
 

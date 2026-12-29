@@ -12,7 +12,8 @@
     $("now").hidden = $("chip").hidden = !c;
     if (c) { $("chip").textContent = t("tk.on"); $("nowText").textContent = t("tk.now", { name: c.name, time: minutes(c.seconds) }); }
     $("last").hidden = !s?.last || !!c;
-    if (s?.last) $("last").textContent = t(s.last.usage ? "tk.last" : "tk.last.free", { name: s.last.name, time: minutes(s.last.seconds), n: s.last.usage ? (s.last.usage.input + s.last.usage.output).toLocaleString() : "" });
+    const credits = s?.last?.usage?.credits;
+    if (s?.last) $("last").textContent = t(credits ? "tk.last" : "tk.last.free", { name: s.last.name, time: minutes(s.last.seconds), n: credits ? new Intl.NumberFormat(PKM.i18n.locale, credits < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(credits) : "" });
   }
   function fill() {
     const before = wanted || $("who").value;
