@@ -71,7 +71,7 @@ function recognize(samples: Float32Array): Promise<Read> {
     let r = await read(0);
     // One short word is sometimes read as nothing; with other silence around it the model finds it.
     if (!String(r.text ?? "").trim() && samples.length < RATE * 2) r = await read(0.2);
-    const lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1], again = async () => String((await read(0.15)).text ?? "");
+    const lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1], again = () => read(0.15);
     const sure = await leastSure(r, samples.length / RATE, again);
     return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}), ...(sure !== undefined ? { sure } : {}) };
   });

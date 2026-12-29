@@ -124,8 +124,11 @@ test("results and failures come between two sentences, never into a question or 
 
 test("how sure: the least certain word counts, not the full stop; a model that does not tell reads twice", async () => {
   const r = { text: "是的。", tokens: [" 是", " 的", " 。"], ys_log_probs: [Math.log(0.9), Math.log(0.7), Math.log(0.01)] };
-  assert.equal(await leastSure(r, 1, async () => ""), 0.7);
-  assert.equal(await leastSure({ text: "Yes." }, 1, async () => "yes"), 1);
-  assert.equal(await leastSure({ text: "Yes." }, 1, async () => "Yeah, so"), 0);
+  assert.equal(await leastSure(r, 1, async () => assert.fail("sure enough")), 0.7);
+  assert.equal(await leastSure({ text: "Yes." }, 1, async () => ({ text: "yes" })), 1);
+  assert.equal(await leastSure({ text: "Yes." }, 1, async () => ({ text: "Yeah, so" })), 0);
+  const doubtful = { text: "Yes.", tokens: ["Yes"], ys_log_probs: [Math.log(0.4)] };
+  assert.equal(await leastSure(doubtful, 1, async () => ({ ...doubtful, ys_log_probs: [Math.log(0.8)] })), 0.8, "read twice, the same both times");
+  assert.equal(await leastSure(doubtful, 1, async () => ({ text: "Yet.", tokens: ["Yet"], ys_log_probs: [0] })), 0.4);
   assert.equal(await leastSure({ text: "A long story" }, 9, async () => assert.fail("not twice")), undefined);
 });

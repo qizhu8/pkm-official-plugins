@@ -312,8 +312,9 @@ recordings. Nine steps: no, yes-but, silence, a click, a failure, a new task and
 | noise 5 dB below him, of 144 | 107 | 105 | **96** | 52 | 24 |
 | other people's talk taken for a yes, of 5,760 | 39 | 32 | **17** | 10 | 5 |
 
-No "no" was taken for a yes, in any noise (660 tries). What was missed was misheard ("发吧" as "爸爸"), not doubted. A recognizer that tells no certainty reads the
-answer twice, with other silence around it; both must agree.
+No "no" was taken for a yes, in any noise (660 tries). What was missed was misheard ("发吧" as "爸爸"), not doubted. Certainty changes with the silence
+around a short word, so a doubtful answer is read twice, with other silence around it, and the higher one counts only if both readings are the same: still 17 of
+5,760. The yes rows above are from one reading. A recognizer that tells no certainty reads twice as well.
 
 **Without a page** (not built). Dictation's sound source could carry the call in VS Code. Missing: a call that lives in PKM's shell instead of the page (sound in pieces up,
 PKM's voice and messages down), a small bar with the countdown, the pending message and Hang up, an end when the window goes, and tests in the browser and real

@@ -33,10 +33,10 @@ async function hear(x) {
   const around = new Float32Array(x.length + RATE * 0.8); around.set(x, RATE * 0.4);
   const once = async extra => { const y = extra ? new Float32Array(around.length + RATE * 0.3) : around; if (extra) y.set(around, RATE * 0.15); const st = addon.createOfflineStream(recognizer); addon.acceptWaveformOffline(st, { samples: y, sampleRate: RATE }); return JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, st)); };
   const r = await once();
-  return { text: r.text.trim(), sure: await leastSure(r, around.length / RATE, async () => (await once(true)).text) ?? 0 };
+  return { text: r.text.trim(), sure: await leastSure(r, around.length / RATE, () => once(true)) ?? 0 };
 }
 const voices = [{ sid: 0, speed: 1.05, height: 1 }, { sid: 2, speed: 1.25, height: 1.12 }, { sid: 5, speed: 0.95, height: 0.88 }, { sid: 7, speed: 1.15, height: 1.2 }];
-const places = [["clean", Infinity]], levels = [0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+const places = [["clean", Infinity], ["noise 15 dB", 15], ["noise 5 dB", 5], ["people 15 dB", 15, true], ["people 5 dB", 5, true]], levels = [0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
 const line = (name, rows, good) => console.log(name.padEnd(26), String(rows.length).padStart(5), levels.map(l => String(rows.filter(r => good(r) && r.sure >= l).length).padStart(5)).join(""));
 console.log("counts as a yes when sure is at least".padEnd(32) + levels.map(l => String(l).padStart(5)).join(""));
 const missed = new Map(), wrong = [];
