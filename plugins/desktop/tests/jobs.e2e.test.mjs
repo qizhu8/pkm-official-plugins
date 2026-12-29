@@ -102,9 +102,10 @@ for (const screen of [false, true]) test(`five rows, one differs, PKM is killed 
   const first = await review("250");
   assert.deepEqual(w.sent, []);
   // 1. Killed when the tool has the second row and PKM waits for its answer.
-  const cut = new Promise(r => { w.hold = row => row.name === "south" ? (r(), new Promise(() => undefined)) : undefined; });
+  let held = false;
+  w.hold = row => row.name === "south" ? (held = true, new Promise(() => undefined)) : undefined;
   await first("rest");
-  await Promise.race([cut, wait(60_000).then(async () => { throw new Error(`south was never sent: ${await tell()}`); })]);
+  await until("south at the tool", async () => held, 60_000).catch(async e => { throw new Error(`${e.message} ${await tell()}`); });
   await w.kill();
   w.hold = null;
   // His browser is gone, too: he is called, once, and then it goes on by itself.
