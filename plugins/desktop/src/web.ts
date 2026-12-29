@@ -71,7 +71,7 @@ export class Web {
   private call<T>(method: string, args: Record<string, unknown> = {}, deadlineMs = 15_000): Promise<T> { return this.ctx.call<T>(WEB, method, { job: this.job, ...args }, { deadlineMs }); }
 
   /** While the agent's own call is running: Real Browser takes from the kernel who asks. It gives no access yet. */
-  async begin(title: string) { await this.call("begin", { title: title.slice(0, 200), windows: [this.plan.window], sites: this.plan.sites, folders: this.plan.folders }); }
+  async begin(title: string, look = false) { await this.call("begin", { title: title.slice(0, 200), ...(look && this.can("download") ? { look } : {}), windows: [this.plan.window], sites: this.plan.sites, folders: this.plan.folders }); }
 
   /** After the user's yes on the card. */
   async allow(by: string) {

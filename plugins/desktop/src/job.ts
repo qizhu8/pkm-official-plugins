@@ -24,6 +24,13 @@ export interface Item {
   earlier?: boolean;
   /** The number or code the page gave it. */
   got?: string;
+  /** Its value is another one than expected, and what the user said about it on the screen. */
+  differs?: { what: string; is: string; wanted: string };
+  said?: { choice: "right" | "leave"; is: string };
+  /** Values that differ and that the user accepted before. */
+  right?: Array<{ what: string; is: string }>;
+  /** It was sent, and nothing on the page says that it worked. */
+  unproven?: boolean;
   /** How often a model was asked for it: 0 once the way is known. */
   calls?: number;
   /** What was submitted, as it was read back from the page just before. */
@@ -33,6 +40,8 @@ export interface Job {
   title: string; items: Item[];
   /** Only this one now, by its place. */
   only?: number;
+  /** The page a row begins at, when it is not the same for all: with `{column}`. */
+  start?: string;
   /** The same steps for each row, done without a model (rows.ts). */
   steps?: Step[];
   /** A table without steps: the model does the first row, and that is repeated (lesson.ts). `right`: what must be so before a submit. */

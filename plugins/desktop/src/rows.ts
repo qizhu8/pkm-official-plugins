@@ -69,16 +69,22 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
   }
 }
 
+/** Answered in the job, not on the card: look at the row anew. */
+const AGAIN = -2;
+
 /**
  * A row that is different: the place is shown in the page, and the user decides. When they do not answer, the other rows go on
  * and this one comes again at the end (`later`). `right`: this value is right; `again`; `next`: the row is over; `over`: the job is.
  */
 export async function asks(task: DesktopTask, web: Web | null, w: ReturnType<typeof words>["web"], why: string, odd: Odd | undefined, later: boolean): Promise<"right" | "again" | "next" | "over"> {
   const row = task.current!, fitting = odd ? [fill(w.isRight, { is: odd.is }), w.look, w.skip, w.stopJob] : [w.again, w.look, w.skip, w.stopJob];
+  task.differs(odd ?? null, why);
   await web?.problem(odd ? odd.ref ? { ref: odd.ref } : { text: odd.what } : null, odd ? [`${odd.what}: ${odd.is}`, fill(w.wanted, { wanted: odd.wanted })] : [why]);
   const say = await task.askRow(fill(w.differs, { row: row.name }), why, fitting, later && task.othersLeft ? task.timing.laterMs ?? 60_000 : undefined);
   await web?.point(null);
   if (say === null) return "over";
+  task.answers(odd && say === 0 ? { choice: "right", is: odd.is } : say === 2 ? { choice: "leave", is: odd?.is ?? "" } : null);
+  if (say === AGAIN) return "again";
   if (say === -1) return task.postpone(fill(w.nobody, { why })) ? "next" : "over";
   if (say === 0) return odd ? "right" : "again";
   if (say === 3) { await task.end("stopped", "you stopped it"); return "over"; }
@@ -115,6 +121,13 @@ export async function runSteps(task: DesktopTask, web: Web, lang: Lang, steps: S
     const e = error as Different;
     return { ok: false, text: `${e.message}. Done: ${row.done} of ${steps.length} steps. ${e.sent ? "It MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status check" : e.refused ? "The user decided: do not do it and do not ask for it again" : "The step that failed was not done; look at the page and go on from there"}` };
   }
+}
+
+/** A step in the user's words. `values`: of a table also what is entered; it is their own, on their own screen. */
+export function stepWords(s: Step, lang: Lang, values = !!s.signs): string {
+  if (s.say) return s.say;
+  const w = words(lang).web, d = w.done, text = fill(d[s.do === "check" && s.on === false ? "uncheck" : s.do], { name: s.name ?? "", what: s.target ?? s.app ?? s.url ?? s.text ?? (s.after ? `${s.after}: ${s.value}` : s.name) ?? "", option: s.option ?? "", file: s.file?.split(/[\\/]/).pop() ?? "", key: s.keys?.[0] ?? "" });
+  return `${s.in && !s.signs ? fill(d.at, { step: text, in: s.in }) : text}${values && s.do === "fill" && s.with ? `${w.colon}${clean(s.with, 80)}` : ""}`;
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -182,7 +195,7 @@ export class Row {
   private entered: Shown[] = [];
   /** Values the user said are right in this row, although others were expected. */
   right: Odd[] = [];
-  private readonly isRight = (is: string, wanted: string) => this.right.some(r => same(r.is, is) && same(r.wanted, wanted));
+  private readonly isRight = (is: string, wanted: string, what?: string) => this.right.some(r => same(r.is, is) && same(r.wanted, wanted)) || !!this.task.current?.right?.some(r => same(r.is, is) && (!what || same(r.what, what)));
   /** What it waits for, in words with what is there now. */
   private wants: (() => string) | null = null;
   private tries = 0;
@@ -220,6 +233,7 @@ export class Row {
       [this.hit, this.tries] = [null, 0];
       const record = this.record = this.task.begins(this.said(step), step.do, !there && !!this.web);
       if (step.node) record.node = step.node;
+      if (this.task.record.job?.learn) record.who = this.learning ? "model" : "rule";
       try {
         await this.step(step, record, template);
         if (this.learning) this.keep(template);
@@ -253,13 +267,7 @@ export class Row {
     if (columns.length) throw new Different(`“${clean(text, 80)}” is also in the table: write ${columns.map(c => `{${c}}`).join(" or ")} in its place if it is this row's value, or add fixed: true if it is the same for every row`);
   }
 
-  said(s: Step): string {
-    if (s.say) return s.say;
-    const d = this.w.done, text = fill(d[s.do === "check" && s.on === false ? "uncheck" : s.do], { name: s.name ?? "", what: s.target ?? s.app ?? s.url ?? s.text ?? (s.after ? `${s.after}: ${s.value}` : s.name) ?? "", option: s.option ?? "", file: s.file?.split(/[\\/]/).pop() ?? "", key: s.keys?.[0] ?? "" });
-    // Of a table: the values, too. They are the user's own, on their own screen.
-    const value = s.signs || this.learning ? s.do === "fill" ? s.with : undefined : undefined;
-    return `${s.in && !s.signs ? fill(d.at, { step: text, in: s.in }) : text}${value ? `${this.w.colon}${clean(value, 80)}` : ""}`;
-  }
+  said(s: Step): string { return stepWords(s, this.lang, !!s.signs || this.learning); }
 
   /** What Real Browser answers when it is PKM's turn; what came in between is waited for, and then the page is another. */
   private async page(): Promise<Page> {
@@ -347,7 +355,7 @@ export class Row {
         this.wants = () => wanted !== undefined && !s.gone ? fill(this.w.waitsFor, { what, wanted, is: is || this.w.empty }) : fill(this.w.waitsText, { what });
         const r = await this.until(s.seconds ?? WAIT_S, p => {
           const h = holds(s, p);
-          if (h.ok || h.is && wanted !== undefined && this.isRight(h.is, wanted)) return "as expected";
+          if (h.ok || h.is && wanted !== undefined && this.isRight(h.is, wanted, what)) return "as expected";
           if (h.is !== is) [is, since] = [h.is, Date.now()];
           // It is there, it is another one, and it stays: no use to wait for the rest of the time.
           return is && !s.gone && Date.now() - since >= HOLDS_MS ? "different" : null;
@@ -517,6 +525,8 @@ export class Row {
       if (!this.onScreen && this.web) await this.web.point(found.ref, "submit", Math.min(this.pace.ms, 600));
       await this.did("submit");
       this.task.sending(true, lines.lines);
+      // Before the button, not at the same time: when it cannot be written down, it is not pressed.
+      if (!(await this.task.written())) { this.task.sending(false); throw new Different(this.w.notWritten); }
       const text = page.text;
       let r: Awaited<ReturnType<Web["do"]>>;
       try {

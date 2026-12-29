@@ -17,6 +17,8 @@ import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
 import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } from "./asker.js";
+import { Doer, DOER } from "./doer.js";
+import { readList } from "./list.js";
 import { treeOf, type Concept } from "./concept.js";
 import { DEFAULTS, DesktopTask, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, lineOf, NEEDS_PREFIX, stateOf } from "./request.js";
@@ -27,7 +29,7 @@ import { systemLang, words, type Lang } from "./text.js";
 import { Consent } from "./consent.js";
 import { progress, readJob, readTable, type ItemState, type Job } from "./job.js";
 import { forRow, rowKey } from "./routine.js";
-import { runRows } from "./rows.js";
+import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
@@ -119,6 +121,8 @@ export function createPlugin(options: Options = {}) {
   }
   let keeping: Promise<unknown> = Promise.resolve();
   /** Before the button is pressed (`sending`), and when a row is over. */
+  /** Whether the last of these is on the disk. */
+  let rowsKept = true;
   function keepRows(job: Job) {
     const now = Object.fromEntries(job.items.flatMap(i => i.sending || i.state === "check" ? [[rowKey(i.values!), "check"]] : i.state === "done" ? [[rowKey(i.values!), "done"]] : []));
     if (job.steps && !job.steps.some(s => s.do === "submit") || !Object.keys(now).length) return;
@@ -127,7 +131,8 @@ export function createPlugin(options: Options = {}) {
       // Not submitted after all: then it is open again.
       const open = new Set(job.items.filter(i => i.state === "working" && !i.sending).map(i => rowKey(i.values!)));
       await ctx.store.commit({ changes: [{ key, value: { at: Date.now(), rows: { ...Object.fromEntries(Object.entries(before).filter(([k]) => !open.has(k))), ...now } } }] });
-    }).catch(error => ctx.log.warn(`keeping the rows of a job: ${(error as Error).message}`));
+      rowsKept = true;
+    }).catch(error => { rowsKept = false; ctx.log.warn(`keeping the rows of a job: ${(error as Error).message}`); });
   }
 
   async function startLink(executionId?: string): Promise<HelperLink> {
@@ -164,7 +169,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>, forJob?: { consent: Consent | null; allowed: boolean; looks: boolean }): Promise<DesktopTask> {
     const { web: plan, ...rest } = asked;
     const site = plan?.sites[0] ?? "", kept = plan?.open ? (await ctx.store.get<Record<string, "open" | "window">>(PAGE_IN).catch(() => null))?.value ?? {} : {};
     if (plan?.open) plan.in = plan.open.why ? "window" : kept[site] ?? "open";
@@ -172,7 +177,7 @@ export function createPlugin(options: Options = {}) {
     const web = plan ? { browser: plan.browser, sites: plan.sites, folders: plan.folders, ...(plan.open ? { open: plan.open, in: plan.in } : {}) } : undefined;
     const goal = { ...rest, apps: appLimit(asked.apps), ...(web ? { web } : {}) };
     // Now, while the agent's own call is served: the kernel says who asks.
-    const consent = asked.kind === "session" ? null : await Consent.of(ctx);
+    const consent = asked.kind === "session" ? null : forJob ? forJob.consent : await Consent.of(ctx);
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     // The list of the job before makes room.
     ended?.closeList();
@@ -186,12 +191,13 @@ export function createPlugin(options: Options = {}) {
       throw error;
     }
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
-    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, keepPage, again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
+    const task: DesktopTask = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, keepPage, written: async (): Promise<boolean> => { if (forJob) return doer().sending(task).then(() => true, (error: Error) => { ctx.log.warn(`a row of a job: ${error.message}`); return false; }); await keeping; return rowsKept; },
+      ...(forJob ? { job: { allowed: forJob.allowed } } : {}), again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
       allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
     task.consent = consent;
     if (plan) {
       task.web = new Web(ctx, task.id, plan, state => task.tabIs(state));
-      try { await task.web.begin(goal.job?.title ?? goal.goal); } catch (error) {
+      try { await task.web.begin(goal.job?.title ?? goal.goal, forJob?.looks); } catch (error) {
         await task.end("failed", `Real Browser: ${(error as Error).message}`);
         await link.close().catch(() => undefined);
         await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
@@ -267,6 +273,28 @@ export function createPlugin(options: Options = {}) {
     })();
     return task;
   }
+
+  /** Work of PKM's Jobs (doer.ts): rows of the job's table, with its permission and its question in Needs You. */
+  let doer_: Doer | undefined;
+  const doer = (): Doer => doer_ ??= new Doer(ctx, {
+    busy: () => current && !current.final ? current : null,
+    plan: (url, files) => planWeb(ctx, { url }, [], files),
+    said: step => stepWords(step, lang),
+    look: (task, web, url) => readList(task, web, url),
+    begin: async (goal, { consent, allowed, looks, way, keep }) => {
+      const s = await settings(), who: Who = { name: "PKM Jobs", short: "Jobs", kind: "plugin" }, of = { consent, allowed, looks };
+      if (looks) {
+        const task = await open(goal, s, "", who, false, undefined, of);
+        if (await task.requestGrant("")) { await task.way("browser"); if (task.watch && task.showPage) await task.watch.place(); }
+        return task;
+      }
+      const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), task = await open(goal, s, choice.label, who, false, undefined, of);
+      void (async () => {
+        try { if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, { way, keep }); } catch (error) { await task.end("failed", (error as Error).message); }
+      })();
+      return task;
+    },
+  });
 
   const find = (taskId: unknown): DesktopTask => {
     const t = typeof taskId === "string" ? tasks.get(taskId) ?? sessions.get(taskId) : undefined;
@@ -539,6 +567,14 @@ export function createPlugin(options: Options = {}) {
         },
       },
       // The user's answer in Needs You.
+      [DOER]: {
+        allow: (args: any, _c, info) => doer().allow(args, info),
+        start: (args: any, _c, info) => doer().start(args, info),
+        get: (args: any, _c, info) => doer().get(args, info),
+        resume: (args: any, _c, info) => doer().resume(args, info),
+        answered: (args: any, _c, info) => doer().answered(args, info),
+        stop: (args: any, _c, info) => doer().stop(args, info),
+      },
       "pkm.attention.owner": {
         respond: (args: any, _c, info) => {
           const from = answeredBy(info, args?.from), id = String(args?.key ?? "").slice(NEEDS_PREFIX.length);
@@ -606,6 +642,7 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
+export { Doer, listedIn, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";

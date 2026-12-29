@@ -11,7 +11,7 @@ import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
 import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
 import { asks, Different, Over, Row, Theirs } from "./rows.js";
-import { fresh, hole, plain, proofOf, proofs, withParts } from "./signs.js";
+import { fresh, hole, put, plain, proofOf, proofs, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import type { Raw } from "./plan.js";
 import { elementOf, stepsOf, type Node } from "./screen.js";
@@ -56,7 +56,7 @@ export class Lesson {
     if (this.web) {
       await this.task.way("browser");
       const watch = this.task.watch, place = watch && this.task.showPage && !this.web.tab ? await watch.place() : null;
-      const r = await this.web.open(this.web.plan.url);
+      const r = await this.web.open(this.task.record.job!.start ? put(this.task.record.job!.start!, this.values) : this.web.plan.url);
       if (watch) { watch.first = !this.seen; await watch.arrived(this.web.own && !!place && !place.other); }
       if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
     }
@@ -196,6 +196,7 @@ export class Lesson {
 
   private async over(line: string, got: string): Promise<Went> {
     const job = this.task.record.job!;
+    if (this.row.pressed && !this.way?.steps.some(s => s.proof || s.then)) this.task.current!.unproven = true;
     if (got) { this.task.current!.got = got; job.result ??= this.way?.result; }
     this.seen = true;
     // Kept only when a whole row went through with it.

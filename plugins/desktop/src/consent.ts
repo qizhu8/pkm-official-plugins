@@ -15,14 +15,17 @@ export interface Asked { state: "asked" | "allowed"; approval?: string; version?
 export class Consent {
   /** The privilege `approvals.screen` is there: a click on the card decides the request itself. */
   private screen = true;
-  private constructor(private readonly ctx: PluginContext, readonly asker: string) {}
+  private constructor(private readonly ctx: PluginContext, private readonly who: { asker: string } | { session: { id: string; name: string } }) {}
+
+  /** For a job of PKM's Jobs: the permission is the job's own. */
+  static forJob(ctx: PluginContext, session: { id: string; name: string }) { return new Consent(ctx, { session }); }
 
   /** Only while the agent's own call is served: the kernel says who asks. */
   static async of(ctx: PluginContext): Promise<Consent | null> {
     const r = await ctx.call<{ asker?: string }>(API, "task.asker", {}, { deadlineMs: 5000 }).catch(() => null);
-    return r?.asker ? new Consent(ctx, r.asker) : null;
+    return r?.asker ? new Consent(ctx, { asker: r.asker }) : null;
   }
-  private call<T>(method: string, params: Record<string, unknown>, options: CallOptions = { deadlineMs: 10_000 }) { return this.ctx.call<T>(API, method, { asker: this.asker, ...params }, options); }
+  private call<T>(method: string, params: Record<string, unknown>, options: CallOptions = { deadlineMs: 10_000 }) { return this.ctx.call<T>(API, method, { ...this.who, ...params }, options); }
 
   async job(goal: string, lines: Line[]): Promise<Asked> {
     const r = await this.call<Asked>("task.request", { goal: goal.slice(0, 500), lines, prefer: "task" });

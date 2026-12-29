@@ -55,6 +55,8 @@ export interface StepRecord {
   item?: number;
   /** Done in a page of Real Browser, without the mouse. */
   way?: "browser";
+  /** Of a job: who chose it; `rule`: nobody had to be asked. */
+  who?: "rule" | "model";
   /** Of a job: the purpose it belongs to (concept.ts). */
   node?: string;
 }
@@ -298,6 +300,10 @@ export interface Around {
   allowNext?: (until: number) => void;
   /** The user said no on the card. */
   refused?: () => void;
+  /** Whether what is written down before a submit is on the disk. */
+  written?: () => Promise<boolean>;
+  /** For a job of PKM's Jobs (doer.ts): the kernel's permission covers it, and what waits for the user is the job's own entry in Needs You. */
+  job?: { allowed: boolean };
 }
 
 interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
@@ -417,7 +423,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
@@ -820,6 +826,7 @@ export class DesktopTask {
     if (state === "failed" && (this.current?.sending || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))))) state = "check";
     Object.assign(job.items[this.item], { state, calls: (job.items[this.item].calls ?? 0) + this.record.usage.calls - this.callsBefore, ...(note ? { note: clean(note, 200) } : {}) });
     delete job.items[this.item].sending;
+    if (state === "done") { delete job.items[this.item].differs; delete job.items[this.item].said; }
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);
     if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
@@ -1394,7 +1401,7 @@ export class DesktopTask {
     const show = async () => {
       let listed = false;
       this.needs = this.needs.then(async () => {
-        if (waits() && !(isDo && this.fromChat && await chatAsks(this.ctx, this.id))) listed = await raiseNeed(this.ctx, needsItem(this.id, this.record.goal, request));
+        if (waits() && !this.around.job && !(isDo && this.fromChat && await chatAsks(this.ctx, this.id))) listed = await raiseNeed(this.ctx, needsItem(this.id, this.record.goal, request));
       });
       // The card says where a written answer goes, so it waits for that.
       if (!isDo) await this.needs;
@@ -1415,7 +1422,7 @@ export class DesktopTask {
     this.record.request = null;
     this.changed();
     await this.link.request("card.hide", { card: request.id }).catch(() => undefined);
-    this.needs = this.needs.then(() => clearNeed(this.ctx, this.id, ["done", "keep", "text", "none", "stop"].includes(a.action) ? a.from ?? { place: "computer" } : undefined));
+    if (!this.around.job) this.needs = this.needs.then(() => clearNeed(this.ctx, this.id, ["done", "keep", "text", "none", "stop"].includes(a.action) ? a.from ?? { place: "computer" } : undefined));
     return a;
   }
 
@@ -1505,7 +1512,7 @@ export class DesktopTask {
       ...(target ? { near: { x: target.x, y: target.y } } : {}) }).catch(() => undefined);
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
     this.calls.waits(confirmId, asked.type === "answer" ? asked.question : "", asked.askedAt);
-    this.needs = this.needs.then(async () => { if (this.reviewing === asked) await raiseNeed(this.ctx, needsItem(this.id, this.record.goal, asked)); });
+    if (!this.around.job) this.needs = this.needs.then(async () => { if (this.reviewing === asked) await raiseNeed(this.ctx, needsItem(this.id, this.record.goal, asked)); });
     const late = later<{ decision: "proceed" | "stop"; by: string }>();
     // No answer: nothing is sent, and the task stops where it is.
     const timer = setTimeout(() => late.resolve({ decision: "stop", by: "timeout" }), wait);
@@ -1723,6 +1730,8 @@ export class DesktopTask {
     if (this.final) return null;
     this.goOn(`answered by ${a.by}`);
     if (a.by === "later") return -1;
+    // Said in the job (doer.ts), not on this card.
+    if (a.by === "job") return ({ right: 0, leave: 2, again: -2 } as Record<string, number>)[a.text ?? ""] ?? -2;
     const i = choices.indexOf(a.text ?? "");
     return i < 0 ? choices.length - 1 : i;
   }
@@ -1736,6 +1745,25 @@ export class DesktopTask {
     Object.assign(item, { state: "open", later: true, note: clean(why, 200) });
     delete item.sending;
     this.changed(true);
+    return true;
+  }
+  written(): Promise<boolean> { return this.around.written?.() ?? Promise.resolve(true); }
+  /** A row that is different, and what the user said about it: a job of PKM's Jobs hears both. */
+  differs(odd: { what: string; is: string; wanted: string } | null, why: string) {
+    if (!this.current) return;
+    Object.assign(this.current, { differs: odd ? { what: clean(odd.what, 60), is: clean(odd.is, 200), wanted: clean(odd.wanted, 200) } : { what: "", is: "", wanted: "" }, note: clean(why, 200) });
+    delete this.current.said;
+    this.changed(true);
+  }
+  answers(said: { choice: "right" | "leave"; is: string } | null) {
+    if (!this.current || !said) return;
+    this.current.said = said;
+    this.changed(true);
+  }
+  /** The job's answer to a row whose card is still open here. Whether there was one. */
+  answeredInJob(name: string, choice: string): boolean {
+    if (this.open?.request.type !== "answer" || this.current?.name !== name || !this.current.differs) return false;
+    this.open.settle({ action: "text", text: choice, by: "job" });
     return true;
   }
   /** What a step waits for, after a few seconds: in the list. */

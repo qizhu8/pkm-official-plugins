@@ -17,6 +17,10 @@
         "multi": true
       },
       "pkm.desktop": 1,
+      "pkm.job.doer": {
+        "major": 1,
+        "multi": true
+      },
       "pkm.attention.owner": {
         "major": 1,
         "multi": true

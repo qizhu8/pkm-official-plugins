@@ -36,6 +36,12 @@ export const PARCELS = page("Parcels", `<h1>Depots</h1><p id="said"></p><table i
       const f = $("form"); f.f.onchange = () => later(120, () => { $("#ln").textContent = /bad/.test(f.f.files[0].name) ? "190" : "250"; f.ti.value = f.f.files[0].name.replace(/\\\\.csv$/, ""); });
       f.onsubmit = async e => { e.preventDefault(); await send({ depot: f.dep.value, file: f.f.files[0]?.name, title: f.ti.value, drivers: f.dr.value, speed: f.sp.value }); location.search = "n=" + (70000 + Math.floor(performance.now())); }; }); });`);
 
+/** The list of a tool, 60 entries in three pages; "north-2" is there twice, "south" is not, only "south-2". */
+export const LISTS = page("Lists", `<h1>Lists</h1><table id="t"></table><p id="n"></p><button id="next">Next</button>`, `
+  const L = ["north", "north-2", "north-2", "south-2", ...Array.from({ length: 55 }, (_, i) => "filler-" + i), "hill"].map((name, i) => [name, 51001 + i, i % 2 ? "40 %" : "100 %"]), SIZE = 25; let at = 0;
+  const draw = () => { $("#t").innerHTML = L.slice(at, at + SIZE).map(r => "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>").join(""); $("#n").textContent = (at + 1) + "-" + Math.min(at + SIZE, L.length) + " of " + L.length; $("#next").disabled = at + SIZE >= L.length; };
+  $("#next").onclick = () => later(60, () => { at += SIZE; draw(); }); draw();`);
+
 /** 2. Labels, a list, a date, a tick; the answer comes into the same page, and the form is empty again. */
 export const ROOMS = page("Rooms", `<h1>Book a room</h1><form><label>Who <input name="who"></label><br><label>Room <select name="room"><option>Please choose</option><option>Blue</option><option>Green</option><option>Red</option></select></label><br><label>Day <input name="day" type="date"></label><br><label><input type="checkbox" name="tea"> Tea and coffee</label><br><button>Send request</button></form><div id="log"></div>`, `
   const f = $("form"); f.onsubmit = async e => { e.preventDefault(); const o = { who: f.who.value, room: f.room.value, day: f.day.value, tea: f.tea.checked }; await send(o); later(80, () => { $("#log").insertAdjacentHTML("afterbegin", "<p>Request received for " + o.who + "</p>"); f.reset(); }); };`);
