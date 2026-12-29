@@ -65,6 +65,8 @@ export function createPlugin(options: Options = {}) {
   let ctx: PluginContext;
   const tasks = new Map<string, DesktopTask>();
   let current: DesktopTask | null = null;
+  /** It is over, and its list is still on the screen with the result. */
+  let ended: DesktopTask | null = null;
   const sessions = new Map<string, DesktopTask>();
   const timing: Timing = { grantTimeoutMs: 5 * 60_000, approveTimeoutMs: 2 * 60_000, ...options.timing };
   const lang = options.lang ?? systemLang();
@@ -162,6 +164,8 @@ export function createPlugin(options: Options = {}) {
     // Now, while the agent's own call is served: the kernel says who asks.
     const consent = asked.kind === "session" ? null : await Consent.of(ctx);
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
+    // The list of the job before makes room.
+    ended?.closeList();
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
     let link: HelperLink, displays: Display[];
@@ -194,12 +198,15 @@ export function createPlugin(options: Options = {}) {
     void (async () => {
       while (!task.final) await task.waitChange(5000);
       clearInterval(beat);
+      // The next one can begin while this list is still read.
+      if (current === task) [current, ended] = [null, task];
       // The screen says what came of it first.
       await Promise.race([task.said(), link.alive ? new Promise(() => undefined) : Promise.resolve()]);
       await link.close().catch(() => undefined);
       await ctx.executions.update(execution.id, execution.epoch, task.state === "failed"
         ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
       if (current === task) current = null;
+      if (ended === task) ended = null;
       // Keep the last 20 tasks in memory; the store keeps their text record.
       if (tasks.size > 20) for (const id of [...tasks.keys()].slice(0, tasks.size - 20)) tasks.delete(id);
     })();
@@ -301,7 +308,7 @@ export function createPlugin(options: Options = {}) {
         // Null: GitHub Copilot did not report them for every call. Absent: the model is not billed in credits.
         ...(r.source?.copilot || r.usage.creditCalls ? { copilotCredits: (r.usage.creditCalls ?? 0) >= r.usage.calls ? r.usage.copilotNanoAiu! / 1e9 : null, creditsReportedFor: r.usage.creditCalls ?? 0 } : {}),
         ...(r.source ? { source: r.source.name, answeredBy: r.answered ?? null } : {}) } } : {}),
-      ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
+      ...(r.list ? { list: r.list } : {}), ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
   }
 
   /** What a task needs before it asks the user: a model that sees images, and a helper that can draw the card. */

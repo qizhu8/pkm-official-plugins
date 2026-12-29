@@ -1,6 +1,6 @@
 import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
-import { progress } from "./job.js";
+import { progress, type Item } from "./job.js";
 import { fill, words, type Lang } from "./text.js";
 import { used } from "./usage.js";
 
@@ -13,7 +13,11 @@ export interface PanelContent {
   usage?: string;
   /** Buttons for how it goes in a page (watch.ts). */
   tools?: Array<{ id: string; label: string }>;
-  steps: Array<{ state: "done" | "failed" | "now" | "next"; text: string }>;
+  steps: Array<{ state: "done" | "failed" | "now" | "next" | "row" | "waits"; text: string; /** A step of the row above it. */ inner?: boolean }>;
+  /** For the folded list: how far it is, and the row. */
+  short?: string;
+  /** What Copy gives when it is over. */
+  copy?: string;
 }
 
 /** Whole, without what looks like a password or code: the list wraps and scrolls. */
@@ -29,9 +33,11 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   // Of a job: what came of the items so far, then the steps of the one it works on.
   const { job } = record, at = job?.items.findIndex(i => i.state === "working") ?? -1;
   const over: PanelContent["steps"] = (job?.items ?? []).flatMap((i): PanelContent["steps"] => i.state === "done" ? [{ state: "done" as const, text: line(i.name + (i.got ? ` · ${job!.result ? `${job!.result} ` : ""}${i.got}` : "")) }] : i.state === "check" || i.state === "failed" || i.later && i.state === "open" ? [{ state: "failed" as const, text: line(`${i.name}${w.panelResult}${i.state === "check" ? w.panelCheck : i.note ?? w.panelNotDone}`) }] : []);
+  const inner = at >= 0 && !!job && job.items.length > 1 ? { inner: true } : {};
   const steps: PanelContent["steps"] = record.steps.filter(s => !job || s.item === at).filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
-    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""),
+    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""), ...inner,
   }));
+  if (inner.inner) steps.unshift({ state: "row", text: line(job!.items[at].name) });
   const running = [...record.steps].reverse().find(s => s.status === "running");
   const now = record.request ? `${w.panelYourTurn}${lang === "en" ? ": " : "："}${shortOf(record.request, lang)}`
     : record.state === "confirm" ? record.confirm?.lines ? w.web.waits : w.panelDecision
@@ -42,10 +48,24 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
     : record.state === "running" && record.waiting ? record.waiting
     : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
     : w.panelYourTurn;
-  steps.push({ state: "now", text: line(now) || w.panelChoosing });
-  if (record.next?.trim()) steps.push({ state: "next", text: line(record.next) });
-  else if (job && job.only === undefined && job.items[at + 1]?.state === "open") steps.push({ state: "next", text: line(job.items[at + 1].name) });
-  return { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, title: job ? `${job.title}: ${progress(job, lang)}${at >= 0 ? ` · ${job.items[at].name}` : ""}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
+  const asks = !!record.request || record.state === "confirm" || record.state === "handoff" || record.reason === "user:looks" || !!watch?.waiting;
+  steps.push({ state: asks ? "waits" : "now", text: line(now) || w.panelChoosing, ...inner });
+  if (record.next?.trim()) steps.push({ state: "next", text: line(record.next), ...inner });
+  // The rows that come next.
+  if (job && job.only === undefined) steps.push(...job.items.slice(at + 1).filter(i => i.state === "open" && !i.later).slice(0, 4).map(i => ({ state: "next" as const, text: line(i.name) })));
+  return { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
+}
+
+/** A job that is over: what came of each row, those that were left out first; it stays until the user closes it. */
+export function result(record: TaskRecord, lang: Lang, left: Item[], again: boolean): PanelContent {
+  const w = words(lang), job = record.job!, name = job.result ?? w.web.result;
+  const say = (i: Item) => i.state === "done" ? i.got ?? i.note ?? "" : i.state === "check" ? `${w.panelCheck}${i.note ? `: ${i.note}` : ""}` : i.note ?? w.panelNotDone;
+  const rows = [...left, ...job.items.filter(i => !left.includes(i))], labels = [...new Set(job.items.flatMap(i => i.sent?.map(l => l.label) ?? []))].slice(0, 14);
+  return { op: "panel", stop: progress(job, lang), title: `${job.title}: ${clean(record.result?.summary ?? record.reason, 600)}`, ...(record.usage?.calls ? { usage: used(record, lang).line } : {}),
+    steps: rows.map(i => ({ state: i.state === "done" ? "done" as const : i.state === "check" ? "waits" as const : i.state === "open" ? "next" as const : "failed" as const, text: line(`${i.name}${say(i) ? `${i.state === "done" ? " · " : w.panelResult}${say(i)}` : ""}`) })),
+    tools: [...(again ? [{ id: "again", label: w.web.doAgain }] : []), { id: "copy", label: w.copy }],
+    // With what was sent, as it was read back: to look through again.
+    copy: [["", name, ...labels], ...job.items.map(i => [i.name, say(i), ...labels.map(l => i.sent?.find(x => x.label === l)?.value ?? "")])].map(r => r.map(c => c.replace(/[\t\n]/g, " ")).join("\t")).join("\n") };
 }
 
 /** Latest-value throttle: panel failures and slow replies never hold up desktop work. */

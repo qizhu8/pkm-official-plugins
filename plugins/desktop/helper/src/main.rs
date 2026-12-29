@@ -49,6 +49,10 @@ pub trait Overlay: Send + Sync {
     fn panel(&self, content: &Value) -> Result<(), String>;
     /// The agent is about to point at `targets`: the task list is out of the way when this returns, until `back`.
     fn picture(&self, picture: Option<crate::core::ink::Picture>) -> Result<(), String>;
+    /// Where the page of a job is on the screen.
+    fn page(&self, at: Option<Rect>);
+    /// Where the list really is now: `{screen, at: [x, y, width, height], look, shown}`; `why` when nobody can see it.
+    fn listed(&self) -> Value;
     fn make_way(&self, targets: &[Point]);
     fn back(&self);
     /// PKM opens a program: the lines on the other screens say that its window will be brought away from there.
@@ -93,6 +97,12 @@ pub trait Overlay: Send + Sync {
     }
 }
 
+/// From `View::whereabouts`: only what is about the list.
+pub fn listed(all: &Value) -> Value {
+    let at = &all["panel"];
+    if at.is_null() { json!({ "shown": false, "why": "there is no list now" }) } else { json!({ "shown": all["look"] != "Strip", "screen": all["screen"], "at": at, "look": all["look"].as_str().unwrap_or("").to_lowercase() }) }
+}
+
 /// The fake desktop's overlay: the same state as the real one, drawn nowhere, and what it was told in plain words.
 #[derive(Default)]
 struct Recorded {
@@ -126,6 +136,12 @@ impl Overlay for Recorded {
         lock(&self.state)["picture"] = picture.as_ref().map(|p| json!([p.width, p.height])).unwrap_or(Value::Null);
         self.apply(Cmd::Picture(picture.map(Arc::new)));
         Ok(())
+    }
+    fn page(&self, at: Option<Rect>) {
+        self.apply(Cmd::Page(at));
+    }
+    fn listed(&self) -> Value {
+        listed(&lock(&self.view).0.whereabouts())
     }
     fn make_way(&self, targets: &[Point]) {
         let mut v = lock(&self.view);
@@ -195,6 +211,9 @@ impl Overlay for Recorded {
         false
     }
     fn pick(&self, id: &str) {
+        if id == "fold" {
+            return self.apply(Cmd::Fold);
+        }
         if id == "copy" {
             lock(&self.state)["clipboard"] = json!(lock(&self.view).0.copy_text());
             return self.apply(Cmd::Copied);
@@ -668,6 +687,7 @@ impl Shared {
                 "stop" => self.stop("overlay"),
                 "pause" => self.pause(json!({ "event": "takeover", "reason": "overlay" })),
                 "resume" => self.emit(json!({ "event": "resume", "by": "overlay" })),
+                "close" => self.emit(json!({ "event": "tool", "id": "close" })),
                 tool if tool.starts_with("tool:") => self.emit(json!({ "event": "tool", "id": &tool[5..] })),
                 _ => {}
             }
@@ -1035,7 +1055,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"], "tools": p["tools"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"], "tools": p["tools"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
@@ -1083,6 +1103,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 None => Err("no screen is on".into()),
             }
         }
+        // Whether the user can see the list, and where: PKM writes it down.
+        "list.where" => Ok(shared.overlay.listed()),
         // How much of that window the user sees (0 to 1); `behind`: it goes behind the window they work in, once.
         "page.seen" => {
             let mut desktop = lock(&shared.desktop);
@@ -1092,11 +1114,16 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let small = if p["above"] == true { desktop.small_windows(pid).first().copied() } else { None };
             match placement::page_window(&desktop.windows(), pid, at).filter(|_| p["minimized"] != true).or(small) {
                 Some(id) => {
+                    let at = desktop.windows().into_iter().find(|(w, ..)| *w == id).map(|(.., r)| r);
+                    shared.overlay.page(at);
                     if p["behind"] == true { desktop.put_behind(id); }
                     if p["above"] == true { desktop.put_above(id); }
                     Ok(json!({ "seen": placement::seen(&desktop.windows(), id) }))
                 }
-                None => Ok(json!({ "seen": 0 })),
+                None => {
+                    shared.overlay.page(None);
+                    Ok(json!({ "seen": 0 }))
+                }
             }
         }
         // What an `open` would start, before the user is asked or it is done.
@@ -1190,6 +1217,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 "shortcut" => shared.physical_key(VK_SPACE, true, true, None, from),
                 "resume" => shared.physical_key(crate::core::keys::VK_P, true, true, None, from),
                 "card" => match p["button"].as_str().unwrap_or("") {
+                    "fold" => shared.overlay.pick("fold"),
                     choice if choice == "copy" || choice.starts_with("option:") || choice.starts_with("scroll:") => shared.overlay.pick(choice),
                     button => {
                         // A click by hand.

@@ -20,7 +20,7 @@ use crate::core::screens::{self, Monitor};
 use crate::core::unseen::{self, Curtain};
 use crate::core::{now_ms, Button, Desktop, Element, Front, Node, Owner, Point, Rect, WindowInfo};
 use crate::{Overlay, Shared};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
@@ -922,6 +922,8 @@ enum Job {
     Point(Point, Sender<u64>),
     /// Take the whole overlay off the screen, or put it back.
     Hide(bool, Sender<Done>),
+    /// Where the list is, as Windows says it.
+    Where(Sender<Value>),
 }
 
 #[derive(Clone)]
@@ -958,6 +960,12 @@ impl Overlay for WinOverlay {
     }
     fn opening(&self, on: bool) {
         let _ = self.push(Job::Do(Cmd::Opening(on)));
+    }
+    fn page(&self, at: Option<Rect>) {
+        let _ = self.push(Job::Do(Cmd::Page(at)));
+    }
+    fn listed(&self) -> Value {
+        self.ask(Job::Where).unwrap_or_else(|e| json!({ "shown": false, "why": e }))
     }
     fn picture(&self, picture: Option<crate::core::ink::Picture>) -> Result<(), String> {
         self.push(Job::Do(Cmd::Picture(picture.map(Arc::new))))
@@ -1053,6 +1061,65 @@ fn hwnd(win: Win) -> HWND {
 
 fn win_of(hwnd: HWND) -> Option<Win> {
     WINDOWS.iter().position(|w| w.load(Ordering::SeqCst) == hwnd.0 as isize).and_then(Win::at)
+}
+
+/// Why nobody can see a window of ours that should be there; none: it is on the screen and in front.
+fn unseen_why(h: HWND, clicks: bool) -> Option<String> {
+    unsafe {
+        if h.0.is_null() || !IsWindowVisible(h).as_bool() {
+            return Some("its window is not shown".into());
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
+        if cloaked != 0 {
+            return Some("it is on another virtual desktop".into());
+        }
+        let mut r = RECT::default();
+        let _ = GetWindowRect(h, &mut r);
+        let r = rect_of(r);
+        if !monitors().iter().any(|m| m.bounds.contains(r.center())) {
+            return Some(format!("it is outside of the screens, at {},{}", r.x, r.y));
+        }
+        // It takes clicks, so the window at its middle is this one, or one that covers it.
+        let c = r.center();
+        let over = WindowFromPoint(POINT { x: c.x, y: c.y });
+        (clicks && over != h && process_of(over) != GetCurrentProcessId()).then(|| format!("a window of {} covers it", process_info(process_of(over)).0))
+    }
+}
+
+/// Our windows come along to the virtual desktop the user is on.
+fn to_this_desktop() {
+    unsafe {
+        UIA.with(|_| ()); // COM is ready on this thread.
+        let Ok(desktops) = CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) else { return };
+        let Ok(id) = desktops.GetWindowDesktopId(GetForegroundWindow()) else { return };
+        for w in WINDOWS.iter().map(|w| HWND(w.load(Ordering::SeqCst) as _)).filter(|w| !w.0.is_null()) {
+            let _ = desktops.MoveWindowToDesktop(w, &id);
+        }
+    }
+}
+
+/// Where the list is, checked with Windows; what hides it is put right once.
+fn where_is() -> Value {
+    let look = || view(|v| crate::listed(&v.whereabouts())).unwrap_or_else(|| json!({ "shown": false, "why": "the overlay is busy" }));
+    let mut out = look();
+    if out["shown"] != true {
+        return out;
+    }
+    let float = out["look"] == "float";
+    let win = hwnd(if float { Win::Strip } else { Win::Panel });
+    if unseen_why(win, !float).is_some() {
+        to_this_desktop();
+        tell(apply(Cmd::Screen));
+        unsafe {
+            let _ = SetWindowPos(win, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        out = look();
+    }
+    if let Some(why) = unseen_why(win, !float) {
+        (out["shown"], out["why"]) = (json!(false), json!(why));
+    }
+    out
 }
 
 /// The screens now, which is the agent's, and which one the user looks at.
@@ -1800,7 +1867,7 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
         Win::Note(_) => (true, Some(PINK), 190),
         // These bring their own transparency with every picture (`layer`).
         Win::Panel => (false, None, 0),
-        Win::Pointer | Win::Strip | Win::Away(_) | Win::Ghost => (true, None, 0),
+        Win::Pointer | Win::Strip | Win::Away(_) => (true, None, 0),
         Win::Card => (false, None, 245),
         Win::Label => (true, None, 235),
     };
@@ -1893,6 +1960,10 @@ fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>
                     let (scene, motion) = (scene(), motion());
                     let _ = reply.send(change(|v| v.point(p, motion, scene, now_ms())).unwrap_or(0));
                 }).map(Ok)),
+                Job::Where(reply) => {
+                    let _ = reply.send(report::guard(where_is).unwrap_or_else(|e| json!({ "shown": false, "why": e })));
+                    continue;
+                }
                 Job::Show(card, reply) => (Some(reply), report::guard(|| show(card))),
                 Job::Panel(content, reply) => (Some(reply), report::guard(|| show_panel(content))),
                 Job::Check(card, reply) => (Some(reply), report::guard(|| check(card))),

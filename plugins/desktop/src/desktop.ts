@@ -19,7 +19,7 @@ import { checkParamsV2, type ActionV2, type ActV2Result, type ConfirmKind, type 
 import { randomUUID } from "node:crypto";
 import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
-import { panel, PanelSender, type PanelPhase } from "./panel.js";
+import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
 import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js";
@@ -105,6 +105,8 @@ export interface TaskRecord {
   /** The global approval of the grant (Activity › Approvals, the VS Code notice, PKM.approvalBanner) while it is asked. */
   approvalId?: string | null;
   next?: string;
+  /** Where the user sees the task list, or why not. */
+  list?: string;
   /** What the current step waits for, with what is there now. */
   waiting?: string;
   /** What the task waits for the user to do or to answer. */
@@ -172,8 +174,8 @@ export interface Timing {
   afterSubmitS?: number;
   /** How long a row that is different waits for the user before the others go on. */
   laterMs?: number;
-  /** How long the end of a job with rows that were left out stays on the screen. */
-  leftMs?: number;
+  /** How often it is looked whether the list can be seen. */
+  listMs?: number;
 }
 
 /** So many actions refused by the app limit since the user last let the task go on: it is their turn. */
@@ -427,6 +429,9 @@ export class DesktopTask {
     }
     this.goOn("", { allowed, ...(grant ? { grant } : {}), startedAt: Date.now() }, true);
     if (grant) this.scheduleEnd();
+    const looks = setInterval(() => void this.listed(), this.timing.listMs ?? 4000);
+    looks.unref?.();
+    this.expiryTimers.push(looks);
     return true;
   }
 
@@ -716,18 +721,42 @@ export class DesktopTask {
     const r = this.record, w = words(this.lang), text = clean(r.result?.summary ?? r.reason, 400);
     const line = fill(r.state === "done" ? w.endDone : r.state === "failed" ? w.endFailed : w.endStopped, { text });
     const items = r.job?.items.filter(i => i.values) ?? [], left = items.filter(i => i.state === "failed" || i.state === "open" && !!r.startedAt && (i.later || r.state !== "stopped"));
-    // What came of each row: those that were left out first, with why.
-    const table = items.length ? [{ style: "table", columns: [fill(w.web.rows, { n: items.length }), r.job!.result ?? w.web.result],
-      rows: [...left, ...items.filter(i => !left.includes(i))].map(i => [i.name, i.state === "done" ? i.got ?? i.note ?? "✓" : i.state === "check" ? `${w.panelCheck}${i.note ? `: ${i.note}` : ""}` : i.note ?? w.panelNotDone]) }] : [];
     const again = left.length && this.around.again ? this.around.again : undefined;
-    // A list is read, and there is something to click.
-    const notice = this.timing.noticeMs ?? 8000, ms = notice && (again ? this.timing.leftMs ?? 10 * 60_000 : table.length ? Math.max(notice, 60_000) : notice);
+    const notice = this.timing.noticeMs ?? 8000, ms = notice;
     if (!ms || !this.link.alive) return;
-    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...table, ...[...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : [])].map(text => ({ style: "note", text }))],
-      buttons: [...(again ? [{ id: "again", label: w.web.doAgain, primary: true }] : []), { id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
-    if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { if (e.button === "again") void again?.(left.map(i => i.name)); clearTimeout(t); off(); done(); } }); });
+    if (items.length) {
+      // The list stays with the result until the user closes it, or the next task has its own.
+      await this.link.request("overlay", { state: "ended", text: r.state === "done" ? w.over.done : r.state === "stopped" ? w.over.stopped : w.over.failed }, 3000).catch(() => undefined);
+      await this.link.request("panel.picture", {}, 3000).catch(() => undefined);
+      const { op: _, ...content } = result(r, this.lang, left, !!again);
+      if (await this.link.request("panel", content, 3000).then(() => true, e => { this.ctx.log.warn(`desktop task ${this.id}: the result could not be shown in the list: ${String(e?.message ?? e)}`); return false; })) {
+        const how = await new Promise<string>(done => {
+          this.closeList = () => done("close");
+          const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "tool" && (e.id === "close" || e.id === "again")) { off(); done(String(e.id ?? "close")); } });
+        });
+        if (how === "again") void again?.(left.map(i => i.name));
+        return;
+      }
+    }
+    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : [])].map(text => ({ style: "note", text })),
+      buttons: [{ id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
+    if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
     await this.link.request("card.hide", { card: "*" }, 2000).catch(() => undefined);
   }
+  /** The list of a job that is over goes. */
+  closeList: () => void = () => undefined;
+  /** Whether the user can see the list, asked again and again: written down when it changes. */
+  private async listed() {
+    const l = await this.link.request<{ shown: boolean; screen?: number; at?: number[]; look?: string; why?: string }>("list.where", {}, 3000).catch(() => null);
+    if (!l || this.final) return;
+    const where = l.at ? `screen ${l.screen}, ${l.at[2]}x${l.at[3]} at ${l.at[0]},${l.at[1]}, ${l.look === "line" ? "folded" : l.look === "strip" ? "out of the way for a moment" : "open"}` : "", said = l.shown ? `shown on ${where}` : `NOT shown: ${l.why ?? "?"}${where ? ` (${where})` : ""}`;
+    if (said === this.saidList) return;
+    this.saidList = said;
+    this.record.list = l.shown ? `shown on screen ${l.screen}${l.look === "line" ? ", folded by the user" : ""}` : `not shown: ${l.why ?? "?"}`;
+    if (l.shown) this.ctx.log.info?.(`desktop task ${this.id}: list ${said}`); else this.ctx.log.warn(`desktop task ${this.id}: list ${said}`);
+  }
+  private saidList = "";
+
   /** Resolves when the screen has said the result: the helper may end then. */
   said(): Promise<void> { return this.notice; }
 

@@ -424,7 +424,8 @@ test("the user drags the task list: no pause, it stays there, and the next task 
   await env.helper().request("sim.physical", { kind: "drag", what: "list", x: -1900, y: 300 });
   assert.equal((await env.task(taskId)).state, "running", "dragging is not taking over");
   let w = (await state(env)).overlay.where;
-  assert.deepEqual([w.dock, left(w.panel)], ["left", true]);
+  assert.equal(left(w.panel), true);
+  const put = w.panel.slice(0, 2);
   await env.until(taskId, x => x.state === "done");
   await wait(100);
   const next = await env.start("Two");
@@ -432,7 +433,7 @@ test("the user drags the task list: no pause, it stays there, and the next task 
   await env.click("grant", "allow");
   await env.until(next.taskId, x => x.usage.calls > 0);
   w = (await state(env)).overlay.where;
-  assert.equal(w.dock, "left");
+  assert.deepEqual(w.panel.slice(0, 2), put);
 });
 
 // ---- who asks, and one question only -----------------------------------------------------------------------------------------

@@ -67,6 +67,7 @@ const EN = {
   yoursTitle: "Do you want to take over?", yoursText: "You are working in the window PKM uses. PKM waits. If you leave the computer alone for 10 seconds, it goes on.",
   yoursTake: "I take over", yoursGo: "PKM goes on",
   waiting: "PKM waits",
+  over: { done: "Finished", stopped: "Stopped", failed: "Not finished" }, close: "Close",
   wentBack: "Your windows are back where they were.",
   screenGone: "The screen PKM worked on is gone. PKM paused",
   /** A task for each item of a list (job.ts). */
@@ -205,6 +206,7 @@ const ZH: typeof EN = {
   yoursTitle: "你要自己来吗？", yoursText: "你正在操作 PKM 使用的窗口，PKM 先等着。你停下 10 秒，它就继续。",
   yoursTake: "我自己来", yoursGo: "让 PKM 继续",
   waiting: "PKM 在等",
+  over: { done: "已完成", stopped: "已停止", failed: "没有做完" }, close: "关闭",
   wentBack: "你的窗口已回到原来的位置。",
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
   job: {
@@ -298,7 +300,7 @@ export function fill(template: string, vars: Record<string, string | number>): s
 /** Labels the helper shows on the task list and the other screens. */
 export function overlayLabels(lang: Lang) {
   const w = words(lang);
-  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, awayHere: w.awayHere, awayHerePaused: w.awayHerePaused, places: w.places };
+  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, close: w.close, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, awayHere: w.awayHere, awayHerePaused: w.awayHerePaused, places: w.places };
 }
 
 export const number = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "zh-CN");

@@ -32,6 +32,10 @@ pub enum Icon {
     Cross,
     Play,
     Ring,
+    /// Filled: the row it is at.
+    Dot,
+    /// Something waits.
+    Bang,
     Up,
     Down,
     /// How much is seen through the list.
@@ -253,6 +257,8 @@ impl Canvas {
             Icon::Check => line(x, y, (0.12, 0.52), (0.4, 0.8)).min(line(x, y, (0.4, 0.8), (0.88, 0.22))) - half,
             Icon::Cross => line(x, y, (0.18, 0.18), (0.82, 0.82)).min(line(x, y, (0.82, 0.18), (0.18, 0.82))) - half,
             Icon::Ring => ((x - s / 2.0).hypot(y - s / 2.0) - s * 0.36).abs() - half * 0.8,
+            Icon::Dot => (x - s / 2.0).hypot(y - s / 2.0) - s * 0.36,
+            Icon::Bang => (line(x, y, (0.5, 0.12), (0.5, 0.58)) - half * 1.5).min((x - s * 0.5).hypot(y - s * 0.86) - half * 1.6),
             Icon::Play => (s * 0.2 - x).max((x - s * 0.9) * 0.55 + (y - s / 2.0).abs() * 0.84),
             // A ring, its left half filled.
             Icon::Half => {

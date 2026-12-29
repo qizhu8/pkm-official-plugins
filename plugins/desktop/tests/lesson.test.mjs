@@ -27,7 +27,7 @@ async function job(t, html, rows, script, { page = true, scene, right, title = "
     for (let i = 0; i < 200 && (await state()).overlay.card?.card !== "grant"; i++) await wait(10);
     asked = (await state()).overlay.card;
     await env.helper().request("sim.scene", { show: page ? "secure-off" : "answers" }).catch(() => undefined);
-    if (scene) await env.helper().request("sim.scene", { show: scene });
+    if (scene) await env.helper().request("sim.scene", typeof scene === "string" ? { show: scene } : scene);
     await env.click("grant", "allow");
     return taskId;
   };
@@ -252,7 +252,7 @@ test("another value than expected is said at once with both values and shown in 
 });
 
 test("a row nobody answers about does not hold up the others: it comes again at the end; what was left out is listed, and done again with one click", { skip, timeout: 60_000 }, async t => {
-  const j = await job(t, PARCELS, parcels("a", "bad-b", "c", "d"), PARCEL, { timing: { laterMs: 300, noticeMs: 50, leftMs: 5000 } }), taskId = await j.start();
+  const j = await job(t, PARCELS, parcels("a", "bad-b", "c", "d"), PARCEL, { timing: { laterMs: 300, noticeMs: 50 } }), taskId = await j.start();
   await j.yes(await j.next(taskId));
   const x = await j.until(taskId, y => y.job.items.filter(i => i.state === "done").length === 3 && y.request, 20_000);
   assert.match(x.request.question, /^bad-b:/);
@@ -260,12 +260,15 @@ test("a row nobody answers about does not hold up the others: it comes again at 
   await j.click(x.request.id, "choice-2");
   const end = await j.until(taskId, y => y.endedAt);
   assert.equal(end.job.items[1].note, "Lines read: 190, expected 250");
-  let card;
-  for (let i = 0; i < 200 && card?.card !== "ended"; i++, await wait(10)) card = (await j.helper().request("sim.state")).overlay.card;
-  const table = card.rows.find(r => r.style === "table");
-  assert.deepEqual([table.columns, table.rows[0], table.rows.length], [["4 rows", "Order number"], ["bad-b", "Lines read: 190, expected 250"], 4]);
-  assert.deepEqual(card.buttons.map(b => b.label), ["Do these again", "OK"]);
-  await j.click("ended", "again");
+  let card, list;
+  for (let i = 0; i < 200 && !list?.copy; i++, await wait(10)) list = (await j.helper().request("sim.state")).overlay.panel;
+  // The list stays, with what came of each row: what was left out first.
+  assert.deepEqual([list.stop, list.steps[0], list.steps.length], ["4 of 4, 1 not done", { state: "failed", text: "bad-b: Lines read: 190, expected 250" }, 4]);
+  assert.deepEqual(list.tools.map(b => b.label), ["Do these again", "Copy"]);
+  assert.match(list.copy.split("\n")[1], /^a\t7\d{4}\t250\ta\.csv\t2$/, "each row with its number and what was sent");
+  await wait(300);
+  assert.equal((await j.helper().request("sim.state")).overlay.status.state, "ended", "until it is closed");
+  await j.click("status", "tool:again");
   for (let i = 0; i < 300; i++, await wait(20)) { const { tasks } = await j.host.call("pkm.desktop", "tasks.list", {}); if (tasks.length > 1) { card = tasks.find(x => x.id !== taskId); break; } }
   assert.deepEqual(card.job.items.map(i => i.state), ["done", "open", "done", "done"]);
   assert.equal(card.state, "needs-grant", "asked on the screen first");
@@ -287,7 +290,7 @@ test("a job can be watched: its page in a window of its own, each step shown bef
   assert.deepEqual((await list()).panel.tools.map(x => x.label), ["Show the page", "Faster", "Step by step"]);
   await j.click("status", "tool:step");
   await j.yes(first);
-  const waits = async () => { for (let i = 0; i < 300; i++, await wait(10)) { const p = (await list()).panel, now = p.steps.find(x => x.state === "now"); if (/^Next: /.test(now?.text ?? "")) return [now.text, p.tools.map(x => x.label)]; } throw new Error("it does not wait"); };
+  const waits = async () => { for (let i = 0; i < 300; i++, await wait(10)) { const p = (await list()).panel, now = p.steps.find(x => x.state === "waits"); if (/^Next: /.test(now?.text ?? "")) return [now.text, p.tools.map(x => x.label)]; } throw new Error("it does not wait"); };
   assert.deepEqual(await waits(), ["Next: Click “Options”. Click “Next step”", ["Show the page", "Next step", "Go on by itself"]]);
   await wait(200);
   assert.equal((await j.task(taskId)).steps.at(-1).intent, "Click “Options”", "nothing is done before the click");
@@ -324,4 +327,33 @@ test("\"Stop here, I look\" stays at the row as long as the user needs; a row th
   const end = await j.next(taskId);
   assert.deepEqual(end.job.items.map(i => [i.state, i.note === "done by you"]), [["done", false], ["done", true], ["done", true], ["done", false]], JSON.stringify([end.reason, end.request, end.confirm]));
   assert.deepEqual(j.browser.posted.map(p => p.file), ["a.csv", "d.csv"]);
+});
+
+test("the list is open from the first moment, beside the page or on the other screen, for a job of an agent on another computer too; where it is can be read afterwards", { skip, timeout: 90_000 }, async t => {
+  const one = [{ name: "a", x: 0, y: 0, width: 1920, height: 1080, scale: 1 }], two = [...one, { name: "b", x: 1920, y: 0, width: 2560, height: 1440, scale: 1.5 }];
+  for (const [name, screens] of [["one screen", one], ["two screens, another scale", two]]) {
+    const j = await job(t, PARCELS, parcels("a", "b", "c"), PARCEL, { timing: { listMs: 30 }, actor: "mcp:portal/linux-box/agent", scene: { show: "screens", screens } }), taskId = await j.start(), first = await j.next(taskId);
+    const see = async () => (await j.helper().request("sim.state")).overlay;
+    const inside = (r, m) => r[0] >= m.x && r[1] >= m.y && r[0] + r[2] <= m.x + m.width && r[1] + r[3] <= m.y + m.height;
+    let s = await see();
+    for (let i = 0; i < 100 && !s.panel.steps.some(l => l.state === "waits"); i++, s = await see()) await wait(10);
+    assert.equal(s.where.look, "List", `${name}: ${JSON.stringify(s.where)}`);
+    assert.ok(screens.some(m => inside(s.where.panel, m)), `${name}: ${JSON.stringify(s.where)}`);
+    assert.ok(s.panel.steps.some(l => l.state === "row" && l.text === "a") && s.panel.steps.some(l => l.state === "waits" && l.text === "Waiting for your OK") && s.panel.steps.some(l => l.inner && /Fill in “Drivers”: 2/.test(l.text)), JSON.stringify(s.panel.steps));
+    assert.deepEqual([s.panel.title, s.panel.short], ["The list: 0 of 3", "0 of 3 · a"]);
+    // Folded by the user it is a bar that says how far it is; what waits for them opens it.
+    await j.yes(first, "proceed");
+    const second = await j.next(taskId);
+    for (let i = 0; i < 100 && (await see()).status.state !== "confirm"; i++) await wait(10);
+    await j.click("status", "fold");
+    assert.equal((await see()).where.look, "Line", name);
+    await j.until(taskId, x => /folded by the user/.test(x.list ?? ""));
+    await j.yes(second, "proceed");
+    const third = await j.next(taskId);
+    for (let i = 0; i < 100 && (await see()).where.look !== "List"; i++) await wait(10);
+    assert.equal((await see()).where.look, "List", `${name}: a question waits`);
+    assert.match((await j.until(taskId, x => /^shown on screen \d$/.test(x.list ?? ""))).list, /^shown on screen/);
+    await j.yes(third, "proceed");
+    assert.equal((await j.next(taskId)).state, "done");
+  }
 });
