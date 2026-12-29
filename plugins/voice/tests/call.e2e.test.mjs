@@ -137,7 +137,18 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   // Allow All: what is heard would act at once.
   await cap("pkm.chat", "configure", { chatId: chat.id, permissionMode: "allow-all" });
   await page.getByRole("button", { name: "Call again" }).click();
-  await page.getByText("set to Allow All").waitFor();
+  await page.getByText("may act without asking you").waitFor();
+  // From PKM: asked before any page opens; with the yes this Chat asks first from now on, and the call can begin.
+  const mode = async () => (await cap("pkm.chat", "get", { chatId: chat.id, light: true })).chat.permissionMode;
+  assert.deepEqual(await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id } }), { ask: "allow-all", name: chat.title });
+  assert.equal(await mode(), "allow-all", "nothing changes without the yes");
+  const third = await context.newPage(), closed = page.getByText("goes on in another tab").waitFor().catch(() => page.isClosed());
+  await third.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, askFirst: true })).url);
+  assert.equal(await mode(), "protective");
+  await third.getByRole("button", { name: "Start talking" }).click();
+  await third.locator("#hold").waitFor();
+  assert.notEqual(await closed, false, "the older call page is closed, or says that it can be");
+  await third.close();
 
   // A room, hands-free.
   await cap("pkm.chatroom", "rooms.create", { name: "Design", user: "Me", secret: "not-a-real-secret-1", host: "127.0.0.1", port: await freePort() });
@@ -175,7 +186,7 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
     const count = async () => (await cap("pkm.chat", "list", {})).chats.length, before = await count(), fourth = await context.newPage();
     await fourth.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat" }, locale: "en" })).url);
     await fourth.getByRole("button", { name: "Start talking" }).waitFor();
-    await third.getByText("The call is in another tab now.").waitFor();
+    await until("the older tab gone, or saying so", async () => third.isClosed() || await third.getByText("goes on in another tab").isVisible().catch(() => true));
     assert.deepEqual([(await cap("pkm.voice", "call.state")).active, await count()], [null, before]);
     await fourth.getByRole("button", { name: "Start talking" }).click();
     await fourth.getByText("Hold the button and talk").waitFor();

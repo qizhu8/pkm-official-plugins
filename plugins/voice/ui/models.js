@@ -67,7 +67,8 @@ window.VoiceModels = (() => {
   }
   /** Opens the call page (or the microphone test) in the browser; in VS Code with the port forwarded. An older PKM cannot: then the user copies the address. */
   async function browse(method, args = {}) {
-    const { url } = await call(method, { ...args, look: look(), locale: PKM.i18n.locale });
+    const { url, ask, name } = await call(method, { ...args, look: look(), locale: PKM.i18n.locale });
+    if (ask) return { ask, name };
     return { url, opened: await PKM.call("browser", "", undefined, { url }).then(r => r?.opened === true, () => false) };
   }
   /** PKM can speak now and the user was never told: one sentence, one click. */
