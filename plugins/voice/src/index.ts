@@ -88,7 +88,7 @@ export class Service {
     const engine = (m: Model) => options.engines?.[m.id] ?? new Engine(path.join(dist, "engine.js"), () => pathsFor(ctx, m), line => ctx.log.warn(line));
     this.locals = MODELS.filter(m => m.use === "voice").map(m => new LocalVoice(m, engine(m)));
     for (const m of MODELS) if (m.use === "listen") this.ears.set(m.id, engine(m));
-    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), hear: pcm => this.hear(pcm), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs });
+    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs });
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
       { can: lang => !!this.localFor(lang), wav: async (text, lang) => toWav(await this.localFor(lang)!.speak(text, { speed: this.settings.speed, lang })).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
@@ -223,7 +223,6 @@ export class Service {
     return this.calls.open(null, "", lookOf(p.look), str(p.locale, 20) || "en");
   }
   /** One sentence of the user's own microphone, 16 kHz; null without a model for it. */
-  private async hear(pcm: Buffer) { const ear = this.ear(); return ear && await ear.read(pcm) as { text: string; lang?: string }; }
   callState() { return { ...this.calls.state(), listens: this.listening()?.languages ?? [] }; }
   async transcribe(wav: Buffer) {
     const ear = this.ear();

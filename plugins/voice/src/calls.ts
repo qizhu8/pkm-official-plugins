@@ -12,6 +12,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { Call, delays, type CallPage, type CallTools, type Mode } from "./call.js";
+import type { Ear } from "./engine/client.js";
 import { encode } from "./engine/frames.js";
 import { KeepAlive } from "./keepalive.js";
 import { CallError, ChatCallee, RoomCallee, type Callee, type Target, type Usage } from "./minds.js";
@@ -33,7 +34,36 @@ export function lookOf(raw: unknown): Look {
   return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
 }
 interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean }
-export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** One sentence as text; null when there is no recognizer. */ hear(pcm16: Buffer): Promise<{ text: string; lang?: string } | null>; takeBackMs?: number; holdMs?: number }
+export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; takeBackMs?: number; holdMs?: number }
+
+/** One sentence to try the microphone with: its words go back to the page while it is spoken, as in a call, and nothing is kept. */
+class Try {
+  private ear: Ear | null = null;
+  private waiting: Buffer[] = [];
+  private left = LONGEST_TRY;
+  private over: { keep: boolean } | null = null;
+  private answer: object | null = null;
+  constructor(tools: CallTools, private readonly page: CallPage, log: (line: string) => void) {
+    const ear = tools.ear();
+    if (!ear) { this.tell({ reason: "no-ear" }); return; }
+    ear.start().then(() => {
+      if (this.over && !this.over.keep) return;
+      this.ear = ear.listen(e => {
+        if (e.ev === "partial" && !this.over) this.page.send({ t: "trying", text: e.text.slice(0, 1000) });
+        else if (e.ev === "final" || e.ev === "gone") { this.tell(e.ev === "final" ? { text: e.text.slice(0, 1000) } : { reason: "ear" }); this.close(); }
+      }, "hold");
+      this.ear.hold(true);
+      for (const sound of this.waiting) this.ear.push(sound);
+      this.waiting = [];
+      if (this.over) this.ear.hold(false);
+    }).catch(error => { log(`trying the microphone: ${(error as Error).message}`); this.tell({ reason: "ear" }); });
+  }
+  push(sound: Buffer) { if (this.over || (this.left -= sound.length) < 0) return; if (this.ear) this.ear.push(sound); else this.waiting.push(Buffer.from(sound)); }
+  end(keep: boolean) { if (this.over) return; this.over = { keep }; if (!keep) this.close(); else if (this.answer) this.tell(this.answer); else this.ear?.hold(false); }
+  /** The page waits for an answer only when the sentence is over. */
+  private tell(answer: object) { if (!this.over) this.answer = answer; else if (this.over.keep) this.page.send({ t: "tried", ...answer }); }
+  private close() { this.ear?.close(); this.ear = null; this.waiting = []; }
+}
 
 export class Calls {
   active: Call | null = null;
@@ -91,11 +121,11 @@ export class Calls {
   private connected(ws: WsConnection) {
     let ticket: Ticket | null = null;
     const page: CallPage = { send: (message, bytes) => { if (ws.readyState === 1) ws.send(bytes ? encode(message, bytes) : JSON.stringify(message)); } };
-    let trying: { parts: Buffer[]; left: number } | null = null;
+    let trying: Try | null = null;
     const late = setTimeout(() => ws.close(4001, "no hello"), 10_000);
     ws.on("error", () => undefined);
     ws.on("message", (data: Buffer, binary: boolean) => {
-      if (binary) { if (trying) { trying.parts.push(Buffer.from(data)); if ((trying.left -= data.length) <= 0) { const { parts } = trying; trying = null; void this.tried(page, Buffer.concat(parts)); } } else if (ticket) this.active?.sound(data); return; }
+      if (binary) { if (trying) trying.push(data); else if (ticket) this.active?.sound(data); return; }
       let m: Record<string, any>;
       try { m = JSON.parse(data.toString("utf8")); } catch { return; }
       if (!ticket) {
@@ -111,12 +141,14 @@ export class Calls {
         void this.hello(t, page);
         return;
       }
-      // The next sound is one sentence to try the microphone with.
-      if (m.t === "try") { const left = Number(m.bytes); trying = !this.active && left > 0 && left <= LONGEST_TRY ? { parts: [], left } : null; return; }
+      // The sound from here to "tried" is one sentence to try the microphone with; without `keep` nobody waits for its text.
+      if (m.t === "try") { trying?.end(false); trying = this.active ? null : new Try(this.deps.tools(), page, line => this.ctx.log.warn(line)); return; }
+      if (m.t === "tried") { trying?.end(m.keep === true); trying = null; return; }
       if (this.socket === ws) void this.message(ticket, page, m).catch(error => { this.ctx.log.warn(`the call page: ${(error as Error).message}`); page.send({ t: "problem", reason: "other" }); });
     });
     ws.on("close", () => {
       clearTimeout(late);
+      trying?.end(false);
       if (this.socket !== ws) return;
       this.socket = null;
       this.active?.detach(page);
@@ -146,11 +178,6 @@ export class Calls {
       case "take-back": return call?.takeBack();
       case "end": return this.hangUp();
     }
-  }
-  /** Heard, given back as text, and forgotten. */
-  private async tried(page: CallPage, pcm: Buffer) {
-    try { const r = await this.deps.hear(pcm.subarray(0, pcm.length & ~1)); page.send({ t: "tried", ...(r ? { text: r.text.slice(0, 1000) } : { reason: "no-ear" }) }); }
-    catch (error) { this.ctx.log.warn(`trying the microphone: ${(error as Error).message}`); page.send({ t: "tried", reason: "ear" }); }
   }
   private async begin(t: Ticket, page: CallPage, mode: Mode) {
     if (this.starting || !t.target) return;

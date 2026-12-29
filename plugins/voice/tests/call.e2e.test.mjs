@@ -58,9 +58,11 @@ async function tryMic(page) {
   await page.locator("#testWord", { hasText: /Good|Too/ }).waitFor();
   await page.getByRole("button", { name: "Say one sentence" }).click();
   await page.getByText("Talk now").waitFor();
-  await page.waitForTimeout(2500);
+  await page.locator("#result", { hasText: "Words so far" }).waitFor();
+  await shot(page, "mic-test-live");
+  await page.waitForTimeout(1500);
   await page.getByRole("button", { name: "Done" }).click();
-  await page.getByText(/PKM understood in [\d.]+ s: “What was recorded\.”/).waitFor();
+  await page.getByText(/PKM understood in [\d.]+ s: “(?:When is the meeting\?|Delete the old notes\.)”/).waitFor();
 }
 // Each has a kernel and a browser of its own: they run side by side.
 describe("calls", { concurrency: true }, () => {

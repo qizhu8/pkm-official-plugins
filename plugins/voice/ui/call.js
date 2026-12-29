@@ -97,19 +97,19 @@
     // A second and a half of quiet after some speech: the sentence is over.
     if (r.lastWord && (r.levels.length - r.lastWord) * 0.032 > 1.5 || r.levels.length * 0.032 > LONGEST) recorded();
   }
-  function record(pcm) { S.rec?.parts.push(new Int16Array(pcm)); }
+  function record(pcm) { if (!S.rec) return; S.rec.parts.push(new Int16Array(pcm.slice(0))); if (S.ear) send(null, pcm); }
   function recorded() {
     const r = S.rec;
     if (!r) return;
     S.rec = null; tell();
+    const live = $("result").textContent; $("result").textContent = "";
     const word = MicLevel.judge(r.levels, r.clipped), all = new Int16Array(r.parts.reduce((n, p) => n + p.length, 0));
     r.parts.reduce((at, p) => { all.set(p, at); return at + p.length; }, 0);
+    if (S.ear) send({ t: "tried", keep: !!word && all.length > 0 });
     if (!word || !all.length) { hint(deaf()); return render(); }
     mine = all;
     if (!S.ear) { $("result").textContent = `${t(`mt.level.${word}`)} ${t("mt.noEar")}`; return render(); }
-    $("result").textContent = t("mt.reading"); asked = performance.now(); S.word = word; S.reading = true;
-    send({ t: "try", bytes: all.byteLength });
-    for (let at = 0; at < all.length; at += 64_000) send(null, all.slice(at, at + 64_000).buffer);
+    $("result").textContent = r.live ? live : t("mt.reading"); asked = performance.now(); S.word = word; S.reading = true;
     render();
   }
   function tried(m) {
@@ -128,7 +128,7 @@
     source.onended = () => { playing = playing.filter(s => s !== source); render(); };
     render();
   }
-  function closeTest() { S.testing = S.reading = S.deaf = false; S.rec = mine = null; quiet(); closeMic(); testLevel.clear(); void audio?.close(); audio = null; render(); }
+  function closeTest() { if (S.rec && S.ear) send({ t: "tried" }); S.testing = S.reading = S.deaf = false; S.rec = mine = null; quiet(); closeMic(); testLevel.clear(); void audio?.close(); audio = null; render(); }
 
   // ---- the button -----------------------------------------------------------------------------------------------------
   function hold(down) {
@@ -235,6 +235,7 @@
         break;
       case "state": if (!audio) return; S.state = m.state; $("partial").textContent = m.tools?.length ? t("ca.tools", { names: m.tools.join(", ") }) : m.state === "hearing" ? $("partial").textContent : ""; break;
       case "tried": tried(m); break;
+      case "trying": if (S.rec && m.text) { S.rec.live = true; $("result").textContent = m.text; } return;
       case "partial": $("partial").textContent = m.text; return;
       case "line": line(m.line); return;
       case "sound": return;
@@ -283,6 +284,7 @@
     if (S.rec) return recorded();
     quiet(); mine = null; hint(""); $("result").textContent = t("mt.talk");
     const r = S.rec = { parts: [], levels: [], clipped: 0, lastWord: 0 };
+    if (S.ear) send({ t: "try" });
     // Also when the device gives nothing at all.
     setTimeout(() => { if (S.rec === r) recorded(); }, (LONGEST + 1) * 1000);
     tell(); render();
