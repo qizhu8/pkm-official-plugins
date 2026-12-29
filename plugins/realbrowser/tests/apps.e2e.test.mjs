@@ -178,7 +178,7 @@ test("the hidden page loads no pictures, sound, fonts or reports, on none of its
   await app("ask", { site: "teams", browser: own.id });
   await k.call("approvals.decide", { id: (await k.call("approvals.list", { state: "pending" })).approvals[0].id, decision: "approve" });
   const extra = () => teams.log.filter(l => /\/pic\/|ring|woff|profilepicture|events\.data/.test(l));
-  const ready = () => until(async () => { const s = await app("state"); return s.page === "app" && (await app("run", { script: "() => document.querySelectorAll('[role=treeitem]').length > 0 && !!document.body.dataset.report" })).result; });
+  const ready = () => until(async () => { const s = await app("state"); return s.page === "app" && (await app("run", { script: "() => document.querySelectorAll('[role=treeitem]').length > 0 && !!document.body.dataset.report" }).catch(() => ({}))).result; });
   const measure = async name => {
     if (!seconds) return;
     const a = (await app("state", { memory: true })).cpuSeconds;
@@ -190,6 +190,11 @@ test("the hidden page loads no pictures, sound, fonts or reports, on none of its
   await ready();
   await new Promise(r => setTimeout(r, 2000));
   assert.deepEqual(extra(), [], "the page has its list, and its reports are answered");
+  // Loaded again, everything goes through the app's service worker.
+  await app("run", { script: "() => { delete document.body.dataset.report; location.reload(); }" });
+  await ready();
+  await new Promise(r => setTimeout(r, 1500));
+  assert.deepEqual(extra(), [], "nor through its service worker");
   assert.ok((await app("state")).skipped > 80);
   await measure("without");
   await app("rest");

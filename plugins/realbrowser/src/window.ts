@@ -14,6 +14,7 @@ import type { PluginContext, ProcessInfo } from "@pkm/sdk";
 import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Cdp, type CdpEvent } from "./cdp.js";
 import { fromCdp, toCdp, type Cookie } from "./cookies.js";
@@ -42,7 +43,7 @@ export interface TabInfo {
   /** The user hides it from agents. */
   hidden: boolean;
 }
-interface Tab { /** The last address in the history. */ seen?: string; url: string; title: string; sessionId?: string; openerId?: string; loading?: boolean; favicon?: string | null; mediaAudible?: boolean; contexts?: Set<string>; createdAt: number }
+interface Tab { /** The last address in the history. */ seen?: string; url: string; title: string; sessionId?: string; openerId?: string; loading?: boolean; favicon?: string | null; mediaAudible?: boolean; contexts?: Set<string>; createdAt: number; /** When the user looked at it last, as far as it is known. */ usedAt?: number; /** In the history already, from what the browser says about tabs. */ early?: string }
 
 /** Runs in an isolated world (the page cannot see it): tells PKM when a media element of the page plays sound. */
 const AUDIBLE_WORLD = "pkm-audible";
@@ -64,6 +65,15 @@ const eyeFile = (profileDir: string) => path.join(profileDir, "pkm-eye");
 
 /** The languages PKM wrote into a profile's preferences, so they can be taken out again. */
 export const languagesFile = (profileDir: string) => path.join(profileDir, "pkm-languages");
+
+/** What the next version of this plugin needs to go on with a running browser. */
+export interface HandedOver {
+  id: string; identity: string; process: string; execution: { id: string; epoch: number }; options: LaunchOptions; next: number; profile?: string;
+  hidden: string[]; order: string[]; active: string | null;
+}
+
+export interface Download { guid: string; url: string; suggestedFilename: string; state: string; path?: string; receivedBytes?: number; totalBytes?: number; tab?: string; hidden?: boolean;
+  /** A job's file, not for agents. */ job?: string; /** The user's own, begun while a job waited for one. */ aside?: boolean }
 
 export class BrowserWindow {
   /** When somebody last looked at it or an agent used it. */
@@ -101,6 +111,8 @@ export class BrowserWindow {
   private holdTimer: NodeJS.Timeout | null = null;
   /** Sessions with the "plays sound" watcher (only while a live view shows the tab strip). */
   private readonly listening = new Set<string>();
+  /** Sessions whose Page events are on for sure. */
+  private readonly telling = new Set<string>();
   private showing = false;
   /** The page size the live view of a window without its own screen asks for (CSS px and device pixel ratio); null = the window's own. */
   fit: { width: number; height: number; dpr: number } | null = null;
@@ -119,10 +131,30 @@ export class BrowserWindow {
   private closedHandlers: Array<() => void> = [];
   closed = false;
   /** Agent downloads go here while an agent grant is active (`allowAndName`); otherwise the browser's normal folder. */
-  downloads = new Map<string, { guid: string; url: string; suggestedFilename: string; state: string; path?: string; receivedBytes?: number; totalBytes?: number; tab?: string; hidden?: boolean }>();
+  downloads = new Map<string, Download>();
+  private profileDir = "";
+  /** Files that jobs wait for (fetching.ts): downloads go to this window's folder meanwhile. */
+  readonly catching = new Set<string>();
+  onDownload: ((d: Download, frame: string | null) => void) | null = null;
+  /** Which tab opened which, also of tabs that are gone again (a download in a new tab closes it at once). */
+  private readonly openedBy = new Map<string, string>();
+  get downloadFolder() { return path.join(this.dir, "downloads"); }
+  /** The user's own folder for downloads, as the browser is set. */
+  ownDownloads(): string {
+    try { const d = JSON.parse(fs.readFileSync(preferencesFile(this.profileDir), "utf8")).download?.default_directory; if (typeof d === "string" && path.isAbsolute(d)) return d; } catch { /* as it comes */ }
+    return path.join(os.homedir(), "Downloads");
+  }
+  /** Whether a frame is in this tab, or in one it opened. */
+  async startedIn(frame: string, tab: string): Promise<boolean> {
+    for (let at: string | undefined = frame, n = 0; at && n < 5; at = this.openedBy.get(at), n++) if (at === tab) return true;
+    const sessionId = this.tabs.get(tab)?.sessionId;
+    if (this.tabs.has(frame) || this.gone.has(frame) || !sessionId) return false;
+    await this.cdp.send("DOM.enable", {}, sessionId, 3000).catch(() => undefined);
+    return this.cdp.send("DOM.getFrameOwner", { frameId: frame }, sessionId, 3000).then(() => true, () => false);
+  }
 
   private constructor(readonly ctx: PluginContext, public identity: Identity, readonly process: string, readonly cdp: Cdp,
-    readonly execution: { id: string; epoch: number } | null, readonly options: LaunchOptions, readonly bridge: Bridge | null,
+    private execution: { id: string; epoch: number } | null, readonly options: LaunchOptions, readonly bridge: Bridge | null,
     readonly dir: string, readonly id: string = randomUUID()) {
     this.muted = !!(options.mute ?? identity.audio.mute);
     this.label = new Label(this);
@@ -159,20 +191,78 @@ export class BrowserWindow {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
     }
-    // Detached: one write may carry messages of several requests, so it must not die with the first one's deadline.
-    const cdp = new Cdp(text => detached.runInAsyncScope(() => ctx.call("pkm.process", "write", { process: info.process, text }, { deadlineMs: 30_000 })));
+    const cdp = BrowserWindow.connection(ctx, info.process);
     const dir = path.join(ctx.dataDir, "windows", identity.id);
     fs.mkdirSync(dir, { recursive: true });
     const w = new BrowserWindow(ctx, identity, info.process, cdp, execution, options, bridge, dir, id);
     w.labelled = !!more.labelled;
+    w.profileDir = profileDir;
     w.hiddenBefore = !!more.hiddenBefore;
+    await w.begin(!!keep);
+    return w;
+  }
+
+  // Detached: one write may carry messages of several requests, so it must not die with the first one's deadline.
+  private static connection(ctx: PluginContext, process: string) { return new Cdp(text => detached.runInAsyncScope(() => ctx.call("pkm.process", "write", { process, text }, { deadlineMs: 30_000 }))); }
+
+  /** A window that was open when this plugin was updated: the browser runs on, only who holds its pipe is new. */
+  static async adopt(ctx: PluginContext, identity: Identity, h: HandedOver): Promise<BrowserWindow> {
+    const cdp = BrowserWindow.connection(ctx, h.process), w = new BrowserWindow(ctx, identity, h.process, cdp, h.execution, h.options, null, path.join(ctx.dataDir, "windows", identity.id), h.id);
+    cdp.next = h.next;
+    // Its lease keeps this plugin running. It may have run out while no version ran.
+    await ctx.executions.heartbeat(h.execution.id, h.execution.epoch, { leaseMs: LEASE_MS }).catch(async () => {
+      const e = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!h.options.headless }, start: true, leaseMs: LEASE_MS });
+      w.execution = { id: e.execution.id, epoch: e.lease!.epoch };
+    });
+    fs.mkdirSync(w.dir, { recursive: true });
+    w.labelled = true;
+    w.profileDir = h.profile ?? "";
+    // Its tabs are known: none of them is from a page now, and which ones the user hides is too.
+    w.creating++;
+    try {
+      // A tab with PKM's words around it is one of the user's, not a leftover.
+      await w.begin(true);
+      const { targetInfos } = await cdp.send<{ targetInfos: Array<{ targetId: string }> }>("Target.getTargets", { filter: [{ type: "page" }] });
+      for (const end = Date.now() + 5000; Date.now() < end && targetInfos.some(t => !w.gone.has(t.targetId) && !w.tabs.get(t.targetId)?.sessionId); ) await new Promise(r => setTimeout(r, 10));
+    } finally { w.creating--; }
+    for (const id of w.tabs.keys()) w.unsure.delete(id);
+    for (const id of h.hidden) w.hide(id, true);
+    w.order = [...h.order.filter(id => w.tabs.has(id)), ...w.order.filter(id => !h.order.includes(id))];
+    if (h.active && w.tabs.has(h.active)) w.activeTarget = h.active;
+    return w;
+  }
+
+  /**
+   * This plugin is stopped, perhaps for an update: everything it put into the browser goes, and the next version finds what it
+   * needs to go on. Null: this one cannot go on (its proxy runs in this process, or its pages would show who they are without
+   * the identity's settings for a moment). If nobody takes it, PKM closes it when it ends.
+   */
+  async letGo(): Promise<HandedOver | null> {
+    if (!this.alive || this.bridge || !this.execution || this.guardWorker || this.emulated || this.options.plain || this.options.tabCapture || this.options.fakeMicFile) return null;
+    const h = { hidden: control.hiddenTabs(this.id), order: this.listTabs().map(t => t.targetId), active: this.activeTarget };
+    const send = (m: string, p: Record<string, unknown>) => this.cdp.send(m, p, undefined, 1500);
+    await asPkm(() => Promise.all([this.label.frame?.letGo(), send("Target.setAutoAttach", { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }), send("Target.setDiscoverTargets", { discover: false }),
+      send("Browser.setDownloadBehavior", { behavior: "default", eventsEnabled: false })]));
+    this.reading.abort();
+    await Promise.race([Promise.all(this.readers), new Promise(r => setTimeout(r, 1000))]);
+    this.closed = true;
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    if (this.holdTimer) clearInterval(this.holdTimer);
+    for (const timer of this.syncTimers) clearTimeout(timer);
+    this.label.stop();
+    this.activity?.flush();
+    return { id: this.id, identity: this.identity.id, process: this.process, execution: this.execution, options: { ...this.options, mute: this.muted }, next: this.cdp.next + 1000, profile: this.profileDir, ...h };
+  }
+
+  private async begin(keep: boolean) {
+    const w = this, { ctx, cdp, options } = this, execution = this.execution!;
     detached.runInAsyncScope(() => w.pump());
     try {
       const version = await cdp.send<{ userAgent: string }>("Browser.getVersion", {}, undefined, 30_000);
       w.engineUserAgent = version.userAgent.replace("HeadlessChrome/", "Chrome/");
       cdp.on(e => w.onEvent(e));
       await cdp.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] });
-      if (options.eye) w.label.frame = new Frame(w, path.join(ctx.pluginDir, "extension"), !!keep);
+      if (options.eye) w.label.frame = new Frame(w, path.join(ctx.pluginDir, "extension"), keep);
       if (w.muted) w.hold("Page", "mute");
       if (options.tabCapture) w.hold("Page", "audio");
       await w.autoAttach();
@@ -189,7 +279,6 @@ export class BrowserWindow {
       void ctx.executions.heartbeat(execution.id, execution.epoch, { leaseMs: LEASE_MS }).catch(() => undefined);
     }, LEASE_MS / 3);
     w.heartbeat.unref?.();
-    return w;
   }
 
   /** Whether the identity changes what pages, frames and workers see: then each is set up before its first script. */
@@ -226,7 +315,7 @@ export class BrowserWindow {
   private holdNow(domain: Domain, reason: string, ms: number) {
     const holds = this.holds[domain], first = !holds.size;
     holds.set(reason, Math.max(Date.now() + ms, holds.get(reason) ?? 0));
-    if (first) for (const s of this.pageSessions()) void this.cdp.send(`${domain}.enable`, {}, s, 10_000).catch(() => undefined);
+    if (first) for (const s of this.pageSessions()) void this.cdp.send(`${domain}.enable`, {}, s, 10_000).then(() => { if (domain === "Page" && this.held("Page")) this.telling.add(s); }, () => undefined);
     if (ms !== Infinity) {
       this.holdTimer ??= setInterval(() => this.expire(), 2000);
       this.holdTimer.unref?.();
@@ -240,6 +329,7 @@ export class BrowserWindow {
     for (const s of this.pageSessions()) void this.cdp.send(`${domain}.disable`, {}, s, 10_000).catch(() => undefined);
     if (domain === "Page") {
       // Scripts for new documents go with the domain; nobody is told about loading any more.
+      this.telling.clear();
       this.listening.clear();
       this.muteScripts.clear();
       for (const t of this.tabs.values()) t.loading = false;
@@ -294,11 +384,14 @@ export class BrowserWindow {
     send("Page.addScriptToEvaluateOnNewDocument", { source: AUDIBLE_SCRIPT, worldName: AUDIBLE_WORLD, runImmediately: true });
   }
 
+  /** Aborted when the browser goes to the next version of this plugin: its output is not read here any more. */
+  private readonly reading = new AbortController();
+  private readers: Array<Promise<unknown>> = [];
   private pump() {
     const read = (stream: "stdout" | "stderr") => (async () => {
-      for (let failures = 0; failures < 3;) {
+      for (let failures = 0; failures < 10;) {
         try {
-          const chunks = this.ctx.callStream<{ eof?: boolean }>("pkm.process", "output", { process: this.process, stream });
+          const chunks = this.ctx.callStream<{ eof?: boolean }>("pkm.process", "output", { process: this.process, stream }, { signal: this.reading.signal });
           for await (const chunk of chunks) {
             failures = 0;
             if (stream === "stdout") this.cdp.feed(chunk);
@@ -309,15 +402,18 @@ export class BrowserWindow {
           }
           if ((await chunks.result).eof !== false) return;
           failures = 0;
-        } catch {
-          if (this.cdp.closed) return;
+        } catch (error) {
+          if (/no process/.test((error as Error).message)) return;
+          if (this.cdp.closed || this.reading.signal.aborted) return;
           failures++;
           await new Promise(r => setTimeout(r, 200));
         }
       }
     })();
-    const errDone = read("stderr");
-    void read("stdout").then(async () => {
+    const errDone = read("stderr"), outDone = read("stdout");
+    this.readers = [errDone, outDone];
+    void outDone.then(async () => {
+      if (this.reading.signal.aborted) return;
       await Promise.race([errDone, new Promise(r => setTimeout(r, 500))]);
       this.cdp.close(new Error(`the browser exited${this.tail() ? `: ${this.tail()}` : ""}`));
       await this.finish("succeeded");
@@ -364,7 +460,9 @@ export class BrowserWindow {
         if (p.frame?.parentId) break;
         tab.url = p.frame.url + (p.frame.urlFragment ?? "");
         this.label.navigated(targetId);
-        this.visit(targetId, tab.url, "navigate");
+        // Said already, before the Page events were on.
+        if (tab.early !== tab.url) this.visit(targetId, tab.url, "navigate");
+        tab.early = undefined;
         break;
       case "Page.navigatedWithinDocument":
         if (p.frameId !== targetId) break;
@@ -441,7 +539,9 @@ export class BrowserWindow {
     const title = own || (tab.url === t.url && tab.title !== "about:blank" ? tab.title : "") || t.url;
     const moved = t.url !== (tab.seen ?? "") && (t.url || tab.seen);
     const samePage = t.url.split("#")[0] === tab.seen?.split("#")[0];
-    if (moved) this.visit(t.targetId, t.url, samePage ? "same-document" : "navigate", samePage ? tab.title : "");
+    // With Page events `frameNavigated` records it when the page is there. The browser says the new address here as soon as it is asked for:
+    // a page that took a second to answer was in the history twice.
+    if (moved) { if (!this.telling.has(tab.sessionId ?? "")) { tab.early = t.url; this.visit(t.targetId, t.url, samePage ? "same-document" : "navigate", samePage ? tab.title : ""); } }
     else if (own) this.activity?.title(t.targetId, t.url, own); // the visit may still have none, also when the last page had the same
     const titled = tab.title;
     Object.assign(tab, { url: t.url, title: moved ? (samePage && tab.title) || t.url : title, ...(t.openerId ? { openerId: t.openerId } : {}) });
@@ -467,7 +567,7 @@ export class BrowserWindow {
     if (page) { this.onPageEvent(e, page); return; }
     switch (e.method) {
       case "Target.attachedToTarget": void this.onAttached(e.params, e.sessionId); break;
-      case "Target.detachedFromTarget": this.attached.delete(e.params.sessionId); this.listening.delete(e.params.sessionId); for (const t of this.tabs.values()) if (t.sessionId === e.params.sessionId) delete t.sessionId; break;
+      case "Target.detachedFromTarget": this.attached.delete(e.params.sessionId); this.listening.delete(e.params.sessionId); this.telling.delete(e.params.sessionId); for (const t of this.tabs.values()) if (t.sessionId === e.params.sessionId) delete t.sessionId; break;
       case "Target.targetCreated": case "Target.targetInfoChanged":
         this.tabInfo(e.params.targetInfo);
         // The event comes with a navigation, before the page has its title, and none follows for the title.
@@ -480,6 +580,7 @@ export class BrowserWindow {
         const tab = this.tabs.has(e.params.frameId) ? e.params.frameId as string : undefined;
         this.downloads.get(e.params.guid)!.tab = tab;
         if (tab && control.isHidden(this.id, tab)) this.downloads.get(e.params.guid)!.hidden = true;
+        this.onDownload?.(this.downloads.get(e.params.guid)!, String(e.params.frameId ?? ""));
         this.activity?.download({ guid: e.params.guid, url: String(e.params.url).slice(0, 4096), name: String(e.params.suggestedFilename ?? ""), state: "inProgress", received: 0, total: 0, at: Date.now(),
           ...(tab ? { tab } : {}), by: tab ? this.actorFor(tab) : control.busy(this.id)[0]?.actor ?? "user" });
         break;
@@ -487,6 +588,7 @@ export class BrowserWindow {
       case "Browser.downloadProgress": {
         const d = this.downloads.get(e.params.guid);
         if (d) Object.assign(d, { state: e.params.state, receivedBytes: e.params.receivedBytes, totalBytes: e.params.totalBytes, ...(e.params.filePath ? { path: e.params.filePath } : {}) });
+        if (d) this.onDownload?.(d, null);
         const known = this.activity?.downloads.find(x => x.guid === e.params.guid);
         if (known && (e.params.state !== "inProgress" || known.state !== "inProgress")) this.activity!.download({ ...known, state: e.params.state, received: e.params.receivedBytes ?? 0, total: e.params.totalBytes ?? 0, ...(e.params.filePath ? { file: e.params.filePath } : {}) });
         else if (known) Object.assign(known, { received: e.params.receivedBytes ?? 0, total: e.params.totalBytes ?? 0 });
@@ -504,11 +606,13 @@ export class BrowserWindow {
     const work: Array<Promise<unknown>> = [];
     try {
       if (type === "page" && this.gone.has(targetInfo.targetId)) return;
+      // One more connection to a tab, for what is drawn over it (highlight.ts).
+      if (type === "page" && this.tabs.get(targetInfo.targetId)?.sessionId) return;
       this.attached.set(sessionId, { sessionId, targetId: targetInfo.targetId, type, parent });
       if (type === "page") {
         (this.tabs.get(targetInfo.targetId) ?? this.addTab(targetInfo)).sessionId = sessionId;
         this.activeTarget ??= targetInfo.targetId;
-        for (const domain of ["Page", "Network"] as const) if (this.held(domain)) work.push(send(`${domain}.enable`));
+        for (const domain of ["Page", "Network"] as const) if (this.held(domain)) work.push(send(`${domain}.enable`).then(() => { if (domain === "Page" && this.held("Page")) this.telling.add(sessionId); }));
         if (this.fit) work.push(this.fitSession(sessionId));
       } else if (type === "iframe" && this.options.tabCapture) work.push(send("Page.enable"));
       if (this.guardWorker && (type === "service_worker" || type === "shared_worker")) work.push(this.guardWorker(sessionId));
@@ -525,7 +629,8 @@ export class BrowserWindow {
         if (this.muted) work.push(this.muteSession(sessionId, true));
         if (this.showing) this.listen(sessionId);
       }
-    } finally { if (waitingForDebugger) work.push(send("Runtime.runIfWaitingForDebugger")); }
+      // (Chrome holds a page that window.open opened, and the page that opened it, even when it says that it does not.)
+    } finally { if (waitingForDebugger || type === "page" && targetInfo.openerId) work.push(send("Runtime.runIfWaitingForDebugger")); }
     await Promise.all(work);
     if (type === "page") void this.label.changed();
   }
@@ -652,6 +757,7 @@ export class BrowserWindow {
   private addTab(t: { targetId: string; url: string; title: string; openerId?: string }): Tab {
     const tab: Tab = { url: t.url, title: t.title, ...(t.openerId ? { openerId: t.openerId } : {}), createdAt: Date.now() };
     this.tabs.set(t.targetId, tab);
+    if (t.openerId) this.opened(t.targetId, t.openerId);
     // A page opened it (target=_blank is noopener, so often without an openerId): any tab we did not create ourselves.
     const fromPage = this.creating === 0 && !!this.activeTarget;
     const opener = t.openerId && this.order.includes(t.openerId) ? t.openerId : fromPage ? this.activeTarget! : null;
@@ -673,6 +779,7 @@ export class BrowserWindow {
    * A tab opened from a hidden one starts hidden. Who opened it is often not said: then it starts hidden while any tab of
    * the window is, unless it is an empty one of the user's or comes from the tab an agent is using.
    */
+  private opened(tab: string, from: string) { this.openedBy.set(tab, from); if (this.openedBy.size > 500) this.openedBy.delete(this.openedBy.keys().next().value!); }
   private hideNew(t: { targetId: string; url: string; openerId?: string }, opener: string | null) {
     const hidden = control.hiddenTabs(this.id), again = this.hiddenBefore && Date.now() - this.startedAt < 15_000 && !this.creating && !t.openerId && (this.tabs.size > 1 || !/^(about:blank)?$/.test(t.url));
     if (newTabPage(t.url) && !t.openerId || !hidden.length && !again) return;
@@ -684,6 +791,7 @@ export class BrowserWindow {
   }
   /** The frame knows: `from` is the tab it was opened from (null: from none), or that it took the place of. */
   cameFrom(tab: string, from: string | null) {
+    if (from) this.opened(tab, from);
     if (from && control.isHidden(this.id, from)) { this.unsure.delete(tab); this.hide(tab, true); }
     else if (this.unsure.delete(tab) && !(this.hiddenBefore && Date.now() - this.startedAt < 15_000)) this.hide(tab, false);
   }
@@ -706,6 +814,8 @@ export class BrowserWindow {
     const was = control.isHidden(this.id, targetId);
     control.forget(this.id, targetId);
     this.unsure.delete(targetId);
+    this.apart.delete(targetId);
+    this.byAgents.delete(targetId);
     this.label.gone(targetId);
     if (was) this.onHidden?.();
     this.onTabs?.();
@@ -753,10 +863,11 @@ export class BrowserWindow {
     return { targetId: id, sessionId: tab.sessionId };
   }
 
-  async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean; /** The user's tab stays in front. */ background?: boolean } = {}): Promise<string> {
+  async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean; /** The user's tab stays in front. */ background?: boolean;
+    /** In a window of its own, in sight, without taking the focus. */ apart?: { left: number; top: number; width: number; height: number } } = {}): Promise<string> {
     this.creating++;
     let targetId: string;
-    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.background ? { background: true } : {}) })); }
+    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.apart ? { newWindow: true, background: true, ...opts.apart } : opts.background ? { background: true } : {}) })); }
     finally { setTimeout(() => { this.creating--; }, 200); }
     // This one is known: from no page.
     this.unsure.delete(targetId);
@@ -767,7 +878,8 @@ export class BrowserWindow {
     while (!this.tabs.get(targetId)?.sessionId && Date.now() < until && !this.cdp.closed) await new Promise(r => setTimeout(r, 20));
     this.unsure.delete(targetId);
     mine();
-    if (!opts.background) this.activeTarget = targetId;
+    if (opts.apart) this.apart.add(targetId);
+    if (!opts.background && !opts.apart) this.activeTarget = targetId;
     if (url !== "about:blank") await this.cdp.send("Page.navigate", { url }, this.tabs.get(targetId)?.sessionId);
     return targetId;
   }
@@ -776,16 +888,35 @@ export class BrowserWindow {
     if (!this.tabs.has(targetId)) throw new Error(`no tab ${targetId} in this window`);
     await this.cdp.send("Target.activateTarget", { targetId });
     this.activeTarget = targetId;
+    this.used(targetId);
     // A headless window has no real focus: bring the page to the front so it renders and its screencast runs.
     const sessionId = this.tabs.get(targetId)?.sessionId;
     if (sessionId) await this.cdp.send("Page.bringToFront", {}, sessionId, 5000).catch(() => undefined);
+  }
+
+  /** Tabs an agent or a job opened. */
+  readonly byAgents = new Set<string>();
+  /** The user looks at this tab now: the most recent ones are the first to be used again. */
+  used(tab: string) { const t = this.tabs.get(tab); if (t) t.usedAt = Date.now(); }
+  /** Tabs of jobs in windows of their own: in sight too, but not what the user works in. */
+  private readonly apart = new Set<string>();
+  /** Where a window for a job goes when nobody says it: on another screen, else beside the user's. */
+  async roomApart(): Promise<{ left: number; top: number; width: number; height: number }> {
+    const { targetId, sessionId } = this.sessionOf(), { bounds: b } = await this.cdp.send("Browser.getWindowForTarget", { targetId }, undefined, 5000);
+    const { screenInfos: screens } = await this.cdp.send<{ screenInfos: any[] }>("Emulation.getScreenInfos", {}, sessionId, 5000).catch(() => ({ screenInfos: [] }));
+    const on = (s: any) => b.left + b.width / 2 >= s.left && b.left + b.width / 2 < s.left + s.width && b.top + b.height / 2 >= s.top && b.top + b.height / 2 < s.top + s.height;
+    const mine = screens.find(on) ?? screens[0], other = screens.find(s => s !== mine), at = other ?? mine;
+    if (!at) return { left: 60, top: 60, width: 1100, height: 800 };
+    const width = Math.min(1280, Math.round(at.availWidth * .9)), height = Math.min(960, Math.round(at.availHeight * .9));
+    const left = other ? at.availLeft + (at.availWidth - width) / 2 : b.left + b.width / 2 < at.availLeft + at.availWidth / 2 ? at.availLeft + at.availWidth - width : at.availLeft;
+    return { left: Math.round(left), top: Math.round(at.availTop + (at.availHeight - height) / 2), width, height };
   }
 
   /** The tab the user sees in the window (they switch tabs there, and the browser does not tell us). */
   async visibleTab(): Promise<string | null> {
     const seen = this.tabs.size < 2 ? [] : await Promise.all([...this.tabs].map(async ([id, t]) => t.sessionId
       && (await this.cdp.send("Runtime.evaluate", { expression: "document.visibilityState === 'visible'", returnByValue: true }, t.sessionId, 2000).catch(() => null))?.result?.value === true ? id : null));
-    return this.activeTarget = seen.find(Boolean) ?? this.activeTarget;
+    return this.activeTarget = seen.find(id => id && !this.apart.has(id)) ?? this.activeTarget;
   }
 
   /** Bring the user's window to the front, at `tab` or the tab it shows. */
@@ -805,9 +936,9 @@ export class BrowserWindow {
 
   /** Agent downloads land in this window's folder (so they can be handed over as blobs); otherwise the user's own. */
   async agentDownloads(on: boolean) {
-    const folder = path.join(this.dir, "downloads");
+    const folder = this.downloadFolder;
     // A window shown only inside PKM has no download folder of its own: its files are kept here, and the view saves them.
-    on ||= !!this.options.headless;
+    on ||= !!this.options.headless || this.catching.size > 0;
     if (on) fs.mkdirSync(folder, { recursive: true });
     await this.cdp.send("Browser.setDownloadBehavior", on ? { behavior: "allowAndName", downloadPath: folder, eventsEnabled: true } : { behavior: "default", eventsEnabled: true }).catch(() => undefined);
   }
