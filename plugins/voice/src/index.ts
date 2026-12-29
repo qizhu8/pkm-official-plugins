@@ -7,6 +7,7 @@
  * `pkm.voice` v1: `announce` for other plugins (after the user's yes, once for each), the rest for the user only.
  */
 import { definePlugin, isLocalUser, PkmCallError, SetupError, setupProvider, type CallInfo, type Localized, type PkmEvent, type PluginContext } from "@pkm/sdk";
+import { Dictation, type Expect, expectOf } from "./dictation.js";
 import path from "node:path";
 import { Announcer, type Output, type Speech, within } from "./core/announcer.js";
 import { cut, type Item, type Kind, secret, toRead } from "./core/brief.js";
@@ -30,10 +31,12 @@ export interface Settings {
   chats: Array<{ id: string; title: string }>;
   /** The user answered the offer to let PKM speak, or found the switch: it is not offered again. */
   offered?: boolean;
+  /** What the user speaks, chosen beside the lit microphone: the recognizer expects it, and answers are read in it. */
+  spoken: Expect;
   /** Since 0.3.0-beta.2 all voices are equally loud and 60 % is where one begins. */
   leveled: boolean;
 }
-const DEFAULTS: Settings = { on: false, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, leveled: true, voice: "auto", listen: "x-asr", where: "auto", chats: [] };
+const DEFAULTS: Settings = { spoken: "auto", on: false, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, leveled: true, voice: "auto", listen: "x-asr", where: "auto", chats: [] };
 interface Source { id: string; label: string; state: "pending" | "allowed" | "blocked"; approval?: string }
 const PER_MINUTE = 6;
 
@@ -45,6 +48,7 @@ export { Announcer, within } from "./core/announcer.js";
 export { firstSentence, joined, secret, toRead } from "./core/brief.js";
 export { codeOf, languageOf, speaksLanguage, voiceLanguage, weigh } from "./core/language.js";
 export { phrase } from "./core/phrases.js";
+export { Dictation } from "./dictation.js";
 export { plain, Sentences } from "./core/text.js";
 export { speakNumbers } from "./core/numbers.js";
 export { Front } from "./engine/front.js";
@@ -93,7 +97,7 @@ export class Service {
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
       { can: lang => !!this.localFor(lang), wav: async (text, lang) => toWav(await this.localFor(lang)!.speak(text, { speed: this.settings.speed, lang })).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
     this.announcer = new Announcer({
-      manners: () => this.settings, outputs: s => this.outputs(s, first), inCall: async () => this.calls.active ? true : this.host ? this.host.micInUse() : null, joinMs: options.joinMs,
+      manners: () => this.settings, outputs: s => this.outputs(s, first), inCall: async () => this.calls.active || this.dictation ? true : this.host ? this.host.micInUse() : null, joinMs: options.joinMs,
       changed: () => void ctx.publish("voice.state", {}, { durable: false }).catch(() => undefined),
     });
     this.events = new Sources(ctx, async () => this.uiLang(), item => this.add(item), key => this.announcer.drop(key));
@@ -159,7 +163,7 @@ export class Service {
     // Its process has the files open: first the call moves on to another model, then it ends, then they go.
     this.leaving = m;
     try {
-      if (m.use === "voice") this.announcer.stop();
+      if (m.use === "voice") this.announcer.stop(); else this.dictation?.end();
       await this.calls.active?.renew();
       await (m.use === "listen" ? this.ears.get(m.id)! : this.locals.find(v => v.model === m)!.engine).stop();
       await remove(this.ctx, m);
@@ -224,6 +228,27 @@ export class Service {
   }
   /** One sentence of the user's own microphone, 16 kHz; null without a model for it. */
   private async hear(pcm: Buffer) { const ear = this.ear(); return ear && await ear.read(pcm) as { text: string; lang?: string }; }
+  // ---- dictation ----------------------------------------------------------------------------------------------------
+  private dictation: Dictation | null = null;
+  /** `hint`: the model can be told which language to expect; without it the choice only changes the voice of answers. */
+  dictates() { return { ready: this.ear() !== null, lang: this.settings.spoken, hint: this.listening()?.id === "sense-voice" }; }
+  startDictation() {
+    const ear = this.ear();
+    if (!ear) throw new PkmCallError("failed", "Listening is not set up. Get it in Settings › Voice.", "needs-setup");
+    if (this.calls.active) throw new PkmCallError("failed", "You are in a call. Hang up first.", "in-call");
+    this.dictation?.end();
+    this.announcer.stop();
+    const d: Dictation = this.dictation = new Dictation(ear, this.settings.spoken, () => { if (this.dictation === d) this.dictation = null; }, line => this.ctx.log.warn(line));
+    return { id: d.id, ...this.dictates() };
+  }
+  /** The dictation of this id; it may have ended in the meantime. */
+  dictationOf(id: unknown) { if (!this.dictation || this.dictation.id !== id) throw new PkmCallError("failed", "This dictation has ended.", "ended"); return this.dictation; }
+  async speaks(lang: Expect) {
+    this.settings = { ...this.settings, spoken: lang };
+    this.dictation?.expect(lang);
+    await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] });
+    return this.dictates();
+  }
   callState() { return { ...this.calls.state(), listens: this.listening()?.languages ?? [] }; }
   async transcribe(wav: Buffer) {
     const ear = this.ear();
@@ -389,7 +414,7 @@ export class Service {
   /** What a Chat answers in a call was just said there. */
   inCallWith(chatId: unknown) { const c = this.calls.active?.callee; return c instanceof ChatCallee && c.id === chatId; }
   brief() { const now = this.announcer.now; return { now, silent: this.settings.silent, on: this.settings.on }; }
-  async dispose() { this.announcer.silence(); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop())]); }
+  async dispose() { this.announcer.silence(); this.dictation?.end(); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop())]); }
 }
 
 const services = new Map<string, Service>();
@@ -536,6 +561,16 @@ export default definePlugin({
       sample: user(async (s, p) => { await s.seen(p.locale); return s.sample(str(p.window, 60) || undefined); }),
       "models.use": user(async (s, p) => { await s.choose(str(p.id, 40) as Model["id"]); return s.models(); }),
       "models.remove": user(async (s, p) => { await s.removeModel(p.id); return s.models(); }),
+      // Dictation for an input of PKM (the shell only, after the user's click): sound in, words out in the answers.
+      "dictate.state": user(s => s.dictates()),
+      "dictate.open": user(s => s.startDictation()),
+      "dictate.push": user((s, p) => {
+        const pcm = Buffer.from(str(p.pcm, 1_400_000), "base64");
+        const d = s.dictationOf(p.id);
+        return { words: d.push(Number(p.n), pcm.subarray(0, pcm.length & ~1)), ready: d.listening };
+      }),
+      "dictate.language": user((s, p) => s.speaks(expectOf(p.lang))),
+      "dictate.close": user(async (s, p) => ({ words: await s.dictationOf(p.id).close() })),
       "call.partners": user(s => s.partners()),
       "call.open": user((s, p) => s.openCall(p)),
       "call.test": user((s, p) => s.openMicTest(p)),
