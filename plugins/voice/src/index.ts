@@ -405,7 +405,7 @@ const str = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max)
 const event = (work: (s: Service, e: PkmEvent) => unknown) => async (e: PkmEvent, ctx: PluginContext) => { const s = await serviceOf(ctx); if (s.settings.on && !s.settings.silent) await work(s, e); };
 const L = (en: string, zh: string): Localized => ({ en, "zh-hans": zh });
 /** What the user is told when a download fails; the exact error is in the log. */
-function told(error: unknown): SetupError {
+function told(error: unknown): { error: SetupError; words: [en: string, zh: string] } {
   const e = error as { code?: string; message?: string; need?: number; free?: number; host?: string; cause?: { code?: string } }, code = e.code ?? e.cause?.code ?? "";
   const text = code === "SPACE" ? [`There is not enough room on the disk: ${e.need} MB are needed, ${e.free} MB are free.`, `磁盘空间不够：需要 ${e.need} MB，还剩 ${e.free} MB。`]
     : code === "ENOSPC" ? ["The disk is full.", "磁盘已满。"]
@@ -415,9 +415,12 @@ function told(error: unknown): SetupError {
     : /^(?:EBUSY|EPERM|EACCES|ENOTEMPTY)$/.test(code) ? ["Another program has a file of it open, perhaps the virus scanner. Try again in a minute.", "有别的程序正在使用其中的文件，可能是杀毒软件。请过一分钟重试。"]
     : /^(?:E[A-Z]+|UND_ERR_\w+)$/.test(code) || /fetch failed|terminated|network/i.test(e.message ?? "") ? ["The connection broke off, or this network does not allow it. Check the internet and try again.", "连接中断，或者这个网络不允许下载。请检查网络后重试。"]
     : ["Something went wrong. Try again.", "出了点问题，请重试。"];
-  return new SetupError(text[0], undefined, "download", L(text[0], text[1]));
+  const words: [string, string] = [text[0]!, text[1]!];
+  return { error: new SetupError(words[0], undefined, "download", L(...words)), words };
 }
 const bytesIn = async (stream: AsyncIterable<Uint8Array>) => { const parts: Uint8Array[] = []; for await (const part of stream) parts.push(part); return Buffer.concat(parts); };
+/** The model being fetched, or whose download failed last: the step itself names the one in use, which may be another. */
+const fetches = new Map<string, { choice: Model["id"]; failed?: Localized }>(), fetchKey = (ctx: PluginContext, use: string) => `${ctx.dataDir}|${use}`;
 /** One step of Set up: a model of the list. What was fetched is used at once. */
 const step = (use: Use, have: Localized): Parameters<typeof setupProvider>[0][string] => {
   const missing = (ctx: PluginContext, id: unknown) => { const m = modelOf(id); return m?.use === use ? partsOf(m).filter(p => !installed(ctx, p)) : []; };
@@ -430,7 +433,16 @@ const step = (use: Use, have: Localized): Parameters<typeof setupProvider>[0][st
     downloadBytes: async (choice, ctx) => bytesOf(missing(ctx, choice)),
     async run({ choice, context, signal, report }) {
       const m = modelOf(choice)!;
-      try { await install(context, partsOf(m), { signal, report: (done, total) => report(done, total, L(`${mb(done)} of ${mb(total)} MB`, `${mb(done)} / ${mb(total)} MB`)), fetch: options.fetch }); } catch (error) { if (signal.aborted) throw error; context.log.warn(`the download of ${m.id}: ${(error as Error).message}`); throw told(error); }
+      fetches.set(fetchKey(context, use), { choice: m.id });
+      try { await install(context, partsOf(m), { signal, report: (done, total) => report(done, total, L(`${mb(done)} of ${mb(total)} MB`, `${mb(done)} / ${mb(total)} MB`)), fetch: options.fetch }); } catch (error) {
+        fetches.delete(fetchKey(context, use));
+        if (signal.aborted) throw error;
+        context.log.warn(`the download of ${m.id}: ${(error as Error).message}`);
+        const why = told(error);
+        fetches.set(fetchKey(context, use), { choice: m.id, failed: L(...why.words) });
+        throw why.error;
+      }
+      fetches.delete(fetchKey(context, use));
       await (await serviceOf(context)).choose(m.id);
     },
   };
@@ -440,8 +452,16 @@ const setUp: ReturnType<typeof setupProvider> = (() => {
     voice: step("voice", L("The local voice is here.", "本地语音已就绪。")),
     listen: step("listen", L("PKM can listen.", "可以听你说话了。")),
   });
-  const run = provider.run!;
-  return { ...provider, async run(params, ctx, call) {
+  type Call = (params: unknown, ctx: PluginContext, call: CallInfo) => Promise<unknown>;
+  const about = (method: unknown): Call => async (params, ctx, call) => {
+    const status = await (method as Call)(params, ctx, call) as { steps: Array<{ id: string; state: string }> };
+    return { ...status, steps: status.steps.map(s => {
+      const f = fetches.get(fetchKey(ctx, s.id));
+      return !f ? s : s.state === "running" ? { ...s, choice: f.choice } : f.failed ? { ...s, state: "failed", progress: null, choice: f.choice, error: { message: f.failed, code: "download" } } : s;
+    }) };
+  };
+  const run = about(provider.run), named = Object.fromEntries(Object.entries(provider).map(([name, method]) => [name, about(method)])) as ReturnType<typeof setupProvider>;
+  return { ...named, async run(params, ctx, call) {
     // The user may have agreed to another number: PKM's Set up shows the manifest's (Linux) as long as it has no answer from
     // here, and a page can be older than what is there. Less, or hardly more, than what was shown needs no new question.
     const p = (params ?? {}) as Params, m = modelOf(p.choice), agreed = Number(p.confirmBytes), bytes = m ? bytesOf(partsOf(m).filter(x => !installed(ctx, x))) : 0;

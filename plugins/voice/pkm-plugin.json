@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.3.0-beta.2",
+  "version": "0.3.0-beta.3",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -341,7 +341,7 @@
   },
   "files": {
     "dist/engine.js": "0b1f76df20556764356ef9ef3f86d2de36ab76f26d9961bc9eb585d02f642e48",
-    "dist/index.js": "179ebe77865da3f96cefd25296f338e05fcf46c7e2dc5bc3398c08eb231246a9",
+    "dist/index.js": "22df9884b0b228196acd1adc2b05c3df6b67aed1b51aa2e7c8beeab49595c000",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
     "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
@@ -349,8 +349,8 @@
     "ui/call.html": "b4da55588be8ebd198ab6790b4a52fbbd4ec70ab7f386c2830231f587a3b88b7",
     "ui/call.js": "1ad5dfb1e7f3b1bc743e0b0c223f27e8b6f05274a48dc266bccd8df19d1f643e",
     "ui/index.html": "70145e20847944f5ede78b7570ff476c1d115600226393d6b9fc3895cc743024",
-    "ui/locales/en.js": "7cf6257ca5d2595ddd2a8ceb998725992ffa25d989bf30b45b5d9ff6f82a8ab3",
-    "ui/locales/zh-hans.js": "d3a3cc2f99ab1379a13459a369dac6aa62c01a45c18a47134f200837d312172a",
+    "ui/locales/en.js": "fc44362b2f50e53c06dcb27ecd83cfa4eb012873828db274428a9c1cb9e85409",
+    "ui/locales/zh-hans.js": "af5fdf3ec7fa491937e22596e85cbfa73c6fc2436770f4f34e181a2a927831ea",
     "ui/models.js": "0362a305ac29cfa71035e2a62d322121de5c23b494f0c82bbddfbbf2340f4ad3",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",

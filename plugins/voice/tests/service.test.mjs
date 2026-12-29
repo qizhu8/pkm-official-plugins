@@ -314,6 +314,27 @@ test("a download from the list: the size is confirmed, a broken one leaves nothi
   assert.equal((await w.call("models")).models.some(x => x.installed), false);
 });
 
+test("a second model: progress and failure belong to the one being fetched, not to the one in use", async t => {
+  let answer;
+  const w = await world(t, { voice: null, options: { host: null, fetch: (_url, { signal }) => new Promise((r, stop) => { answer = r; signal.addEventListener("abort", () => stop(signal.reason)); }) } }), setup = (method, p) => w.host.call("pkm.setup", method, p, undefined, { provider: "pkm.voice" });
+  for (const p of catalog()) if (["runtime", "vad", "asr"].includes(p.id)) { const f = path.join(w.ctx.dataDir, "voice", `${p.id}-${p.version}`); fs.mkdirSync(f, { recursive: true }); fs.writeFileSync(path.join(f, "part.json"), JSON.stringify({ version: p.version })); }
+  const step = async () => (await setup("status")).steps.find(s => s.id === "listen"), m = (await w.call("models")).models.find(x => x.id === "sense-voice");
+  assert.equal((await step()).choice, "x-asr");
+  const started = (await setup("run", { step: "listen", choice: "sense-voice", confirmBytes: m.bytes })).steps.find(s => s.id === "listen");
+  assert.deepEqual([started.state, started.choice], ["running", "sense-voice"]);
+  await until("the request", () => answer);
+  assert.deepEqual([(await step()).state, (await step()).choice], ["running", "sense-voice"]);
+  answer(new Response("gone", { status: 404 }));
+  const failed = await until("the failure", async () => { const s = await step(); return s.state === "failed" && s; });
+  assert.deepEqual([failed.choice, /server does not give/.test(failed.error.message.en)], ["sense-voice", true]);
+  assert.equal((await w.call("models")).models.find(x => x.inUse).id, "x-asr", "still in use");
+  answer = null;
+  await setup("run", { step: "listen", choice: "sense-voice", confirmBytes: m.bytes });
+  await until("the request", () => answer);
+  await setup("cancel", { step: "listen" });
+  assert.deepEqual([(await step()).state, (await step()).choice], ["done", "x-asr"]);
+});
+
 test("a company's network that does not let the file through is named as such", async t => {
   for (const answer of [() => new Response("blocked", { status: 403 }), () => new Response("<h1>Blocked</h1>", { headers: { "content-type": "text/html; charset=utf-8" } }), () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "SELF_SIGNED_CERT_IN_CHAIN" } }); }]) {
     const w = await world(t, { voice: null, options: { host: null, fetch: async () => answer() } }), setup = (method, p) => w.host.call("pkm.setup", method, p, undefined, { provider: "pkm.voice" });

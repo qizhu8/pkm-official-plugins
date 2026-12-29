@@ -27,7 +27,7 @@ async function shots(page, name, width, height = 1500) {
     await page.screenshot({ path: path.join(process.env.PKM_UI_SHOTS, `${name}-${kind}.png`), fullPage: true });
   }
 }
-for (const [name, state, locale, width, where] of [["server", STATES.server, "en-US", 900, /open PKM window on your computer/], ["linked", STATES.linked, "zh-CN", 340, /在 DESKTOP 上说话/], ["windows", STATES.windows, "en-US", 340, /on this computer, also when no window is open/], ["off", { ...STATES.windows, settings: { ...settings, on: false } }, "zh-CN", 900, /在这台电脑上说话/]])
+for (const [name, state, locale, width, where] of [["server", STATES.server, "en-US", 900, /from an open PKM window/], ["linked", STATES.linked, "zh-CN", 340, /声音从 DESKTOP 出来/], ["windows", STATES.windows, "en-US", 340, /from this computer, even when no PKM window is open/], ["off", { ...STATES.windows, settings: { ...settings, on: false } }, "zh-CN", 900, /声音从这台电脑出来/]])
   test(`the page: ${name}, ${width} px`, { skip: needsBrowser }, async t => {
     const calls = [], page = await openView(t, ui, { width, locale, capability: (_c, method, args) => { calls.push([method, args]); return method === "chats" ? { chats: [{ id: "c1", title: "x" }, { id: "c2", title: "Diary" }] } : state; } });
     await page.waitForFunction(() => document.getElementById("where").textContent);
@@ -104,7 +104,7 @@ test("the sliders: the number moves along, letting go saves and then plays one s
   await page.waitForTimeout(200);
   assert.deepEqual(w.order, ["set", "sample"]);
   w.hint = "silent"; await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight");
-  await page.getByText("PKM is silent now").waitFor();
+  await page.getByText("Silence is on").waitFor();
   assert.equal(await page.locator("#speedNow").innerText(), "1.1×");
   await page.locator("#offer").getByRole("button", { name: "Switch on" }).click();
   await page.locator("#offer").waitFor({ state: "hidden" });
