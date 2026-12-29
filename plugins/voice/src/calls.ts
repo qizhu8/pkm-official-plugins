@@ -19,8 +19,8 @@ import { acceptWebSockets, serveIngress, type WsConnection } from "./ws.js";
 
 /** Always the same port when it is free: a browser remembers the microphone's permission for one address. */
 export const PORTS = [47_880, 47_881, 47_882, 47_883, 47_884];
-const TICKET_MS = 2 * 60_000, AWAY_MS = 20_000, REST_MS = 60_000, LONGEST_MS = 2 * 3600_000;
-const FILES: Record<string, string> = { "/": "call.html", "/call.js": "call.js", "/call-mic.js": "call-mic.js", "/pkm-ui/pkm-ui.css": "pkm-ui/pkm-ui.css", "/pkm-ui/codicon.css": "pkm-ui/codicon.css", "/pkm-ui/codicon.ttf": "pkm-ui/codicon.ttf",
+const TICKET_MS = 2 * 60_000, AWAY_MS = 20_000, REST_MS = 60_000, LONGEST_MS = 2 * 3600_000, LONGEST_TRY = 15 * 32_000;
+const FILES: Record<string, string> = { "/": "call.html", "/call.js": "call.js", "/call-mic.js": "call-mic.js", "/call-level.js": "call-level.js", "/pkm-ui/pkm-ui.css": "pkm-ui/pkm-ui.css", "/pkm-ui/codicon.css": "pkm-ui/codicon.css", "/pkm-ui/codicon.ttf": "pkm-ui/codicon.ttf",
   "/pkm-ui/pkm-ui.js": "pkm-ui/pkm-ui.js", "/locales/en.js": "locales/en.js", "/locales/zh-hans.js": "locales/zh-hans.js" };
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", ttf: "font/ttf" };
 const LOCAL = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
@@ -32,8 +32,8 @@ export function lookOf(raw: unknown): Look {
   for (const [k, v] of Object.entries(r.vars ?? {}).slice(0, 400)) if (/^--(?:vscode|pkm)-[\w-]{1,80}$/.test(k) && typeof v === "string" && /^[#\w(),.%"' /-]{1,160}$/.test(v) && !/url\(/i.test(v)) vars[k] = v;
   return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
 }
-interface Ticket { code: string; session: string; target: Target; name: string; look: Look; locale: string; until: number; used: boolean }
-export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; takeBackMs?: number; holdMs?: number }
+interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean }
+export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** One sentence as text; null when there is no recognizer. */ hear(pcm16: Buffer): Promise<{ text: string; lang?: string } | null>; takeBackMs?: number; holdMs?: number }
 
 export class Calls {
   active: Call | null = null;
@@ -51,7 +51,7 @@ export class Calls {
   constructor(private readonly ctx: PluginContext, private readonly deps: CallsDeps) { this.keep = new KeepAlive(ctx, "voice.call"); }
 
   /** The user's click: an address for one call. */
-  async open(target: Target, name: string, look: Look, locale: string): Promise<{ url: string }> {
+  async open(target: Target | null, name: string, look: Look, locale: string): Promise<{ url: string }> {
     const { port } = await this.listen();
     const code = randomBytes(24).toString("base64url");
     this.ticket = { code, session: randomBytes(24).toString("base64url"), target, name, look, locale, until: Date.now() + TICKET_MS, used: false };
@@ -91,10 +91,11 @@ export class Calls {
   private connected(ws: WsConnection) {
     let ticket: Ticket | null = null;
     const page: CallPage = { send: (message, bytes) => { if (ws.readyState === 1) ws.send(bytes ? encode(message, bytes) : JSON.stringify(message)); } };
+    let trying: { parts: Buffer[]; left: number } | null = null;
     const late = setTimeout(() => ws.close(4001, "no hello"), 10_000);
     ws.on("error", () => undefined);
     ws.on("message", (data: Buffer, binary: boolean) => {
-      if (binary) { if (ticket) this.active?.sound(data); return; }
+      if (binary) { if (trying) { trying.parts.push(Buffer.from(data)); if ((trying.left -= data.length) <= 0) { const { parts } = trying; trying = null; void this.tried(page, Buffer.concat(parts)); } } else if (ticket) this.active?.sound(data); return; }
       let m: Record<string, any>;
       try { m = JSON.parse(data.toString("utf8")); } catch { return; }
       if (!ticket) {
@@ -110,7 +111,9 @@ export class Calls {
         void this.hello(t, page);
         return;
       }
-      if (this.socket === ws) void this.message(ticket, page, m).catch(error => page.send({ t: "problem", text: (error as Error).message }));
+      // The next sound is one sentence to try the microphone with.
+      if (m.t === "try") { const left = Number(m.bytes); trying = !this.active && left > 0 && left <= LONGEST_TRY ? { parts: [], left } : null; return; }
+      if (this.socket === ws) void this.message(ticket, page, m).catch(error => { this.ctx.log.warn(`the call page: ${(error as Error).message}`); page.send({ t: "problem", reason: "other" }); });
     });
     ws.on("close", () => {
       clearTimeout(late);
@@ -126,7 +129,7 @@ export class Calls {
     // The user calls somebody else: the call before is over.
     if (this.active && this.session !== t.session) await this.hangUp();
     this.deps.warm();
-    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target.kind, look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
+    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
     if (this.active && !this.active.ended) this.active.attach(page);
   }
   private async message(t: Ticket, page: CallPage, m: Record<string, any>) {
@@ -144,13 +147,18 @@ export class Calls {
       case "end": return this.hangUp();
     }
   }
+  /** Heard, given back as text, and forgotten. */
+  private async tried(page: CallPage, pcm: Buffer) {
+    try { const r = await this.deps.hear(pcm.subarray(0, pcm.length & ~1)); page.send({ t: "tried", ...(r ? { text: r.text.slice(0, 1000) } : { reason: "no-ear" }) }); }
+    catch (error) { this.ctx.log.warn(`trying the microphone: ${(error as Error).message}`); page.send({ t: "tried", reason: "ear" }); }
+  }
   private async begin(t: Ticket, page: CallPage, mode: Mode) {
-    if (this.starting) return;
+    if (this.starting || !t.target) return;
     this.starting = true;
     try {
       await this.active?.end();
       const callee: Callee = t.target.kind === "chat" ? await ChatCallee.open(this.ctx, t.target.id, t.name) : await RoomCallee.open(this.ctx, t.target);
-      const call: Call = this.active = new Call(callee, this.deps.tools(), { takeBackMs: this.deps.takeBackMs, holdMs: this.deps.holdMs, onEnd: () => {
+      const call: Call = this.active = new Call(callee, this.deps.tools(), { takeBackMs: this.deps.takeBackMs, holdMs: this.deps.holdMs, log: line => this.ctx.log.warn(`a call: ${line}`), onEnd: () => {
         clearTimeout(longest);
         if (this.active === call) this.active = null;
         this.last = { name: callee.name, seconds: call.seconds, usage: call.usage, delays: delays(call.timings) };
@@ -165,7 +173,8 @@ export class Calls {
       if (!call.ended) call.attach(page);
       this.changed();
     } catch (error) {
-      page.send({ t: "refused-call", reason: error instanceof CallError ? error.reason : error instanceof PkmCallError ? error.reason ?? null : null, text: (error as Error).message.slice(0, 400) });
+      this.ctx.log.warn(`a call could not begin: ${(error as Error).message}`);
+      page.send({ t: "refused-call", reason: error instanceof CallError || error instanceof PkmCallError ? error.reason ?? "other" : "other" });
     } finally { this.starting = false; }
   }
   private changed() { void this.ctx.publish("voice.call", { active: !!this.active }, { durable: false }).catch(() => undefined); }

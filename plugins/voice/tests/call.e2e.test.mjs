@@ -49,9 +49,19 @@ async function world(t) {
   const context = await browser.newContext({ viewport: { width: 900, height: 760 } }), page = await context.newPage();
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+  if (process.env.PKM_DEBUG) page.on("websocket", ws => { ws.on("framereceived", f => console.log("<", String(f.payload).slice(0, 200))); ws.on("framesent", f => console.log(">", String(f.payload).slice(0, 100))); ws.on("close", () => console.log("closed")); });
   return { k, cap, script, chat, context, page, errors };
 }
 
+/** Tries the microphone on the page that is open. */
+async function tryMic(page) {
+  await page.locator("#testWord", { hasText: /Good|Too/ }).waitFor();
+  await page.getByRole("button", { name: "Say one sentence" }).click();
+  await page.getByText("Talk now").waitFor();
+  await page.waitForTimeout(2500);
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByText(/PKM understood in [\d.]+ s: “What was recorded\.”/).waitFor();
+}
 // Each has a kernel and a browser of its own: they run side by side.
 describe("calls", { concurrency: true }, () => {
 test("a call with a Chat and with a room, in the browser's own page", { skip, timeout: 240_000 }, async t => {
@@ -172,6 +182,52 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
     assert.equal(await count(), before + 1);
     await third.close(); await fourth.close();
   } else await second.close();
+  assert.deepEqual(errors, []);
+});
+
+test("the microphone is tried before a call and from Settings: level, what was understood, heard once; why there is none", { skip, timeout: 180_000 }, async t => {
+  const { cap, chat, page, context, errors } = await world(t);
+  // From Settings: only this, no call, no Chat.
+  await page.goto((await cap("pkm.voice", "call.test", { locale: "en" })).url);
+  await page.getByRole("button", { name: "Test the microphone" }).click();
+  assert.equal(await page.locator("#call").isVisible(), false);
+  await tryMic(page);
+  assert.match(await page.locator("#mics option").first().innerText(), /Fake/);
+  assert.ok(await page.locator("#mics option").count() > 1);
+  await shot(page, "mic-test");
+  await page.getByRole("button", { name: "Hear it" }).click();
+  await page.locator("#hear").waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 340, height: 640 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await shot(page, "mic-test-narrow");
+  assert.equal((await cap("pkm.voice", "call.state")).active, null);
+  assert.equal((await cap("pkm.chat", "list", {})).chats.length, 1);
+  await page.close();
+  // Before a call, then the call; its small bar moves.
+  const second = await context.newPage();
+  second.on("pageerror", e => errors.push(e.message));
+  await second.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, locale: "en" })).url);
+  await second.locator("#try").click();
+  await tryMic(second);
+  await second.getByRole("button", { name: "Close" }).click();
+  await second.getByRole("button", { name: "Start talking" }).click();
+  await second.getByText("Hold the button and talk").waitFor();
+  await until("a moving level", async () => Number(await second.locator("#bar").evaluate(e => e.style.getPropertyValue("--level"))) > 0.3);
+  await shot(second, "call-level");
+  await assert.rejects(cap("pkm.voice", "call.test", { locale: "en" }), /in a call/);
+  await second.getByRole("button", { name: "Hang up" }).click();
+  // What the browser says when it gives none, and a microphone that is switched off.
+  for (const [name, message, shown] of [["NotAllowedError", "Permission denied", /left of the address/], ["NotAllowedError", "Permission denied by system", /computer does not give|Windows does not|macOS does not/], ["NotReadableError", "Could not start audio source", /Another program/], ["NotFoundError", "Requested device not found", /No microphone was found/]]) {
+    await second.evaluate(([n, m]) => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException(m, n); }; }, [name, message]);
+    await second.locator("#try").click();
+    await second.locator("#hint", { hasText: shown }).waitFor();
+    assert.ok(!(await second.locator("body").innerText()).includes(message));
+    await second.getByRole("button", { name: "Close" }).click();
+  }
+  await second.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream; });
+  await second.locator("#try").click();
+  await second.locator("#hint", { hasText: "PKM hears nothing" }).waitFor();
+  await shot(second, "mic-nothing");
   assert.deepEqual(errors, []);
 });
 

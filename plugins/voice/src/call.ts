@@ -48,7 +48,7 @@ export class Call {
   private pending: { text: string; timer: NodeJS.Timeout } | null = null;
   private timing: (Timing & { from: number; said?: string }) | null = null;
 
-  constructor(readonly callee: Callee, private readonly with_: CallTools, private readonly options: ConversationOptions & { takeBackMs?: number; onEnd?(): void } = {}) {
+  constructor(readonly callee: Callee, private readonly with_: CallTools, private readonly options: ConversationOptions & { takeBackMs?: number; onEnd?(): void; log?(line: string): void } = {}) {
     const mouth: Mouth = { say: (id, text, line, lang) => this.say(id, text, line, lang), quiet: () => this.quiet() };
     this.talk = new Conversation(callee, mouth, e => this.event(e), options);
     callee.heard?.((who, text, asked) => { this.talk.incoming(who, text, asked); if (asked) this.talk.answered(); this.state(); });
@@ -63,7 +63,7 @@ export class Call {
 
   async start(mode: Mode): Promise<void> {
     this.mode = mode;
-    if (this.with_.ear()) try { await this.openEar(); } catch (error) { this.problem((error as Error).message); }
+    if (this.with_.ear()) try { await this.openEar(); } catch (error) { this.problem((error as Error).message, "ear"); }
   }
   private async openEar() {
     const id = ++this.earId, ear = this.with_.ear();
@@ -80,7 +80,7 @@ export class Call {
     this.ear = null; this.earId++; this.restarts = 0;
     if (this.hearing) { this.hearing = false; this.talk.heard(""); }
     old?.close();
-    try { await this.openEar(); } catch (error) { this.problem((error as Error).message); }
+    try { await this.openEar(); } catch (error) { this.problem((error as Error).message, "ear"); }
     if (this.ended) return;
     this.send({ t: "ear", on: !!this.ear }); this.send({ t: "voice", on: await this.with_.voice.ready() });
     this.state();
@@ -161,7 +161,7 @@ export class Call {
         if (first) { first = false; if (t && t.said === id) t.voice = Math.round(performance.now() - began); if (!this.aloud) { this.aloud = true; this.ear?.speaking(true); } }
         this.send({ t: "sound", id, rate }, pcm);
       };
-      try { await this.with_.voice.speak(text, voiceLanguage(text, context), group, sound); } catch (error) { if (epoch === this.epoch) this.problem((error as Error).message, error instanceof NoVoice ? "no-voice" : undefined, error instanceof NoVoice ? error.lang : undefined); }
+      try { await this.with_.voice.speak(text, voiceLanguage(text, context), group, sound); } catch (error) { if (epoch === this.epoch) this.problem((error as Error).message, error instanceof NoVoice ? "no-voice" : "voice", error instanceof NoVoice ? error.lang : undefined); }
       if (epoch === this.epoch) this.send({ t: "said", id });
     });
     this.state();
@@ -180,7 +180,7 @@ export class Call {
   private event(e: ConversationEvent) {
     if (e.type === "line") this.send({ t: "line", line: e.line });
     else if (e.type === "needs-you") { this.waits = true; this.send({ t: "needs-you", on: true }); }
-    else if (e.type === "problem") this.problem(e.text, e.reason);
+    else if (e.type === "problem") this.problem(e.text, e.reason ?? "chat");
     else {
       this.busy = e.on; this.tools = e.tools ?? [];
       if (this.waits) { this.waits = false; this.send({ t: "needs-you", on: false }); }
@@ -188,7 +188,8 @@ export class Call {
       this.state();
     }
   }
-  private problem(text: string, reason?: string, lang?: Lang) { this.send({ t: "problem", text: text.slice(0, 400), ...(reason ? { reason } : {}), ...(lang ? { lang } : {}) }); }
+  /** The page has a sentence for each `reason`; what exactly went wrong is for the log. */
+  private problem(text: string, reason: string, lang?: Lang) { this.options.log?.(`${reason}: ${text.slice(0, 400)}`); this.send({ t: "problem", reason, ...(lang ? { lang } : {}) }); }
   get now(): CallState { return this.hearing ? "hearing" : this.talk.speaking ? "speaking" : this.busy ? "thinking" : "listening"; }
   private state() {
     const next = JSON.stringify({ t: "state", state: this.now, ...(this.now === "thinking" && this.tools.length ? { tools: this.tools.slice(0, 4) } : {}) });

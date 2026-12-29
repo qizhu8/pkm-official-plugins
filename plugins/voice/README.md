@@ -9,7 +9,7 @@ during a call you started.
 ## Set up
 
 1. Install **Voice** (Settings › Plugins). Nothing is said until you switch it on.
-2. Settings › Voice › **Let PKM speak**, then **Say something**.
+2. Settings › Voice › **Let PKM speak**, then **Say something**. When you change the volume, the speed or the voice, you hear a short sentence at once.
 
 | PKM runs on | Who speaks |
 | --- | --- |
@@ -54,6 +54,8 @@ uses the model at once. They are in Talk too.
 
 - **To be heard**, PKM needs a speech model: *Get it* in Talk (176 MB or more, by language). Without it you type and hear the answers. PKM on a
   server also needs a downloaded voice.
+- **Test the microphone** (before the call, or in Settings › Voice): choose it, see whether you are loud enough, say one sentence, and read what PKM
+  understood. You can play your sentence once; it is not stored. If nothing arrives, the page says what to do. In a call a small bar shows your level.
 - **A Chat**: what you say becomes your message in it, marked with a microphone. It uses its tools as always.
 - **A room**: what you say is posted as your message. The answer of the member you chose, or whose name you say first, is read aloud.
   Without the button you see for a moment what will be posted, and can take it back.
@@ -105,5 +107,6 @@ What is downloaded, by whom, and its licence (also in **Details** of each row): 
 Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
 `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
-`bench/models.mjs` the models, `bench/walk.mjs` the pages.
+`bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
+`bench/microphone.mjs` how loud a speaker must be.
 [DESIGN.md](DESIGN.md) has the decisions.

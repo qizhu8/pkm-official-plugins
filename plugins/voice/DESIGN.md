@@ -242,6 +242,46 @@ call moves on, then the process ends, then the files go (Windows locks open file
 Parakeet fetched and chosen during a call, and removed during another. End of speech to the first sound, without the chat model's own time: 1.1 to 1.4 s
 with SenseVoice and Supertonic, 1.2 to 2.0 s with Parakeet and Supertonic.
 
+## Loudness, both ways (0.3.0-beta.2)
+
+**PKM's voices.** "Too loud" was the first thing the user said. Every sound is brought to -20 LUFS where the voice makes it (`level.ts`), so
+loudspeaker, PKM window, call page and `pkm.speech` all have it; the volume of Settings (60 % at first, -4.4 dB) comes after. Loudness is measured
+as in ITU-R BS.1770. A voice is judged by its last ten seconds together, not by each sentence: a short "Yes." alone would be pulled up or down. A
+limiter with a ceiling of -1.5 dB turns peaks down instead of cutting them. It takes 13 ms for 5 s of sound at 44.1 kHz.
+
+| Sentences over a second, LUFS (pyloudnorm) | before | after |
+| --- | --- | --- |
+| Matcha, zh and en | -16.0 to -18.5 | -19.8 to -20.8 |
+| Supertonic, en ja ko fr de es | -24.4 to -26.5 | -19.2 to -20.6 |
+| from the loudest to the quietest | 10.5 dB | 1.6 dB |
+
+Single words are within about 2 dB. The highest peak was -2.0 dBFS. Not measured: the voices of Windows and macOS (levelled by the same code), and
+the voices a browser speaks itself when a server has no voice: PKM never gets their sound, only the volume reaches them.
+
+Who had 100 % stored gets 60 %: until then that was the default, and nobody can tell a chosen 100 % from an untouched one. Later choices stay.
+
+**The user's microphone.** 25 Chinese and 25 English clips (FLEURS) turned to a level, with the hiss of a microphone at -75 dBFS, X-ASR, errors:
+
+| Level of speech, dBFS | zh | en | with a gain to -20: zh | en |
+| --- | --- | --- | --- | --- |
+| -3 (squashed) to -30 | 10.6 to 10.8 % | 8.7 to 9.3 % | 10.5 to 10.6 % | 8.9 to 9.5 % |
+| -40 | 10.9 % | 9.3 % | 10.8 % | 9.1 % |
+| -50 | 10.6 % | 13.0 % | 10.9 % | 9.7 % |
+| -60 | 12.2 % | 17.8 % | 11.2 % | 15.4 % |
+| -50, hiss at -60 | 12.3 % | 20.6 % | 12.8 % | 16.4 % |
+
+Level matters only below about -50. There a gain helps, but Chromium's own automatic gain is there first: speech at -50 comes out of it at -23,
+at -60 at -37. So PKM adds **no gain of its own**. The word is "too quiet" below -45 (after the browser's gain), "too loud" only above -8 with
+full peaks: a normal voice at -20 has full peaks too, because the browser lifts them. A word is shown only while somebody talks: speech must stand
+out from the room by 12 dB. Exact silence for two seconds means a muted or wrong device.
+
+The test keeps the sentence (at most 12 s) in the memory of the page until it was played or the page closes; PKM gets it once, to read it. The page
+gives the way out for each refusal: the site is blocked, the system blocks the browser, another program has the device, there is none.
+
+**No raw errors.** The call page gets a reason, never a text; Settings and Talk know a sentence for what is known and one for the rest. The exact
+error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
+there (both models share the runtime); it asks only when the size grew by more than 20 MB and a tenth.
+
 ## Open
 
 - Whether the processes of PKM's Windows sandbox may play sound and ask PowerShell for the voice. If not, the page says so and a window speaks.

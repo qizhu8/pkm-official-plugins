@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { PkmCallError } from "@pkm/sdk";
 import { createTestHost } from "@pkm/sdk/testing";
-import plugin, { catalog, fromWav, Here, install, modelOf, MODELS, partsOf, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
+import plugin, { catalog, fromWav, Leveler, loudness, Here, install, modelOf, MODELS, partsOf, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
 import { loadPlugin } from "../../../test-support/pkm.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -303,11 +303,84 @@ test("a download from the list: the size is confirmed, a broken one leaves nothi
   const step = async () => (await setup("status")).steps.find(s => s.id === "listen");
   const m = (await w.call("models")).models.find(x => x.id === "sense-voice");
   assert.equal((await step()).choices.find(c => c.id === "sense-voice").downloadBytes, m.bytes);
-  await assert.rejects(setup("run", { step: "listen", choice: "sense-voice", confirmBytes: m.bytes - 1 }), /confirm that size/);
+  await assert.rejects(setup("run", { step: "listen", choice: "sense-voice", confirmBytes: Math.round(m.bytes * 0.9) }), /confirm that size/);
+  await assert.rejects(setup("run", { step: "listen", choice: "sense-voice" }), /confirm that size/);
   await assert.rejects(setup("run", { step: "listen", choice: "supertonic", confirmBytes: m.bytes }), /choose one of/);
-  await setup("run", { step: "listen", choice: "sense-voice", confirmBytes: m.bytes });
+  // What PKM's Set up shows before it has an answer is the size for another kind of computer: a little more or less.
+  await setup("run", { step: "listen", choice: "sense-voice", confirmBytes: m.bytes + 2_636_421 });
   const failed = await until("the failure", async () => { const s = await step(); return s.state === "failed" && s; });
-  assert.deepEqual([failed.choice, /not the published file/.test(failed.error.message)], ["sense-voice", true]);
+  assert.deepEqual([failed.choice, failed.error.code, /not the published file/.test(failed.error.message.en), !!failed.error.message["zh-hans"]], ["sense-voice", "download", true, true]);
   assert.deepEqual(fs.readdirSync(path.join(w.ctx.dataDir, "voice")), []);
   assert.equal((await w.call("models")).models.some(x => x.installed), false);
+});
+
+test("a company's network that does not let the file through is named as such", async t => {
+  for (const answer of [() => new Response("blocked", { status: 403 }), () => new Response("<h1>Blocked</h1>", { headers: { "content-type": "text/html; charset=utf-8" } }), () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "SELF_SIGNED_CERT_IN_CHAIN" } }); }]) {
+    const w = await world(t, { voice: null, options: { host: null, fetch: async () => answer() } }), setup = (method, p) => w.host.call("pkm.setup", method, p, undefined, { provider: "pkm.voice" });
+    await setup("run", { step: "voice", choice: "matcha", confirmBytes: (await w.call("models")).models.find(x => x.id === "matcha").bytes });
+    const failed = await until("the failure", async () => { const s = (await setup("status")).steps.find(x => x.id === "voice"); return s.state === "failed" && s; });
+    assert.match(failed.error.message.en, /does not let PKM fetch.*administrator/);
+  }
+});
+
+/** A voice-like sound: a buzz that swells and pauses, as loud as `level` (0 to 1). */
+const tone = (level, seconds = 2, rate = 22_050) => { const pcm = Buffer.alloc(seconds * rate * 2); for (let i = 0; i < seconds * rate; i++) { const t = i / rate, on = t % 0.7 < 0.5; pcm.writeInt16LE(Math.round(32_767 * level * (on ? Math.sin(Math.PI * (t % 0.7) / 0.5) : 0) * (Math.sin(t * 1200) + Math.sin(t * 5000) / 2) / 1.5), i * 2); } return { pcm, rate }; };
+const top = ({ pcm }) => { let m = 0; for (let i = 0; i < pcm.length; i += 2) m = Math.max(m, Math.abs(pcm.readInt16LE(i))); return m / 32_768; };
+test("all voices are equally loud, nothing is cut off, and one voice does not jump between its sentences", () => {
+  const l = new Leveler(), quiet = l.level("a", tone(0.08)), loud = l.level("b", tone(0.95));
+  assert.ok(loudness(tone(0.95)) - loudness(tone(0.08)) > 20);
+  assert.ok(Math.abs(loudness(quiet) - loudness(loud)) < 1, `${loudness(quiet)} and ${loudness(loud)}`);
+  // One sudden bang in a quiet voice: turned down, not cut.
+  const bang = tone(0.05); for (let i = 20_000; i < 20_200; i++) bang.pcm.writeInt16LE(Math.round(32_000 * Math.sin(i)), i * 2);
+  assert.ok(top(l.level("c", bang)) < 0.86);
+  // The same voice, one word said more softly: it stays softer instead of being pulled up to the same loudness.
+  const before = loudness(l.level("a", tone(0.08))), soft = loudness(l.level("a", tone(0.05, 0.5)));
+  assert.ok(before - soft > 2 && before - soft < 7, `${before} and ${soft}`);
+  assert.equal(top(l.level("d", { pcm: Buffer.alloc(4000), rate: 16_000 })), 0);
+});
+
+test("the volume: 60 % for who never moved it, also after an update; a chosen 100 % stays", async t => {
+  const w = await world(t), volume = async () => (await w.call("state")).settings.volume, put = async value => { await w.ctx.store.commit({ changes: [{ key: "settings", value }] }); await w.host.restartPlugin("pkm.voice"); };
+  assert.equal(await volume(), 0.6);
+  await put({ on: true, volume: 1 });
+  assert.equal(await volume(), 0.6);
+  await put({ on: true, volume: 0.8 });
+  assert.equal(await volume(), 0.8);
+  await w.call("set", { volume: 1 });
+  await w.host.restartPlugin("pkm.voice");
+  assert.equal(await volume(), 1);
+});
+
+test("a sample after a change: with the new volume, in the voice in use; the newest replaces the one before; not in Silence, quiet hours or a call", async t => {
+  const voice = computer({ langs: ["fr-FR"] }), tops = [];
+  voice.speak = async text => { voice.last = text; return tone(0.5, 0.3); };
+  voice.play = async (sound, signal) => { tops.push(top(sound)); await new Promise((yes, no) => { const e = setTimeout(yes, 80); signal.addEventListener("abort", () => { clearTimeout(e); no(new Error("stopped")); }); }); voice.said.push(voice.last); };
+  const w = await world(t, { voice });
+  await w.call("set", { quiet: null, volume: 1 });
+  assert.equal((await w.call("sample", { locale: "zh-hans" })).ended, "done", "also while announcements are off");
+  assert.deepEqual(voice.said, ["Voilà le volume de ma voix."], "this voice speaks no Chinese");
+  await w.call("set", { volume: 0.5 });
+  const all = await Promise.all([w.call("sample"), w.call("sample"), w.call("sample")]);
+  assert.deepEqual([all.map(r => r.ended), voice.said.length], [["stopped", "stopped", "done"], 2]);
+  assert.ok(Math.abs(tops.at(-1) / tops[0] - 0.5) < 0.02, String(tops));
+  await w.call("set", { silent: true });
+  assert.deepEqual(await w.call("sample"), { hint: "silent" });
+  await w.call("set", { silent: false, quiet: { from: "00:00", to: "23:59" } });
+  if (new Date().getHours() * 60 + new Date().getMinutes() < 1439) assert.deepEqual(await w.call("sample"), { hint: "quiet" });
+  await w.call("set", { quiet: null });
+  voice.mic = true;
+  assert.deepEqual(await w.call("sample"), { hint: "call" });
+  assert.equal(voice.said.length, 2);
+});
+
+test("announcements are offered once there is a voice, until the user answers", async t => {
+  const w = await world(t), offer = async () => (await w.call("models")).offer;
+  assert.equal(await offer(), true);
+  await w.call("set", { offer: false });
+  assert.deepEqual([await offer(), (await w.call("state")).settings.on], [false, false]);
+  const second = await world(t);
+  await second.call("set", { on: true }); await second.call("set", { on: false });
+  assert.equal((await second.call("models")).offer, false, "who found the switch is not asked");
+  const mute = await world(t, { voice: null, options: { host: null } });
+  assert.equal((await mute.call("models")).offer, false, "nothing can speak yet");
 });

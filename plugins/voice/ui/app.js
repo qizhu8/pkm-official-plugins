@@ -3,10 +3,10 @@
   const $ = id => document.getElementById(id);
   const t = (key, vars) => PKM.t(key, vars);
   const call = (method, args = {}) => PKM.capability("pkm.voice", method, args);
-  const fail = error => PKM.toast(error?.message ?? String(error), { icon: "error" });
+  const fail = VoiceModels.oops;
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   const SWITCHES = ["on", "needs", "done", "others", "machines"];
-  let state = null, chats = null, said = "";
+  let state = null, chats = null, said = "", moving = false;
 
   const place = where => where === "here" ? t("vo.on.here") : where === "window" ? t("vo.on.window") : where?.startsWith("machine:") ? where.slice(8) : "";
   /** Where it will speak now, by the plugin's own order. */
@@ -27,7 +27,7 @@
     for (const k of SWITCHES) $(k).checked = set[k];
     $("where").textContent = t(`vo.is.${where.kind}`, { name: where.name });
     $("better").hidden = !(where.kind === "window" && !s.here);
-    const trouble = s.noVoice?.length ? t("vo.noVoice", { names: s.noVoice.map(VoiceModels.name).join(t("vm.comma")) }) : s.here?.problem ? t("vo.problem", { text: s.here.problem }) : s.needsClick ? t("vo.click") : s.problem === "nowhere" ? t("vo.nowhere") : "";
+    const trouble = s.noVoice?.length ? t("vo.noVoice", { names: s.noVoice.map(VoiceModels.name).join(t("vm.comma")) }) : s.here?.problem ? t("vo.problem") : s.needsClick ? t("vo.click") : s.problem === "nowhere" ? t("vo.nowhere") : "";
     $("trouble").hidden = !trouble;
     $("trouble").textContent = trouble;
     $("silence").hidden = !set.on;
@@ -47,8 +47,8 @@
     $("place").replaceChildren(option("auto", t("vo.where.auto")), ...(s.here ? [option("here", t("vo.where.here"))] : []), option("window", t("vo.where.window")),
       ...s.machines.map(m => option(`machine:${m.hostId}`, t(m.online ? "vo.where.machine" : "vo.where.offline", { name: m.alias }))));
     $("place").value = set.where;
-    if (document.activeElement !== $("speed")) $("speed").value = set.speed;
-    if (document.activeElement !== $("volume")) $("volume").value = set.volume;
+    if (!moving) { $("speed").value = set.speed; $("volume").value = set.volume; }
+    numbers();
     $("quiet").checked = !!set.quiet;
     $("from").disabled = $("to").disabled = !set.quiet;
     if (set.quiet) { $("from").value = set.quiet.from; $("to").value = set.quiet.to; }
@@ -62,8 +62,21 @@
 
   for (const k of SWITCHES) $(k).onchange = () => save({ [k]: $(k).checked });
   $("place").onchange = () => save({ where: $("place").value });
-  $("speed").onchange = () => save({ speed: Number($("speed").value) });
-  $("volume").onchange = () => save({ volume: Number($("volume").value) });
+  // The number moves with the slider; when it is let go the new value counts and is heard.
+  const numbers = () => {
+    const percent = `${Math.round($("volume").value * 100)} %`, times = `${Number($("speed").value).toLocaleString(PKM.i18n.locale)}×`;
+    $("volumeNow").textContent = percent; $("speedNow").textContent = times;
+    $("volume").setAttribute("aria-valuetext", percent); $("speed").setAttribute("aria-valuetext", times);
+  };
+  for (const id of ["speed", "volume"]) {
+    $(id).oninput = () => { moving = true; numbers(); };
+    $(id).onchange = async () => { moving = false; await save({ [id]: Number($(id).value) }); const hint = await VoiceModels.sample(); if (hint !== null) $("sampled").textContent = hint; };
+  }
+  $("mictest").onclick = async () => {
+    const restore = PKM.busy($("mictest"));
+    $("micLink").textContent = "";
+    try { const { url, opened } = await VoiceModels.browse("call.test"); $("micOpened").textContent = t(opened ? "tk.opened" : "tk.copyIt"); $("micLink").textContent = opened ? "" : url; } catch (error) { fail(error); } finally { restore(); }
+  };
   $("quiet").onchange = () => save({ quiet: $("quiet").checked ? { from: "22:00", to: "08:00" } : null });
   $("from").onchange = $("to").onchange = () => { if ($("from").value && $("to").value) void save({ quiet: { from: $("from").value, to: $("to").value } }); };
   $("addChat").onchange = () => { const c = (chats ?? []).find(x => x.id === $("addChat").value); if (c) void save({ chat: { ...c, on: true } }); };
@@ -76,9 +89,10 @@
     try {
       const r = await call("test", { locale: PKM.i18n.locale });
       said = r.ended === "done" ? t("vo.said", { where: place(r.where) }) : r.ended === "stopped" ? t("vo.said.stopped") : "";
-    } catch (error) { fail(error); } finally { restore(); await refresh(); }
+    } catch (error) { fail(error); } finally { restore(); await refresh(); void VoiceModels.load(); }
   };
   addEventListener("pkm:locale", () => { render(); void refresh(); });
+  VoiceModels.offer($("offer"));
   VoiceModels.mount($("voices"), "voice");
   VoiceModels.mount($("listens"), "listen");
   PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });

@@ -30,34 +30,28 @@
     if (first) $("member").value = first.name;
     render();
   }
-  async function refresh() { try { state = await call("call.state"); } catch (error) { return PKM.toast(error.message, { icon: "error" }); } render(); }
+  async function refresh() { try { state = await call("call.state"); } catch (error) { return VoiceModels.oops(error); } render(); }
   async function load() { try { who = await call("call.partners"); } catch { who = { chats: [], rooms: [] }; } fill(); }
-  /** PKM's colors here, for the page in the browser. */
-  function look() {
-    const style = document.documentElement.style, vars = {};
-    for (const name of style) if (/^--(vscode|pkm)-/.test(name)) vars[name] = style.getPropertyValue(name).trim();
-    return { kind: [...document.body.classList].find(c => /^vscode-/.test(c)) ?? "vscode-dark", vars };
-  }
 
   $("who").onchange = members;
   $("open").onclick = async () => {
     const [kind, ...rest] = $("who").value.split(":"), id = rest.join(":"), restore = PKM.busy($("open"));
     $("opened").textContent = ""; $("linkRow").hidden = true;
     try {
-      ({ url } = await call("call.open", { target: { kind, ...(id ? { id } : {}), ...(kind === "room" && $("member").value ? { member: $("member").value } : {}) }, look: look(), locale: PKM.i18n.locale }));
-      // PKM's shell opens it, in VS Code with the port forwarded. An older PKM cannot: then the user copies the address.
-      const opened = await PKM.call("browser", "", undefined, { url }).then(r => r?.opened === true, () => false);
+      const page = await VoiceModels.browse("call.open", { target: { kind, ...(id ? { id } : {}), ...(kind === "room" && $("member").value ? { member: $("member").value } : {}) } }), { opened } = page;
+      url = page.url;
       $("opened").textContent = t(opened ? "tk.opened" : "tk.copyIt");
       $("linkRow").hidden = opened;
       $("link").textContent = url;
-    } catch (error) { PKM.toast(error.message, { icon: "error" }); } finally { restore(); }
+    } catch (error) { VoiceModels.oops(error); } finally { restore(); }
   };
   $("copy").onclick = () => PKM.copy(url);
-  $("end").onclick = async () => { try { state = await call("call.end"); } catch (error) { PKM.toast(error.message, { icon: "error" }); } render(); };
+  $("end").onclick = async () => { try { state = await call("call.end"); } catch (error) { VoiceModels.oops(error); } render(); };
   addEventListener("message", e => { if (e.source === parent && e.data?.type === "pkm.surface") { wanted = String(e.data.surface ?? ""); fill(); void load(); } });
   addEventListener("pkm:locale", fill);
   let first = true;
   const what = (state, use) => state.models.filter(m => m.use === use && m.installed).sort((a, b) => b.inUse - a.inUse);
+  VoiceModels.offer($("offer"));
   VoiceModels.mount($("listens"), "listen", s => {
     const now = what(s, "listen")[0];
     $("hearingText").textContent = now ? t("tk.hears", { names: VoiceModels.short(now.languages) }) : t("tk.hears.not");

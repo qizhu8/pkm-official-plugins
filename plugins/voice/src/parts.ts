@@ -116,7 +116,7 @@ export function* untar(tar: Buffer): Generator<{ name: string; data: Buffer }> {
     const name = text(0, 100);
     if (!name) return;
     const size = parseInt(text(124, 12).trim() || "0", 8), type = text(156, 1), prefix = text(257, 5) === "ustar" ? text(345, 155) : "";
-    if (!Number.isSafeInteger(size) || at + 512 + size > tar.length) throw new Error("the package is damaged");
+    if (!Number.isSafeInteger(size) || at + 512 + size > tar.length) throw Object.assign(new Error("the package is damaged"), { code: "DAMAGED" });
     if (type === "" || type === "0") yield { name: prefix ? `${prefix}/${name}` : name, data: tar.subarray(at + 512, at + 512 + size) };
     at += 512 + Math.ceil(size / 512) * 512;
   }
@@ -136,7 +136,7 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
   fs.mkdirSync(home(ctx), { recursive: true });
   try {
     const disk = fs.statfsSync(home(ctx)), free = disk.bavail * disk.bsize;
-    if (free < total + 300e6) throw Object.assign(new Error(`Not enough disk space: ${mb(total)} MB are needed, ${mb(free)} MB are free.`), { code: "SPACE" });
+    if (free < total + 300e6) throw Object.assign(new Error(`Not enough disk space: ${mb(total)} MB are needed, ${mb(free)} MB are free.`), { code: "SPACE", need: mb(total), free: mb(free) });
   } catch (error) { if ((error as { code?: string }).code === "SPACE") throw error; }
   let done = 0;
   for (const part of missing) {
@@ -146,7 +146,9 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
     try {
       for (const file of part.files) {
         const response = await get(file.url, { signal, redirect: "follow" });
-        if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}): ${file.name}`);
+        // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
+        if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
+        if (!response.ok || !response.body) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
         const to = path.join(stage, file.name), out = fs.openSync(to, "w", 0o600), hash = createHash("sha256");
         let size = 0;
         try {
@@ -158,7 +160,7 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
             report(done, total);
           }
         } finally { fs.closeSync(out); }
-        if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw new Error(`${file.name} is not the published file. It was thrown away.`);
+        if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw Object.assign(new Error(`${file.name} is not the published file. It was thrown away.`), { code: "DAMAGED" });
         if (file.unpack) {
           for (const entry of untar(gunzipSync(fs.readFileSync(to), { maxOutputLength: 200e6 }))) if (file.unpack.test(entry.name)) fs.writeFileSync(path.join(stage, path.basename(entry.name)), entry.data, { mode: 0o700 });
           fs.rmSync(to);

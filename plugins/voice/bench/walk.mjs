@@ -60,6 +60,46 @@ try {
   await k.call("plugins.install", { path: here, bundled: true });
   await k.call("plugins.install", { path: model, allowUnsigned: true });
   const b = await browser();
+  if (process.env.WALK === "first-steps") {
+    // What a new user does: both default models at once, the offer, the volume, one sentence into the microphone.
+    for (const [lang, names] of [["en", { get: /Get it/, use: "In use", yes: "Switch on", open: "Test the microphone", say: "Say one sentence", hear: "Hear it", understood: /PKM understood in/ }], ["zh-hans", { use: "使用中", yes: "打开", open: "测试麦克风", say: "说一句话", hear: "听一下", understood: /秒听懂了/ }]]) {
+      uiLanguage(lang);
+      const s = await pkm(b, "pkm.voice/voice", { width: lang === "en" ? 1100 : 420, height: 1700 }), row = id => s.view.locator(`li[data-model="${id}"]`);
+      await row("matcha").waitFor();
+      if (names.get) {
+        await row("matcha").getByRole("button", { name: names.get }).click();
+        await row("x-asr").getByRole("button", { name: names.get }).click();
+        await s.shot("first-both");
+      }
+      for (const id of ["matcha", "x-asr"]) await row(id).getByText(names.use, { exact: true }).waitFor({ timeout: 300_000 });
+      if (names.get) {
+        await s.view.locator("#offer").waitFor();
+        await s.shot("first-offer");
+        await s.view.locator("#offer").getByRole("button", { name: names.yes }).click();
+        await s.view.locator("#offer").waitFor({ state: "hidden" });
+      }
+      await cap("pkm.voice", "set", { quiet: null });
+      const slider = s.view.locator("#volume");
+      await slider.focus();
+      const t0 = Date.now(); await s.page.keyboard.press("ArrowLeft");
+      const heard = await until("the sample", async () => (await cap("pkm.voice", "now")).now, 15_000);
+      console.log(lang, "sample:", heard.text, "after", Date.now() - t0, "ms, volume", await s.view.locator("#volumeNow").innerText());
+      await until("its end", async () => !(await cap("pkm.voice", "now")).now);
+      await s.shot(`first-settings-${lang}`);
+      const c = clip(lang === "en" ? "en" : "zh", 1), mb = await browser(["--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${mic(`try-${lang}`, [c], 8)}%noloop`]), page = watch(await mb.newPage({ viewport: { width: 600, height: 500 } }));
+      await page.goto((await cap("pkm.voice", "call.test", { locale: lang })).url);
+      await page.getByRole("button", { name: names.open }).click();
+      await page.waitForTimeout(5500);
+      await page.getByRole("button", { name: names.say }).click();
+      await page.getByText(names.understood).waitFor({ timeout: 30_000 });
+      console.log(lang, "said:", c.ref.slice(0, 80), "| shown:", await page.locator("#result").innerText());
+      await page.screenshot({ path: path.join(shots, `first-mic-${lang}.png`) });
+      await page.getByRole("button", { name: names.hear }).click();
+      await page.locator("#hear").waitFor({ state: "hidden" });
+      await mb.close();
+    }
+    throw new Error("the first steps are done");
+  }
   // Talk, nothing there yet: the list is open. Get the default from here.
   uiLanguage("en");
   const t = await pkm(b, "pkm.voice/talk");

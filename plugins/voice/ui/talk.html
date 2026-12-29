@@ -24,6 +24,7 @@
     .tk-rules { margin: 0; padding-inline-start: 1.3em; }
     summary { cursor: pointer; overflow-wrap: anywhere; }
     details[open] > .vm-list { margin-top: var(--pkm-gap-m); }
+    .vm-offer { display: flex; align-items: center; gap: var(--pkm-gap-m); flex-wrap: wrap; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -33,6 +34,7 @@
       <div class="pkm-section-head tk-row"><h2 class="tk-grow" data-i18n="tk.title">Talk</h2><span id="chip" class="pkm-chip ok" hidden></span></div>
       <div class="tk-stack">
         <p data-i18n="tk.what"></p>
+        <div id="offer" class="pkm-card vm-offer" hidden></div>
         <div id="now" class="pkm-card tk-row" hidden><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span id="nowText" class="tk-grow"></span><button id="end" class="pkm-btn danger" data-i18n="ca.end"></button></div>
         <div class="pkm-card tk-stack">
           <div class="pkm-form-row">

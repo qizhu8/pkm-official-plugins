@@ -14,6 +14,7 @@ import path from "node:path";
 import { codeOf, type Lang, languageName, speaksLanguage } from "./core/language.js";
 import type { Engine } from "./engine/client.js";
 import type { Model } from "./parts.js";
+import { Leveler } from "./level.js";
 import { fromWav, msOf, toWav, type Pcm } from "./wav.js";
 
 export interface VoiceInfo { id: string; name: string; langs: string[]; kind: "system" | "local" }
@@ -21,6 +22,8 @@ export interface Voice { readonly kind: "system" | "local"; voices(): Promise<Vo
 /** Plays sound on this computer, without any window. */
 export interface Player { play(sound: Pcm, signal: AbortSignal): Promise<void>; /** Is a microphone in use? null: the system does not tell. */ micInUse(): Promise<boolean | null> }
 
+/** What each voice gives is brought to the same loudness here, so everything behind it (loudspeaker, PKM window, call page, other plugins) has it. */
+const leveler = new Leveler();
 /** Which of these voices reads a sentence in this language. */
 export function pick(voices: VoiceInfo[], lang: Lang, wanted?: string): VoiceInfo | null {
   const named = wanted ? voices.find(v => v.id === wanted) : undefined;
@@ -75,7 +78,7 @@ export class WindowsHost implements Voice, Player {
   async speak(text: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }) {
     const v = pick(await this.voices(), lang, voice);
     if (!v) throw new NoVoice(lang);
-    return fromWav(Buffer.from((await this.ask("speak", { text, voice: v.id, rate: speed })).wav, "base64"));
+    return leveler.level(v.id, fromWav(Buffer.from((await this.ask("speak", { text, voice: v.id, rate: speed })).wav, "base64")));
   }
   async play(sound: Pcm, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -114,7 +117,7 @@ export class MacHost implements Voice, Player {
     return this.file(async file => {
       const r = await runProcess("/usr/bin/say", ["-v", v.id, "-r", String(Math.round(180 * speed)), "-o", file, "--file-format=WAVE", "--data-format=LEI16@22050", "--", text], { timeoutMs: 30_000 });
       if (r.code !== 0) throw new Error(`say: ${r.stderr.trim().slice(0, 200)}`);
-      return fromWav(fs.readFileSync(file));
+      return leveler.level(v.id, fromWav(fs.readFileSync(file)));
     });
   }
   async play(sound: Pcm, signal: AbortSignal) {
@@ -133,11 +136,12 @@ export class LocalVoice implements Voice {
   /** The language it is told to read: a near one when it does not know this one. */
   private lang(lang: Lang) { return this.model.languages.find(l => l === lang) ?? this.model.languages.find(l => speaksLanguage([l], lang)) ?? lang; }
   /** In parts, as they are made: the first is heard while the next is made. `hush(group)` stops it. */
-  stream(text: string, group: string, { speed, lang }: { speed: number; lang: Lang }, on: (pcm: Buffer, rate: number) => void) { return this.engine.say(text, { group, speed, lang: this.lang(lang), on: s => on(s.pcm, s.rate) }); }
+  stream(text: string, group: string, { speed, lang }: { speed: number; lang: Lang }, on: (pcm: Buffer, rate: number) => void) { return this.engine.say(text, { group, speed, lang: this.lang(lang), on: s => on(this.level(s, lang).pcm, s.rate) }); }
+  private level(sound: Pcm, lang: Lang) { return leveler.level(`${this.model.id} ${this.lang(lang)}`, sound); }
   async speak(text: string, { speed, lang }: { speed: number; lang: Lang }) {
     const parts: Buffer[] = [];
     let rate = 16_000;
-    await this.engine.say(text, { speed, lang: this.lang(lang), on: s => { parts.push(s.pcm); rate = s.rate; } });
+    await this.engine.say(text, { speed, lang: this.lang(lang), on: s => { parts.push(this.level(s, lang).pcm); rate = s.rate; } });
     return { pcm: Buffer.concat(parts), rate };
   }
   stop() { return this.engine.stop(); }

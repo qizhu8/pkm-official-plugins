@@ -1,12 +1,13 @@
 // The page in a wide and a narrow pane, in both languages: what it says about where PKM speaks, nothing is cut off.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../ui");
-const settings = { on: true, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 1, voice: "auto", where: "auto", chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }] };
+const settings = { on: true, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, voice: "auto", where: "auto", chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }] };
 const listening = { active: null, last: null, listens: [] };
 const STATES = {
   server: { settings, now: null, problem: null, needsClick: false, here: null, noVoice: [], machines: [], sources: [{ id: "plugin:pkm.teams", label: "pkm.teams", state: "allowed" }, { id: "mcp:external", label: "external", state: "pending" }], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: null },
@@ -56,3 +57,65 @@ for (const [width, locale] of [[900, "en-US"], [340, "zh-CN"]])
     assert.equal(await overflow(page), 0);
     await shots(page, `talk-${width}`, width, 640);
   });
+
+const MODEL = { id: "x-asr", use: "listen", languages: ["zh", "en"], installed: false, inUse: false, bytes: 187_257_918, megabytes: 187, name: "X-ASR", by: "x", licence: "Apache-2.0", licenceUrl: "https://example.org/l", source: "https://example.org/s", limits: false };
+/** Settings › Voice, where the size has become `bytes` since the page was loaded. */
+async function changed(t, bytes, more = {}) {
+  const w = { runs: [], sets: [], samples: 0, refuse: 0, bytes: MODEL.bytes, installed: false, offer: true, ...more }, models = () => ({ possible: true, offer: w.offer, system: null, models: [{ ...MODEL, bytes: w.bytes, megabytes: Math.round(w.bytes / 1e6), installed: w.installed, inUse: w.installed }] });
+  w.page = await openView(t, ui, { width: 900, capability: (c, method, args) => {
+    if (c === "pkm.setup" && method === "run") { w.runs.push(args.confirmBytes); if (w.refuse-- > 0) w.bytes += 1000; if (args.confirmBytes !== w.bytes) throw new Error(`this downloads ${w.bytes} bytes; confirm that size (confirmBytes) to start`); w.installed = true; return { steps: [] }; }
+    if (c === "pkm.setup") return { steps: [] };
+    if (method === "models") return models();
+    if (method === "sample") { w.samples++; w.order?.push("sample"); return w.hint ? { hint: w.hint } : { ended: "done" }; }
+    if (method === "set") { w.sets.push(args); w.order?.push("set"); if (args.on || args.offer === false) w.offer = false; if (w.fail) throw new Error(w.fail); }
+    return method === "chats" ? { chats: [] } : { ...STATES.windows, ...models(), settings: { ...STATES.windows.settings, ...Object.assign({}, ...w.sets) } };
+  } });
+  await w.page.locator("#listens button", { hasText: "Get it" }).waitFor();
+  w.bytes = bytes; w.get = () => w.page.locator("#listens button", { hasText: "Get it (187 MB)" }).click();
+  w.quiet = async () => assert.doesNotMatch(await w.page.locator("body").innerText(), /confirmBytes|bytes;/);
+  return w;
+}
+test("Get it: a page older than what is there goes on by itself; only much more is asked, in plain words", { skip: needsBrowser }, async t => {
+  const less = await changed(t, 177_936_784);
+  await less.get(); await less.page.getByText("In use", { exact: true }).waitFor(); await less.quiet();
+  assert.deepEqual(less.runs, [177_936_784]);
+  // It changes once more just then, a little.
+  const race = await changed(t, 190_000_000, { refuse: 1 });
+  await race.get(); await race.page.getByText("In use", { exact: true }).waitFor(); await race.quiet();
+  assert.deepEqual(race.runs, [190_000_000, 190_001_000]);
+  const more = await changed(t, 400_000_000);
+  await more.get(); await more.page.getByText("It is 400 MB now, not 187 MB").waitFor(); await more.quiet();
+  assert.deepEqual(more.runs, []);
+  await more.page.getByRole("button", { name: "Get it (400 MB)" }).last().click();
+  await more.page.getByText("In use", { exact: true }).waitFor();
+  assert.deepEqual(more.runs, [400_000_000]);
+});
+
+test("the sliders: the number moves along, letting go saves and then plays one sample; a hint instead; no raw error; the offer is one click", { skip: needsBrowser }, async t => {
+  const w = await changed(t, MODEL.bytes, { order: [] }), { page } = w, slider = page.locator("#volume");
+  await slider.scrollIntoViewIfNeeded();
+  const box = await slider.boundingBox();
+  assert.equal(await page.locator("#volumeNow").innerText(), "60 %");
+  await page.mouse.move(box.x + box.width * 0.55, box.y + box.height / 2); await page.mouse.down();
+  for (const x of [0.5, 0.4, 0.3]) await page.mouse.move(box.x + box.width * x, box.y + box.height / 2);
+  assert.match(await page.locator("#volumeNow").innerText(), /^(?:35|40) %$/);
+  assert.deepEqual(w.order, [], "nothing while dragging");
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  assert.deepEqual(w.order, ["set", "sample"]);
+  w.hint = "silent"; await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight");
+  await page.getByText("PKM is silent now").waitFor();
+  assert.equal(await page.locator("#speedNow").innerText(), "1.1×");
+  await page.locator("#offer").getByRole("button", { name: "Switch on" }).click();
+  await page.locator("#offer").waitFor({ state: "hidden" });
+  assert.deepEqual(w.sets.at(-1), { on: true });
+  w.fail = "ENOENT: no such file or directory, open 'C:\\\\x'"; await page.locator("#needs").click();
+  await page.getByText("That did not work. Try again.").waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(), /ENOENT/);
+});
+
+test("the word for the microphone: only when somebody talks; loud only when it is squashed", () => {
+  const window = {}; new Function("window", fs.readFileSync(path.join(ui, "call-level.js"), "utf8"))(window);
+  const said = db => Array.from({ length: 90 }, (_, i) => i % 10 < 5 ? db : -70 + i % 3), { judge } = window.MicLevel;
+  assert.deepEqual([judge(said(-70), 0), judge(said(-50), 0), judge(said(-30), 0), judge(said(-15), 20), judge(said(-4), 50), judge(said(-20).slice(0, 5), 0)], [null, "quiet", "good", "good", "loud", null]);
+});

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0-beta.2
+
+- **Not so loud.** The volume begins at 60 % (also for you, if you never changed it), and all voices are about equally loud now: before, one could
+  be 10 dB louder than the next. The volume counts in calls too.
+- **Hear what you change**: after moving the volume or the speed, or choosing a voice, PKM says one short sentence.
+- **Test the microphone**, in Settings › Voice and before a call: choose it, see how loud you are, say a sentence, read what PKM understood, hear
+  yourself once. When nothing arrives, it says why and where to change it. In a call a small bar shows that PKM hears you.
+- PKM offers once, in one sentence, to tell you when something needs you or is finished.
+- **Downloads start on Windows and macOS** from PKM's Set up too: it could show the size for another kind of computer, and then nothing began.
+  A size that is about right needs no new question. When the network or the company blocks the download, PKM says so.
+
 ## 0.3.0
 
 - **More languages.** Listening: Japanese, Korean and Cantonese, or 25 languages of Europe. Speaking: 31 languages, among them Japanese, Korean,
