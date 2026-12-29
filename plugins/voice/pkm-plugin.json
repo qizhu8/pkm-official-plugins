@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.4.0-beta.5",
+  "version": "0.4.0-beta.6",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -410,7 +410,7 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "1f5d81023e20e989675d4bb07620e2026569c1c49608360a9a8ae104eb2d0420",
-    "dist/index.js": "600adc6a5bcc71c4c338e957c8a087ccdc12b28066c1d4f342349651c4fc0ea4",
+    "dist/index.js": "bbc07da96dd528665324500c5a49cb39050a1d4631699896527325d84552bdc5",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
     "ui/app.js": "b70b6b392ce291747d5faf9d19a1b1e37ac3f078bdbccbc3e34f7e566b4f6c98",
     "ui/call-ask.js": "34a6d6676282a1598f76867eb1dad6b46cc9f3bae6793cff2c0685303a7ea6f6",

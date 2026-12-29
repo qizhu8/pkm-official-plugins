@@ -140,13 +140,15 @@ test("results and failures come between two sentences, never into a question or 
   w.says("one"); await until("asked", () => w.read === 1);
   ManagerCallee.event({ topic: "pkm.chat.reply.end", payload: { chatId: "m", replyId: "rep" } });
   ManagerCallee.event({ topic: "pkm.chat.reply.end", payload: { chatId: "m", replyId: "own" } });
+  ManagerCallee.event({ topic: "chat.manager.say", payload: { say: "“Kite” is done: Published.", report: true } });
   ManagerCallee.event({ topic: "chat.manager.say", payload: { say: "Not sent to “Dev”: it is archived." } });
   await wait(30);
   assert.ok(!w.said().includes("The knife costs $24."), "not while a question is open");
   w.verdict = () => { throw new Error("the connection broke"); };
   await wait(3); w.says("Yes.");
-  await until("both", () => w.said().includes("The knife costs $24."));
-  assert.deepEqual([w.last("problem").reason, w.answered.length, w.said().slice(-2)], ["not-known", 1, ["Not sent to “Dev”: it is archived.", "The knife costs $24."]]);
+  await until("all", () => w.said().includes("The knife costs $24.") && w.said().includes("“Kite” is done: Published."));
+  assert.deepEqual([w.last("problem").reason, w.answered.length, w.said().slice(-3).sort()], ["not-known", 1, ["Not sent to “Dev”: it is archived.", "The knife costs $24.", "“Kite” is done: Published."]]);
+  assert.equal(w.said().at(-3), "Not sent to “Dev”: it is archived.", "what failed comes first");
   assert.ok(!w.said().includes("Mine.") && w.said().some(t => /do not know whether that was sent/.test(t)));
   await w.call.end();
 });

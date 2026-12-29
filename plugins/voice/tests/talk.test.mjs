@@ -216,6 +216,12 @@ test("where the text of a call goes: a model on his own computer can be chosen a
   assert.deepEqual([here, source, label, w.chat.model], [true, "My model", "tiny", { provider: "own", id: "tiny" }]);
 });
 
+test("PKM itself has an Auto of its own: the call names that one, in the menu too, and it is not taken for his choice", async () => {
+  const w = chatPlugin({ id: "c", model: { provider: "p", id: "big" }, autoModel: { provider: "p", id: "big" } });
+  const { model, label, context } = await w.brain.setup(), { models } = await w.brain.choices();
+  assert.deepEqual([model, label, context, models[0].key, models[0].label, models[0].inUse, models.filter(m => m.inUse).length], [null, "BIG", 1_000_000, null, "BIG", true, 1]);
+});
+
 test("the model behind a call: the Chat's own setting, never more context than the model has, remembered for new Chats", async () => {
   const w = chatPlugin({ id: "c" });
   w.replies = [{ rounds: [{ inputTokens: 1 }, { inputTokens: 32_000 }] }, { rounds: [] }];

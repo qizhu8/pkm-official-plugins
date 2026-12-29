@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-beta.6
+
+With PKM 5.1.51:
+- When somebody you told something is done, asks or failed, PKM says it in the call, between two sentences.
+- If you chose no model, the call page names the small, quick one that PKM takes for itself.
+
 ## 0.4.0-beta.5
 
 **PKM answers sooner** (with PKM 5.1.50)
