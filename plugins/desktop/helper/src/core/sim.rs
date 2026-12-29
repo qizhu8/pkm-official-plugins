@@ -56,6 +56,13 @@ pub struct SimDesktop {
     popup: Option<(usize, SimWindow)>,
     /// Windows shows its secure screen (UAC, sign-in): nothing can be captured.
     pub secure: bool,
+    /// Outlook says in a line that a mail went out, and with which number.
+    pub answers: Option<u32>,
+    /// All of the field is selected (Ctrl+A).
+    selected: bool,
+    pub reads: super::reads::Reads,
+    /// The windows that were asked for what is in them.
+    pub asked: std::cell::RefCell<Vec<String>>,
     /// How often the screen or the elements on it were read.
     pub looks: std::cell::Cell<usize>,
 }
@@ -65,7 +72,8 @@ fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
 }
 
 fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
-    SimWindow { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst), app: app.into(), title: title.into(), rect, elevated: false, elements, color, class: String::new(), owner: None, shown: None, normal: None, resizable: true, least: (0, 0) }
+    SimWindow { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst), app: app.into(), title: title.into(), rect, elevated: false, elements, color,
+        class: if ["code.exe", "browser.exe", "msedge.exe", "chrome.exe"].contains(&app.to_lowercase().as_str()) { "Chrome_WidgetWin_1".into() } else { String::new() }, owner: None, shown: None, normal: None, resizable: true, least: (0, 0) }
 }
 
 impl SimDesktop {
@@ -90,7 +98,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, looks: Default::default() }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default() }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -218,9 +226,27 @@ impl SimDesktop {
         self.windows.iter().position(|w| w.rect.contains(p))
     }
 
+    pub fn browser_page(&mut self, title: &str, rect: Rect) {
+        self.windows.insert(0, win("browser.exe", title, rect, [240, 240, 240], Vec::new()));
+    }
+
+    /// The windows of a program are of one process.
+    fn pid(app: &str) -> u32 {
+        app.to_lowercase().bytes().fold(1000, |n, b| (n * 31 + b as u32) % 1_000_003) + 1000
+    }
+
     fn info(w: &SimWindow) -> WindowInfo {
-        WindowInfo { app: w.app.clone(), title: w.title.clone(), pid: 1000 + w.title.len() as u32, elevated: w.elevated, own: false,
+        WindowInfo { app: w.app.clone(), title: w.title.clone(), pid: Self::pid(&w.app), elevated: w.elevated, own: false,
             class: w.class.clone(), owner: w.owner.clone(), inner: None }
+    }
+
+    /// Asks a window, if it may be asked.
+    fn ask(&self, w: &SimWindow) -> bool {
+        let may = self.reads.may(&Self::info(w), || super::reads::web_class(&w.class));
+        if may && !self.asked.borrow().contains(&w.title) {
+            self.asked.borrow_mut().push(w.title.clone());
+        }
+        may
     }
 
     fn focused_mut(&mut self) -> Option<&mut Element> {
@@ -249,6 +275,10 @@ impl SimDesktop {
 impl Desktop for SimDesktop {
     fn monitors(&self) -> Vec<Monitor> {
         self.monitors.clone()
+    }
+
+    fn page_area(&self, window: isize) -> Option<Rect> {
+        self.windows.iter().find(|w| w.id == window).map(|w| Rect { y: w.rect.y + 80, height: w.rect.height - 80, ..w.rect })
     }
 
     fn front(&self) -> Option<Front> {
@@ -352,22 +382,38 @@ impl Desktop for SimDesktop {
         self.top_at(p).map(|i| Self::info(&self.windows[i])).unwrap_or(WindowInfo { app: "explorer.exe".into(), title: "Desktop".into(), ..Default::default() })
     }
 
+    fn reads(&self) -> &super::reads::Reads { &self.reads }
+
+    fn may_ask_front(&self) -> bool {
+        self.windows.first().is_none_or(|w| self.reads.may(&Self::info(w), || super::reads::web_class(&w.class)))
+    }
+
     fn element_at(&self, p: Point) -> Option<Element> {
         let w = &self.windows[self.top_at(p)?];
+        if !self.ask(w) {
+            return None;
+        }
         w.elements.iter().filter(|e| e.rect.contains(p)).last().cloned()
     }
 
     fn focused(&self) -> Option<Element> {
         self.looks.set(self.looks.get() + 1);
+        // Asked is the window in front, whichever it is.
+        if !self.ask(self.windows.first()?) {
+            return None;
+        }
         let (title, name) = self.focus.clone()?;
         let mut e = self.windows.iter().find(|w| w.title == title)?.elements.iter().find(|e| e.name == name)?.clone();
         e.focused = true;
         Some(e)
     }
 
-    fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Vec<Node> {
+    fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
         self.looks.set(self.looks.get() + 1);
-        let Some(w) = self.windows.first() else { return Vec::new() };
+        let Some(w) = self.windows.first() else { return Some(Vec::new()) };
+        if !self.ask(w) {
+            return None;
+        }
         let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
         let focused = self.focus.clone();
         for e in w.elements.iter().take(w.shown.unwrap_or(usize::MAX)) {
@@ -379,7 +425,7 @@ impl Desktop for SimDesktop {
             nodes.push(Node { element: e, parent: Some(0) });
         }
         nodes.truncate(max_nodes);
-        nodes
+        Some(nodes)
     }
 
     fn move_to(&mut self, p: Point) {
@@ -406,7 +452,16 @@ impl Desktop for SimDesktop {
             self.log.push(format!("click {}", e.name));
             if e.name == "Send" {
                 self.log.push("sent".into());
+                if let Some(n) = self.answers.as_mut() {
+                    *n += 1;
+                    let line = el("text", &format!("Message M-{n} was sent"), 330, 420, 300, 20);
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.app == "OUTLOOK.EXE") {
+                        w.elements.retain(|e| !e.name.starts_with("Message M-"));
+                        w.elements.push(line);
+                    }
+                }
             }
+            self.selected = false;
             self.focus = Some((self.windows[0].title.clone(), e.name.clone()));
         }
     }
@@ -427,6 +482,7 @@ impl Desktop for SimDesktop {
             if !self.chord_logged {
                 let chord: Vec<String> = self.held_keys.iter().map(|k| Self::key_name(*k)).collect();
                 self.log.push(format!("keys {}", chord.join("+")));
+                self.selected = chord.join("+") == "CTRL+A";
                 self.chord_logged = true;
             }
             self.held_keys.retain(|x| *x != k);
@@ -436,12 +492,30 @@ impl Desktop for SimDesktop {
 
     fn text(&mut self, text: &str) {
         let n = text.chars().count();
+        let all = std::mem::take(&mut self.selected);
         if let Some(e) = self.focused_mut() {
+            if all {
+                e.value = None;
+            }
             e.value.get_or_insert_with(String::new).push_str(text);
         }
         self.log.push(format!("typed {n} characters"));
         self.log.push(format!("text in {}", self.foreground().app));
         self.event();
+    }
+
+    fn put_above(&mut self, window: isize) {
+        if let Some(i) = self.windows.iter().position(|w| w.id == window) {
+            let w = self.windows.remove(i);
+            self.windows.insert(0, w);
+        }
+    }
+
+    fn put_behind(&mut self, window: isize) {
+        if let Some(i) = self.windows.iter().position(|w| w.id == window).filter(|i| *i != 1) {
+            let w = self.windows.remove(i);
+            self.windows.insert(1.min(self.windows.len()), w);
+        }
     }
 
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)> {

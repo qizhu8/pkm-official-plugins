@@ -10,7 +10,9 @@ import { inspect, leaks, WORDS, type Report } from "./check.js";
 import { baseOf, Listener, THREAD, usual, type How, type Mode } from "./listen.js";
 import { Model } from "./model.js";
 import { noteFolders } from "./notes.js";
-import { AUTO, SIGN, WHY, type Auto } from "./rules.js";
+import { pace } from "./pace.js";
+import { Pictures } from "./pictures.js";
+import { AUTO, DAYS, SIGN, WHY, type Auto } from "./rules.js";
 import { Summaries, type Span } from "./summary.js";
 import { attentionOf } from "@pkm/sdk/contracts/attention";
 import { Drafts } from "./draft.js";
@@ -21,13 +23,13 @@ import { MARK } from "./text.js";
 import { kindOfId, lineOf, partIn, routesOf, WAYS, Writer, type Part, type WriteNote, type Written } from "./write.js";
 import { chats, QUIET_PAGES, ready, type Look, type Reading, type Ready } from "./read.js";
 
-const TIMER = "look", LOOK_MS = 60_000, LISTEN_MS = 15_000, OWN_MS = 5_000, SOON_MS = 1000;
+const TIMER = "look", LOOK_MS = 60_000, LISTEN_MS = pace(15_000), OWN_MS = pace(5_000), SOON_MS = pace(1000);
 /** On a sign-in page for this long: Teams wants something of the user. Single sign-on passes through in seconds. */
-const SIGN_IN_MS = 15_000;
-/** In Teams for this long: the user is done in the window PKM opened, and it goes away. */
-const DONE_MS = 8_000;
+const SIGN_IN_MS = pace(15_000, 5000);
+/** In Teams for this long: the user is done in the window PKM opened, and it goes away. A glimpse of it before the sign-in page does not count. */
+const DONE_MS = pace(8_000, 2000), IN_MS = pace(2000);
 /** Teams' page is there for this long and no chat is open: it will not open one by itself any more. */
-const QUIET_MS = 6_000;
+const QUIET_MS = pace(6_000, 1500);
 const START_MS = 90_000, NO_LIST_MS = 3 * 60_000, CONNECTING_MS = 15 * 60_000, OPEN_AGAIN_MS = [5_000, 30_000, 5 * 60_000], MEMORY_MS = 10 * 60_000;
 /** Teams stores its data in another way than PKM knows, for this long: not just a start. */
 const CHANGED_MS = 3 * 60_000;
@@ -37,7 +39,7 @@ const LOAD_MS = 45_000;
 const CHECK_MS = 150_000;
 /** `missing`: messages that are needed could not be had. */
 export interface Loaded { missing: boolean; why?: string; part?: Part; details?: string }
-const CHANGED = "pkm.teams/changed";
+const CHANGED = "pkm.teams/changed", RULES = "pkm.teams/rules";
 /** Minutes after a start at which memory is noted for the check, and when Teams is ended for a minute to see what that saves. */
 const DIARY = [1, 4, 10, 30, 60], REST_AT = 11, REST_MS = 60_000;
 /** "Saves memory": how often it looks, in minutes; how long the page stays for Teams to fetch what is new, and after something was done. */
@@ -60,7 +62,7 @@ interface Kept { on: boolean; since: number; account?: string; starts: Start[]; 
   /** Looks less often. */
   rare?: boolean }
 interface Browser {
-  version?: string;
+  version?: string; /** It can give pictures that stand in messages. */ pictures?: boolean;
   access: "off" | "asked" | "allowed" | "denied"; browser: { id: string; name: string } | null; window: "closed" | "hidden" | "yours"; page: "app" | "sign-in" | "other" | "loading" | null;
   since?: number; forSignIn?: boolean; blocked?: boolean; readMarksStopped?: number; allowedAt?: number; stopped?: { at: number; bytes: number | null }; memory?: Memory | null; write?: "off" | "asked" | "allowed" | "denied"; writeSince?: number; sendsStopped?: number; skipped?: number; bytes?: number; cpuSeconds?: number | null;
 }
@@ -108,6 +110,8 @@ export class Connection {
   /** Between two looks, until. */
   private asleep = 0;
   private away: { since: number; why: string } | null = null;
+  /** Teams' own page was there since the last sign-in page: the user is signed in, although no chat has arrived yet. */
+  private inside = false;
   /** Teams was there since PKM started: then a gap is a reconnection. */
   private known = false;
   /** Something is done with it: it stays open until. */
@@ -122,6 +126,7 @@ export class Connection {
   readonly own: OwnChat;
   readonly model: Model;
   readonly summaries: Summaries;
+  private readonly pictures: Pictures;
   private readonly writer: Writer;
   /** A chat is open in the hidden page for us: `step` keeps away from it. */
   private using: Promise<unknown> | null = null;
@@ -137,18 +142,24 @@ export class Connection {
     const sleep = this.sleep;
     this.writer = new Writer({ ctx, now: this.now, sleep, browser: (method, params, deadlineMs) => this.browser(method, params, deadlineMs), run: (fn, args, timeoutMs) => this.run(fn as (...a: any[]) => Promise<any>, args, timeoutMs) });
     this.model = new Model(ctx, this.now, () => this.changed());
+    this.pictures = new Pictures({ now: this.now, sleep, browser: (method, params, deadlineMs) => this.browser(method, params, deadlineMs), on: () => this.model.pictures(), sees: () => this.model.sees(),
+      ready: async () => { await this.awake(); return this.seen?.pictures === true; },
+      open: (chat, work) => this.alone(() => this.keepingUnread(chat, async () => { try { if (!(await this.writer.open(chat, { read: true })).problem) await work(); } finally { await this.writer.leave(); } })) });
+    const pictures = this.pictures.of.bind(this.pictures);
     this.drafts = new Drafts(ctx, this.now, {
       read: async (chat, most) => { const l = await this.load(chat, { most: 8 }); return { m: await this.stored(chat, most), loaded: l }; },
       look: async chat => { await this.awake(); const r = await this.looks([baseOf(chat)]); return r.ok ? (await this.looksAt([chat], r.looks))[0] ?? null : null; },
-      send: (chat, text, newerThan) => this.alone(() => this.keepingUnread(chat, () => this.writer.send(chat, text, { newerThan }))),
+      send: (chat, text, newerThan, may) => this.alone(() => this.keepingUnread(chat, () => this.writer.send(chat, text, { newerThan, may }))),
+      pictures,
       account: async () => (await this.all()).account ?? "",
       how: async chat => (await this.listener.at(chat))?.how ?? null,
-      push: async (title, body, id) => { const zh = await this.chinese(); await ctx.call("pkm.notify.phone", "send", { title, body: zh ? body["zh-hans"] : body.en, group: "teams", requestId: id }, { deadlineMs: 30_000 }).catch(() => undefined); },
+      push: (_title, body, id) => this.tellPhone(body, id),
     }, this.model, () => this.changed());
     this.summaries = new Summaries(ctx, this.now, {
       read: async (chat, after, deeper) => { const loaded = await this.load(chat, { from: after, deeper }); return { m: await this.run<Messages>(messages, [{ id: chat, mode: "all", after }], 60_000), loaded }; },
       places: async () => { const { looks } = await this.read(await this.listener.ids()); return (await this.listener.state()).chosen.map(c => { const l = looks.find(l => l.id === baseOf(c.id)); return { id: c.id, name: c.name, kind: c.kind, thread: c.thread, read: l?.read ?? 0, at: l?.at ?? 0 }; }); },
       newSince: (id, read) => this.newSince(id, read),
+      pictures,
     }, this.model, () => this.changed());
     this.writer.ids = async id => { const m = await this.run<Messages>(messages, [{ id: baseOf(id), mode: "new", after: Number.MAX_SAFE_INTEGER }], 15_000); return m.ok ? { tenant: m.tenant, group: m.group } : {}; };
     this.own = new OwnChat(ctx, this.now, text => this.alone(() => this.writer.send(OWN, text)), () => this.changed(), async since => {
@@ -160,8 +171,8 @@ export class Connection {
    * What Teams says about these chats, corrected: the hidden page takes a chat it opened for read, and a mark up to one message for one
    * up to the newest, although Real Browser let neither out. `raw`: what it says since then; when that changes, it is somebody else's.
    */
-  private async looks(ids: string[]): Promise<Reading> {
-    const r = await this.run<Reading>(chats, [ids], 15_000);
+  private async looks(ids: string[], withSections = false): Promise<Reading> {
+    const r = await this.run<Reading>(chats, [ids, withSections], 15_000);
     if (r.ok) for (const l of r.looks) { const c = this.corrected.get(l.id); if (c && c.raw === l.read) l.read = c.real; else if (c) this.corrected.delete(l.id); }
     return r;
   }
@@ -238,7 +249,7 @@ export class Connection {
         for (const until = this.now() + LOAD_MS; !enough(now) && this.now() < until && quiet < 4;) {
           const before = `${now.kept.n} ${now.kept.oldest}`, up = now.kept.newest >= last - 2000 && now.kept.n > 0;
           if (up) await this.run(older, [], 10_000);
-          await this.sleep(1500);
+          await this.sleep(pace(1500, 500));
           now = await state();
           quiet = `${now.kept.n} ${now.kept.oldest}` === before ? quiet + 1 : 0;
         }
@@ -355,7 +366,18 @@ export class Connection {
   async start() {
     this.stopped = false;
     if ((await this.all()).on) { this.go("starting"); this.soon(); }
+    await this.drafts.wake();
+    await this.listener.ids();
+    await this.told();
   }
+  /** What the update changed for the user: one mark, until they have read it on the page. */
+  private async told() {
+    const lifted = await this.drafts.lifted(), given = await this.listener.given(), needs = attentionOf(this.ctx);
+    if (!lifted && !given) return needs.clear(RULES);
+    return needs.raise({ key: RULES, view: "pkm.teams/teams", surface: "auto", severity: "info", count: 1, reason: lifted ? { en: "PKM now always tells you when it answered for you; this can no longer be switched off.", "zh-hans": "PKM 替你回复后，现在一定会告诉你，这一项不能再关闭。" }
+      : { en: "Automatic answers now end by themselves, unless you give them more time.", "zh-hans": "自动回复现在到期就会停止，除非你延长时间。" } });
+  }
+  async noted() { await this.drafts.read(); await this.listener.read(); await this.told(); this.changed(); }
   stop() {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
@@ -379,7 +401,7 @@ export class Connection {
     this.kept = { ...FRESH(), on: true, since: this.now() };
     await this.save();
     await this.ctx.timers.set(TIMER, { everyMs: LOOK_MS });
-    this.shown = this.switching = false;
+    this.shown = this.switching = this.inside = false;
     this.failures = this.nextOpen = 0;
     this.go(access === "allowed" ? "starting" : "asked");
     this.soon(0);
@@ -402,6 +424,7 @@ export class Connection {
     await this.ctx.timers.cancel(TIMER);
     this.stopTimer();
     this.seen = null;
+    this.inside = false;
     this.go("off");
     this.changed();
   }
@@ -433,9 +456,13 @@ export class Connection {
     }).finally(() => { this.stepping = null; });
   }
 
+  /** Something changed in the browser. A look that is under way may have read the state from before: then one more follows. */
+  async poke() { const now = this.stepping; if (now) await now; await this.step(); }
+
   private async next(): Promise<void> {
     const kept = await this.all();
     if (!kept.on) return;
+    await this.endings();
     const now = this.now(), b = this.seen = await this.browser<Browser>("state", now - this.measured > MEMORY_MS || this.due(kept, now) ? { memory: true } : {}, 40_000);
     if (b.memory) { this.measured = now; this.memory = b.memory.bytes; }
     if (b.access === "asked") return this.go("asked");
@@ -466,9 +493,11 @@ export class Connection {
       await this.openIt(kept);
       return this.soon();
     }
+    if (b.page === "sign-in") this.inside = false;
     if (b.window === "yours") {
       if (!b.forSignIn || this.switching) { this.go("window"); return this.soon(); }
-      this.go("sign-in");
+      if (b.page === "app" && here >= IN_MS) this.inside = true;
+      this.go(this.inside ? "starting" : "sign-in");
       if (b.page === "app" && here >= DONE_MS) {
         await this.count(kept, b, "list", whole);
         this.go("starting");
@@ -479,10 +508,13 @@ export class Connection {
     this.switching = false;
     if (b.page === "app") {
       const r = await this.run<Ready>(ready, [QUIET_PAGES], 15_000).catch(() => null);
+      if (r?.page) {
+        if (!this.inside) { this.inside = true; this.changed(); }
+        if (r.account && r.account !== kept.account) { kept.account = String(r.account).slice(0, 120); await this.save(); this.changed(); }
+      }
       if (r?.page && r.chats > 0) {
         await this.count(kept, b, "list", whole);
         this.failures = 0;
-        if (r.account && r.account !== kept.account) { kept.account = String(r.account).slice(0, 120); await this.save(); this.changed(); }
         // Teams opens the last chat by itself: it is left before anything else, and again when it comes back.
         const quiet = r.open ? r.left ? "left" : "no way out" : kept.quiet ?? "none was open";
         if (quiet !== kept.quiet) { kept.quiet = quiet; await this.save(); }
@@ -490,7 +522,9 @@ export class Connection {
         if (!r.open) this.stuck = 0;
         if (this.quiet.start !== start || r.open && r.left) this.quiet = { start, since: now };
         if (now - this.quiet.since < QUIET_MS) return this.soon();
-        const ids = await this.listener.ids(), read = await this.looks(ids).catch((error): Reading => ({ ok: false, why: String((error as Error).message).slice(0, 100) }));
+        const ruled = Object.keys(await this.listener.sections()).length > 0;
+        let ids = await this.listener.ids();
+        const read = await this.looks(ids, ruled).catch((error): Reading => ({ ok: false, why: String((error as Error).message).slice(0, 100) }));
         if (!read.ok) {
           this.oddSince ||= now;
           if (now - this.oddSince < CHANGED_MS) return this.soon(LISTEN_MS);
@@ -502,6 +536,10 @@ export class Connection {
           return this.soon(LOOK_MS);
         }
         if (this.oddSince) { this.oddSince = 0; await attentionOf(this.ctx).clear(CHANGED); }
+        if (ruled && await this.listener.moved(read.groups ?? [])) {
+          const all = await this.run<Reading>(chats, [null], 60_000);
+          if (all.ok) { await this.dropped(await this.listener.follow(all.groups ?? [], all.chats)); ids = await this.listener.ids(); const more = await this.looks(ids); if (more.ok) read.looks = more.looks; }
+        }
         const news = await this.listener.hear(read.looks, this.since);
         this.go("on");
         // Read since then, by the user.
@@ -538,6 +576,20 @@ export class Connection {
     } else if (whole > NO_LIST_MS && b.page !== "sign-in") { await this.count(kept, b, "other page", whole); return this.go("no-list"); }
     if (this.phase !== "on" || b.page !== "app") this.go("starting");
     this.soon();
+  }
+
+  /** Chats that no section brings any more: nothing is written for them. */
+  private async dropped(ids: string[]) { for (const id of ids) await this.drafts.clear(id); }
+  /** Where the time for automatic answers is over: said once, to the phone too. */
+  private async endings() {
+    const over = await this.listener.ends();
+    if (!over.length) return;
+    const names = over.slice(0, 3).join(", ");
+    await this.tellPhone({ en: `PKM no longer answers by itself in ${names}: the time is over. You get drafts now.`, "zh-hans": `期限已到，PKM 不再自动回复 ${names}，改为给你写草稿。` }, `teams-ended-${this.now()}`);
+  }
+  private async tellPhone(body: { en: string; "zh-hans": string }, requestId: string) {
+    const zh = await this.chinese();
+    await this.ctx.call("pkm.notify.phone", "send", { title: "Teams", body: zh ? body["zh-hans"] : body.en, group: "teams", requestId }, { deadlineMs: 30_000 }).catch(() => undefined);
   }
 
   /** Looks for commands in the user's own chat. True while it is switched on. */
@@ -656,7 +708,7 @@ export class Connection {
       else browser = "missing";
     }
     const last = kept.starts.filter(s => s.hidden && s.end === "list").at(-1), b = this.seen, asleep = this.phase === "asleep", ready = asleep || b?.window === "hidden" && b.page === "app";
-    return { browser, phase: this.phase, why: this.why, denied: this.denied, account: kept.account ?? "", own, open: b?.window === "yours", uses: b?.browser?.name ?? "", oldBrowser: !!b && !enough(b.version),
+    return { browser, phase: kept.on && this.phase === "off" ? "starting" as const : this.phase, why: this.why, /** Signed in; its chats may not be there yet. */ signedIn: this.inside, notice: { told: await this.drafts.lifted(), ends: await this.listener.given() }, denied: this.denied, account: kept.account ?? "", own, open: b?.window === "yours", uses: b?.browser?.name ?? "", oldBrowser: !!b && !enough(b.version),
       canCheck: kept.on && ready && !this.resting, canList: (this.phase === "on" || asleep) && !this.resting, every: kept.every ?? 0, nextLook: asleep ? this.asleep : null, allowedAt: b?.allowedAt ?? null, listMs: last?.ms ?? null,
       memory: this.memory, needed: b?.stopped?.bytes ?? null,
       /** Until the check has all its figures, in minutes. */
@@ -727,7 +779,13 @@ export class Connection {
   /** How the user wants one chat, channel or thread. `confirm`: they read what "by itself" means. */
   async listen(id: string, p: Record<string, unknown>) {
     const mode = (["tell", "draft", "auto"] as Mode[]).find(m => m === p.mode), before = await this.listener.at(id), here = before?.id === id ? before : null;
-    if (p.mode === "off") { await this.drafts.clear(id); return this.listener.put(id, null); }
+    if (p.mode === "off" || p.mode === "section") {
+      await this.drafts.clear(id);
+      if (p.mode === "off") await this.listener.put(id, null);
+      await this.listener.apart(id, p.mode);
+      if (p.mode === "section") { const { groups, chats } = await this.read(null); await this.dropped(await this.listener.follow(groups ?? [], chats)); }
+      return;
+    }
     if (mode === "auto" && !await this.drafts.agreed()) { if (p.confirm !== true) throw new TeamsError("confirm", "First say yes to automatic answers"); await this.drafts.agree(); }
     if (mode && mode !== "tell" && !await this.mayWrite() && this.seen?.write === "denied") throw new TeamsError("not-allowed", "You did not allow sending");
     let chat = here ? { name: here.name, kind: here.kind } : null;
@@ -745,13 +803,21 @@ export class Connection {
     await this.listener.put(id, chat, how);
     this.soon(0);
   }
-  /** Off or "only tell me" for all of one group. Never more than that for several at once. */
-  async listenAll(ids: string[], mode: "off" | "tell") {
-    const { chats } = await this.read(null), chosen = new Map((await this.listener.state()).chosen.map(c => [c.id, c]));
-    for (const id of ids.slice(0, 100)) {
-      const c = chats.find(c => c.id === id);
-      if (mode === "off" ? chosen.has(id) : c && !chosen.has(id)) await this.listen(id, { mode });
-    }
+  /** A rule for one section of Teams' list, for what is in it and what will be. Never "Answer by PKM": that is one chat at a time. */
+  async section(id: string, mode: unknown) {
+    if (mode !== "off" && mode !== "tell" && mode !== "draft") throw new TeamsError("not-for-sections", "PKM answers by itself only in single chats that you chose");
+    const known = Object.hasOwn(await this.listener.sections(), id);
+    if (mode === "off" && !known) return;
+    if (mode === "draft" && !await this.mayWrite() && this.seen?.write === "denied") throw new TeamsError("not-allowed", "You did not allow sending");
+    const { groups, chats } = await this.read(null);
+    if (mode !== "off" && !groups?.some(g => g.id === id)) throw new TeamsError("no-section", "Teams does not have this section any more");
+    await this.dropped(await this.listener.rule(id, mode, groups ?? [], chats));
+    this.soon(0);
+  }
+  /** More time for automatic answers in one chat: only the user's click. */
+  async extend(id: string, days: unknown) {
+    if (!await this.listener.extend(id, typeof days === "number" ? days : DAYS)) throw new TeamsError("no-chat", "PKM does not answer by itself in this chat");
+    this.changed();
   }
   private async autoOf(v: unknown, before?: Auto): Promise<Auto> {
     const a = (v ?? {}) as Record<string, unknown>, text = (x: unknown, most: number, or: string) => typeof x === "string" ? x.replace(/[\p{Cc}]+/gu, " ").trim().slice(0, most) : or, num = (x: unknown, min: number, max: number, or: number) => typeof x === "number" && Number.isFinite(x) ? Math.min(Math.max(Math.round(x), min), max) : or;
@@ -819,7 +885,7 @@ export class Connection {
       try { const o = await this.writer.open(OWN, { only: way }), p = o.parts; if (!o.problem) first ??= way; out[`way to the own chat, ${way}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"}, ${sec(at)}; chat buttons ${p.chatApp}, lines ${p.lines}/${p.line}, headers ${p.headers} (${p.whose}), panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, box ${p.box === "other" ? "has something" : p.box}`; }
       catch (error) { out[`way to the own chat, ${way}`] = `no, ${(error as { reason?: string }).reason ?? "failed"}, ${sec(at)}`; }
       await this.writer.leave();
-      await this.sleep(1000);
+      await this.sleep(pace(1000, 200));
     }
     if (first) await this.writer.worked(first);
     const all = await this.run<Reading>(chats, [null], 60_000), newest = all.ok ? all.chats : [];
@@ -835,7 +901,7 @@ export class Connection {
       const at = this.now(), before = await count(id);
       try {
         const way = await this.writer.best(), o = await this.keepingUnread(id, () => this.writer.open(id, { only: way })), p = o.parts;
-        await this.sleep(3000);
+        await this.sleep(pace(3000, 600));
         out[`opened, ${name}`] = `${o.problem ? `no, ${o.part ?? o.problem}` : "yes"} (${o.tries.map(x => `${x.way} ${x.end}`).join(", ")}), ${sec(at)}; whose ${p.whose}, panes ${p.panes}, boxes ${p.boxes}, Send ${p.sends}, reply buttons ${p.replies}; messages stored before ${before}, after ${await count(id)}`;
       } catch (error) { out[`opened, ${name}`] = `no, ${(error as { reason?: string }).reason ?? "failed"}`; }
       await this.writer.leave();

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { act, fakeNeeds, setup, skip } from "./support/session.mjs";
+import { grantCard } from "../dist/index.js";
 import { elementId } from "./support/sim.mjs";
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -16,8 +17,9 @@ const texts = c => [c.caption, c.title, ...(c.rows ?? []).map(r => [r.text, ...(
 const status = (env, taskId) => env.host.callTool("pkm.desktop", "desktop_task_status", { taskId });
 
 /** A task that is allowed. */
-async function begin(t, script, { goal = "Collect the invoices", scene, ...options } = {}) {
+async function begin(t, script, { goal = "Collect the invoices", scene, ready, ...options } = {}) {
   const env = await setup(t, script, options);
+  ready?.(env);
   const { taskId } = await env.start(goal, options.args);
   for (const s of [scene ?? []].flat()) await env.helper().request("sim.scene", s);
   await card(env, "grant");
@@ -91,11 +93,11 @@ test("the working time is used up: asked in Needs You too; nobody answers, so it
 });
 
 test("the time in which it waits for the user does not count as work", { skip }, async t => {
-  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 5, timing: { minuteMs: 300, waitMs: 5000 } });
+  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 5, timing: { minuteMs: 1000, waitMs: 20_000 } });
   const { request } = await env.until(env.taskId, x => x.request);
-  await wait(1600);
+  await wait(5100);
   await env.click(request.id, "choice-0");
-  assert.equal((await env.ended()).state, "done", "1.6 s of waiting are not 1.5 s of work");
+  assert.equal((await env.until(env.taskId, x => x.endedAt || x.request && x.request.id !== request.id)).state, "done", "5.1 s of waiting are not 5 s of work");
 });
 
 test("as many steps as allowed, then the same question", { skip }, async t => {
@@ -110,7 +112,7 @@ test("as many steps as allowed, then the same question", { skip }, async t => {
 const open = (env, more = {}) => env.host.call("pkm.computer", "session.open", { environment: "local-desktop", executionId: "x", title: "Look around", ...more });
 
 test("without a goal it is a session: allowed until a time the user chooses, told before the end, longer with one click", { skip }, async t => {
-  const env = await setup(t, [], { timing: { minuteMs: 100 }, grantMinutes: 30 });
+  const env = await setup(t, [], { timing: { minuteMs: 300 }, grantMinutes: 30 });
   const opening = open(env);
   while (!env.helper()) await wait(10);
   const c = await card(env, "grant");
@@ -120,16 +122,17 @@ test("without a goal it is a session: allowed until a time the user chooses, tol
   await env.click("grant", "option:minutes:15");
   await env.click("grant", "allow");
   const { sessionId, expiresAt } = await opening;
-  assert.ok(Math.abs(expiresAt - Date.now() - 1500) < 400, "15 (short) minutes");
+  assert.ok(expiresAt - Date.now() > 3000 && expiresAt - Date.now() <= 4500, "15 (short) minutes");
   const soon = await card(env, "soon");
-  assert.ok(expiresAt - Date.now() > 0 && expiresAt - Date.now() <= 260, "two minutes before");
+  assert.ok(expiresAt - Date.now() > 0 && expiresAt - Date.now() <= 610, "two minutes before");
   assert.match(texts(soon), /stops using this computer at \d\d:\d\d\nUntil \d\d:\d\d\nLet it end$/);
   await env.click("soon", "more");
-  await wait(500);
+  await wait(expiresAt - Date.now() + 200);
   assert.equal((await env.host.call("pkm.computer", "control", { sessionId, op: "speed", value: "fast" })).state, "running", "it would be over without the click");
   await env.click((await card(env, "soon")).card, "end");
-  await wait(400);
-  assert.equal((await env.host.call("pkm.computer", "control", { sessionId, op: "speed", value: "fast" })).state, "stopped");
+  const now = async () => (await env.host.call("pkm.computer", "control", { sessionId, op: "speed", value: "fast" })).state;
+  for (let i = 0; i < 100 && await now() !== "stopped"; i++) await wait(50);
+  assert.equal(await now(), "stopped", "it ends at its time");
 });
 
 test("a session with a goal is a task: no time is asked, and it ends when the caller closes it", { skip }, async t => {
@@ -180,6 +183,7 @@ test("a picture at the first look, then only when it is needed; what each step u
     m => act("Send the reply to Anna", [{ type: "click", element: elementId(m, "Send") }]),
     finish,
   ]);
+  await env.click((await env.until(env.taskId, x => x.confirm)).confirm.confirmId, "proceed");
   const end = await env.ended();
   const pictures = env.model.state.sent.map(p => Array.isArray(p.messages.at(-1).content));
   // First; two of text; asked for; and since it was asked for in this window, with the next ones at once: so the send needs no
@@ -228,12 +232,39 @@ test("the second test on the real PC as it was: allowed in PKM, so VS Code is in
   await env.host.call("pkm.desktop", "user.grant", { taskId, decision: "allow" });
   const end = await env.until(taskId, x => ["done", "failed", "stopped", "handoff"].includes(x.state));
   assert.deepEqual([end.state, end.steps.map(s => s.status)], ["done", ["completed", "completed"]], JSON.stringify(end.steps));
-  const { log } = await state(env);
+  const { log, asked } = await state(env);
+  assert.ok(!asked.some(w => /Visual Studio Code/.test(w)), `asked what is in them: ${asked}`);
   assert.ok(!log.some(l => / in Code\.exe$/.test(l)), "nothing was typed or clicked in VS Code");
   assert.ok(log.includes("text in msedge.exe"));
   const first = JSON.stringify(env.model.state.sent[0].messages);
   assert.ok(!Array.isArray(env.model.state.sent[0].messages.at(-1).content) && !first.includes("Terminal"), "and nothing of what is in VS Code went to the model");
   assert.match(first, /Code\.exe.*PKM does nothing in this window/);
+});
+
+test("only windows of the task are asked what is in them: other programs notice it (VS Code then believes a screen reader is running)", { skip }, async t => {
+  const settings = { blockedApps: [] }, scene = [{ show: "vscode" }], code = asked => asked.filter(w => /Visual Studio Code/.test(w));
+  // In front when it begins, and again in the middle, because the user looks at PKM Chat there.
+  let helper;
+  const env = await begin(t, [
+    () => act("Open the editor", [{ type: "focus_app", app: "notepad.exe" }]),
+    async m => { await helper().request("sim.scene", { show: "vscode" }); return act("Write a line", [{ type: "focus_app", app: "notepad.exe" }, { type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hello" }]); },
+    finish], { ...settings, scene, ready: e => { helper = e.helper; } });
+  const end = await env.ended();
+  assert.equal(end.state, "done", JSON.stringify(end.steps));
+  assert.match(JSON.stringify(env.model.state.sent[0].messages), /Code\.exe.*PKM did not read what is in it.*focus_app/);
+  assert.ok(!Array.isArray(env.model.state.sent[0].messages.at(-1).content), "no picture of it either");
+  assert.ok(!env.model.state.sent.some(p => JSON.stringify(p.messages).includes("Terminal")));
+  const { asked, log } = await state(env);
+  assert.deepEqual(code(asked), [], `asked: ${asked}`);
+  assert.ok(asked.some(w => /Notepad/.test(w)) && log.includes("text in notepad.exe"));
+  // The task is about it: then it is read.
+  const other = await begin(t, [() => act("Go to the editor", [{ type: "focus_app", app: "Code.exe" }]), finish], { ...settings, scene });
+  await other.ended();
+  assert.equal(code((await state(other)).asked).length, 1);
+  assert.match(other.all()[1], /Terminal/);
+  const said = apps => JSON.stringify(grantCard("en", { goal: "Look", model: "m", settings: { grantMinutes: 30, workMinutes: 30, maxTokens: 200_000 }, apps }).rows);
+  assert.match(said(["Code.exe"]), /reads what is in Code\.exe[^"]*screen reader[^"]*editor\.accessibilitySupport/);
+  assert.doesNotMatch(said(["notepad.exe"]), /screen reader/);
 });
 
 test("keys in a blocked window are refused and never handed to the user; if the agent only ever tries there, it ends and says why", { skip }, async t => {
@@ -418,7 +449,7 @@ test("the chosen screen is unplugged: PKM pauses, and goes on where the window i
 });
 
 test("the user drags the task list: no pause, it stays there, and the next task with these screens finds it there", { skip }, async t => {
-  const env = await setup(t, [() => act("Wait", [{ type: "wait", ms: 400 }]), finish, finish], screens(TWO));
+  const env = await setup(t, [() => act("Wait", [{ type: "wait", ms: 400 }]), finish, () => act("Wait", [{ type: "wait", ms: 600 }]), finish], screens(TWO));
   const { taskId } = await env.start("One");
   await card(env, "grant");
   await env.click("grant", "allow");
@@ -426,15 +457,17 @@ test("the user drags the task list: no pause, it stays there, and the next task 
   await env.helper().request("sim.physical", { kind: "drag", what: "list", x: -1900, y: 300 });
   assert.equal((await env.task(taskId)).state, "running", "dragging is not taking over");
   let w = (await state(env)).overlay.where;
-  assert.deepEqual([w.dock, left(w.panel)], ["left", true]);
+  assert.equal(left(w.panel), true);
+  const put = w.panel.slice(0, 2);
   await env.until(taskId, x => x.state === "done");
   await wait(100);
   const next = await env.start("Two");
   await card(env, "grant");
   await env.click("grant", "allow");
-  await env.until(next.taskId, x => x.usage.calls > 0);
+  await env.until(next.taskId, x => x.steps.length === 1);
   w = (await state(env)).overlay.where;
-  assert.equal(w.dock, "left");
+  // Its height differs with what it says; the place in the screen is the same.
+  assert.ok(w.panel[0] === put[0] && Math.abs(w.panel[1] - put[1]) < 40, `${w.panel} and ${put}`);
 });
 
 // ---- who asks, and one question only -----------------------------------------------------------------------------------------

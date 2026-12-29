@@ -12,7 +12,8 @@ export class CdpError extends Error {
 }
 
 export class Cdp {
-  private next = 1;
+  /** The number of the next command. A connection taken over goes on after the last one of the version before. */
+  next = 1;
   private pending = new Map<number, { resolve(v: any): void; reject(e: Error): void; method: string; timer?: NodeJS.Timeout }>();
   private buffer: Buffer = Buffer.alloc(0);
   private listeners = new Set<(event: CdpEvent) => void>();

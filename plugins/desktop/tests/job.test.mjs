@@ -39,8 +39,8 @@ test("the screen shows the progress of the job, the item and its step", { skip }
   // The list is told at most five times a second.
   let { panel } = (await state(env)).overlay;
   for (let i = 0; i < 50 && !panel.steps.some(s => s.text === "Open the dialog"); i++) { await wait(20); ({ panel } = (await state(env)).overlay); }
-  assert.equal(panel.title, "Upload the files: 2 of 4, 1 not done · c.tsv");
-  assert.deepEqual(panel.steps.map(s => s.text).slice(0, 3), ["a.tsv", "b.tsv: no such row", "Open the dialog"]);
+  assert.equal(panel.title, "Upload the files: 2 of 4, 1 not done");
+  assert.deepEqual(panel.steps.map(s => s.text).slice(0, 4), ["a.tsv", "b.tsv: no such row", "c.tsv", "Open the dialog"]);
   // Stop is for the whole job; what was begun is told, and nothing else starts.
   await env.host.callTool("pkm.desktop", "desktop_task_stop", { taskId });
   const end = await over(env, taskId);
@@ -50,12 +50,38 @@ test("the screen shows the progress of the job, the item and its step", { skip }
   assert.equal(env.model.state.calls, calls);
 });
 
+test("an agent that waits hears of the end and of what needs somebody, not of each step", { skip }, async t => {
+  const env = await setup(t, [step("One"), step("Two"), step("Three"), () => ({ name: "ask_user", arguments: { question: "Which one?", choices: ["A", "B"], about: "other" } }), step("Four"), done("done")]);
+  const { taskId } = await env.start("Upload {item}", { job: { title: "Files", items: ["a.tsv"] } });
+  await card(env, "grant");
+  await env.click("grant", "allow");
+  await env.until(taskId, x => x.state === "running");
+  const waits = () => env.host.callTool("pkm.desktop", "desktop_task_status", { taskId, waitSeconds: 30 }), asks = await waits();
+  assert.equal(asks.request?.question, "Which one?");
+  await env.click((await env.until(taskId, x => x.request)).request.id, "choice-0");
+  assert.equal((await waits()).state, "done");
+});
+
+test("a submit of an item needs proof before the item is done: the model's word alone is not enough", { skip }, async t => {
+  const send = m => act("Send the reply", [{ type: "click", element: elementId(m, "Send") }]), claim = proof => () => ({ name: "done", arguments: { status: "done", summary: "Sent.", ...(proof ? { proof } : {}) } });
+  const env = await setup(t, [send, claim("Message M-101 was sent"), send, claim(), claim("Anna was sent"), claim("Send")], {});
+  const { taskId } = await env.start("Answer {item}", { job: { title: "Answers", items: ["Ben", "Anna"] } });
+  await card(env, "grant");
+  await env.helper().request("sim.scene", { show: "answers" });
+  await env.click("grant", "allow");
+  const asked = new Set();
+  for (let i = 0; i < 2; i++) { const x = await env.until(taskId, x => x.confirm && !asked.has(x.confirm.confirmId) || x.endedAt); if (x.endedAt) break; asked.add(x.confirm.confirmId); await env.click(x.confirm.confirmId, "proceed"); }
+  const end = await over(env, taskId);
+  assert.deepEqual(end.job.items.map(i => i.state), ["done", "check"], JSON.stringify([end.job.items, end.steps.map(s => [s.intent, s.status, s.error])]));
+});
+
 test("several items in a row that do not work end the job; what was sent is never called failed", { skip }, async t => {
   const send = m => act("Send the reply to Anna", [{ type: "click", element: elementId(m, "Send") }]);
-  const env = await setup(t, [send, done("failed", "no message that it went out"), ...["a", "b", "c", "d"].map(() => done("failed", "not found"))], { countdownMs: 50 });
+  const env = await setup(t, [send, done("failed", "no message that it went out"), ...["a", "b", "c", "d"].map(() => done("failed", "not found"))], {});
   const { taskId } = await env.start("Answer {item}", { job: { title: "Answers", items: ["1", "2", "3", "4", "5"] } });
   await card(env, "grant");
   await env.click("grant", "allow");
+  await env.click((await env.until(taskId, x => x.confirm)).confirm.confirmId, "proceed");
   const end = await over(env, taskId);
   assert.deepEqual([end.state, end.job.items.map(i => i.state)], ["failed", ["check", "failed", "failed", "failed", "open"]]);
   assert.match(end.result.summary, /^Stopped: 3 items in a row did not work\. 0 of 5 done\. Please check: 1 /);

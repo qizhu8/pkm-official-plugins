@@ -1,13 +1,13 @@
 /** A page of Real Browser for the model, in the form it knows from windows: one element per line, later only what changed. */
 import { clean } from "./request.js";
-import { valueOf, type Element, type Page } from "./routine.js";
+import { nameOf, valueOf, type Element, type Page } from "./routine.js";
 import type { Look } from "./talk.js";
 import type { Line } from "./tree.js";
 
 const MOST = 160;
 const line = (e: Element): string => {
   const home = e.in?.find(a => a.name), value = e.type === "password" ? "(password)" : e.value !== undefined || e.checked !== undefined || e.files ? valueOf(e) : undefined;
-  return `${e.ref} ${e.role} "${clean(e.name, 90)}"${value !== undefined ? ` ="${clean(value, 90)}"` : ""}${e.disabled ? " disabled" : ""}${home ? ` in ${home.role} "${clean(home.name, 60)}"` : ""}`;
+  return `${e.ref} ${e.role} "${clean(nameOf(e), 90)}"${e.name && e.near && e.near !== e.name ? ` beside "${clean(e.near, 60)}"` : ""}${value !== undefined ? ` ="${clean(value, 90)}"` : ""}${e.disabled ? " disabled" : ""}${home ? ` in ${home.role} "${clean(home.name, 60)}"` : ""}`;
 };
 
 export function pageLook(page: Page, browser: string, words: boolean, notes: string[]): Look {

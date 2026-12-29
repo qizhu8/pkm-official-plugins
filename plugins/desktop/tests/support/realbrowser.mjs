@@ -4,8 +4,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 
 const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(import.meta.url).resolve("playwright"));
-export const HTML = fs.readFileSync(new URL("./tool.html", import.meta.url), "utf8");
-export const SITE = "tool.example";
+export const HTML = fs.readFileSync(new URL("./upload-tool.html", import.meta.url), "utf8");
+export const SITE = "tasks.example";
 
 /** Runs in the page. */
 function snapshot(limit) {
@@ -22,38 +22,55 @@ function snapshot(limit) {
   return { url: location.href, title: document.title, elements, text: document.body.innerText.slice(0, 20000), truncated: false };
 }
 
-export async function fakeRealBrowser(t, { html = HTML } = {}) {
+export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) {
   const browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1100, height: 760 } });
-  await context.route("**/*", r => r.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
+  const posted = [];
+  await context.route("**/*", r => r.request().method() === "POST" ? (posted.push(JSON.parse(r.request().postData())), r.fulfill({ contentType: "application/json", body: "{}" })) : r.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
   // The user's own tab, in front.
   const own = await context.newPage();
   await own.goto(`https://${SITE}/`);
   t.after(() => browser.close());
   const calls = [], used = new Set(), jobs = new Map();
-  const fake = { calls, own, page: null, state: "ok", blind: null, before: {}, jobs, refuse: null,
+  const fake = { posted, calls, own, page: null, state: "ok", blind: null, before: {}, jobs, refuse: null,
     /** As if the user clicked or typed in the job's tab, hid it or showed it again. */
     async is(state, ctx = fake.context) { fake.state = state; await ctx.publish("realbrowser.job.changed", { job: [...jobs.keys()].at(-1), tab: "job-tab", state }, { durable: false }).catch(() => undefined); } };
   const fail = (code, words) => { throw new Error(`${code}: ${words}`); };
   const job = (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); const j = jobs.get(p.job); if (!j) fail("NO_JOB", p.job); return j; };
   /** What is asked before anything is done. */
-  const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : fake.state === "login" ? { status: "handoff", kind: "login" } : { status: fake.state };
+  const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : ["login", "captcha", "mfa"].includes(fake.state) ? { status: "handoff", kind: fake.state } : { status: fake.state };
   const method = (name, fn) => async (p = {}, ctx, info) => { fake.context = ctx; calls.push([name, p, info.origin ?? null]); await fake.before[name]?.(p); return fn(p, info); };
+  /** Another page comes while it is looked at. */
+  const calm = async f => { for (let i = 0; ; i++) try { return await f(); } catch (error) { if (i > 20 || !/context was destroyed|navigation/.test(error.message)) throw error; await new Promise(r => setTimeout(r, 25)); } };
   const read = values => Promise.all(values.map(async v => ({ ref: v.ref, value: await fake.page.evaluate(r => { const e = document.querySelector(`[data-ref="${r}"]`); return !e ? null : e.type === "checkbox" ? String(e.checked) : e.type === "file" ? [...e.files].map(f => f.name).join(", ") : e.tagName === "SELECT" ? e.selectedOptions[0]?.text ?? "" : e.value; }, v.ref) })));
   const api = {
-    windows: method("windows", () => ({ windows: [{ window: "w-tool", browser: "TOOL", title: "Task groups", pid: 41, tabs: [{ tab: "own", url: `https://${SITE}/`, title: "Task groups", active: true, hidden: false }] }] })),
-    begin: method("begin", (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); jobs.set(p.job, { ...p, who: info.origin ?? info.actor }); return { who: { actor: info.origin ?? info.actor }, windows: [{ window: "w-tool", browser: "TOOL" }] }; }),
+    pages: method("pages", () => ({ pages: fake.open ? [{ window: "w-office", browser: "Office", tab: "own", title: "Task groups", url: `https://${SITE}/`, match: "same", front: true, free: !fake.open.why, ...fake.open }] : [] })),
+    windows: method("windows", () => ({ ...(fake.features ? { features: fake.features } : {}), windows: [{ window: "w-office", browser: "Office", title: "Task groups", pid: 41, tabs: [{ tab: "own", url: `https://${SITE}/`, title: "Task groups", active: true, hidden: false }] }] })),
+    begin: method("begin", (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); jobs.set(p.job, { ...p, who: info.origin ?? info.actor }); return { who: { actor: info.origin ?? info.actor }, windows: [{ window: "w-office", browser: "Office" }] }; }),
     allow: method("allow", (p, info) => { job(p, info).allowed = p.by; return { until: Date.now() + 9e4 }; }),
-    renew: method("renew", (p, info) => { job(p, info); return { until: Date.now() + p.ms, tabs: fake.page ? [{ tab: "job-tab", window: "w-tool", state: fake.page.isClosed() ? "closed" : fake.state }] : [] }; }),
-    resume: method("resume", () => { fake.state = "ok"; return { state: "ok" }; }),
+    renew: method("renew", (p, info) => { job(p, info); return { until: Date.now() + p.ms, tabs: fake.page ? [{ tab: "job-tab", window: "w-office", state: fake.page.isClosed() ? "closed" : fake.state }] : [] }; }),
+    resume: method("resume", () => { fake.state = "ok"; const { pressed } = fake; fake.pressed = null; return { state: "ok", ...(pressed ? { pressed } : {}) }; }),
     end: method("end", p => { jobs.delete(p.job); return { ended: true }; }),
     open: method("open", async (p, info) => {
       if (!job(p, info).sites.includes(new URL(p.url).host)) return { status: "site", site: new URL(p.url).host };
+      if (p.where === "open" && fake.open?.why) return { status: "protected", why: fake.open.why };
+      const mine = p.where === "open" && fake.open;
+      if (mine) fake.page = own;
       fake.page ??= await context.newPage();
-      await fake.page.goto(p.url);
-      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title() };
+      if (!mine || fake.page.url() !== p.url) await fake.page.goto(p.url);
+      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title(), ...(mine ? { where: "open", pid: fake.pid ?? 77, bounds: { x: 0, y: 0, width: 1100, height: 840 } } : p.where === "window" || p.else === "window" ? { where: "window", window: "w-office", pid: fake.pid ?? 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
     }),
-    see: method("see", async p => busy(p) ?? { status: "ok", ...await fake.page.evaluate(snapshot, p.limit) }),
-    wait: method("wait", async p => busy(p) ?? (await fake.page.waitForTimeout(Math.min(p.ms, 25)), { status: "ok", changed: true })),
+    point: method("point", async p => busy(p) ?? (p.draw === false ? { status: "ok", ref: p.ref, rect: await fake.page.locator(`[data-ref="${p.ref}"]`).boundingBox(), view: { width: 1100, height: 760 }, screen: { x: 0, y: 80, scale: 1 }, still: false } : null) ?? (await fake.page.waitForTimeout(Math.min(p.ms ?? 0, fake.most ?? 1e9)), { status: "ok" })),
+    value: method("value", async p => busy(p) ?? { status: "ok", found: 1, ref: `at:${p.label}` }),
+    show: method("show", p => busy(p) ?? { status: "ok", front: /^user:/.test(p.by) }),
+    picture: method("picture", async p => busy(p) ?? { status: "ok", mime: "image/jpeg", width: 1100, height: 760, data: (await fake.page.screenshot({ type: "jpeg", quality: 40 })).toString("base64") }),
+    see: method("see", async p => busy(p) ?? { status: "ok", ...await calm(() => fake.page.evaluate(look, p.limit)) }),
+    wait: method("wait", async p => {
+      const b = busy(p);
+      if (b) return b;
+      const now = () => fake.page.evaluate(() => (document.body?.innerText ?? "") + document.querySelectorAll("*").length + [...document.querySelectorAll("input, select, textarea")].map(e => e.value + e.disabled).join()).catch(() => "");
+      const before = await now(), until = Date.now() + p.ms;
+      for (;;) { await fake.page.waitForTimeout(20); if (await now() !== before) return { status: "ok", changed: true }; if (Date.now() >= until) return { status: "ok", changed: false }; }
+    }),
     upload: method("upload", async (p, info) => {
       const b = busy(p);
       if (b) return b;
@@ -67,7 +84,9 @@ export async function fakeRealBrowser(t, { html = HTML } = {}) {
       if (b) return b;
       const results = [];
       for (const [index, a] of p.actions.entries()) {
-        const at = fake.page.locator(`[data-ref="${a.ref}"]`), label = a.ref ? await at.innerText({ timeout: 500 }).catch(() => "") : "";
+        const at = fake.page.locator(`[data-ref="${a.ref}"]`);
+        if (a.ref && !(await at.count())) return { status: "failed", results: [...results, { status: "failed", sent: "no", error: "it is not in the page any more" }] };
+        const label = a.ref ? await at.innerText({ timeout: 500 }).catch(() => "") : "";
         if (a.type === "click" && /^(submit|send|pay|delete)\b/i.test(label)) {
           if (!p.reviewed) return { status: "review", index, kind: "submit", label, results };
           if (used.has(p.reviewed.id)) fail("USED", p.reviewed.id);
@@ -80,7 +99,7 @@ export async function fakeRealBrowser(t, { html = HTML } = {}) {
           const o = { timeout: 1000 };
           if (a.type === "click") await at.click(o); else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
           results.push({ status: "done", sent: "yes" });
-        } catch (error) { return { status: "failed", results: [...results, { status: "failed", sent: "no", error: error.message.split("\n")[0] }] }; }
+        } catch (error) { return { status: "failed", results: [...results, { status: "failed", sent: "no", error: !/Timeout/.test(error.message) ? error.message.split("\n")[0] : await at.count() ? "something covers it" : "it is not in the page any more" }] }; }
       }
       return { status: "ok", results, url: fake.page.url() };
     }),

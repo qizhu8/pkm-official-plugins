@@ -34,6 +34,11 @@ test("a browser that needs too much memory stays closed until the user opens it"
   assert.deepEqual([s.window, s.stopped.bytes, apps.keeps("b"), launched.length], ["closed", 3.2e9, false, 0]);
   await apps.open("pkm.x");
   assert.deepEqual([(await apps.state("pkm.x", false)).stopped, apps.keeps("b"), launched.length], [undefined, true, 1]);
+  // PKM stops: its window goes, and the plugin that sees that gets no new one.
+  apps.shutdown();
+  await window.close();
+  await assert.rejects(apps.open("pkm.x"), /stopping/);
+  assert.equal(launched.length, 1);
 });
 
 async function setup(t, options) {
@@ -178,7 +183,7 @@ test("the hidden page loads no pictures, sound, fonts or reports, on none of its
   await app("ask", { site: "teams", browser: own.id });
   await k.call("approvals.decide", { id: (await k.call("approvals.list", { state: "pending" })).approvals[0].id, decision: "approve" });
   const extra = () => teams.log.filter(l => /\/pic\/|ring|woff|profilepicture|events\.data/.test(l));
-  const ready = () => until(async () => { const s = await app("state"); return s.page === "app" && (await app("run", { script: "() => document.querySelectorAll('[role=treeitem]').length > 0 && !!document.body.dataset.report" })).result; });
+  const ready = () => until(async () => { const s = await app("state"); return s.page === "app" && (await app("run", { script: "() => document.querySelectorAll('[role=treeitem]').length > 0 && !!document.body.dataset.report" }).catch(() => ({}))).result; });
   const measure = async name => {
     if (!seconds) return;
     const a = (await app("state", { memory: true })).cpuSeconds;
@@ -190,6 +195,11 @@ test("the hidden page loads no pictures, sound, fonts or reports, on none of its
   await ready();
   await new Promise(r => setTimeout(r, 2000));
   assert.deepEqual(extra(), [], "the page has its list, and its reports are answered");
+  // Loaded again, everything goes through the app's service worker.
+  await app("run", { script: "() => { delete document.body.dataset.report; location.reload(); }" });
+  await ready();
+  await new Promise(r => setTimeout(r, 1500));
+  assert.deepEqual(extra(), [], "nor through its service worker");
   assert.ok((await app("state")).skipped > 80);
   await measure("without");
   await app("rest");
@@ -199,5 +209,31 @@ test("the hidden page loads no pictures, sound, fonts or reports, on none of its
   await until(() => extra().filter(l => /pic/.test(l)).length >= 80);
   for (const kind of [/\/pic\/4\.png\?viasw/, /woff/, /profilepicture/, /events\.data/]) assert.ok(extra().some(l => kind.test(l)), String(kind));
   await measure("with everything");
+});
+
+test("a picture of a message: exactly the one that was named, from the app's own store, once; the page itself still loads none", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
+  const { k, teams, app, own, until } = await setup(t, {});
+  await app("ask", { site: "teams", browser: own.id });
+  await assert.rejects(app("picture.start", { ref: "0-weu-d1-one" }), /did not allow/);
+  await k.call("approvals.decide", { id: (await k.call("approvals.list", { state: "pending" })).approvals[0].id, decision: "approve" });
+  await app("open");
+  await until(async () => (await app("state")).page === "app");
+  const at = (ref, host = "eu-api.asm.skype.com") => `https://${host}/v1/objects/${ref}/views/imgo`, loaded = () => teams.log.filter(l => /objects/.test(l)).map(l => /objects\/([\w-]+)/.exec(l)[1]);
+  for (const p of [{}, { ref: "x/../y" }, { ref: "0-weu-d1-one", url: at("0-weu-d1-two") }, { ref: "0-weu-d1-one", url: at("0-weu-d1-one", "evil.test") }, { ref: "0-weu-d1-one", url: at("0-weu-d1-one", "asm.skype.com.evil.test") }, { ref: "0-weu-d1-one", url: at("0-weu-d1-one", "a@asm.skype.com") }, { ref: "0-weu-d1-one", url: at("0-weu-d1-one").replace("https", "http") }, { ref: "0-weu-d1-one", url: "https://teams.cloud.microsoft/api/me" }]) await assert.rejects(app("picture.start", p), /only the app's own address/, JSON.stringify(p));
+  assert.deepEqual(loaded(), []);
+  // Another picture that the page asks for meanwhile stays out.
+  const { id } = await app("picture.start", { ref: "0-weu-d1-one", url: at("0-weu-d1-one") });
+  await app("run", { script: `() => { new Image().src = ${JSON.stringify(at("0-weu-d1-two"))}; return 1; }` });
+  await until(async () => (await app("picture.state", { id })).state === "done");
+  assert.equal((await app("picture.state", { id })).picture, null, "only when it is taken");
+  const { picture } = await app("picture.state", { id, end: true });
+  assert.deepEqual([picture.mime, picture.size > 100_000, picture.image.memory], ["image/png", true, true]);
+  await assert.rejects(app("picture.state", { id, end: true }), /over/);
+  await app("run", { script: `() => { new Image().src = ${JSON.stringify(at("0-weu-d1-one") + "?again")}; return 1; }` });
+  // What is no picture is not given, whatever its server calls it.
+  const other = await app("picture.start", { ref: "0-weu-d1-webp", url: at("0-weu-d1-webp") });
+  await until(async () => (await app("picture.state", { id: other.id })).why === "another kind of picture");
+  assert.equal((await app("picture.state", { id: other.id, end: true })).picture, null);
+  assert.deepEqual(loaded(), ["0-weu-d1-one", "0-weu-d1-webp"]);
 });
 });

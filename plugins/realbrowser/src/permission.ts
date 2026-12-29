@@ -43,10 +43,17 @@ export class Permissions {
 
   permit(identity: string, by: By): Permit { return { by, holds: () => !this.over.has(by) && !this.stoppedHere(identity, by) }; }
 
+  /** What this plugin itself keeps for a while because the user said yes to an agent: taken back with everything else of that agent. */
+  private kept: Array<{ asker: string; undo(): void }> = [];
+  keeps(asker: string | undefined, undo: () => void) { if (asker) { this.kept.push({ asker, undo }); if (this.kept.length > 500) this.kept.shift()!.undo(); } }
+
   /** `pkm.permission.changed`. By what is over now, or null when it runs. */
-  changed(e: { id?: unknown; state?: unknown }): By | null {
+  changed(e: { id?: unknown; state?: unknown; asker?: unknown }): By | null {
     const by = `permission:${String(e.id)}` as By;
     if (e.state === "running" || e.state === "all") { this.over.delete(by); return null; }
+    const theirs = this.kept.filter(k => k.asker === e.asker);
+    this.kept = this.kept.filter(k => k.asker !== e.asker);
+    for (const k of theirs) k.undo();
     this.over.add(by);
     if (this.over.size > 500) this.over.delete(this.over.values().next().value!);
     return by;

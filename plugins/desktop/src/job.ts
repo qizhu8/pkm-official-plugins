@@ -18,15 +18,33 @@ export interface Item {
   values?: Values;
   /** Its submit is being pressed: written down before it is, so that it is never pressed again when PKM ends in between. */
   sending?: boolean;
+  /** Nobody answered about it: it comes again after the others. */
+  later?: boolean;
   /** It was done in an earlier run of this job. */
   earlier?: boolean;
+  /** The number or code the page gave it. */
+  got?: string;
+  /** Its submit was pressed. */
+  pressed?: boolean;
+  /** How often a model was asked for it: 0 once the way is known. */
+  calls?: number;
+  /** What was submitted, as it was read back from the page just before. */
+  sent?: Array<{ label: string; value: string }>;
 }
 export interface Job {
   title: string; items: Item[];
   /** Only this one now, by its place. */
   only?: number;
+  /** Whether the tool's own list has every row, once (verify.ts). `none`: there is no list to look in. */
+  checked?: { how: "none" } | { how: "list"; n: number; missing: string[]; twice: string[] };
   /** The same steps for each row, done without a model (rows.ts). */
   steps?: Step[];
+  /** A table without steps: the model does the first row, and that is repeated (lesson.ts). `right`: what must be so before a submit. */
+  learn?: boolean; right?: string;
+  /** The name under which the way of doing it is kept. */
+  way?: string;
+  /** What the page's own number is called: a column of the result. */
+  result?: string;
 }
 
 const MOST = 200;
@@ -35,7 +53,7 @@ export const IN_A_ROW = 3;
 
 /** `{title, rows, steps}`: a table. `earlier`: what came of rows with the same values in runs before. */
 export function readTable(value: unknown, earlier: Record<string, ItemState> = {}): Job {
-  const v = value as { title?: unknown; rows?: unknown; steps?: unknown }, title = clean(v.title, 80);
+  const v = value as { title?: unknown; rows?: unknown; steps?: unknown; right?: unknown; way?: unknown }, title = clean(v.title, 80);
   if (!title) throw new Error("job.title is required: what the user calls this job");
   if (!Array.isArray(v.rows) || !v.rows.length || v.rows.length > MOST) throw new Error(`job.rows: 1 to ${MOST} rows`);
   const columns = Object.keys((v.rows[0] ?? {}) as object).filter(k => k !== "name");
@@ -48,7 +66,9 @@ export function readTable(value: unknown, earlier: Record<string, ItemState> = {
     return { name, values, ...(was === "done" || was === "check" ? { state: was, earlier: true } : { state: "open" }) };
   });
   if (new Set(items.map(i => i.name)).size !== items.length || new Set(items.map(i => rowKey(i.values!))).size !== items.length) throw new Error("job.rows: each name once");
-  return { title, items, steps: readSteps(v.steps, columns) };
+  if (v.steps !== undefined) return { title, items, steps: readSteps(v.steps, columns) };
+  const right = clean(v.right, 1000), way = clean(v.way, 80) || title;
+  return { title, items, learn: true, way, ...(right ? { right } : {}) };
 }
 
 /** `{title, items, item?}` of a call. `before`: the same job of the same asker, with what is done already. */
@@ -76,10 +96,16 @@ export function progress(job: Job, lang: Lang): string {
 }
 
 /** What came of it, with the names of those somebody has to look at. */
+function verified(job: Job, w: ReturnType<typeof words>["job"]): string[] {
+  const c = job.checked;
+  if (!c) return [];
+  if (c.how === "none") return [w.notVerified];
+  return [...(c.missing.length ? [fill(w.notListed, { names: c.missing.join("; ") })] : []), ...(c.twice.length ? [fill(w.listedTwice, { names: c.twice.join("; ") })] : []), ...(c.missing.length || c.twice.length ? [] : [fill(w.allListed, { n: c.n })])];
+}
 export function outcome(job: Job, lang: Lang): string {
   const w = words(lang).job, names = (s: ItemState) => job.items.filter(i => i.state === s).map(i => `${i.name}${i.note ? ` (${i.note})` : ""}`).join("; ");
   return [fill(w.done, { done: count(job, "done"), all: job.items.length }), ...(count(job, "check") ? [fill(w.toCheck, { names: names("check") })] : []), ...(count(job, "failed") ? [fill(w.notDone, { names: names("failed") })] : []),
-    ...(count(job, "open", "working") ? [fill(w.left, { n: count(job, "open", "working") })] : [])].join(lang === "en" ? " " : "");
+    ...(count(job, "open", "working") ? [fill(w.left, { n: count(job, "open", "working") })] : []), ...verified(job, w)].join(lang === "en" ? " " : "");
 }
 
 /** The goal for one item; without `{item}` in it the item is named after it. */

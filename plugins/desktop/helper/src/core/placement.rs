@@ -2,7 +2,48 @@
 //! steps is here and tested on the fake desktop; the backends only show, place and measure.
 
 use super::screens::{self, Monitor};
-use super::{Desktop, Rect};
+use super::{Desktop, Point, Rect, WindowInfo};
+
+/// Where the agent's own page is to be seen: large on a screen the user does not work on, else the right part of theirs.
+pub fn for_page<'a>(monitors: &'a [Monitor], theirs: Option<&str>) -> Option<(&'a Monitor, Rect)> {
+    let mine = monitors.iter().find(|m| Some(m.name.as_str()) == theirs).or_else(|| screens::primary(monitors))?;
+    // The primary one first; not a screen turned upright or very small, when there is a choice.
+    let other = monitors.iter().filter(|m| m.name != mine.name).max_by_key(|m| (m.work.width >= m.work.height, m.primary, m.work.width as i64 * m.work.height as i64));
+    let (m, part) = other.map_or((mine, 0.55), |m| (m, 0.72));
+    let (w, gap) = (m.work, (16.0 * m.scale) as i32);
+    let least = ((900.0 * m.scale) as i32).min(w.width - 2 * gap);
+    let width = ((w.width as f64 * part) as i32).max(least);
+    Some((m, Rect { x: w.x + w.width - width - gap, y: w.y + gap, width, height: w.height - 2 * gap }))
+}
+
+type Listed = (isize, WindowInfo, Rect);
+/// The window of `pid` that is nearest to where it was put.
+pub fn page_window(windows: &[Listed], pid: u32, at: Rect) -> Option<isize> {
+    let far = |r: &Rect| (r.x - at.x).abs() as i64 + (r.y - at.y).abs() as i64 + (r.width - at.width).abs() as i64 + (r.height - at.height).abs() as i64;
+    windows.iter().filter(|(_, w, _)| w.pid == pid).min_by_key(|(.., r)| far(r)).map(|(id, ..)| *id)
+}
+
+/// How much of a window is not covered by others, from 0 to 1. `windows`: front to back.
+pub fn seen(windows: &[Listed], id: isize) -> f64 {
+    let Some(i) = windows.iter().position(|(w, ..)| *w == id) else { return 0.0 };
+    let r = windows[i].2;
+    const N: i32 = 12;
+    let free = (0..N * N).filter(|k| {
+        let p = Point { x: r.x + r.width * (2 * (k % N) + 1) / (2 * N), y: r.y + r.height * (2 * (k / N) + 1) / (2 * N) };
+        !windows[..i].iter().any(|(.., over)| over.contains(p))
+    }).count();
+    free as f64 / (N * N) as f64
+}
+
+/// Where `r` of a page (`view`: how large the page is) is on the screen, and whether the user sees its middle there.
+/// `area`: where the window shows the page; only what is inside.
+pub fn in_page(windows: &[Listed], id: isize, area: Rect, view: (f64, f64), r: [f64; 4]) -> Result<Rect, &'static str> {
+    let k = area.width as f64 / view.0.max(1.0);
+    let along = |v: f64| (v * k).round() as i32;
+    let at = Rect { x: area.x + along(r[0]), y: area.y + along(r[1]), width: along(r[2]).max(1), height: along(r[3]).max(1) }.intersect(area).ok_or("it is not in sight in the page")?;
+    let above = windows.iter().find(|(.., w)| w.contains(at.center())).ok_or("the page is not on the screen")?;
+    if above.0 == id { Ok(at) } else { Err("another window covers it") }
+}
 
 /// A window as it is on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -168,5 +209,22 @@ mod tests {
         let (origin, left) = carry(&mut d, &monitors, id, &monitors[0]).unwrap();
         assert!(!put_back(&mut d, &monitors[..1], id, left, origin), "its screen is gone");
         assert!(!put_back(&mut d, &monitors, 12345, left, origin), "it is closed");
+    }
+
+    #[test]
+    fn the_page_is_where_the_user_does_not_work_and_it_is_known_how_much_of_it_shows() {
+        for (name, desk) in all() {
+            for theirs in &desk {
+                let (m, r) = for_page(&desk, Some(&theirs.name)).unwrap();
+                assert!(desk.len() == 1 || m.name != theirs.name, "{name}");
+                let w = m.work;
+                assert!(r.x >= w.x && r.y >= w.y && r.x + r.width <= w.x + w.width && r.y + r.height <= w.y + w.height && r.width * 2 > w.width.min(1200), "{name}: {r:?} in {w:?}");
+            }
+        }
+        let info = |pid| WindowInfo { pid, ..Default::default() };
+        let r = |x, width| Rect { x, y: 0, width, height: 600 };
+        let windows = vec![(1, info(7), r(0, 800)), (2, info(9), r(400, 800)), (3, info(9), r(3000, 800))];
+        assert_eq!((page_window(&windows, 9, r(410, 790)), page_window(&windows, 9, r(2900, 800)), page_window(&windows, 8, r(0, 1))), (Some(2), Some(3), None));
+        assert_eq!((seen(&windows, 1), seen(&windows, 2), seen(&windows, 3), seen(&windows, 4)), (1.0, 0.5, 1.0, 0.0));
     }
 }

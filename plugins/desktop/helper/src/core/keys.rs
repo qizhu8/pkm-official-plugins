@@ -44,6 +44,19 @@ pub fn is_modifier(k: Key) -> bool {
     matches!(k, Key::Vk(VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN))
 }
 
+/// Key names as they stand on a keyboard, for the user to read: `Ctrl`, `Shift`, `S`, `↓`.
+pub fn caps(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| match parse(n) {
+        Some(Key::Vk(v)) => match v {
+            VK_CONTROL => "Ctrl", VK_MENU => "Alt", VK_SHIFT => "Shift", VK_LWIN => "Win", VK_RETURN => "Enter", VK_TAB => "Tab", VK_ESCAPE => "Esc", VK_BACK => "Backspace",
+            VK_DELETE => "Del", VK_INSERT => "Ins", VK_HOME => "Home", VK_END => "End", VK_PRIOR => "PgUp", VK_NEXT => "PgDn",
+            VK_UP => "↑", VK_DOWN => "↓", VK_LEFT => "←", VK_RIGHT => "→", VK_SPACE => "Space",
+            _ => return n.trim().to_uppercase(),
+        }.into(),
+        _ => n.trim().to_string(),
+    }).collect()
+}
+
 /// Parse a key name: `CTRL`, `Alt`, `enter`, `F5`, `a`, `7`, `PageDown`, `ArrowLeft`, `Meta`/`Cmd`/`Win`, `+`, …
 pub fn parse(name: &str) -> Option<Key> {
     let upper = name.trim().to_ascii_uppercase();

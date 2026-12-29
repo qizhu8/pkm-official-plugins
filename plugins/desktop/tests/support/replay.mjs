@@ -143,22 +143,22 @@ const bar = row("hyperlink", ["Tasks", "Reports", "Help"], 20, 118, 90);
 const grid = more => edge("Task manager", "tool.contoso.com/tasks", [...bar, ...deep([el("text", "Tasks", 60, 130, 300, 40), ...row("button", ["New", "Refresh", "Filter", "Export"], 60, 180, 110), ...rows, ...more])]);
 const menu = [el("menu item", "Edit", 1500, 340, 180, 30), el("menu item", "Data", 1500, 372, 180, 30, { state: "collapsed" }), el("menu item", "Archive", 1500, 404, 180, 30)];
 const sub = [...menu, el("menu item", "Upload file", 1310, 372, 180, 30), el("menu item", "Download file", 1310, 404, 180, 30)];
-const upload = (file = "", judges = "", hits = "", ready = false, tick = false) => [el("text", "Upload data for Task 1043", 600, 250, 500, 36), el("button", "Choose file", 600, 310, 140, 34), el("text", file || "No file chosen", 760, 316, 400, 24), ...(ready ? [el("text", "File read: 1,200 rows", 600, 350, 400, 24)] : []),
-  el("edit", "Judges per item", 600, 400, 300, 34, { value: judges }), el("edit", "Items per page", 600, 460, 300, 34, { value: hits }), el("check box", "Skip the first row", 600, 510, 300, 28, { state: tick ? "on" : "off" }), el("button", "Submit", 600, 570, 120, 36), el("button", "Cancel", 740, 570, 120, 36)];
+const upload = (file = "", readers = "", hits = "", ready = false, tick = false) => [el("text", "Upload data for Task 1043", 600, 250, 500, 36), el("button", "Choose file", 600, 310, 140, 34), el("text", file || "No file chosen", 760, 316, 400, 24), ...(ready ? [el("text", "File read: 1,200 rows", 600, 350, 400, 24)] : []),
+  el("edit", "Readers per item", 600, 400, 300, 34, { value: readers }), el("edit", "Items per page", 600, 460, 300, 34, { value: hits }), el("check box", "Skip the first row", 600, 510, 300, 28, { state: tick ? "on" : "off" }), el("button", "Submit", 600, 570, 120, 36), el("button", "Cancel", 740, 570, 120, 36)];
 const FILE = "C:\\Data\\part-04.tsv";
 /** `needs`: the element by its name; where the list does not have it, at a point of the picture. */
 const by = (intent, name, more = [], x = 700, y = 400) => Object.assign(f => act(intent, [{ type: "click", element: f(name) }, ...more]), { at: () => act(intent, [{ type: "click", x, y }, ...more]) });
 const uploads = {
-  goal: "Upload C:\\Data\\part-04.tsv for Task 1043 with 5 judges and 10 items per page, skip the first row. Ask me before you submit.",
+  goal: "Upload C:\\Data\\part-04.tsv for Task 1043 with 5 readers and 10 items per page, skip the first row. Ask me before you submit.",
   windows: [grid([]), grid(menu), grid(sub), grid(upload()), { ...saveDialogWindow(), title: "Open" }, grid(upload("part-04.tsv", "", "", true)), grid(upload("part-04.tsv", "5", "", true)), grid(upload("part-04.tsv", "5", "10", true)), grid(upload("part-04.tsv", "5", "10", true, true)), grid([el("text", "Task 1043: upload started", 600, 140, 500, 30)])],
   script: [by("Open the menu of Task 1043", "Actions for Task 1043"), by("Open Data", "Data"), by("Choose Upload file", "Upload file"), by("Choose the file", "Choose file"), f => act("Name the file", [{ type: "click", element: f("File name:") }, { type: "type", text: FILE }, { type: "keypress", keys: ["ENTER"] }]),
-    by("Write the number of judges", "Judges per item", [{ type: "type", text: "5" }]), by("Write the items per page", "Items per page", [{ type: "type", text: "10" }]), by("Skip the first row", "Skip the first row"),
+    by("Write the number of readers", "Readers per item", [{ type: "type", text: "5" }]), by("Write the items per page", "Items per page", [{ type: "type", text: "10" }]), by("Skip the first row", "Skip the first row"),
     () => ({ name: "ask_user", arguments: { question: "Submit part-04.tsv for Task 1043?", choices: ["Yes", "No"], about: "other" } }), by("Submit the upload", "Submit")],
 };
 /** The same with what 0.6.0-beta.4 can: what only appears on the way by its name. */
 const inOne = { ...uploads, script: [
   f => act("Fill in the dialog of Task 1043 with part-04.tsv", [{ type: "click", element: f("Actions for Task 1043") }, { type: "click", name: "Data", role: "menu" }, { type: "click", name: "Upload file" }, { type: "click", name: "Choose file" }, { type: "click", name: "File name:" }, { type: "type", text: FILE }, { type: "keypress", keys: ["ENTER"] },
-    { type: "wait_for", name: "File read", seconds: 30 }, { type: "click", name: "Judges per item" }, { type: "type", text: "5" }, { type: "click", name: "Items per page" }, { type: "type", text: "10" }, { type: "click", name: "Skip the first row" }], { next: "Submit the upload" }),
+    { type: "wait_for", name: "File read", seconds: 30 }, { type: "click", name: "Readers per item" }, { type: "type", text: "5" }, { type: "click", name: "Items per page" }, { type: "type", text: "10" }, { type: "click", name: "Skip the first row" }], { next: "Submit the upload" }),
   () => ({ name: "ask_user", arguments: { question: "Submit part-04.tsv for Task 1043?", choices: ["Yes", "No"], about: "other" } }), f => act("Submit the upload", [{ type: "click", element: f("Submit") }])] };
 
 export const TASKS = {

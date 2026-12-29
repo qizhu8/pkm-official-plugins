@@ -63,7 +63,7 @@ test("as long as the pointer rests on the task list it waits; Pause stays until 
 
 test("an allowed step that did not run yet is done once, after a look, without asking the model or the user again", { skip }, async t => {
   // The user clicks "Do it now", and the hand is still on the mouse.
-  const env = await works(t, [outlook, send, done], { countdownMs: 60_000 });
+  const env = await works(t, [outlook, send, done]);
   const c = (await env.until(x => x.state === "confirm")).confirm;
   await env.click(c.confirmId, "proceed");
   for (let i = 0; i < 4; i++) { await user(env, "mouse"); await wait(250); }
@@ -75,21 +75,25 @@ test("an allowed step that did not run yet is done once, after a look, without a
   assert.equal(await sent(env), 1);
 });
 
-test("a countdown stands still while the mouse moves, and starts over", { skip }, async t => {
-  const env = await works(t, [outlook, send, done], { countdownMs: 700 });
-  const c = (await env.until(x => x.state === "confirm")).confirm;
+test("a send nobody answers is never sent: called at once, once, with a notification that goes with the answer; then a safe stop", { skip }, async t => {
+  const env = await works(t, [outlook, send, done], { approveTimeoutMs: 900, timing: { thereMs: 0 } });
+  const x = await env.until(x => x.state === "confirm"), { overlay } = await env.helper().request("sim.state");
+  assert.equal(overlay.notes.filter(n => n.note === x.confirm.confirmId).length, 1);
+  assert.match(overlay.notes.at(-1).text, /Send/);
+  // Also in Needs You, where only this computer can say yes.
+  const listed = env.host.attention?.() ?? [];
+  if (listed.length) assert.match(JSON.stringify(listed), /pkm\.desktop\/request/);
   await user(env, "mouse");
-  const held = await env.until(x => x.confirm && !x.confirm.deadline);
-  assert.equal((await card(env, c.confirmId)).deadline, null);
-  assert.equal(held.state, "confirm", "the question stays");
-  await wait(850);
+  await wait(300);
+  assert.equal((await env.until(x => x.state)).state, "confirm", "the question stays while they use the mouse");
+  const end = await env.until(x => x.state === "paused");
+  assert.equal(end.reason, "no decision");
   assert.equal(await sent(env), 0);
-  await env.until(x => x.state === "done");
-  assert.equal(await sent(env), 1);
+  assert.equal((await env.helper().request("sim.state")).overlay.note, null);
 });
 
 test("the screen is not as it was when it goes on: nothing is sent, the model plans again, the user is asked again", { skip }, async t => {
-  const env = await works(t, [outlook, send, outlook, send, done], { countdownMs: 60_000 });
+  const env = await works(t, [outlook, send, outlook, send, done]);
   const c = (await env.until(x => x.state === "confirm")).confirm;
   await env.click(c.confirmId, "proceed");
   await user(env, "mouse");
@@ -112,6 +116,7 @@ test("whether it was sent is not known: never again, and the model is told", { s
     return r;
   }; return link; };
   const env = await works(t, [outlook, send, done], { wrap });
+  await env.click((await env.until(x => x.confirm)).confirm.confirmId, "proceed");
   await env.until(x => x.state === "done", 12_000);
   assert.deepEqual([acts, await sent(env)], [1, 1]);
   assert.match(env.all(), /did not answer in time\. IT MAY HAVE BEEN SENT: never do it again; look whether it happened/);

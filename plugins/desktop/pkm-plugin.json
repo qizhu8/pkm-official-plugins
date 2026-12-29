@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "桌面操控"
   },
-  "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.6.0-beta.6",
+  "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+  "version": "0.6.0-beta.8",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -133,7 +133,7 @@
             },
             "job": {
               "type": "object",
-              "description": "The same task for a list, one after the other, with one permission, one progress on the screen and in PKM, and one Pause and Stop. Each item is tried once. Either items (a model does the goal for each), or rows + steps with web (the same steps in a page for each row, no model: exact, fast and without cost; it stops at the first difference and asks the user)",
+              "description": "The same task for a list, one after the other, with one permission, one progress on the screen and in PKM, and one Pause and Stop. Each item is tried once. For the same thing with different values use rows: PKM's model does the first row in the page or program, PKM keeps how it was done and does the other rows itself, without a model; where a row turns out different it looks again or asks the user. The user reviews what is sent. So give the goal, the table and what must be right; you need not look at the page first. steps only when you know every step for certain. items: a model does the goal for each, for things that are not a table",
               "properties": {
                 "title": {
                   "type": "string",
@@ -178,13 +178,23 @@
                       ]
                     }
                   },
-                  "description": "One object for each row, all with the same columns, e.g. {name, file, group, judges}. Each name once. Rows that were done or submitted in an earlier run of a job with this title are left out"
+                  "description": "One object for each row, all with the same columns and everything that differs, e.g. {name, file, group, people}; files with their whole path. Each name once. Rows that were done or submitted in an earlier run of a job with this title are left out"
+                },
+                "right": {
+                  "type": "string",
+                  "maxLength": 1000,
+                  "description": "With rows: what must be right before a row is sent, in plain words, e.g. 1,000 records read, the group of the row, the name ends in _A. Shown to the user"
+                },
+                "way": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "description": "With rows: the name under which PKM keeps how it is done; the title unless given. Use the same one for the same kind of job, then the first row needs no model either"
                 },
                 "steps": {
                   "type": "array",
                   "minItems": 1,
                   "maxItems": 40,
-                  "description": "The steps of one row; {column} is replaced in every text. Look at the page first (pkm.realbrowser snapshot) and name things as it does. Put expect steps where something loads or where a wrong value would matter; never guess",
+                  "description": "Exact steps of one row, optional; {column} is replaced in every text. Look at the page first (pkm.realbrowser snapshot) and name things as it does. Put expect steps where something loads or where a wrong value would matter; never guess",
                   "items": {
                     "type": "object",
                     "required": [
@@ -251,9 +261,13 @@
                         "type": "string",
                         "description": "expect: words that are in the page"
                       },
+                      "after": {
+                        "type": "string",
+                        "description": "expect, with value: the words before a value in the page's text, e.g. \"Records loaded\""
+                      },
                       "value": {
                         "type": "string",
-                        "description": "expect: what the element name holds"
+                        "description": "expect: what the element name holds, or what stands after those words"
                       },
                       "gone": {
                         "type": "boolean",
@@ -265,7 +279,7 @@
                       },
                       "then": {
                         "type": "string",
-                        "description": "submit: a text the page shows only when it worked"
+                        "description": "submit: a text the page shows only when THIS row was taken, so with a value of the row as {column} or * for its number (“{name} was saved”, “Order *”). General words (“Saved”) are refused unless the steps begin with open, because they may be left from the row before"
                       },
                       "shows": {
                         "type": "array",
@@ -305,7 +319,7 @@
             },
             "web": {
               "type": "object",
-              "description": "A page in one of the user's Real Browser windows (plugin pkm.realbrowser, optional). The task works there in a tab of its own, without the mouse and without pictures, and uses the screen for the rest. The user is asked once, on this task's card. Without it, an https address in the goal is used the same way if such a window shows that site already",
+              "description": "A page in one of the user's Real Browser windows (plugin pkm.realbrowser, optional). The task works in the user's open tab of that page when there is one, else in a window of its own, without the mouse and without pictures, and uses the screen for the rest. The user is asked once, on this task's card. Without it, an https address in the goal is used the same way if such a window shows that site already",
               "properties": {
                 "url": {
                   "type": "string",
@@ -329,7 +343,7 @@
       },
       {
         "name": "desktop_task_status",
-        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits for a change.",
+        "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits until the task ends or needs somebody, not for each step; ask again when it returns while the task still works.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -436,21 +450,32 @@
         "maximum": 480
       },
       {
-        "key": "countdownSeconds",
-        "title": "Countdown before sending or posting (seconds); stop it with the Stop button or by moving the mouse",
-        "titles": {
-          "zh-hans": "发送或发布前的倒计时（秒）；点“停止”或移动鼠标即可停下"
-        },
-        "type": "integer",
-        "default": 5,
-        "minimum": 3,
-        "maximum": 15
-      },
-      {
         "key": "continueByItself",
         "title": "When you use the mouse or keyboard during a task, PKM waits and goes on by itself when you stop. Off: it goes on only after you click Resume",
         "titles": {
           "zh-hans": "任务进行中你用鼠标或键盘时，PKM 先等着，你停下后自动继续。关闭：点“继续”后才接着做"
+        },
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "showPage",
+        "title": "When the page is not open yet, a job works in Real Browser in: window, one of its own that you can watch; tab, one behind yours",
+        "titles": {
+          "zh-hans": "页面还没打开时，任务在真实浏览器的哪里进行：window，单独的窗口，可以看着它做；tab，在你的标签页后面"
+        },
+        "type": "string",
+        "enum": [
+          "window",
+          "tab"
+        ],
+        "default": "window"
+      },
+      {
+        "key": "keepWays",
+        "title": "Remember how a job was done, so that the next table of the same kind goes without a model. Only on this computer",
+        "titles": {
+          "zh-hans": "记住任务是怎么做的，下次同类表格不用模型就能做。只保存在这台电脑上"
         },
         "type": "boolean",
         "default": true
@@ -583,7 +608,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "6bea9f3f1fddb877a04669017383b7c63f462c7808427e69c15b8598e7b25ca2",
-    "dist/index.js": "c0ba9225745c64e8968683429480c2f79472fde8286c1ecbf546907887555609"
+    "bin/win32-x64/pkm-desktop-helper.exe": "60a2b00b7b88c43aa5b62d54278a9b91f6907bd9ebe7f1dd6f0f88762880b835",
+    "dist/index.js": "0c1c51ac329b2576c2bac981c88f45790a21efb0276a158aed0771368cbe0c10"
   }
 }

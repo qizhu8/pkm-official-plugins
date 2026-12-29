@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 50,
+  "sequence": 58,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "cb81890a59c1805f85016c00431f6a024976fca67742932709a503e3bb31b576",
+            "size": 406607,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.4.tgz"
+          },
+          "manifestSha256": "5446258c4b2e2bd6560d6c7189ba4eadcf5c55c168b027e95e3e9b2c361127be",
+          "publishedAt": "2026-12-29T05:57:34.806Z"
+        },
         {
           "version": "0.9.2-beta.5",
           "channel": "prerelease",
@@ -566,7 +583,7 @@
       "optional": true,
       "versions": [
         {
-          "version": "1.3.2",
+          "version": "1.3.3",
           "minKernel": "0.1.0",
           "pluginApi": 3,
           "sdk": "^1.92.0",
@@ -574,98 +591,13 @@
             "any"
           ],
           "artifact": {
-            "sha256": "e5ce62d4cfebf6497c71efdb5a35d1016d75bdaf04eb66ead1dee9da65a4357d",
-            "size": 178225,
-            "path": "artifacts/pkm.retrieval-dense-1.3.2.tgz"
+            "sha256": "ec24a5fff1c556731ae0ff1de6dc6f5351aa7f35cb88fa9efe3194d0ccf7b506",
+            "size": 178582,
+            "path": "artifacts/pkm.retrieval-dense-1.3.3.tgz"
           },
-          "manifestSha256": "5c6365d1e0b63d3c44fb9ea3f30f67c637ca4db797ff554db766f30b5573e990",
-          "changelog": "- Settings › Retrieval models fits a side bar (340 px): a model's size and buttons go under its text, and the table of\n  indexes scrolls in its own box instead of the whole page.",
-          "publishedAt": "2026-12-25T22:30:03.328Z"
-        },
-        {
-          "version": "1.3.1",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.92.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "4423f57466b401d908e0c4becf1ea96369087ef5ab892bcc7886b25aeb8828b2",
-            "size": 178064,
-            "path": "artifacts/pkm.retrieval-dense-1.3.1.tgz"
-          },
-          "manifestSha256": "1f5fe9e0c2cb69beae9643b3157cc110088ae2d7bde56fb6c5711327512e5fd1",
-          "changelog": "- A helper that is gone is named: \"it was killed (SIGKILL) — usually because the computer ran out of memory …\", \"it\n  exited with code 1: <its last error>\", \"it did not answer for 120 s while working on 32 texts, so PKM stopped it\"\n  (1.3.0 said \"The embedding helper stopped or did not answer:\" with nothing after the colon).\n- A slow computer is not a dead helper: the helper reports progress after each of its batches and PKM waits as long as\n  progress comes (only 120 s of silence ends it). A failed read of its output (a missed deadline on a busy computer) is\n  no longer taken for its end — 1.3.0 then started a second helper next to the first, doubling the memory.\n- A helper that dies mid-build is started again and the batch retried (twice); a build that still fails is tried\n  again by itself after 30 s, 2 min and 10 min, each time from its checkpoint.\n- Knowledge restarting while the documents are read (\"plugin pkm.knowledge was stopped before replying\") starts the\n  read again instead of failing the build.\n- Memory: batches are planned from the texts' tokens and the memory available (CPU: a quarter of MemAvailable, at most\n  192 MB of activations; GPU: half its free memory), long texts in small batches, no autograd, freed memory returned\n  after each request. Measured with multilingual-e5-small, 32 texts of 512 tokens: helper peak 1,217 → 1,064 MB on the\n  CPU at the same speed (751 MB of it is the loaded model and PyTorch); 1,297 MB on the GPU (CUDA context). Settings ›\n  Retrieval models status gives the helper's memory now and at its peak.",
-          "publishedAt": "2026-12-24T12:44:03.003Z"
-        },
-        {
-          "version": "1.3.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.92.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "e2ff9881a6e7450cba2394057edf17b39e8997bd950dececc571a5b90b0751f5",
-            "size": 174133,
-            "path": "artifacts/pkm.retrieval-dense-1.3.0.tgz"
-          },
-          "manifestSha256": "64a8a4dec3931407cf935cf2eac768ba46a8f6f90af02a03e2a4bca7c5e02db5",
-          "changelog": "- Permissions through PKM's global approvals (SDK 1.91 `permissionGate` / `requestPermission`): the Python folder the\n  model needs, a model download and a folder import are one normal approval with a plain title (\"Dense retrieval wants\n  to use the Python in ~/pkm-envs/pkm-dense\") that Activity › Approvals, the VS Code notice and the attention dot show\n  too. The warning in Settings › Retrieval models, the Router card and Plugins › Set up show Allow / Deny / Details\n  bound to it; once allowed the index build goes on by itself, refused it stays paused with Ask again (no new approval\n  on every rebuild).\n- `status` adds `approval` (state `needs-permission`); the setup steps carry it (`problem.approval`), so the strip above\n  the view names the step and offers Allow / Deny instead of \"has a setup problem\". A permission need is no longer\n  reported as a failed index build, and messages no longer end in \"..\".\n- Checkpoint / resume (断点续存): a build saves what it embedded as it goes (every 15 s and when it stops; atomic,\n  checksummed chunks per model identity), so a pause, a cancel, a plugin restart (a PKM update restarts plugins), a\n  crash or a reboot continue where it stopped (\"Embedded 4,200 of 12,944 texts (4,120 resumed)\"). Unchanged texts are\n  found by content hash in any generation; a model change invalidates the saved vectors; damaged chunks are dropped;\n  the same text is embedded once per build.\n- Fixed: a build no longer runs inside an event delivery or the setup click (their deadlines cancelled it and the\n  retried delivery started it again from zero — \"Embedded 256 of 12944\" for ever on PKM 5.1.22); events only queue work.\n- Speed: the GPU when you allow it (setup \"Use the GPU (much faster)\" or Settings › Retrieval models › Run on; PKM\n  5.1.24's `device:gpu` grant binds the GPU into the model's sandbox; CUDA, ROCm, Apple MPS; fp16); on the CPU half the\n  cores (up to 8) instead of 2, configurable; texts of similar length batched together, cut to what the model reads.\n  Measured here: CPU 2 threads ≈ 3.9 texts/s (56 min), 8 threads ≈ 28 texts/s (6.5 min), A6000 ≈ 700 texts/s (15 s).\n- One time left everywhere: a moving average over work (not texts), the same number on the setup card, this view, the\n  Router's Retrieval worker (operation `etaMs`) and Status › Who is busy; texts/s and the device (\"on CPU, 8 threads\",\n  \"on GPU 0 (NVIDIA RTX A6000)\"). The setup plan says how many texts and how long on the CPU and the GPU here\n  (measured, or a device-aware estimate) instead of a fixed \"about 5 min\".\n- Pause / Resume / Cancel (and Discard the saved progress) on Settings › Retrieval models; Stop on the setup card\n  pauses; \"Build the index only on mains power / only while the computer is otherwise idle\".\n- Needs PKM SDK 1.92 or newer (global approvals 1.91; operation estimates, setup steps outside the user's call, `stop`: 1.92);\n  the GPU needs PKM 5.1.24+.",
-          "publishedAt": "2026-12-24T05:06:58.263Z"
-        },
-        {
-          "version": "1.2.1",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.75.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "753158645c16c75360f5a854946265cdd45e57d0b4eb4da51b9c52a4be049b67",
-            "size": 151494,
-            "path": "artifacts/pkm.retrieval-dense-1.2.1.tgz"
-          },
-          "manifestSha256": "f39fed34f0364653d799df78bec66e159dfb4d93930fcb2f5c5ca37a839bd761",
-          "changelog": "- UI kit refreshed with SDK 1.82 (views follow their pane's width; no change in behaviour).",
-          "publishedAt": "2026-12-22T09:48:55.942Z"
-        },
-        {
-          "version": "1.2.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.75.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "73a93e392f77b977d08114fec44c67c14d70b252203a1e684554f176b9c5f47b",
-            "size": 150336,
-            "path": "artifacts/pkm.retrieval-dense-1.2.0.tgz"
-          },
-          "manifestSha256": "3541ae993760a215e8d99c0f2353728781e0ad74be399df78f9e36bf280eebcb",
-          "changelog": "- Says what it is doing, live: the index build or update, the model start (preparing: Python and its packages; loading\n  the model) and a model download run as operations on `retrieval.backend.operation` (phases, counts, the end), which\n  PKM's Router shows on the Retrieval worker, its side panel and the method card (\"Building index 1,234/10,512 docs ·\n  3 min left\", \"Downloading model 43%\", \"Needs setup: choose Python environment\"); Status › Who is busy shows the same\n  step. `status` adds `needs` (model, environment, packages, permission), `operation`, `downloads`, `downloaded` and the\n  `preparing` state; an update records what changed (`building.cause`).\n- Settings › Retrieval models: models are \"In use\" or \"Downloaded, not in use\"; models downloaded while none is switched\n  on show \"Downloaded but not switched on\" with one button, \"Use E5 Small\". The view follows the plugin's operations\n  instead of polling every 2 s.\n- Needs PKM SDK 1.75 or newer (operations, setup choices).",
-          "publishedAt": "2026-12-22T05:15:39.520Z"
-        },
-        {
-          "version": "1.1.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.75.0",
-          "platforms": [
-            "any"
-          ],
-          "artifact": {
-            "sha256": "4f9069b9878c05d52c7846e17efacc4ff5c0158adc48463c4604aa49f6571228",
-            "size": 146239,
-            "path": "artifacts/pkm.retrieval-dense-1.1.0.tgz"
-          },
-          "manifestSha256": "8efbdda7e7daf9c698d60cbaae6daa86c2877dd93c8ee289ac3cabc83162593b",
-          "changelog": "- Models follow the user's retrieval research: Recommended E5 small (the delivered engine, L1 documents + L2 sections),\n  E5 base (the research control), and under \"More models\" the experimental BGE-M3 and GTE + reranker (best on 8\n  validation samples; PKM cannot run it yet) and a custom model (any sentence-transformers model pinned to a commit,\n  marked unmeasured). Each has \"Why this model?\" (the research note or file).\n- One choice, one button (\"Download and use E5 small (493 MB)\"); once a model is active the others are \"Switch to…\".\n  One download at a time (a second asks \"Use this instead?\"), Cancel on a download, the old model offered for removal\n  after a switch; the storage path shortened with the full path in its tooltip and Copy. Sizes in decimal units.\n- Set up after install (Plugins › Set up): choose the Python environment (or let PKM create `pkm-dense`); PKM checks that\n  torch, transformers and sentence-transformers import and offers \"Install missing packages\" with its size; choose and download a\n  model with its size (or use an installed one; every file checked), then build the index with progress and the time\n  left. Nothing downloads before the click. The router lists the semantic route once the index is ready.\n- Uninstall says what it would delete (model packages, index, with sizes); only ticked items are deleted.\n- The consent page says what you get, what it needs and what happens next.\n- Root changes outside Knowledge (build output, source checkouts) are ignored and a changed folder is rescanned alone,\n  not the whole corpus; the plugin runs at background CPU priority.",
-          "publishedAt": "2026-12-22T04:37:12.595Z"
+          "manifestSha256": "eb31480b798710a897e33a0f423dabb1c3d7f7236503cc01d527e0c273cf001b",
+          "changelog": "- The same as 1.3.2, packaged anew.",
+          "publishedAt": "2026-12-29T07:47:00.577Z"
         },
         {
           "version": "1.0.0",
@@ -689,11 +621,11 @@
     {
       "id": "pkm.desktop",
       "name": "Desktop Control",
-      "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
+      "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
         {
-          "version": "0.6.0-beta.6",
+          "version": "0.6.0-beta.8",
           "channel": "prerelease",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -702,17 +634,16 @@
             "win32-x64"
           ],
           "artifact": {
-            "sha256": "d12b553f9aba811ecee6b311eb6b702016307f4afb1a76223f4a6d9a9d07b28b",
-            "size": 872270,
-            "path": "artifacts/pkm.desktop-0.6.0-beta.6.tgz"
+            "sha256": "496f7a160e0e364f8acd8a61d5f5612bf80181108c3eb9e9521a8d0e57a55f98",
+            "size": 1065758,
+            "path": "artifacts/pkm.desktop-0.6.0-beta.8.tgz"
           },
-          "manifestSha256": "c0d12993b6a97ab3aadba0dd3db030028809dde5d1ba1f2ee1d719eda7804b44",
-          "changelog": "- A job finds values that stand in the next cell of a form (\"Records loaded\" | 1000), as on many web tools.",
-          "publishedAt": "2026-12-29T00:30:04.451Z"
+          "manifestSha256": "ef41feca0ad94234b3f77e79a2f1dfa98b7d2c72f0362b5f12fcc20c76db2fe9",
+          "changelog": "- The same as 0.6.0-beta.7, packaged anew.",
+          "publishedAt": "2026-12-29T07:26:31.994Z"
         },
         {
-          "version": "0.6.0-beta.5",
-          "channel": "prerelease",
+          "version": "0.5.1",
           "minKernel": "0.1.0",
           "pluginApi": 3,
           "sdk": "^1.91.0",
@@ -720,220 +651,13 @@
             "win32-x64"
           ],
           "artifact": {
-            "sha256": "7ea7e2500198201d1a45fac74dfcce4da331dd5513086bb8246ec9a8a0d14bfb",
-            "size": 872241,
-            "path": "artifacts/pkm.desktop-0.6.0-beta.5.tgz"
+            "sha256": "8bb68dfb75ae6972fd6c0c27e4177939f47c088c84e7868a24d6eafc0de29cb8",
+            "size": 611827,
+            "path": "artifacts/pkm.desktop-0.5.1.tgz"
           },
-          "manifestSha256": "4b773a9a25b7505b3a5b08048d08b73f30a1ef04d7baa7d1eb5156750499600c",
-          "changelog": "- **Works in Real Browser** (0.9.2-beta.4 or later, optional): pages of its windows without the mouse and without pictures, in a tab of the\n  task's own, and on the screen for the rest, in one task with one list of steps and one permission. You can keep using the computer: in the page neither the mouse nor Esc\n  interrupts it, only Pause and Stop.\n- **The same steps for a table** (`job {title, rows, steps}`): 43 uploads as one job without a model. It stops at the first difference,\n  and never submits a row twice, also not after a restart.\n- **Review with what is really sent**: short lines read back from the page, with *OK, Submit*, *Not this one* and *OK for the rest of this job*;\n  void when a value changes. Also in Needs You. No agent can answer it.\n- Using the job's tab yourself pauses the job until Resume; then it reads the page again.\n- **Tabs you hide from agents in Real Browser are hidden from Desktop Control**: black in pictures, not read, not clicked.\n- With PKM that has kernel 0.4.0 the job and its reviews are requests of the kernel's permission for a whole task.\n- `desktop_task` has `web`, `job.rows` and `job.steps`. Desktop helper rebuilt and re-pinned.",
-          "publishedAt": "2026-12-29T00:13:15.529Z"
-        },
-        {
-          "version": "0.6.0-beta.4",
-          "channel": "prerelease",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "35d2de15fe513c2dfa38d56e7e8a7c3fd4193125c5e0fe15f65274b1abcfd56a",
-            "size": 846139,
-            "path": "artifacts/pkm.desktop-0.6.0-beta.4.tgz"
-          },
-          "manifestSha256": "2aff7c9d087de9608db8cd77233bf5d1c17bfa4b051fa6dc9420737e70db6c36",
-          "changelog": "- **Faster.** One step can hold a whole way through menus and a dialog: PKM waits for each thing by its name and for conditions, and stops\n  where something is not as expected. Web pages are read to the bottom of their structure, so the model no longer asks for a picture\n  before each step. A modelled upload in a web tool: 18 calls → 4 (11 when done action by action), 47,665 tokens → 14,342.\n- **The steps are on the other screen.** With several screens the open task list is not on the one PKM works on. With one screen it\n  is a half-transparent floating window: clicks go through it, it leaves what PKM presses and your mouse, and you can move it.\n- **Jobs**: one task for a list of items with one permission, progress (*5 of 43, 2 to check*), and one Pause and Stop. An item that may\n  have been submitted is never tried again.\n- **A page that is open is used** instead of being opened a second time.\n- *Upload file* in a menu is no longer reviewed: it opens the dialog. The button that uploads is. In a longer step the intent alone\n  no longer makes every part a review; Enter, *OK* and buttons without a name still are.\n- `desktop_task` has `job`; `desktop_task_status` has `job` and `usage.seconds`. The tool's description sends web pages to Real Browser first.\n- Desktop helper rebuilt and re-pinned.",
-          "publishedAt": "2026-12-28T23:18:14.272Z"
-        },
-        {
-          "version": "0.6.0-beta.3",
-          "channel": "prerelease",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "2056ea75c5a578d295c28c5a198e1fddc155abc5d0cddc73ee21de5f702dff55",
-            "size": 800777,
-            "path": "artifacts/pkm.desktop-0.6.0-beta.3.tgz"
-          },
-          "manifestSha256": "1b770e488bf2261e3d35e2acb8a2b5c9b63853bdc491e93687e4bd383010c6ce",
-          "changelog": "- **Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.** No Resume any more: it goes on when the mouse is\n  still for a second, or two seconds after your last click or key. While the pointer is on a card or the task list it waits.\n  *Pause* still stays until *Resume*. Setting *Continue by itself* (on).\n- **It looks again before it goes on**, and plans again if the screen changed. A step you allowed that did not run yet is done once,\n  without a second question, if everything is as you saw it. If it may have been sent it is never repeated. Being interrupted no\n  longer ends a task.\n- A countdown stands still while you move the mouse, so its buttons can be reached.\n- If you keep interrupting, PKM waits until you are away for 10 seconds. If you work in the window it uses, it asks once whether you\n  take over.\n- An optical mouse that trembles where it lies no longer counts as you.\n- Agents that work through `pkm.computer` v2 wait for the user in the same way, instead of getting an error.\n- Desktop helper rebuilt and re-pinned.",
-          "publishedAt": "2026-12-28T22:38:06.640Z"
-        },
-        {
-          "version": "0.6.0-beta.2",
-          "channel": "prerelease",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "1c9b5cc4d8ace1c1316ec698a556529d91d9066e07e77847684c798c812b9e59",
-            "size": 808277,
-            "path": "artifacts/pkm.desktop-0.6.0-beta.2.tgz"
-          },
-          "manifestSha256": "6dfd5b997f6a717b23b4f731b5bac53114b791c203a20bf8fa10bb66a6bd8a13",
-          "changelog": "- **PKM brings windows to its screen itself.** A task has one screen: where you clicked *Allow*, or the one you chose. What PKM opens\n  on another one is moved there before it goes on, and the task list says so. Your own windows are moved only when the task\n  needs them, and go back when it is done. A page gets a new browser window when your browser is only open on other screens.\n- If you drag a window of the task to another screen, PKM goes on there after two quiet seconds, without *Resume*. Everything else you do\n  pauses it as before.\n- While a program starts, the line on the other screen says that its window will be brought away from there. The card says *where you\n  click Allow* instead of *where the app opens*.\n- **What a task used is told in Copilot credits**, as GitHub Copilot reports them, with the model: *1.24 credits · GitHub Copilot, Auto*. Tokens,\n  calls and pictures are in the details. `desktop_task_status.usage` has `copilotCredits`, `creditsReportedFor`, `answeredBy` and `details`.\n- Desktop helper rebuilt and re-pinned.",
-          "publishedAt": "2026-12-28T21:15:02.980Z"
-        },
-        {
-          "version": "0.6.0-beta.1",
-          "channel": "prerelease",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "1c5dc30752e483bfb3d40d9aa92c0a0dc4c1ec0f84d11cdfba8ed12055bdf8a2",
-            "size": 762721,
-            "path": "artifacts/pkm.desktop-0.6.0-beta.1.tgz"
-          },
-          "manifestSha256": "1d6a1f3f2588afc2880a4e0ba767253006c26faa5da530d47a6b8df80474c733",
-          "publishedAt": "2026-12-28T07:41:52.094Z"
-        },
-        {
-          "version": "0.5.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "a3a94d2dcc5b1d2ff38bf6967ba554658f2ff944002b1fd5f43b1fbc52c37548",
-            "size": 611828,
-            "path": "artifacts/pkm.desktop-0.5.0.tgz"
-          },
-          "manifestSha256": "857e897bb116d49f0e5555c597eddf45761be9f531547b80127da5150a27b30a",
-          "changelog": "- **The plugin Teams can read and answer your own Teams chat** (\"Your Name (You)\"), after you allowed it once on PKM's card.\n  It cannot name another chat. No mouse, keyboard, clipboard or pictures: the text comes in by Teams' own link, and *Send* is\n  pressed through Windows' accessibility interface, only when the box holds exactly that text, once. Teams goes to Calendar\n  first, because its link is reliable only from another page.\n- It opens the chat and answers only while nobody uses the computer, and stops when you touch it. The emergency stop of a task\n  and *stop every session now* end it too.\n- Desktop helper 0.5.0 (rebuilt and re-pinned).",
-          "publishedAt": "2026-12-27T10:11:57.385Z"
-        },
-        {
-          "version": "0.4.1",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "67ff6c3655965772bd86a200fd04da19b4695715f0f81c87536f2dda83350804",
-            "size": 518090,
-            "path": "artifacts/pkm.desktop-0.4.1.tgz"
-          },
-          "manifestSha256": "e6efea8f37dea44f90ae50469f06e31dc207fe6d5a032bb33dda0e09de0b4786",
-          "changelog": "- **Another plugin can ask for a task** (`pkm.desktop` `tasks.start`), if you gave it the permission for exactly this. The\n  card names the plugin, and you allow every task as before. Its text is shown and given to the model as the plugin's words,\n  never as yours. It can see the state of its own tasks and stop them, nothing else.\n- Other plugins can no longer read tasks that are not theirs, or pause and stop them.",
-          "publishedAt": "2026-12-26T10:48:53.707Z"
-        },
-        {
-          "version": "0.4.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "3a4ef8e614c8774419337e50476c20035ec5dc78cf9224ff469c6e44c531dc78",
-            "size": 516902,
-            "path": "artifacts/pkm.desktop-0.4.0.tgz"
-          },
-          "manifestSha256": "546af8ffa5cbd7e89d9dc067b8b8ea45a049c1e52ad5ea73a64862a063403df2",
-          "changelog": "- **A task bar** replaces the status bar while an agent uses your mouse and keyboard: half-transparent, always in front,\n  with the emergency key as its largest text (*Press Esc twice to stop at once*), what was done, what happens now and what\n  comes next. It lets clicks through, moves out of the agent's way, fades near your pointer, follows the screen's scale,\n  and is not in the images the model sees.\n- **When only you can do something, you are asked properly.** *Do this yourself* (sign-in, password, code, captcha,\n  administrator prompt, permission, Windows' secure screen, blocked app) says where, what to do and why. While you do it PKM\n  neither looks at the screen nor sends anything, and your typing is not a takeover. Then it checks that it is done and\n  otherwise says what is missing, at most twice more.\n- **When the agent is not sure, it asks**: which account, is this the right person, which of these. The question, the value\n  it sees and the possible answers are on the screen. Until now it only paused and told the calling agent.\n- Both are in PKM › Needs You too, so your phone can tell you; an answer in one place closes the other. Another agent may\n  answer only ordinary questions, never about accounts, people or permissions.\n- You are reminded once after 5 minutes. After 30 minutes without you (new setting) the task ends and says what was not done.\n- Windows' secure screen (administrator prompt, sign-in) no longer ends a task; it is handed to you.\n- The agent is told to ask before it guesses an account or a recipient, and can never ask for a password or code. What it\n  types no longer appears in a step's text when the model repeats it there (everyday words and addresses stay).\n- Cards follow the screen's scale (at 200 % they were half the size they should be).\n- For agents: `desktop_task_status` returns `request`; `desktop_task_steer` refuses to answer a question that is the user's.\n- Desktop helper 0.4.0 (rebuilt and re-pinned).",
-          "publishedAt": "2026-12-26T10:15:26.246Z"
-        },
-        {
-          "version": "0.3.2",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "746ddba33e950057310d8b0da76ee77748bc9ee914748dbc3ee1f62fcfe1b995",
-            "size": 451981,
-            "path": "artifacts/pkm.desktop-0.3.2.tgz"
-          },
-          "manifestSha256": "11b6b001e2fecf933f0298b9aeeed5d21d13c8fc0398235e82524a4624f51076",
-          "changelog": "- **Tasks work with GitHub Copilot's models in VS Code.** The first step of every task failed with\n  \"LanguageModelChatToolMode.Required is not supported with more than one tool\".\n- Models write an action in several ways (\"key\" for \"keys\", \"CTRL+L\" for two keys, a target on \"type\"). They are understood\n  now instead of refused; text for a certain field is typed there, not wherever the focus is.\n- Tried with four Copilot models on the fake desktop, without images: 28 steps, none refused.",
-          "publishedAt": "2026-12-26T09:11:58.077Z"
-        },
-        {
-          "version": "0.3.1",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "d4cc51c05096940311103b541874f19e1ce87df7f7473466c324fde7b735d800",
-            "size": 451235,
-            "path": "artifacts/pkm.desktop-0.3.1.tgz"
-          },
-          "manifestSha256": "be901431bf21aec5f39f5066f4f0ddf5d31475cd8e23e94fed660d6d1d2b8149",
-          "changelog": "On a real Windows 11 computer 0.3.0 failed with only \"the desktop helper exited\". Its cause there is **not proven**: that\ntext means the helper ended after it started and before its first answer, which could not be repeated under Wine. This\nversion removes the crashes that were found, and says what happened if it ends again.\n\n- **A crash of the desktop helper under Wine is fixed**: a card with an empty text or button label made it read an\n  invalid address while drawing; the overlay's state stayed locked, and the next timer ended the helper. Empty texts are\n  no longer drawn, and the overlay's state is never in use while the helper calls Windows.\n- **It no longer ends silently.** An internal error is the answer to the request (or an event that ends the task) with\n  its place in the code; a native crash leaves a line with its code and module. What it held down is let go when a\n  session or the helper ends; if it was ended from outside while acting, a fresh one lets go of modifier keys and mouse\n  buttons.\n- **The reason is told**, in the task and in PKM's log: at which step it ended, its exit code in words (crashed, a DLL is\n  missing, ended or blocked by antivirus, …) and its last error lines. A helper that runs but whose output cannot be read\n  is no longer called \"exited\".\n- **Checked before you are asked**: a model that can see images (else each model source with why it cannot be used), and\n  that the helper starts and can draw the permission card. `desktop_status` shows the same check. A model source you are\n  not signed in to is skipped. Where your mouse and keyboard cannot be watched, no session starts.\n- **Precision touchpads**: a click on a card or the status bar counts when Windows says it comes from hardware (mouse,\n  touchpad, touch, pen), so a touchpad can press Allow; clicks sent by other software or by PKM are refused as before.\n  Touchpad movement and taps, which Windows may report without a device, now pause the agent. So does other software\n  that moves the mouse or types while a task runs, such as remote control or the on-screen keyboard; it can never resume.\n- `focus_app` no longer opens the menu bar of the app: what was typed next could go to its menus.\n- Chinese button labels have enough room; names split between two reads of the helper's output stay readable.\n- Desktop helper 0.3.1 (rebuilt and re-pinned).",
-          "publishedAt": "2026-12-26T08:48:47.088Z"
-        },
-        {
-          "version": "0.3.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "77b52cea30cc032f43e2b395d6299a70a8eaaba43945316c065d00bf334620a4",
-            "size": 368566,
-            "path": "artifacts/pkm.desktop-0.3.0.tgz"
-          },
-          "manifestSha256": "563497216d019f2388ce98c504c7b6a46b47c237868d2d494f16a9838bc6032a",
-          "changelog": "- **\"Apps: only …\" is enforced.** Until now a task's app limit was only an instruction to the model. The desktop helper\n  now checks the window that gets each click, scroll, drop, key and character right before it is sent, by its executable\n  (never its title); outside the limit nothing is done, the agent is told which app it was, and after three refusals the\n  task is handed to you. Unknown windows, the taskbar, Alt+Tab and Windows-key shortcuts are outside; dialogs of the app\n  are inside; the block list still wins. The same for `apps.allow` of `pkm.computer` v2 sessions.\n- The card shows the programs that are enforced (`Word` → `winword.exe`) and what is not limited: the agent still sees the\n  whole screen, and these apps may open others. A limit that names no program is refused instead of ignored; window title\n  words no longer limit a task.\n- For every task, the block list and the password check are asked again right before each click, key and character, so a\n  blocked window that comes up in between gets nothing; the block list also finds store apps (Windows Settings) by their\n  program and blocked programs embedded in another app's window. Ctrl+Alt+Delete, Win+L and your stop and pause shortcuts\n  cannot be put together with `key_down` within a step any more.\n- Desktop helper 0.2.0 (rebuilt and re-pinned). The plugin refuses to run a limited task with a helper that does not\n  confirm the limit.",
-          "publishedAt": "2026-12-25T22:30:03.328Z"
-        },
-        {
-          "version": "0.2.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.91.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "1fa3d02a4eb6526781a716f0a5118295deea5bc8d7b6971a06218c461335f70a",
-            "size": 361323,
-            "path": "artifacts/pkm.desktop-0.2.0.tgz"
-          },
-          "manifestSha256": "4a5b33302edc2f8360bed6569d8f75a3aa40f576a12a66f8c50456aeef859b26",
-          "changelog": "- The grant (\"Let PKM control this computer for N min?\") is also one global approval: Activity › Approvals, the VS Code\n  notice and the attention dot show it with the task, the apps, the model and how to stop; allowed there (or in a\n  view's `PKM.approvalBanner`), the task starts as if allowed on the screen; decided on the screen or in PKM Chat's card,\n  the approval is withdrawn. Tasks carry `approvalId` while they wait.\n- Declares the `approvals` privilege (asked at install) and subscribes to `pkm.approval.changed`.\n- Rebuilt with PKM SDK 1.91 and re-pinned (the committed pins of 0.1.0 no longer matched a fresh build).",
-          "publishedAt": "2026-12-24T05:06:58.263Z"
-        },
-        {
-          "version": "0.1.0",
-          "minKernel": "0.1.0",
-          "pluginApi": 3,
-          "sdk": "^1.84.0",
-          "platforms": [
-            "win32-x64"
-          ],
-          "artifact": {
-            "sha256": "a04be555c2708465474224710de6cbd24f5293ea42f5230a03874780349527e7",
-            "size": 360395,
-            "path": "artifacts/pkm.desktop-0.1.0.tgz"
-          },
-          "manifestSha256": "6b1f82fe2865ea5463aebe06b59960da93e0d02fa710269427e0d20c3349a2ad",
-          "changelog": "- First version (Preview, Windows): Desktop Control — PKM Chat does a task on your Windows computer with its screen,\n  mouse and keyboard while you watch. You allow each session (15 / 30 / 120 minutes) on the screen or on the card in\n  PKM Chat; moving the mouse or typing pauses it at once, Esc twice or Ctrl+Alt+Space stops it. Sending, posting and\n  deleting wait for a countdown you can stop; permanent deletes, payments, installs and anything the agent did not\n  explain wait for your approval. Password fields, admin prompts and blocked apps are always handed to you. Screen\n  images go only to the model you chose, as memory-only frames, and are never stored; the task history keeps words.\n- The desktop helper (pkm-desktop-helper.exe) captures the screen (GDI, changed tiles), reads the window's UI\n  Automation tree, sends input with SendInput, watches your physical mouse and keyboard with Raw Input and draws the\n  overlay (status bar, cards, cursor halo, target highlight), all excluded from screen capture.\n- Provides `pkm.computer` v2 (environment `local-desktop`) for other agents and `pkm.desktop` v1 for PKM's UI.",
-          "publishedAt": "2026-12-22T22:51:20.014Z"
+          "manifestSha256": "e67f3ad3931532f5e615767cbe360a1bfc73b76e65616289e2dbf4830ac502dc",
+          "changelog": "- The same as 0.5.0, packaged anew.",
+          "publishedAt": "2026-12-29T07:26:18.287Z"
         }
       ]
     },
@@ -1156,6 +880,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.5.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "6658800ecc582a89bd9a8d29199e45d4edadb3fcb46be8f678dd55ca4581a0d3",
+            "size": 228086,
+            "path": "artifacts/pkm.teams-0.5.0-beta.4.tgz"
+          },
+          "manifestSha256": "66ca0f5987ed801577c4f7e54da230f926e075a7f07cd06c7285b0c962cb9891",
+          "publishedAt": "2026-12-29T05:57:34.806Z"
+        },
+        {
           "version": "0.5.0-beta.3",
           "channel": "prerelease",
           "minKernel": "0.2.0",
@@ -1303,6 +1044,78 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.0-beta.5",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "302a1e8f5efb54bf53fb686bfd213d6d99eacb4debb417a19c58e16f4eccceb0",
+            "size": 247320,
+            "path": "artifacts/pkm.voice-0.3.0-beta.5.tgz"
+          },
+          "manifestSha256": "adba9c8f4b32c811e4563e9da41fed3fa0c7528385ec2d1f0da25e3176d824ea",
+          "changelog": "- **The model behind the call**, at the top right of the call page: which one answers, its effort, and its context (how much of the conversation it\n  sees, and how full that is). One click changes model or context, also in the middle of a call, from the next answer on. The menu says what costs\n  more, where that is known. It is the Chat's own setting, and the next new Chat of a call begins with it. In a room you see who answers.\n- **What the call used**: tokens and Copilot credits, after each answer. Point at them for in, out, cached and the whole Chat. Credits that nobody\n  reported are not shown. Talk shows the credits of the last call instead of its tokens.\n- **The microphone test shows the words while you speak**, as the call does.\n- **One model for 28 languages**, among them Arabic, Hindi, Turkish, Vietnamese and Norwegian, which PKM did not understand before: Nemotron 3.5 by\n  NVIDIA, 682 MB. In the languages PKM already had, it makes more mistakes than what is there, so nothing changes by itself.",
+          "publishedAt": "2026-12-29T06:31:42.417Z"
+        },
+        {
+          "version": "0.3.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "7dbdabb350efd1bc3d3ce6273d58d5b6b40b7e11efd66ad6d8085f8e660330cc",
+            "size": 239409,
+            "path": "artifacts/pkm.voice-0.3.0-beta.4.tgz"
+          },
+          "manifestSha256": "159fcda12ea6b7c7fc2834d05e65668ca432decf706c182ff506815b45352d4b",
+          "changelog": "- **Talk with a Chat that has Allow All**: PKM offers to ask you first, with one click, before the call opens. Until now the page opened and then refused.\n- A new call closes the tab of the one before, where the browser allows it.",
+          "publishedAt": "2026-12-29T04:06:30.917Z"
+        },
+        {
+          "version": "0.3.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f7a82d6ccf423de9c815bdae6d327d61f09592e95e0d40cf3635d3c690996ff5",
+            "size": 238797,
+            "path": "artifacts/pkm.voice-0.3.0-beta.3.tgz"
+          },
+          "manifestSha256": "2b9dcfd1fced2c037ca5376e7de18748b8f0c8140668b3536c44cdcb57e2c782",
+          "changelog": "- The progress of a download is in the row of the language you get, not in the one in use. A second one that fails says so.\n- The sentences on the pages are plainer.",
+          "publishedAt": "2026-12-29T03:33:39.645Z"
+        },
+        {
+          "version": "0.3.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "18c5e03a677f6e9e8ee14fe00afd1553e210876eba1cd6e1b6e552c0986a446d",
+            "size": 238441,
+            "path": "artifacts/pkm.voice-0.3.0-beta.2.tgz"
+          },
+          "manifestSha256": "2a599bdb7579a42980e957082b909a03202d0f0ddd59d53400ecbed745f82b15",
+          "changelog": "- **Not so loud.** The volume begins at 60 % (also for you, if you never changed it), and all voices are about equally loud now: before, one could\n  be 10 dB louder than the next. The volume counts in calls too.\n- **Hear what you change**: after moving the volume or the speed, or choosing a voice, PKM says one short sentence.\n- **Test the microphone**, in Settings › Voice and before a call: choose it, see how loud you are, say a sentence, read what PKM understood, hear\n  yourself once. When nothing arrives, it says why and where to change it. In a call a small bar shows that PKM hears you.\n- PKM offers once, in one sentence, to tell you when something needs you or is finished.\n- **Downloads start on Windows and macOS** from PKM's Set up too: it could show the size for another kind of computer, and then nothing began.\n  A size that is about right needs no new question. When the network or the company blocks the download, PKM says so.",
+          "publishedAt": "2026-12-29T03:28:11.017Z"
+        },
+        {
           "version": "0.3.0-beta.1",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1379,6 +1192,14 @@
       "name": "Browser",
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.13.0-beta.6",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.4"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.4"
+        },
         {
           "version": "1.13.0-beta.5",
           "channel": "prerelease",
@@ -1567,52 +1388,12 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
-          "version": "1.6.0",
-          "plugins": {
-            "pkm.retrieval-dense": "1.3.2",
-            "pkm.retrieval-adaptive": "1.1.4"
-          },
-          "changelog": "pkm.retrieval-dense 1.3.2, pkm.retrieval-adaptive 1.1.4"
-        },
-        {
-          "version": "1.5.0",
-          "plugins": {
-            "pkm.retrieval-dense": "1.3.1",
-            "pkm.retrieval-adaptive": "1.1.3"
-          },
-          "changelog": "pkm.retrieval-dense 1.3.1, pkm.retrieval-adaptive 1.1.3"
-        },
-        {
-          "version": "1.4.0",
-          "plugins": {
-            "pkm.retrieval-dense": "1.3.0",
-            "pkm.retrieval-adaptive": "1.1.3"
-          },
-          "changelog": "pkm.retrieval-dense 1.3.0, pkm.retrieval-adaptive 1.1.3"
-        },
-        {
-          "version": "1.3.0",
-          "plugins": {
-            "pkm.retrieval-dense": "1.2.1",
-            "pkm.retrieval-adaptive": "1.1.2"
-          },
-          "changelog": "pkm.retrieval-dense 1.2.1, pkm.retrieval-adaptive 1.1.2"
-        },
-        {
-          "version": "1.2.0",
-          "plugins": {
-            "pkm.retrieval-dense": "1.2.0",
-            "pkm.retrieval-adaptive": "1.1.1"
-          },
-          "changelog": "pkm.retrieval-dense 1.2.0, pkm.retrieval-adaptive 1.1.1"
-        },
-        {
           "version": "1.1.0",
           "plugins": {
-            "pkm.retrieval-dense": "1.1.0",
-            "pkm.retrieval-adaptive": "1.1.0"
+            "pkm.retrieval-dense": "1.3.3",
+            "pkm.retrieval-adaptive": "1.1.4"
           },
-          "changelog": "pkm.retrieval-dense 1.1.0, pkm.retrieval-adaptive 1.1.0"
+          "changelog": "pkm.retrieval-dense 1.3.3, pkm.retrieval-adaptive 1.1.4"
         },
         {
           "version": "1.0.0",
@@ -1630,108 +1411,19 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
-          "version": "1.8.0-beta.6",
+          "version": "1.1.0-beta.1",
           "channel": "prerelease",
           "plugins": {
-            "pkm.desktop": "0.6.0-beta.6"
+            "pkm.desktop": "0.6.0-beta.8"
           },
-          "changelog": "pkm.desktop 0.6.0-beta.6"
-        },
-        {
-          "version": "1.8.0-beta.5",
-          "channel": "prerelease",
-          "plugins": {
-            "pkm.desktop": "0.6.0-beta.5"
-          },
-          "changelog": "pkm.desktop 0.6.0-beta.5"
-        },
-        {
-          "version": "1.8.0-beta.4",
-          "channel": "prerelease",
-          "plugins": {
-            "pkm.desktop": "0.6.0-beta.4"
-          },
-          "changelog": "pkm.desktop 0.6.0-beta.4"
-        },
-        {
-          "version": "1.8.0-beta.3",
-          "channel": "prerelease",
-          "plugins": {
-            "pkm.desktop": "0.6.0-beta.3"
-          },
-          "changelog": "pkm.desktop 0.6.0-beta.3"
-        },
-        {
-          "version": "1.8.0-beta.2",
-          "channel": "prerelease",
-          "plugins": {
-            "pkm.desktop": "0.6.0-beta.2"
-          },
-          "changelog": "pkm.desktop 0.6.0-beta.2"
-        },
-        {
-          "version": "1.8.0-beta.1",
-          "channel": "prerelease",
-          "plugins": {
-            "pkm.desktop": "0.6.0-beta.1"
-          },
-          "changelog": "pkm.desktop 0.6.0-beta.1"
-        },
-        {
-          "version": "1.7.0",
-          "plugins": {
-            "pkm.desktop": "0.5.0"
-          },
-          "changelog": "pkm.desktop 0.5.0"
-        },
-        {
-          "version": "1.6.0",
-          "plugins": {
-            "pkm.desktop": "0.4.1"
-          },
-          "changelog": "pkm.desktop 0.4.1"
-        },
-        {
-          "version": "1.5.0",
-          "plugins": {
-            "pkm.desktop": "0.4.0"
-          },
-          "changelog": "pkm.desktop 0.4.0"
-        },
-        {
-          "version": "1.4.0",
-          "plugins": {
-            "pkm.desktop": "0.3.2"
-          },
-          "changelog": "pkm.desktop 0.3.2"
-        },
-        {
-          "version": "1.3.0",
-          "plugins": {
-            "pkm.desktop": "0.3.1"
-          },
-          "changelog": "pkm.desktop 0.3.1"
-        },
-        {
-          "version": "1.2.0",
-          "plugins": {
-            "pkm.desktop": "0.3.0"
-          },
-          "changelog": "pkm.desktop 0.3.0"
-        },
-        {
-          "version": "1.1.0",
-          "plugins": {
-            "pkm.desktop": "0.2.0"
-          },
-          "changelog": "pkm.desktop 0.2.0"
+          "changelog": "pkm.desktop 0.6.0-beta.8"
         },
         {
           "version": "1.0.0",
           "plugins": {
-            "pkm.desktop": "0.1.0"
+            "pkm.desktop": "0.5.1"
           },
-          "changelog": "pkm.desktop 0.1.0"
+          "changelog": "pkm.desktop 0.5.1"
         }
       ]
     },
@@ -1825,6 +1517,38 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.5",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.5"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.5"
+        },
+        {
+          "version": "1.3.0-beta.4",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.4"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.4"
+        },
+        {
+          "version": "1.3.0-beta.3",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.3"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.3"
+        },
+        {
+          "version": "1.3.0-beta.2",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.2"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.2"
+        },
+        {
           "version": "1.3.0-beta.1",
           "channel": "prerelease",
           "plugins": {
@@ -1856,5 +1580,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T02:46:22.009Z"
+  "generatedAt": "2026-12-29T07:47:00.577Z"
 }

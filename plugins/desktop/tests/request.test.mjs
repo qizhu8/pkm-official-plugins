@@ -17,7 +17,8 @@ const texts = card => [card.caption, card.title, ...card.rows.map(r => r.text), 
 async function begin(t, script, { scene, ...options } = {}) {
   const needs = fakeNeeds();
   const env = await setup(t, script, { needs, ...options });
-  const { taskId } = await env.start("Collect the invoices");
+  // A task about this program: else a browser that is only in front is not read.
+  const { taskId } = await env.start("Collect the invoices", scene ? { apps: ["msedge.exe"] } : {});
   if (scene) await env.helper().request("sim.scene", { show: scene });
   await env.click("grant", "allow");
   const state = () => env.helper().request("sim.state");
@@ -171,7 +172,7 @@ test("nobody comes: reminded once, then the task ends and says what was not done
 test("a task PKM Chat started: Chat asks for the user's step in Needs You, so it is not there twice; a Chat that does not is stood in for", { skip }, async t => {
   for (const asks of [true, false]) {
     const needs = fakeNeeds(), env = await setup(t, [fillPassword], { needs, timing: { chatMs: 300 } });
-    const { taskId } = await env.definition.tools.desktop_task({ goal: "Sign in" }, null, { caller: null, actor: "plugin:pkm.chat" });
+    const { taskId } = await env.definition.tools.desktop_task({ goal: "Sign in", apps: ["msedge.exe"] }, null, { caller: null, actor: "plugin:pkm.chat" });
     await env.helper().request("sim.scene", { show: "password" });
     await env.click("grant", "allow");
     if (asks) needs.items.set(`pkm.chat/desktop:${taskId}`, { key: `pkm.chat/desktop:${taskId}` });
@@ -198,9 +199,9 @@ test("a session of another agent: its act ends with handoff, and it neither sees
   const env = await setup(t, []);
   const opening = env.host.call("pkm.computer", "session.open", { environment: "local-desktop", executionId: "x", title: "Sign in" });
   while (!(await env.helper()?.request("sim.state"))?.overlay?.card) await wait(20);
-  await env.helper().request("sim.scene", { show: "password" });
   await env.click("grant", "allow");
   const { sessionId } = await opening;
+  await env.helper().request("sim.scene", { show: "password" });
   const { uiTree } = await env.host.call("pkm.computer", "observe", { sessionId });
   const field = uiTree.nodes.find(n => n.name === "Password").id;
   const r = await env.host.call("pkm.computer", "act", { sessionId, intent: "Fill it in", actions: [{ type: "click", element: field }, { type: "type", text: "x" }] });
