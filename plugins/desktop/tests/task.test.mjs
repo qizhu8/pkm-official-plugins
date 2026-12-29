@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { act, fakeNeeds, setup, skip } from "./support/session.mjs";
+import { grantCard } from "../dist/index.js";
 import { elementId } from "./support/sim.mjs";
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -260,6 +261,9 @@ test("only windows of the task are asked what is in them: other programs notice 
   await other.ended();
   assert.equal(code((await state(other)).asked).length, 1);
   assert.match(other.all()[1], /Terminal/);
+  const said = apps => JSON.stringify(grantCard("en", { goal: "Look", model: "m", settings: { grantMinutes: 30, workMinutes: 30, maxTokens: 200_000 }, apps }).rows);
+  assert.match(said(["Code.exe"]), /reads what is in Code\.exe[^"]*screen reader[^"]*editor\.accessibilitySupport/);
+  assert.doesNotMatch(said(["notepad.exe"]), /screen reader/);
 });
 
 test("keys in a blocked window are refused and never handed to the user; if the agent only ever tries there, it ends and says why", { skip }, async t => {

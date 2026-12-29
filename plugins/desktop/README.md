@@ -261,7 +261,7 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
   that started meanwhile; before the task has a window, the one in front, unless it has a web engine. Of all others PKM takes title, place and program from Windows itself, and tells the model that it did not look.
 - Only while a task runs, and with no listener on the desktop. When the task ends UI Automation is let go, also while the result stays on
   the screen. Pages in Real Browser do not need it.
-- A task that is about such a program has to ask it; the card says so. In VS Code `"editor.accessibilitySupport": "off"` prevents the rest.
+- A task that is about such a program has to ask it; the card says so when the task is limited to such an app. In VS Code `"editor.accessibilitySupport": "off"` prevents the rest.
 
 ## Privacy
 
