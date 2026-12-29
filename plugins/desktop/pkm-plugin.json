@@ -471,9 +471,9 @@
       },
       {
         "key": "showPage",
-        "title": "Where a job works in Real Browser when you do not have its page open, or choose so on its card. window: in a window of its own that you can watch, on your other screen when you have two; tab: in a tab behind yours, with a small picture in the task list",
+        "title": "When the page is not open yet, a job works in Real Browser in: window, one of its own that you can watch; tab, one behind yours",
         "titles": {
-          "zh-hans": "你没有打开那个页面，或在卡片上选择用新窗口时，任务在真实浏览器的哪里进行。window：在单独的窗口里，你可以看着它做；有两块屏幕时放在另一块上。tab：在你的标签页后面，任务列表里有一张小图"
+          "zh-hans": "页面还没打开时，任务在真实浏览器的哪里进行：window，单独的窗口，可以看着它做；tab，在你的标签页后面"
         },
         "type": "string",
         "enum": [
@@ -484,9 +484,9 @@
       },
       {
         "key": "keepWays",
-        "title": "Remember how a job was done, step by step, so that the next one with the same table goes without a model. Only on this computer",
+        "title": "Remember how a job was done, so that the next table of the same kind goes without a model. Only on this computer",
         "titles": {
-          "zh-hans": "记住任务每一步是怎么做的，下次同样的表格不用模型就能做。只保存在这台电脑上"
+          "zh-hans": "记住任务是怎么做的，下次同类表格不用模型就能做。只保存在这台电脑上"
         },
         "type": "boolean",
         "default": true
