@@ -199,7 +199,8 @@
     ws.onclose = e => {
       if (ws !== S.ws) return;
       quiet();
-      if (e.code === 4002) { finish(); S.lost = true; problem(t("ca.moved")); return render(); }
+      // A newer call has its own tab: this one is of no more use. Some browsers do not let it close itself; then it says so.
+      if (e.code === 4002) { finish(); S.lost = true; problem(t("ca.moved")); setTimeout(() => window.close(), 300); return render(); }
       if (e.code === 4003) { finish(); S.lost = true; problem(t("ca.old")); return render(); }
       if (S.lost) return;
       // The line broke (sleep, a network change): the call waits a while for this page.

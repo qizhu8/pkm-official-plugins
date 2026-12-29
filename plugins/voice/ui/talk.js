@@ -38,7 +38,13 @@
     const [kind, ...rest] = $("who").value.split(":"), id = rest.join(":"), restore = PKM.busy($("open"));
     $("opened").textContent = ""; $("linkRow").hidden = true;
     try {
-      const page = await VoiceModels.browse("call.open", { target: { kind, ...(id ? { id } : {}), ...(kind === "room" && $("member").value ? { member: $("member").value } : {}) } }), { opened } = page;
+      const target = { kind, ...(id ? { id } : {}), ...(kind === "room" && $("member").value ? { member: $("member").value } : {}) };
+      let page = await VoiceModels.browse("call.open", { target });
+      if (page.ask) {
+        if (!await PKM.confirm({ title: t("tk.unasked.title"), message: t("tk.unasked.text", { name: page.name }), ok: t("tk.unasked.ok"), cancel: t("vo.cancel") })) return;
+        page = await VoiceModels.browse("call.open", { target, askFirst: true });
+      }
+      const { opened } = page;
       url = page.url;
       $("opened").textContent = t(opened ? "tk.opened" : "tk.copyIt");
       $("linkRow").hidden = opened;

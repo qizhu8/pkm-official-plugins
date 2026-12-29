@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-beta.4
+
+- **Talk with a Chat that has Allow All**: PKM offers to ask you first, with one click, before the call opens. Until now the page opened and then refused.
+- A new call closes the tab of the one before, where the browser allows it.
+
 ## 0.3.0-beta.3
 
 - The progress of a download is in the row of the language you get, not in the one in use. A second one that fails says so.
