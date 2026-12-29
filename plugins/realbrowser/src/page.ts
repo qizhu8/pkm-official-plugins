@@ -72,6 +72,20 @@ export function classifyElement(el: Element | null, key?: "enter" | "space"): Cl
   return { ...base, risky: true, kind, label, url: location.href, form: form ? { action: form.action, method: (form.method || "get").toLowerCase(), fields } : null };
 }
 
+/** What would be lost, or disturbed, when somebody else worked in this page: fields that are not as the page came, and what plays. */
+export function pageWork(): { active: boolean; filled: string[]; typing: boolean; playing: boolean } {
+  const filled: string[] = [];
+  for (const [n, e] of document.querySelectorAll('input:not([type=hidden]), select, textarea, [contenteditable=""], [contenteditable="true"]').entries()) {
+    const f = e as HTMLInputElement, s = e as unknown as HTMLSelectElement;
+    const dirty = e.tagName === "SELECT" ? [...s.options].some(o => o.defaultSelected) ? [...s.options].some(o => o.selected !== o.defaultSelected) : !s.multiple && s.selectedIndex > 0
+      : f.type === "checkbox" || f.type === "radio" ? f.checked !== f.defaultChecked : f.type === "file" ? !!f.files?.length : "defaultValue" in e ? f.value !== f.defaultValue : false;
+    if (dirty) filled.push(`${n} ${f.type === "checkbox" || f.type === "radio" ? f.checked : f.type === "password" ? "" : f.value}`);
+  }
+  const at = document.activeElement as HTMLInputElement | null, media = [...document.querySelectorAll("video, audio")] as HTMLMediaElement[];
+  return { active: (navigator as any).userActivation?.hasBeenActive !== false, filled, typing: !!at && (at.isContentEditable ? !!at.innerText.trim() : /^(INPUT|TEXTAREA)$/.test(at.tagName) && !/^(checkbox|radio|button|submit|file|hidden|reset|image)$/.test(at.type) && !!at.value && at.value !== at.defaultValue),
+    playing: media.some(m => !m.paused && !m.ended && m.readyState > 2 && (!!m.srcObject || !m.muted)) };
+}
+
 /** Center of an element (scrolled into view), in CSS pixels of the viewport. */
 export function locate(selector: string): { x: number; y: number; width: number; height: number } | null {
   const el = document.querySelector(selector);

@@ -8,9 +8,13 @@ import type { BrowserWindow } from "./window.js";
 
 export interface Box { x: number; y: number; width: number; height: number }
 export type Look = "act" | "submit" | "review" | "different";
+const middle = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
 export interface Picture { mime: string; data: string; width: number; height: number }
 const INK: Record<Look, { r: number; g: number; b: number }> = { act: { r: 230, g: 110, b: 0 }, submit: { r: 208, g: 31, b: 31 }, review: { r: 24, g: 104, b: 219 }, different: { r: 208, g: 31, b: 31 } };
-const ARROW = [[0, 0], [7, 30], [12, 17], [27, 16]], FOLLOW_MS = 200, UNWATCHED_MS = 3000;
+const ARROW = [[0, 0], [7, 30], [12, 17], [27, 16]], FOLLOW_MS = 200, UNWATCHED_MS = 3000, GLIDE_MS = 320, STEP_MS = 25, MARK_MS = 1000;
+type Shape = [string, Record<string, unknown>];
+const quad = (points: number[][], color: object, fill: number): Shape => ["Overlay.highlightQuad", { quad: points.flat(), color: { ...color, a: fill }, outlineColor: fill < 1 ? { ...color, a: 1 } : { r: 255, g: 255, b: 255, a: 1 } }];
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Width and height out of a JPEG's own header. */
 function sizeOf(data: string): { width: number; height: number } {
@@ -21,8 +25,11 @@ function sizeOf(data: string): { width: number; height: number } {
 }
 
 export class Highlight {
-  private readonly sides: string[] = [];
-  private drawn: string[] = [];
+  /** One connection for each thing drawn: "0", "1", … the frames, "pointer", "ring1", "ring2". */
+  private readonly sides = new Map<string, { session: string; drawn: string }>();
+  /** Where the pointer was last: the next time it comes from there. */
+  private last: { x: number; y: number } | null = null;
+  private look: Look = "act";
   private turn: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | null = null;
   private closed = false;
@@ -32,11 +39,17 @@ export class Highlight {
   private queued<T>(work: () => Promise<T>): Promise<T> { const next = this.turn.then(() => asPkm(work)); this.turn = next.catch(() => undefined); return next; }
   private async side(): Promise<string> { return (await this.w.cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId: this.tab, flatten: true }, undefined, 5000)).sessionId; }
 
-  /** Frames around these places, and the pointer in the middle of the first; both follow when `where` says something else. */
-  async show(places: Array<Box | null>, look: Look, pointer: boolean, where: () => Promise<Array<Box | null>>) {
+  /** Frames around these places, and the pointer, which glides to the middle of the first; all follow when `where` says something else. */
+  async show(places: Array<Box | null>, look: Look, pointer: boolean, where: () => Promise<Array<Box | null>>, glide = GLIDE_MS) {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    await this.queued(() => this.draw(places, look, pointer));
+    const to = pointer && places[0] ? middle(places[0]) : null, from = this.last;
+    await this.queued(async () => {
+      await this.draw(places, look, false, !!to);
+      if (to && from && glide && Math.hypot(to.x - from.x, to.y - from.y) > 4)
+        for (const start = Date.now(), end = start + glide; Date.now() < end; await wait(STEP_MS)) { const t = Math.min(1, (Date.now() - start) / glide), k = t * t * (3 - 2 * t); await this.set("pointer", this.arrow({ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }, look)); }
+      await this.draw(places, look, pointer);
+    });
     let busy = false;
     const timer = this.timer = setInterval(() => {
       if (busy) return;
@@ -51,24 +64,40 @@ export class Highlight {
     return this.queued(() => this.draw([], "act", false)).catch(() => undefined);
   }
   /** Another page: the browser took everything away itself. */
-  gone() { if (this.timer) clearInterval(this.timer); this.timer = null; void this.queued(async () => { this.drawn = []; }); }
+  gone() { if (this.timer) clearInterval(this.timer); this.timer = null; void this.queued(async () => { for (const s of this.sides.values()) s.drawn = "null"; }); }
+  private arrow(at: { x: number; y: number }, look: Look) { return quad(ARROW.map(([x, y]) => [at.x + x, at.y + y]), INK[look], 1); }
+  /** It was pressed here: seen for a moment, also by who looks up late. */
+  pressed(at: { x: number; y: number }, times = 1) {
+    if (!this.last || this.closed) return;
+    const ring = (r: number) => quad([[at.x, at.y - r], [at.x + r, at.y], [at.x, at.y + r], [at.x - r, at.y]], INK[this.look], .08);
+    void this.queued(() => Promise.all([this.set("ring1", ring(20)), times > 1 ? this.set("ring2", ring(30)) : null])).catch(() => undefined);
+    const mine = this.ringing = {};
+    setTimeout(() => { if (this.ringing === mine && !this.closed) void this.queued(() => Promise.all(["ring1", "ring2"].filter(k => this.sides.has(k)).map(k => this.set(k, null)))).catch(() => undefined); }, MARK_MS).unref?.();
+  }
+  private ringing: object | null = null;
 
-  private async draw(places: Array<Box | null>, look: Look, pointer: boolean) {
+  private async draw(places: Array<Box | null>, look: Look, pointer: boolean, coming = false) {
     if (this.closed) return;
-    const color = INK[look], shapes: Array<[string, Record<string, unknown>] | null> = places.map(b => b && b.width > 0 ? ["Overlay.highlightRect", { x: Math.round(b.x) - 4, y: Math.round(b.y) - 4, width: Math.round(b.width) + 8, height: Math.round(b.height) + 8, color: { ...color, a: .2 }, outlineColor: { ...color, a: 1 } }] : null);
-    const at = pointer ? places[0] : null;
-    if (at) shapes.push(["Overlay.highlightQuad", { quad: ARROW.flatMap(([x, y]) => [at.x + at.width / 2 + x, at.y + at.height / 2 + y]), color: { ...color, a: 1 }, outlineColor: { r: 255, g: 255, b: 255, a: 1 } }]);
-    while (this.sides.length < shapes.length) {
-      const s = await this.side();
-      await Promise.all([this.w.cdp.send("DOM.enable", {}, s, 5000), this.w.cdp.send("Overlay.enable", {}, s, 5000)]);
-      this.sides.push(s);
+    this.look = look;
+    const color = INK[look], want = new Map<string, Shape | null>(places.map((b, i) => [String(i), b && b.width > 0 ? ["Overlay.highlightRect", { x: Math.round(b.x) - 4, y: Math.round(b.y) - 4, width: Math.round(b.width) + 8, height: Math.round(b.height) + 8, color: { ...color, a: .2 }, outlineColor: { ...color, a: 1 } }] : null]));
+    const at = pointer && places[0] ? middle(places[0]) : null;
+    if (at) { want.set("pointer", this.arrow(at, look)); this.last = at; }
+    for (const k of this.sides.keys()) if (!want.has(k) && !k.startsWith("ring") && !(coming && k === "pointer")) want.set(k, null);
+    await Promise.all([...want].map(([k, shape]) => this.set(k, shape)));
+  }
+  private async set(name: string, shape: Shape | null) {
+    const { cdp } = this.w;
+    let s = this.sides.get(name);
+    if (!s) {
+      if (!shape) return;
+      const session = await this.side();
+      await Promise.all([cdp.send("DOM.enable", {}, session, 5000), cdp.send("Overlay.enable", {}, session, 5000)]);
+      this.sides.set(name, s = { session, drawn: "null" });
     }
-    await Promise.all(this.sides.map(async (s, i) => {
-      const shape = shapes[i] ?? null, key = JSON.stringify(shape);
-      if (key === (this.drawn[i] ?? "null")) return;
-      await (shape ? this.w.cdp.send(shape[0], shape[1], s, 5000) : this.w.cdp.send("Overlay.hideHighlight", {}, s, 5000));
-      this.drawn[i] = key;
-    }));
+    const key = JSON.stringify(shape);
+    if (key === s.drawn) return;
+    await (shape ? cdp.send(shape[0], shape[1], s.session, 5000) : cdp.send("Overlay.hideHighlight", {}, s.session, 5000));
+    s.drawn = key;
   }
 
   /** The page now, with the frames, no longer than `edge`. Only for this computer's screen; kept nowhere. */
@@ -106,6 +135,6 @@ export class Highlight {
     await this.clear();
     this.closed = true;
     this.dark();
-    await asPkm(() => Promise.all(this.sides.splice(0).map(sessionId => this.w.cdp.send("Target.detachFromTarget", { sessionId }, undefined, 5000).catch(() => undefined))));
+    await asPkm(() => Promise.all([...this.sides.values()].map(({ session: sessionId }) => this.w.cdp.send("Target.detachFromTarget", { sessionId }, undefined, 5000).catch(() => undefined))));
   }
 }

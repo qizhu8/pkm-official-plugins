@@ -42,7 +42,7 @@ export interface TabInfo {
   /** The user hides it from agents. */
   hidden: boolean;
 }
-interface Tab { /** The last address in the history. */ seen?: string; url: string; title: string; sessionId?: string; openerId?: string; loading?: boolean; favicon?: string | null; mediaAudible?: boolean; contexts?: Set<string>; createdAt: number }
+interface Tab { /** The last address in the history. */ seen?: string; url: string; title: string; sessionId?: string; openerId?: string; loading?: boolean; favicon?: string | null; mediaAudible?: boolean; contexts?: Set<string>; createdAt: number; /** When the user looked at it last, as far as it is known. */ usedAt?: number }
 
 /** Runs in an isolated world (the page cannot see it): tells PKM when a media element of the page plays sound. */
 const AUDIBLE_WORLD = "pkm-audible";
@@ -776,6 +776,7 @@ export class BrowserWindow {
     control.forget(this.id, targetId);
     this.unsure.delete(targetId);
     this.apart.delete(targetId);
+    this.byAgents.delete(targetId);
     this.label.gone(targetId);
     if (was) this.onHidden?.();
     this.onTabs?.();
@@ -848,11 +849,16 @@ export class BrowserWindow {
     if (!this.tabs.has(targetId)) throw new Error(`no tab ${targetId} in this window`);
     await this.cdp.send("Target.activateTarget", { targetId });
     this.activeTarget = targetId;
+    this.used(targetId);
     // A headless window has no real focus: bring the page to the front so it renders and its screencast runs.
     const sessionId = this.tabs.get(targetId)?.sessionId;
     if (sessionId) await this.cdp.send("Page.bringToFront", {}, sessionId, 5000).catch(() => undefined);
   }
 
+  /** Tabs an agent or a job opened. */
+  readonly byAgents = new Set<string>();
+  /** The user looks at this tab now: the most recent ones are the first to be used again. */
+  used(tab: string) { const t = this.tabs.get(tab); if (t) t.usedAt = Date.now(); }
   /** Tabs of jobs in windows of their own: in sight too, but not what the user works in. */
   private readonly apart = new Set<string>();
   /** Where a window for a job goes when nobody says it: on another screen, else beside the user's. */

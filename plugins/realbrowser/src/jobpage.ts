@@ -215,16 +215,6 @@ export function jobPage(classify: typeof classifyElement) {
   addEventListener("click", e => { if (e.isTrusted && e.detail !== 0) pressed(e.composedPath()[0] as Element); }, true);
   addEventListener("keydown", e => { if (e.isTrusted && e.key === "Enter") pressed(e.composedPath()[0] as Element, "enter"); }, true);
   return g.__pkmJob = {
-    /** What is filled in and not sent yet. */
-    unsaved(): Array<[string, string]> {
-      const out: Array<[string, string]> = [];
-      for (const e of document.querySelectorAll('input:not([type=hidden]), select, textarea, [contenteditable=""], [contenteditable="true"]')) {
-        const f = e as HTMLInputElement, dirty = e.tagName === "SELECT" ? [...(e as HTMLSelectElement).options].some(o => o.selected !== o.defaultSelected) && !(e as HTMLSelectElement).multiple && (e as HTMLSelectElement).selectedIndex > 0
-          : f.type === "checkbox" || f.type === "radio" ? f.checked !== f.defaultChecked : f.type === "file" ? !!f.files?.length : "defaultValue" in e ? f.value !== f.defaultValue : !!flat(f.innerText);
-        if (dirty) out.push([refOf(e), f.type === "password" ? "\0" : valueOf(e) ?? ""]);
-      }
-      return out;
-    },
     /** The value that belongs to the words of a label, and for how long it has been the same. */
     value(label: string, within?: string) {
       const found: Array<{ e: Element; value: string }> = [], add = (x: { e: Element; value: string } | null) => { if (x && !found.some(f => f.e === x.e)) found.push(x); };
@@ -293,7 +283,9 @@ export function jobPage(classify: typeof classifyElement) {
         const inside = (e: Element) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; }, first = found.find(e => e && !inside(e));
         if (first) { first.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); const start = found.find(Boolean)!; if (!inside(start)) start.scrollIntoView({ block: "start", behavior: "instant" }); }
       }
-      return { boxes: found.map(box), view: { width: innerWidth, height: innerHeight } };
+      // Where the page's corner is on the screen: a good guess, the browser does not say it.
+      const side = Math.max(0, (outerWidth - innerWidth) / 2);
+      return { boxes: found.map(box), view: { width: innerWidth, height: innerHeight }, screen: { x: Math.round(screenX + side), y: Math.round(screenY + Math.max(0, outerHeight - innerHeight - side)), scale: devicePixelRatio }, still: matchMedia("(prefers-reduced-motion: reduce)").matches };
     },
     values: (list: string[]) => list.map(ref => { const e = at(ref); return { ref, value: e ? valueOf(e) ?? "" : null }; }),
     /** Where to click it, or why not. */
