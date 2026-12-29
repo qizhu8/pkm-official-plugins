@@ -385,13 +385,15 @@ async function openPages(w: BrowserWindow, { urls, active, hidden }: Pages) {
  * the old one running: they are taken over as they are, with everything the user is signed in to. What cannot go on is opened again.
  */
 interface Handover { pkm: number; windows: HandedOver[]; again: Array<{ identity: string; pages: Pages }> }
+/** They go on without this version. */
+const handed = new Set<string>();
 const handoverFile = (ctx: PluginContext) => path.join(ctx.dataDir, "handover.json");
 async function handOver(ctx: PluginContext) {
   const file: Handover = { pkm: process.ppid, windows: [], again: [] };
   await Promise.all([...windows.values()].map(async w => {
     if (!apps.ownerOf(w.identity.id)) {
       const h = await w.letGo().catch(() => null);
-      if (h) { file.windows.push(h); return; }
+      if (h) { handed.add(w.id); file.windows.push(h); return; }
       if (w.alive && !w.options.headless) file.again.push({ identity: w.identity.id, pages: pagesOf(w) });
     }
     await w.kill().catch(() => undefined);
@@ -2317,7 +2319,11 @@ export default definePlugin({
     for (const g of grantsShown()) grants.revoke({ id: g.id });
     permitted.clear();
     await refreshAccess().catch(() => undefined);
+    // One that is just starting is treated like the others. When it takes too long, the open ones go first, and it ends as soon as it is there.
+    const late = [...starting.values()].map(p => p.then(w => w, () => null));
+    if (late.length) await Promise.race([Promise.all(late), new Promise(r => setTimeout(r, 1500))]);
     if (current) await handOver(current);
+    await Promise.all(late.map(async p => { const w = await p; if (w && !handed.has(w.id) && w.alive) await w.kill().catch(() => undefined); }));
     windows.clear();
     for (const l of logs.values()) l.flush();
   },

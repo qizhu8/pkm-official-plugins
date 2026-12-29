@@ -1,56 +1,16 @@
 // The connection on a clock, with a browser plugin that the test plays: what PKM does when Teams does not do as expected.
-// What works, with a real browser and kernel, is in kernel.e2e.test.mjs.
+// What works, with a real browser and kernel, is in the *.e2e.test.mjs files.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Connection, enough, leaks } from "../dist/index.js";
-
-const MINUTE = 60_000, LIST = () => ({ page: true, lines: 3, chats: 3, account: "Sam", open: 0, left: "" });
-
-function world({ store = {}, installed = true } = {}) {
-  const w = { messages: () => ({ ok: true, newest: null, stored: 0, oldest: 0, kept: { n: 0, newest: 0, oldest: 0 }, created: 0, list: [], threads: [] }), now: 1_800_000_000_000, calls: [], timers: new Set(), store: structuredClone(store), b: { access: "off", browser: { id: "b", name: "Microsoft Teams" }, window: "closed", page: null }, list: { page: false, lines: 0, chats: 0, account: "", open: 0, left: "" }, looks: [], chats: [], report: null, memory: 0.7e9, cpu: 0, pushes: [], raised: [] };
-  const browser = {
-    state: ({ memory } = {}) => ({ ...w.b, ...(memory && w.b.window !== "closed" ? { memory: { bytes: w.memory, commit: null, rough: false, processes: [{ type: "renderer", bytes: w.memory }] }, cpuSeconds: w.cpu } : {}), ...(w.b.window === "closed" ? {} : { since: w.since }) }),
-    browsers: () => ({ browsers: [{ id: "a", name: "Work" }, { id: "t", name: "My Teams" }] }),
-    ask: () => { w.b.access = "asked"; return { access: "asked" }; },
-    open: (p = {}) => { w.opened = p; if (w.b.window === "hidden" && w.b.page === "loading") { w.b.page = "app"; w.cpu += 18; w.memory = p.full ? 1.4e9 : 0.9e9; } if (w.b.window !== "hidden") { w.since = w.now; Object.assign(w.b, { window: w.broken ? "closed" : "hidden", page: w.lands ?? "app", forSignIn: false }); } },
-    show: () => { if (w.noDisplay) throw Object.assign(new Error("no display"), { reason: "NO_DISPLAY" }); w.since = w.now; Object.assign(w.b, { window: "yours", page: "sign-in", forSignIn: true }); },
-    end: () => { w.b = { access: "off", browser: null, window: "closed", page: null }; },
-    rest: () => { w.b.page = "loading"; w.memory = 0.3e9; },
-    "ask.write": () => ({ write: w.b.write = "allowed" }),
-    run: ({ script, args }) => ({ result: /size of the page/.test(script) ? ["bar: not found"] : args[0]?.apps ? { chatApp: 0, lines: 0, line: 0, headers: 0, whose: "unknown", boxes: 0, sends: 0, panes: 0, replies: 0, box: "none", did: false, found: 0 } : args[0]?.mode && !("app" in args[0]) ? w.messages(args[0]) : /chat-header/.test(script) && /account/.test(script) && !/databases: \[/.test(script) ? w.list : /with a read mark/.test(script) ? w.report
-      : w.odd ? { ok: false, why: w.odd } : { ok: true, total: 5, names: {}, chats: args[0] ? [] : w.chats, looks: w.looks.filter(l => args[0]?.includes(l.id)) } }),
-  };
-  const ctx = {
-    id: "pkm.teams", dataDir: "/", log: { warn: m => w.calls.push(`log ${m}`) },
-    providers: async () => ({ providers: installed ? [{}] : [] }),
-    publish: async () => undefined,
-    call: async (capability, method, params) => {
-      if (capability === "pkm.attention") { if (method === "raise") w.raised.push(params.item); else if (method === "clear" && w.raised.length && w.raised.at(-1) !== "cleared") w.raised.push("cleared"); return {}; }
-      if (capability === "pkm.notify.phone") { w.pushes.push(params); return { state: "delivered" }; }
-      if (capability === "pkm.settings") return { value: "auto" };
-      if (method !== "state" && method !== "run") w.calls.push(method); return browser[method](params); },
-    timers: { set: async name => { w.timers.add(name); }, cancel: async name => { w.timers.delete(name); } },
-    store: {
-      get: async key => ({ value: structuredClone(w.store[key] ?? null) }),
-      list: async () => ({ entries: Object.keys(w.store).map(key => ({ key })) }),
-      commit: async ({ changes }) => { for (const { key, value } of changes) if (value === null) delete w.store[key]; else w.store[key] = structuredClone(value); },
-    },
-  };
-  w.fresh = () => { w.c = new Connection(ctx, { now: () => w.now, manual: true, platform: "win32", sleep: async ms => { w.now += ms; } }); return w.c; };
-  w.fresh();
-  /** Seconds pass, with a look every second. */
-  w.run = async seconds => { for (let i = 0; i < seconds; i++) { w.now += 1000; await w.c.step(); } return (await w.c.state()).phase; };
-  w.count = name => w.calls.filter(c => c === name).length;
-  w.connected = async () => { await w.c.connect(); w.b.access = "allowed"; await w.run(2); return w; };
-  return w;
-}
+import { enough, leaks } from "../dist/index.js";
+import { LIST, MINUTE, world } from "./support/world.mjs";
 
 test("from 0.3.1: everything of the old way is gone, and nothing is connected", async () => {
   const w = world({ store: { form: 3, room: { on: true, since: 5 }, question: { id: 7 }, last: { id: 7 }, "waiting:a": { n: 1 }, numbers: {} } });
   w.timers.add("look");
   await w.c.migrate();
   await w.c.start();
-  assert.deepEqual([w.store, [...w.timers], (await w.c.state()).phase, w.calls.filter(c => c !== "trust.list")], [{ form: 4 }, [], "off", ["browsers"]]);
+  assert.deepEqual([w.store, [...w.timers], (await w.c.state()).phase, w.calls.filter(c => c !== "trust.list")], [{ form: 4, terms: { since: w.now } }, [], "off", ["browsers"]]);
   assert.deepEqual((await w.c.state()).own.map(b => b.name), ["My Teams"]);
 });
 
@@ -93,9 +53,42 @@ test("a sign-in page that passes by itself opens no window; one that stays opens
   w.b.page = "app";
   w.lands = "app";
   w.list = LIST();
-  assert.equal(await w.run(5), "sign-in");
+  assert.equal(await w.run(1), "sign-in", "not at the first glimpse of Teams");
+  assert.equal(await w.run(4), "starting", "signed in: said at once, while the window is still there");
+  assert.equal(w.b.window, "yours");
   assert.equal(await w.run(16), "on");
   assert.equal(w.b.window, "hidden");
+});
+
+test("signed in, but no chat has arrived yet: it says that it starts, with the account, until the chats are there", async () => {
+  const w = world();
+  w.lands = "sign-in";
+  await w.connected();
+  await w.run(20);
+  let s = await w.c.state();
+  assert.deepEqual([s.phase, s.signedIn, s.canList], ["sign-in", false, false]);
+  w.b.page = "app"; w.lands = "app";
+  // Teams' own page is there, its chats are still on the way.
+  w.list = { ...LIST(), chats: 0, lines: 0 };
+  for (let i = 0; i < 12; i++) { await w.run(5); s = await w.c.state(); if (i) assert.deepEqual([s.phase, s.signedIn, s.canList], ["starting", true, false], `after ${i * 5} s`); }
+  assert.deepEqual([w.b.window, s.account], ["hidden", "Sam"]);
+  w.list = LIST();
+  assert.equal(await w.run(10), "on");
+  // PKM starts again: not "off", from the first moment on.
+  const c = w.fresh();
+  assert.equal((await c.state()).phase, "starting");
+});
+
+test("allowed while PKM is just looking: it goes on at once, not a minute later", async () => {
+  const w = world();
+  w.list = LIST();
+  await w.c.connect();
+  // The look has read "asked"; in this moment the user allows it, and Real Browser says so.
+  let told;
+  w.read = () => { delete w.read; w.b.access = "allowed"; told = w.c.poke(); };
+  await w.c.step();
+  await told;
+  assert.equal((await w.c.state()).phase, "starting");
 });
 
 test("later sign-outs wait for the user, without a window from nowhere", async () => {
@@ -261,6 +254,45 @@ test("mentions and threads: only what the user wants to hear, from Teams' own ma
   assert.equal(await say(group.id), 0);
   await w.run(180);
   assert.equal((await w.c.state()).heard.filter(h => h.name === "Launch").length, 2);
+});
+
+test("a rule for a section holds for its chats, also for those that come later; a chat's own choice goes first", async () => {
+  const [group, person] = CHATS, w = await listening(), names = async () => (await w.c.state()).chosen.map(c => `${c.name} ${c.mode}${c.section ? "" : " own"}`).sort();
+  const look = (...cs) => { w.looks = cs.map(c => ({ id: c.id, at: w.now - 1000, read: 0, mine: false, from: "Ada" })); };
+  w.groups = [{ id: "s", name: "Area", pinned: false, ids: [group.id, "19:gone@thread.v2"] }, { id: "t", name: "Other", pinned: false, ids: [person.id, group.id] }];
+  look(group, person);
+  await w.c.section("s", "tell");
+  await assert.rejects(w.c.section("gone", "tell"), /does not have this section/);
+  assert.deepEqual(await names(), ["Launch tell"]);
+  await w.run(30);
+  w.message(group, { from: "Ada" });
+  await w.run(60);
+  assert.deepEqual(await w.heard(), [], "a group: only when the user is mentioned, as everywhere");
+  // One comes into it; what was in it before is not news, what comes then is.
+  w.groups[0].ids.push(person.id);
+  await w.run(40);
+  assert.deepEqual([await names(), await w.heard()], [["Kim tell", "Launch tell"], []]);
+  w.message(person); await w.run(60);
+  assert.deepEqual(await w.heard(), ["Ada Kim"]);
+  // Two sections with rules: the first one of Teams' list counts.
+  await w.c.section("t", "draft");
+  assert.deepEqual(await names(), ["Kim tell", "Launch tell"]);
+  // Its own choice, also "off", stays when the rule changes; and it can go back to the section.
+  await w.c.listen(person.id, { mode: "draft" });
+  await w.c.listen(group.id, { mode: "off" });
+  await w.c.section("s", "draft"); await w.c.section("s", "tell");
+  await w.run(40);
+  assert.deepEqual([await names(), (await w.c.state()).sections[0].off], [["Kim draft own"], [group.id]]);
+  await w.c.listen(person.id, { mode: "section" }); await w.c.listen(group.id, { mode: "section" });
+  assert.deepEqual(await names(), ["Kim tell", "Launch tell"]);
+  // Out of the section, or the rule is gone: PKM looks at it no more, and keeps nothing of it.
+  w.groups[0].ids = [group.id]; w.groups[1].ids = [];
+  await w.run(40);
+  assert.deepEqual([await names(), await w.heard()], [["Launch tell"], []]);
+  await w.fresh().start(); await w.run(40);
+  assert.deepEqual(await names(), ["Launch tell"]);
+  await w.c.section("s", "off");
+  assert.deepEqual([await names(), /Launch|Kim/.test(JSON.stringify(w.store.listen.chosen))], [[], false]);
 });
 
 test("a chat switched off, seven days, and disconnecting delete what was kept", async () => {

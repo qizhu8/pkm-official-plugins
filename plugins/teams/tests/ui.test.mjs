@@ -7,13 +7,15 @@ const skip = !canShow() && "needs PKM_REPO and PKM_PLAYWRIGHT";
 /** `w.state` is what the plugin says; `calls` what the page asked. */
 async function open(t, first, options) {
   const pages = await openPages(), w = { state: first, calls: [], answers: {} };
+  t.after(() => pages.close());
   const p = await pages.page(async (method, args) => { w.calls.push([method, args]); if (w.answers[method]) return w.answers[method](args); return method === "chats" ? chats() : method === "models" ? { picked: "", used: "GPT-6 mini", inCredits: true, models: [{ id: "a/b", label: "GPT-6 mini (Copilot)" }] } : method === "find" ? { threads: [] } : method === "looked" || method === "seen" ? {} : w.state; }, options);
-  t.after(async () => { await pages.close(); assert.deepEqual(p.errors, []); });
+  t.after(() => assert.deepEqual(p.errors, []));
   Object.assign(w, p);
   /** Counts changes of the page from now on. */
   w.count = () => p.frame.evaluate(() => { window.muts = []; window.seer?.disconnect(); window.seer = new MutationObserver(l => window.muts.push(...l.map(m => `${m.type} ${(m.target.closest?.("[data-key]") ?? m.target.parentElement?.closest("[data-key]"))?.dataset.key ?? m.target.id ?? ""}`))); window.seer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); });
   w.muts = () => p.frame.evaluate(() => { window.muts.push(...window.seer.takeRecords().map(m => m.type)); return window.muts.splice(0); });
-  w.tell = async () => { await p.frame.evaluate(() => window.changed()); await p.page.waitForTimeout(120); };
+  /** The plugin says that something changed: until the page has asked, and has drawn what is different. */
+  w.tell = () => p.frame.evaluate(async () => { const asked = window.asked; window.changed(); for (const end = Date.now() + 3000; window.asked === asked && Date.now() < end;) await new Promise(r => setTimeout(r, 5)); await new Promise(r => setTimeout(r, 25)); });
   return w;
 }
 
@@ -120,4 +122,55 @@ test("texts: the mode has one name, and nothing speaks of tokens for a Copilot m
   for (const tab of ["general", "auto", "summaries", "settings"]) { await w.frame.click(`#tab-${tab}`); await w.page.waitForTimeout(150); all += await w.frame.textContent("#page"); }
   assert.match(all, /Answer by PKM/);
   assert.doesNotMatch(all, /by itself|token|tm\.|undefined|NaN|\{\w+\}/i);
+});
+
+test("signed in and starting: every tab says so, none looks empty or signed out; the chats come by themselves", { skip, timeout: 60_000 }, async t => {
+  const w = await open(t, state({ phase: "starting", known: false, canList: false, signedIn: true, chosen: [] }), {});
+  for (const tab of ["general", "auto", "summaries"]) {
+    await w.frame.click(`#tab-${tab}`);
+    const text = await w.frame.textContent("#page");
+    assert.match(text, /You are signed in\. Teams is starting\./, tab);
+    assert.doesNotMatch(text, /Not connected|Connect Teams|Nothing found|Choose chats|Sign in|Reading/, tab);
+  }
+  assert.equal(await w.frame.textContent("#chip"), "Starting");
+  await w.frame.click("#tab-auto");
+  assert.ok(!w.calls.some(c => c[0] === "chats"), "not asked for before they are there");
+  w.state = { ...w.state, phase: "on", known: true, canList: true };
+  await w.tell();
+  await w.frame.waitForSelector('[data-key="r:x1"]');
+});
+
+test("the end of an automatic answer is seen, only a click moves it; what the update changed stands there until it was read", { skip, timeout: 60_000 }, async t => {
+  const until = Date.now() + 2 * 86_400_000, kim = { ...chosen[0], until }, w = await open(t, state({ chosen: [kim], notice: { told: true, ends: true } }), {});
+  await w.frame.click("#tab-auto");
+  const notice = await w.frame.textContent('[data-key="notice"]');
+  assert.match(notice, /always tells you when it answered for you\. This can no longer be switched off\..*Kim Falcon.*until \w+, \w+ \d+/s);
+  w.answers.noted = () => w.state = { ...w.state, notice: { told: false, ends: false } };
+  await w.frame.click('[data-key="noted"]');
+  await w.frame.waitForSelector('[data-key="notice"]', { state: "detached" });
+  await w.frame.click('[data-key="more:p"]');
+  w.answers.extend = ({ days }) => w.state = { ...w.state, chosen: [{ ...kim, until: Date.now() + days * 86_400_000 }] };
+  await w.frame.selectOption(`[data-key="until:${until}"]`, "7");
+  await w.frame.waitForSelector(`[data-key="until:${until}"]`, { state: "detached" });
+  assert.deepEqual(w.calls.filter(c => c[0] === "extend").map(c => c[1]), [{ id: "p", days: 7 }]);
+  // Over: a draft now, and one button.
+  w.state = { ...w.state, chosen: [{ ...kim, mode: "draft", ended: true, until: Date.now() - 1000 }] };
+  await w.tell();
+  assert.deepEqual([await w.frame.inputValue('[data-key="mode:p"]'), await w.frame.textContent('[data-key="extend:p"]')], ["draft", "Answer for 3 more days"]);
+  await w.frame.click("#tab-settings");
+  assert.deepEqual(await w.frame.$$eval('[data-key="tell"] option', l => l.map(o => o.value)), ["now", "hour", "day"], "there is no \u201cnever\u201d");
+});
+
+test("a section: one rule for its chats, never automatic answers; a chat can go its own way and back", { skip, timeout: 60_000 }, async t => {
+  const w = await open(t, state({ chosen: [{ ...chosen[1], id: "x2", name: "Metrics", mode: "draft", section: "s" }, { ...chosen[1], id: "m", name: "Budget review", ruled: true }], sections: [{ id: "s", name: "Area one", pinned: false, mode: "draft", n: 4, off: [], left: 0 }] }), {});
+  const options = key => w.frame.$$eval(`[data-key="${key}"] option`, l => l.map(o => o.value));
+  await w.frame.click("#tab-auto");
+  assert.deepEqual([await options("rule:s"), await w.frame.inputValue('[data-key="rule:s"]')], [["off", "tell", "draft"], "draft"]);
+  assert.equal(await w.frame.locator('[data-key="c:x2"]').count(), 0, "under its section");
+  await w.frame.click('[data-key="moreSec:s"]');
+  assert.deepEqual([await w.frame.inputValue('[data-key="mode:x2"]'), await options("mode:m")], ["section", ["section", "off", "tell", "draft", "auto"]]);
+  await w.frame.selectOption('[data-key="mode:m"]', "section");
+  await w.frame.selectOption('[data-key="rule:s"]', "tell");
+  await w.page.waitForTimeout(50);
+  assert.deepEqual(w.calls.filter(c => ["listen", "section"].includes(c[0])), [["listen", { id: "m", mode: "section" }], ["section", { id: "s", mode: "tell" }]]);
 });

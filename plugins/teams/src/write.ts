@@ -7,6 +7,7 @@
  */
 import type { PluginContext } from "@pkm/sdk";
 import { CHANNEL_APPS, CHAT_APPS, menu, messages, parts, reach, type Messages, type Parts, type Way } from "./page.js";
+import { pace } from "./pace.js";
 import { QUIET_PAGES } from "./read.js";
 
 /** What was missing in Teams' page, in words for the user. */
@@ -29,7 +30,7 @@ export type Part = keyof typeof PART;
 export const partIn = (p?: string) => p && p in PART ? PART[p as Part] : null;
 /**
  * `not-sent`: certain that nothing left. `why`: `not-allowed`, `not-ready`, `no-line` (the chat is not in Teams' list), `changed` (a part is
- * missing), `draft` (the user has something in the box), `newer`, `not-filled`, `stopped` (the message was not exactly ours), `failed`.
+ * missing), `draft` (the user has something in the box), `newer`, `not-filled`, `stopped` (the message was not exactly ours), `held` (`may` said no), `failed`.
  */
 export interface Written { state: "sent" | "unknown" | "not-sent"; why?: string; part?: Part; /** For developers: what Teams or the gate said. */ said?: string; id?: number }
 /** One way that was tried, and how it ended. */
@@ -46,7 +47,7 @@ export interface Tools {
   browser<T>(method: string, params?: Record<string, unknown>, deadlineMs?: number): Promise<T>;
   run<T>(fn: (...args: any[]) => T | Promise<T>, args: unknown[], timeoutMs: number): Promise<T>;
 }
-const POLL_MS = 250, ADDRESS_MS = 9000, LIST_MS = 6000, OPEN_MS = 7000, RELOAD_MS = 45_000, SETTLE_MS = 1500, FILL_MS = 4000, RESULT_MS = 25_000;
+const POLL_MS = pace(250, 100), ADDRESS_MS = pace(9000, 3500), LIST_MS = pace(6000, 2500), OPEN_MS = pace(7000, 3500), RELOAD_MS = pace(45_000, 9000), SETTLE_MS = pace(1500, 1000), FILL_MS = 4000, RESULT_MS = pace(25_000, 12_000);
 export const WAYS: Way[] = ["address", "button", "label", "more", "reload"];
 /** Teams' own addresses for its pages (the form of its links), as a route inside the open page. Without the `#` they would open Teams' launcher page. */
 export function routesOf(id: string, ids: { tenant?: string; group?: string } = {}): string[] {
@@ -110,7 +111,7 @@ export class Writer {
           await this.t.run(reach, [{ route, way: "address", apps: [] }], 10_000);
           p = await this.until(ADDRESS_MS, () => this.at(id), x => there(x, true));
           // The channel is there, its thread is further up.
-          for (let i = 0; thread && p.panes && !p.post && p.whose !== "other" && route === routes.at(-1) && i < 6; i++) { await this.t.run(olderPosts, [], 10_000); await this.t.sleep(1500); p = await this.at(id); }
+          for (let i = 0; thread && p.panes && !p.post && p.whose !== "other" && route === routes.at(-1) && i < 6; i++) { await this.t.run(olderPosts, [], 10_000); await this.t.sleep(pace(1500, 400)); p = await this.at(id); }
           if (there(p, true)) return true;
         }
         return false;
@@ -232,8 +233,8 @@ export class Writer {
     await this.t.browser("wake", { on: false }).catch(() => undefined);
   }
 
-  /** `newer`: after this message the text no longer fits. `began`: called when it may leave from now on. */
-  async send(to: string, text: string, o: { newerThan?: number; began?: () => Promise<void> } = {}): Promise<Written> {
+  /** `newerThan`: after this message the text no longer fits. `may`: asked right before Send is pressed. */
+  async send(to: string, text: string, o: { newerThan?: number; may?: () => Promise<boolean> } = {}): Promise<Written> {
     const note = this.note("send", to), start = note.at, step = (name: string) => { note.steps.push([name, this.t.now() - start]); };
     let write = "", mayHaveLeft = false, typed = false;
     const done = (r: Written) => this.end(note, r);
@@ -266,7 +267,7 @@ export class Writer {
         if (!kept) typed = false;
         return done(p.box === "ours" ? { state: "not-sent", why: "changed", part: p.sends === 1 ? "send-off" : "send-button" } : { state: "not-sent", why: "not-filled" });
       }
-      await o.began?.();
+      if (o.may && !await o.may()) { if (await clear()) typed = false; return done({ state: "not-sent", why: "held" }); }
       mayHaveLeft = true;
       if (!(await this.at(to, text, "", "send")).did) { mayHaveLeft = false; if (await clear()) typed = false; return done({ state: "not-sent", why: "not-filled" }); }
       step("pressed");

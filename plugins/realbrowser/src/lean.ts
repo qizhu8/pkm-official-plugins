@@ -2,7 +2,7 @@
  * What the hidden page of a plugin's browser (apps.ts) does not load: nobody sees it. Stopped in the browser, for the page and its
  * workers, before it is sent. As a window for the user nothing of this applies.
  *
- * Only what is known to be for the eye or ear, or a report about use. Never scripts, styles (the app measures its list with them),
+ * Only what is known to be for the eye or ear, or a report about use. A picture that its plugin asks for by name comes in all the same (picture.ts). Never scripts, styles (the app measures its list with them),
  * documents, or anything of the sign-in, the sync or the message box. Not here, because nothing tells them apart for certain: the
  * app's parts for calls and meetings (the check lists its script files), and maps, which load only when one is shown.
  */

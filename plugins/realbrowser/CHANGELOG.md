@@ -19,6 +19,10 @@
 - An agent can **pick an entry of a menu or list by its words**. What it does (*Delete*) is still asked first, also in a list.
 - A job says that it clicked only when the page itself shows that the button got the click.
 - The button of a search field is no longer asked about. Reading a page no longer sends a picture unless the agent wants one.
+- **Teams can look at a picture that stands in a message**, when you switched that on in Teams. The hidden page lets in exactly that one, only from
+  Teams' own store; it is never written to disk. Never a picture of the page.
+- The hidden page of Teams loads no pictures through the app's service worker either.
+- A hidden browser could stay behind when PKM stopped while it was just being opened.
 
 ## 0.9.2
 
