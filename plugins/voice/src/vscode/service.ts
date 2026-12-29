@@ -13,12 +13,13 @@ import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import http from "node:http";
 import type { CallTools } from "../call.js";
 import { cut, firstSentence, toRead } from "../core/brief.js";
-import { echo } from "../core/conversation.js";
+import { Conversation, echo } from "../core/conversation.js";
 import { Gain } from "../core/gain.js";
 import { join, voiceLanguage, weigh } from "../core/language.js";
 import { phrase } from "../core/phrases.js";
-import { ReadBack, saysDone, type Asked, type Heard, type Verdict } from "../core/readback.js";
+import { ReadBack, saysDone, type Asked, type Asks, type Heard, type Verdict } from "../core/readback.js";
 import type { Ear, EarEvent } from "../engine/client.js";
+import type { Callee } from "../minds.js";
 import { toWav } from "../wav.js";
 import { acceptWebSockets, type WsConnection } from "../ws.js";
 import { aboutThat, isZh, say, type Session, spokenAnswer, wish } from "./brain.js";
@@ -34,7 +35,9 @@ export const addressOf = (port: number, secret: string) => `ws://127.0.0.1:${por
 
 type Tools = Pick<CallTools, "ear" | "voice">;
 type Msg = Record<string, any>;
-export interface VsCodeOptions { log?(line: string): void; answerMs?: number; /** For tests and the page: what happens, without any words. */ on?(event: string): void }
+/** PKM itself (`ManagerCallee`), where this PKM has it. */
+export type Pkm = Callee & Asks & { takeAsked(): Asked | null; onTell(on: (text: string, report: boolean) => void): void };
+export interface VsCodeOptions { log?(line: string): void; answerMs?: number; /** Null: this PKM has none, the fixed rules do it alone. */ pkm?(): Promise<Pkm | null>; /** For tests and the page: what happens, without any words. */ on?(event: string): void }
 
 export class VsCodeVoice {
   private voice: { ws: WsConnection; session: VoiceSession } | null = null;
@@ -137,7 +140,7 @@ class DictationSession extends Line {
   protected failed() { this.send({ type: "error", detail: "PKM cannot listen now. Look at Settings › Voice in PKM.", terminal: true, ...(this.turn ? { turn_id: this.turn } : {}) }); }
 }
 
-interface Say { text: string; /** What the transcript shows. */ show: string; narration?: { id: string; session: string; kind: string }; /** His yes counts only when this was heard to its end: VS Code has to report that. */ heard?(): void; again?: number }
+interface Say { text: string; /** What the transcript shows. */ show: string; narration?: { id: string; session: string; kind: string }; /** His yes counts only when this was heard to its end: VS Code has to report that. */ heard?(): void; again?: number; /** It was said, as far as is known. */ played?(): void }
 
 class VoiceSession extends Line {
   private readonly context = new Map<string, Session>();
@@ -167,13 +170,21 @@ class VoiceSession extends Line {
   // tools
   private readonly waiting = new Map<string, { done(result: unknown): void; fail(error: Error): void }>();
   private readonly back: ReadBack;
+  private readonly own: Asks;
+  private asker: Asks;
+  /** What the screen shows for the question. */
+  private question = "";
+  private mind: Promise<{ pkm: Pkm; talk: Conversation } | null> | null = null;
+  private readonly later: string[] = [];
   private asked: { to: Session; words: string; hash: string; zh: boolean; readAt: number } | null = null;
 
   constructor(ws: WsConnection, tools: Tools, options: VsCodeOptions) {
     super(ws, tools, options);
+    const own: Asks = this.asker = { read: async hash => { if (this.asked?.hash === hash) this.asked.readAt = Date.now(); return { listening: this.asked?.hash === hash }; }, answer: (hash, heard) => this.answer(hash, heard) };
+    this.own = own;
     this.back = new ReadBack({
-      asks: { read: async hash => { if (this.asked?.hash === hash) this.asked.readAt = Date.now(); return { listening: this.asked?.hash === hash }; }, answer: (hash, heard) => this.answer(hash, heard) },
-      tell: (text, _lang, heard) => this.say({ text, show: heard && this.asked ? say.ask(this.asked.to, this.asked.words, this.asked.zh).replace(/^.*$/s, all => this.asked!.words.length > 240 ? `${all}\n${this.asked!.words}` : all) : text, heard }),
+      asks: { read: hash => this.asker.read(hash), answer: (hash, heard) => this.asker.answer(hash, heard) },
+      tell: (text, _lang, heard) => this.say({ text, show: heard ? this.question || text : text, heard }),
       show: () => undefined, goOn: () => { const c = this.cutOff; this.cutOff = null; if (c && this.back.open) this.say(c); }, passOn: text => void this.act(text),
       talking: () => this.hearing || this.pause !== null, failed: error => this.options.log?.(`VS Code's voice, passing on: ${error.message}`), answerMs: options.answerMs });
   }
@@ -188,6 +199,7 @@ class VoiceSession extends Line {
         this.send(m.type === "resume_session" ? { type: "session_resumed", session_id: String(m.session_id) } : { type: "session_init", session_id: randomBytes(12).toString("hex") });
         this.options.on?.("connected");
         this.tools.voice.warm?.();
+        void this.pkm();
         return void this.listen(this.free ? "free" : "hold", () => { if (!this.free && this.inTurn) this.ear?.hold(true); });
       }
       case "session_context":
@@ -247,7 +259,7 @@ class VoiceSession extends Line {
     if (e.ev === "partial") {
       // Not at the first sound: a cough or PKM's own voice must not stop it.
       if (this.saying && e.text.trim()) { if (echo(e.text, this.saying.text)) return; this.quiet(true); }
-      if (all) this.tell(all, "partial");
+      if (all) this.tell(all);
       if (!this.back.open && !this.closing && this.phrases.length && this.withoutPhrase(all) !== null) { this.closing = true; this.ending = "stop_phrase"; if (this.free) this.ear?.flush(); else this.ear?.hold(false); }
       return;
     }
@@ -280,13 +292,14 @@ class VoiceSession extends Line {
     const text = (!this.back.open && this.withoutPhrase(this.words) || this.words).trim(), sure = this.sure;
     this.inTurn = false; this.closing = false; this.ending = null; this.hearing = false; this.words = ""; this.sure = 1;
     if (by) this.send({ type: "turn_auto_ended", reason: by, turn_id: this.turn });
-    this.tell(text, "final");
+    this.tell(text, true);
     this.options.on?.("heard");
     if (this.back.open) return this.back.heard(text, sure >= SURE);
     if (!text) return this.nothing();
     void this.act(text);
   }
-  private tell(text: string, status: "partial" | "final") { this.send({ type: "transcription", turn_id: this.turn, revision: ++this.revision, status, text, committed: status === "final" ? text : this.words }); }
+  /** Never as `final`: VS Code would write the words into a file of its own that it never empties. On the screen it is the same. */
+  private tell(text: string, over = false) { this.send({ type: "transcription", turn_id: this.turn, revision: ++this.revision, status: "partial", text, committed: over ? text : this.words }); }
   protected failed() { this.ear = null; this.send({ type: "error", detail: "PKM cannot listen now. Look at Settings › Voice in PKM." }); }
 
   // ---- deciding ----------------------------------------------------------------------------------------------------
@@ -307,6 +320,8 @@ class VoiceSession extends Line {
     const w = wish(text, all);
     if (w.do === "standing") return tell(say.standing(all, zh));
     if (w.do === "waiting") return tell(say.waiting(all, zh));
+    // Nobody of VS Code's was named, or nobody known: PKM itself understands more than the rules, and knows its own Chats.
+    if (w.do === "tell" && (w.called === undefined || !w.who.length)) { const m = await this.pkm(); if (this.over) return; if (m) return m.talk.heard(text, true); }
     if (w.who.length > 1) return tell(say.which(w.who, zh));
     const one = w.who[0];
     if (w.do === "said") return tell(say.said(one, zh));
@@ -316,8 +331,34 @@ class VoiceSession extends Line {
     if (!one) return tell(w.called ? say.unknown(w.called, zh) : say.nobody(zh));
     const hash = randomBytes(8).toString("hex");
     this.asked = { to: one, words: w.words, hash, zh, readAt: 0 };
+    this.asker = this.own;
+    this.question = `${say.ask(one, w.words, zh)}${w.words.length > 240 ? `\n${w.words}` : ""}`;
     this.back.begin({ hash, say: say.ask(one, w.words, zh), zh, items: [{ to: one.label ?? "", words: w.words }] } satisfies Asked);
     this.options.on?.("asked");
+  }
+  /** PKM itself, once for this connection: its answers are said as in a call with it, and its questions are read back the same way. */
+  private pkm(): Promise<{ pkm: Pkm; talk: Conversation } | null> {
+    return this.mind ??= (async () => {
+      const pkm = await this.options.pkm?.() ?? null;
+      if (!pkm) return null;
+      if (this.over) { pkm.close(); return null; }
+      const shown = new Map<string, string>();
+      const talk: Conversation = new Conversation(pkm, { say: (id, text, line) => this.say({ text, show: shown.get(line) || text, played: () => talk.played(id) }), quiet: () => this.quiet() }, e => {
+        if (e.type === "line") shown.set(e.line.id, e.line.text);
+        else if (e.type === "problem") this.options.log?.(`VS Code's voice, PKM: ${e.reason ?? ""} ${e.text}`);
+        else if (e.type === "busy" && !e.on) {
+          const asked = pkm.takeAsked();
+          if (!asked) { if (!this.saying) this.nothing(); return; }
+          this.asker = pkm;
+          this.question = [asked.say, ...asked.items.map(i => i.words).filter(w => !asked.say.includes(w))].join("\n");
+          this.back.begin(asked);
+          this.options.on?.("asked");
+        }
+      });
+      // Results of its tasks, and what was not sent: between two sentences.
+      pkm.onTell(text => { this.later.push(text); this.unblock(); });
+      return { pkm, talk };
+    })().catch(error => { this.options.log?.(`VS Code's voice: PKM itself does not answer, the rules do: ${(error as Error).message}`); return null; });
   }
   /** His answer to what was read back. Only a clear yes to exactly that, begun after it was heard to its end. */
   private async answer(hash: string, heard: Heard): Promise<Verdict> {
@@ -365,7 +406,7 @@ class VoiceSession extends Line {
     if (m.kind === "confirmation" || m.kind === "question") spoken = join(spoken, say.click(zh));
     this.say({ text: spoken || phrase("rest", zh ? "zh" : "en"), show: text, narration: { id, session, kind: m.kind } });
   }
-  private unblock() { if (this.hearing || this.pause || this.back.open || this.saying) return; for (const [id, session] of this.blocked) this.send({ type: "narration_unblocked", narration_id: id, coding_session_id: session }); this.blocked.clear(); }
+  private unblock() { if (this.hearing || this.pause || this.back.open || this.saying) return; for (const text of this.later.splice(0)) this.say({ text, show: text }); for (const [id, session] of this.blocked) this.send({ type: "narration_unblocked", narration_id: id, coding_session_id: session }); this.blocked.clear(); }
   private say(item: Say) { const epoch = this.epoch; this.queue = this.queue.then(() => epoch === this.epoch && !this.over ? this.play(item, epoch) : undefined).catch(error => this.options.log?.(`VS Code's voice, speaking: ${(error as Error).message}`)).then(() => this.unblock()); }
   private async play(item: Say, epoch: number) {
     const id = item.narration?.id ?? `pkm-say-${++this.count}`, group = `vscode-${id}`, here = () => epoch === this.epoch && !this.over;
@@ -384,7 +425,7 @@ class VoiceSession extends Line {
         });
       }
       if (!here()) return;
-      this.send({ type: "audio_response", ...about, audio: "", is_first_chunk: ms === 0, is_final: true, transcript: item.show });
+      this.send({ type: "audio_response", ...about, audio: "", is_first_chunk: ms === 0, is_final: true }); // without the words: with them VS Code writes them into its file
       const left = Math.max(0, began + ms - Date.now()), heard = await new Promise<boolean>(resolve => {
         const t = setTimeout(() => resolve(!item.heard), left + (item.heard ? 4000 : 300));
         this.release = r => { clearTimeout(t); resolve(r); };
@@ -392,6 +433,7 @@ class VoiceSession extends Line {
       this.release = null;
       if (!here()) return;
       this.done();
+      item.played?.();
       if (heard) item.heard?.();
       // It was not heard to its end (he stopped it with the button): once more, then nothing is sent.
       else if ((item.again ?? 0) < 1) this.say({ ...item, again: 1 });
@@ -409,9 +451,10 @@ class VoiceSession extends Line {
     if (heardHim) this.send({ type: "barge_in", turn_id: this.turn, interrupted_turn_id: id });
     if (item.narration) this.send({ type: "narration_interrupted", narration_id: id, coding_session_id: item.narration.session, retryable: false });
     this.done(); this.cutOff = item;
+    if (heardHim) void this.mind?.then(m => m?.talk.silence());
     this.release?.(false); this.release = null;
   }
   /** Nothing to say: a moment of silence, or VS Code goes on showing "Processing". */
   private nothing() { this.send({ type: "audio_response", turn_id: `pkm-say-${++this.count}`, audio: toWav({ pcm: Buffer.alloc(3200), rate: 16_000 }).toString("base64"), is_first_chunk: true, is_final: true }); }
-  protected override ended() { this.stopPause(); this.epoch++; this.back.close(); this.asked = null; this.tools.voice.hush(this.group); this.release?.(false); for (const w of this.waiting.values()) w.fail(new Error("VS Code is gone")); this.waiting.clear(); }
+  protected override ended() { this.stopPause(); this.epoch++; this.back.close(); this.asked = null; this.tools.voice.hush(this.group); this.release?.(false); for (const w of this.waiting.values()) w.fail(new Error("VS Code is gone")); this.waiting.clear(); void this.mind?.then(m => { m?.talk.end(); m?.pkm.close(); }); }
 }

@@ -1,17 +1,20 @@
 # VS Code's own Voice Mode and dictation, with PKM behind them
 
-Prototype, 2026-12-29. Read from VS Code's source at tag **1.151.1** (`5333c1dd678`, MIT) and tried in that version. VS Code calls none of this an
+Not published. 2026-12-29. Read from VS Code's source at tag **1.151.1** (`5333c1dd678`, MIT) and tried in that version. VS Code calls none of this an
 interface: it can change with every release. The user's decision: his voice goes to no cloud; only a backend on his own computer counts.
 
 ```
 VS Code window (his computer)                         PKM on the same computer
- microphone button ── sound, sessions, state ──▶ 127.0.0.1:47885 ─▶ recognizer ─▶ rules (src/vscode/brain.ts)
+ microphone button ── sound, sessions, state ──▶ 127.0.0.1:47885 ─▶ recognizer ─▶ rules (src/vscode/brain.ts), PKM's Manager
  loudspeaker, words in the input ◀── voice, words ──┘                              │
  any agent session ◀── focus_session, send_to_chat ◀── only after his spoken yes ◀─┘
 ```
 
-`src/vscode/service.ts` the messages, `brain.ts` who and what, `door.ts` the switch and the settings. Off until he switches it on
-(`pkm.voice` `vscode.set { on: true }`, only he can); there is no page for it yet.
+`src/vscode/service.ts` the messages, `brain.ts` who and what, `door.ts` the switch and the settings, `ui/vscode-card.js` the row in Settings › Voice. Off until he
+switches it on there. In PKM's extension (repository `personal-knowledge-vscode`): `framework/hosts/vscode/src/vscode-voice.ts` watches VS Code's settings.
+
+**Who answers.** An instruction for a session by name, or for the one in front ("this chat"), stays with the rules. All else goes to PKM's Manager (PKM 5.1.49 or newer,
+`manager.*` of `pkm.chat`), whose own questions go through the same spoken yes. Without the Manager the rules answer: what runs, what waits, what was said last.
 
 ## What must be true
 
@@ -35,10 +38,26 @@ Its name is in `product.json` (`voiceWsUrl`). Measured with a trap at that name,
 | **no address** | **hosted service** | **hosted service** |
 | `agents.voice.useBYOKVoiceModel` not empty | OpenAI, before the address is looked at | |
 
-There is no setting "never the hosted service". What excludes it is the address itself. So: address first, then the switch; never the switch without the
-address. The defaults of `agents.voice.enabled` and `dictation.model` can be changed by Microsoft's experiments, a value of his own cannot: all are written down.
-Settings Sync carries them together, and on a computer without PKM 127.0.0.1 leads nowhere. A second lock outside VS Code: `0.0.0.0 falcon-caas.mai.microsoft.com` in the
-`hosts` file. A window in the browser (vscode.dev) always dictates with `mai`.
+VS Code has no setting "never the hosted service". What excludes it is the address itself, and PKM's extension:
+
+- **`personalKnowledge.voice.neverCloud`** (PKM's setting, on by itself as soon as PKM's address was there once, and it stays on). While it is on, Voice Mode without
+  PKM's address is switched off, `dictation.model: "mai"` goes back to the model on the device, also from a project or a server, and he gets one sentence why. A dictation that
+  just began is dropped. Who never set PKM there keeps what he has.
+- Measured in VS Code 1.151.1, with a trap at the hosted name: closed 0.3 to 0.4 s after the address was lost, 2.4 s with a click just then; at VS Code's start before the button can
+  be clicked. In the last series 5 losses, 4 of them with a click at the same moment: 0 connections. In the first version one click at 0.4 s got through, before a running dictation was dropped.
+- The same line may stand in the file twice: the last one counts, but an extension changes the first. So the extension writes until only one is left.
+- PKM's extension or PKM is off or removed: the lines stay, with the address on 127.0.0.1, so nothing goes out. The plugin Voice is removed: its lines go after a minute.
+
+**Still open:**
+
+- **Another VS Code profile he made himself: Voice Mode is on there too, but VS Code ignores the address there, even in that profile's own file: hosted service.** With PKM's extension in that
+  profile, it is closed; without, only the `hosts` line helps. The page warns when there are such profiles. Dictation has not this hole: its model is per profile.
+- The address is deleted by hand while PKM's extension is off or removed.
+- The moment (up to half a second, or 2.4 s) between the loss and the repair.
+- A window in the browser (vscode.dev) always dictates with `mai`; PKM's address does not count there.
+
+An optional lock outside VS Code for the first three: `0.0.0.0 falcon-caas.mai.microsoft.com` in the `hosts` file. The page shows it, PKM never does it.
+Settings Sync carries the lines together (read in the source, not tried); on a computer without PKM 127.0.0.1 leads nowhere.
 
 `dictation.experimental.llmCleanup` is **on** by default: the *text* of a dictation goes to a Copilot model. Not voice, his choice; off here.
 
@@ -47,18 +66,28 @@ it. An address on another computer would get it without encryption.
 
 ## The settings (User `settings.json`)
 
-An extension cannot write `agents.voice.backendUrl` (VS Code: "not a registered configuration"), so they are pasted, or PKM edits the file. `vscode.state` gives them with the secret:
+He switches "Talk in VS Code's own Chat" on in Settings › Voice, and pastes one line right after the first `{`:
 
 ```jsonc
 "agents.voice.backendUrl": "ws://127.0.0.1:47885/<secret>/realtime/voice",
+```
+
+An extension can read and remove this one, not write it (VS Code: "not a registered configuration"). When it is there, PKM's extension sets the others, once; what he
+changes later stays:
+
+```jsonc
+"dictation.model": "mai",
+"dictation.experimental.llmCleanup": false,
+// only with "Also talk with the agents (Voice Mode)":
 "agents.voice.enabled": true,
 "agents.voice.useBYOKVoiceModel": "",
 "agents.voice.showTranscript": true,
 "agents.voice.liveTranscript": true,
-"agents.voice.agentProgress": false,
-"dictation.model": "mai",
-"dictation.experimental.llmCleanup": false
+"agents.voice.agentProgress": false
 ```
+
+Dictation needs no Voice Mode. "Off" takes all of them out and puts back what stood there before, but never a value that leads to the cloud. Without PKM's extension
+(an older PKM) the page gives no line: nothing would protect him.
 
 The secret cannot work only once: VS Code uses the same address for every connection. It is random, stays, and is replaced by `{ renew: true }`. It is in the path, because
 VS Code puts `?token=` behind whatever stands there. Besides it the `Origin` must be `vscode-file://vscode-app`, so no web page gets in.
@@ -111,20 +140,27 @@ unknown ones. PKM: 4008 when another window takes the voice, 1013 when it starts
 - **Was the question heard to its end?** VS Code tells it only for sound marked `narration_kind: "checkpoint"` with a `playback_id`. The read-back is marked so; without that message a yes does not count.
 - "send it" is VS Code's default stop phrase and also a yes: while a question is open it is not cut off.
 - The first time, an introduction covers the input, and VS Code listens only when it is closed. Its tooltip goes on saying "Uses the online real-time voice model".
-- The words are shown in the Chat view, not when a chat is open as an editor tab. VS Code writes what was said, by him and by PKM, into
-  `globalStorage/voiceTranscripts/<GitHub name>.jsonl` on his disk, as plain text.
+- The words are shown in the Chat view, not when a chat is open as an editor tab.
+- **Words on the disk.** VS Code writes final words of both sides into `globalStorage/voiceTranscripts/<GitHub name>.jsonl`, as plain text, without end and without a switch
+  (`showTranscript` and `liveTranscript` are only about the screen). So PKM marks its words `partial` always, and sends no text with the end of a sound: they are shown the same and
+  not written. What stays in the file: the instructions he confirmed, and which session changed its state. A dictated text stands only in VS Code's draft of that input, as if typed.
+- An extension cannot see which Copilot plan he has. He sees it himself: no sound wave beside the microphone.
 - Hands-free listens only while the window has the focus.
 
 ## Tried, and not
 
 `bench/vscode-voice.mjs`: VS Code 1.151.1 for Linux, unchanged but for the addresses of GitHub's account service; a pretended account, pretended agents (an extension's sessions), speech made
-by Matcha through a private sound server; X-ASR and Matcha as in PKM. In one of three runs the Chinese "是的，发送" was written down wrong and marked as unsure: nothing was sent. Local and remote window (VS Code's server of the same version), hands-free and with the button, English and Chinese.
+by Matcha through a private sound server; X-ASR and Matcha as in PKM. In one of three runs the Chinese "是的，发送" was written down wrong and marked as unsure: nothing was sent. Local and remote window (VS Code's server of the same version), the Agents window, hands-free and with the button, English and Chinese. `bench/vscode-voice-guard.mjs`: PKM's own extension, kernel and this plugin in it.
 
 Not tried: Windows; real SSH; real Copilot CLI or agent host sessions (they need an account and the network; by the source they go the same way); a real person's voice; echo from a real loudspeaker;
-the delay; the Agents window; the minimum of what a newer version keeps.
+the delay.
+
+## A new VS Code
+
+`node bench/vscode-check.mjs [version|main]` looks in its public source for every piece PKM relies on and tells what is not there any more: messages, settings, the way to the hosted
+service. Nothing changed: add the version to `CHECKED` in `src/vscode/door.ts`. Something changed: run the benches first. Until then the page says that PKM was not checked with this version.
 
 ## Missing before he could use it every day
 
-A page with the switch, the settings and what is wrong · PKM awake after the computer starts, before a PKM window is open · a look at VS Code's settings at each start: Voice Mode on without the
-address is told at once · questions to PKM's manager (now fixed rules only) · PKM's own Chats beside VS Code's · ordinary questions of agents answered by voice, with the same read-back · a test
-that runs against each new VS Code.
+PKM awake after the computer starts, before a PKM window is open · PKM's own Chats beside VS Code's · ordinary questions of agents answered by voice, with the same read-back · one try on
+his Windows with a real account and his own voice.

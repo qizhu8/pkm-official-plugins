@@ -4,16 +4,16 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, test } from "node:test";
 import { atEnd } from "../../../test-support/end.mjs";
-import { newSecret, settingsFor, spokenAnswer, VsCodeVoice, wish } from "../dist/index.js";
+import { newSecret, settingsFor, spokenAnswer, VsCodeDoor, VsCodeVoice, wish } from "../dist/index.js";
 
 const until = async (what, f, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 5))) { const v = f(); if (v) return v; } assert.fail(`no ${what} in time`); };
 const SESSIONS = [{ id: "a:/paper", label: "Paper draft", is_active: true, agent_state: "thinking" }, { id: "a:/upload", label: "Upload job", is_active: false, agent_state: "idle", last_response_summary: "All rows are in. Nothing else." }, { id: "a:/web", label: "网站部署", is_active: false, agent_state: "idle" }];
 
-async function start(t, { focus = true, taken = "ok" } = {}) {
+async function start(t, { focus = true, taken = "ok", pkm: mind } = {}) {
   const w = { got: [], tools: [], logs: [], urls: [], secret: newSecret() };
   const ear = { start: async () => undefined, listen: on => { w.hears = on; return { push() {}, drop() {}, hold() {}, mode() {}, speaking() {}, language() {}, flush: () => on({ ev: "flushed" }), close() {} }; } };
   const voice = { speak: async (text, _lang, _group, on) => { w.said = [...w.said ?? [], text]; on(Buffer.alloc(320), 16_000); }, hush() {}, ready: async () => true };
-  const pkm = new VsCodeVoice(() => ({ ear: () => ear, voice }), () => w.secret, { log: l => w.logs.push(l) }), server = pkm.server();
+  const pkm = new VsCodeVoice(() => ({ ear: () => ear, voice }), () => w.secret, { log: l => w.logs.push(l), pkm: mind && (async () => mind) }), server = pkm.server();
   server.on("upgrade", q => w.urls.push(q.url));
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   atEnd(t, async () => { pkm.close(); server.closeAllConnections(); await new Promise(r => server.close(r)); });
@@ -45,7 +45,7 @@ async function start(t, { focus = true, taken = "ok" } = {}) {
     try { await until("the end of the turn", () => w.got.some(m => m.type === "turn_auto_ended" && m.turn_id === id)); } finally { clearInterval(sound); }
   };
   w.sent = () => w.tools.filter(([name]) => name === "send_to_chat").map(([, a]) => [a.coding_session_id, a.text]);
-  w.shown = () => w.got.filter(m => m.type === "audio_response" && m.is_final && m.transcript).map(m => m.transcript);
+  w.shown = () => w.got.filter(m => m.type === "audio_response" && m.is_first_chunk && m.transcript).map(m => m.transcript);
   w.asked = async (n = 1) => { await until("the question", () => w.shown().filter(x => /Send it\?|发送吗/.test(x)).length >= n); await new Promise(r => setTimeout(r, 40)); };
   return w;
 }
@@ -118,6 +118,53 @@ describe("VS Code's voice", { concurrency: true }, () => {
     await w.user("No."); await until("another try", () => w.got.some(m => m.type === "narration_unblocked" && m.narration_id === "n2"));
   });
 
+  test("no word is given to VS Code in the form that it writes into its own file", async t => {
+    const w = await start(t); await w.voice();
+    await w.user("Tell Upload job to skip row 12."); await w.asked(); await w.user("No."); await until("told", () => w.shown().some(x => /^Not sent/.test(x)));
+    await until("the last piece", () => w.got.filter(m => m.type === "audio_response" && m.is_final).length === 2);
+    assert.ok(w.got.filter(m => m.type === "transcription").length >= 2);
+    assert.deepEqual(w.got.filter(m => m.type === "transcription" && m.status !== "partial" || m.type === "audio_response" && m.is_final && m.transcript), []);
+  });
+
+  test("with PKM itself: it gets what names nobody of VS Code's, its question goes through the same yes, and named agents stay with the rules", async t => {
+    const heard = [], asked = { hash: "h", say: "To “Diary”: “buy milk”. Send it?", zh: false, items: [{ to: "Diary", words: "buy milk" }] };
+    let waits = null;
+    const pkm = { kind: "chat", name: "PKM", close() {}, usage: async () => null, onTell: on => { pkm.tell = on; }, takeAsked: () => { const a = waits; waits = null; return a; }, read: async () => ({ listening: true }), answer: async (hash, x) => { heard.push([hash, x.text, x.sure]); return { sent: true, say: "Sent." }; },
+      async *ask(text) { heard.push(text); yield { type: "text", text: "Two things are open. " }; waits = /milk/.test(text) ? asked : null; yield { type: "end", outcome: "ok" }; } };
+    const w = await start(t, { pkm }); await w.voice();
+    await w.user("How is my day?"); await until("an answer", () => w.said?.includes("Two things are open."));
+    await w.user("Tell Diary to buy milk"); await w.asked(); await w.user("Yes."); await until("sent", () => w.said.includes("Sent."));
+    assert.deepEqual(heard, ["How is my day?", "Tell Diary to buy milk", ["h", "Yes.", true]]);
+    assert.deepEqual(w.sent(), []);
+    pkm.tell("The table is ready.", true); await until("a result", () => w.said.includes("The table is ready."));
+    await w.user("Tell this chat to fix the title."); await w.asked(2); await w.user("Yes."); await until("sent", () => w.sent().length === 1);
+    assert.deepEqual([w.sent(), heard.length], [[["a:/paper", "fix the title."]], 3]);
+  });
+
+  test("the switch: which lines, whose address, and when PKM's extension takes them out again", async () => {
+    let kept; const events = [], ctx = { log: { warn() {} }, publish: async topic => { events.push(topic); }, network: { listen: async () => { throw new Error("in use"); } }, executions: { create: async () => ({}) } };
+    const door = new VsCodeDoor(ctx, () => ({}), { get: () => kept, set: async v => { kept = v; } }), see = more => door.seen({ url: null, model: "x", enabled: false, cleanup: true, remote: false, version: "9.9.9", ...more });
+    assert.deepEqual([door.state().on, door.state().place, door.state().line], [false, "unknown", undefined]);
+    let s = await door.set({ on: true });
+    assert.equal(s.problem, "port");
+    assert.equal(s.line, undefined, "no line while PKM's extension does not look: nothing would protect him");
+    see(); assert.equal(door.state().place, "missing");
+    const pasted = JSON.parse(`{${door.state().line.slice(0, -1)}}`), url = pasted["agents.voice.backendUrl"];
+    const rest = () => see({ url }).want.settings;
+    assert.deepEqual(Object.keys(pasted), ["agents.voice.backendUrl"]); assert.deepEqual(door.state().version, { is: "9.9.9", checked: false });
+    see({ url: "ws://127.0.0.1:9/x" }); assert.equal(door.state().place, "other");
+    assert.deepEqual(rest(), { "agents.voice.enabled": false, "dictation.model": "mai", "dictation.experimental.llmCleanup": false }, "dictation alone needs no Voice Mode");
+    assert.equal(door.state().place, "filling"); see(); { const now = Date.now; see({ url }); try { Date.now = () => now() + 5000; assert.equal(door.state().place, "partly", "he switched it off there himself"); } finally { Date.now = now; } }
+    assert.equal(see({ url, model: "mai" }).back, false); assert.deepEqual([door.state().place, door.state().cleanup], ["ready", true]);
+    s = await door.set({ talk: true }); assert.notEqual(s.place, "ready"); assert.equal(rest()["agents.voice.enabled"], true);
+    see({ url, model: "mai", enabled: true, remote: true }); assert.equal(door.state().place, "away");
+    const old = url.replace(/[\w-]{32}/, "a".repeat(32));
+    assert.deepEqual(see({ url: old, remote: true }), { mine: false, back: false }, "the address of another PKM stays");
+    assert.deepEqual(see({ url: old }), { mine: false, back: true }, "an old one of this computer goes, or it would win over the new one");
+    await door.set({ on: false }); assert.deepEqual(see({ url }), { mine: true, back: true });
+    assert.ok(events.length >= 5 && events.every(e => e === "voice.vscode"));
+  });
+
   test("dictation: growing words, all of them at the end, each with a higher number", async t => {
     const w = await start(t), ws = await w.connect(`/${w.secret}/realtime/transcription?token=x`), got = [], send = m => ws.send(JSON.stringify(m));
     ws.onmessage = e => got.push(JSON.parse(e.data));
@@ -145,9 +192,9 @@ describe("VS Code's voice", { concurrency: true }, () => {
     assert.deepEqual(["Yes.", "好的", "Yes, but later", "Don't."].map(spokenAnswer), ["yes", "yes", "other", "no"]);
   });
 
-  test("the settings for VS Code belong together: the address on this computer, no OpenAI, no clean-up by a cloud model", () => {
-    const s = settingsFor("x");
-    assert.match(s["agents.voice.backendUrl"], /^ws:\/\/127\.0\.0\.1:\d+\/x\/realtime\/voice$/);
-    assert.equal(s["agents.voice.useBYOKVoiceModel"], ""); assert.equal(s["dictation.experimental.llmCleanup"], false); assert.equal(s["dictation.model"], "mai");
+  test("the lines for VS Code: the address on this computer, no OpenAI, no clean-up by a cloud model", () => {
+    const s = settingsFor("x".repeat(32), true);
+    assert.match(s["agents.voice.backendUrl"], /^ws:\/\/127\.0\.0\.1:\d+\/x{32}\/realtime\/voice$/);
+    assert.equal(s["agents.voice.useBYOKVoiceModel"], ""); assert.equal(s["dictation.experimental.llmCleanup"], false);
   });
 });

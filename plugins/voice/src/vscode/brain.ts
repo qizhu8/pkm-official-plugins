@@ -61,7 +61,10 @@ const TELL = /^(?:please |can you |could you )?(?:tell|ask|let)\s+/iu, TELL_EAST
 const LINK = /^[\s,:，：]*(?:(?:to|that)\b|说|一下)?[\s,:，：]*/iu;
 const clean = (s: string) => s.replace(/^[\s,.:;!?，。：；！？“”"']+|[\s,:;，：；“”"']+$/gu, "");
 
-/** What he wants. Everything that is none of the rest is for the agent in front of him, and is read back like all of it. */
+/**
+ * What he wants. Everything that is none of the rest is for the agent in front of him, and is read back like all of it; `called` is
+ * missing then: he named nobody, and PKM itself answers where there is one.
+ */
 export function wish(text: string, sessions: Session[]): Wish {
   const said = text.trim();
   if (WAITING.test(said)) return { do: "waiting" };
@@ -82,6 +85,8 @@ export function wish(text: string, sessions: Session[]): Wish {
     }
   }
   if (lead) {
+    const front = sessions.filter(s => s.is_active), here = /^((?:this(?: chat| one| agent| session)?|here|the (?:chat|one) in front)|(?:这个|当前)(?:对话|聊天|会话))[\s,:，：]*(?:(?:to|that)\b|说)?[\s,:，：]*(.+)$/isu.exec(said.slice(lead[0].length));
+    if (here && front.length) return { do: "tell", who: front, called: here[1], words: here[2].trim() };
     // Where the name ends is known by the names there are: the longest beginning that fits best.
     const rest = said.slice(lead[0].length), ends = units(rest).slice(0, 12);
     let best: { fits: number; at: number; who: Session[] } | null = null;

@@ -29,7 +29,7 @@ import { Sources } from "./sources.js";
 import { speakerOf } from "./speakers.js";
 import { leveler, LocalVoice, MacHost, NoVoice, type Player, type Voice, type VoiceInfo, WindowsHost } from "./voices.js";
 import type { Wanted } from "./brain.js";
-import { VsCodeDoor } from "./vscode/door.js";
+import { type Kept, VsCodeDoor } from "./vscode/door.js";
 import { fromWav, louder, msOf, resample, toWav, type Pcm } from "./wav.js";
 
 export interface Settings {
@@ -46,7 +46,7 @@ export interface Settings {
   /** Since 0.3.0-beta.2 all voices are equally loud and 60 % is where one begins. */
   leveled: boolean;
   /** VS Code's own Voice Mode and dictation use PKM on this computer (src/vscode). Off until he switches it on. */
-  vscode?: { on: boolean; secret: string };
+  vscode?: Kept;
   /** The person who speaks, for each model. */
   speakers?: Partial<Record<Model["id"], string>>;
 }
@@ -89,7 +89,7 @@ export { LocalVoice, MacHost, NoVoice, pick, WindowsHost } from "./voices.js";
 export { Leveler, limit, loudness, TARGET } from "./level.js";
 export { fromWav, louder, resample, toWav } from "./wav.js";
 export { addressOf, newSecret, VsCodeVoice, VSCODE_PORT } from "./vscode/service.js";
-export { settingsFor } from "./vscode/door.js";
+export { CHECKED, settingsFor, VsCodeDoor } from "./vscode/door.js";
 export { named, spokenAnswer, wish } from "./vscode/brain.js";
 
 export class Service {
@@ -124,7 +124,8 @@ export class Service {
       : new LocalVoice(m, engine(m), () => this.settings.speakers?.[m.id]));
     for (const m of MODELS) if (m.use === "listen") this.ears.set(m.id, engine(m));
     this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), wanted: { get: () => this.settings.wanted, set: async wanted => { this.settings = { ...this.settings, wanted }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } }, takeBackMs: options.takeBackMs, holdMs: options.holdMs, joinMs: options.gatherMs });
-    this.vscode = new VsCodeDoor(ctx, () => this.callTools(), { get: () => this.settings.vscode, set: async vscode => { this.settings = { ...this.settings, vscode }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } });
+    this.vscode = new VsCodeDoor(ctx, () => this.callTools(), { get: () => this.settings.vscode, set: async vscode => { this.settings = { ...this.settings, vscode }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } },
+      async () => await this.managed() ? ManagerCallee.open(ctx, "PKM") : null);
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
       { can: lang => !!this.preview || !!this.localFor(lang), wav: async (text, lang) => toWav(this.preview?.text === text ? await this.preview.make() : await this.whole(this.localFor(lang)!, text, lang, this.settings.speed)).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
@@ -730,8 +731,10 @@ export default definePlugin({
       "call.test": user((s, p) => s.openMicTest(p)),
       "call.state": user(s => s.callState()),
       "call.end": user(async s => { await s.calls.hangUp(); return s.callState(); }),
-      /** VS Code's own Voice Mode and dictation: `{ on }` switches it, `{ renew: true }` makes another address. Answers with the settings to put into VS Code. */
+      /** VS Code's own Voice Mode and dictation: `{ on }` switches it, `{ talk }` also Voice Mode, `{ renew: true }` makes another address. */
       "vscode.state": user(s => s.vscode.state()),
+      /** What PKM's extension sees in VS Code's settings (framework/hosts/vscode/src/vscode-voice.ts). */
+      "vscode.seen": user((s, p) => s.vscode.seen(p)),
       "vscode.set": user((s, p) => s.vscode.set(p)),
       take: user((s, p) => s.windows.take(str(p.id, 80), str(p.window, 60), { audio: (p.can as Params)?.audio === true, any: (p.can as Params)?.any === true, langs: ((p.can as Params)?.langs as unknown[] ?? []).map(String).slice(0, 60) })),
       piece: user(async (s, p) => ({ piece: await s.windows.piece(str(p.id, 80), str(p.window, 60), Number(p.index)) })),

@@ -4,6 +4,8 @@
 // → one JSON line and pictures in <work dir>. <models dir>: `voice` in the plugin's data folder (runtime, vad, x-asr, matcha).
 // REMOTE=<server dir of the same commit>: a remote window, as with Remote-SSH but without the SSH: the agents run on VS Code's
 // server, PKM and the microphone are where the window is. QUICK=1: only the main way. SCENARIO, HANDS: see the files next to this one.
+// EXTENSION=<staged dir>: PKM's real extension with its kernel, and this plugin installed in it, instead of the service alone (then
+// SCENARIO=bench/vscode-voice-guard.mjs). SETTINGS=<json>: what stands in the settings at the start instead of PKM's lines.
 //
 // `unshare -rn` is not optional: the run has no network but its own loopback, so no sound can leave the computer (`nowhere` leads
 // nowhere; without it VS Code thinks it is offline and asks nobody for the plan). The name of
@@ -45,7 +47,7 @@ const startBackend = async () => {
 };
 /** `how`: "crash" (no goodbye), true (starts again soon), else switched off. */
 const stopBackend = async how => { if (how !== "crash") { pkm.close(how === true); await sleep(200); } for (const x of sockets) x.destroy(); backend.closeAllConnections(); await new Promise(r => backend.close(r)); };
-await startBackend();
+if (!process.env.EXTENSION) await startBackend();
 
 // ---- the hosted service: a trap, and the pretended account ---------------------------------------------------------
 let trapped = 0;
@@ -53,9 +55,11 @@ const trap = net.createServer(s => { trapped++; s.destroy(); });
 await new Promise(r => trap.listen(0, "127.0.0.1", r));
 // https, because VS Code's pages may not fetch anything else; the certificate is made for this run.
 execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", path.join(work, "key.pem"), "-out", path.join(work, "cert.pem")], { stdio: "ignore" });
+let asked = 0;
 const account = https.createServer({ key: fs.readFileSync(path.join(work, "key.pem")), cert: fs.readFileSync(path.join(work, "cert.pem")) }, (q, s) => {
   const json = v => { s.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": q.headers["access-control-request-headers"] ?? "*", "Access-Control-Allow-Private-Network": "true" }); s.end(JSON.stringify(v)); };
   if (q.method === "OPTIONS") return json({});
+  if (q.url.startsWith("/user")) asked = Date.now();
   if (q.url.startsWith("/user")) return json({ access_type_sku: process.env.PLAN_SKU ?? "plus_monthly_subscriber_quota", chat_enabled: true, assigned_date: "2026-01-01", can_signup_for_limited: false, copilot_plan: process.env.PLAN ?? "individual_pro", organization_login_list: [], analytics_tracking_id: "x" });
   if (q.url.startsWith("/token")) return json({ token: "pretended;exp=9999999999", expires_at: 9999999999, refresh_in: 9999, chat_enabled: true });
   json({});
@@ -81,16 +85,25 @@ exports.activate=c=>{
   const part=vscode.chat.createChatParticipant("test-agents",handler),change=new vscode.EventEmitter();
   c.subscriptions.push(part,vscode.chat.registerChatSessionItemProvider("test-agents",{onDidChangeChatSessionItems:change.event,onDidCommitChatSessionItem:new vscode.EventEmitter().event,provideChatSessionItems:()=>items}),
     vscode.chat.registerChatSessionContentProvider("test-agents",{provideChatSessionContent:()=>({history:[],requestHandler:handler})},part));
-  let busy=false;setInterval(async()=>{if(busy||!fs.existsSync(dir+"/do.json"))return;busy=true;let r;try{const[k,...a]=JSON.parse(fs.readFileSync(dir+"/do.json","utf8"));fs.rmSync(dir+"/do.json");r={result:k==="commands"?await vscode.commands.getCommands(true):k==="where"?(vscode.env.remoteName??"local")+", agents in "+(process.env.VSCODE_AGENT_FOLDER||__dirname).split("/").slice(-3).join("/"):k==="openSession"?(await vscode.commands.executeCommand("vscode.open",uri(a[0])),1):k==="config"?(await vscode.workspace.getConfiguration().update(a[0],a[1],1),1):await vscode.commands.executeCommand(k,...a)}}catch(e){r={error:String(e.message)}}let j;try{j=JSON.stringify(r??{})}catch{j="{}"}fs.writeFileSync(dir+"/did.tmp",j);fs.renameSync(dir+"/did.tmp",dir+"/did.json");busy=false},50);
+  let busy=false;setInterval(async()=>{if(busy||!fs.existsSync(dir+"/do.json"))return;busy=true;let r;try{const[k,...a]=JSON.parse(fs.readFileSync(dir+"/do.json","utf8"));fs.rmSync(dir+"/do.json");r={result:k==="commands"?await vscode.commands.getCommands(true):k==="eval"?await (new (Object.getPrototypeOf(async()=>{}).constructor)("vscode","a",a[0]))(vscode,a.slice(1)):k==="where"?(vscode.env.remoteName??"local")+", agents in "+(process.env.VSCODE_AGENT_FOLDER||__dirname).split("/").slice(-3).join("/"):k==="openSession"?(await vscode.commands.executeCommand("vscode.open",uri(a[0])),1):k==="config"?(await vscode.workspace.getConfiguration().update(a[0],a[1],1),1):await vscode.commands.executeCommand(k,...a)}}catch(e){r={error:String(e.message)}}let j;try{j=JSON.stringify(r??{})}catch{j="{}"}fs.writeFileSync(dir+"/did.tmp",j);fs.renameSync(dir+"/did.tmp",dir+"/did.json");busy=false},50);
 };`);
 const run = async (...command) => { fs.rmSync(path.join(work, "did.json"), { force: true }); fs.writeFileSync(path.join(work, "do.tmp"), JSON.stringify(command)); fs.renameSync(path.join(work, "do.tmp"), path.join(work, "do.json")); return JSON.parse(await until(`answer to ${command[0]}`, () => fs.readFileSync(path.join(work, "did.json"), "utf8"), 30_000, 50)); };
 const settings = { "agents.voice.backendUrl": addressOf(VSCODE_PORT, secret), "agents.voice.enabled": true, "agents.voice.useBYOKVoiceModel": "", "agents.voice.showTranscript": true, "agents.voice.liveTranscript": true, "agents.voice.agentProgress": false, "agents.voice.handsFree": process.env.HANDS !== "off", "dictation.model": "mai", "dictation.experimental.llmCleanup": false, "dictation.showTranscript": true,
   "security.workspace.trust.enabled": false, "git.openRepositoryInParentFolders": "never", "update.mode": "none", "extensions.autoUpdate": false, "telemetry.telemetryLevel": "off", "workbench.startupEditor": "none", "window.dialogStyle": "custom", "workbench.enableExperiments": false, "chat.disableAIFeatures": false };
+if (process.env.SETTINGS || process.env.EXTENSION) { for (const k of Object.keys(settings)) if (/^(?:agents|dictation)\./.test(k)) delete settings[k]; Object.assign(settings, JSON.parse(process.env.SETTINGS ?? "{}")); }
+const root = path.join(work, "root");
+if (process.env.EXTENSION) {
+  settings["personalKnowledge.storePath"] = root;
+  const at = process.env.REMOTE ? path.join(work, "srv/ext/uone.personal-knowledge-5.1.49") : path.join(d.ext, "uone.personal-knowledge"), data = path.join(root, ".pkm/kernel/data/pkm.voice");
+  fs.cpSync(process.env.EXTENSION, at, { recursive: true });
+  fs.mkdirSync(data, { recursive: true }); execFileSync("cp", ["-al", models, path.join(data, "voice")]);
+}
 fs.mkdirSync(path.join(d.u, "User"), { recursive: true }); fs.writeFileSync(path.join(d.u, "User/settings.json"), JSON.stringify(settings));
+if (process.env.REMOTE && process.env.EXTENSION) { fs.mkdirSync(path.join(work, "srv/data/Machine"), { recursive: true }); fs.writeFileSync(path.join(work, "srv/data/Machine/settings.json"), JSON.stringify({ "personalKnowledge.storePath": root, ...JSON.parse(process.env.MACHINE ?? "{}") })); }
 
 const n = await freeDisplay(), display = `127.0.0.1:${n}`, authority = path.join(work, "Xa");
 fs.writeFileSync(authority, "", { mode: 0o600 });
-const env = { ...process.env, HOME: d.home, TMPDIR: d.tmp, XDG_RUNTIME_DIR: d.xdg, XDG_CONFIG_HOME: path.join(d.home, ".config"), XDG_CACHE_HOME: path.join(d.home, ".cache"), DISPLAY: display, XAUTHORITY: authority, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", PULSE_SERVER: `unix:${d.snd}/s` };
+const env = { ...process.env, HOME: d.home, TMPDIR: d.tmp, XDG_RUNTIME_DIR: d.xdg, XDG_CONFIG_HOME: path.join(d.home, ".config"), XDG_CACHE_HOME: path.join(d.home, ".cache"), DISPLAY: display, XAUTHORITY: authority, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", PULSE_SERVER: `unix:${d.snd}/s`, PKM_SECRETS_BACKEND: "file" };
 for (const k of Object.keys(env)) if (/^(?:VSCODE|ELECTRON|GH_|GITHUB_)/.test(k)) delete env[k];
 const go = (name, file, args) => { const l = fs.openSync(path.join(work, `${name}.log`), "a"), c = spawn(file, args, { env, stdio: ["ignore", l, l], detached: true }); fs.closeSync(l); children.push(c); return c; };
 let browser, page;
@@ -123,7 +136,7 @@ try {
     await until("server", async () => (await fetch(`http://127.0.0.1:${port}/version`)).ok);
     where.splice(0, 2, `--folder-uri=vscode-remote://127.0.0.1:${port}${d.ws}`);
   }
-  go("code", path.join(codeDir, "code"), [...where, `--user-data-dir=${d.u}`, `--extensions-dir=${d.ext}`, "--enable-proposed-api=test.agents", "--disable-extension=vscode.github-authentication", "--disable-extension=GitHub.copilot-chat", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-updates", "--skip-welcome", "--password-store=basic", "--ignore-certificate-errors", "--log=trace", `--remote-debugging-port=${debug}`,
+  go("code", path.join(codeDir, "code"), [...where, ...(process.env.PROFILE ? ["--profile", process.env.PROFILE] : []), `--user-data-dir=${d.u}`, `--extensions-dir=${d.ext}`, "--enable-proposed-api=test.agents", "--disable-extension=vscode.github-authentication", "--disable-extension=GitHub.copilot-chat", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-updates", "--skip-welcome", "--password-store=basic", "--ignore-certificate-errors", "--log=trace", `--remote-debugging-port=${debug}`,
     `--host-resolver-rules=MAP falcon-caas.mai.microsoft.com:443 127.0.0.1:${trap.address().port}, MAP falcon-caas.mai.microsoft.com 127.0.0.1`]);
   browser = await until("VS Code", () => chromium.connectOverCDP(`http://127.0.0.1:${debug}`), 60_000, 500);
   page = await until("window", () => browser.contexts().flatMap(c => c.pages()).find(x => /workbench/.test(x.url())));
@@ -132,12 +145,12 @@ try {
   const commands = await until("commands", async () => { const c = (await run("commands")).result; return c?.includes("agentsVoice.pushToTalk") && c; }, 60_000);
   step("remote", (await run("where")).result); step("commands", commands.filter(c => /agentsVoice/.test(c)).length);
   // In the Chat view: a chat in an editor tab can be talked to as well, but shows no words.
-  step("openedPaper", await until("the chat", async () => { const r = await run("_chat.voice.switchToSession", "test-agents:/paper"); return r.result && r; }));
+  if (!process.env.EXTENSION) step("openedPaper", await until("the chat", async () => { const r = await run("_chat.voice.switchToSession", "test-agents:/paper"); return r.result && r; }));
   await sleep(4000);
   await shot("0-start");
   if (process.env.STOP === "start") throw new Error("stopped as asked");
   globalThis.kit = { page, run, speak, shot, step, until, sleep, happened, work, d, clips };
-  await (await import(path.resolve(process.env.SCENARIO ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "vscode-voice-talk.mjs")))).default({ page, run, speak, shot, step, until, sleep, happened, work, d, CLIPS, spoken, startBackend, stopBackend, counts: () => ({ connections, trapped }), hear: async (from = 0) => { const pcm = fs.readFileSync(spoken).subarray(from & ~1); const r = await ear.read(pcm.subarray(0, pcm.length & ~1)); return r.text; }, pkm, settings, secret });
+  await (await import(path.resolve(process.env.SCENARIO ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "vscode-voice-talk.mjs")))).default({ browser, page, run, speak, shot, step, until, sleep, happened, work, d, CLIPS, spoken, startBackend, stopBackend, counts: () => ({ connections, trapped }), hear: async (from = 0) => { const pcm = fs.readFileSync(spoken).subarray(from & ~1); const r = await ear.read(pcm.subarray(0, pcm.length & ~1)); return r.text; }, pkm, settings, secret, root, plugin: path.resolve(dist, ".."), account: () => asked });
   result.ok = true;
 } catch (error) { result.error = String(error?.stack ?? error).slice(0, 1500); await shot("failed").catch(() => {}); }
 result.token = token; result.trapped = trapped; result.connections = connections; result.log = log;
@@ -148,4 +161,5 @@ fs.writeFileSync(product, before);
 await browser?.close().catch(() => {});
 for (const c of children) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ }
 await Promise.all([ear.stop(), mouth.stop()]);
+await (await import(path.join(path.dirname(process.env.PKM_DISPLAY), "stop.mjs"))).stopEverythingUnder(work);
 process.exit(result.ok ? 0 : 1);

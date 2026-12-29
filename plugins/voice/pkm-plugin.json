@@ -410,17 +410,17 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "37e579c6b0337cbbdaad5ecca3804f89340df58365f71c025c786a470b47074f",
-    "dist/index.js": "3e1a3cb9815e83fdf69e2fc6440b6e716389b1f3011eba151214fcca51e91199",
+    "dist/index.js": "6024724f4b4da7eba384d6df3d12a372512f53d043c230d814645da5fc8a3c6e",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
-    "ui/app.js": "b70b6b392ce291747d5faf9d19a1b1e37ac3f078bdbccbc3e34f7e566b4f6c98",
+    "ui/app.js": "13ae54759a2dd9cbe2fa3a60a9121ff1f2d7fe366d05351de3a352834a214139",
     "ui/call-ask.js": "286f0082fff38a3ff6fea55452f30b7949d9e3527f8f490eda9a83034c59f666",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "2ca3dc7515f7e6aaeb1afec99c12f117cc803b1bcd76984523d46102f0dd8975",
     "ui/call.js": "975d21741b5f61f25c55dd0817ab37d74c2c12101c4c7094549ac66707c9ebf9",
-    "ui/index.html": "d7625bb884f9e14d4f23cb8392d8cbc2e785f6e62236f1368aa9d6bef29b99a0",
-    "ui/locales/en.js": "ab2be6a9eae4fafc3d32483abd26d02fe3f506a1a39cbc205066ee518ddfa3c4",
-    "ui/locales/zh-hans.js": "d3a23ae92896e24b71127ad9bd60494dd62bd521b79c5d19a78e8394e4de9721",
+    "ui/index.html": "40faea49a97d4833df867ec53761eda18feb0a70123f7e73153d7297978e3b11",
+    "ui/locales/en.js": "65d9abe1a680f78847d4513f74621db49d9129607ab76710c0661853bc1e918c",
+    "ui/locales/zh-hans.js": "e1e443656e743f34e505400c53895a69f9f28225ec3b02bf8b5dd6588e79b3bd",
     "ui/models.js": "6fbef8ccc7484ee9cea7ecab766e6a4295de1e9c1990d5a45123438e2ba88a0c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
@@ -428,6 +428,7 @@
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
     "ui/talk-card.js": "8fa165983595079a1c9e2b14cda45a854fb20cb6749d0979fb8ca89f30bee521",
     "ui/talk.html": "13c44ea3ed7b07a44c2ea7ebf76ede1af95c8e6923375ed753260b02bb623862",
-    "ui/talk.js": "989e4a17b35da4986b83879ec87946625677b754286247b0d1301574a1088822"
+    "ui/talk.js": "989e4a17b35da4986b83879ec87946625677b754286247b0d1301574a1088822",
+    "ui/vscode-card.js": "a586b1b696f3aec15e4ca9697d974366b0532922dec2e4831da89aace467a702"
   }
 }

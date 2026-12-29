@@ -20,6 +20,7 @@
   const option = (value, text) => el("option", { value, textContent: text });
   function render() {
     if (!state) return;
+    vscode.listening((state.call?.listens ?? [""]).length > 0);
     const s = state, set = s.settings, now = s.now, where = speaksOn(s);
     const mood = !set.on ? "off" : set.silent ? "silent" : s.quietNow ? "quiet" : "on";
     $("chip").textContent = t(`vo.chip.${mood}`);
@@ -93,7 +94,11 @@
       said = r.ended === "done" ? t("vo.said", { where: place(r.where) }) : r.ended === "stopped" ? t("vo.said.stopped") : "";
     } catch (error) { fail(error); } finally { restore(); await refresh(); void VoiceModels.load(); }
   };
-  addEventListener("pkm:locale", () => { render(); void refresh(); });
+  addEventListener("pkm:locale", () => { render(); vscode.render(); void refresh(); });
+  const vscode = VsCodeCard($("vscodeCard"));
+  PKM.events(["voice.vscode"], () => { void vscode.load(); });
+  PKM.onShow(() => { void vscode.load(); });
+  void vscode.load();
   VoiceModels.mount($("voices"), "voice");
   VoiceModels.mount($("listens"), "listen");
   PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });

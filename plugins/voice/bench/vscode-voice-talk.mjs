@@ -54,4 +54,6 @@ export default async ({ page, speak, shot, step, until, sleep, happened, work, s
   from = happened.length; await speak("hao"); await says(from, "sent"); await sleep(1500);
   step("all", got()); await shot("6-end");
   step("counts", counts());
+  // What VS Code wrote into its own file of spoken words.
+  const own = `${work}/u/User/globalStorage/voiceTranscripts`; step("vsCodesFile", fs.existsSync(own) ? fs.readdirSync(own).flatMap(f => fs.readFileSync(`${own}/${f}`, "utf8").trim().split("\n").map(l => { const x = JSON.parse(l); return `${x.kind}: ${x.text}`; })) : []);
 };
