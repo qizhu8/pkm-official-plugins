@@ -279,7 +279,8 @@
         break;
       case "call":
         for (const l of m.lines) line(l);
-        S.who = { name: m.name, kind: m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.joins = m.joins === true; asks.ask(m.ask); S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
+        // (Only the call with PKM itself joins phrases; to the call it is a Chat like the others.)
+        S.who = { name: m.name, kind: m.joins ? "manager" : m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.joins = m.joins === true; asks.ask(m.ask); S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
         if (!audio) { S.resume = true; return render(); }
         S.state = "listening"; S.ended = false; $("needs").hidden = !m.waits; tell();
         break;
