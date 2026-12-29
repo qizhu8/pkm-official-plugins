@@ -202,17 +202,18 @@
     $("setup").setAttribute("aria-label", t("ca.behind", { text: [name, ...more].join(", ") }));
   }
   const price = c => !c ? "" : c.kind === "included" ? t("ca.cost.included") : c.kind === "times" ? t("ca.cost.times", { n: money(c.n) }) : t("ca.cost.metered", { input: money(c.input), output: money(c.output), currency: c.currency });
-  const choose = what => { if (what.model !== undefined || what.context !== undefined) send({ t: "choose", ...what }); };
+  const choose = what => { if (what.model !== undefined || what.effort !== undefined || what.context !== undefined) send({ t: "choose", ...what }); };
   /** One menu: the model, how much it sees, and on a narrow page what was used. */
   function menu(m) {
     const s = m.setup ?? S.setup, share = full(s), sources = new Set(m.models.map(x => x.source)).size;
     const model = x => ({ label: x.key ? x.label : t("ca.auto", { name: x.label }), checked: x.inUse, run: () => { if (!x.inUse) choose({ model: x.key }); },
       hint: [sources > 1 ? x.source : "", x.context ? t("ca.context", { n: window_(x.context) }) : "", price(x.cost), x.more ? t("ca.cost.more") : ""].filter(Boolean).join(" · ") });
     const size = n => ({ label: n === s.most ? t("ca.context.all", { n: window_(n) }) : window_(n), checked: n === s.context, run: () => { if (n !== s.context) choose({ context: n }); }, hint: n > s.context ? t("ca.context.more") : "" });
+    const level = l => { const on = l.id === (s.effort ?? ""); return { label: effort(l.id || "default"), checked: on, run: () => { if (!on) choose({ effort: l.id }); }, hint: l.more ? t("ca.effort.more") : "" }; };
     const sizes = m.sizes.includes(s.context) || !s.context ? m.sizes : [...m.sizes, s.context].sort((a, b) => a - b);
     return [{ label: t("ca.menu.model", { name: s.model ? s.label : t("ca.auto", { name: s.label }) }), icon: "sparkle", items: m.models.map(model), hint: price(m.models.find(x => x.inUse)?.cost) },
       ...(sizes.length ? [{ label: t("ca.context", { n: window_(s.context) }), icon: "book", items: sizes.map(size), hint: [t("ca.context.what"), share ? t("ca.context.full", { n: share }) : ""].filter(Boolean).join(" ") }] : []),
-      ...(s.effort ? [{ label: t("ca.effort", { name: effort(s.effort) }), icon: "dashboard", disabled: true, hint: t("ca.effort.what") }] : []),
+      ...(s.efforts ? [{ label: t("ca.effort", { name: effort(s.effort || "default") }), icon: "dashboard", hint: t("ca.effort.what"), items: s.efforts.map(level) }] : s.effort ? [{ label: t("ca.effort", { name: effort(s.effort) }), icon: "dashboard", disabled: true, hint: t("ca.effort.own") }] : []),
       ...(!$("used").hidden && !$("used").checkVisibility() ? ["-", { label: $("usedText").textContent, icon: "graph", disabled: true, hint: details().join(" ") }] : []),
       "-", { label: t("ca.menu.when"), icon: "info", disabled: true, hint: t("ca.menu.stays") }];
   }

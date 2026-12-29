@@ -1,10 +1,11 @@
 # Voice (`pkm.voice`, Preview)
 
 PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
-reads a reply or a note aloud. And you can **call** a Chat or a Chatroom room and talk, as on the phone.
+reads a reply or a note aloud. And you can **dictate**: click the microphone, and your words appear in the input. With an older PKM, which has no
+microphone there, you can **call** a Chat or a Chatroom room and talk, as on the phone.
 
-There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone is used only on the call page,
-during a call you started.
+There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone opens only when you click it, and you
+see that it is open.
 
 ## Set up
 
@@ -22,7 +23,7 @@ A sentence is never said by two computers.
 ## Languages
 
 Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. Choose by language; **Get it** shows the size and
-uses the model at once. They are in Talk too.
+uses the model at once. With an older PKM they are in Talk too.
 
 | Speaks | Download | |
 | --- | --- | --- |
@@ -47,7 +48,28 @@ and English mix (numbers in [DESIGN.md](DESIGN.md)).
 - **Understanding**: one is used at a time. Changing it works during a call.
 - Languages are recognized by script and by frequent words. Two or three words alone can be taken for English.
 
-## Talk: a call
+## Dictate
+
+Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of **What PKM understands**.
+
+1. Click the microphone in PKM Chat or in a room (or press Ctrl+Alt+V, on a Mac ⌥⌘V), and speak. The words appear where the cursor is, grey
+   until they are final. Pauses do not matter: it stays one text.
+2. Click again, or press Enter or Esc, to stop. Correct the text if you like. **Enter** then sends it, as always. Dictation never sends.
+
+- **Auto · 中 · EN**, beside the microphone while it listens: the language you speak. You can change it in the middle; what is written stays. The model for
+  Chinese and English understands both in any case: there it only chooses the voice for answers. The model for Japanese, Korean, Cantonese, Chinese and
+  English listens for the language you choose, and then understands the others less well.
+- **VS Code with PKM on another computer (Remote-SSH)**: the first time, PKM offers a small extension for the VS Code in front of you, PKM
+  Microphone. It asks you once for each server. What you say goes over VS Code's connection to PKM there and becomes text.
+- **VS Code on this computer** needs nothing more. macOS is not supported in VS Code yet.
+- **PKM in a browser**: the browser asks once. It works at localhost and over HTTPS.
+- It stops by itself after a minute of silence, when you leave the window or the Chat, and when the connection breaks.
+- With the model for many languages (Nemotron) the words come every half second. With the others the sentence is read again while it grows.
+- **Test the microphone** in Settings › Voice uses your browser's microphone.
+
+## Talk: a call (older PKM)
+
+A PKM without the microphone in its inputs (5.1.44 and older) shows the page Talk.
 
 1. **Talk** (or the microphone button in a Chat or a room, with a PKM version that has it). Choose a new Chat, a Chat or a room.
 2. **Talk** opens a page in your normal browser. VS Code gives no microphone to its own pages. With PKM on a server, VS Code forwards
@@ -66,7 +88,7 @@ and English mix (numbers in [DESIGN.md](DESIGN.md)).
 - **A voice approves nothing.** What needs your click in a Chat needs it in a call too, and waits in Needs You. A Chat set to
   *Allow All* cannot be called. What you allowed for good before ("do not ask again") stays allowed.
 - **Hands-free** is off at first: others in the room are heard too.
-- **At the top right** is the model behind the call, its effort (set by the model) and its context: how much of the conversation it sees. Click to
+- **At the top right** is the model behind the call, its effort (to be chosen with a PKM that offers it) and its context: how much of the conversation it sees. Click to
   change model or context. It counts from the next answer and stays in this Chat; new Chats of a call begin with your last choice. Only your click
   changes it, never a word that is said. In a room each member has its own model, so there you see the member's name.
 - Beside it: the length of the call, its tokens, and its Copilot credits when the model reports them. Point at them for the details. Closing the page hangs up after 20 seconds.
@@ -91,7 +113,7 @@ that button). Code, tables and formulas are named, not read. Links and markup ar
 
 ## What you should know
 
-- Sound is never stored. What you say in a call is stored as text, in the Chat or the room. Announcements are not stored. Sentences that look like they contain a key or a password are not said.
+- Sound is never stored. What you dictate is text in the input until you send or delete it; what you say in a call is stored as text, in the Chat or the room. Announcements are not stored. Sentences that look like they contain a key or a password are not said.
 - Anyone near your loudspeaker hears it.
 - Agents and other plugins cannot start a call, open the microphone, make PKM read a text, switch the voice on, or lift the silence.
 - The voice runs only while it is needed and ends one to two minutes later.

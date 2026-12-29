@@ -292,7 +292,8 @@ its own: it shows and changes the Chat's.
 
 - **Only the page's own message changes it** (`choose`, on the WebSocket that needs the one-time secret). What is heard goes to the Chat as a message
   and never comes here; there is no capability for agents or plugins.
-- **Effort is shown, not chosen**: it is the model's default, and PKM Chat has no setting for it yet.
+- **Effort** can be chosen where PKM Chat offers levels for the model (`models[].effort`); with an older one the model's own is shown. It belongs to one
+  model: another one begins with its own.
 - **How full**: what the last round of the last answer sent to the model, divided by the context in use. An answer with tools has several rounds; their sum
   would say too much.
 - **"All this model can"** stays that when the model changes, and a context larger than the new model's becomes its largest. `configure` cannot take
@@ -340,6 +341,114 @@ a call, and keeps nothing. The page gives the way out for each refusal: the site
 **No raw errors.** The call page gets a reason, never a text; Settings and Talk know a sentence for what is known and one for the rest. The exact
 error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
 there (both models share the runtime); it asks only when the size grew by more than 20 MB and a tenth.
+
+## Dictation: where the sound comes from
+
+He clicks the microphone in an input and it listens at once: no page, no dialog. Lines are of VS Code 1.143.0, commit `2d0b7506`.
+
+**a) A view in VS Code cannot have the microphone.** Tried in the real 1.90.0 and 1.143.0, with a fake device and automatic consent, also in a
+remote window: `NotAllowedError` in the webview, `SecurityError` in a sandboxed frame inside it with `allow="microphone *"`. Three links are missing, each enough:
+
+| Link | Where |
+| --- | --- |
+| the main process refuses `media` to every webview; only VS Code's own window has it | `src/vs/code/electron-main/app.ts` 261-299 |
+| the outer frame's `allow` has no microphone | `src/vs/workbench/contrib/webview/browser/webviewElement.ts` 428-432 |
+| the inner frame's neither | `src/vs/workbench/contrib/webview/browser/pre/index.html` 1047-1051 |
+
+**PKM in a browser: it works in the shell page.** PKM's real kernel and shell in Chrome for Testing 153: `getUserMedia` works there after the browser's one
+question (answered by the test); the kernel sends no Permissions-Policy. A plugin's view (sandboxed, no `allow`) gets `SecurityError`. That is what we want: the shell has the
+microphone, views only ask for it. Needs 127.0.0.1, localhost or HTTPS.
+
+**b) VS Code's own dictation gives nothing away.** It exists (`chat.speechToText`, `localTranscription`, a Nemotron model), but the only API is the *proposed*
+`speech.registerSpeechProvider` (`src/vscode-dts/vscode.proposed.speech.d.ts`): it brings speech *to* VS Code, only for extensions named in its
+product.json. `workbench.action.chat.toggleSpeechToText` writes into VS Code's Chat and returns nothing (`chatSpeechToTextActions.ts` 176-191);
+`workbench.action.editorDictation.start` writes into a text editor. Neither is a documented command. Not used.
+
+**c) A small part of PKM where he sits: yes.** VS Code's guide for remote extensions names exactly this: a companion extension with `extensionKind: ["ui"]`
+that has the device and offers commands. `clients/caffeinate-host` is one already. Tried with a real VS Code connected to a real VS Code server of the same
+build (both on this Linux machine):
+
+| | |
+| --- | --- |
+| the extension on the server installs the companion from its own folder with the documented `workbench.extensions.installExtension` | it lands on the *local* side, no dialog, no reload; usable after 1.9 and 4.8 s (machine busy). `extensionManagementService.ts` 327-337 and its electron-browser part, `installVSIXInServer` |
+| sound from the companion to the extension on the server, pieces of 30 ms | 1 to 2 ms p50, 5 to 151 ms p95; his network comes on top |
+| amount | 32 KB/s, 43 KB/s as base64 |
+| stop until the capture process is gone | 28 to 46 ms, once 268 ms |
+| from the start to the first sound | 0.8 to 2.0 s with `parec` and the test's sound server; not looked into, 0.03 to 0.16 s with the Windows library below |
+
+*Windows.* A library of 140 KB (Rust, WASAPI, 16 kHz mono from Windows' own converter) is loaded by a child process of `Code.exe` running as Node, which
+VS Code allows. Under Wine with a tone as the microphone, 3 runs each, the tone arrived right:
+
+| | open | first sound |
+| --- | --- | --- |
+| Node 22 for Windows | 16 to 20 ms | 27 to 31 ms |
+| the real Windows `Code.exe` 1.143.0 | 58 to 71 ms | 95 to 162 ms |
+
+*Why not a program of our own.* Today desktop programs share one switch in Windows and are not asked. Microsoft announced on 2026-12-17 that in the next
+months each will be asked for once, by the name of its signature, and that an unsigned helper is shown as "Unsigned App" and can be blocked by an
+administrator as a group. Nothing PKM ships is signed. In `Code.exe` the question should name Visual Studio Code, the program he clicked in; Microsoft writes
+that the program making the request counts, for a library inside it **this is concluded, not seen**. PowerShell would work too, but would ask as "Windows
+PowerShell" and must compile first. **A refusal is a refusal:** PKM says so with a button to Windows' settings (`ms-settings:privacy-microphone`) and never tries
+another way by itself.
+
+*While it is open* Windows shows a microphone in the taskbar. The companion also shows "Listening" in VS Code's status bar.
+*Linux:* `parec`, `pw-record` or `arecord`, the first that is there (`parec` tried). *macOS:* VS Code has the text for the question and the entitlement, so a child
+process should be asked for as Visual Studio Code. Not tried, nothing built: until then way d.
+
+*Through Portal ("Mine")* it would also work, but PKM and this plugin must run on the PC, be connected, and know at which PC he sits. The companion belongs to
+the window he clicked in.
+
+**d) One browser tab that stays: the last resort.** Chrome 153 without a debugger, fake device, another tab in front (`visibilityState: hidden`):
+60 s and, after six minutes hidden, 20 s and 10 s more were captured without a gap over 0.36 s, each start and stop sent from outside. So a tab need not be in
+front, and later clicks need no new one. The first sound came after 2.3 s (in front too), 0.1 s when started again soon; this machine has no sound card, so
+the 2.3 s have to be looked at on a real one. Chrome's Memory Saver may discard a tab that has rested for long; then a click must open it again. Edge was not tried.
+
+### The choice
+
+| Case | Way | First time | Later |
+| --- | --- | --- | --- |
+| VS Code on Windows, local | PKM's extension opens the microphone itself, the same library | nothing (later Windows' own question) | one click |
+| **VS Code on Windows, PKM on a server by Remote-SSH** | companion on the PC, sound through VS Code's connection to the recognizer on the server | one click on "Get it" in the input, then it listens | one click |
+| PKM in a browser | the shell page | the browser's question | one click |
+| the companion is forbidden (`extensions.allowed`), macOS for now | the tab of d | one click, the browser's question | one click while the tab is there |
+
+### How it is built
+
+```
+ input of a view ◀─words─ shell (ui-shell/speech.js) ◀─sound─ host: this window, or the companion on the PC
+ PKM.dictation   ─click─▶        │  ▲                          browser: this page (speech-browser.js)
+                          dictate.push / words
+                                 ▼  │
+                          pkm.voice: Dictation ─▶ the recognizer's process
+```
+
+- **Two extensions, not one with two kinds.** VS Code picks one place for an extension in a window: `pickExtensionHostKind` returns a single one
+  (`src/vs/workbench/services/extensions/electron-browser/nativeExtensionService.ts` 709-746). Both sides are needed at once. The code that records is
+  one file for both.
+- **Who can open it** is in `clients/microphone-host/README.md` of the PKM repository. In short: the window in front and just used, as VS Code on
+  the PC says; a token of the click that counts once; the user's yes for each server. Limit: PKM's extension on the server is trusted.
+- **Nothing is published.** The words are in the answers to `dictate.push`, so no other plugin hears of them. One request at a time keeps the order.
+- **No word is lost**: sound is kept from the click on while the model loads, and new sound waits while a sentence is being finished. Before, a
+  slow recognizer mixed two sentences and one disappeared; that could happen in a call too.
+- **Gain.** A microphone opened without a browser has no automatic gain. `core/gain.ts` follows the voice, at most 30 dB. Characters that differ from
+  the text at -30 dBFS (12 clips, hiss at -75, X-ASR): at -50 1.1 % without and 0.5 % with it, at -60 5.0 and 1.5 %. At -30 it changes 1.2 %.
+- **The language** reaches SenseVoice in 0.1 ms, without loading. With English chosen it reads Chinese badly: it follows the user, not a guess.
+- One source for the call too: 16 kHz, 16 bit, mono, with start, stop and level. Open there: PKM's own voice in the microphone. The browser removes
+  it; Windows does for "communications" where the device can. Else hands-free needs headphones.
+- **Hands-free joins phrases** (not built): a pause neither sends nor processes. Handed over once, when he is done, or after about 3 s of silence with a
+  visible countdown that ends when he speaks.
+
+**Tried in a real VS Code 1.143 connected to its real server, on one very busy Linux machine**, with the real recognizer (PKM:
+`framework/tests/real-vscode/microphone.mjs`): from "Get it" to the question 1.3 to 5.9 s, a later click listens after about 1 s, a broken connection closes
+the microphone after 4.4 s. Capture on Windows: the shipped files in the real `Code.exe` under Wine, first sound 0.8 to 1.2 s after the start (once
+1.9 s), with the start of the process.
+
+### Only his PC can show
+
+- the time to open his real microphone (a Bluetooth headset can take a second or more) and the way of the sound over his SSH connection;
+- what Windows shows in the taskbar and asks, and under which name; the exact error when the microphone is switched off;
+- whether his company's rules allow the companion and the library (they are not signed);
+- whether Windows removes PKM's own voice from the microphone.
 
 ## Open
 

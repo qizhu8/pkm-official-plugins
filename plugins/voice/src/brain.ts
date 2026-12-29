@@ -4,15 +4,18 @@
  */
 import type { PluginContext } from "@pkm/sdk";
 
-export interface Key { provider: string; id: string }
+/** `effort`: chosen for this model; without it the model works as it does by itself. */
+export interface Key { provider: string; id: string; effort?: string }
 /** What the user chose last, for the next new Chat. `context` is missing when it is all the model can. */
 export interface Wanted { model: Key | null; context?: number }
 export type Cost = { kind: "included" } | { kind: "times"; n: number } | { kind: "metered"; input: number; output: number; currency: string };
 export interface Choice { /** Null: PKM's Auto. */ key: Key | null; label: string; source: string; context: number | null; cost?: Cost; /** Known to cost more than the one in use. */ more?: boolean; inUse: boolean }
 export interface Setup {
   model: Key | null; /** Of Auto: the model it takes now. */ label: string;
-  /** The model's own: PKM Chat has no setting for it. */
+  /** The one chosen, else the model's own. */
   effort?: string;
+  /** What can be chosen, lowest first; only with a PKM Chat that has the setting, and not for Auto. */
+  efforts?: Array<{ /** Empty: as the model does by itself (it does not say how much that is). */ id: string; more: boolean }>;
   context: number | null; most: number | null; /** What the last answer sent to the model; `about`: PKM's estimate. */ used: number | null; about?: boolean;
 }
 const SIZES = [32_000, 64_000, 128_000, 200_000, 400_000, 1_000_000];
@@ -20,11 +23,13 @@ const FRESH_MS = 60_000;
 /** Smaller than this and PKM's own instructions hardly fit. */
 const LEAST = 16_000;
 
-interface Info { id: string; label?: string; contextWindow?: number; status?: string; capabilities?: { tools?: boolean; embeddings?: boolean; reasoning?: { default?: string | null } | null }; pricing?: { tier?: string; multiplier?: number; inputPerMillion?: number; outputPerMillion?: number; currency?: string } }
+interface Info { id: string; label?: string; contextWindow?: number; status?: string; capabilities?: { tools?: boolean; embeddings?: boolean; reasoning?: { default?: string | null } | null }; effort?: { levels: Array<{ id: string; moreCredits?: boolean }>; default?: string | null }; pricing?: { tier?: string; multiplier?: number; inputPerMillion?: number; outputPerMillion?: number; currency?: string } }
 interface Source { provider: string; models: Info[]; error?: unknown; description?: { label?: string; auth?: string; setup?: { state?: string } } }
 interface Known { list: Array<{ key: Key; source: string; info: Info }>; auto: Key | null; preferred: Key | null }
 const same = (a: Key | null | undefined, b: Key | null | undefined) => !!a && !!b && a.provider === b.provider && a.id === b.id;
 const positive = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+
+const offers = (info: Info | undefined, effort: string) => info?.effort?.levels.some(l => l.id === effort) === true;
 
 function costOf(info: Info): Cost | undefined {
   const p = info.pricing;
@@ -61,18 +66,20 @@ export class Brain {
     const [{ chat }, spent] = await Promise.all([this.ctx.call<any>("pkm.chat", "get", { chatId: id, light: true }), this.ctx.call<any>("pkm.chat", "performance", { chatId: id }).catch(() => null)]);
     // An answer with tools asks the model several times: the last time says how full it is.
     const last = (spent?.replies as any[] | undefined)?.findLast(r => r.rounds?.length)?.rounds.at(-1), real = last?.inputTokens;
-    return { model: chat.model?.provider && chat.model.id ? { provider: chat.model.provider, id: chat.model.id } : null, ...(positive(chat.contextWindow) ? { context: chat.contextWindow } : {}),
+    return { model: chat.model?.provider && chat.model.id ? { provider: chat.model.provider, id: chat.model.id, ...(chat.model.effort ? { effort: String(chat.model.effort) } : {}) } : null, ...(positive(chat.contextWindow) ? { context: chat.contextWindow } : {}),
       ...(positive(real) ? { used: real } : positive(last?.estimatedInputTokens) ? { used: last.estimatedInputTokens, about: true } : { used: null }) };
   }
   /** What a new Chat of a call begins with: the last choice here, else the last one in PKM Chat. */
   async forNew(): Promise<Wanted> {
     const w = this.wanted.get(), k = await this.models();
-    if (w && (!w.model || k.list.some(m => same(m.key, w.model)))) return w;
+    const there = w?.model && k.list.find(m => same(m.key, w.model));
+    if (w && (!w.model || there)) return { ...w, model: there ? { ...there.key, ...(w.model!.effort && offers(there.info, w.model!.effort) ? { effort: w.model!.effort } : {}) } : null };
     return { model: k.preferred && k.list.some(m => same(m.key, k.preferred)) ? k.preferred : null };
   }
   async setup(): Promise<Setup> {
     const [now, k] = await Promise.all([this.now(), this.models()]), key = now.model ?? k.auto, info = k.list.find(m => same(m.key, key))?.info, most = positive(info?.contextWindow) ? info.contextWindow : null;
-    return { model: now.model, label: info?.label ?? key?.id ?? "", ...(info?.capabilities?.reasoning?.default ? { effort: info.capabilities.reasoning.default } : {}),
+    const effort = now.model?.effort && offers(info, now.model.effort) ? now.model.effort : info?.effort?.default ?? info?.capabilities?.reasoning?.default;
+    return { model: now.model, label: info?.label ?? key?.id ?? "", ...(effort ? { effort } : {}), ...(now.model && info?.effort?.levels.length ? { efforts: [...(info.effort.default ? [] : [{ id: "", more: false }]), ...info.effort.levels.map(l => ({ id: l.id, more: l.moreCredits === true }))] } : {}),
       context: now.context ?? most, most, used: now.used, ...(now.about ? { about: true } : {}) };
   }
   async choices(): Promise<{ models: Choice[]; sizes: number[]; setup: Setup }> {
@@ -83,12 +90,17 @@ export class Brain {
       sizes: setup.most ? [...SIZES.filter(n => n < setup.most! * 0.95), setup.most] : [] };
   }
   /** The user's click. It counts from the next answer. */
-  async choose(p: { model?: unknown; context?: unknown }): Promise<void> {
+  async choose(p: { model?: unknown; effort?: unknown; context?: unknown }): Promise<void> {
     const k = await this.models(), now = await this.now(), windowOf = (key: Key | null) => k.list.find(m => same(m.key, key ?? k.auto))?.info.contextWindow ?? null, before = windowOf(now.model), change: { model?: Key | null; contextWindow?: number } = {};
     if (p.model !== undefined) {
       const raw = p.model as Partial<Key> | null, model = raw === null ? null : k.list.find(m => m.key.provider === raw.provider && m.key.id === raw.id)?.key;
       if (model === undefined) throw new Error("This model is not there any more.");
-      change.model = model;
+      // The model in use picked again keeps its effort; another one begins with its own.
+      change.model = same(model, now.model) ? now.model : model;
+    } else if (p.effort !== undefined) {
+      const info = k.list.find(m => same(m.key, now.model))?.info, effort = String(p.effort ?? "");
+      if (!now.model || effort && !offers(info, effort)) throw new Error("This model does not offer that.");
+      change.model = { provider: now.model.provider, id: now.model.id, ...(effort && effort !== info?.effort?.default ? { effort } : {}) };
     }
     const model = change.model === undefined ? now.model : change.model, most = windowOf(model);
     if (p.context !== undefined) {
