@@ -39,6 +39,8 @@ export async function speakText(ctx: PluginContext, synthesize: (p: { text: stri
   }
   const file = `automations/.files/voice-${createHash("sha256").update(`${p.voice ?? ""}\n${p.text}`).digest("hex").slice(0, 16)}.wav`;
   await ctx.call("pkm.root", "mkdir", { path: "automations/.files" }).catch(() => undefined);
-  await ctx.call("pkm.root", "writeBlob", { path: file, blob: made.blob });
+  // What is said lives in memory only; a file is made from a blob on the disk.
+  const kept = await ctx.blobs.create(await ctx.blobs.bytes(made.blob as never));
+  try { await ctx.call("pkm.root", "writeBlob", { path: file, blob: kept }); } finally { for (const b of [kept, made.blob]) await ctx.blobs.release(b as never).catch(() => undefined); }
   return { sound: file, seconds: Math.round(made.ms / 100) / 10, $changed: [file] };
 }

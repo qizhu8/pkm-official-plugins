@@ -9,7 +9,7 @@ import { actionsOf, fits, needsActions } from "../../../test-support/automations
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 function folder(files = {}) {
   const released = [];
-  return { files, released, ctx: { blobs: { bytes: async b => files[b.$blob], release: async b => { released.push(b.$blob); } },
+  return { files, released, ctx: { blobs: { bytes: async b => files[b.$blob] ?? new Uint8Array(4), create: async () => ({ $blob: "on disk" }), release: async b => { released.push(b.$blob); } },
     call: async (_c, method, p) => {
       if (method === "info") return { root: "/home/me/knowledge" };
       if (method === "readBlob") { if (!files[p.path]) throw new Error("not-found"); return { $blob: p.path }; }
@@ -43,6 +43,6 @@ test("a text becomes a sound file: the same text the same file", { skip: needsAc
   fits(card, a);
   assert.match(a.sound, /^automations\/\.files\/voice-[0-9a-f]{16}\.wav$/);
   assert.deepEqual([a.sound, a.seconds, a.$changed, said[0]], [b.sound, 1.4, [a.sound], { text: "All is well." }]);
-  assert.ok(f.files[a.sound]);
+  assert.deepEqual([f.files[a.sound], f.released.slice(0, 2)], [{ $blob: "on disk" }, ["on disk", "s"]], "what is only in memory cannot become a file");
   await assert.rejects(speakText(f.ctx, async () => { throw Object.assign(new Error("x"), { reason: "no-voice" }); }, { text: "x" }), /missing-program: Voice cannot speak yet/);
 });
