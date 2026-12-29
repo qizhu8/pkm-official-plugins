@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-beta.3
+
+- The progress of a download is in the row of the language you get, not in the one in use. A second one that fails says so.
+- The sentences on the pages are plainer.
+
 ## 0.3.0-beta.2
 
 - **Not so loud.** The volume begins at 60 % (also for you, if you never changed it), and all voices are about equally loud now: before, one could
