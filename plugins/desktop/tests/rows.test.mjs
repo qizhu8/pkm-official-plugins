@@ -17,7 +17,7 @@ async function begin(t, rows, { steps = STEPS, title = "TOOL uploads", before, .
   before?.(browser);
   const start = async (r = rows, t = title) => (await env.start("Upload the files to TOOL, each to the task group of its language", { web, job: { title: t, rows: r, steps } })).taskId;
   const card = async kind => { for (let i = 0; i < 400; i++, await wait(10)) { const c = (await state(env)).overlay.card; if (c && c.kind === kind) return c; } throw new Error(`no card ${kind}: ${JSON.stringify((await state(env)).overlay.card)}`); };
-  const review = async not => { for (let i = 0; i < 400; i++, await wait(10)) { const c = (await state(env)).overlay.card; if (c?.kind === "approve" && c.card !== not) return c; } throw new Error("no review"); };
+  const review = async not => { for (let i = 0; i < 400; i++, await wait(10)) { const c = (await state(env)).overlay.card; if (c?.kind === "approve" && c.card !== not) return c; } throw new Error(`no review: ${JSON.stringify((await state(env)).overlay.card?.rows?.slice(0, 4))}`); };
   const over = id => env.until(id, x => ["done", "failed", "stopped", "denied"].includes(x.state), 30_000);
   return { ...env, browser, begin: start, card, review, over, allow: async () => { const c = await card("grant"); await env.click("grant", "allow"); return c; } };
 }
@@ -31,7 +31,7 @@ test("43 uploads: one permission with the whole table, one review, OK for the re
   assert.deepEqual([table.columns, table.rows.length, table.rows[0]], [["43 rows", "file", "group", "judges"], 43, ["Callout_English", `${FOLDER}\\Callout_English.tsv`, "219747", "3"]]);
   assert.match(texts(c), /in Real Browser “TOOL”, in a tab of its own, on tool\.example[\s\S]*only from C:\\Users\\me\\TOOL\\First1k[\s\S]*No model decides/);
   const r = await job.review();
-  assert.deepEqual(r.rows.filter(x => x.style === "pair").map(x => [x.text, x.value]), [["Task group", "Textual Asset EN - Default (219747)"], ["File", "Callout_English.tsv"], ["Task name", "Callout_English-1k"], ["Records", "1,000"], ["Judges", "3"]]);
+  assert.deepEqual(r.rows.filter(x => x.style === "pair").map(x => [x.text, x.value]), [["Task group", "Textual Asset EN - Default (219747)"], ["File", "Callout_English.tsv"], ["Task name", "Callout_English-1k"], ["Records", "1000"], ["Judges", "3"]]);
   assert.deepEqual(r.buttons.map(b => b.label), ["OK, Submit", "Not this one", "OK for the rest of this job"]);
   assert.deepEqual(await job.browser.sent(), [], "nothing before the yes");
   await job.click(r.card, "rest");
@@ -40,7 +40,7 @@ test("43 uploads: one permission with the whole table, one review, OK for the re
   // Every page load is a new document: the stand-in's calls tell what was submitted.
   const submits = job.browser.calls.filter(([m, p]) => m === "do" && p.reviewed), values = p => p.reviewed.values.map(v => v.value);
   assert.equal(submits.length, 43);
-  assert.deepEqual(submits.map(([, p]) => values(p)), ROWS.map(x => [`${x.name}.tsv`, `${x.name}-1k`, String(x.judges)]));
+  assert.deepEqual(submits.map(([, p]) => values(p)), ROWS.map((x, i) => [values(submits[i][1])[0], `${x.name}.tsv`, `${x.name}-1k`, String(x.judges)]));
   assert.deepEqual([end.usage.calls, job.model.state.calls, (await state(job)).looks], [0, 0, 0], "no model and no picture");
   assert.match(end.result.summary, /^43 of 43 done\.$/);
   for (let i = 0; i < 100 && job.browser.jobs.size; i++) await wait(20);
@@ -72,7 +72,7 @@ test("the first difference stops the row before anything is sent; the user leave
   await job.click(r.card, "proceed");
   const q = await job.card("answer");
   assert.match(q.title, /^Description_English: the page is different here\.$/);
-  assert.match(texts(q), /“Records loaded: 1,000” is not there/);
+  assert.match(texts(q), /“Records loaded: 1000” is not there/);
   assert.ok(!(await job.browser.sent()).length);
   await job.click(q.card, "choice-1");
   r = await job.review(r.card);

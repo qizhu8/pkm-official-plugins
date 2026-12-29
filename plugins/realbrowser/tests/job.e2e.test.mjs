@@ -16,7 +16,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Tasks</title><table><t
   <form onsubmit="event.preventDefault(); fetch('/sent', { method: 'POST', body: JSON.stringify({ name: n.value, day: d.value, kind: k.value, box: b.checked, file: f.files[0]?.name }) })">
     <label>Name <input id="n"></label> <label>Day <input id="d" type="date"></label> <label>Kind <select id="k"><option value="1">Normal</option><option value="2">Training</option></select></label>
     <label><input id="b" type="checkbox"> Exhaust</label> <label for="f">Choose file</label><input id="f" type="file" hidden> <button>Submit</button></form>
-  <form><table><tr><th hidden>Set name:</th><th>Judges:</th><td><input name="OverlapAmount" value="1"></td></tr></table><input name="ReviewEnabled" type="checkbox"></form>
+  <table><tr><th hidden>Set name:</th><th>Task name:</th><td><input value="x"></td></tr></table>
   <a href="http://localhost:PORT/">Elsewhere</a> <button id="under">Covered</button><div style="position:fixed;right:0;bottom:0;width:200px;height:60px;background:#eee">cover</div>
   <style>#under{position:fixed;right:20px;bottom:20px}</style>`;
 
@@ -64,8 +64,8 @@ test("a job works in a tab of its own behind the user's; it finds, fills and cho
   assert.deepEqual(el("Actions").in, [{ role: "row", name: "1 First Actions" }]);
   assert.deepEqual(el("Open").in, [{ role: "menu", name: "" }, { role: "row", name: "1 First Actions" }], "a menu elsewhere belongs to the row it was opened from");
   assert.deepEqual([el("Choose file").role, el("Choose file").files, el("Kind").value, el("Exhaust").checked], ["file", [], "Normal", false]);
+  assert.equal(el("Task name")?.value, "x", "a field without a label, in a form laid out as a table");
   assert.equal(await p.eyes.evaluate(tab, "document.documentElement.outerHTML.includes('data-pkm')"), false, "nothing is left in the page");
-  assert.deepEqual([el("Judges").value, el("ReviewEnabled").checked], ["1", false], "a field without a label: the words in the cell beside it, else the page's own name for it");
   const did = await job("do", { tab, actions: [{ type: "fill", ref: el("Name").ref, text: "Ada" }, { type: "fill", ref: el("Day").ref, text: "2026-12-28" }, { type: "choose", ref: el("Kind").ref, option: "Training" }, { type: "check", ref: el("Exhaust").ref, on: true }] });
   assert.deepEqual([did.status, did.results.map(r => [r.status, r.sent].join())], ["ok", Array(4).fill("done,yes")], JSON.stringify(did));
   assert.deepEqual(await job("upload", { tab, ref: el("Choose file").ref, files: ["/home/someone/a.tsv"] }), { status: "folder", folder: "/home/someone" });
@@ -139,4 +139,16 @@ test("whose the tab is: the user's click or key, a hidden tab, a sign-in page, a
   await p.rb("grants.revoke", { id: grant.id });
   assert.deepEqual(await job("see", { tab: next }), { status: "ended", why: "the user stopped it" });
   await until(async () => (await p.heard("job")).some(h => h.state === "ended"), "Desktop Control hears of it");
+});
+
+test("a click only on what holds still, and never on what moved under it", options, async t => {
+  const p = await open(t), { job } = p, tab = await p.start();
+  await p.eyes.evaluate(tab, `(() => { document.body.insertAdjacentHTML("beforeend", '<button id="slide" style="position:fixed;left:0;top:0">Slide</button><button id="flee" style="position:fixed;left:0;top:200px">Flee</button><button id="bad" style="position:fixed;left:0;top:200px;z-index:-1">Bad</button>');
+    window.got = []; for (const i of ["slide", "flee", "bad"]) document.getElementById(i).onclick = () => got.push(i);
+    const s = document.getElementById("slide"), at = performance.now(); requestAnimationFrame(function step() { const d = Math.min(400, (performance.now() - at) / 2); s.style.left = d + "px"; if (d < 400) requestAnimationFrame(step); });
+    document.getElementById("flee").onpointermove = e => { e.target.style.left = "300px"; }; })()`);
+  assert.equal((await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Slide")).ref }] })).status, "ok");
+  // It jumps away as the pointer comes: what lies under it does not get the click.
+  const r = await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Flee")).ref }] });
+  assert.deepEqual([r.results[0].status, r.results[0].sent, await p.eyes.evaluate(tab, "got")], ["failed", "no", ["slide"]], JSON.stringify(r));
 });

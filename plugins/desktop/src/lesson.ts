@@ -105,7 +105,7 @@ export class Lesson {
         if (error.refused) return await this.task.itemEnds("failed", error.message) ? "done" : "over";
         return { text: `${error.message}. Done: ${this.row.done} of ${steps.length} steps. ${this.row.sent ? "The submit WAS pressed: never do it again; look whether it worked" : "The step that failed was not done; look at the page and go on from there"}` };
       }
-      if (this.row.sent) await this.row.settles();
+      if (this.row.sent) await this.row.settles(); else await this.row.rests();
       if (this.row.sent) text = "completed. The submit was pressed: look what the page says now, then call done with proof";
     }
     const k = Number(resume);

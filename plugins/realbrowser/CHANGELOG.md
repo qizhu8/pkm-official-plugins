@@ -15,6 +15,7 @@
   that agent only, and stops at once when you pause or end it. *Stop agents* in My browser stops it for that browser.
 - **Desktop Control can work through web pages** in a tab of its own behind yours, for one job you allowed. Your click or key in that tab stops it.
 - Enter or Space on a button is asked about like a click on it.
+- A job clicks only what holds still, so menus and dialogs that fade or slide in work; what moves away under a click does not pass it on to something else.
 - An agent cannot open one of your browsers through `pkm.computer` any more without your permission.
 - `cookies_get` and `downloads` no longer count as reading: they hand out sign-ins and files.
 

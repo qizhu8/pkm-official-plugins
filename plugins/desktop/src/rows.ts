@@ -76,6 +76,8 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** How long it is waited for what the first row had, before it counts as different. */
 const SETTLE_S = 8;
+/** Nothing changes any more: what is not there now does not come. */
+const STILL_MS = 2500;
 /** What an element is called, for the user and in the list. */
 const called = (e: Element) => clean(e.name || e.near || e.field, 120);
 
@@ -166,16 +168,16 @@ export class Row {
   }
 
   /** Looks until `so` gives something; null after `seconds`. The time in which the user has the tab does not count. */
-  private async until<T>(seconds: number, so: (page: Page) => T | null): Promise<{ page: Page; found: T } | null> {
-    let left = seconds * 1000;
+  private async until<T>(seconds: number, so: (page: Page) => T | null, still = Infinity): Promise<{ page: Page; found: T } | null> {
+    let left = seconds * 1000, quiet = 0;
     for (let page = this.fresh ?? await this.page(); ; page = await this.page()) {
       this.fresh = page;
       const found = so(page);
       if (found !== null) return { page, found };
-      if (left <= 0) return null;
+      if (left <= 0 || quiet >= still) return null;
       const from = Date.now(), r = await this.task.inPage(web => web.wait(Math.min(1000, Math.max(50, left))));
       if (this.task.final) throw new Over();
-      if (r) left -= Date.now() - from;
+      if (r) { left -= Date.now() - from; quiet = r.changed === false ? quiet + Date.now() - from : 0; }
     }
   }
 
@@ -190,7 +192,7 @@ export class Row {
 
   private async element(s: Step): Promise<{ page: Page; found: Element }> {
     let miss: Miss = { why: "none" };
-    const r = await this.until(s.id ? 1 : s.seconds ?? WAIT_S, p => { const e = this.look(p, s); if (isElement(e)) return e; miss = e; return null; });
+    const r = await this.until(s.id ? 1 : s.seconds ?? WAIT_S, p => { const e = this.look(p, s); if (isElement(e)) return e; miss = e; return null; }, this.learning || s.signs ? STILL_MS : undefined);
     if (r) { this.hit = r.found; return r; }
     throw new Different(fill(this.w[miss.why], { name: s.in && !s.signs ? `${s.name} (${s.in})` : s.name ?? s.id!, n: miss.n ?? 0 }));
   }
@@ -253,7 +255,7 @@ export class Row {
           const { found } = await this.element(s);
           if (s.do === "click") this.asColumn(t, t.name && hasHole(t.name) ? undefined : found.name, true);
           else this.asColumn(t, s.do === "fill" ? t.with : s.do === "choose" ? t.option : undefined);
-          if (s.do === "fill" && s.had && !same(valueOf(found), s.had)) await this.until(SETTLE_S, p => { const e = this.look(p, s); return isElement(e) && same(valueOf(e), s.had!) ? true : null; });
+          if (s.do === "fill" && s.had && !same(valueOf(found), s.had)) await this.until(SETTLE_S, p => { const e = this.look(p, s); return isElement(e) && same(valueOf(e), s.had!) ? true : null; }, STILL_MS);
           if (s.do === "fill" && this.learning && valueOf(found) && !same(valueOf(found), s.with!)) t.had = hole(valueOf(found), this.values);
           const done = await this.act(s.do === "fill" ? { type: "fill", ref: found.ref, text: s.with! } : s.do === "choose" ? { type: "choose", ref: found.ref, option: s.option! }
             : s.do === "check" ? { type: "check", ref: found.ref, on: s.on !== false } : { type: "click", ref: found.ref });
@@ -284,6 +286,11 @@ export class Row {
   worked(line: string, got?: string) {
     [this.answer, this.got, this.before] = [clean(line, 200), got ?? "", null];
     this.task.sending(false);
+  }
+  /** Until the page is still, at most a moment. */
+  async rests() {
+    for (let i = 0; i < 6; i++) { const r = await this.task.inPage(web => web.wait(250)); if (!r || r.changed === false) break; }
+    this.fresh = null;
   }
   /** After the submit: until the page says something else, and a moment longer. */
   async settles() {
@@ -335,7 +342,7 @@ export class Row {
       let { page, found } = await this.element(s);
       // A page may still be at it: what is not as it should be gets a moment.
       if (s.signs) {
-        const r = await this.until(SETTLE_S, p => { const e = this.look(p, s), l = isElement(e) ? review(s, p, e, say, this.values) : ""; return isElement(e) && typeof l !== "string" && !l.other ? { p, e } : null; });
+        const r = await this.until(SETTLE_S, p => { const e = this.look(p, s), l = isElement(e) ? review(s, p, e, say, this.values) : ""; return isElement(e) && typeof l !== "string" && !l.other ? { p, e } : null; }, STILL_MS);
         if (r) [page, found] = [r.found.p, r.found.e]; else ({ page, found } = await this.element(s));
       }
       const lines = read(page, found);
@@ -374,6 +381,8 @@ export class Row {
         // Changed after the yes, or the user has the tab: that yes is void.
         if (r.status === "changed") { round++; continue; }
         if (!("results" in r)) { kept = { lines: now, d, at }; round++; await this.page(); continue; }
+        // The button is another one by now (a page that draws itself anew): once more, for exactly the same lines.
+        if (r.status === "failed" && round < 2) { kept = { lines: now, d, at }; round++; continue; }
         throw new Different(r.status === "site" ? fill(this.w.site, { site: r.site ?? "?" }) : clean(r.results?.[0]?.error ?? r.status, 200));
       }
       if (!s.then) { this.before = text; return; }

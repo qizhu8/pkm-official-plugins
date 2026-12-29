@@ -10,7 +10,9 @@ import { find, put as putIn, type Signs } from "./signs.js";
 export interface Around { role: string; name: string }
 export interface Element { ref: string; role: string; name: string; value?: string; checked?: boolean; disabled?: boolean; files?: string[]; type?: string; in?: Around[];
   /** The page's own name for a field; the words beside it; its place among those of its kind in what surrounds it. */
-  field?: string; near?: string; at?: number }
+  field?: string; near?: string; at?: number;
+  /** It stands inside this other one, which has the same name. */
+  inside?: string }
 export interface Page { url: string; title: string; elements: Element[]; text: string; truncated?: boolean }
 
 export type Doing = "open" | "click" | "fill" | "choose" | "check" | "upload" | "press" | "expect" | "submit";
@@ -122,13 +124,23 @@ export const FITS: Partial<Record<Doing, (e: Element) => boolean>> = {
   click: e => !["heading", "dialog", "row", "form", "main", "navigation", "img"].includes(e.role),
 };
 
+/** A menu entry is often a link inside the entry, with the same name: one thing, not two. */
+export function one(found: Element[], all: Element[]): Element[] {
+  const outer = ["menuitem", "option", "listitem", "treeitem", "tab", "cell", "gridcell", "clickable"], inner = ["link", "button", "clickable"];
+  return found.filter(e => {
+    if (e.inside) return !found.some(o => o.ref === e.inside);
+    const before = all[all.indexOf(e) - 1];
+    return !(before && found.includes(before) && inner.includes(e.role) && outer.includes(before.role) && before.role !== e.role && flat(before.name) === flat(e.name));
+  });
+}
+
 export interface Miss { why: "none" | "several" | "disabled"; n?: number }
 /** The one element a step means, or why there is none. The whole name before a part of it. */
 export function locate(elements: Element[], want: { name: string; role?: string; in?: string }, doing: Doing = "click"): Element | Miss {
   const fits = FITS[doing === "submit" ? "click" : doing];
   const all = elements.filter(e => (!fits || fits(e)) && (!want.role || e.role === role(want.role)) && (!want.in || (e.in ?? []).some(a => within(`${a.role} ${a.name}`, want.in!))));
   const name = flat(want.name), exact = all.filter(e => flat(e.name) === name), found = exact.length ? exact : all.filter(e => within(e.name, want.name));
-  const usable = found.filter(e => !e.disabled);
+  const usable = one(found.filter(e => !e.disabled), elements);
   return usable.length === 1 ? usable[0] : usable.length > 1 ? { why: "several", n: usable.length } : found.length ? { why: "disabled" } : { why: "none" };
 }
 export const isElement = (e: Element | Miss): e is Element => "ref" in e;

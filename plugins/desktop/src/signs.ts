@@ -3,7 +3,7 @@
  * And how the values of one row of a table become its columns, so that what was done for one row is done for the others.
  */
 import type { Around, Element, Miss, Values } from "./routine.js";
-import { FITS, flat, within } from "./routine.js";
+import { FITS, flat, one, within } from "./routine.js";
 
 export interface Signs {
   role: string; name?: string;
@@ -23,13 +23,18 @@ const LEAST = 3;
 export function hole(t: string, values: Values): string {
   const cells = Object.entries(values).filter(([, v]) => v.trim()), whole = cells.filter(([, v]) => flat(v) === flat(t));
   if (whole.length) return `{${whole[0][0]}}`;
+  // As it is written in the table; only when nothing is, with other capitals: "north" is not the depot North.
+  const as = (exact: boolean) => replaced(t, cells, exact), exactly = as(true);
+  return exactly !== t ? exactly : as(false);
+}
+function replaced(t: string, cells: Array<[string, string]>, exact: boolean): string {
   let out = t;
   for (const [k, v] of cells.filter(([, v]) => v.trim().length >= LEAST).sort(([, a], [, b]) => b.length - a.length)) {
     if (!within(out, v)) continue;
     // Outside of what is a column already.
     out = out.split(/(\{[^{}]*\})/).map(part => {
       if (part.startsWith("{") || !within(part, v)) return part;
-      const at = part.toLowerCase().indexOf(v.trim().toLowerCase());
+      const at = exact ? part.indexOf(v.trim()) : part.toLowerCase().indexOf(v.trim().toLowerCase());
       return at < 0 ? part : `${part.slice(0, at)}{${k}}${part.slice(at + v.trim().length)}`;
     }).join("");
   }
@@ -82,10 +87,9 @@ export function find(elements: Element[], signs: Signs, values: Values, doing: k
   if (!all.length) return { why: "none" };
   const near = all.filter(x => all[0].n - x.n < CLEARLY);
   if (near.length > 1) {
-    // A link that is a menu entry is named twice, once inside the other.
-    const role = near.filter(x => x.e.role === signs.role);
-    if (role.length !== 1) return { why: "several", n: near.length };
-    return role[0].e.disabled ? { why: "disabled" } : role[0].e;
+    const left = one(near.map(x => x.e), elements);
+    if (left.length !== 1) return { why: "several", n: left.length };
+    return left[0].disabled ? { why: "disabled" } : left[0];
   }
   return all[0].e.disabled ? { why: "disabled" } : all[0].e;
 }

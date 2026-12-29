@@ -2,7 +2,7 @@
 <!-- A web tool like the one of the user's 43 uploads: a table, a menu for each row with a dangerous entry beside the right one, a
      dialog that loads, a file that is read, fields the page fills in by itself, and a Submit that costs money. -->
 <style>body{font:14px sans-serif;margin:20px}td,th{padding:4px 12px;border-bottom:1px solid #ccc;text-align:left}[role=menu]{position:absolute;background:#fff;border:1px solid #999;padding:4px;margin-left:80px}[role=menu] button{display:block;width:160px;text-align:left}
-dialog{border:1px solid #888;width:460px}dialog label{display:block;margin:8px 0}#toast{position:fixed;top:8px;right:8px;background:#dfd;padding:8px}</style>
+.box{border:1px solid #888;width:460px}.box label{display:block;margin:8px 0}#toast{position:fixed;top:8px;right:8px;background:#dfd;padding:8px}</style>
 <h1>Task groups</h1><table><thead><tr><th>TaskGroupID</th><th>Name</th><th>Market</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <div id="here"></div><div id="toast" hidden></div>
 <script>
@@ -18,11 +18,11 @@ document.addEventListener("click", e => {
     document.querySelector("[role=menu]")?.remove();
     const m = document.createElement("div");
     m.setAttribute("role", "menu"); m.setAttribute("aria-label", `Actions of ${id}`);
-    m.innerHTML = `<button role="menuitem">View Tasks</button><button role="menuitem" data-up="${id}">Upload Task</button><button role="menuitem" data-del="${id}">Delete</button>`;
+    m.innerHTML = `<li role="menuitem"><a href="#">View Tasks</a></li><li role="menuitem" data-up="${id}">Upload Task</li><li role="menuitem"><a href="#" data-del="${id}">Delete</a></li>`;
     e.target.after(m);
   } else if (e.target.dataset?.up) {
     const s = document.createElement("div");
-    s.innerHTML = ["Normal", "RTA", "Training"].map(k => `<button role="menuitem" data-kind="${k}" data-of="${e.target.dataset.up}">${k}</button>`).join("");
+    s.innerHTML = ["Normal", "RTA", "Training"].map(k => `<li role="menuitem"><a href="#" data-kind="${k}" data-of="${e.target.dataset.up}">${k}</a></li>`).join("");
     e.target.after(s);
   } else if (e.target.dataset?.del) window.sent.push({ deleted: e.target.dataset.del });
   else if (e.target.dataset?.kind) { document.querySelector("[role=menu]").remove(); wait(60, () => dialog(e.target.dataset.of, e.target.dataset.kind)); }
@@ -30,10 +30,14 @@ document.addEventListener("click", e => {
 });
 function dialog(id, kind) {
   const [, name] = GROUPS.find(g => g[0] === id);
-  here.innerHTML = `<dialog open aria-label="Upload ${kind} task"><h2>Upload ${kind} task</h2><p>Task group: ${name} (${id})</p><label>Choose File <input type="file"></label><p id="read"></p>
-    <label>Task name <input id="task"></label><label>How many judges <input id="judges" type="number" value="32"></label><label>Priority <input value="1000"></label><label><input type="checkbox" checked> Exhaust</label><p id="line">Every HIT will be judged by 32 judges</p><button id="go">Submit</button><button id="no">Cancel</button></dialog>`;
-  const d = $("dialog");
-  d.querySelector("input[type=file]").onchange = e => { const f = e.target.files[0]; $("#read").textContent = "Reading the file…"; wait(40, () => { $("#read").textContent = `Records loaded: ${window.odd[f.name] ?? "1,000"}`; $("#task").value = f.name.replace(/\.tsv$/, ""); }); };
+  const line = (head, cell) => `<tr><th>${head}</th><td>${cell}</td></tr>`;
+  here.innerHTML = `<div role="dialog" aria-label="Upload ${kind} task" class="box"><button>close</button><form onsubmit="return false"><h3>Checklist</h3><table>${line("✖", "Guideline uploaded")}</table><table>
+    ${line("Task group:", `<div><select name="TaskGroupID"><option value="${id}">${name} (${id})</option></select></div>`)}${line("Task file:", '<input type="file" name="File">')}
+    <tr hidden><th>Set name:</th><td><input name="SetName"></td></tr>${line("Task name:", '<input id="task" name="TaskName">')}${line("Records loaded:", '<span id="read"></span>')}</table><h3>Task options</h3><table>
+    ${line("Priority:", '<input value="1000">')}${line("Exhaust:", '<input type="checkbox" checked>')}${line("Overlap type:", '<label><input type="radio" name="o" checked> Normal</label> <label><input type="radio" name="o"> Unbounded</label>')}
+    ${line("Percent of hits", '<input value="100"> %')}${line("How many judges", '<input id="judges" value="1">')}</table><p id="line">Every HIT will be judged by a single judge</p><button type="button" id="no">Cancel</button><button type="submit" id="go">Submit</button></form></div>`;
+  const d = $("[role=dialog]");
+  d.querySelector("input[type=file]").onchange = e => { const f = e.target.files[0]; $("#read").textContent = "Reading the file…"; wait(40, () => { $("#read").textContent = window.odd[f.name] ?? "1000"; $("#task").value = f.name.replace(/\.tsv$/, ""); }); };
   $("#judges").oninput = e => { $("#line").textContent = `Every HIT will be judged by ${e.target.value} judges`; };
   $("#no").onclick = () => { here.innerHTML = ""; };
   $("#go").onclick = () => {
