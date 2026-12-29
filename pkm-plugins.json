@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 50,
+  "sequence": 51,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1303,6 +1303,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "18c5e03a677f6e9e8ee14fe00afd1553e210876eba1cd6e1b6e552c0986a446d",
+            "size": 238441,
+            "path": "artifacts/pkm.voice-0.3.0-beta.2.tgz"
+          },
+          "manifestSha256": "2a599bdb7579a42980e957082b909a03202d0f0ddd59d53400ecbed745f82b15",
+          "changelog": "- **Not so loud.** The volume begins at 60 % (also for you, if you never changed it), and all voices are about equally loud now: before, one could\n  be 10 dB louder than the next. The volume counts in calls too.\n- **Hear what you change**: after moving the volume or the speed, or choosing a voice, PKM says one short sentence.\n- **Test the microphone**, in Settings › Voice and before a call: choose it, see how loud you are, say a sentence, read what PKM understood, hear\n  yourself once. When nothing arrives, it says why and where to change it. In a call a small bar shows that PKM hears you.\n- PKM offers once, in one sentence, to tell you when something needs you or is finished.\n- **Downloads start on Windows and macOS** from PKM's Set up too: it could show the size for another kind of computer, and then nothing began.\n  A size that is about right needs no new question. When the network or the company blocks the download, PKM says so.",
+          "publishedAt": "2026-12-29T03:28:11.017Z"
+        },
+        {
           "version": "0.3.0-beta.1",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1825,6 +1843,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.2",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.2"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.2"
+        },
+        {
           "version": "1.3.0-beta.1",
           "channel": "prerelease",
           "plugins": {
@@ -1856,5 +1882,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T02:46:22.009Z"
+  "generatedAt": "2026-12-29T03:28:11.017Z"
 }
