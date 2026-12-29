@@ -976,10 +976,275 @@
         "minimum": 1,
         "maximum": 300
       }
+    ],
+    "automations": [
+      {
+        "card": {
+          "name": "search_web",
+          "title": {
+            "en": "Search the web",
+            "zh-hans": "搜索网页"
+          },
+          "about": {
+            "en": "In a browser you see. You are asked once.",
+            "zh-hans": "在您能看到的浏览器中搜索。只需允许一次。"
+          },
+          "version": "1.0",
+          "when": "Use this to find web pages about something. It searches in a browser the user sees and only reads.",
+          "asks": [
+            "look it up on the web",
+            "上网查一下",
+            "find pages about it"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "question"
+            ],
+            "properties": {
+              "question": {
+                "type": "string",
+                "maxLength": 300,
+                "description": "A few words, as you would type them",
+                "minLength": 1,
+                "title": "question",
+                "titles": {
+                  "zh-hans": "问题"
+                }
+              },
+              "limit": {
+                "type": "integer",
+                "default": 10,
+                "minimum": 1,
+                "maximum": 20,
+                "description": "At most so many pages",
+                "title": "how many",
+                "titles": {
+                  "zh-hans": "数量"
+                }
+              },
+              "newer": {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ],
+                "default": "any",
+                "names": {
+                  "any": {
+                    "zh-hans": "不限"
+                  },
+                  "day": {
+                    "zh-hans": "一天"
+                  },
+                  "week": {
+                    "zh-hans": "一周"
+                  },
+                  "month": {
+                    "zh-hans": "一个月"
+                  },
+                  "year": {
+                    "zh-hans": "一年"
+                  }
+                },
+                "description": "How old a page may be",
+                "title": "not older than",
+                "titles": {
+                  "zh-hans": "不早于"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "results",
+              "found"
+            ],
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "title",
+                    "link"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "link": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "title": "results",
+                "titles": {
+                  "zh-hans": "结果"
+                }
+              },
+              "found": {
+                "type": "boolean",
+                "title": "found",
+                "titles": {
+                  "zh-hans": "是否找到"
+                }
+              }
+            }
+          },
+          "effects": [
+            "read"
+          ],
+          "again": "safe",
+          "runs": {
+            "longest": 120
+          },
+          "examples": [
+            {
+              "inputs": {
+                "question": "dinghy length"
+              },
+              "output": {
+                "results": [
+                  {
+                    "title": "Dinghy",
+                    "link": "https://example.com/dinghy",
+                    "text": "Three metres."
+                  }
+                ],
+                "found": true
+              }
+            }
+          ]
+        },
+        "calls": {
+          "capability": "pkm.realbrowser",
+          "method": "automations.search_web",
+          "tool": "web_search"
+        }
+      },
+      {
+        "card": {
+          "name": "read_web_page",
+          "title": {
+            "en": "Read a web page",
+            "zh-hans": "读取网页"
+          },
+          "about": {
+            "en": "Its main text. The page closes again by itself.",
+            "zh-hans": "网页的主要内容。读完后网页会自动关闭。"
+          },
+          "version": "1.0",
+          "when": "Use this to get the main text of one web page. It opens in the user's browser and closes again.",
+          "asks": [
+            "what does this page say",
+            "读一下这个网页",
+            "get the text of the article"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "address"
+            ],
+            "properties": {
+              "address": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "https://…",
+                "minLength": 1,
+                "title": "address",
+                "titles": {
+                  "zh-hans": "网址"
+                }
+              },
+              "longest": {
+                "type": "integer",
+                "default": 20000,
+                "minimum": 500,
+                "maximum": 20000,
+                "description": "The text is cut there",
+                "title": "longest (characters)",
+                "titles": {
+                  "zh-hans": "最长（字符）"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "title",
+              "address"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "title": "text",
+                "titles": {
+                  "zh-hans": "正文"
+                }
+              },
+              "title": {
+                "type": "string",
+                "title": "title",
+                "titles": {
+                  "zh-hans": "标题"
+                }
+              },
+              "address": {
+                "type": "string",
+                "title": "address",
+                "titles": {
+                  "zh-hans": "网址"
+                }
+              }
+            }
+          },
+          "effects": [
+            "read"
+          ],
+          "again": "safe",
+          "runs": {
+            "longest": 120
+          },
+          "examples": [
+            {
+              "inputs": {
+                "address": "https://example.com"
+              },
+              "output": {
+                "text": "This domain is for examples.",
+                "title": "Example Domain",
+                "address": "https://example.com/"
+              }
+            }
+          ]
+        },
+        "calls": {
+          "capability": "pkm.realbrowser",
+          "method": "automations.read_web_page"
+        }
+      }
     ]
   },
   "files": {
-    "dist/index.js": "1e0f8d3392397321f63ca99724cf646407196aa8a1a1e4097ff791da6e7421b9",
+    "dist/index.js": "1ae4f970abcdb04fa77b1453f07e6c63fb0c6f62bf693169e5e21ad008c00378",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",

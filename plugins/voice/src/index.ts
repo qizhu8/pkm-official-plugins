@@ -8,6 +8,7 @@
  */
 import { definePlugin, isLocalUser, PkmCallError, SetupError, setupProvider, type CallInfo, type Localized, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { type ChatParams, modelError } from "@pkm/sdk/contracts/model";
+import { speakText, transcribeAudio } from "./automations.js";
 import { Dictation, type Expect, expectOf } from "./dictation.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -68,6 +69,7 @@ export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) |
 let options: Options = {};
 /** For tests. */
 export const useOptions = (o: Options) => { options = o; };
+export { speakText, transcribeAudio } from "./automations.js";
 export { Announcer, within } from "./core/announcer.js";
 export { firstSentence, joined, secret, toRead } from "./core/brief.js";
 export { codeOf, languageOf, speaksLanguage, voiceLanguage, weigh } from "./core/language.js";
@@ -812,24 +814,29 @@ async function hearStream(s: Service, call: CallInfo) {
   } finally { ear.close(); }
 }
 
+/** `{ text, lang?, voice?, speed? }` → `{ blob, mime, rate, ms, voice }`. `voice`: an id from `voices`; the answer names who really spoke: another one while the graphics card is busy, or when that person does not speak the language. */
+async function synthesize(p: unknown, ctx: PluginContext, call: CallInfo) {
+  const a = (p ?? {}) as Params, text = str(a.text, 5001).trim();
+  if (!text || text.length > 5000) throw new PkmCallError("failed", "text: 1 to 5000 characters", "invalid");
+  if (a.format !== undefined && a.format !== "wav") throw new PkmCallError("failed", "format: wav", "invalid");
+  const s = await serviceOf(ctx), hint = typeof a.lang === "string" && /^[a-z]{2,3}(?:[-_]|$)/i.test(a.lang) ? codeOf(a.lang) : languageOf(text), { sentences } = toRead(text, undefined, hint), sounds: Pcm[] = [];
+  for (const sentence of sentences) { if (call.signal?.aborted) throw new PkmCallError("cancelled", "cancelled"); sounds.push(await s.synth(sentence, voiceLanguage(sentence, hint), typeof a.speed === "number" ? Math.min(2, Math.max(0.6, a.speed)) : 1, str(a.voice, 300) || undefined).catch(error => { throw error instanceof NoVoice ? new PkmCallError("failed", `${error.message} Get one in Settings › Voice.`, "no-voice") : error; })); }
+  if (!sounds.length) throw new PkmCallError("failed", "There is nothing to say in this text.", "nothing");
+  // Two system voices may have two rates (Chinese and English): the first one's counts, the others are fitted.
+  const rate = sounds[0].rate, by = sounds[0].voice, whole = { pcm: Buffer.concat(sounds.map(x => x.rate === rate ? x.pcm : resample(x, rate))), rate };
+  const blob = await ctx.blobs.create(toWav(whole), { memory: true, ttlMs: 60_000 }).catch(() => ctx.blobs.create(toWav(whole)));
+  return { blob, mime: "audio/wav", rate, ms: Math.round(msOf(whole)), ...(by ? { voice: by } : {}) };
+}
+
 export default definePlugin({
   async activate(ctx) { await serviceOf(ctx); },
   async deactivate(ctx?: PluginContext) { for (const [dir, s] of services) if (!ctx || dir === ctx.dataDir) { services.delete(dir); await s.dispose(); } },
   capabilities: {
     "pkm.speech": {
-      /** `{ text, lang?, voice?, speed? }` → `{ blob, mime, rate, ms, voice }`. `voice`: an id from `voices`; the answer names who really spoke: another one while the graphics card is busy, or when that person does not speak the language. */
-      async synthesize(p, ctx, call) {
-        const a = (p ?? {}) as Params, text = str(a.text, 5001).trim();
-        if (!text || text.length > 5000) throw new PkmCallError("failed", "text: 1 to 5000 characters", "invalid");
-        if (a.format !== undefined && a.format !== "wav") throw new PkmCallError("failed", "format: wav", "invalid");
-        const s = await serviceOf(ctx), hint = typeof a.lang === "string" && /^[a-z]{2,3}(?:[-_]|$)/i.test(a.lang) ? codeOf(a.lang) : languageOf(text), { sentences } = toRead(text, undefined, hint), sounds: Pcm[] = [];
-        for (const sentence of sentences) { if (call.signal?.aborted) throw new PkmCallError("cancelled", "cancelled"); sounds.push(await s.synth(sentence, voiceLanguage(sentence, hint), typeof a.speed === "number" ? Math.min(2, Math.max(0.6, a.speed)) : 1, str(a.voice, 300) || undefined).catch(error => { throw error instanceof NoVoice ? new PkmCallError("failed", `${error.message} Get one in Settings › Voice.`, "no-voice") : error; })); }
-        if (!sounds.length) throw new PkmCallError("failed", "There is nothing to say in this text.", "nothing");
-        // Two system voices may have two rates (Chinese and English): the first one's counts, the others are fitted.
-        const rate = sounds[0].rate, by = sounds[0].voice, whole = { pcm: Buffer.concat(sounds.map(x => x.rate === rate ? x.pcm : resample(x, rate))), rate };
-        const blob = await ctx.blobs.create(toWav(whole), { memory: true, ttlMs: 60_000 }).catch(() => ctx.blobs.create(toWav(whole)));
-        return { blob, mime: "audio/wav", rate, ms: Math.round(msOf(whole)), ...(by ? { voice: by } : {}) };
-      },
+      // Actions of PKM's Recipes (`contributes.automations`, automations.ts).
+      "automations.transcribe_audio": async (p, ctx) => transcribeAudio(ctx, { transcribe: async wav => (await serviceOf(ctx)).transcribe(wav) }, p as { sound: string }),
+      "automations.speak_text": async (p, ctx, call) => speakText(ctx, async a => await synthesize(a, ctx, call) as never, p as { text: string; voice?: string }),
+      synthesize,
       /** `{ blob | base64 }` (WAV, 16 bit, at most ten minutes) → `{ text, ms, tookMs }`; as a duplex call: 16 kHz mono 16-bit sound in, NDJSON `{ ev: "start" | "partial" | "final", text? }` out. */
       async transcribe(p, ctx, call) {
         const a = (p ?? {}) as Params, s = await serviceOf(ctx);

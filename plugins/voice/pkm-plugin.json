@@ -56,6 +56,10 @@
       "pkm.chatroom": {
         "major": 1,
         "optional": true
+      },
+      "pkm.root": {
+        "major": 1,
+        "optional": true
       }
     }
   },
@@ -498,6 +502,193 @@
         "authorizes": true,
         "mcpDeferred": true
       }
+    ],
+    "automations": [
+      {
+        "card": {
+          "name": "transcribe_audio",
+          "title": {
+            "en": "Write down speech",
+            "zh-hans": "语音转文字"
+          },
+          "about": {
+            "en": "Turns a recording into text, on this computer.",
+            "zh-hans": "在本机把录音转成文字。"
+          },
+          "version": "1.0",
+          "when": "Use this to turn a recording (WAV) from the PKM folder into text, on this computer.",
+          "asks": [
+            "write down this recording",
+            "把录音转成文字",
+            "transcribe the meeting"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sound"
+            ],
+            "properties": {
+              "sound": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "A WAV file in your PKM folder, at most ten minutes",
+                "minLength": 1,
+                "kind": "audio",
+                "title": "sound",
+                "titles": {
+                  "zh-hans": "声音"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "seconds"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "title": "text",
+                "titles": {
+                  "zh-hans": "文本"
+                }
+              },
+              "seconds": {
+                "type": "number",
+                "title": "length (s)",
+                "titles": {
+                  "zh-hans": "时长（秒）"
+                }
+              }
+            }
+          },
+          "effects": [
+            "read",
+            "use-gpu"
+          ],
+          "again": "safe",
+          "pure": true,
+          "runs": {
+            "longest": 900
+          },
+          "examples": [
+            {
+              "inputs": {
+                "sound": "recordings/monday.wav"
+              },
+              "output": {
+                "text": "We ship on Friday.",
+                "seconds": 4.2
+              }
+            }
+          ]
+        },
+        "calls": {
+          "capability": "pkm.speech",
+          "method": "automations.transcribe_audio"
+        }
+      },
+      {
+        "card": {
+          "name": "speak_text",
+          "title": {
+            "en": "Say it aloud",
+            "zh-hans": "朗读文本"
+          },
+          "about": {
+            "en": "Turns a text into a sound you can play.",
+            "zh-hans": "把文字变成可以播放的声音。"
+          },
+          "version": "1.0",
+          "when": "Use this to turn a text into speech: a sound file that can be played.",
+          "asks": [
+            "read this aloud",
+            "把这段话读出来",
+            "make audio of the summary"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 5000,
+                "description": "What is said",
+                "minLength": 1,
+                "title": "text",
+                "titles": {
+                  "zh-hans": "文本"
+                }
+              },
+              "voice": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Empty: the one you chose in Settings › Voice",
+                "kind": "voice",
+                "default": "",
+                "title": "voice",
+                "titles": {
+                  "zh-hans": "声音"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sound",
+              "seconds"
+            ],
+            "properties": {
+              "sound": {
+                "type": "string",
+                "kind": "audio",
+                "title": "sound",
+                "titles": {
+                  "zh-hans": "声音"
+                }
+              },
+              "seconds": {
+                "type": "number",
+                "title": "length (s)",
+                "titles": {
+                  "zh-hans": "时长（秒）"
+                }
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "safe",
+          "runs": {
+            "longest": 600
+          },
+          "examples": [
+            {
+              "inputs": {
+                "text": "All is well."
+              },
+              "output": {
+                "sound": "automations/.files/voice-1f0c.wav",
+                "seconds": 1.4
+              }
+            }
+          ]
+        },
+        "calls": {
+          "capability": "pkm.speech",
+          "method": "automations.speak_text"
+        }
+      }
     ]
   },
   "files": {
@@ -511,7 +702,7 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "277f8124123c5a0bc8a1219bb9ce21c85b52aebb8907ce81cf7866e6099a7c65",
-    "dist/index.js": "8d5ed6b6268f60e44c057599a94e79acbcdef315d070ae1327d0fc9256fa7cd4",
+    "dist/index.js": "63974442ad6676e82e87780696b96f1e3675a3d91698321855db12d6095b4ae6",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
     "ui/app.js": "be987b29b5b0caadee70ace957c2eae7b3e46817c9cd0c39e8d60413a50f8b7b",
     "ui/call-ask.js": "34a6d6676282a1598f76867eb1dad6b46cc9f3bae6793cff2c0685303a7ea6f6",

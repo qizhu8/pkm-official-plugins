@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- **Voice as steps of a Recipe** (PKM 5.1.54 and later, page Automation): *Write down speech* turns a recording of your PKM folder into text, *Say it aloud* turns a text into a
+  sound. Both on this computer.
+
 ## 0.4.0-beta.7
 
 **Your other computer listens and speaks for this one**
