@@ -13,7 +13,7 @@ export function jobPage(classify: typeof classifyElement) {
   if (g.__pkmJob) return g.__pkmJob;
   // Another document has other numbers: one from the page before never means something in this one.
   const doc = Math.random().toString(36).slice(2, 7), byRef = new Map<string, WeakRef<Element>>(), refs = new WeakMap<Element, string>();
-  let count = 0, changes = 0, seen = 0, woken: (() => void) | null = null;
+  let armed: { of: Element[]; missed: boolean; until: number } | null = null, count = 0, changes = 0, seen = 0, woken: (() => void) | null = null;
   const refOf = (e: Element) => { let r = refs.get(e); if (!r) { r = `e${doc}${++count}`; refs.set(e, r); byRef.set(r, new WeakRef(e)); } return r; };
   const at = (ref: string) => { const e = byRef.get(ref)?.deref(); return e?.isConnected ? e : null; };
   const flat = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
@@ -95,6 +95,12 @@ export function jobPage(classify: typeof classifyElement) {
     return null;
   };
 
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) addEventListener(type, e => {
+    if (!armed || !e.isTrusted || Date.now() > armed.until) return;
+    // Judged where it is pressed: a menu may close, or something may open, before it is let go.
+    if (type === "pointerdown") armed.missed = !e.composedPath().some(x => armed!.of.includes(x as Element)) && !armed.of.some(x => { for (let q: Element | null = e.target as Element; q; q = up(q)) if (q === x) return true; return false; });
+    if (armed.missed) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
   new MutationObserver(() => { changes++; woken?.(); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   return g.__pkmJob = {
     see(limit: number) {
@@ -127,6 +133,10 @@ export function jobPage(classify: typeof classifyElement) {
       if (!hits(e, p)) return { why: "something covers it" };
       return { ...p, name, risk };
     },
+    /** For the click that comes now: should the page move under it, whatever else it falls on does not get it. */
+    arm(ref: string) { const e = at(ref); if (e) armed = { of: [e, ...(e as HTMLInputElement).labels ?? []], missed: false, until: Date.now() + 5000 }; },
+    /** Whether it fell on something else. */
+    missed() { const m = !!armed?.missed; armed = null; return m; },
     /** Ready to be typed into: focused, with everything in it selected. `set`: done already (dates and the like). */
     ready(ref: string, text: string): { why?: string; set?: boolean } {
       const e = at(ref) as HTMLInputElement | null;

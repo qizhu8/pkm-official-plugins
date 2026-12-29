@@ -38,7 +38,7 @@ export async function fakeRealBrowser(t, { html = HTML } = {}) {
   /** What is asked before anything is done. */
   const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : fake.state === "login" ? { status: "handoff", kind: "login" } : { status: fake.state };
   const method = (name, fn) => async (p = {}, ctx, info) => { fake.context = ctx; calls.push([name, p, info.origin ?? null]); await fake.before[name]?.(p); return fn(p, info); };
-  const read = values => Promise.all(values.map(async v => ({ ref: v.ref, value: await fake.page.evaluate(r => { const e = document.querySelector(`[data-ref="${r}"]`); return !e ? null : e.type === "checkbox" ? String(e.checked) : e.type === "file" ? [...e.files].map(f => f.name).join(", ") : e.value; }, v.ref) })));
+  const read = values => Promise.all(values.map(async v => ({ ref: v.ref, value: await fake.page.evaluate(r => { const e = document.querySelector(`[data-ref="${r}"]`); return !e ? null : e.type === "checkbox" ? String(e.checked) : e.type === "file" ? [...e.files].map(f => f.name).join(", ") : e.tagName === "SELECT" ? e.selectedOptions[0]?.text ?? "" : e.value; }, v.ref) })));
   const api = {
     windows: method("windows", () => ({ windows: [{ window: "w-tool", browser: "TOOL", title: "Task groups", pid: 41, tabs: [{ tab: "own", url: `https://${SITE}/`, title: "Task groups", active: true, hidden: false }] }] })),
     begin: method("begin", (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); jobs.set(p.job, { ...p, who: info.origin ?? info.actor }); return { who: { actor: info.origin ?? info.actor }, windows: [{ window: "w-tool", browser: "TOOL" }] }; }),

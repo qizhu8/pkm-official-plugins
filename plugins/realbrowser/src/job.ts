@@ -45,6 +45,8 @@ interface Job {
   allowed: boolean; until: number; ended: string | null; tabs: Map<string, JobTab>; used: Set<string>; turn: Promise<unknown>;
 }
 
+/** How long an element may still move, fade in or be covered before a click on it is given up. Nothing is sent meanwhile. */
+const SETTLE_MS = 3000, STEADY_MS = 40;
 const DESKTOP = "pkm.desktop", WAITS_MS = 30 * 60_000, FIRST_MS = 90_000, MOST_MS = 120_000, WORLD = "pkm-job", WATCH = "pkm-user";
 const fail = (code: string, words: string) => Object.assign(new Error(`${code}: ${words}`), { code });
 const hostOf = (url: string) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host.toLowerCase() : null; } catch { return null; } };
@@ -340,6 +342,8 @@ export class Jobs {
           if (said) { if (said.status !== "review") results[index] = { status: "failed", sent: "no" }; return answer(said.status, said); }
           results[index] = { status: "done", sent: step.sent };
         } catch (error) {
+          // A yes that was not used still counts for the same values.
+          if (step.sent === "no" && reviewed) job.used.delete(reviewed.id);
           // Nothing was done at all: say whose the tab is.
           if (step.sent === "no" && index === 0 && this.stopped(job, tab)) throw error;
           results[index] = { status: "failed", sent: step.sent, error: words(error) };
@@ -359,12 +363,25 @@ export class Jobs {
     const send = async (work: () => Promise<unknown>) => { now(); step.sent = "unknown"; await work(); step.sent = "yes"; };
     const expect = (x: { x?: number; y?: number; key?: string }) => { t.expected.push({ ...x, until: Date.now() + 5000 }); };
     const click = async (at: Aim) => {
+      await page("arm", ref);
       expect(at);
       const b = { x: at.x, y: at.y, button: "left", clickCount: 1 };
       // All at once: a press is never left without its release, and in the background a move by itself is answered only after a second.
       await send(() => Promise.all([d.mouse("mouseMoved", at.x, at.y), d.send("Input.dispatchMouseEvent", { type: "mousePressed", buttons: 1, ...b }), d.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...b })]));
+      // Another page may be there already: then it was not missed.
+      if (await page<boolean>("missed").catch(() => false)) { step.sent = "no"; throw new Error("it moved away under the click; nothing was pressed"); }
     };
-    const aim = async () => { const at = await page<Aim | { why: string }>("aim", ref); if (at.why !== undefined) throw new Error(at.why); return at as Aim; };
+    /** Where it is once it holds still and nothing covers it. */
+    const aim = async (settle = SETTLE_MS) => {
+      for (let end = Date.now() + settle, last: Aim | null = null; ; await new Promise(r => setTimeout(r, STEADY_MS))) {
+        now();
+        const at = await page<Aim | { why: string }>("aim", ref);
+        if (at.why === undefined) { const a = at as Aim; if (last && Math.abs(last.x - a.x) < 1 && Math.abs(last.y - a.y) < 1) return a; last = a; }
+        else if (Date.now() > end || at.why.startsWith("it is not in the page")) throw new Error(at.why);
+        else last = null;
+        if (Date.now() > end + STEADY_MS) throw new Error("it does not hold still");
+      }
+    };
     const review = (c: Classification, name: string) => ({ status: "review" as const, kind: c.kind!, label: name || c.label || "" });
 
     switch (a.type) {

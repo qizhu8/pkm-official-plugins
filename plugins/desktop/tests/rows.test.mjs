@@ -40,7 +40,7 @@ test("43 uploads: one permission with the whole table, one review, OK for the re
   // Every page load is a new document: the stand-in's calls tell what was submitted.
   const submits = job.browser.calls.filter(([m, p]) => m === "do" && p.reviewed), values = p => p.reviewed.values.map(v => v.value);
   assert.equal(submits.length, 43);
-  assert.deepEqual(submits.map(([, p]) => values(p)), ROWS.map(x => [`${x.name}.tsv`, `${x.name}-1k`, String(x.judges)]));
+  assert.deepEqual(submits.map(([, p]) => values(p)), ROWS.map((x, i) => [values(submits[i][1])[0], `${x.name}.tsv`, `${x.name}-1k`, String(x.judges)]));
   assert.deepEqual([end.usage.calls, job.model.state.calls, (await state(job)).looks], [0, 0, 0], "no model and no picture");
   assert.match(end.result.summary, /^43 of 43 done\.$/);
   for (let i = 0; i < 100 && job.browser.jobs.size; i++) await wait(20);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-beta.6
+
+- A job finds values that stand in the next cell of a form ("Records loaded" | 1000), as on many web tools.
+
 ## 0.6.0-beta.5
 
 - **Works in Real Browser** (0.9.2-beta.4 or later, optional): pages of its windows without the mouse and without pictures, in a tab of the

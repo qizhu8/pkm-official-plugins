@@ -22,9 +22,9 @@ async function begin(t, script, goal, args = {}) {
 
 test("one task in a page and on the screen: no pictures and no mouse in the page, one list of steps, the submit with its values", { skip }, async t => {
   const env = await begin(t, [
-    web("Open the upload dialog of the German group", [{ do: "click", name: "Actions", in: "220729" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal" }, { do: "expect", text: "(220729)" }]),
-    web("Fill it in", [{ do: "upload", name: "Choose File", file: "C:\\Data\\Smart_German.tsv" }, { do: "expect", text: "Records loaded" }, { do: "fill", name: "How many judges", with: "3" }], { next: "Submit" }),
-    web("Submit the upload", [{ do: "submit", name: "Submit", then: "will be processed", shows: [{ label: "Group", after: "Task group:" }, { label: "Judges", name: "How many judges" }] }]),
+    web("Open the upload dialog of the German group", [{ do: "click", name: "Actions", in: "220729" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal", role: "menuitem" }, { do: "expect", text: "(220729)" }]),
+    web("Fill it in", [{ do: "upload", name: "Task file", file: "C:\\Data\\Smart_German.tsv" }, { do: "expect", text: "Records loaded" }, { do: "fill", name: "How many judges", with: "3" }], { next: "Submit" }),
+    web("Submit the upload", [{ do: "submit", name: "Submit", then: "background", shows: [{ label: "Group", after: "Task group:" }, { label: "Judges", name: "How many judges" }] }]),
     () => ({ name: "look", arguments: { what: "window" } }),
     m => act("Write it down", [{ type: "click", element: elementId(m, "Message body") }, { type: "type", text: "uploaded" }]),
     web("Look at the page again", undefined, { read: true }),
@@ -61,7 +61,7 @@ test("Esc twice stops as soon as the task is on the screen again, and not before
 
 test("what goes wrong in the page is told; what sends is not pressed by an ordinary step; act does not reach into the page", { skip }, async t => {
   const env = await begin(t, [
-    web("Open", [{ do: "click", name: "Actions" }]), web("Open", [{ do: "click", name: "Actions", in: "219747" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal" }, { do: "click", name: "Submit" }]),
+    web("Open", [{ do: "click", name: "Actions" }]), web("Open", [{ do: "click", name: "Actions", in: "219747" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal", role: "menuitem" }, { do: "click", name: "Submit" }]),
     () => act("Click", [{ type: "click", element: "r1" }]), web("x", [{ do: "fly" }]), done,
   ], "Look at the groups", { web: { url: `https://${SITE}/groups` } });
   await env.over();
