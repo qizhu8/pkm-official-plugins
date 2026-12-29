@@ -5,7 +5,7 @@
   const call = (method, args = {}) => PKM.capability("pkm.voice", method, args);
   const fail = VoiceModels.oops;
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-  const SWITCHES = ["on", "needs", "done", "others", "machines"];
+  const SWITCHES = ["on", "needs", "done", "others", "machines", "lend"];
   let state = null, chats = null, said = "", moving = false;
 
   const place = where => where === "here" ? t("vo.on.here") : where === "window" ? t("vo.on.window") : where?.startsWith("machine:") ? where.slice(8) : "";
@@ -40,6 +40,8 @@
     $("pause").textContent = t(now?.paused ? "vo.resume" : "vo.pause");
     $("pause").hidden = !!now?.where?.startsWith("machine:");
     $("machinesRow").hidden = !s.here;
+    far(s.far ?? { chosen: null, offers: [], empty: [] });
+    rows();
     $("chats").replaceChildren(...set.chats.map(c => el("li", {}, el("span", { className: "vo-grow", textContent: c.title || c.id }), button(t("vo.remove"), () => save({ chat: { id: c.id, on: false } })))));
     $("addChat").replaceChildren(option("", t("vo.chats.add")), ...(chats ?? []).filter(c => !set.chats.some(x => x.id === c.id)).map(c => option(c.id, c.title || c.id)));
     $("sourceCard").hidden = !s.sources.length;
@@ -57,6 +59,26 @@
     $("from").disabled = $("to").disabled = !set.quiet;
     if (set.quiet) { $("from").value = set.quiet.from; $("to").value = set.quiet.to; }
     $("mic").textContent = t(s.microphone === "known" ? "vo.mic" : "vo.mic.unknown");
+  }
+  let models = [];
+  /** What is of use only with the graphics card here, or with his other computer. */
+  const rows = () => { $("lendRow").hidden = !models.some(m => m.card?.there && m.installed); $("wishesRow").hidden = !models.some(m => m.use === "write" && m.installed) && !state?.far?.chosen; };
+  /** His other computers with a graphics card: one switch each, and below it how it is now. */
+  function far(f) {
+    const c = f.chosen, row = (id, name, checked, text, work) => {
+      const input = el("input", { type: "checkbox", checked, id }), label = el("label", { className: "vo-switch" }, input, el("span", { textContent: name }), el("small", { className: "pkm-muted", textContent: text }));
+      input.setAttribute("role", "switch");
+      input.onchange = async () => { input.disabled = true; try { state = await call("far", work(input.checked)); } catch (error) { fail(error); } render(); void VoiceModels.load(); };
+      return label;
+    }, what = o => o.ear && o.speaker ? "both" : o.ear ? "ear" : "voice", focus = document.activeElement?.id;
+    $("farCard").hidden = !c && !f.offers.length && !f.empty.length;
+    $("far").replaceChildren(...(c ? [row("far-on", t("fa.use", { name: c.alias }), true, t("fa.text"), () => ({ on: false })),
+      el("p", { role: "status", className: c.up ? "" : "pkm-form-note warn", textContent: c.changed ? t("fa.changed", { name: c.alias }) : c.up ? t(`fa.now.${!c.voice && c.ear ? "ear" : what(c)}`, { name: c.alias }) : t("fa.away", { name: c.alias }) }),
+      ...(c.changed ? [button(t("fa.again"), async () => { try { state = await call("far", { hostId: c.hostId }); } catch (error) { fail(error); } render(); })] : []),
+      ...(c.speaker ? [row("far-voice", t("fa.voice", { speaker: c.speaker }), c.voice, "", voice => ({ voice }))] : [])] : []),
+      ...f.offers.map(o => row(`far-${o.hostId}`, t("fa.use", { name: o.alias }), false, c ? "" : `${t(`fa.can.${what(o)}`)} ${t("fa.text")}`, () => ({ hostId: o.hostId }))),
+      ...(c || f.offers.length ? [] : f.empty.map(name => el("p", { className: "pkm-muted", textContent: t("fa.empty", { name }) }))));
+    if (focus?.startsWith("far-")) document.getElementById(focus)?.focus();
   }
   const button = (text, work) => { const b = el("button", { className: "pkm-btn", textContent: text }); b.onclick = work; return b; };
   async function save(patch) { try { state = await call("set", patch); } catch (error) { fail(error); return refresh(); } render(); }
@@ -103,7 +125,8 @@
   VoiceModels.mount($("voices"), "voice");
   VoiceModels.mount($("listens"), "listen");
   VoiceModels.mount($("writes"), "write");
-  VoiceModels.watch(s => { $("wishesRow").hidden = !s.models.some(m => m.use === "write" && m.installed); });
+  VoiceModels.mount($("thinks"), "think");
+  VoiceModels.watch(s => { models = s.models; rows(); });
   $("wishes").onchange = () => save({ wishes: $("wishes").value });
   PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });
   PKM.onShow(() => { void refresh(); void loadChats(); void VoiceModels.load(); });

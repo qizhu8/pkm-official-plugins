@@ -197,7 +197,7 @@
   function behind() {
     const s = S.setup, m = s && s.member === undefined && s.label;
     $("setup").hidden = !m; $("member").hidden = !s?.member;
-    $("goes").hidden = !m; $("goes").textContent = m ? t(s.here ? "ca.goes.here" : "ca.goes", { model: s.source && s.source !== s.label ? t("ca.goes.model", { name: s.label, source: s.source }) : s.label }) : "";
+    $("goes").hidden = !m; $("goes").textContent = m ? t(s.here ? S.heard ? "ca.goes.here.other" : "ca.goes.here" : S.heard ? "ca.goes.other" : "ca.goes", { name: S.heard, model: s.source && s.source !== s.label ? t("ca.goes.model", { name: s.label, source: s.source }) : s.label }) : "";
     if (s?.member) $("member").textContent = s.member;
     if (!m) return;
     const name = s.model ? s.label : t("ca.auto", { name: s.label }), more = [s.effort ? effort(s.effort) : "", s.context ? t("ca.context", { n: window_(s.context) }) : ""].filter(Boolean), share = full(s);
@@ -299,6 +299,7 @@
       case "needs-you": $("needs").hidden = !m.on; return down();
       case "usage": S.usage = m; return cost();
       case "setup": S.setup = m; return behind();
+      case "heard": S.heard = m.on; return behind();
       case "choices": return openMenu(m);
       case "ear":
         // Another model was chosen, or the last one removed. A page that had no microphone asks for it now.

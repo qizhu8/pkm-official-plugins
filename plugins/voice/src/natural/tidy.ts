@@ -26,7 +26,7 @@ export class Tidy {
   constructor(readonly model: Model, private readonly ctx: PluginContext, files: () => { program: string; model: string } | null, private readonly terms: () => Terms, private readonly wishes: () => string, idle?: ConstructorParameters<typeof Program>[2]) {
     this.engine = new Program(ctx, (): Loading | null => { const f = files(); return f && { ...f, family: model.card!.family, needMb: model.card!.needMb, warm: this.writing("好的，我看一下 log。") }; }, idle, "the clean-up");
   }
-  private writing(text: string): Writing { return { ...prompt(this.terms().all.slice(0, 160), this.wishes()), text, most: Math.min(500, 40 + text.length * 2) }; }
+  private writing(text: string, terms = this.terms(), wishes = this.wishes()): Writing { return { ...prompt(terms.all.slice(0, 160), wishes), text, most: Math.min(500, 40 + text.length * 2) }; }
   get off() { return Date.now() < this.resting; }
   again() { this.resting = 0; this.bad = 0; }
   private failed(error: unknown): Why {
@@ -37,13 +37,13 @@ export class Tidy {
   }
   start(): void { if (!this.off) void this.engine.start().catch(error => this.failed(error)); }
   /** The better text, or the same. At most `ms`. */
-  async clean(text: string, ms: number): Promise<string> {
+  async clean(text: string, ms: number, terms = this.terms(), wishes = this.wishes()): Promise<string> {
     if (this.off || ms < 100 || text.length > LONGEST || weigh(text) < LEAST) return text;
     if (this.engine.state !== "ready") { this.start(); return text; }
     try {
-      const r = await this.engine.write(this.writing(text), ms);
+      const r = await this.engine.write(this.writing(text, terms, wishes), ms);
       this.bad = 0;
-      return r.whole ? merge(text, r.text, this.terms()) : text;
+      return r.whole ? merge(text, r.text, terms) : text;
     } catch (error) { this.failed(error); return text; }
   }
   async trial(): Promise<Why | null> {

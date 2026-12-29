@@ -15,7 +15,9 @@ export interface Speaking { text: string; language: string; options: Record<stri
 export interface Listening { pcm: Buffer; context: string; options: Record<string, string> }
 /** A text to write anew: the instructions before it (they stay in memory), and what ends it. */
 export interface Writing { before: string; text: string; after: string; most: number }
-export interface Loading { program: string; model: string; family: string; session?: Record<string, string>; needMb: number; /** The first thing of all, which nobody waits for: something to say, or to listen to. */ warm: Speaking | Listening | Writing }
+/** The next step of the manager: a prompt in pieces, and the grammar its answer keeps to. */
+export interface Thinking { parts: Array<{ text: string; sign?: true; mark?: true }>; grammar: string; most: number }
+export interface Loading { program: string; model: string; family: string; session?: Record<string, string>; needMb: number; /** The first thing of all, which nobody waits for: something to say, or to listen to. */ warm: Speaking | Listening | Writing | Thinking; /** How long a text it can see, in tokens. */ context?: number }
 export class NoCard extends Error { constructor(readonly problem: CardProblem, readonly verdict: Verdict) { super(`no graphics card for it: ${problem}`); } }
 /** Our programs that run now. A card that is busy with another one of them (the voice, while this one listens) is not busy. */
 const running = new Set<Program>();
@@ -35,7 +37,7 @@ export class Program {
   private id: string | null = null;
   private ready: Promise<void> | null = null;
   private next = 1;
-  private readonly waiting = new Map<string, { group: string; resolve(v: any): void; reject(e: Error): void; on?(p: Piece): void }>();
+  private readonly waiting = new Map<string, { group: string; resolve(v: any): void; reject(e: Error): void; on?(p: any): void }>();
   private used = 0;
   private timer: NodeJS.Timeout | null = null;
   private last = "";
@@ -98,9 +100,9 @@ export class Program {
     const [list, smi] = [await this.devices(), first.unknown ? null : this.calm(await nvidia(this.ctx))], v = judge(together(list, smi?.map(c => c.id === first.card?.id ? { ...c, busy: first.card.busy } : c) ?? null), w.needMb);
     if (!v.card) throw new NoCard(v.problem!, v);
     this.card = v.card;
-    await this.ask({ op: "load", family: w.family, model: w.model, device: v.card.index, threads: 4, compiled: path.join(this.ctx.dataDir, "voice", `compiled-${w.family}-${(v.card.id || String(v.card.index)).replace(/\W/g, "-")}.bin`), session: w.session ?? {}, ...("pcm" in w.warm ? { task: "asr" } : {}) }, "ready", START_MS);
+    await this.ask({ op: "load", family: w.family, model: w.model, device: v.card.index, threads: 4, compiled: path.join(this.ctx.dataDir, "voice", `compiled-${w.family}-${(v.card.id || String(v.card.index)).replace(/\W/g, "-")}.bin`), session: w.session ?? {}, ...(w.context ? { context: w.context } : {}), ...("pcm" in w.warm ? { task: "asr" } : {}) }, "ready", START_MS);
     // The first sentence of all is slow: the card's driver translates the programs for this card, once.
-    await ("before" in w.warm ? this.write(w.warm, START_MS) : "pcm" in w.warm ? this.hear(w.warm.pcm, w.warm.context, w.warm.options, START_MS) : this.ask({ op: "say", ...w.warm }, undefined, START_MS));
+    await ("parts" in w.warm ? this.think(w.warm, "", () => undefined, START_MS) : "before" in w.warm ? this.write(w.warm, START_MS) : "pcm" in w.warm ? this.hear(w.warm.pcm, w.warm.context, w.warm.options, START_MS) : this.ask({ op: "say", ...w.warm }, undefined, START_MS));
     this.state = "ready"; this.readyMs = Math.round(performance.now() - began); this.used = Date.now();
     this.watch();
   }
@@ -108,10 +110,11 @@ export class Program {
     const key = m.n ?? (m.ev === "failed" ? [...this.waiting.keys()].find(k => k === "ready" || k === "devices") : m.ev), w = this.waiting.get(key);
     if (!w) return;
     if (m.ev === "sound") return w.on?.({ pcm: Buffer.from(bytes), rate: m.rate });
+    if (m.ev === "part") return w.on?.(m.text);
     this.waiting.delete(key); this.used = Date.now();
     m.ev === "failed" || m.ev === "error" ? w.reject(new Error(m.message)) : w.resolve(m);
   }
-  private ask(message: Record<string, unknown>, key?: string, ms?: number, on?: (p: Piece) => void, group = "", bytes?: Uint8Array): Promise<any> {
+  private ask(message: Record<string, unknown>, key?: string, ms?: number, on?: (p: any) => void, group = "", bytes?: Uint8Array): Promise<any> {
     const n = key ?? String(this.next++);
     return new Promise((resolve, reject) => {
       const t = ms ? setTimeout(() => { this.waiting.delete(n); reject(new Error("it does not answer")); }, ms) : undefined, end = <T>(f: (v: T) => void) => (v: T) => { clearTimeout(t); f(v); };
@@ -173,6 +176,8 @@ export class Program {
   /** The text of one sentence, 16 kHz and 16 bit. `context`: what the model should know. */
   async hear(pcm: Uint8Array, context: string, options: Record<string, string>, ms: number): Promise<{ text: string; language: string; ms: number }> { this.used = Date.now(); return this.ask({ op: "hear", context, options }, undefined, ms, undefined, "", pcm); }
   async write(what: Writing, ms: number): Promise<{ text: string; whole: boolean; ms: number }> { this.used = Date.now(); return this.ask({ op: "write", ...what }, undefined, ms); }
+  /** `on` gets the text as it comes. `read`: tokens of the prompt, `kept`: those that were still in memory. */
+  async think(what: Thinking, group: string, on: (text: string) => void, ms = 60_000): Promise<{ text: string; whole: boolean; tokens: number; read: number; kept: number; /** ms until it began to write. */ first: number; ms: number }> { this.used = Date.now(); return this.ask({ op: "think", ...what }, undefined, ms, on, group); }
   hush(group: string) { for (const [n, w] of this.waiting) if (w.group === group) this.send({ op: "hush", n }); }
   private kill() { const id = this.id; this.state = "off"; if (id) { detached(() => void this.ctx.call("pkm.process", "kill", { process: id, signal: "KILL" }).catch(() => undefined)); this.gone(id); } }
   /** Resolves when the process is gone: only then are its files free, and the card. */

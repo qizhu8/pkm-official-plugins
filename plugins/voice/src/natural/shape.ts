@@ -87,9 +87,11 @@ function int16(parts: Float32Array[]): Buffer {
 const STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
 const TURN = [-1, -1, -1, -1, 2, 4, 6, 8];
 /** The recorded samples in `assets/`: IMA ADPCM, 4 bits a value, one channel (written by bench/natural.mjs). */
-export function fromAdpcm(data: Buffer): Buffer {
+/** Where the coder stands: kept between the pieces of one sound. */
+export interface Coder { value: number; index: number }
+export function fromAdpcm(data: Buffer, at: Coder = { value: 0, index: 0 }): Buffer {
   const out = Buffer.alloc(data.length * 4);
-  let value = 0, index = 0;
+  let { value, index } = at;
   for (let i = 0; i < data.length * 2; i++) {
     const code = i & 1 ? data[i >> 1] >> 4 : data[i >> 1] & 15, step = STEPS[index];
     const delta = (step >> 3) + (code & 1 ? step >> 2 : 0) + (code & 2 ? step >> 1 : 0) + (code & 4 ? step : 0);
@@ -97,11 +99,12 @@ export function fromAdpcm(data: Buffer): Buffer {
     index = Math.max(0, Math.min(88, index + TURN[code & 7]));
     out.writeInt16LE(value, i * 2);
   }
+  at.value = value; at.index = index;
   return out;
 }
-export function toAdpcm(pcm: Buffer): Buffer {
+export function toAdpcm(pcm: Buffer, at: Coder = { value: 0, index: 0 }): Buffer {
   const out = Buffer.alloc(pcm.length >> 2);
-  let value = 0, index = 0;
+  let { value, index } = at;
   for (let i = 0; i < out.length * 2; i++) {
     const step = STEPS[index], d = pcm.readInt16LE(i * 2) - value;
     let left = Math.abs(d), code = d < 0 ? 8 : 0, delta = step >> 3;
@@ -112,5 +115,6 @@ export function toAdpcm(pcm: Buffer): Buffer {
     index = Math.max(0, Math.min(88, index + TURN[code & 7]));
     out[i >> 1] |= i & 1 ? code << 4 : code;
   }
+  at.value = value; at.index = index;
   return out;
 }

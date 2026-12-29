@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0-beta.7
+
+**Your other computer listens and speaks for this one**
+- **Settings › Voice › Listen and speak with …**: when another computer of yours has a graphics card and the better models, one click lets it hear you and speak for this one. In
+  dictation, in calls, and in VS Code's own Chat. Both computers must be marked Mine in Portal.
+- When the connection is gone, this computer goes on at once with its own recognizer and voice. No sentence is lost.
+- Your voice goes only to that computer, encrypted all the way. The call page and the dictation line say where you are heard.
+- The computer with the card can say no: **More settings › My other computers may use this graphics card**.
+
+**Think on this computer** (computers with a very big graphics card: 23 GB of its memory free; 35 GB to fetch)
+- **Settings › Voice › Think on this computer**: a language model on your graphics card answers when you talk with PKM, instead of one in the cloud. Only what PKM passes on for
+  you leaves the computer. It makes a few more mistakes. PKM still reads back everything before it sends it.
+- When the card is busy, PKM says so. No model in the cloud takes over.
+- Best with PKM after 5.1.51: the manager then never passes on a number you did not say.
+
+**With PKM after 5.1.51**: dictation has a moving line that shows how loud you are heard, and a choice of the microphone.
+
 ## 0.4.0-beta.6
 
 **PKM understands Chinese with English technical words far better**

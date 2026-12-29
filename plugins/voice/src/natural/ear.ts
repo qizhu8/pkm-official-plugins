@@ -34,7 +34,7 @@ export class CardEar {
   start(): void { if (!this.off) void this.engine.start().catch(error => { this.failed(this.whyOf(error)); }); }
 
   /** `first`: how the light one read it. null: that one counts. */
-  async read(pcm: Buffer, first: Read, wait = this.times.wait): Promise<Read | null> {
+  async read(pcm: Buffer, first: Read, wait = this.times.wait, /** Of the computer he talks at, when it is another one. */ terms = this.terms()): Promise<Read | null> {
     if (this.off || pcm.length < LEAST_BYTES || pcm.length > MOST_BYTES) return null;
     const until = Date.now() + Math.min(wait, this.times.wait), left = () => until - Date.now();
     try {
@@ -43,7 +43,7 @@ export class CardEar {
         const up = await Promise.race([this.engine.start().then(() => true, () => false), new Promise<false>(r => setTimeout(() => r(false), left()).unref?.())]);
         if (!up || left() < 200) return null;
       }
-      const terms = this.terms(), has = first.text.match(HAN)?.length ?? 0;
+      const has = first.text.match(HAN)?.length ?? 0;
       // Told that it is Chinese it does not translate a sentence with many English words. Another language it finds by itself.
       const options: Record<string, string> = has > 1 && (!first.lang || first.lang === "zh") ? { language: "zh" } : {};
       let { text } = await this.engine.hear(pcm, contextFor(terms.all), options, left());

@@ -63,6 +63,21 @@ and English mix (numbers in [DESIGN.md](DESIGN.md)).
 - **Understanding**: one is used at a time. Changing it works during a call.
 - Languages are recognized by script and by frequent words. Two or three words alone can be taken for English.
 
+## Listen and speak with your other computer
+
+This computer has no strong graphics card, but another one of yours has: it can listen and speak for this one.
+
+1. On the computer with the card: get **Better at Chinese with English words** in Settings › Voice, and what else you like of **Put right what was heard** and the natural voices.
+2. Both computers are connected in Portal, and each has the other one marked **Mine**.
+3. On this computer: Settings › Voice › **Listen and speak with …**. One click; it stays.
+
+- It works in dictation, in calls and in VS Code's own Chat. Where you are heard is said there: "Heard on …".
+- This computer still finds the pauses and shows the words at once. When the other one does not answer, the sentence counts as it was heard here and the next ones do not
+  wait. It is asked again every few seconds while you speak. So this computer needs a model that listens and a voice, too.
+- What you say and what comes back is encrypted from one computer to the other, also when Portal's connection passes a third one. Nothing is kept there.
+- **Speak with its voice** can be off: then it only listens. Which voice it is, you choose there.
+- On the computer with the card, **More settings › My other computers may use this graphics card** switches it off for all.
+
 ## Dictate
 
 Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of **What PKM understands**.
@@ -71,6 +86,7 @@ Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of
    until they are final. Pauses do not matter: it stays one text.
 2. Click again, or press Enter or Esc, to stop. Correct the text if you like. **Enter** then sends it, as always. Dictation never sends.
 
+- **The moving line** shows how loud you are heard. With several microphones you choose one beside it, also in the middle (PKM after 5.1.51).
 - **Auto · 中 · EN**, beside the microphone while it listens: the language you speak. You can change it in the middle; what is written stays. The model for
   Chinese and English understands both in any case: there it only chooses the voice for answers. The model for Japanese, Korean, Cantonese, Chinese and
   English listens for the language you choose, and then understands the others less well.
@@ -93,6 +109,16 @@ only that may use the microphone. Click **Start talking**, then there is nothing
   it did not hear clearly, or 20 seconds of silence: nothing is sent, and it says so. The page has **Send** and **Do not send** too.
 - What cannot be sent is said at once. A result is told between two sentences.
 - **Your voice decides nothing else.** To allow, submit, pay, delete or sign in, you click.
+
+### Think on this computer
+
+With a graphics card that has 23 GB of free memory, **Settings › Voice › Think on this computer** fetches a language model (35 GB) that answers in these calls instead of one in
+the cloud. What you say, your Chats' names and what PKM looks up for you then stay on the computer. What it passes on goes to that Chat or agent, and to the model it works with.
+
+- It hands your words to the right one a little less often than the models of Copilot, and asks back more. PKM reads back before it sends, as always.
+- The first answer after a pause of some minutes takes about 20 seconds: the model has to be loaded. In a call it stays.
+- When another program uses the card, PKM says that it cannot think now. No model in the cloud takes over.
+- **Stop using it** goes back to the model PKM takes by itself. In PKM Chat the model is in the list as **This computer**, for other Chats too. Its context is small (31k tokens).
 
 ## Talk with a Chat or a room
 
@@ -172,7 +198,7 @@ asked, once), `blocked`, `off`, `silent`, `quiet`, `limited`, or `known` (the sa
 What is downloaded, by whom, and its licence (also in **Details** of each row): sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); X-ASR zh-en
 (Apache-2.0); SenseVoice Small by FunAudioLLM, Alibaba Group (FunASR Model License 1.1); Parakeet TDT 0.6B v3 by NVIDIA (CC-BY-4.0);
 Nemotron 3.5 ASR Streaming 0.6B by NVIDIA ([OpenMDW-1.1](https://openmdw.ai/license/1-1/)), converted for sherpa-onnx by csukuangfj;
-Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
+Qwen4 35B-A3B by Qwen, Alibaba Group (Apache-2.0), converted by Unsloth; Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
 Better understanding: Qwen3-ASR 1.7B by Qwen, Alibaba Group (Apache-2.0), as an 8-bit file of the audio.cpp project; it runs in the same program as the natural voices.
 Clean-up: Gemma 4 E4B by Google (Apache-2.0), as a 4-bit file made by Unsloth. It runs in `pkm-writer`, which is llama.cpp b13793 (MIT) built by us from source with [native/](native/build.sh).

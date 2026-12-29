@@ -531,6 +531,30 @@ On the processor alone (8 threads) Gemma takes 1.5 to 1.8 s a sentence, a 2B mod
 - **Sounds alike** (`core/sound.ts`): pinyin and English reduced to consonants in groups. "偷坑" may become "token", "D套" not "Docker".
 - A change of the words makes a yes unsure; a sentence of one or two words is not touched.
 
+### With the graphics card of his other computer
+
+His PC has no strong card, his Linux server has two. `src/far/`: `lend.ts` on the computer with the card, `far.ts` on the one he talks at, `seal.ts` between them.
+
+- **The way**: Portal's `plugin.call` to the own tool `voice_far`, which only runs on computers marked Mine on both sides. Portal can hand messages through a third computer, so all of
+  it is sealed (X25519, HKDF, AES-256-GCM). The key of the other computer is kept at his click; with another key nothing is sent until he clicks again. What that cannot see:
+  somebody who already sat in the middle at the first click.
+- **What goes there**: the finished sentence as 4-bit sound (a quarter of the size), how the light recognizer read it, the words PKM knows here and his wishes. Back come the
+  text, or the natural voice piece by piece.
+- **What stays here**: the pauses, the live words, the rules, and a voice. No answer in time (1.5 s in a call, 3 s in dictation): the sentence counts as it was read here, and the next
+  ones do not ask. While he talks it is tried again every 5 s. A voice that breaks off is finished by the one here, from the clause where it stopped.
+
+Two real kernels with Portal between them, both on this server, a line in between that delays every byte (`bench/far.mjs`, 288 clips; the 0 ms row 36):
+
+| round trip | added per sentence, p50 / p90 | errors, clean (terms) / with noise (terms) |
+| --- | --- | --- |
+| on the computer itself | | 2.5 (3.1) / 5.1 (13.7) |
+| 0 ms | 66 / 416 ms | |
+| 20 ms | 45 / 93 ms | 2.9 (3.1) / 5.0 (13.7) |
+| 50 ms | 65 / 87 ms | 2.9 (3.1) / 5.0 (13.7) |
+| 100 ms | 113 / 153 ms | |
+
+Cut without a word: the first sentence waited 3.2 s (dictation), the next ones 0.2 s, and all four were there. The delay of the natural voice over the line was not measured.
+
 ### Could the manager's model be local too?
 
 Asked with PKM's own 30 spoken instructions (`framework/bench/chat-tasks/manager-says.mjs`), llama.cpp with Vulkan on an RTX A6000, without thinking, through `pkm.model-openai`:
@@ -542,7 +566,26 @@ Asked with PKM's own 30 spoken instructions (`framework/bench/chat-tasks/manager
 | Gemma 4 26B-A4B, 4 bit | 18 | 0 | 0.7 / 1.0 s | 2.1 / 4.2 s | 14.9 GB | Apache-2.0 |
 | Gemma 4 E4B, 4 bit | 12 | 0 | 0.1 / 1.1 s | 0.5 / 1.4 s | 3.4 GB | Apache-2.0 |
 
-Most misses were an English name for a Chat with a Chinese title ("the upload" for 三月上传): the model asked back instead of finding it. Not compared here with the models of Copilot.
+Most misses were an English name for a Chat with a Chinese title ("the upload" for 三月上传): the model asked back instead of finding it. 
+
+**Later, with PKM 5.1.51's rules for the manager** (`manager-call.mjs`, 16 cases of a call that once went wrong; Copilot's small models get 14 to 16), Qwen4-35B-A3B:
+
+| | right, of 16 | what was wrong | first word p50 / p90 |
+| --- | --- | --- | --- |
+| as it comes | 9 | four times it said "Send it?" or "I passed it on" and had called nothing | 1.4 / 2.0 s |
+| always the likeliest word | 13 | the same once, tool syntax once, once a wrong number | 1.1 / 2.2 s |
+| and every step has to be a tool call | 14, 15 | once a wrong number (47011 became 49011) | 1.4 to 1.7 / 2.8 to 4.0 s |
+| and PKM Chat refuses a changed number | 15 | "How far is my tax return?" not looked up | 1.2 / 7.3 s |
+| the same, up to 400 tokens of thinking first | 15 | a new task not started | 2.2 / 3.8 s |
+| **the plugin itself, through the kernel** | **14, 15** | a new task offered instead of the session that fits | 1.9 / 3.7 s |
+
+The other 30 instructions, which nothing was tuned on: 21 before, **23** with the plugin. Of the 7 misses one was plainly wrong (words not meant for PKM offered as a message), two left out the
+second of two messages, one was a translated word, three asked back or could not stop a Chat. Nothing is ever sent without his yes. So it is offered, not recommended.
+
+- **The next step is always one of the tools** (`src/think/form.ts`): a grammar made of their schemas; what is only said is a tool (`answer`) too, and is spoken while it is written.
+- What others wrote (titles, results) is given to the model as plain text: it can hold no sign for it.
+- `pkm-writer` keeps the state after the instructions, so that a turn reads about 1,000 new tokens instead of 2,800 (0.7 s instead of 1.8 s).
+- It is one of PKM's models (`pkm.model`), marked as on this computer. Nobody takes over when it cannot.
 
 ## The call with the manager
 
