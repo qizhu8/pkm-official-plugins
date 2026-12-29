@@ -531,6 +531,30 @@ On the processor alone (8 threads) Gemma takes 1.5 to 1.8 s a sentence, a 2B mod
 - **Sounds alike** (`core/sound.ts`): pinyin and English reduced to consonants in groups. "偷坑" may become "token", "D套" not "Docker".
 - A change of the words makes a yes unsure; a sentence of one or two words is not touched.
 
+### With the graphics card of his other computer
+
+His PC has no strong card, his Linux server has two. `src/far/`: `lend.ts` on the computer with the card, `far.ts` on the one he talks at, `seal.ts` between them.
+
+- **The way**: Portal's `plugin.call` to the own tool `voice_far`, which only runs on computers marked Mine on both sides. Portal can hand messages through a third computer, so all of
+  it is sealed (X25519, HKDF, AES-256-GCM). The key of the other computer is kept at his click; with another key nothing is sent until he clicks again. What that cannot see:
+  somebody who already sat in the middle at the first click.
+- **What goes there**: the finished sentence as 4-bit sound (a quarter of the size), how the light recognizer read it, the words PKM knows here and his wishes. Back come the
+  text, or the natural voice piece by piece.
+- **What stays here**: the pauses, the live words, the rules, and a voice. No answer in time (1.5 s in a call, 3 s in dictation): the sentence counts as it was read here, and the next
+  ones do not ask. While he talks it is tried again every 5 s. A voice that breaks off is finished by the one here, from the clause where it stopped.
+
+Two real kernels with Portal between them, both on this server, a line in between that delays every byte (`bench/far.mjs`, 288 clips; the 0 ms row 36):
+
+| round trip | added per sentence, p50 / p90 | errors, clean (terms) / with noise (terms) |
+| --- | --- | --- |
+| on the computer itself | | 2.5 (3.1) / 5.1 (13.7) |
+| 0 ms | 66 / 416 ms | |
+| 20 ms | 45 / 93 ms | 2.9 (3.1) / 5.0 (13.7) |
+| 50 ms | 65 / 87 ms | 2.9 (3.1) / 5.0 (13.7) |
+| 100 ms | 113 / 153 ms | |
+
+Cut without a word: the first sentence waited 3.2 s (dictation), the next ones 0.2 s, and all four were there. The delay of the natural voice over the line was not measured.
+
 ### Could the manager's model be local too?
 
 Asked with PKM's own 30 spoken instructions (`framework/bench/chat-tasks/manager-says.mjs`), llama.cpp with Vulkan on an RTX A6000, without thinking, through `pkm.model-openai`:

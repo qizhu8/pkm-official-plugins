@@ -36,7 +36,7 @@ export function lookOf(raw: unknown): Look {
   return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
 }
 interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean; /** The model behind it; a room has none of its own. */ brain?: Brain }
-export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number; joinMs?: number }
+export interface CallsDeps { /** His other computer that hears him, by name; null: this one. */ heard?(): string | null; tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number; joinMs?: number }
 
 /** One sentence to try the microphone with: its words go back to the page while it is spoken, as in a call, and nothing is kept. */
 class Try {
@@ -168,11 +168,14 @@ export class Calls {
     // The user calls somebody else: the call before is over.
     if (this.active && this.session !== t.session) await this.hangUp();
     this.deps.warm();
-    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", free: t.target?.kind === "manager", on: !!this.active && !this.active.ended, look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
+    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", free: t.target?.kind === "manager", on: !!this.active && !this.active.ended, look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady(), heard: this.deps.heard?.() ?? null });
     this.page = page;
+    this.heard();
     void this.tellSetup(t);
     if (this.active && !this.active.ended) this.active.attach(page);
   }
+  /** Another computer hears him now, or this one again: the page says so. */
+  heard() { this.page?.send({ t: "heard", on: this.deps.heard?.() ?? null }); }
   /** Which model is behind the call, or who in a room. A Chat plugin that cannot tell leaves the page without it. */
   private async tellSetup(t: Ticket) {
     const callee = this.active?.callee;

@@ -260,3 +260,38 @@ for (const [name, state, locale, width, says, more] of [
   if (name === "vs-off") { await page.locator("[data-vs='on']").click(); assert.deepEqual(calls.at(-1), ["vscode.set", { on: true }]); }
   if (name === "vs-paste") { await page.locator("[data-vs='talk']").click(); assert.deepEqual(calls.at(-1), ["vscode.set", { talk: true }]); }
 });
+
+test("his other computer with a graphics card: one switch, where he is heard, what happens without it", { skip: needsBrowser }, async t => {
+  const offer = { hostId: "srv", alias: "A6000-CG2", ear: true, speaker: "Mia" }, chosen = { ...offer, voice: true, up: true, changed: false }, none = { chosen: null, offers: [], empty: [] };
+  for (const [locale, width] of [["en-US", 900], ["zh-CN", 340]]) {
+    const zh = locale === "zh-CN", asked = [];
+    let far = { ...none, offers: [offer] };
+    const page = await openView(t, ui, { width, locale, capability: (c, method, args) => {
+      if (c === "pkm.setup") return { steps: [] };
+      if (method === "far") { asked.push(args); far = args.on === false ? { ...none, offers: [offer] } : { ...none, chosen: { ...chosen, voice: args.voice ?? true } }; }
+      return method === "models" ? { possible: true, offer: false, system: null, models: [] } : method === "chats" ? { chats: [] } : { ...STATES.windows, far };
+    } }), box = page.locator("#farCard"), again = async f => { far = f; await page.evaluate(() => dispatchEvent(new Event("pkm:locale"))); };
+    await box.waitFor();
+    assert.match(await box.innerText(), zh ? /用 A6000-CG2 来听和说[\s\S]*全程加密/ : /Listen and speak with A6000-CG2[\s\S]*encrypted/);
+    await shots(page, `far-offer-${width}`, width);
+    await box.getByRole("switch").click();
+    await box.getByRole("status").waitFor();
+    assert.match(await box.innerText(), zh ? /由 A6000-CG2 来听，也用它的声音说/ : /You are heard on A6000-CG2, and its voice speaks/);
+    await shots(page, `far-on-${width}`, width);
+    await page.locator("#far-voice").click();
+    await page.waitForFunction(() => !document.getElementById("far-voice").checked);
+    assert.doesNotMatch(await box.getByRole("status").innerText(), /and its voice|也用它/);
+    assert.deepEqual(asked, [{ hostId: "srv" }, { voice: false }]);
+    await again({ ...none, chosen: { ...chosen, up: false } });
+    await page.waitForFunction(re => new RegExp(re).test(document.getElementById("farCard").innerText), zh ? "现在连不上 A6000-CG2" : "A6000-CG2 cannot be reached now");
+    await shots(page, `far-away-${width}`, width);
+    await again({ ...none, chosen: { ...chosen, up: false, changed: true } });
+    await box.getByRole("button").click();
+    assert.deepEqual(asked.at(-1), { hostId: "srv" });
+    await again({ ...none, empty: ["A6000-CG2"] });
+    await page.waitForFunction(() => !document.getElementById("far-on"));
+    assert.match(await box.innerText(), zh ? /A6000-CG2 有显卡/ : /A6000-CG2 has a graphics card/);
+    assert.equal(await overflow(page), 0);
+    await again(none); await box.waitFor({ state: "hidden" });
+  }
+});

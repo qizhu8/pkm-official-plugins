@@ -117,7 +117,7 @@ test("a server hands the words to the user's computer; without an answer nobody 
   const machines = async () => [{ hostId: "nas", alias: "nas", os: "linux", online: true }, { hostId: "pc", alias: "DESKTOP", os: "win32", online: true }];
   const w = await world(t, { voice: null, options: { host: null, windowTimes: { take: 40, start: 50, silent: 50 }, machines } }), sent = [], offers = () => w.host.published.filter(e => e.topic === "voice.window" && e.payload.op === "offer").length;
   let answer = "taken";
-  w.portal = async p => { sent.push(p); if (answer instanceof Error) throw answer; return { result: { content: [{ type: "text", text: JSON.stringify({ state: answer }) }] } }; };
+  w.portal = async p => { if (p.tool !== "voice_say") return { result: { content: [{ type: "text", text: "{}" }] } }; sent.push(p); if (answer instanceof Error) throw answer; return { result: { content: [{ type: "text", text: JSON.stringify({ state: answer }) }] } }; };
   await w.call("set", on);
   await w.call("announce", { text: "The backup is finished.", key: "a" });
   await until("call", () => sent.length);

@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.4.0-beta.6",
+  "version": "0.4.0-beta.7",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -441,6 +441,27 @@
         },
         "authorizes": true,
         "mcpDeferred": true
+      },
+      {
+        "name": "voice_far",
+        "description": "Internal: PKM on another of the user's own machines uses this computer's graphics card to listen and speak (called by PKM's Portal only; refused otherwise).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "look",
+                "do"
+              ]
+            }
+          },
+          "required": [
+            "op"
+          ]
+        },
+        "authorizes": true,
+        "mcpDeferred": true
       }
     ]
   },
@@ -455,17 +476,17 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "277f8124123c5a0bc8a1219bb9ce21c85b52aebb8907ce81cf7866e6099a7c65",
-    "dist/index.js": "2fa52c51b440e5290841d9dc35ea2f0a39017b7899824a7f6af8cb2e49d477e8",
+    "dist/index.js": "003c1ec32bb6bf47a2b39e99f40c5274e86e1af382bbd0d828a418a6669d58fa",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
-    "ui/app.js": "e519b62aee7d2d43a5a904559107a6e91a83c5b4ad549cb14027df9cfeaaa637",
+    "ui/app.js": "b9883cf5de84f94134ade4cb12c2f41529cd08fc9a02e1ddc7efb806bb1c080e",
     "ui/call-ask.js": "34a6d6676282a1598f76867eb1dad6b46cc9f3bae6793cff2c0685303a7ea6f6",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "a367701a3cf4919e631fd2eda8942f3614ea182725c5a8531711430fda7e9109",
-    "ui/call.js": "307bf67d544fdf70d1d84409a44b22418f71650e8419969a99c1b2c4d0da1da1",
-    "ui/index.html": "3c23a0b2d5784172c4790916335ce015d6188853277696ca0b85f01cea718aa6",
-    "ui/locales/en.js": "29456fc9b71d09d06335959945bafd02d3e41b5b885cd409493c58f8a9f9fadb",
-    "ui/locales/zh-hans.js": "55c120cbfa6ed36e41f54e2f1efd54a1038ace26869e0ced80618347dc24644d",
+    "ui/call.js": "55a89f99d1729ada2887632a0da076c954bca772208022b33fec07af5dfdd0d6",
+    "ui/index.html": "9a9e88ad20370491787e7029c52fe42c3e393af66c573d05abd06e0d0385f925",
+    "ui/locales/en.js": "9fda6ffe3e4e8a49d168991f0fa350084e0aca7f0b41d7cdbdc682870072a6c2",
+    "ui/locales/zh-hans.js": "55cf3484d91da5a96c81da854ac52ada16d176fb9a41c83feb1e91e28463815e",
     "ui/models.js": "e9ffd7159ce6a02d709ae5cbe645f7e1024acca206a95d150995f73a61175131",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",

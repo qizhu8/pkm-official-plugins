@@ -21,6 +21,8 @@ import { Engine } from "./engine/client.js";
 import { hasManager, ManagerCallee, PKM_NAME } from "./manager.js";
 import { actsUnasked, ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
 import { Here, type Machine, machines, OtherMachine, Windows } from "./outputs.js";
+import { askFar, type Chosen, Far, type FarTimes } from "./far/far.js";
+import { type Can, Lend } from "./far/lend.js";
 import { Hearing } from "./hearing.js";
 import { Names } from "./names.js";
 import { ask, permitted, type Verdict } from "./natural/card.js";
@@ -37,7 +39,7 @@ import { type Kept, VsCodeDoor } from "./vscode/door.js";
 import { fromWav, louder, msOf, resample, toWav, type Pcm } from "./wav.js";
 
 export interface Settings {
-  on: boolean; silent: boolean; needs: boolean; done: boolean; others: boolean; machines: boolean;
+  on: boolean; silent: boolean; needs: boolean; done: boolean; others: boolean; machines: boolean; /** His other computers may use the graphics card here. */ lend: boolean; /** His other computer that listens and speaks for this one: his click. */ far?: Chosen;
   quiet: { from: string; to: string } | null; speed: number; volume: number; /** The voice that is asked first; another one speaks what it cannot. `auto`: the computer's own, else a downloaded one. */
   voice: "auto" | "system" | Model["id"]; listen: Model["id"]; /** The light recognizer that works with the better one. */ light?: Model["id"]; where: string; locale?: string;
   chats: Array<{ id: string; title: string }>;
@@ -56,11 +58,11 @@ export interface Settings {
   /** The person who speaks, for each model. */
   speakers?: Partial<Record<Model["id"], string>>;
 }
-const DEFAULTS: Settings = { spoken: "auto", on: false, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, leveled: true, voice: "auto", listen: "x-asr", where: "auto", chats: [] };
+const DEFAULTS: Settings = { spoken: "auto", on: false, silent: false, needs: true, done: true, others: true, machines: true, lend: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, leveled: true, voice: "auto", listen: "x-asr", where: "auto", chats: [] };
 interface Source { id: string; label: string; state: "pending" | "allowed" | "blocked"; approval?: string }
 const PER_MINUTE = 6;
 
-export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; /** Pretend engines, by model: these count as installed. */ engines?: Partial<Record<Model["id"], Engine>>; /** A pretend program for the graphics card, and shorter times. */ natural?: { models: Array<Model["id"]>; program: string; assets?: string; times?: Partial<Times>; ear?: Partial<EarTimes>; idle?: { idle: number; watch: number } }; takeBackMs?: number; holdMs?: number; /** Hands-free with the manager: the silence that ends a message. */ gatherMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
+export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; /** Pretend engines, by model: these count as installed. */ engines?: Partial<Record<Model["id"], Engine>>; /** A pretend program for the graphics card, and shorter times. */ natural?: { models: Array<Model["id"]>; program: string; assets?: string; times?: Partial<Times>; ear?: Partial<EarTimes>; idle?: { idle: number; watch: number } }; far?: Partial<FarTimes>; takeBackMs?: number; holdMs?: number; /** Hands-free with the manager: the silence that ends a message. */ gatherMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
 let options: Options = {};
 /** For tests. */
 export const useOptions = (o: Options) => { options = o; };
@@ -93,6 +95,9 @@ export { NaturalVoice, rest } from "./natural/voice.js";
 export { digitsIn } from "./core/digits.js";
 export { Terms } from "./core/terms.js";
 export { merge } from "./core/cleanup.js";
+export { Far } from "./far/far.js";
+export { Lend } from "./far/lend.js";
+export { connect, Owner } from "./far/seal.js";
 export { soundsLike } from "./core/sound.js";
 export { contextFor, echoes, written } from "./core/vocabulary.js";
 export { bytesOf, catalog, install, modelOf, MODELS, partsOf, remove, untar } from "./parts.js";
@@ -117,6 +122,9 @@ export class Service {
   /** Puts right what was heard, on the graphics card. */
   readonly tidy: Tidy | null;
   readonly names: Names;
+  /** His other computer with a graphics card, when he chose one. */
+  far: Far | null = null;
+  readonly lend: Lend;
   private hearing: Hearing | null = null;
   /** Languages of the last thing said that nobody here speaks. */
   private missing: Lang[] = [];
@@ -145,7 +153,17 @@ export class Service {
     this.better = m ? new CardEar(m, ctx, () => options.natural ? { program: options.natural.program, model: "model.gguf" } : naturalFor(ctx, m), () => { const pcm = fromAdpcm(fs.readFileSync(path.join(this.assets, "sample-qwen3-tts-zh.adpcm"))); return resample({ pcm, rate: 24_000 }, 16_000); }, () => this.names.terms, options.natural?.ear, options.natural?.idle) : null;
     const w = (options.natural ? MODELS : offered()).find(x => x.use === "write");
     this.tidy = w ? new Tidy(w, ctx, () => options.natural ? { program: options.natural.program, model: "model.gguf" } : naturalFor(ctx, w), () => this.names.terms, () => this.settings.wishes ?? "", options.natural?.idle) : null;
-    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), wanted: { get: () => this.settings.wanted, set: async wanted => { this.settings = { ...this.settings, wanted }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } }, takeBackMs: options.takeBackMs, holdMs: options.holdMs, joinMs: options.gatherMs });
+    this.lend = new Lend(ctx.dataDir, {
+      allowed: () => this.settings.lend, can: () => this.canLend(), better: () => this.lent().better, tidy: () => this.lent().tidy,
+      wakeVoice: () => { const v = this.lent().voice; if (v && !v.off) void v.engine.soon().catch(() => undefined); },
+      speak: async (text, { lang, speed, patient }, group, on) => {
+        const v = this.lent().voice;
+        if (!v || !speaksLanguage(v.model.languages, lang)) return { text, why: "none" };
+        if (patient && !v.off) await v.engine.start().catch(() => undefined);
+        return v.stream(text, group, { speed, lang }, on);
+      }, hush: group => this.lent().voice?.engine.hush(group),
+    });
+    this.calls = new Calls(ctx, { heard: () => this.heardOn(), tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), wanted: { get: () => this.settings.wanted, set: async wanted => { this.settings = { ...this.settings, wanted }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } }, takeBackMs: options.takeBackMs, holdMs: options.holdMs, joinMs: options.gatherMs });
     this.vscode = new VsCodeDoor(ctx, () => this.callTools(), { get: () => this.settings.vscode, set: async vscode => { this.settings = { ...this.settings, vscode }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } },
       async () => await this.managed() ? ManagerCallee.open(ctx, "PKM") : null);
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
@@ -174,6 +192,7 @@ export class Service {
       // Until 0.2 there was one local voice.
       if (this.settings.voice as string === "local") this.settings.voice = "matcha";
       this.sources = src.value ?? [];
+      this.farIs(this.settings.far);
       void this.vscode.open();
     })();
   }
@@ -217,7 +236,7 @@ export class Service {
     const m = this.listening(), engine = m && this.ears.get(m.id)!;
     if (!engine) return this.hearing = null;
     const better = this.chosenEar() === this.better?.model ? this.better : null, tidy = this.tidy && this.tidy.model !== this.leaving && this.has(this.tidy.model) ? this.tidy : null, h = this.hearing;
-    return h?.engine === engine && h.better === better && h.tidy === tidy ? h : this.hearing = new Hearing(engine, better, tidy, this.names);
+    return h?.engine === engine && h.better === better && h.tidy === tidy && h.far === this.far ? h : this.hearing = new Hearing(engine, better, tidy, this.names, this.far, () => this.settings.wishes ?? "");
   }
   /** The local voices that are there, the chosen one first. */
   private voicesHere() { const all = this.locals.filter(v => this.has(v.model) && v.model !== this.leaving), chosen = all.find(v => v.model.id === this.settings.voice); return chosen ? [chosen, ...all.filter(v => v !== chosen)] : all; }
@@ -242,7 +261,8 @@ export class Service {
     if (m && (m === this.better?.model || m.use === "write")) this.onCard(m)?.again();
     // Only one natural voice may be on the card.
     for (const v of this.locals) if ((!m || m.use === "voice") && v instanceof NaturalVoice && v !== voice) void v.stop();
-    this.settings = m?.use === "write" ? this.settings : m?.use === "listen" ? { ...this.settings, listen: m.id, ...(m.card ? {} : { light: m.id }) } : { ...this.settings, voice: id };
+    this.settings = m?.use === "write" ? this.settings : m?.use === "listen" ? { ...this.settings, listen: m.id, ...(m.card ? {} : { light: m.id }) } : { ...this.settings, voice: id, ...(this.settings.far ? { far: { ...this.settings.far, voice: false } } : {}) };
+    if (this.settings.far && this.settings.far.voice !== this.far?.to.voice) this.farIs(this.settings.far);
     await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] });
     // A voice changes with the next sentence by itself; a page that had none is told.
     if (!m || m.use === "voice" || this.ear() !== before || !this.calls.active?.listens) await this.renew(); else this.changed();
@@ -280,9 +300,15 @@ export class Service {
   private callTools(): CallTools {
     return { ear: () => this.ear(), voice: {
       speak: async (text, lang, group, on) => {
+        const speed = this.settings.speed, out = (s: Pcm) => on(louder(s, this.settings.volume).pcm, s.rate);
+        if (this.far?.speaks(lang)) {
+          const left = await this.far.stream(text, group, { speed, lang }, (pcm, rate) => out({ pcm, rate }));
+          if (!left) return void (this.fallback = null);
+          if (left.why !== "cold") this.otherVoice(left.away ? "away" : left.why);
+          text = left.text;
+        }
         let v = await this.voiceFor(lang), voice: string | undefined;
         const chosen = v instanceof NaturalVoice ? v.chosen() : null;
-        const speed = this.settings.speed, out = (s: Pcm) => on(louder(s, this.settings.volume).pcm, s.rate);
         if (v instanceof NaturalVoice) {
           const left = await v.stream(text, group, { speed, lang }, (pcm, rate) => out({ pcm, rate }));
           if (!left) return void (this.fallback = null);
@@ -290,13 +316,14 @@ export class Service {
         }
         if (v instanceof LocalVoice) return v.stream(text, group, { speed, lang, voice }, (pcm, rate) => out({ pcm, rate })); out(await v.speak(text, { speed, lang }));
       },
-      hush: group => { for (const v of this.locals) v.engine.hush(group); }, ready: () => this.canSpeak(), warm: () => { const v = this.speaking() !== "system" ? this.voicesHere()[0] : null; if (v instanceof NaturalVoice && !v.off) void v.engine.soon().catch(() => undefined); } } };
+      hush: group => { this.far?.hush(group); for (const v of this.locals) v.engine.hush(group); }, ready: () => this.canSpeak(), warm: () => { this.far?.soon(); const v = this.speaking() !== "system" ? this.voicesHere()[0] : null; if (v instanceof NaturalVoice && !v.off) void v.engine.soon().catch(() => undefined); } } };
   }
   /** Why another voice speaks than the chosen one: shown in Settings and, once, in the call. */
-  private fallback: Why | null = null;
+  private fallback: Why | "away" | null = null;
+  private otherVoice(why: Why | "away") { if (this.fallback === why) return; this.fallback = why; this.ctx.log.info?.(`the natural voice cannot speak now (${why}): the other one does`); this.calls.active?.otherVoice(); this.changed(); }
   /** The voice from before, for what the natural one could not say in time. */
   private async instead(left: Left, lang: Lang): Promise<Voice> {
-    if (left.why !== "cold" && this.fallback !== left.why) { this.fallback = left.why; this.ctx.log.info?.(`the natural voice cannot speak now (${left.why}): the other one does`); this.calls.active?.otherVoice(); this.changed(); }
+    if (left.why !== "cold") this.otherVoice(left.why);
     return this.voiceFor(lang, true);
   }
   /** One sentence with this voice, or with the one from before. */
@@ -306,7 +333,7 @@ export class Service {
     if (!("why" in r)) { this.fallback = null; return r; }
     return (await this.instead(r, lang)).speak(text, { speed, lang, voice: idOfInstead(v.chosen(speakerOf(voice)?.id)) });
   }
-  private async canSpeak() { return (await this.voices()).length > 0; }
+  private async canSpeak() { return !!this.far?.speaks(this.uiLang() ?? "en") || (await this.voices()).length > 0; }
   /** The user opened the page: the models take two seconds to load. */
   private warm() {
     void this.ear()?.start().catch(() => undefined);
@@ -351,7 +378,7 @@ export class Service {
   // ---- dictation ----------------------------------------------------------------------------------------------------
   private dictation: Dictation | null = null;
   /** `hint`: the model can be told which language to expect; without it the choice only changes the voice of answers. */
-  dictates() { return { ready: this.ear() !== null, lang: this.settings.spoken, hint: this.listening()?.id === "sense-voice" }; }
+  dictates() { const on = this.heardOn(); return { ready: this.ear() !== null, ...(on ? { on } : {}), lang: this.settings.spoken, hint: this.listening()?.id === "sense-voice" }; }
   startDictation() {
     const ear = this.ear();
     if (!ear) throw new PkmCallError("failed", "Listening is not set up. Get it in Settings › Voice.", "needs-setup");
@@ -393,6 +420,7 @@ export class Service {
     if (this.preview?.text === text) return this.preview.make();
     const named = this.voicesHere().find(v => v.model.id === (voice === "local" ? "matcha" : speakerOf(voice)?.model));
     if (named && speaksLanguage(named.model.languages, lang)) return this.whole(named, text, lang, speed, voice);
+    if (!named && this.settings.far?.voice && await this.far!.fresh(2000) && this.far!.speaks(lang)) { const r = await this.far!.whole(text, { speed, lang }); if (r) return r; }
     return this.whole(await this.voiceFor(lang), text, lang, speed, voice);
   }
   async voices(): Promise<VoiceInfo[]> { return [...this.host ? await this.host.voices().catch(() => []) : [], ...(await Promise.all(this.voicesHere().map(v => v.voices()))).flat()]; }
@@ -467,6 +495,53 @@ export class Service {
     await this.save();
   }
 
+  // ---- a graphics card in another of his computers -----------------------------------------------------------------
+  /** What this computer lends: whatever is set up here, also when its own settings use something else. */
+  private lent() {
+    const there = <T extends CardEar | Tidy | NaturalVoice>(x: T | null | undefined): x is T => !!x && x.model !== this.leaving && this.has(x.model), voices = this.locals.filter((v): v is NaturalVoice => v instanceof NaturalVoice && there(v));
+    return { better: there(this.better) ? this.better : null, tidy: there(this.tidy) ? this.tidy : null, voice: voices.find(v => v.model.id === this.settings.voice) ?? voices[0] ?? null };
+  }
+  private async canLend(): Promise<Can> { const l = this.lent(); return { ear: !!l.better && !l.better.off, tidy: !!l.tidy && !l.tidy.off, voice: l.voice && !l.voice.off ? { name: l.voice.chosen().name, languages: l.voice.model.languages } : null, card: await this.anyCard() }; }
+  private farIs(to: Chosen | undefined) { this.far?.close(); this.far = to ? new Far(to, this.ctx, () => { this.calls.heard(); this.changed(); }, options.far) : null; }
+  /** The computer that hears him now, when it is not this one. */
+  private heardOn(): string | null { return this.far?.up && this.far.can.ear ? this.far.to.alias : null; }
+  private readonly looked = new Map<string, { at: number; can: Can | null }>();
+  private looking: Promise<void> | null = null;
+  /** Asks his other computers what they can do; the page hears when there is an answer. */
+  private lookAround() {
+    this.looking ??= (async () => {
+      const old = JSON.stringify([...this.looked.values()].map(l => l.can)), all = (await this.machines()).filter(m => m.online && Date.now() - (this.looked.get(m.hostId)?.at ?? 0) > 60_000);
+      await Promise.all([this.far?.fresh(4000), ...all.slice(0, 12).map(async m => this.looked.set(m.hostId, { at: Date.now(), can: await askFar(this.ctx, m.hostId, { op: "look" }, 4000).then(r => r.state === "ok" ? r.can as Can : null, () => null) }))]);
+      if (JSON.stringify([...this.looked.values()].map(l => l.can)) !== old) this.changed();
+    })().catch(() => undefined).finally(() => { this.looking = null; });
+  }
+  private farState() {
+    void this.lookAround();
+    const f = this.far, to = this.settings.far, others = this.machinesNow.list.filter(m => m.online && m.hostId !== to?.hostId).map(m => ({ hostId: m.hostId, alias: m.alias, can: this.looked.get(m.hostId)?.can ?? null }));
+    return { chosen: to && f ? { hostId: to.hostId, alias: to.alias, voice: to.voice, up: f.up, changed: f.changed, ear: f.can.ear, speaker: f.can.voice?.name ?? null } : null,
+      offers: others.filter(o => o.can?.ear || o.can?.voice).map(o => ({ hostId: o.hostId, alias: o.alias, ear: o.can!.ear, speaker: o.can!.voice?.name ?? null })), empty: others.filter(o => o.can?.card && !o.can.ear && !o.can.voice).map(o => o.alias) };
+  }
+  /** His click: that computer listens and speaks for this one, or no longer. */
+  async useFar(p: Record<string, unknown>) {
+    let far = this.settings.far;
+    if (p.on === false) far = undefined;
+    else if (typeof p.hostId === "string") {
+      const m = (await this.machines(true)).find(x => x.hostId === p.hostId);
+      if (!m) throw new PkmCallError("failed", "It is not one of your own computers in Portal.", "invalid");
+      const r = await askFar(this.ctx, m.hostId, { op: "look" }, 6000).catch(() => null);
+      if (r?.state !== "ok" || typeof r.key !== "string") throw new PkmCallError("failed", `${m.alias} does not answer.`, "away");
+      far = { hostId: m.hostId, alias: m.alias, key: r.key, voice: true };
+    }
+    if (far && typeof p.voice === "boolean") far = { ...far, voice: p.voice };
+    this.settings = { ...this.settings, far };
+    await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] });
+    this.fallback = null;
+    this.farIs(far);
+    await this.far?.look();
+    await this.renew();
+    return this.state();
+  }
+
   // ---- from another machine ----------------------------------------------------------------------------------------
   private readonly theirs = new Map<string, string>();
   async fromMachine(p: Record<string, unknown>): Promise<{ state: string }> {
@@ -489,7 +564,7 @@ export class Service {
   // ---- the user -----------------------------------------------------------------------------------------------------
   async set(p: Record<string, unknown>) {
     const next = { ...this.settings }, wasOn = next.on && next.needs;
-    for (const k of ["on", "silent", "needs", "done", "others", "machines"] as const) if (typeof p[k] === "boolean") next[k] = p[k];
+    for (const k of ["on", "silent", "needs", "done", "others", "machines", "lend"] as const) if (typeof p[k] === "boolean") next[k] = p[k];
     if (p.quiet === null) next.quiet = null;
     else if (p.quiet) { const q = p.quiet as { from?: unknown; to?: unknown }, ok = (t: unknown): t is string => typeof t === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t); if (!ok(q.from) || !ok(q.to)) throw new PkmCallError("failed", "quiet hours: from and to as HH:MM", "invalid"); next.quiet = { from: q.from, to: q.to }; }
     if (typeof p.speed === "number") next.speed = Math.min(2, Math.max(0.6, p.speed));
@@ -558,7 +633,7 @@ export class Service {
   async state() {
     return {
       fallback: this.fallback,
-      settings: { ...this.settings, vscode: undefined }, now: this.announcer.now, problem: this.announcer.problem, needsClick: this.windows.needsClick,
+      settings: { ...this.settings, vscode: undefined, far: undefined }, far: this.farState(), now: this.announcer.now, problem: this.announcer.problem, needsClick: this.windows.needsClick,
       ...await this.models(), here: this.host ? { problem: this.hostProblem } : null, noVoice: this.missing,
       call: this.callState(), machines: await this.machines(), sources: this.sources.map(({ id, label, state }) => ({ id, label, state })),
       quietNow: within(this.settings.quiet, new Date().getHours() * 60 + new Date().getMinutes()), microphone: this.host && process.platform === "win32" ? "known" : "unknown", firstSoundMs: this.firstSoundMs,
@@ -568,7 +643,7 @@ export class Service {
   /** What a Chat answers in a call was just said there. */
   inCallWith(chatId: unknown) { const c = this.calls.active?.callee; return (c instanceof ChatCallee || c instanceof ManagerCallee) && c.id === chatId; }
   brief() { const now = this.announcer.now; return { now, silent: this.settings.silent, on: this.settings.on }; }
-  async dispose() { this.announcer.silence(); this.dictation?.end(); await this.vscode.close(true); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop()), this.better?.stop(), this.tidy?.stop()]); }
+  async dispose() { this.far?.close(); this.announcer.silence(); this.dictation?.end(); await this.vscode.close(true); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop()), this.better?.stop(), this.tidy?.stop()]); }
 }
 
 const gb = (mb: number) => Math.ceil((mb + 400) / 1024);
@@ -597,6 +672,13 @@ const user = (work: (s: Service, p: Params) => unknown) => async (p: unknown, ct
   // No agent, plugin or paired phone: they cannot make it read, switch it on, or lift its silence.
   if (!isLocalUser(call)) throw new PkmCallError("rejected", "Only you, in PKM on this computer, can do this.", "user-only");
   return work(await serviceOf(ctx), (p ?? {}) as Params);
+};
+/** For PKM on his own machines, through Portal: it stamps who asks. */
+const mineOnly = (work: (s: Service, p: Params, peer: string) => Promise<object>) => async (args: unknown, ctx: PluginContext, call: CallInfo) => {
+  const p = (args ?? {}) as Params, peer = p.portalPeer as { ownership?: string; hostId?: string } | undefined;
+  const answer = (v: object, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
+  if (call.actor !== "plugin:pkm.portal-network" || peer?.ownership !== "mine" || !peer.hostId) return answer({ state: "refused", message: "Only PKM on your own machines uses this." }, true);
+  return answer(await work(await serviceOf(ctx), p, peer.hostId));
 };
 const str = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : "";
 const event = (work: (s: Service, e: PkmEvent) => unknown) => async (e: PkmEvent, ctx: PluginContext) => { const s = await serviceOf(ctx); if (s.settings.on && !s.settings.silent) await work(s, e); };
@@ -735,6 +817,8 @@ export default definePlugin({
       state: user(async (s, p) => { await s.seen(p.locale); return s.state(); }),
       now: user(s => s.brief()),
       set: user((s, p) => s.set(p)),
+      /** `{ hostId }`: his other computer listens and speaks for this one; `{ voice }`: speaks too; `{ on: false }`: no longer. */
+      far: user((s, p) => s.useFar(p)),
       test: user(async (s, p) => { await s.seen(p.locale); return s.test(str(p.window, 60) || undefined); }),
       read: user((s, p) => s.read(str(p.text, 400_000), { ...(p.title ? { title: str(p.title, 200) } : {}), ...(p.window ? { window: str(p.window, 60) } : {}) })),
       stop: user(s => { s.announcer.stop(); return s.brief(); }),
@@ -755,7 +839,7 @@ export default definePlugin({
       "dictate.push": user((s, p) => {
         const pcm = Buffer.from(str(p.pcm, 1_400_000), "base64");
         const d = s.dictationOf(p.id);
-        return { words: d.push(Number(p.n), pcm.subarray(0, pcm.length & ~1)), ready: d.listening };
+        return { words: d.push(Number(p.n), pcm.subarray(0, pcm.length & ~1)), ready: d.listening, on: s.dictates().on ?? null };
       }),
       "dictate.language": user((s, p) => s.speaks(expectOf(p.lang))),
       "dictate.close": user(async (s, p) => ({ words: await s.dictationOf(p.id).close() })),
@@ -778,12 +862,8 @@ export default definePlugin({
     "pkm.setup": setUp,
   },
   tools: {
-    voice_say: async (args, ctx, call) => {
-      const p = (args ?? {}) as Params, peer = p.portalPeer as { ownership?: string; hostId?: string } | undefined;
-      const answer = (v: object, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
-      if (call.actor !== "plugin:pkm.portal-network" || peer?.ownership !== "mine" || !peer.hostId) return answer({ state: "refused", message: "Only PKM on your own machines uses this." }, true);
-      return answer(await (await serviceOf(ctx)).fromMachine(p));
-    },
+    voice_say: mineOnly((s, p) => s.fromMachine(p)),
+    voice_far: mineOnly((s, p, peer) => s.lend.answer(peer, p)),
   },
   commands: {
     stop: async (_a, ctx, call) => { if (isLocalUser(call)) (await serviceOf(ctx)).announcer.stop(); return {}; },

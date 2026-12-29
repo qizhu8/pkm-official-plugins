@@ -63,6 +63,21 @@ and English mix (numbers in [DESIGN.md](DESIGN.md)).
 - **Understanding**: one is used at a time. Changing it works during a call.
 - Languages are recognized by script and by frequent words. Two or three words alone can be taken for English.
 
+## Listen and speak with your other computer
+
+This computer has no strong graphics card, but another one of yours has: it can listen and speak for this one.
+
+1. On the computer with the card: get **Better at Chinese with English words** in Settings › Voice, and what else you like of **Put right what was heard** and the natural voices.
+2. Both computers are connected in Portal, and each has the other one marked **Mine**.
+3. On this computer: Settings › Voice › **Listen and speak with …**. One click; it stays.
+
+- It works in dictation, in calls and in VS Code's own Chat. Where you are heard is said there: "Heard on …".
+- This computer still finds the pauses and shows the words at once. When the other one does not answer, the sentence counts as it was heard here and the next ones do not
+  wait. It is asked again every few seconds while you speak. So this computer needs a model that listens and a voice, too.
+- What you say and what comes back is encrypted from one computer to the other, also when Portal's connection passes a third one. Nothing is kept there.
+- **Speak with its voice** can be off: then it only listens. Which voice it is, you choose there.
+- On the computer with the card, **More settings › My other computers may use this graphics card** switches it off for all.
+
 ## Dictate
 
 Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of **What PKM understands**.
@@ -71,6 +86,7 @@ Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of
    until they are final. Pauses do not matter: it stays one text.
 2. Click again, or press Enter or Esc, to stop. Correct the text if you like. **Enter** then sends it, as always. Dictation never sends.
 
+- **The moving line** shows how loud you are heard. With several microphones you choose one beside it, also in the middle (PKM after 5.1.51).
 - **Auto · 中 · EN**, beside the microphone while it listens: the language you speak. You can change it in the middle; what is written stays. The model for
   Chinese and English understands both in any case: there it only chooses the voice for answers. The model for Japanese, Korean, Cantonese, Chinese and
   English listens for the language you choose, and then understands the others less well.
