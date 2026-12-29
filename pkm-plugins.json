@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 61,
+  "sequence": 62,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1044,6 +1044,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.5",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "c3e320c7bc0cbadb0600925d0f10174687f82076ac16eabb1f54752aec14377b",
+            "size": 913860,
+            "path": "artifacts/pkm.voice-0.4.0-beta.5.tgz"
+          },
+          "manifestSha256": "c47bbc3b3e369dace431cfbb6af5c91e1a6ecccca7e7749b4a34b5dfa05651e7",
+          "changelog": "**PKM answers sooner** (with PKM 5.1.50)\n- A finished sentence goes to PKM at once; before, it waited three seconds. Only a sentence that is plainly not over is waited for. If you go on,\n  PKM stops and takes both parts as one.\n- \"One moment\" comes after two seconds instead of two and a half, and only when there is no answer yet.\n- When PKM put a misheard word right before passing it on, the page shows both: what goes out and what was heard.\n\n**You see where your words go**\n- The call page says it before and during a call: \"Your voice stays here. The text goes to …\", with the name of the model.\n- A model on your own computer can be chosen for calls and is marked in the list. Then the text does not leave it either.\n\n**Fixed**\n- On a narrow page the title no longer stands letter below letter.",
+          "publishedAt": "2026-12-29T11:13:39.637Z"
+        },
+        {
           "version": "0.4.0-beta.4",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1571,6 +1589,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.9",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.5"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.5"
+        },
+        {
           "version": "1.3.0-beta.8",
           "channel": "prerelease",
           "plugins": {
@@ -1658,5 +1684,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T10:17:13.954Z"
+  "generatedAt": "2026-12-29T11:13:39.637Z"
 }

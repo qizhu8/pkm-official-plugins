@@ -87,8 +87,8 @@ test("the call with PKM's manager: phrases are one message, read back, his yes s
   await cap("pkm.chat", "send", { chatId: chat.id, text: "Make the plan" });
 
   await page.goto((await cap("pkm.voice", "call.open", { target: { kind: "manager" }, locale: "en" })).url);
-  assert.equal(await page.locator("#title").innerText(), "Talk with PKM");
-  assert.ok(await page.locator("#me").isVisible(), "with PKM's own icon");
+  await page.locator("#title", { hasText: /^Talk with PKM$/ }).waitFor();
+  await page.locator("#me").waitFor();
   await page.getByRole("button", { name: "Start talking" }).click();
   await page.locator("#state", { hasText: "Listening" }).waitFor();
   assert.ok(await page.locator("#free").isChecked(), "nothing to press");
@@ -329,6 +329,8 @@ test("the model behind the call: seen at the top, changed by a click in the midd
   // Said aloud or typed, a wish changes nothing: that is for the click.
   await say("Use the model fake-1 with a context of 32k"); await page.locator(".pkm-message", { hasText: "Good." }).waitFor();
   assert.deepEqual(await setting(), ["fake-big", 200_000]);
+  // The menu shows what was used when it was opened.
+  await page.locator("#usedText", { hasText: "11.9k tokens" }).waitFor();
   await page.locator("#used").focus();
   await shot(page, "call-used");
   await page.setViewportSize({ width: 340, height: 640 });
