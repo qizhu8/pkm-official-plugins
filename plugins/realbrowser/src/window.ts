@@ -441,7 +441,9 @@ export class BrowserWindow {
     const title = own || (tab.url === t.url && tab.title !== "about:blank" ? tab.title : "") || t.url;
     const moved = t.url !== (tab.seen ?? "") && (t.url || tab.seen);
     const samePage = t.url.split("#")[0] === tab.seen?.split("#")[0];
-    if (moved) this.visit(t.targetId, t.url, samePage ? "same-document" : "navigate", samePage ? tab.title : "");
+    // With Page events `frameNavigated` records it when the page is there. The browser says the new address here as soon as it is asked for:
+    // a page that took a second to answer was in the history twice.
+    if (moved) { if (!this.held("Page")) this.visit(t.targetId, t.url, samePage ? "same-document" : "navigate", samePage ? tab.title : ""); }
     else if (own) this.activity?.title(t.targetId, t.url, own); // the visit may still have none, also when the last page had the same
     const titled = tab.title;
     Object.assign(tab, { url: t.url, title: moved ? (samePage && tab.title) || t.url : title, ...(t.openerId ? { openerId: t.openerId } : {}) });
