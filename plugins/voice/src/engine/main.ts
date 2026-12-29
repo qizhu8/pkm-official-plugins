@@ -10,6 +10,7 @@ import { Decoder, encode } from "./frames.js";
 import { Front } from "./front.js";
 import { weigh } from "../core/language.js";
 import { TURN } from "../core/turns.js";
+import { leastSure, SHORT_S } from "./sure.js";
 import { type Along, Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 
 /** `asr` and `tts`: a folder and how the model in it is loaded. */
@@ -68,10 +69,14 @@ class Stream implements Along {
   private readonly stream = addon.createOnlineStream(recognizer);
   private seconds = 0;
   private text = "";
+  private raw: { text?: unknown; tokens?: unknown; ys_probs?: unknown } = {};
+  /** The first seconds, to read a short answer twice. */
+  private short: Float32Array[] = [];
   private busy: Promise<void> | null = null;
   private closed = false;
   constructor(private readonly on: (text: string) => void = () => undefined) { addon.onlineStreamSetOption(this.stream, "language", "auto"); }
-  feed(samples: Float32Array) {
+  feed(samples: Float32Array) { if (this.seconds < SHORT_S) this.short.push(samples); this.put(samples); }
+  private put(samples: Float32Array) {
     addon.acceptWaveformOnline(this.stream, { samples, sampleRate: RATE });
     this.seconds += samples.length / RATE;
     void this.read();
@@ -80,7 +85,8 @@ class Stream implements Along {
     return this.busy ??= (async () => {
       while (!this.closed && addon.isOnlineStreamReady(recognizer, this.stream)) {
         addon.decodeOnlineStream(recognizer, this.stream);
-        const text = tidy(String(JSON.parse(addon.getOnlineStreamResultAsJson(recognizer, this.stream)).text ?? ""));
+        this.raw = JSON.parse(addon.getOnlineStreamResultAsJson(recognizer, this.stream));
+        const text = tidy(String(this.raw.text ?? ""));
         if (text !== this.text) this.on(this.text = text);
         // A step blocks this process: sound and "stop" come in between two of them.
         await new Promise(resolve => setImmediate(resolve));
@@ -88,10 +94,15 @@ class Stream implements Along {
     })().finally(() => { this.busy = null; });
   }
   async settle(): Promise<Read> {
+    const seconds = this.seconds, first = await this.whole();
+    const sure = await leastSure(first, seconds, async () => { const s = new Stream(); s.put(new Float32Array(RATE * 0.15)); for (const x of this.short) s.put(x); return s.whole(); });
+    return { text: this.text, ...(sure !== undefined ? { sure } : {}) };
+  }
+  private async whole() {
     const missing = Math.ceil((this.seconds + AFTER) / STEP) * STEP + MORE - this.seconds;
-    this.feed(new Float32Array(Math.ceil(missing * RATE)));
+    this.put(new Float32Array(Math.ceil(missing * RATE)));
     await this.busy;
-    return { text: this.text };
+    return { ...this.raw, ys_log_probs: this.raw.ys_probs };
   }
   close() { this.closed = true; }
 }
@@ -102,10 +113,18 @@ function recognize(samples: Float32Array): Promise<Read> {
   // Too short for the model's first layers ("yes", a click): silence around it.
   if (samples.length < RATE * 0.6) { const longer = new Float32Array(samples.length + RATE / 2); longer.set(samples, RATE / 4); samples = longer; }
   const work = reading.then(async () => {
-    const stream = addon.createOfflineStream(recognizer);
-    addon.acceptWaveformOffline(stream, { samples, sampleRate: RATE });
-    const r = JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, stream)), lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1];
-    return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}) };
+    const read = async (around: number) => {
+      const s = addon.createOfflineStream(recognizer), sound = around ? new Float32Array(samples.length + RATE * around * 2) : samples;
+      if (around) sound.set(samples, RATE * around);
+      addon.acceptWaveformOffline(s, { samples: sound, sampleRate: RATE });
+      return JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, s));
+    };
+    let r = await read(0);
+    // One short word is sometimes read as nothing; with other silence around it the model finds it.
+    if (!String(r.text ?? "").trim() && samples.length < RATE * 2) r = await read(0.2);
+    const lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1], again = () => read(0.15);
+    const sure = await leastSure(r, samples.length / RATE, again);
+    return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}), ...(sure !== undefined ? { sure } : {}) };
   });
   reading = work.catch(() => undefined);
   return work;

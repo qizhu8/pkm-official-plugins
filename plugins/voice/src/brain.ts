@@ -47,7 +47,7 @@ export function dearer(a: Cost | undefined, b: Cost | undefined): boolean {
 
 export class Brain {
   private known: { at: number; what: Promise<Known> } | null = null;
-  constructor(private readonly ctx: PluginContext, private readonly chat: () => string | undefined, private readonly wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }) {}
+  constructor(private readonly ctx: PluginContext, private readonly chat: () => string | undefined | Promise<string | undefined>, private readonly wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }) {}
 
   private models(): Promise<Known> {
     if (this.known && Date.now() - this.known.at < FRESH_MS) return this.known.what;
@@ -61,7 +61,7 @@ export class Brain {
   }
   /** The Chat's own choice; before there is a Chat, what the new one will get. */
   private async now(): Promise<{ model: Key | null; context?: number; used: number | null; about?: boolean }> {
-    const id = this.chat();
+    const id = await this.chat();
     if (!id) return { ...await this.forNew(), used: null };
     const [{ chat }, spent] = await Promise.all([this.ctx.call<any>("pkm.chat", "get", { chatId: id, light: true }), this.ctx.call<any>("pkm.chat", "performance", { chatId: id }).catch(() => null)]);
     // An answer with tools asks the model several times: the last time says how full it is.
@@ -109,7 +109,7 @@ export class Brain {
       change.contextWindow = n;
     // "All it can" stays all the next model can, and nothing is more than that.
     } else if (now.context && most && (now.context > most || now.context === before)) change.contextWindow = most;
-    const context = change.contextWindow ?? now.context, id = this.chat();
+    const context = change.contextWindow ?? now.context, id = await this.chat();
     if (id) await this.ctx.call("pkm.chat", "configure", { chatId: id, ...change });
     await this.wanted.set({ model, ...(context && context !== most ? { context } : {}) });
   }

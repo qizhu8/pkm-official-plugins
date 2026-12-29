@@ -169,7 +169,7 @@ test("text from sound for other plugins, once or while it comes; nothing without
 
 test("whom to call: Chats and rooms with their members; only what is there can be called", async t => {
   const w = await world(t, { chats: { c1: { chat: { title: "Diary" } } } });
-  assert.deepEqual(await w.call("call.partners"), { chats: [{ id: "c1", title: "Diary" }], rooms: [] });
+  assert.deepEqual(await w.call("call.partners"), { chats: [{ id: "c1", title: "Diary" }], rooms: [], manager: false });
   await assert.rejects(w.call("call.open", { target: { kind: "room", id: "gone" } }), /not there any more/);
   await assert.rejects(w.call("call.open", { target: { kind: "phone" } }), /a Chat or a room/);
   const { url } = await w.call("call.open", { target: { kind: "chat" }, locale: "en" });

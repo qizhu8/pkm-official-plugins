@@ -10,6 +10,7 @@
   try { session = sessionStorage.getItem("pkm.call"); } catch { /* no storage in this browser: a reload ends the call */ }
 
   const send = (message, bytes) => { if (S.ws?.readyState === 1) S.ws.send(bytes ?? JSON.stringify(message)); };
+  const asks = CallAsk(m => send(m), t);
   const problem = text => { $("problem").textContent = text ?? ""; $("problem").hidden = !text; };
 
   // ---- sound out ------------------------------------------------------------------------------------------------------
@@ -262,21 +263,21 @@
     if (m.t === "sound") sound(m.id, m.rate, new Uint8Array(data.slice(8 + json)));
   }
   const language = code => { try { return new Intl.DisplayNames([PKM.i18n.locale], { type: "language" }).of(code) ?? code; } catch { return code; } };
-  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", model: "ca.modelFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor" };
+  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", model: "ca.modelFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor", "not-known": "ca.notKnown" };
   const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "" }) : t("ca.failed");
   function hear(m) {
     switch (m.t) {
       case "hello":
         code = null; session = m.session; tries = 0; problem("");
         try { sessionStorage.setItem("pkm.call", session); } catch { /* as above */ }
-        S.who = { name: m.name, kind: m.kind }; S.ear = m.ear; S.voice = m.voice;
+        S.who = { name: m.name, kind: m.kind }; S.ear = m.ear; S.voice = m.voice; S.free = m.free === true;
         window.postMessage({ type: "pkm.theme", kind: m.look.kind, vars: m.look.vars, locale: m.locale }, "*");
         if (!m.voice && m.kind !== "test") problem(t("ca.noVoice"));
         // The page was loaded again in a call: a browser wants one click before it gives sound back.
         break;
       case "call":
         for (const l of m.lines) line(l);
-        S.who = { name: m.name, kind: m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
+        S.who = { name: m.name, kind: m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.joins = m.joins === true; asks.ask(m.ask); S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
         if (!audio) { S.resume = true; return render(); }
         S.state = "listening"; S.ended = false; $("needs").hidden = !m.waits; tell();
         break;
@@ -289,7 +290,8 @@
       case "say": if (!S.voice || !audio) { said.set(m.id, { left: 0, made: false, started: false }); } return;
       case "said": { const e = said.get(m.id) ?? { left: 0, started: false }; e.made = true; said.set(m.id, e); over(m.id, e); return; }
       case "quiet": quiet(); return;
-      case "pending": $("pending").hidden = !m.text; $("pendingText").textContent = m.text ? t("ca.pending", { text: m.text }) : ""; return;
+      case "pending": asks.pending(m, S.joins); return;
+      case "ask": asks.ask(m.ask); return down();
       case "needs-you": $("needs").hidden = !m.on; return down();
       case "usage": S.usage = m; return cost();
       case "setup": S.setup = m; return behind();
@@ -310,7 +312,7 @@
     }
     render();
   }
-  function finish() { S.stopped = Date.now(); S.ended = true; S.held = false; S.state = "off"; quiet(); closeMic(); void audio?.close(); audio = null; $("partial").textContent = ""; $("pending").hidden = $("needs").hidden = true; }
+  function finish() { S.stopped = Date.now(); S.ended = true; S.held = false; S.state = "off"; quiet(); closeMic(); void audio?.close(); audio = null; $("partial").textContent = ""; $("needs").hidden = true; asks.pending({}); asks.ask(null); }
 
   // ---- the user -------------------------------------------------------------------------------------------------------
   $("call").onclick = async () => {
@@ -323,8 +325,8 @@
     if (S.ear) try { await openMic(); } catch (error) { closeMic(); problem(whyNoMic(error)); }
     restore();
     if (S.resume) { S.resume = false; S.state = "listening"; tell(); return render(); }
-    S.lines.clear(); $("lines").replaceChildren(); S.usage = null; S.muted = false; S.mode = "hold";
-    send({ t: "start", mode: "hold" });
+    S.lines.clear(); $("lines").replaceChildren(); S.usage = null; S.muted = false; S.mode = S.free ? "free" : "hold";
+    send({ t: "start", mode: S.mode });
     $("callText").textContent = t("ca.wait");
   };
   $("setup").onclick = () => { $("setup").setAttribute("aria-busy", "true"); send({ t: "choices" }); };

@@ -67,6 +67,20 @@ Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of
 - With the model for many languages (Nemotron) the words come every half second. With the others the sentence is read again while it grows.
 - **Test the microphone** in Settings › Voice uses your browser's microphone.
 
+## Talk with the Manager
+
+The **Manager** is the first row of PKM Chat. Needs a PKM that has it. Click **Talk** there: a page opens in your browser, because
+only that may use the microphone. Click **Start talking**, then there is nothing more to press.
+
+- **Say everything in one go.** Pauses do not matter: it is one message. It goes three seconds after your last word (you see them count), or at once when
+  you say "that is all" or click the button.
+- **PKM reads back what it would send**: *To "Upload": "skip row 12". Send it?* Only a clear "yes" or "send it" sends it. "Yes, but …", another topic, words
+  it did not hear clearly, or 20 seconds of silence: nothing is sent, and it says so. The page has **Send** and **Do not send** too.
+- What cannot be sent is said at once. A result is told between two sentences.
+- **Your voice decides nothing else.** To allow, submit, pay, delete or sign in, you click.
+
+With an older PKM there is no Talk button.
+
 ## Talk: a call (older PKM)
 
 A PKM without the microphone in its inputs (5.1.44 and older) shows the page Talk.
@@ -136,7 +150,7 @@ What is downloaded, by whom, and its licence (also in **Details** of each row): 
 Nemotron 3.5 ASR Streaming 0.6B by NVIDIA ([OpenMDW-1.1](https://openmdw.ai/license/1-1/)), converted for sherpa-onnx by csukuangfj;
 Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
-`node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
+`bench/manager.mjs` a call with the Manager, `bench/sure.mjs` how certain a yes must be, `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
 `bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
 `bench/microphone.mjs` how loud a speaker must be.
 [DESIGN.md](DESIGN.md) has the decisions.

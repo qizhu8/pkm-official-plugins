@@ -7,7 +7,8 @@
  *
  * A model that streams (`along`) gets each piece of sound once instead, and has the words while one speaks.
  */
-import { NO_SPACES } from "../core/language.js";
+import { EchoGate } from "../core/echo-gate.js";
+import { join } from "../core/language.js";
 import { TURN, TurnTaker, type TurnOptions } from "../core/turns.js";
 
 export const RATE = 16_000;
@@ -17,7 +18,7 @@ const WINDOW_MS = WINDOW / RATE * 1000;
 const PREROLL = Math.ceil(400 / WINDOW_MS), RUNUP = Math.ceil(1500 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
 
 /** What the recognizer read; some also tell the language. */
-export interface Read { text: string; lang?: string }
+export interface Read { text: string; lang?: string; /** The word it was least sure of, 0 to 1. */ sure?: number }
 export interface Heard extends Read { /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
 /** One sentence, read while it is spoken. `settle`: everything up to now is read, as if silence came next; more may still come. */
 export interface Along { feed(samples: Float32Array): void; settle(): Promise<Read>; close(): void }
@@ -46,6 +47,7 @@ export class Listener {
   /** Raised when a turn ends or is dropped: late results of the old one are ignored. */
   private turn = 0;
   speaking = false;
+  private readonly gate = new EchoGate();
   readonly taker: TurnTaker;
   constructor(private readonly deps: ListenDeps, private mode: "free" | "hold" = "free", options: TurnOptions = TURN) { this.taker = new TurnTaker(options); }
 
@@ -90,8 +92,10 @@ export class Listener {
       if (!this.stream && this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
       return;
     }
-    const was = this.taker.talking, event = this.taker.frame(voice, WINDOW_MS, this.speaking);
-    if (event === "start") { for (const p of [...this.pre, w]) this.take(p); this.pre = []; this.deps.on({ ev: "start" }); return; }
+    const was = this.taker.talking, his = this.gate.passes(w, WINDOW_MS, this.speaking), event = this.taker.frame(voice && (was || his), WINDOW_MS, this.speaking);
+    if (voice && was) this.gate.talks(w, this.speaking);
+    if (event === "end") this.gate.ends();
+    if (event === "start") { this.gate.begins(); for (const p of [...this.pre, w]) this.take(p); this.pre = []; this.deps.on({ ev: "start" }); return; }
     if (!was) { this.pre.push(w); this.pre = this.pre.slice(-(this.deps.along && !this.speaking ? RUNUP : PREROLL)); return; }
     this.take(w);
     if (event === "end") return void this.finish(this.pauseBefore);
@@ -129,9 +133,9 @@ export class Listener {
     const turn = this.turn, before = this.busy ?? Promise.resolve();
     const work = before.then(async () => {
       if (turn !== this.turn) return;
-      const windows = this.sound.length, { text, lang } = await (this.stream ? this.stream.settle() : this.deps.recognize(this.samples(windows)));
+      const windows = this.sound.length, { text, lang, sure } = await (this.stream ? this.stream.settle() : this.deps.recognize(this.samples(windows)));
       if (turn !== this.turn || windows < this.read.windows) return;
-      this.read = { windows, text, lang };
+      this.read = { windows, text, lang, sure };
       this.words(text);
     }).catch(() => undefined).finally(() => { if (this.busy === work) this.busy = null; });
     return this.busy = work;
@@ -161,17 +165,16 @@ export class Listener {
     await this.busy;
     if (turn !== this.turn) return stream?.close();
     // Everything up to the pause was read during the pause: that is the text.
-    const { text, lang } = quiet && this.read.windows >= windows - quiet ? this.read : await (stream ? stream.settle() : this.deps.recognize(sound)).catch(() => this.read);
+    const { text, lang, sure } = quiet && this.read.windows >= windows - quiet ? this.read : await (stream ? stream.settle() : this.deps.recognize(sound)).catch(() => this.read);
     stream?.close();
     if (turn !== this.turn) return;
     const words = join(this.done, text), language = this.lang ?? lang;
     this.turn++;
     this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = false; this.sinceLive = 0;
-    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
+    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), ...(sure !== undefined ? { sure } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
   }
   private now() { return this.deps.now?.() ?? performance.now(); }
 }
 
-const join = (a: string, b: string) => !a ? b.trim() : !b.trim() ? a : NO_SPACES.test(a.slice(-1)) ? a + b.trim() : `${a} ${b.trim()}`;
 /** Some recognizers write a space after Chinese punctuation, an English comma between Chinese words, or in the middle of a Japanese sentence. */
 export const tidy = (text: string) => text.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])/gu, "$1").replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]),(?:\s+|$)/gu, "，").replace(/([，。！？、；：])\s+/g, "$1").replace(/\s+([，。！？、；：])/g, "$1").replace(/\s{2,}/g, " ").trim();

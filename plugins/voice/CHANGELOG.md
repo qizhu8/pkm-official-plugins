@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.4.0-beta.2
+## 0.4.0-beta.3
+
+- **Talk with the Manager** (needs a PKM that has one): one click, no choice of Chats. What you say in one go is one message, also with pauses.
+  PKM reads back to whom and what it would send, and only your clear yes, or a click, sends it. Failures are said at once, results in between.
+- PKM no longer takes its own voice from the loudspeaker for you, also where nothing cancels the echo.
+- A single short word that was read as nothing is read once more.
 
 - **Dictate**: click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor while you speak, grey until final. Enter,
   Esc or another click stops; nothing is sent by it. Needs a PKM that has this microphone (after 5.1.44).
