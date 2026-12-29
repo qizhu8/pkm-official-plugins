@@ -34,6 +34,8 @@ export interface Step {
   shows?: Shown[]; then?: string;
   /** Of a recorded step: how its element is recognised, the newest way first; what else was in the form at the submit. */
   signs?: Signs[]; same?: Array<{ signs: Signs; label: string; value: string }>;
+  /** Of a recorded step: what it is for, in the model's words, and that purpose's place in the tree (concept.ts). */
+  aim?: string; node?: string;
   /** Of a recorded step: only when it is needed (a message that comes now and then). */
   maybe?: boolean;
   /** What the page asks when this is clicked (its own yes-or-no window), and the user agreed to. */

@@ -385,3 +385,20 @@ test("the open tab of the page is used first, as the card says; the pointer goes
   assert.equal(k.asked().rows.some(r => r.id === "page"), false);
   assert.equal(k.browser.calls.find(([m]) => m === "open")[1].where, "window");
 });
+
+test("how a job is done is kept as a tree of purposes: a repair is another form of the same purpose; it can be read and deleted, and counts what needed a model", { skip, timeout: 60_000 }, async t => {
+  const j = await job(t, PARCELS, parcels("a", "b", "c"), PARCEL), taskId = await j.start();
+  await j.yes(await j.next(taskId));
+  const end = await j.next(taskId);
+  assert.equal(end.state, "done", JSON.stringify([end.reason, end.request]));
+  assert.ok(end.job.items[0].calls > 0);
+  assert.deepEqual(end.job.items.slice(1).map(i => i.calls), [0, 0]);
+  const user = { userAction: true }, list = async () => (await j.host.call("pkm.desktop", "ways.list", user)).jobs;
+  let jobs = [];
+  for (let i = 0; i < 100 && !jobs.length; i++, await wait(20)) jobs = await list();
+  assert.equal(jobs.length, 1);
+  assert.ok(jobs[0].steps.length > 1 && jobs[0].steps.every(s => s.purpose && s.ways === 1), JSON.stringify(jobs));
+  assert.ok(end.steps.filter(s => s.item === 2).every(s => s.node), "each step says what it is for");
+  await j.host.call("pkm.desktop", "ways.forget", user);
+  assert.deepEqual(await list(), []);
+});

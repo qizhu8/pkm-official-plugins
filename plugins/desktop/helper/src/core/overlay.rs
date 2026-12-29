@@ -2430,22 +2430,22 @@ mod tests {
     fn a_table_never_cuts_what_is_short_and_a_review_stands_at_the_list() {
         assert_eq!(shares(vec![200, 900, 70, 60], 566), [200, 236, 70, 60]);
         assert_eq!(shares(vec![100, 100], 566), [100, 100]);
-        let rows: Vec<Value> = (0..43).map(|i| json!([format!("SLAB-Headline_{i}"), format!("C:\\Users\\me\\Some folder\\SLAB-Headline_{i}.tsv"), "219747", "3"])).collect();
+        let rows: Vec<Value> = (0..43).map(|i| json!([format!("Mid-West_{i}"), format!("C:\\Users\\me\\Some folder\\Mid-West_{i}.tsv"), "510747", "3"])).collect();
         for scale in [1.0, 1.5] {
             let mut v = View::default();
-            v.apply(Cmd::Card(json!({ "card": "grant", "title": "Let PKM do this?", "rows": [{ "style": "table", "columns": ["43 rows", "file", "group", "judges"], "rows": rows }], "buttons": [{ "id": "allow", "label": "Allow" }] })), screen(scale), 0);
+            v.apply(Cmd::Card(json!({ "card": "grant", "title": "Let PKM do this?", "rows": [{ "style": "table", "columns": ["43 rows", "file", "group", "readers"], "rows": rows }], "buttons": [{ "id": "allow", "label": "Allow" }] })), screen(scale), 0);
             let at = v.card_at.unwrap();
             let seen = |v: &View| texts(&v.paint(Win::Card, at.width, at.height, 0)).into_iter().map(str::to_string).collect::<Vec<_>>();
-            assert!(["219747", "judges", "group", "3", "SLAB-Headline_0"].iter().all(|t| seen(&v).iter().any(|s| s == t)), "{:?}", seen(&v));
+            assert!(["510747", "readers", "group", "3", "Mid-West_0"].iter().all(|t| seen(&v).iter().any(|s| s == t)), "{:?}", seen(&v));
             // All of it can be read.
             for _ in 0..43 { v.apply(Cmd::Wheel(Win::Card, 1), screen(scale), 0); }
-            assert!(seen(&v).contains(&"SLAB-Headline_42".into()) && v.copy_text().contains("C:\\Users\\me\\Some folder\\SLAB-Headline_7.tsv\t219747"));
+            assert!(seen(&v).contains(&"Mid-West_42".into()) && v.copy_text().contains("C:\\Users\\me\\Some folder\\Mid-West_7.tsv\t510747"));
             // What is about to be sent: at the list, not over it, and every value whole.
             let mut v = floating(scale);
-            v.apply(Cmd::Card(json!({ "card": "c", "with": "list", "title": "Is this right?", "rows": [{ "style": "pair", "text": "Task group", "value": "Textual Asset EN - Default (219747)" }, { "style": "pair", "text": "Judges", "value": "3" }], "buttons": [{ "id": "proceed", "label": "OK, Submit" }] })), screen(scale), 0);
+            v.apply(Cmd::Card(json!({ "card": "c", "with": "list", "title": "Is this right?", "rows": [{ "style": "pair", "text": "Task group", "value": "Address List EN - Default (510747)" }, { "style": "pair", "text": "Readers", "value": "3" }], "buttons": [{ "id": "proceed", "label": "OK, Submit" }] })), screen(scale), 0);
             let (card, list) = (v.card_at.unwrap(), v.list_rect(Look::Float));
             assert!(inside(card, screen(scale).work) && card.intersect(list).is_none() && card.x + card.width == list.x + list.width, "{card:?} {list:?}");
-            assert!(v.copy_text().contains("Task group: Textual Asset EN - Default (219747)\r\nJudges: 3"));
+            assert!(v.copy_text().contains("Task group: Address List EN - Default (510747)\r\nReaders: 3"));
             // With two screens it is on the list's.
             let mut v = working(scale);
             v.apply(Cmd::Card(json!({ "card": "c", "with": "list", "title": "?" })), Scene { eyes: 1, ..two(scale) }, 0);

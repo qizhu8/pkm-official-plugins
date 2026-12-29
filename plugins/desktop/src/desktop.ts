@@ -54,6 +54,8 @@ export interface StepRecord {
   item?: number;
   /** Done in a page of Real Browser, without the mouse. */
   way?: "browser";
+  /** Of a job: the purpose it belongs to (concept.ts). */
+  node?: string;
 }
 
 export interface Banner { kind: "takeover" | "handoff" | "lock" | "idle" | "user" | "secure-desktop" | "limit" | "tab" | "hidden"; text?: string; /** It goes on by itself when the user leaves the computer alone. */ auto?: boolean }
@@ -122,11 +124,11 @@ export interface TaskRecord {
 }
 
 export interface Settings {
-  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; speed: string; blockedApps: string[]; allowedApps: string[];
+  grantMinutes: number; workMinutes: number; maxTokens: number; countdownSeconds: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; keepWays: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
   model: string; maxSteps: number; waitMinutes: number;
 }
 export const DEFAULTS: Settings = {
-  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30, continueByItself: true, showPage: "window",
+  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, countdownSeconds: 5, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, waitMinutes: 30, continueByItself: true, showPage: "window", keepWays: true,
   blockedApps: ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe",
     "SecHealthUI.exe", "SystemSettings.exe", "Code.exe", "1Password", "Bitwarden", "KeePass", "LastPass", "Dashlane", "Credential Manager", "bank",
     "银行", "PayPal", "支付宝"],
@@ -789,6 +791,7 @@ export class DesktopTask {
     const last = job.items.findLastIndex((x, k) => x.state === "done" && k !== i), steps = this.record.steps.filter(s => s.item === last && s.status === "completed").map(s => clean(s.intent, 120)).slice(-15);
     this.item = i;
     Object.assign(job.items[i], { state: "working" });
+    this.callsBefore = this.record.usage.calls;
     delete job.items[i].note;
     // The limits are for one item.
     this.tokensBefore = total(this.record.usage);
@@ -800,13 +803,14 @@ export class DesktopTask {
       note: `This is item ${i + 1} of ${job.items.length} of the job “${job.title}”. Do only this one.${steps.length ? `\nHow it went for the item before (names and places differ):\n${steps.map(s => `- ${s}`).join("\n")}` : ""}` };
   }
 
+  private callsBefore = 0;
   /** What came of the item. Whether the job goes on. */
   async itemEnds(state: ItemState, note: string): Promise<boolean> {
     const job = this.record.job;
     if (!job || this.item < 0 || job.only !== undefined) return false;
     // What the user allowed was sent, or may have been: whatever the model says, that is no plain failure to be done again.
     if (state === "failed" && (this.current?.sending || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))))) state = "check";
-    Object.assign(job.items[this.item], { state, ...(note ? { note: clean(note, 200) } : {}) });
+    Object.assign(job.items[this.item], { state, calls: (job.items[this.item].calls ?? 0) + this.record.usage.calls - this.callsBefore, ...(note ? { note: clean(note, 200) } : {}) });
     delete job.items[this.item].sending;
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);

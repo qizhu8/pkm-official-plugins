@@ -253,7 +253,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     try {
       if (lesson) {
         if (typeof args.next === "string") task.record.next = clean(args.next, 200);
-        const r = await task.timed("act", lesson.teach(args.steps, args.resume));
+        const r = await task.timed("act", lesson.teach(args.steps, args.resume, args.intent));
         words ||= lesson.sent;
         if (typeof r === "object" && "text" in r) return !args.steps?.length && r.text === "completed" ? "the next message has the page" : r.text;
         turned = r;
@@ -469,7 +469,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (lesson && actions.length) {
             if (typeof args.next === "string") task.record.next = clean(args.next, 200);
             if (args.resume !== undefined) actions.at(-1)!.resume = args.resume;
-            const went = await task.timed("act", lesson.act(actions, tree, frame.foreground.title));
+            const went = await task.timed("act", lesson.act(actions, tree, frame.foreground.title, intent));
             if (went && !(typeof went === "object" && "text" in went)) { const t = await nextFor(went); if (!t) return; talk = t; tree = new TreeView(); continue; }
             if (went) { acted = true; wasThere = ""; outcome = (went as { text: string }).text; break; }
           }

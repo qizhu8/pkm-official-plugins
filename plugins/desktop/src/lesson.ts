@@ -6,6 +6,7 @@
  * What must be right before a submit is settled in the first row, which the user reviews. The model cannot change it later:
  * other lines, or another value, are asked about again. A submit that was pressed is never pressed again for a row.
  */
+import { randomUUID } from "node:crypto";
 import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
 import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
@@ -120,19 +121,22 @@ export class Lesson {
   private page = new Map<string, Element>();
 
   /** Steps of the model. What came of them, for the model; or the row is over. */
-  async teach(raw: unknown, resume: unknown): Promise<Went | { text: string }> {
-    return this.taught(Array.isArray(raw) && raw.length ? readSteps(raw, this.columns, true).map(s => s.id && this.page.has(s.id) ? { ...s, found: this.page.get(s.id) } : s) : [], resume);
+  async teach(raw: unknown, resume: unknown, aim?: unknown): Promise<Went | { text: string }> {
+    return this.taught(Array.isArray(raw) && raw.length ? readSteps(raw, this.columns, true).map(s => s.id && this.page.has(s.id) ? { ...s, found: this.page.get(s.id) } : s) : [], resume, aim);
   }
 
   /** The same on the screen. Null: something in it cannot be repeated; it is done as in any task, and the next row needs the model again. */
-  async act(actions: Raw[], tree: TreeView, title: string): Promise<Went | { text: string } | null> {
+  async act(actions: Raw[], tree: TreeView, title: string, aim?: unknown): Promise<Went | { text: string } | null> {
     const nodes = tree.lines.map(l => l.node) as unknown as Node[], steps = stepsOf(actions, id => { const n = tree.find(id.split("@")[0]); return n ? elementOf(n as unknown as Node, nodes, title) : undefined; });
     if (!steps) { this.loose = true; return null; }
-    return this.taught(steps, actions.findLast(a => a.resume !== undefined)?.resume);
+    return this.taught(steps, actions.findLast(a => a.resume !== undefined)?.resume, aim);
   }
   private loose = false;
 
-  private async taught(steps: Step[], resume: unknown): Promise<Went | { text: string }> {
+  private async taught(plan: Step[], resume: unknown, aim: unknown): Promise<Went | { text: string }> {
+    // What gets past a step that did not fit serves the purpose of that step, in another way.
+    const at = this.way && this.stuck >= 0 ? this.way.steps[this.stuck] : undefined, node = at?.node ?? randomUUID().slice(0, 8), purpose = at?.aim ?? clean(aim, 200);
+    const steps = plan.map(s => ({ ...s, node, ...(purpose ? { aim: purpose } : {}) }));
     let text = "completed";
     if (steps.length) {
       if (this.row.sent && steps.some(s => s.do === "submit")) return { text: "not done: the submit of this row was pressed already; it is never pressed again. Look whether it worked" };
@@ -150,8 +154,7 @@ export class Lesson {
     if (!this.way || this.stuck < 0 || !Number.isInteger(k)) return { text };
     if (k < 1 || k > this.way.steps.length || k - 1 < this.stuck) return { text: `${text}; resume must be ${this.stuck + 1} to ${this.way.steps.length}` };
     this.learn(k - 1);
-    const at = this.stuck + this.row.kept.length;
-    return this.repeat(at);
+    return this.repeat(this.stuck + this.row.kept.length);
   }
 
   /** What the model did stands where the step was that did not fit; the list goes on at `to`. */
@@ -178,7 +181,7 @@ export class Lesson {
       if (!found) return this.no(`not accepted: “${said}” is not in the page's text now, or it stood there before the submit. Give words that are in the page now (web with read: true shows them); if it does not say that it worked, call done with status check`);
       [line, got] = [found.line, found.got];
       const at = this.way && this.stuck >= 0 ? this.way.steps.findLast(s => s.proof) : undefined;
-      kept.push({ do: "expect", proof: true, text: pattern, say: this.w.readBack, ...(at ? { or: [at.text!, ...at.or ?? []].filter(t => t !== pattern).slice(0, 4) } : {}) });
+      kept.push({ ...(kept.at(-1)?.node ? { node: kept.at(-1)!.node, ...(kept.at(-1)!.aim ? { aim: kept.at(-1)!.aim } : {}) } : {}), do: "expect", proof: true, text: pattern, say: this.w.readBack, ...(at ? { or: [at.text!, ...at.or ?? []].filter(t => t !== pattern).slice(0, 4) } : {}) });
       row.worked(line, got);
     } else if (row.sent) return this.no("not accepted: the submit was pressed, and nobody knows yet whether it worked. Call done with proof: words of the page that say so; or with status check");
     const before = this.stuck >= 0 ? this.way!.steps.slice(0, this.stuck) : [];

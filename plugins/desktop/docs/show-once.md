@@ -6,7 +6,7 @@ again: minutes and credits, and each time a new chance of a mistake.
 **What is kept.** After a task that worked: *Repeat this for a list…*. PKM turns its steps into a **routine**:
 
 - *Where*: the page's address or the program, and each element by role and name, inside what surrounds it ("*Actions* in the row
-  with *220729*", "*Judges* in the dialog *Upload Normal task*"). Never coordinates; a step that only had a point in a picture cannot be
+  with *510729*", "*Readers* in the dialog *Upload Normal task*"). Never coordinates; a step that only had a point in a picture cannot be
   kept and is said so.
 - *What*: click, type, choose, upload a file by path, wait for something.
 - *Values that differ* become columns: file, row, number. PKM proposes them (what was typed, picked or named in the goal); the user

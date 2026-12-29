@@ -24,6 +24,8 @@ export interface Item {
   earlier?: boolean;
   /** The number or code the page gave it. */
   got?: string;
+  /** How often a model was asked for it: 0 once the way is known. */
+  calls?: number;
   /** What was submitted, as it was read back from the page just before. */
   sent?: Array<{ label: string; value: string }>;
 }

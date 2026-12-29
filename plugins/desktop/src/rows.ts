@@ -219,6 +219,7 @@ export class Row {
       if (step.maybe && !(await this.needed(step, steps.slice(i + 1).map(s => forRow(s, this.values)).find(s => !s.maybe && (s.signs || s.name))))) { this.done++; continue; }
       [this.hit, this.tries] = [null, 0];
       const record = this.record = this.task.begins(this.said(step), step.do, !there && !!this.web);
+      if (step.node) record.node = step.node;
       try {
         await this.step(step, record, template);
         if (this.learning) this.keep(template);
@@ -458,7 +459,7 @@ export class Row {
     const has = (e: { signs?: Shown["signs"] }) => shows.some(s => JSON.stringify(s.signs) === JSON.stringify(e.signs));
     shows.push(...this.entered.filter(e => !has(e)));
     const home = button.in?.find(a => ["dialog", "form"].includes(a.role)), rest = page.elements.filter(x => (x.value !== undefined || x.checked !== undefined) && x.type !== "password" && (!home || x.in?.some(a => a.role === home.role && a.name === home.name)));
-    return { do: "submit", name: clean(button.name, 200), signs: [signs(button)], ...(t.say ? { say: t.say } : {}), shows: shows.slice(0, 40), same: rest.map(e => ({ signs: signs(e), label: called(e) || e.role, value: value(e) })).filter(e => !has(e)).slice(0, 60) };
+    return { do: "submit", name: clean(button.name, 200), ...(t.node ? { node: t.node } : {}), ...(t.aim ? { aim: t.aim } : {}), signs: [signs(button)], ...(t.say ? { say: t.say } : {}), shows: shows.slice(0, 40), same: rest.map(e => ({ signs: signs(e), label: called(e) || e.role, value: value(e) })).filter(e => !has(e)).slice(0, 60) };
   }
   private behind(page: Page, words: string) { return textAfter(page.text, words) ?? ""; }
 

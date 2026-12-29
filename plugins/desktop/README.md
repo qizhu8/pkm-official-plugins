@@ -130,7 +130,7 @@ when such a window shows that site already. An ordinary Edge or Chrome window is
   told who asked for the task, and asks nothing itself.
 - **If you click or type in the job's tab** it pauses at that step (*You are using this tab*) until Resume, and reads the page again.
   If you hide the tab from agents, it waits until you show it. Sign-ins, codes and captchas are yours; it goes on by itself then.
-- **Before something is sent** you see it as short lines read back from the page (*Task group · File · Records · Judges*) beside the task
+- **Before something is sent** you see it as short lines read back from the page (*Task group · File · Records · Readers*) beside the task
   list and in Needs You: *OK, Submit*, *Not this one*, or *OK for the rest of this job*. If a value changes the question comes again;
   directly before the click Real Browser compares once more. Only you can answer it.
 - **Tabs you hide are hidden here, too**: while a window shows one it is black in every picture, not read, and gets no click and no
@@ -140,7 +140,7 @@ when such a window shows that site already. An ordinary Edge or Chrome window is
 
 `job {title, rows, steps}` does the same steps for every row, **without a model**: open, click, fill, choose, check, upload, press,
 expect, submit, with `{column}` for what differs. Things are named as the page calls them, with what surrounds them (*Actions* in the row
-*219747*), never by place; one that is there twice, or not, stops the row. The card shows the whole table before you allow it.
+*510747*), never by place; one that is there twice, or not, stops the row. The card shows the whole table before you allow it.
 
 - PKM compares after each step. **The first difference stops the row before anything is sent**, and you choose: try again, leave it
   out, stop.

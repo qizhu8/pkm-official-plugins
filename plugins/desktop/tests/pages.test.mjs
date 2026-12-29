@@ -22,27 +22,27 @@ async function begin(t, script, goal, args = {}) {
 
 test("one task in a page and on the screen: no pictures and no mouse in the page, one list of steps, the submit with its values", { skip }, async t => {
   const env = await begin(t, [
-    web("Open the upload dialog of the German group", [{ do: "click", name: "Actions", in: "220729" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal", role: "menuitem" }, { do: "expect", text: "(220729)" }]),
-    web("Fill it in", [{ do: "upload", name: "Task file", file: "C:\\Data\\Smart_German.tsv" }, { do: "expect", text: "Records loaded" }, { do: "fill", name: "How many judges", with: "3" }], { next: "Submit" }),
-    web("Submit the upload", [{ do: "submit", name: "Submit", then: "background", shows: [{ label: "Group", after: "Task group:" }, { label: "Judges", name: "How many judges" }] }]),
+    web("Open the upload dialog of the German group", [{ do: "click", name: "Actions", in: "510729" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal", role: "menuitem" }, { do: "expect", text: "(510729)" }]),
+    web("Fill it in", [{ do: "upload", name: "Task file", file: "C:\\Data\\East_German.tsv" }, { do: "expect", text: "Records loaded" }, { do: "fill", name: "How many readers", with: "3" }], { next: "Submit" }),
+    web("Submit the upload", [{ do: "submit", name: "Submit", then: "background", shows: [{ label: "Group", after: "Task group:" }, { label: "Readers", name: "How many readers" }] }]),
     () => ({ name: "look", arguments: { what: "window" } }),
     m => act("Write it down", [{ type: "click", element: elementId(m, "Message body") }, { type: "type", text: "uploaded" }]),
     web("Look at the page again", undefined, { read: true }),
     done,
-  ], `On https://${SITE}/groups upload C:\\Data\\Smart_German.tsv for 220729 with 3 judges, then write “uploaded” into the mail`);
-  assert.match(env.grant.rows.map(r => r.text).join("\n"), /in Real Browser “TOOL”, in a tab of its own, on tool\.example\nFiles it may upload: only from C:\\Data/, "found by the address in the goal");
+  ], `On https://${SITE}/groups upload C:\\Data\\East_German.tsv for 510729 with 3 readers, then write “uploaded” into the mail`);
+  assert.match(env.grant.rows.map(r => r.text).join("\n"), /in Real Browser “Office”, in a page of its own, on tasks\.example\.\nFiles it may upload: only from C:\\Data/, "found by the address in the goal");
   const c = await card(env, "approve");
-  assert.deepEqual(c.rows.filter(r => r.style === "pair").map(r => [r.text, r.value]), [["Group", "Textual Asset DE - Default (220729)"], ["Judges", "3"]]);
+  assert.deepEqual(c.rows.filter(r => r.style === "pair").map(r => [r.text, r.value]), [["Group", "Address List DE - Default (510729)"], ["Readers", "3"]]);
   assert.equal((await state(env)).looks, 0, "nothing on the screen was looked at until now");
   await env.click(c.card, "proceed");
   const end = await env.over();
   assert.equal(end.state, "done", end.reason);
-  assert.deepEqual(await env.browser.sent(), [{ id: "220729", file: "Smart_German.tsv", task: "Smart_German", judges: "3" }]);
+  assert.deepEqual(await env.browser.sent(), [{ id: "510729", file: "East_German.tsv", task: "East_German", readers: "3" }]);
   const steps = end.steps.map(s => [s.intent, s.way ?? "screen"]);
   assert.deepEqual(steps[0], ["Open the upload dialog of the German group", "browser"]);
   assert.deepEqual(steps.at(-1), ["Write it down", "screen"]);
   const all = seen(env);
-  assert.match(all[0], /Active window: Real Browser “TOOL” — “Task groups”[\s\S]*r\d+ button "Actions" in row "220729 Textual Asset DE - Default de-de Actions"/);
+  assert.match(all[0], /Active window: Real Browser “Office” — “Task groups”[\s\S]*r\d+ button "Actions" in row "510729 Address List DE - Default de-de Actions"/);
   assert.match(all[1], /Changes:\n[+~-]/, "later only what changed");
   assert.match(all.at(-1), /Text of the page:\n[\s\S]*the task will be processed in the background/);
   const pictures = env.model.state.sent.map(p => Array.isArray(p.messages.at(-1).content));
@@ -61,7 +61,7 @@ test("Esc twice stops as soon as the task is on the screen again, and not before
 
 test("what goes wrong in the page is told; what sends is not pressed by an ordinary step; act does not reach into the page", { skip }, async t => {
   const env = await begin(t, [
-    web("Open", [{ do: "click", name: "Actions" }]), web("Open", [{ do: "click", name: "Actions", in: "219747" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal", role: "menuitem" }, { do: "click", name: "Submit" }]),
+    web("Open", [{ do: "click", name: "Actions" }]), web("Open", [{ do: "click", name: "Actions", in: "510747" }, { do: "click", name: "Upload Task" }, { do: "click", name: "Normal", role: "menuitem" }, { do: "click", name: "Submit" }]),
     () => act("Click", [{ type: "click", element: "r1" }]), web("x", [{ do: "fly" }]), done,
   ], "Look at the groups", { web: { url: `https://${SITE}/groups` } });
   await env.over();

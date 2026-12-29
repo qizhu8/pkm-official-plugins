@@ -17,6 +17,7 @@ import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
 import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } from "./asker.js";
+import { treeOf, type Concept } from "./concept.js";
 import { DEFAULTS, DesktopTask, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, lineOf, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
@@ -52,6 +53,7 @@ export interface Options {
 }
 
 const LEASE_MS = 60_000;
+const TREE = "job-tree:";
 const PLACES = "list-places";
 /** Whether a job works in the open tab of a site, or apart from it: what the user chose last. */
 const PAGE_IN = "page-in";
@@ -105,12 +107,14 @@ export function createPlugin(options: Options = {}) {
     if (!job?.learn) return { way: null, keep: () => undefined };
     const key = `${WAY}${job.way!.toLowerCase()}`, columns = Object.keys(job.items[0].values!).sort().join("|");
     const was = (await ctx.store.get<Way>(key).catch(() => null))?.value;
-    let last = "";
+    if (!(await settings()).keepWays) return { way: null, keep: () => undefined };
+    const treeKey = `${TREE}${job.way!.toLowerCase()}`;
+    let last = "", tree = (await ctx.store.get<Concept>(treeKey).catch(() => null))?.value ?? undefined;
     return { way: was && [...was.columns].sort().join("|") === columns ? was : null, keep: way => {
-      const now = JSON.stringify([way.steps, way.columns]);
-      if (now === last) return;
+      tree = treeOf(way, job.title, job.right, tree);
+      const now = JSON.stringify([way.steps, way.columns]), same = now === last, value = tree;
       last = now;
-      keeping = keeping.then(() => ctx.store.commit({ changes: [{ key, value: { ...way, at: Date.now() } }] })).catch(error => ctx.log.warn(`keeping how a job is done: ${(error as Error).message}`));
+      keeping = keeping.then(() => ctx.store.commit({ changes: [...(same ? [] : [{ key, value: { ...way, at: Date.now() } }]), { key: treeKey, value }] })).catch(error => ctx.log.warn(`keeping how a job is done: ${(error as Error).message}`));
     } };
   }
   let keeping: Promise<unknown> = Promise.resolve();
@@ -513,6 +517,18 @@ export function createPlugin(options: Options = {}) {
           const by = needUser(info, args);
           if (!find(args?.taskId).answer(String(args?.requestId ?? ""), String(args?.action ?? ""), typeof args?.text === "string" ? args.text : undefined, by, { place: "computer" })) throw new Error("this request is no longer open, or this is not one of its answers");
           return { decided: true };
+        },
+        /** How jobs are done, as PKM keeps it: the names of their steps; all of it can be deleted. */
+        "ways.list": async (args: any, _c, info) => {
+          needUser(info, args);
+          const { entries } = await ctx.store.list<Concept>({ prefix: TREE, limit: 200 });
+          return { jobs: entries.map(e => ({ name: e.key.slice(TREE.length), title: e.value.purpose, steps: (e.value.parts ?? []).map(p => ({ purpose: p.purpose, holds: p.holds, ways: p.forms?.length ?? 0 })) })) };
+        },
+        "ways.forget": async (args: any, _c, info) => {
+          needUser(info, args);
+          const names = args?.name === undefined ? (await ctx.store.list({ prefix: TREE, limit: 200 })).entries.map(e => e.key.slice(TREE.length)) : [String(args.name)];
+          if (names.length) await ctx.store.commit({ changes: names.flatMap(n => [{ key: `${TREE}${n}`, value: null }, { key: `${WAY}${n}`, value: null }]) });
+          return { forgotten: names.length };
         },
         "history.clear": async (_args: any, _c, info) => {
           needUser(info, _args);

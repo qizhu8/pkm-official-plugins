@@ -133,7 +133,7 @@
             },
             "job": {
               "type": "object",
-              "description": "The same task for a list, one after the other, with one permission, one progress on the screen and in PKM, and one Pause and Stop. Each item is tried once. Either items (a model does the goal for each), or rows + steps with web (the same steps in a page for each row, no model: exact, fast and without cost; it stops at the first difference and asks the user)",
+              "description": "The same task for a list, one after the other, with one permission, one progress on the screen and in PKM, and one Pause and Stop. Each item is tried once. For the same thing with different values use rows: PKM's model does the first row in the page or program, PKM keeps how it was done and does the other rows itself, without a model; where a row turns out different it looks again or asks the user. The user reviews what is sent. So give the goal, the table and what must be right; you need not look at the page first. steps only when you know every step for certain. items: a model does the goal for each, for things that are not a table",
               "properties": {
                 "title": {
                   "type": "string",
@@ -178,13 +178,23 @@
                       ]
                     }
                   },
-                  "description": "One object for each row, all with the same columns, e.g. {name, file, group, judges}. Each name once. Rows that were done or submitted in an earlier run of a job with this title are left out"
+                  "description": "One object for each row, all with the same columns and everything that differs, e.g. {name, file, group, people}; files with their whole path. Each name once. Rows that were done or submitted in an earlier run of a job with this title are left out"
+                },
+                "right": {
+                  "type": "string",
+                  "maxLength": 1000,
+                  "description": "With rows: what must be right before a row is sent, in plain words, e.g. 1,000 records read, the group of the row, the name ends in _A. Shown to the user"
+                },
+                "way": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "description": "With rows: the name under which PKM keeps how it is done; the title unless given. Use the same one for the same kind of job, then the first row needs no model either"
                 },
                 "steps": {
                   "type": "array",
                   "minItems": 1,
                   "maxItems": 40,
-                  "description": "The steps of one row; {column} is replaced in every text. Look at the page first (pkm.realbrowser snapshot) and name things as it does. Put expect steps where something loads or where a wrong value would matter; never guess",
+                  "description": "Exact steps of one row, optional; {column} is replaced in every text. Look at the page first (pkm.realbrowser snapshot) and name things as it does. Put expect steps where something loads or where a wrong value would matter; never guess",
                   "items": {
                     "type": "object",
                     "required": [
@@ -309,7 +319,7 @@
             },
             "web": {
               "type": "object",
-              "description": "A page in one of the user's Real Browser windows (plugin pkm.realbrowser, optional). The task works there in a tab of its own, without the mouse and without pictures, and uses the screen for the rest. The user is asked once, on this task's card. Without it, an https address in the goal is used the same way if such a window shows that site already",
+              "description": "A page in one of the user's Real Browser windows (plugin pkm.realbrowser, optional). The task works in the user's open tab of that page when there is one, else in a window of its own, without the mouse and without pictures, and uses the screen for the rest. The user is asked once, on this task's card. Without it, an https address in the goal is used the same way if such a window shows that site already",
               "properties": {
                 "url": {
                   "type": "string",
@@ -461,13 +471,25 @@
       },
       {
         "key": "showPage",
-        "title": "Where a job works in Real Browser. window: in a window of its own that you can watch, on your other screen when you have two; tab: in a tab behind yours, with a small picture in the task list",
+        "title": "Where a job works in Real Browser when you do not have its page open, or choose so on its card. window: in a window of its own that you can watch, on your other screen when you have two; tab: in a tab behind yours, with a small picture in the task list",
         "titles": {
-          "zh-hans": "任务在真实浏览器的哪里进行。window：在单独的窗口里，你可以看着它做；有两块屏幕时放在另一块上。tab：在你的标签页后面，任务列表里有一张小图"
+          "zh-hans": "你没有打开那个页面，或在卡片上选择用新窗口时，任务在真实浏览器的哪里进行。window：在单独的窗口里，你可以看着它做；有两块屏幕时放在另一块上。tab：在你的标签页后面，任务列表里有一张小图"
         },
         "type": "string",
-        "enum": ["window", "tab"],
+        "enum": [
+          "window",
+          "tab"
+        ],
         "default": "window"
+      },
+      {
+        "key": "keepWays",
+        "title": "Remember how a job was done, step by step, so that the next one with the same table goes without a model. Only on this computer",
+        "titles": {
+          "zh-hans": "记住任务每一步是怎么做的，下次同样的表格不用模型就能做。只保存在这台电脑上"
+        },
+        "type": "boolean",
+        "default": true
       },
       {
         "key": "idleMinutes",
@@ -597,7 +619,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "6bea9f3f1fddb877a04669017383b7c63f462c7808427e69c15b8598e7b25ca2",
-    "dist/index.js": "b9cb2989ad60d91c8593fa1a75229473a12c6e0485c6be3b4b8d8a9ba60b6940"
+    "bin/win32-x64/pkm-desktop-helper.exe": "cc7df480b127de574296a308b237f26cec02b9941795c349d19a905858f4a1d6",
+    "dist/index.js": "6f203e71a745f8daab204e78ad26cd4bed899840b643d2f1abf8c35aba138911"
   }
 }
