@@ -17,12 +17,17 @@ class NavigationWatch {
   private readonly frames = new Set<string>();
   private readonly files = new Set<string>();
   constructor(private readonly cdp: Cdp, sessionId: string) {
+    const became = () => { if ([...this.files].some(f => this.frames.has(f))) this.started = this.finished = true; };
+    // The tab's own frames: not every download is announced by one of them first. The file may be told before this answer.
+    type Tree = { frame: { id: string }; childFrames?: Tree[] };
+    const know = (t: Tree) => { this.frames.add(t.frame.id); t.childFrames?.forEach(know); };
+    void cdp.send<{ frameTree: Tree }>("Page.getFrameTree", {}, sessionId, 3000).then(r => { know(r.frameTree); became(); }).catch(() => undefined);
     this.off = cdp.on(e => {
       // It became a file: no page comes.
       if (e.method === "Browser.downloadWillBegin") this.files.add(e.params.frameId);
       else if (e.sessionId !== sessionId) return;
       else if (/^Page\.frame(StartedNavigating|RequestedNavigation|StartedLoading)$/.test(e.method)) this.frames.add(e.params.frameId);
-      if ([...this.files].some(f => this.frames.has(f))) this.started = this.finished = true;
+      became();
       if (/^Page\.(frameStartedNavigating|frameRequestedNavigation|frameStartedLoading)$/.test(e.method) && !e.params?.frame?.parentId && !e.params?.parentId) this.started = true;
       if ((e.method === "Page.loadEventFired" || e.method === "Page.frameStoppedLoading") && this.started) this.finished = true;
     });
@@ -121,7 +126,7 @@ export class Driver {
   }
 
   /** One of a menu's or list's entries by its words: in a `select` it is chosen; else where to click it. Null: not there (yet). */
-  option(selector: string, words: string) { return this.evaluateRead(menuOption, selector, words); }
+  option(selector: string, words: string, agreed = false) { return this.evaluateRead(menuOption, selector, words, agreed); }
 
   async focus(target: { selector?: string; x?: number; y?: number }, clear: boolean) {
     if (!await this.evaluate(focusField, target, clear)) throw new Error("the target is not a focusable field");
@@ -212,6 +217,7 @@ export class Driver {
     try { out = await run(); } catch (error) { watch.dispose(); throw error; }
     const probe = token === null ? null : await this.evaluate(probeNavigation, token).catch(orElse(null));
     if (probe === null || !probe.same || probe.navigations > 0 || watch.started) await watch.loaded();
+    else if (probe.files) await watch.file(2000);
     else await watch.settle(50);
     return out;
   }

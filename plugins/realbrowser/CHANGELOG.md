@@ -14,8 +14,9 @@
 - Click into the search tab and it is yours: PKM lets go at once.
 - What you search for is only in that browser's own history. PKM's list says how many searches, not which.
 - **Words below the visible part of a page are read too.** Some pages leave them undrawn until you scroll; agents saw nothing there.
-- **A click that starts a download goes on at once** (it waited 15 seconds for a page), and the agent gets the file as a file it can save.
-- An agent can **pick an entry of a menu or list by its words**. What it does (*Delete*) is still asked first.
+- **A click that starts a download goes on at once** (it waited 15 seconds for a page), and the agent gets the file as a file it can save. The same for
+  links that are marked as a download, files the page makes itself, and links inside a frame.
+- An agent can **pick an entry of a menu or list by its words**. What it does (*Delete*) is still asked first, also in a list.
 - A job says that it clicked only when the page itself shows that the button got the click.
 - The button of a search field is no longer asked about. Reading a page no longer sends a picture unless the agent wants one.
 

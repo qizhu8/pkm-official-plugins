@@ -133,14 +133,15 @@ export function locate(selector: string): { x: number; y: number; width: number;
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), width: Math.round(r.width), height: Math.round(r.height) };
 }
 
-/** An entry of a menu or list, by its words. */
-export function menuOption(selector: string, words: string): { chosen: true } | { x: number; y: number; selector: string } | { select: true; options: string[] } | { several: number } | null {
+/** An entry of a menu or list, by its words. `deletes`: a list may act as soon as something is chosen, so nothing is yet; `agreed` chooses it. */
+export function menuOption(selector: string, words: string, agreed: boolean): { chosen: true } | { deletes: string } | { x: number; y: number; selector: string } | { select: true; options: string[] } | { several: number } | null {
   const flat = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim(), want = flat(words).toLowerCase(), opener = document.querySelector(selector);
   if (!opener) throw new Error(`no element matches ${selector}`);
   if (opener.tagName === "SELECT") {
     const s = opener as HTMLSelectElement, list = [...s.options].filter(o => !o.disabled && !(o.parentElement as HTMLOptGroupElement).disabled), o = list.find(x => flat(x.text).toLowerCase() === want) ?? list.find(x => x.value === words);
     if (s.matches(":disabled")) throw new Error("the list is disabled");
     if (!o) return { select: true, options: list.slice(0, 50).map(x => flat(x.text)) };
+    if (!agreed && /\b(delete|remove|erase)\b/i.test(o.text)) return { deletes: flat(o.text) };
     if (s.multiple) for (const x of s.options) x.selected = x === o; else s.selectedIndex = o.index;
     s.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     s.dispatchEvent(new Event("change", { bubbles: true }));
@@ -213,11 +214,21 @@ export function snapshot(limit: number): { nodes: Array<Record<string, unknown>>
  */
 export function armNavigation(): string {
   const w = window as any;
-  if (!w.__pkmNavHook && w.navigation) {
-    w.__pkmNavHook = true;
-    w.navigation.addEventListener("navigate", (e: any) => { if (!e.destination?.sameDocument) w.__pkmNavs = (w.__pkmNavs ?? 0) + 1; });
-  }
-  w.__pkmNavs = 0;
+  const hook = (f: any) => {
+    try {
+      if (!f.__pkmNavHook && f.navigation) {
+        f.__pkmNavHook = true;
+        f.navigation.addEventListener("navigate", (e: any) => {
+          // A link with `download` (also in a frame): a file comes, no page.
+          if (typeof e.downloadRequest === "string") w.__pkmFiles = (w.__pkmFiles ?? 0) + 1;
+          else if (f === w && !e.destination?.sameDocument) w.__pkmNavs = (w.__pkmNavs ?? 0) + 1;
+        });
+      }
+      for (let i = 0; i < f.frames.length; i++) hook(f.frames[i]);
+    } catch { /* another site's frame */ }
+  };
+  hook(w);
+  w.__pkmNavs = w.__pkmFiles = 0;
   w.__pkmDoc = Math.random().toString(36).slice(2);
   return w.__pkmDoc;
 }
@@ -226,12 +237,12 @@ export function armNavigation(): string {
  * After an input action: let the page run the tasks it queued (form submission is scheduled as a task), then report
  * whether this is still the armed document and how many navigations it started.
  */
-export async function probeNavigation(token: string): Promise<{ same: boolean; navigations: number }> {
+export async function probeNavigation(token: string): Promise<{ same: boolean; navigations: number; files: number }> {
   await new Promise(r => setTimeout(r, 0));
   await new Promise(r => { requestAnimationFrame(() => r(null)); setTimeout(r, 100); });
   await new Promise(r => setTimeout(r, 0));
   const w = window as any;
-  return { same: w.__pkmDoc === token, navigations: w.__pkmNavs ?? 0 };
+  return { same: w.__pkmDoc === token, navigations: w.__pkmNavs ?? 0, files: w.__pkmFiles ?? 0 };
 }
 
 /** Wait condition: a selector exists, or the page text contains a string. */

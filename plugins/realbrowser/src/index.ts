@@ -939,10 +939,14 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
               await d.click(pt.x, pt.y);
               for (const end = Date.now() + 3000; !o && Date.now() < end; o = await d.option(selector, words)) await new Promise(r => setTimeout(r, 60));
             }
+            if (o && "deletes" in o) {
+              if ((instead = await refusedStep([{ index, c: { found: true, risky: true, kind: "delete", label: o.deletes } }]))) break;
+              o = await d.option(selector, words, true);
+            }
             if (!o) throw fail(`the menu shows no entry "${words}"; read the page to see what it offers`);
             if ("options" in o) throw fail(`no option "${words}"; there are: ${o.options.join(" | ")}`);
             if ("several" in o) throw fail(`${o.several} entries are called "${words}": click the right one by its ref`);
-            if ("chosen" in o) break;
+            if (!("selector" in o)) break;
             // Only now it is known what the entry is.
             const c = await d.classify({ selector: o.selector });
             if (c.risky && c.kind && (instead = await refusedStep([{ index, c }]))) break;
