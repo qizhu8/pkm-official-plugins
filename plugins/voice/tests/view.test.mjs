@@ -107,6 +107,53 @@ test("Get it: a page older than what is there goes on by itself; only much more 
   assert.deepEqual(more.runs, [400_000_000]);
 });
 
+const natural = (more = {}, card = {}) => [["qwen3-tts", "Qwen3-TTS 1.7B CustomVoice (8 bit)", 2831, 3, ["Serena", "Vivian", "Uncle Fu", "Ryan", "Aiden"]], ["voxcpm2", "VoxCPM2 (8 bit)", 2969, 5, ["Lin", "Chen"]]].map(([id, name, megabytes, needGb, names]) => ({ id, use: "voice", languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"], installed: false, inUse: false, bytes: megabytes * 1e6, megabytes, name, by: "Qwen, Alibaba Group", licence: "Apache-2.0", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", source: "https://huggingface.co/x", limits: id === "voxcpm2",
+  card: { there: true, needGb, ...card }, speakers: names.map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, warm, gentle", "zh-hans": "女声，温柔" } })), speaker: names[0].toLowerCase(), ...more[id] }));
+/** Settings › Voice with the two natural voices; `answer` says what the plugin tells about the card. */
+async function withNatural(t, { more, card, answer = { ok: true }, locale = "en-US", width = 900 } = {}) {
+  const w = { calls: [], models: natural(more, card) }, matcha = { ...MODEL, id: "matcha", use: "voice", installed: true, inUse: !w.models.some(m => m.inUse), name: "Matcha-TTS" }, all = () => ({ possible: true, offer: false, system: null, models: [matcha, ...w.models] });
+  w.page = await openView(t, ui, { width, locale, capability: (c, method, args) => {
+    if (c === "pkm.setup") { if (method === "run") w.calls.push(["run", args.choice]); return { steps: [] }; }
+    if (["card", "hear", "speaker"].includes(method)) w.calls.push([method, args.id, args.speaker]);
+    if (method === "card") return answer;
+    if (method === "hear") return { ended: "done" };
+    if (method === "speaker") { w.models.find(m => m.id === args.id).speaker = args.speaker; return all(); }
+    return method === "models" ? all() : method === "chats" ? { chats: [] } : { ...STATES.server, ...all() };
+  } });
+  w.box = w.page.locator('#voices li[data-model="natural"]'); await w.box.waitFor();
+  return w;
+}
+test("natural voices, before the download: heard first; a card that cannot do it is one sentence and no download", { skip: needsBrowser }, async t => {
+  const w = await withNatural(t, { answer: { ok: false, problem: "busy", text: { en: "Another program is using the graphics card. Try again when it is finished.", "zh-hans": "x" } } }), qwen = w.box.locator('li[data-model="qwen3-tts"]');
+  await qwen.getByRole("button", { name: "Hear it" }).click();
+  await qwen.getByRole("button", { name: "Get it (2.8 GB)" }).click();
+  await qwen.getByText("Another program is using the graphics card.").waitFor();
+  assert.deepEqual(w.calls, [["hear", "qwen3-tts", undefined], ["card", "qwen3-tts", undefined]]);
+  assert.equal(await overflow(w.page), 0);
+  await shots(w.page, "natural-busy", 900);
+  const none = await withNatural(t, { card: { there: false }, locale: "zh-CN", width: 340 });
+  await none.box.getByText("至少 3 GB 显存").waitFor();
+  assert.equal(await none.box.locator("button").count(), 0, "nothing is offered that cannot work");
+  await shots(none.page, "natural-none", 340);
+});
+test("natural voices, after the download: who speaks, each with its own Hear it; the licence of VoxCPM2 is agreed to first", { skip: needsBrowser }, async t => {
+  for (const [locale, width, hear] of [["en-US", 900, "Hear Ryan"], ["zh-CN", 340, "试听 Ryan"]]) {
+    const w = await withNatural(t, { more: { "qwen3-tts": { installed: true, inUse: true } }, locale, width });
+    await w.box.getByRole("button", { name: hear }).click();
+    await w.box.getByText("Uncle Fu").click();
+    await w.page.waitForFunction(() => document.querySelector('input[name="speaker-qwen3-tts"]:checked')?.parentElement.textContent.includes("Uncle Fu"));
+    assert.deepEqual(w.calls, [["hear", "qwen3-tts", "ryan"], ["speaker", "qwen3-tts", "uncle fu"]]);
+    assert.equal(await overflow(w.page), 0);
+    await w.box.locator("details").first().locator("summary").click();
+    await shots(w.page, `natural-${width}`, width);
+    if (width === 340) continue;
+    await w.box.locator('li[data-model="voxcpm2"]').getByRole("button", { name: "Get it (3 GB)" }).click();
+    await w.page.getByText("This voice has rules for its use").waitFor();
+    await w.page.getByRole("button", { name: "Cancel" }).click();
+    assert.ok(!w.calls.some(c => c[0] === "run"));
+  }
+});
+
 test("the sliders: the number moves along, letting go saves and then plays one sample; a hint instead; no raw error; the offer is one click", { skip: needsBrowser }, async t => {
   const w = await changed(t, MODEL.bytes, { order: [] }), { page } = w, slider = page.locator("#volume");
   await slider.scrollIntoViewIfNeeded();

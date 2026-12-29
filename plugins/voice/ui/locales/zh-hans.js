@@ -211,7 +211,7 @@ PKM.i18n.register("zh-hans", {
   "vm.natural": "更自然的声音（需要显卡）",
   "vm.natural.text": "听起来更像真人，用运行 PKM 的那台电脑的显卡。",
   "vm.natural.none": "运行 PKM 的电脑上没有合适的显卡，需要至少 {n} GB 显存。",
-  "vm.card": "需要显卡有 {n} GB 空闲显存。说完最后一句一分半钟后，或者别的程序要用显卡时，会立刻让出显存。",
+  "vm.card": "需要显卡有 {n} GB 空闲显存。说完最后一句一分半钟后让出显存；别的程序开始用显卡时，几秒内就让出。",
   "vm.hear": "试听",
   "vm.hearOne": "试听 {name}",
   "vm.speakers": "谁来说",

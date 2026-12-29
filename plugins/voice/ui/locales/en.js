@@ -211,7 +211,7 @@ PKM.i18n.register("en", {
   "vm.natural": "Natural voices (needs a graphics card)",
   "vm.natural.text": "They sound more like a person, and run on the graphics card of the computer where PKM runs.",
   "vm.natural.none": "The computer where PKM runs has no graphics card for this. It needs one with at least {n} GB of memory.",
-  "vm.card": "Needs a graphics card with {n} GB of free memory. The memory is free again a minute and a half after the last sentence, or as soon as another program needs the card.",
+  "vm.card": "Needs a graphics card with {n} GB of free memory. The memory is free again a minute and a half after the last sentence, or a few seconds after another program starts to use the card.",
   "vm.hear": "Hear it",
   "vm.hearOne": "Hear {name}",
   "vm.speakers": "Who speaks",
