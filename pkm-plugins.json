@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 47,
+  "sequence": 48,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,23 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.9.2-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "6d679679d5da8fde907656a70ed6b43297e0a481e581bdfa82baf4c1a3411f73",
+            "size": 353035,
+            "path": "artifacts/pkm.realbrowser-0.9.2-beta.4.tgz"
+          },
+          "manifestSha256": "d6ede966ba9caf198b3d26b2eb4950a39d3e526f2e5bdd0030aff0679bb60bd9",
+          "publishedAt": "2026-12-29T00:13:15.529Z"
+        },
         {
           "version": "0.9.2-beta.2",
           "channel": "prerelease",
@@ -659,6 +676,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.6.0-beta.5",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "7ea7e2500198201d1a45fac74dfcce4da331dd5513086bb8246ec9a8a0d14bfb",
+            "size": 872241,
+            "path": "artifacts/pkm.desktop-0.6.0-beta.5.tgz"
+          },
+          "manifestSha256": "4b773a9a25b7505b3a5b08048d08b73f30a1ef04d7baa7d1eb5156750499600c",
+          "changelog": "- **Works in Real Browser** (0.9.2-beta.4 or later, optional): pages of its windows without the mouse and without pictures, in a tab of the\n  task's own, and on the screen for the rest, in one task with one list of steps and one permission. You can keep using the computer: in the page neither the mouse nor Esc\n  interrupts it, only Pause and Stop.\n- **The same steps for a table** (`job {title, rows, steps}`): 43 uploads as one job without a model. It stops at the first difference,\n  and never submits a row twice, also not after a restart.\n- **Review with what is really sent**: short lines read back from the page, with *OK, Submit*, *Not this one* and *OK for the rest of this job*;\n  void when a value changes. Also in Needs You. No agent can answer it.\n- Using the job's tab yourself pauses the job until Resume; then it reads the page again.\n- **Tabs you hide from agents in Real Browser are hidden from Desktop Control**: black in pictures, not read, not clicked.\n- With PKM that has kernel 0.4.0 the job and its reviews are requests of the kernel's permission for a whole task.\n- `desktop_task` has `web`, `job.rows` and `job.steps`. Desktop helper rebuilt and re-pinned.",
+          "publishedAt": "2026-12-29T00:13:15.529Z"
+        },
+        {
           "version": "0.6.0-beta.4",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1293,6 +1328,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.4",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.9.2-beta.4"
+          },
+          "changelog": "pkm.realbrowser 0.9.2-beta.4"
+        },
+        {
           "version": "1.13.0-beta.3",
           "channel": "prerelease",
           "plugins": {
@@ -1527,6 +1570,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.8.0-beta.5",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.6.0-beta.5"
+          },
+          "changelog": "pkm.desktop 0.6.0-beta.5"
+        },
+        {
           "version": "1.8.0-beta.4",
           "channel": "prerelease",
           "plugins": {
@@ -1729,5 +1780,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-28T23:23:01.269Z"
+  "generatedAt": "2026-12-29T00:13:15.529Z"
 }
