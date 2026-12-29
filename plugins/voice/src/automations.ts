@@ -42,5 +42,6 @@ export async function speakText(ctx: PluginContext, synthesize: (p: { text: stri
   // What is said lives in memory only; a file is made from a blob on the disk.
   const kept = await ctx.blobs.create(await ctx.blobs.bytes(made.blob as never));
   try { await ctx.call("pkm.root", "writeBlob", { path: file, blob: kept }); } finally { for (const b of [kept, made.blob]) await ctx.blobs.release(b as never).catch(() => undefined); }
-  return { sound: file, seconds: Math.round(made.ms / 100) / 10, $changed: [file] };
+  // The whole path: the program of another Action does not know where the PKM folder is.
+  return { sound: path.join((await ctx.call<{ root?: string }>("pkm.kernel", "info", {})).root ?? "", file), seconds: Math.round(made.ms / 100) / 10, $changed: [file] };
 }

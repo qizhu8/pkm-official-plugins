@@ -41,8 +41,9 @@ test("a text becomes a sound file: the same text the same file", { skip: needsAc
   const make = async p => { said.push(p); return { blob: { $blob: "s" }, ms: 1400 }; };
   const a = await speakText(f.ctx, make, { text: "All is well.", voice: "" }), b = await speakText(f.ctx, make, { text: "All is well." });
   fits(card, a);
-  assert.match(a.sound, /^automations\/\.files\/voice-[0-9a-f]{16}\.wav$/);
-  assert.deepEqual([a.sound, a.seconds, a.$changed, said[0]], [b.sound, 1.4, [a.sound], { text: "All is well." }]);
-  assert.deepEqual([f.files[a.sound], f.released.slice(0, 2)], [{ $blob: "on disk" }, ["on disk", "s"]], "what is only in memory cannot become a file");
+  assert.match(a.sound, /^\/home\/me\/knowledge\/automations\/\.files\/voice-[0-9a-f]{16}\.wav$/);
+  const file = path.relative("/home/me/knowledge", a.sound);
+  assert.deepEqual([a.sound, a.seconds, a.$changed, said[0]], [b.sound, 1.4, [file], { text: "All is well." }]);
+  assert.deepEqual([f.files[file], f.released.slice(0, 2)], [{ $blob: "on disk" }, ["on disk", "s"]], "what is only in memory cannot become a file");
   await assert.rejects(speakText(f.ctx, async () => { throw Object.assign(new Error("x"), { reason: "no-voice" }); }, { text: "x" }), /missing-program: Voice cannot speak yet/);
 });
