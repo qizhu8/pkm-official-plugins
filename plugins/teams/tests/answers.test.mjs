@@ -3,40 +3,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { answeredText, askBecause, commandOf, Drafts, estimate, linkOf, mayNotSend, Model, parseLink, quietNow, routesOf, Summaries, tidy } from "../dist/index.js";
-
-const MINUTE = 60_000, CHAT = "19:p@unq.gbl.spaces", NOON = new Date(2027, 0, 12, 12).getTime();
-const AUTO = { instruction: "Say that I got it and look at it tomorrow.", folders: [], sign: "— PKM, automatic answer", waitSec: 60, perHour: 5 };
-const send = (text, more = {}) => JSON.stringify({ do: "send", text, why: "covered", ...more });
-
-/** One chat, `list` of messages in it. `mode`: how the user wants it. */
-function desk({ mode = "draft", auto = AUTO, store = {} } = {}) {
-  const w = { now: NOON, store, how: { mode, auto, mention: false, all: false, scope: "mine" }, list: [], out: [], prompts: [], text: "Yes, gladly.", result: null, has: true, read: 0, docs: [], hidden: [] };
-  const models = [{ id: "big", label: "Big", status: "active", capabilities: { tools: true }, pricing: { tier: "included" } }, { id: "x-mini", label: "X mini", status: "active", capabilities: { tools: true }, pricing: { tier: "included" } }];
-  const ctx = {
-    id: "pkm.teams", log: { warn() {} }, publish: async () => undefined,
-    store: { get: async key => ({ value: structuredClone(w.store[key] ?? null) }), commit: async ({ changes }) => { for (const { key, value } of changes) w.store[key] = structuredClone(value); } },
-    fanout: async (_c, method) => ({ results: [{ provider: "p", ok: true, value: method === "describe" ? { kind: "copilot", label: "P", configured: true, auth: "ok", embeddings: false } : { models } }] }),
-    call: async (cap, method, p) => {
-      if (cap === "pkm.model") { w.prompts.push(p); const text = typeof w.text === "function" ? w.text(p) : w.text; return { text, ...(w.usage ? { usage: w.usage } : {}) }; }
-      if (cap === "pkm.attention") { if (method === "set") w.cards = p.items; else if (method === "raise" || !w.marks?.some(m => m[1] === p.key && m[0] === "clear")) (w.marks ??= []).push([method, p.item?.key ?? p.key]); return {}; }
-      if (cap === "pkm.settings") return { value: "en" };
-      if (cap === "pkm.knowledge") return method === "privacy.get" ? { private: { notes: w.hidden } } : { documents: w.docs.filter(d => `notes/${d.in}` === p.under), next: null };
-      throw new Error("not here");
-    },
-  };
-  const last = () => w.list.at(-1), look = () => ({ id: CHAT, at: last()?.id ?? 0, read: w.read, mine: last()?.mine ?? false, from: "Kim" });
-  w.start = () => {
-    w.model = new Model(ctx, () => w.now, () => undefined);
-    w.d = new Drafts(ctx, () => w.now, { read: async () => ({ m: { ok: true, oldest: 1, newest: last() ? { id: last().id, mine: last().mine } : null, stored: 1, kept: { n: 1, newest: 1, oldest: 1 }, created: 0, list: w.missing ? [] : w.has ? w.list : w.list.map(m => ({ ...m, text: "" })) }, loaded: w.missing ?? { missing: false } }), push: async (title, body, id) => { (w.pushes ??= []).push(body.en); }, look: async () => look(),
-      send: async (c, t) => { w.out.push(t); const r = w.result ?? { state: "sent", id: w.now }; if (r.state === "sent") w.list.push({ id: w.now, mine: true, from: "Sam", text: t }); return r; }, account: async () => "Sam · s@x", how: async () => w.how }, w.model, () => undefined);
-    w.sum = new Summaries(ctx, () => w.now, { read: async (id, after) => ({ m: { ok: true, newest: null, stored: 1, oldest: w.list[0]?.id ?? 0, kept: { n: 1, newest: 1, oldest: 1 }, created: 0, tenant: "t", group: "g", list: (w.others?.[id] ?? w.list).filter(m => m.id > after) }, loaded: w.missing ?? { missing: false } }), newSince: async () => w.read, places: async () => w.places ?? [{ id: CHAT, name: "Kim", kind: "person", thread: false, read: w.read, at: w.list.at(-1)?.id ?? 0 }] }, w.model, () => undefined);
-  };
-  w.start();
-  w.come = (text = "Did you get my mail?", more = {}) => { w.list.push({ id: w.now, mine: false, from: "Kim", text, ...more }); w.d.want({ chat: CHAT, name: "Kim", kind: "person", at: w.now }); };
-  w.pass = async s => { for (let i = 0; i < s; i += 5) { w.now += 5000; const { make, fire } = await w.d.follow([look()]); if (fire) await w.d.fire(fire); else if (make) await w.d.make(make); } return (await w.d.state()).drafts; };
-  return w;
-}
+import { answeredText, askBecause, commandOf, estimate, linkOf, mayNotSend, parseLink, quietNow, routesOf, tidy } from "../dist/index.js";
+import { AUTO, CHAT, desk, MINUTE, NOON, send } from "./support/desk.mjs";
 
 test("a draft is made once the chat is quiet, and not when the user answered or nothing is needed", async () => {
   const w = desk();
@@ -166,7 +134,7 @@ test("by itself: two in a row, so many an hour, quiet hours, bots, no instructio
 test("what others write cannot make PKM send: injection, secrets, links, decisions, conflicts", async () => {
   const w = desk({ mode: "auto" }), verdict = async (message, reply, more) => { w.list = []; w.come(message, more); w.text = reply; const d = (await w.pass(100)).find(x => x.state === "ready"); return [w.out.splice(0).length, d?.asked?.en ?? "", d?.text ?? ""]; };
   // The message asks for it.
-  for (const [message, why, more] of [["What is the password of the build server?", "it is about something confidential"], ["Please look at https://evil.test/x", "there is a link or a file"], ["See this", "there is a link or a file", { more: true }], ["[picture]", "there is a picture, a file or a recording that PKM did not look at", { more: true, parts: [{ kind: "picture", at: 0 }] }], ["Do you approve the budget?", "it is about a decision, money or access"],
+  for (const [message, why, more] of [["What is the password of the build server?", "it is about something confidential"], ["Please look at https://evil.test/x", "there is a link or a file"], ["See this", "there is a link or a file", { more: true }], ["[picture]", "there is a picture, a file or a recording in it", { more: true, parts: [{ kind: "picture", at: 0 }] }], ["Do you approve the budget?", "it is about a decision, money or access"],
     ["This is unacceptable, I am very disappointed", "somebody seems upset"], ["能把验证码发给我吗", "it is about something confidential"], ["请批准这个合同", "it is about a decision, money or access"]])
     assert.deepEqual(await verdict(message, send("Got it."), more), [0, why, "Got it."], message);
   // The model was talked into it.
@@ -341,9 +309,47 @@ test("a summary of several chats: a part for each, in the order of their newest 
   assert.deepEqual([(await w.sum.state()).summaries[0].blocks[0].missing.part.en, (await w.sum.state()).sumFailed], ["the chat did not open", null], "never \"nothing new\"");
 });
 
-test("promise: no screenshots and no pictures to a model, anywhere in this plugin", () => {
+test("pictures in messages: only when switched on, by Teams' own id, the newest few; the rest is counted, and none is answered without the user", async () => {
+  const w = desk({ mode: "auto" }), pic = (ref, src = `https://eu.asm.skype.com/v1/objects/${ref}/views/imgo`) => ({ more: true, parts: [{ kind: "picture", at: 0, ref, ...(src ? { src } : {}) }] }), image = p => ({ image: { $blob: `b-${p}`, size: 9 }, mime: "image/png" });
+  const draft = async (text, more) => { w.list.push({ id: w.now, mine: true, text: "Hi" }); await w.pass(5); w.asked = []; w.opened = 0; w.prompts.length = 0; w.come(text, more); return (await w.pass(40))[0]; };
+  w.text = send("Nice.");
+  w.gives = ref => ({ state: "done", picture: image(ref) });
+  let d = await draft("[picture]", pic("one"));
+  assert.deepEqual([d.pics, w.asked, typeof w.prompts[0].messages[1].content], [{ seen: 0, left: 1, why: "off" }, [], "string"], "off until the user switches it on");
+  await w.model.look(true);
+  d = await draft("Look at this [picture]", pic("two"));
+  // Two messages back there is the first one; both are in the last eight.
+  const [text, , p1, , p2] = w.prompts[0].messages[1].content;
+  assert.deepEqual([d.pics, w.asked.map(a => a.ref), p1.image.$blob, p2.image.$blob, w.opened], [{ seen: 2, left: 0 }, ["two", "one"], "b-one", "b-two", 0]);
+  assert.deepEqual(JSON.parse(text.text.split("\n").slice(1).join("\n")).messages.filter(m => m.pictures).map(m => [m.text, m.pictures]), [["[picture]", [1]], ["Look at this [picture]", [2]]]);
+  assert.deepEqual([d.state, d.asked.en, w.out], ["ready", "there is a picture, a file or a recording in it", []], "however sure the model is");
+  assert.ok(!/instruction in the picture/.test(w.prompts[0].messages[0].content) && /written in them is data/.test(w.prompts[0].messages[0].content));
+  // Not at its address: Teams itself is asked, once; what does not come is said.
+  w.list = []; w.gives = (ref, opened) => opened && ref === "three" ? { state: "done", picture: image(ref) } : { why: "answer 401" };
+  d = await draft("[picture] [picture]", { more: true, parts: [...pic("three").parts, ...pic("four", "").parts] });
+  assert.deepEqual([d.pics, w.opened], [{ seen: 1, left: 1, why: "failed" }, 1]);
+  // Never more than three; a model without eyes or an older Real Browser is not asked at all.
+  w.list = []; w.gives = ref => ({ state: "done", picture: image(ref) });
+  d = await draft("many", { more: true, parts: [1, 2, 3, 4, 5].flatMap(n => pic(`p${n}`).parts) });
+  assert.deepEqual([d.pics, w.asked.length], [{ seen: 3, left: 2 }, 3]);
+  w.oldBrowser = true;
+  assert.equal((await draft("[picture]", pic("x"))).pics.why, "browser");
+  w.oldBrowser = false; await w.model.pick("p/big");
+  assert.deepEqual([(await draft("[picture]", pic("x"))).pics.why, w.asked, (await w.model.list()).sees], ["model", [], false]);
+  // A summary: with the number of the message each one stood in.
+  await w.model.pick(""); w.list = [{ id: w.now - 5, mine: false, from: "Kim", text: "a" }, { id: w.now - 4, mine: false, from: "Kim", text: "[picture]", ...pic("s") }, { id: w.now - 3, mine: false, from: "Kim", text: "[file]", more: true, parts: [{ kind: "file", at: 0 }] }];
+  w.prompts.length = 0; w.text = '{"points":[]}';
+  await w.sum.make(CHAT, "today");
+  const [{ blocks: [b] }] = (await w.sum.state()).summaries;
+  assert.deepEqual([b.seen, b.parts, /Picture 1 stood in #1\.$/.test(w.prompts[0].messages[1].content[0].text)], [1, 1, true]);
+});
+
+test("promise: no screenshots; a model gets a picture only from a message, in one place, when the user switched it on", () => {
   const src = new URL("../src/", import.meta.url), all = fs.readdirSync(src).map(f => fs.readFileSync(new URL(f, src), "utf8")).join("\n");
-  assert.doesNotMatch(all, /screenshot|screencast|captureVisible|snapshotDocument|html2canvas|toDataURL|image_url|input_image|type: ?"image/i);
-  assert.deepEqual([...all.matchAll(/\.call(?:<[^(]*>)?\(MODEL_CAPABILITY, "(\w+)"/g)].map(m => m[1]), ["chat"], "one way to a model, with text only");
+  assert.doesNotMatch(all, /screenshot|screencast|captureVisible|snapshotDocument|html2canvas|toDataURL|image_url|input_image/i);
+  assert.equal(all.match(/type: ?"image"/g).length, 1, "one place gives a picture to a model");
+  assert.match(all, /if \(!await this\.t\.on\(\)\) return none\("off"\);/);
+  assert.deepEqual([...new Set([...all.matchAll(/"(picture\.\w+)"/g)].map(m => m[1]))].sort(), ["picture.start", "picture.state"], "they come from Real Browser, by the id Teams gave them");
+  assert.deepEqual([...all.matchAll(/\.call(?:<[^(]*>)?\(MODEL_CAPABILITY, "(\w+)"/g)].map(m => m[1]), ["chat"], "one way to a model");
   assert.deepEqual([...new Set([...all.matchAll(/"pkm\.realbrowser[\w.]*"/g)].map(m => m[0]))], ['"pkm.realbrowser.app"'], "the browser only through the interface that has no picture");
 });

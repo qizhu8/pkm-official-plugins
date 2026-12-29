@@ -58,7 +58,7 @@ export class Listener {
       // Until 0.5.0-beta.3 automatic answers had no end: they get one, once. Noted apart: an old record that comes back later gets none, and does not answer.
       if (!(await this.ctx.store.get("terms")).value) {
         for (const c of Object.values(k.chosen)) if (c.mode === "auto" && !c.term && !c.paused) { c.term = termOf(this.now()); k.given = true; }
-        await this.ctx.store.commit({ changes: [{ key: "listen", value: k }, { key: "terms", value: { since: this.now() } }] });
+        await this.ctx.store.commit({ changes: [...(k.given ? [{ key: "listen", value: k }] : []), { key: "terms", value: { since: this.now() } }] });
       }
       this.kept ??= k;
     }
@@ -110,7 +110,7 @@ export class Listener {
     const k = await this.all(), all = k.sections ?? {}, by = new Map(chats.map(c => [c.id, c])), taken = new Set<string>(), order = Object.keys(all).toSorted((a, b) => groups.findIndex(g => g.id === a) - groups.findIndex(g => g.id === b));
     for (const id of order) {
       const s = all[id], g = groups.find(g => g.id === id);
-      s.members = g?.ids ?? [];
+      s.members = [...g?.ids ?? []];
       if (g) s.name = g.name;
       let left = 0;
       for (const chat of s.members) {
