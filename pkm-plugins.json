@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 62,
+  "sequence": 63,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1044,6 +1044,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.6",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "0fc51cb1ace0f89e2c9bade7d812a8dc99177442273720b57812e5f0e8502209",
+            "size": 958096,
+            "path": "artifacts/pkm.voice-0.4.0-beta.6.tgz"
+          },
+          "manifestSha256": "8a1a588c49ee168d18efb340b1545c8f9521d6e1fbb024f5ee7b8595bc68d3c2",
+          "changelog": "**PKM understands Chinese with English technical words far better**\n- **Settings › Voice › Better at Chinese with English words** (computers with a graphics card, 4 GB of its memory free; 2.5 GB to fetch). Technical words were wrong in\n  4 of 100 instead of 41, all words in 3 of 100 instead of 14 (60 test sentences; with noise 15 instead of 56, and 5 instead of 19). It knows the names of your Chats, their\n  folders and rooms. It works together with the recognizer you have: that one shows the words at once and takes over when the card is busy, so no sentence is lost.\n- **Put right what was heard** (second row, 4.2 GB to fetch, 3 GB of the card's memory): a small language model on your graphics card takes out \"um\" and words said twice, and\n  puts misheard words and punctuation right, in a call and in dictation. PKM checks each of its changes: only words PKM knows, that sound alike; never another number.\n  **More settings** has a field for how things are to be written. After at most 1.5 seconds in a call and 3 in dictation the text is taken as it was heard.\n- **Numbers are digits**: \"端口三七零一零\" is 端口37010, \"五点一点四六\" is 5.1.46, \"百分之三十五\" is 35%. With every recognizer.\n- Known words are put right with every recognizer: \"coppi\" is Copilot, \"dbu\" is debug, \"P P M\" is PKM. Never an absurd word where a known one sounds the same.\n- What a model writes for the machine by mistake (tool-call syntax) is not read aloud any more, and not shown on the call page.\n- Nothing you say leaves your computer, as before.\n\n**In a call** (with PKM 5.1.51)\n- When somebody you told something is done, asks or failed, PKM says it in the call, between two sentences.\n- If you chose no model, the call page names the small, quick one that PKM takes for itself.\n\n**VS Code's own Chat, with PKM behind its microphone** (preview, off until you switch it on)\n- Voice Mode and dictation of VS Code's Chat can use PKM on this computer: **Settings › Voice** has one line to paste. They understand as well as PKM does. What you say goes\n  to no cloud: PKM hears and speaks here.",
+          "publishedAt": "2026-12-29T12:25:41.464Z"
+        },
+        {
           "version": "0.4.0-beta.5",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1589,6 +1607,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.10",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.6"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.6"
+        },
+        {
           "version": "1.3.0-beta.9",
           "channel": "prerelease",
           "plugins": {
@@ -1684,5 +1710,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T11:13:39.637Z"
+  "generatedAt": "2026-12-29T12:25:41.464Z"
 }
