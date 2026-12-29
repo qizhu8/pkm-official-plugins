@@ -42,10 +42,12 @@ export interface Classification {
  * What a click at a point (or on a selector, or Enter in the focused field) would do: submit/send/purchase/delete-like
  * actions are risky and need the user's confirmation. Login forms and search boxes are not (login is takeover's).
  */
-export function classifyTarget(target: { x?: number; y?: number; selector?: string; focus?: boolean }): Classification {
-  const el = target.selector ? document.querySelector(target.selector) : target.focus ? document.activeElement
-    : document.elementFromPoint(target.x ?? 0, target.y ?? 0);
-  if (!el || el === document.body && target.focus) return { found: !!el, risky: false, host: location.hostname };
+export function classifyElement(el: Element | null, key?: "enter" | "space"): Classification {
+  if (!el || el === document.body && key) return { found: !!el, risky: false, host: location.hostname };
+  // Enter or Space on a button presses it; Space in a field, or on something else, does nothing of the kind.
+  const presses = !!key && !!el.closest("button, input[type=submit], input[type=image], input[type=button], a[href], [role=button], [role=link], [role=menuitem]");
+  if (key === "space" && !presses) return { found: true, risky: false, host: location.hostname };
+  const target = { focus: !!key && !presses };
   const input = el as HTMLInputElement;
   const editable = (el as HTMLElement).isContentEditable || (el.tagName === "INPUT" && !/^(button|submit|image|checkbox|radio|file|reset)$/.test(input.type)) || el.tagName === "TEXTAREA";
   const base = { found: true, editable, password: el.tagName === "INPUT" && input.type === "password", host: location.hostname };

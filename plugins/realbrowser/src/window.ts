@@ -85,6 +85,12 @@ export class BrowserWindow {
   labelled = false;
   /** Whether downloads go to the window's folder for agents now. */
   downloadsForAgents = false;
+  /** Whether a grant of the user covered it the last time. */
+  granted = false;
+  /** Of the browser's main process, once it is known (hidden.ts). */
+  pid: number | null = null;
+  /** Tabs came, went, or have another title. */
+  onTabs: (() => void) | null = null;
   readonly label: Label;
   /** The tab a hidden one was open in may be back, opened by the browser itself: such tabs start hidden. */
   hiddenBefore = false;
@@ -437,7 +443,9 @@ export class BrowserWindow {
     const samePage = t.url.split("#")[0] === tab.seen?.split("#")[0];
     if (moved) this.visit(t.targetId, t.url, samePage ? "same-document" : "navigate", samePage ? tab.title : "");
     else if (own) this.activity?.title(t.targetId, t.url, own); // the visit may still have none, also when the last page had the same
+    const titled = tab.title;
     Object.assign(tab, { url: t.url, title: moved ? (samePage && tab.title) || t.url : title, ...(t.openerId ? { openerId: t.openerId } : {}) });
+    if (tab.title !== titled) this.onTabs?.();
   }
 
   private syncTimers: NodeJS.Timeout[] = [];
@@ -700,6 +708,7 @@ export class BrowserWindow {
     this.unsure.delete(targetId);
     this.label.gone(targetId);
     if (was) this.onHidden?.();
+    this.onTabs?.();
     if (this.activeTarget === targetId) this.activeTarget = this.order[Math.min(Math.max(0, index), this.order.length - 1)] ?? null;
   }
 
@@ -744,10 +753,10 @@ export class BrowserWindow {
     return { targetId: id, sessionId: tab.sessionId };
   }
 
-  async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean } = {}): Promise<string> {
+  async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean; /** The user's tab stays in front. */ background?: boolean } = {}): Promise<string> {
     this.creating++;
     let targetId: string;
-    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })); }
+    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.background ? { background: true } : {}) })); }
     finally { setTimeout(() => { this.creating--; }, 200); }
     // This one is known: from no page.
     this.unsure.delete(targetId);
@@ -758,7 +767,7 @@ export class BrowserWindow {
     while (!this.tabs.get(targetId)?.sessionId && Date.now() < until && !this.cdp.closed) await new Promise(r => setTimeout(r, 20));
     this.unsure.delete(targetId);
     mine();
-    this.activeTarget = targetId;
+    if (!opts.background) this.activeTarget = targetId;
     if (url !== "about:blank") await this.cdp.send("Page.navigate", { url }, this.tabs.get(targetId)?.sessionId);
     return targetId;
   }

@@ -6,7 +6,7 @@
 import { orElse } from "./acting.js";
 import { budget } from "./deadline.js";
 import type { Cdp } from "./cdp.js";
-import { armNavigation, classifyTarget, detectPage, focusField, locate, present, probeNavigation, snapshot, type Classification } from "./page.js";
+import { armNavigation, classifyElement, detectPage, focusField, locate, present, probeNavigation, snapshot, type Classification } from "./page.js";
 import { parseKeys } from "./keys.js";
 
 /** Tracks main-frame navigation from the moment it is created, so a fast navigation is never missed. */
@@ -92,7 +92,13 @@ export class Driver {
     return { width: Math.round(v.clientWidth), height: Math.round(v.clientHeight) };
   }
 
-  classify(target: { x?: number; y?: number; selector?: string; focus?: boolean }): Promise<Classification> { return this.evaluate(classifyTarget, target); }
+  /** `key`: what Enter or Space would do where the focus is. */
+  async classify(target: { x?: number; y?: number; selector?: string; key?: "enter" | "space" }): Promise<Classification> {
+    const at = target.selector ? `document.querySelector(${JSON.stringify(target.selector)})` : target.key ? "document.activeElement" : `document.elementFromPoint(${Number(target.x) || 0}, ${Number(target.y) || 0})`;
+    const r = await this.send("Runtime.evaluate", { expression: `(${classifyElement.toString()})(${at}, ${JSON.stringify(target.key)})`, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "page script failed");
+    return r.result.value;
+  }
   detect(): Promise<{ kind: string; evidence: string } | null> { return this.evaluate(detectPage).catch(orElse(null)); }
 
   async locate(selector: string) {

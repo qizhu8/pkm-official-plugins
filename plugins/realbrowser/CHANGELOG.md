@@ -11,6 +11,10 @@
 - **One click on the eye makes agents blind for that tab**: "Agent Blind". They get no title, address, text, picture, sound or cookies of it
   until you click again. Also in *My browser*.
 - Where PKM's small extension may not run (a policy, a browser without a window), a small label at the bottom of the page says it. You can drag it.
+- **One yes for a whole task** (PKM 5.1.44): what you allowed an agent there is not asked again here, has no 30 or 60 minutes, counts for
+  that agent only, and stops at once when you pause or end it. *Stop agents* in My browser stops it for that browser.
+- **Desktop Control can work through web pages** in a tab of its own behind yours, for one job you allowed. Your click or key in that tab stops it.
+- Enter or Space on a button is asked about like a click on it.
 - An agent cannot open one of your browsers through `pkm.computer` any more without your permission.
 - `cookies_get` and `downloads` no longer count as reading: they hand out sign-ins and files.
 

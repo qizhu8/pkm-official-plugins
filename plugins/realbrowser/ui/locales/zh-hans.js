@@ -438,6 +438,8 @@ PKM.i18n.register("zh-hans", {
   "rb.agent.now": "{actor} 正在使用：{what}",
   "rb.agent.last": "{actor}：{what}，{time}",
   "rb.agents.until": "智能体可以使用它，直到 {time}。",
+  "rb.agents.task": "智能体可以为你允许的任务使用它。",
+  "rb.agents.forTask": "仅限一项任务",
   "rb.agents.none": "智能体不能使用这个浏览器，但可以向你请求。",
   "rb.take": "由我接管",
   "rb.took": "已由你接管，智能体在等待。",

@@ -159,3 +159,26 @@ test("a browser that opens its pages again by itself: what was hidden is not sho
   await new Promise(r => setTimeout(r, 1500));
   assert.equal((await p.state()).tabs.find(x => x.targetId === back.targetId).hidden, true, "also when the browser has said where its tabs come from");
 });
+
+test("a job's tab opens behind the user's, with the words around it; what is hidden is told without asking the browser", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  await fixture(p.k, p.scratch, "desktop");
+  const desktop = (method, params) => p.k.call("capabilities.call", { capability: "pkm.desktop", method, params, deadlineMs: 20_000 }), job = (method, params = {}) => desktop("job", { method, params: { job: "j", ...params } });
+  await p.k.call("tools.call", { name: "pkm.desktop/begin", arguments: { job: "j", title: "x", windows: [p.w.windowId], sites: [new URL(p.site.url("/")).host], folders: [] } });
+  await job("allow", { by: "user:click" });
+  const { tab } = await job("open", { window: p.w.windowId, url: p.site.url("/env.html") });
+  await shows(p, [["Agent Controlled", null], RED]);
+  assert.deepEqual(await p.ask("chrome.tabs.query({}).then(l => l.map(t => t.active))"), [true, false]);
+  assert.equal((await job("see", { tab })).title, "Env");
+  const blind = async () => (await job("blind")).windows;
+  const [w] = await blind();
+  assert.deepEqual([w.title, w.hidden], ["Home", false]);
+  assert.match(fs.readFileSync(`/proc/${w.pid}/cmdline`, "utf8"), /remote-debugging-pipe/);
+  // The job's tab is hidden, but not the one in sight.
+  await p.rb("tab.hide", { window: p.w.windowId, tab });
+  assert.deepEqual((await blind()).map(x => x.hidden), [false]);
+  await p.ask("chrome.tabs.query({ index: 1 }).then(([t]) => chrome.tabs.update(t.id, { active: true }))");
+  await until(async () => { const [x] = await blind(); return x.hidden && x.title === ""; }, "now it is in sight");
+  assert.ok((await desktop("heard", {})).heard.some(h => h[0] === "realbrowser.blind.changed"));
+});

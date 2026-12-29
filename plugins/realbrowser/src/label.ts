@@ -21,7 +21,7 @@ const INPUT_ECHO_MS = 400;
 export interface View { state: State; words: string; title: string; /** Its tab carries the words in the frame. */ group: boolean }
 const keyOf = (v: View | null) => v && JSON.stringify([v.state, v.words, v.group]);
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
-const who = (actor: string) => actor.replace(/^(mcp|agent|plugin):/, "").replace(/^[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "").slice(0, 80) || "an agent";
+export const who = (actor: string) => actor.replace(/^(mcp|agent|plugin):/, "").replace(/^[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "").slice(0, 80) || "an agent";
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** What a tab of a window shows. Null: nothing, PKM adds nothing to it. */
@@ -29,7 +29,7 @@ export function viewOf(window: string, tab: string | null, access: number | null
   const s = control.state(window), recording = s.recording ? " · Recording" : "";
   if (tab && s.hidden.has(tab)) return { state: "hidden", words: WORDS.hidden, title: `${WORDS.hidden}\nAgents cannot see this tab. Click: let agents see it`, group: true };
   if (s.controlled) return { state: "controlled", words: WORDS.controlled + recording, title: `${WORDS.controlled}${recording}\nBy ${s.who.map(who).join(", ")}. Click: hide this tab from agents`, group: !!tab && s.tabs.has(tab) };
-  return { state: "none", words: WORDS.none, title: `${WORDS.none}\n${access ? `Agents may use this window until ${clock(access)}` : "Agents may not use this window"}. Click: hide this tab from agents`, group: false };
+  return { state: "none", words: WORDS.none, title: `${WORDS.none}\n${access ? `Agents may use this window ${access === Infinity ? "for the task you allowed" : `until ${clock(access)}`}` : "Agents may not use this window"}. Click: hide this tab from agents`, group: false };
 }
 
 interface Shown { key: string | null; title: string; until: number; by: "frame" | "page"; rect: BadgeLook["rect"] }

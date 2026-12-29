@@ -8,7 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { control, tabHidden, type Lease } from "./control.js";
 import type { BrowserWindow } from "./window.js";
 
-export interface Call { lease: Lease | null }
+export interface Call { lease: Lease | null; actor: string; op: string }
 const acting = new AsyncLocalStorage<Call | null>();
 export const asAgent = <T>(call: Call, fn: () => T): T => acting.run(call, fn);
 export const asPkm = <T>(fn: () => T): T => acting.run(null, fn);
@@ -38,7 +38,6 @@ export function gate(w: BrowserWindow) {
     if (sessionId && !tab) throw fail("this tab is gone", "NO_TAB");
     const check = () => {
       lease.check();
-      if (!lease.actor.startsWith("plugin:") && !w.access()) throw fail("the user ended the access to this window", "ACCESS_ENDED");
       if (tab && control.isHidden(w.id, tab)) throw tabHidden();
     };
     check();

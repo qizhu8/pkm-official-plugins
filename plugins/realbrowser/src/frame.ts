@@ -36,6 +36,8 @@ export class Frame {
   /** The browser's own number of each tab. */
   private ids = new Map<string, number>();
   private pageOf = new Map<string, string>();
+  /** The tab in front of each of the browser's windows; null: not known which. */
+  readonly fronts = new Map<number, string | null>();
   /** Sessions opened here for a moment: what they say about pages is not news. */
   readonly own = new Set<string>();
 
@@ -93,7 +95,8 @@ export class Frame {
     if (e.sessionId && e.sessionId === this.session) {
       if (e.method === "Runtime.bindingCalled" && e.params.name === "pkmSay") {
         let m: any; try { m = JSON.parse(e.params.payload); } catch { return true; }
-        if (typeof m.click === "number") void this.click(m.click, m.want === "show" ? "show" : "hide");
+        if (typeof m.front === "number") { this.fronts.set(m.window, [...this.ids].find(([, n]) => n === m.front)?.[0] ?? null); this.w.onTabs?.(); }
+        else if (typeof m.click === "number") void this.click(m.click, m.want === "show" ? "show" : "hide");
         else this.w.label.moved();
       }
       return true;
@@ -150,6 +153,9 @@ export class Frame {
         this.w.cameFrom(page, was && was !== page ? was : opener ?? null);
       }
       for (const page of this.ids.keys()) if (!found.has(page)) this.ids.delete(page);
+      this.fronts.clear();
+      for (const t of after) if (t.active) this.fronts.set(t.window, [...found].find(([, o]) => o.id === t.id)?.[0] ?? null);
+      this.w.onTabs?.();
       return found;
     }
   }

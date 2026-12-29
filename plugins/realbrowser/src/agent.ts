@@ -79,7 +79,7 @@ export class Grants {
 
 export class AccessError extends Error {
   readonly code = "ACCESS_REQUIRED";
-  constructor(message: string, readonly needs: { identityId: string; windowId: string | null; kind: GrantKind }) { super(message); }
+  constructor(message: string, /** `line`: what to ask for in a permission of PKM's for the whole task. */ readonly needs: { identityId: string; windowId: string | null; kind: GrantKind; line?: { action: string; resource: string; with: Record<string, unknown> } }) { super(message); }
 }
 
 export interface AuditEntry { at: number; actor: string; op: string; identity?: string; window?: string; tab?: string; outcome: string; detail?: unknown }

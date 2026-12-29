@@ -628,8 +628,8 @@ test("who drives a window: calls, a moment after, jobs, recordings; hiding and e
   now += 99; assert.equal(is(), true);
   now += 1; assert.equal(is(), false);
   // A job counts while it is renewed, for the agent it works for.
-  c.attach("w", "j", { by: "plugin:pkm.desktop", actor: "agent:a", ms: 5000 });
-  now += 4000; c.attach("w", "j", { by: "plugin:pkm.desktop", ms: 5000 });
+  c.attach("w", "j", { plugin: "pkm.desktop", actor: "agent:a", ms: 5000 });
+  now += 4000; c.attach("w", "j", { plugin: "pkm.desktop", ms: 5000 });
   now += 4000; assert.deepEqual(c.state("w").who, ["agent:a"]);
   now += 1000; assert.equal(is(), false);
   // Hidden: the call on that tab ends, the other goes on; a new job, call or permission does not show it again.
@@ -641,8 +641,18 @@ test("who drives a window: calls, a moment after, jobs, recordings; hiding and e
   y.check();
   x.end();
   assert.deepEqual([[...c.state("w").tabs.keys()], c.hiddenTabs("w")], [["t2"], ["t1"]]);
-  c.release("w");
+  // What allowed it ends: only that.
+  let runs = true;
+  const z = c.lease("w", "t2", "agent:b", "read", { by: "permission:p", holds: () => runs });
+  z.touch("t2");
+  c.attach("w", "k", { plugin: "pkm.desktop", ms: 5000 });
+  c.release("w", "grant");
   await assert.rejects(y.ended, { code: "ACCESS_ENDED" });
+  z.check();
+  assert.deepEqual(c.state("w").who, ["pkm.desktop", "agent:b"]);
+  runs = false;
+  assert.throws(() => z.check(), { code: "ACCESS_ENDED" });
+  c.release("w", "permission:p"); c.release("w", "job:k");
   assert.deepEqual([is(), c.isHidden("w", "t1")], [false, true]);
 });
 
@@ -674,4 +684,20 @@ test("the label: a call that begins while \"No Agent Attached\" is being painted
   reads = "wrong"; label.moved();
   await assert.rejects(label.confirm("t"), { code: "LABEL_NOT_SHOWN" });
   label.stop(); call.end(); control.forget("race");
+});
+
+test("permissions of PKM's: where a decision comes from, what is over at once, and what the user stopped here", async () => {
+  const { Permissions, byOf, onlyThis } = await load("permission");
+  assert.deepEqual([byOf(["within permission p1"]), byOf(["everything is allowed on this computer now (allow all)"]), byOf(["allowed by a kernel policy rule"])], ["permission:p1", "permission:all", "rule"]);
+  assert.deepEqual([onlyThis({ reasons: ["approved by receipt a1"] }), onlyThis({ reasons: ["within permission p1"] })], [true, false]);
+  const asked = [], p = new Permissions(() => ({ call: async (c, m, q) => { asked.push(m); if (m === "task.status") throw new Error("pkm.permissions has no method task.status"); return { decision: "allow", reasons: ["within permission p1"] }; } }));
+  assert.equal(await p.covers("realbrowser.access", "Work", {}), null, "an older PKM: only the grants here");
+  assert.deepEqual(asked, ["task.status"]);
+  const permit = p.permit("b1", "permission:p1");
+  assert.equal(permit.holds(), true);
+  for (const state of ["paused", "reported", "ended"]) { assert.equal(p.changed({ id: "p1", state }), "permission:p1"); assert.equal(permit.holds(), false, state); assert.equal(p.changed({ id: "p1", state: "running" }), null); assert.equal(permit.holds(), true); }
+  p.stopHere("b1", "permission:p1");
+  assert.deepEqual([permit.holds(), p.permit("b2", "permission:p1").holds()], [false, true], "only in that browser");
+  p.goOn("b1");
+  assert.equal(permit.holds(), true);
 });

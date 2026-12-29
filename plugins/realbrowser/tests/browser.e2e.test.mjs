@@ -57,7 +57,8 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   assert.match(access.title, /wants to use your browser “Tokyo” for 30 min, with your sign-ins$/);
   assert.match(access.detail.action.en, /every site this browser is signed in to, as you/, "what a yes means");
   assert.match(access.detail.action["zh-hans"], /以你的名义使用这个浏览器已登录的所有网站/);
-  assert.deepEqual([access.action, access.resource, access.state], ["realbrowser.access", tokyo.id, "pending"]);
+  assert.deepEqual([access.action, access.arguments?.identityId ?? tokyo.id, access.state], ["realbrowser.access", tokyo.id, "pending"]);
+  assert.ok(["Tokyo", tokyo.id].includes(access.resource), "by its name where PKM shows it in a permission");
   assert.match(refusal.error, /PKM asked them \(approval [0-9a-f]+/);
   assert.equal(JSON.parse((await tool("navigate", { url: "http://site.test/env.html" })).content[0].text).needs.approvalId, access.id, "asked once while pending");
   assert.deepEqual((await rb("state")).accessRequests.map(a => a.approvalId), [access.id], "the view shows it");
@@ -180,9 +181,11 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
 
   // Cookies: values only with the cookies grant.
   await tool("navigate", { url: `${site.url("/cookie?set=who=tokyo")}` });
-  const redacted = json(await tool("cookies_get", { url: site.url("/") })).cookies;
+  // Newer PKM asks before each reading of cookies.
+  const cookies = async (use, args) => { const r = await use("cookies_get", args), id = /Approval ([0-9a-f]{32}) is pending/.exec(r.content[0].text)?.[1]; if (!id) return r; await k.call("approvals.decide", { id, decision: "approve" }); return use("cookies_get", { ...args, approval: id }); };
+  const redacted = json(await cookies(tool, { url: site.url("/") })).cookies;
   assert.deepEqual(redacted.map(c => [c.name, c.value]), [["who", "<5 characters>"]]);
-  assert.equal(JSON.parse((await tool("cookies_get", { url: site.url("/"), includeValues: true })).content[0].text).code, "ACCESS_REQUIRED");
+  assert.equal(JSON.parse((await cookies(tool, { url: site.url("/"), includeValues: true })).content[0].text).code, "ACCESS_REQUIRED");
 
   // Revoke: one click ends it.
   await rb("grants.revoke", { windowId });
@@ -203,7 +206,7 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   assert.equal((await rb("cookies.import", { id: plain.id, text: exported.text })).imported, exported.count);
   await ptool("navigate", { url: site.url("/cookie") });
   assert.match(json(await ptool("read", { what: "text" })).text, /who=tokyo/);
-  assert.equal(json(await ptool("cookies_get", { url: site.url("/"), includeValues: true })).cookies[0].value, "tokyo");
+  assert.equal(json(await cookies(ptool, { url: site.url("/"), includeValues: true })).cookies[0].value, "tokyo");
   await rb("cookies.clear", { id: plain.id });
   await ptool("navigate", { url: site.url("/cookie") });
   assert.equal(json(await ptool("read", { what: "text" })).text.trim(), "cookies:");

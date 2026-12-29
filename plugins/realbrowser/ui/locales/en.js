@@ -438,6 +438,8 @@ PKM.i18n.register("en", {
   "rb.agent.now": "{actor} is using it: {what}",
   "rb.agent.last": "{actor}: {what}, {time}",
   "rb.agents.until": "Agents may use it until {time}.",
+  "rb.agents.task": "Agents may use it for the task you allowed.",
+  "rb.agents.forTask": "for a task",
   "rb.agents.none": "Agents may not use this browser. They can ask you.",
   "rb.take": "Take over",
   "rb.took": "You took over. Agents wait.",

@@ -1,0 +1,15 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.desktop",
+  "name": "Desktop Control",
+  "description": "Test fixture: calls pkm.realbrowser.job as Desktop Control does; `begin` while an agent's call is served.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "index.mjs",
+  "provides": { "capabilities": { "pkm.desktop": 1 } },
+  "requires": { "capabilities": { "pkm.realbrowser.job": 1 } },
+  "contributes": { "tools": [{ "name": "begin", "description": "Begins a job.", "inputSchema": { "type": "object" } }] },
+  "events": { "publish": ["desktop.*"], "subscribe": [{ "topic": "realbrowser.job.changed" }, { "topic": "realbrowser.blind.changed" }] },
+  "files": {}
+}

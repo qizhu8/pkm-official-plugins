@@ -187,6 +187,11 @@ DevTools pipe), or in the page where that cannot run. It is renewed every 10 s a
 false label or cover the one in the page: *My browser* shows the same state from the same source, and counts.
 The eye hides a tab: every agent call on it answers `TAB_HIDDEN`, one under way gives nothing, lists say "hidden by the user". Only the
 user ends it. Tabs opened from it start hidden. Pages of the browser itself (`chrome://…`) are not for agents either (`BROWSER_PAGE`).
+**Permissions of PKM's** (kernel 0.4.0, `src/permission.ts`): every call asks the kernel (`pkm.authorize`) for `realbrowser.access` {kind} on the
+browser's name, `realbrowser.navigate` on the host or site, `realbrowser.upload` {folder}, `realbrowser.submit`. Nothing of a permission is
+kept here; `pkm.permission.changed` stops running calls. `ACCESS_REQUIRED` names the missing `line`. With an older PKM only the grants here count.
+**Jobs of Desktop Control** (`pkm.realbrowser.job` v1, `src/job.ts`, `src/jobpage.ts`): tabs the job opened itself, on the sites and with
+the folders it named; no other access. `blind` answers from memory which browser windows show a hidden tab.
 Other PKM plugins: `pkm.realbrowser.control` v1 `attach {window, job, ms}` / `detach {window, job}`, `hidden` (process and place of
 windows that show a hidden tab).
 

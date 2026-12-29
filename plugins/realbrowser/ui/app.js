@@ -210,6 +210,8 @@
     $("label").classList.toggle("err", l.state === "controlled");
     $("label").title = l.who.map(actorName).join(", ");
   }
+  /** Until when: a time given here, or as long as the task they were allowed in PKM runs. */
+  const untilText = list => list.some(g => g.expiresAt === null) ? t("rb.agents.task") : t("rb.agents.until", { time: clock(Math.max(...list.map(g => g.expiresAt))) });
   /** The eye: hide a tab from agents, or let them see it again. */
   function setEye(button, hidden, words) {
     button.setAttribute("aria-pressed", String(!!hidden));
@@ -228,7 +230,7 @@
     $("agentBar").classList.toggle("warn", !!waiting);
     setText($("agentText"), kind === "user" ? t("rb.took") : waiting ? t("rb.handoff", { kind: t(`rb.handoff.${kind}`) })
       : last ? t(last.busy ? "rb.agent.now" : "rb.agent.last", { actor: actorName(last.actor), what: opText(last.op), time: clock(last.at) })
-        : t("rb.agents.until", { time: clock(Math.max(...grants.map(g => g.expiresAt))) }));
+        : untilText(grants));
     view.handoffTab = waiting?.targetId;
     $("agentShow").hidden = !waiting || w.headless || state.remote;
     $("agentResume").hidden = !waiting;
@@ -340,7 +342,7 @@
   function renderAgents(i, w) {
     const mine = agentsOf(i);
     setText($("agentsMean"), agentsMean(i));
-    setText($("agentsNow"), mine.length ? t("rb.agents.until", { time: clock(Math.max(...mine.map(g => g.expiresAt))) }) : t("rb.agents.none"));
+    setText($("agentsNow"), mine.length ? untilText(mine) : t("rb.agents.none"));
     if (!$("minutes").options.length || $("minutes").lang !== document.documentElement.lang) {
       $("minutes").lang = document.documentElement.lang;
       $("minutes").replaceChildren(...[30, 60, 240].map(m => option(String(m), t(m < 60 ? "rb.minutes" : m === 60 ? "rb.hour" : "rb.hours", { n: m < 60 ? m : m / 60 }), "60")));
@@ -349,7 +351,7 @@
     $("grants").replaceChildren(...mine.map(g => el("li", { className: "rb-line" },
       el("span", { className: "codicon codicon-robot" }),
       el("span", { className: "pkm-title rb-grow", textContent: [...g.kinds.map(k => t(`rb.may.${k}`)), ...(g.sites === "any" ? [t("rb.may.any")] : [])].join(" · ") }),
-      el("span", { className: "pkm-meta", textContent: t("rb.until", { time: clock(g.expiresAt) }) }),
+      el("span", { className: "pkm-meta", textContent: g.expiresAt === null ? t("rb.agents.forTask") : t("rb.until", { time: clock(g.expiresAt) }) }),
       el("button", { type: "button", className: "pkm-btn", textContent: t("rb.revoke"), onclick: () => call("grants.revoke", { id: g.id }).then(refresh, fail) }))));
     const recordings = state.recordings.filter(r => r.identityId === i.id);
     $("recBox").hidden = !recordings.length;

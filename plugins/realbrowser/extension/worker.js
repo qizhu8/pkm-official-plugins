@@ -129,7 +129,7 @@ async function leftover(g) {
 let told = null;
 const moved = () => { told ??= setTimeout(() => { told = null; say({ tabs: true }); }, 60); };
 const active = {}, born = {};
-chrome.tabs.onActivated.addListener(({ tabId, windowId }) => { active[windowId] = { id: tabId, was: active[windowId]?.id, at: Date.now() }; });
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => { active[windowId] = { id: tabId, was: active[windowId]?.id, at: Date.now() }; say({ front: tabId, window: windowId }); });
 chrome.tabs.onCreated.addListener(t => { born[t.windowId] = { id: t.id, at: Date.now(), opener: t.openerTabId, loose: t.groupId === -1 }; moved(); });
 for (const e of [chrome.tabs.onRemoved, chrome.tabs.onMoved, chrome.tabs.onAttached, chrome.tabs.onReplaced]) e.addListener(moved);
 chrome.tabs.onUpdated.addListener((id, change) => {

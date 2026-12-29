@@ -13,14 +13,14 @@ export interface HiddenWindow {
   /** The hidden tab is the one in front. */
   showing: boolean;
 }
-const pids = new WeakMap<BrowserWindow, number>();
-async function pidOf(w: BrowserWindow): Promise<number | null> {
-  if (!pids.has(w)) {
+/** The browser's main process. Asked once. */
+export async function pidOf(w: BrowserWindow): Promise<number | null> {
+  if (!w.pid) {
     const r = await w.cdp.send<{ processInfo: Array<{ id: number; type: string }> }>("SystemInfo.getProcessInfo", {}, undefined, 3000).catch(() => null);
     const pid = r?.processInfo.find(p => p.type === "browser")?.id;
-    if (pid) pids.set(w, pid);
+    if (pid) w.pid = pid;
   }
-  return pids.get(w) ?? null;
+  return w.pid;
 }
 
 export async function hiddenWindows(host: HiddenHost): Promise<HiddenWindow[]> {

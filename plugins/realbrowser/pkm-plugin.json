@@ -24,6 +24,7 @@
       "pkm.realbrowser": 1,
       "pkm.realbrowser.app": 1,
       "pkm.realbrowser.control": 1,
+      "pkm.realbrowser.job": 1,
       "pkm.computer": {
         "major": 1,
         "multi": true
@@ -60,7 +61,11 @@
         "optional": true
       },
       "pkm.approvals": 1,
-      "pkm.kernel": 1
+      "pkm.kernel": 1,
+      "pkm.permissions": {
+        "major": 1,
+        "optional": true
+      }
     }
   },
   "privileges": [
@@ -78,6 +83,9 @@
     "subscribe": [
       {
         "topic": "pkm.approval.changed"
+      },
+      {
+        "topic": "pkm.permission.changed"
       }
     ]
   },
@@ -817,13 +825,13 @@
     ]
   },
   "files": {
-    "dist/index.js": "2961f0ca114e3d458ed3e64da4d00d8b6e620e2a80088c984e71df9f40990834",
+    "dist/index.js": "46134002f4ef6565ca4f689b009f4ba8ecc9ae36d689c270abbc24b826d97abe",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
     "extension/eye48.png": "1a893bae3fc9263a9e4a9c875346c06755eaeacd236e269bab8134677d090ac7",
     "extension/manifest.json": "5fa072487f07c98ee6d439afd412d4d2eb1c7ef55cfdf6e706c8e47f48c742e2",
-    "extension/worker.js": "2d0a50910d3ab021727befcd342f2b925015a2d0ac413b879119c75e855182a5",
-    "ui/app.js": "267573b892cf0856388a2cfb74695c8e5ad4a79004ed973ec27c90919d46d475",
+    "extension/worker.js": "78fcaf72bc2c32ad2559f070ce6da5772bb31466bad0fa2eb916f3b5c501230a",
+    "ui/app.js": "26127776c99f08f88532bb53eaaf55ce71df10e3e6f9ba151dc6184b4b97566d",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
     "ui/bc-strip.js": "ca728be7c4ee19b89d068968e4a2b233bdef713a41cedba419c39fdda46f0890",
     "ui/bc-viewport.css": "bd7f2186d66566e038e982751bf25594269235a97fe4483f8167f3ca63484876",
@@ -831,7 +839,7 @@
     "ui/index.html": "98e53bfdbe1a51d07a846480278d06392377fb45eaee67289a2b508051c5797a",
     "ui/locales/ar.js": "2d37c39c6b3ca99472d58975d8fd4afbf07ad07c694cfd400e2aed91c2c0eda1",
     "ui/locales/de.js": "31aa9a278f6bf3ab8ee977d8c31ba4150a0fe2363dd1cfc00ddfbb1aa9bd8895",
-    "ui/locales/en.js": "ba13ffded10d4d0ae122f31c4c676072e335a56fdeb0a83b54452b3a3772500d",
+    "ui/locales/en.js": "034bbe70b69eb71617f31bb380dced54839d0d9d210c32bb6f4a552dcc8bbd47",
     "ui/locales/es.js": "6a6b1e63f565206c6fff75487a2c037b6bbc402f45b2b4c31c68891acf86cfcd",
     "ui/locales/fr.js": "19765f2236dc2b6c15729774af057558efc146d65a422861b0cbb009adc4bdd7",
     "ui/locales/it.js": "43e2dd09fa5b8884fefd738d605a80f76775c4d347eaba491239f75da72eb61c",
@@ -839,7 +847,7 @@
     "ui/locales/ko.js": "8f68e4cd2f38bfedd02346a0b1b4835dac569ad6e44aea23817af6cf21bb0fcf",
     "ui/locales/pt-br.js": "da36708e2dfa423a482b573f394ef4ba453670bd9f0cd18bac4514d1d7d7e4e1",
     "ui/locales/ru.js": "2fd3b8488b7b75d6d42ee5d80448b214772b7937983a2eed06ce023f1b8d092a",
-    "ui/locales/zh-hans.js": "22a3fbab0e31d023e62d9b069c7c4d3f54b8075e66d53cd316bd293a73e84419",
+    "ui/locales/zh-hans.js": "c6f2cc9a06832d3232cb56be5302a068dcb3298e26736b0ccbbad5089cccf48e",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
