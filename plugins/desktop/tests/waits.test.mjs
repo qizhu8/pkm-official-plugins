@@ -76,10 +76,11 @@ test("an allowed step that did not run yet is done once, after a look, without a
 });
 
 test("a send nobody answers is never sent: called at once, once, with a notification that goes with the answer; then a safe stop", { skip }, async t => {
-  const env = await works(t, [outlook, send, done], { approveTimeoutMs: 900, timing: { thereMs: 0 } });
-  const x = await env.until(x => x.state === "confirm"), { overlay } = await env.helper().request("sim.state");
-  assert.equal(overlay.notes.filter(n => n.note === x.confirm.confirmId).length, 1);
-  assert.match(overlay.notes.at(-1).text, /Send/);
+  const env = await works(t, [outlook, send, done], { approveTimeoutMs: 3000, timing: { thereMs: 0 } });
+  const x = await env.until(x => x.state === "confirm"), mine = async () => (await env.helper().request("sim.state")).overlay.notes.filter(n => n.note === x.confirm.confirmId);
+  // The state is known a moment before the notification is out.
+  for (let i = 0; i < 100 && !(await mine()).length; i++) await wait(20);
+  assert.match((await mine())[0]?.text ?? "", /Send/);
   // Also in Needs You, where only this computer can say yes.
   const listed = env.host.attention?.() ?? [];
   if (listed.length) assert.match(JSON.stringify(listed), /pkm\.desktop\/request/);
@@ -89,6 +90,7 @@ test("a send nobody answers is never sent: called at once, once, with a notifica
   const end = await env.until(x => x.state === "paused");
   assert.equal(end.reason, "no decision");
   assert.equal(await sent(env), 0);
+  assert.equal((await mine()).length, 1, "called once");
   assert.equal((await env.helper().request("sim.state")).overlay.note, null);
 });
 

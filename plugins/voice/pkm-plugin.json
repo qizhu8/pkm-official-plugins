@@ -5,8 +5,8 @@
   "names": {
     "zh-hans": "语音"
   },
-  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.3.0-beta.5",
+  "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+  "version": "0.4.0-beta.2",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -111,17 +111,17 @@
         "zh-hans": "朗读回复或文字，可以暂停、停止、调整速度。"
       },
       {
-        "en": "Talk with a Chat or a Chatroom room, as on the phone. The call page opens in your browser.",
-        "zh-hans": "像打电话一样和一个对话或聊天室说话。通话页面在你的浏览器里打开。"
+        "en": "Dictate: click the microphone in PKM Chat's input, your words appear in it. An older PKM has the page Talk instead: a call with a Chat, in your browser.",
+        "zh-hans": "语音输入：点一下 PKM 对话输入框里的麦克风，你说的话就会变成文字。较早的 PKM 用“通话”页面代替：在浏览器里和一个对话说话。"
       }
     ],
     "why": {
-      "en": "Everything is spoken and heard on your own machines. No cloud. The microphone is open only on the call page, during a call you started.",
-      "zh-hans": "听和说都在你自己的机器上完成，不用云服务。只有你自己发起的通话页面才会使用麦克风。"
+      "en": "Everything is spoken and heard on your own machines. No cloud. The microphone opens only when you click it, and you see that it is open.",
+      "zh-hans": "听和说都在你自己的机器上完成，不用云服务。只有你点了麦克风它才会打开，开着时看得见。"
     },
     "next": {
-      "en": "Settings › Voice: switch it on and press Say something. Talk: choose a Chat and press Talk.",
-      "zh-hans": "在 设置 › 语音 里打开它，再按“说一句”。在“通话”里选一个对话，按“通话”。"
+      "en": "Settings › Voice: switch it on and press Say something. In PKM Chat: click the microphone and speak. An older PKM: Talk.",
+      "zh-hans": "在 设置 › 语音 里打开它，再按“说一句”。在 PKM 对话里点一下麦克风，直接说话。较早的 PKM 请用“通话”。"
     },
     "steps": [
       {
@@ -179,8 +179,8 @@
           "zh-hans": "语音识别（可选）"
         },
         "description": {
-          "en": "To talk instead of type in a call. Choose by language. From huggingface.co and registry.npmjs.org, checked against fixed checksums. On a server you also need a voice above to hear answers.",
-          "zh-hans": "通话时用说的代替打字。按语言选择。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。在服务器上还需要上面的声音才能听到回答。"
+          "en": "To speak instead of type. Choose by language. From huggingface.co and registry.npmjs.org, checked against fixed checksums. On a server you also need a voice above to hear answers.",
+          "zh-hans": "用说的代替打字。按语言选择。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。在服务器上还需要上面的声音才能听到回答。"
         },
         "seconds": 60,
         "cpu": "low",
@@ -258,15 +258,15 @@
         "kind": "view",
         "id": "talk",
         "text": {
-          "en": "Talk: call a Chat or a room.",
-          "zh-hans": "通话：打给一个对话或聊天室。"
+          "en": "Talk: call a Chat or a room. Only with a PKM that has no microphone in its inputs.",
+          "zh-hans": "通话：打给一个对话或聊天室。只在输入框里没有麦克风的 PKM 上显示。"
         }
       },
       {
         "kind": "background",
         "text": {
-          "en": "Nothing runs until something is said or you call. The voice and listening end about two minutes later.",
-          "zh-hans": "没有要说的、也没有通话时什么都不运行。之后约两分钟，语音进程结束。"
+          "en": "Nothing runs until something is said or you click the microphone. The voice and listening end about two minutes later.",
+          "zh-hans": "没有要说的、你也没点麦克风时，什么都不运行。用完约两分钟后，语音进程结束。"
         }
       }
     ],
@@ -354,17 +354,17 @@
     ]
   },
   "files": {
-    "dist/engine.js": "4eb9fa082b35fa440753dc4f0af4644482c8389c2f7570e87a1ded45c340141b",
-    "dist/index.js": "0825cc0b971a98de43c7a31c39c8c4bd21fa82354f094a0dd84c98ee771e15d1",
+    "dist/engine.js": "30662235fd64881ba7583e4be860a2c35d9c34a92e69eaf5c23c69a29cb21d68",
+    "dist/index.js": "4326afa841264a1edcd22ea8f472621912a36d285d6f4df60904136bd54d08d7",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
     "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "68fcd4082bb5f565b89fd453cf2eee9d54bc77ba0a23c1daf3380f1980ecf468",
-    "ui/call.js": "d8b02579c41f339b690ebbeeb2842472539747c8f1c173d5bbdad511fb8c8212",
+    "ui/call.js": "5d4e89845713143bd3f6cef4d86737522be84c84c6635f2c60eb3e6f1d921419",
     "ui/index.html": "70145e20847944f5ede78b7570ff476c1d115600226393d6b9fc3895cc743024",
-    "ui/locales/en.js": "dd279913681e15488821957fe5524818c526406f9afde52f8ed8b7fc0a4854fa",
-    "ui/locales/zh-hans.js": "e3280403329f13d78796d0a5ff5fa4827f506d9272d3679c16684957912e15a2",
+    "ui/locales/en.js": "2ac7acb99d3f1e57e49fd6d677464dcbee85a30a27b31aa7340ae761eae99cb5",
+    "ui/locales/zh-hans.js": "e339e96d12f3b4b7b50963f564629d0cd96a147ef8849d2bbab1061406b55b3c",
     "ui/models.js": "924041241a46fcffe471b4fcea71d09771c71a164fa2f525e11d382dd926198c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",

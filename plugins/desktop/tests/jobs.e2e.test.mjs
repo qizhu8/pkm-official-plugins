@@ -182,14 +182,12 @@ test("a file for each row: the job asks for folder and names, he sees the option
   assert.match(JSON.stringify(odd.question), /bad-east/);
   assert.match(JSON.stringify(odd.rows[3]), /much smaller/);
   await w.give("done");
-  // What he vouches for himself has no file name in the job: PKM's count says so, and he ends it.
-  const count = await until("the count", async () => { const j = await w.job(); return j.question?.kind === "missing" && j; }, 90_000).catch(never);
-  assert.deepEqual(count.checked.counts.map(c => [c.what, c.n, c.rows]), [["files", 4, ["bad-east"]], ["different", 5, []]]);
-  await w.give("enough");
   const end = await until("the end", async () => { const j = await w.job(); return j.state === "finished" && j; }, 90_000).catch(never);
   assert.deepEqual(fs.readdirSync(out).toSorted(), tasks.map(x => `${x.name}_result.tsv`).toSorted(), "none twice");
   for (const x of tasks) assert.equal(fs.readFileSync(path.join(out, `${x.name}_result.tsv`), "utf8").split("\n").length - 1, x.how === "small" ? 4 : 251, x.name);
-  assert.deepEqual(end.rows.filter(r => r.values.name !== "bad-east").map(r => r.values.result), ["north", "south", "west", "hill"].map(n => `${n}_result.tsv`));
+  // Also the one he vouched for himself (PKM 5.1.46).
+  assert.deepEqual(end.rows.map(r => r.values.result), tasks.map(x => `${x.name}_result.tsv`));
+  assert.deepEqual(end.checked.counts.map(c => [c.what, c.n, c.of]), [["files", 5, 5], ["different", 5, 5]], JSON.stringify(end.checked));
   assert.deepEqual(w.tool.changed, []);
   assert.deepEqual(["9001", "9003", "9004", "9005"].map(id => w.tool.fetched.filter(f => f === id).length), [1, 1, 1, 1], "only the one that broke off was fetched again");
   assert.equal(await w.asked(), 3, "the model did the first row only");

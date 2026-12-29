@@ -30,9 +30,9 @@ async function world(t) {
   fs.copyFileSync(path.join(here, "tests/support/fake-engine.mjs"), path.join(copy, "dist/engine.js"));
   fs.cpSync(path.join(pkmRepo, "plugins/chat/tests/fixtures/fake-model"), model, { recursive: true });
   // A second model: bigger, dearer, with a thinking effort.
-  const source = path.join(model, "index.mjs"), one = 'pricing: { tier: "included" } }] }', code = fs.readFileSync(source, "utf8");
-  assert.ok(code.includes(one));
-  fs.writeFileSync(source, code.replace(one, 'pricing: { tier: "included" } }, { id: "fake-big", label: "Fake Opus 5.6", contextWindow: 1000000, maxOutputTokens: 1024, status: "active", capabilities: { tools: true, vision: true, reasoning: { efforts: ["low", "high"], default: "high" } }, pricing: { tier: "premium", multiplier: 10 } }] }'));
+  const source = path.join(model, "index.mjs"), one = " }] }; },", code = fs.readFileSync(source, "utf8");
+  assert.equal(code.split(one).length, 2);
+  fs.writeFileSync(source, code.replace(one, ' }, { id: "fake-big", label: "Fake Opus 5.6", contextWindow: 1000000, maxOutputTokens: 1024, status: "active", capabilities: { tools: true, vision: true, reasoning: { efforts: ["low", "high"], default: "high" } }, pricing: { tier: "premium", multiplier: 10 } }] }; },'));
   fs.cpSync(path.join(pkmRepo, "plugins/chat/tests/fixtures/fake-tools"), tools, { recursive: true });
   pin(copy); pin(model); pin(tools);
   const k = await startKernel(root, ["--dev", "--http", "127.0.0.1:0", "--ui", uiShell]);
@@ -140,17 +140,18 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   assert.equal((await cap("pkm.voice", "call.state")).active, null);
   await until("free microphone", () => page.locator("#live").isHidden());
 
-  // Allow All: what is heard would act at once.
+  // Allow All: what is heard would act at once. A newer PKM asks for whatever was said aloud, then nothing stands in the way.
+  const asksAnyway = (await cap("pkm.chat", "config.get")).spokenAsks === true;
   await cap("pkm.chat", "configure", { chatId: chat.id, permissionMode: "allow-all" });
   await page.getByRole("button", { name: "Call again" }).click();
-  await page.getByText("may act without asking you").waitFor();
+  await (asksAnyway ? page.getByText("Hold the button and talk") : page.getByText("may act without asking you")).waitFor();
   // From PKM: asked before any page opens; with the yes this Chat asks first from now on, and the call can begin.
   const mode = async () => (await cap("pkm.chat", "get", { chatId: chat.id, light: true })).chat.permissionMode;
-  assert.deepEqual(await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id } }), { ask: "allow-all", name: chat.title });
+  if (!asksAnyway) assert.deepEqual(await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id } }), { ask: "allow-all", name: chat.title });
   assert.equal(await mode(), "allow-all", "nothing changes without the yes");
   const third = await context.newPage(), closed = page.getByText("goes on in another tab").waitFor().catch(() => page.isClosed());
   await third.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, askFirst: true })).url);
-  assert.equal(await mode(), "protective");
+  assert.equal(await mode(), asksAnyway ? "allow-all" : "protective");
   await third.getByRole("button", { name: "Start talking" }).click();
   await third.locator("#hold").waitFor();
   assert.notEqual(await closed, false, "the older call page is closed, or says that it can be");
@@ -225,6 +226,25 @@ test("the model behind the call: seen at the top, changed by a click in the midd
   await big.click();
   await page.locator("#setup", { hasText: "Fake Opus 5.6· High · Context 1M" }).waitFor();
   assert.deepEqual(await setting(), ["fake-big", undefined]);
+  // How long it thinks: chosen where PKM Chat offers levels, else only shown.
+  const levels = (await cap("pkm.chat", "models")).providers.flatMap(p => p.models).find(m => m.id === "fake-big").effort?.levels;
+  await page.locator("#setup").click();
+  if (levels) {
+    await page.getByRole("menuitem", { name: /^Effort: High/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^Low/ }).waitFor();
+    await shot(page, "call-effort");
+    await page.getByRole("menuitemcheckbox", { name: /^Low/ }).click();
+    await page.locator("#setupMore", { hasText: "· Low ·" }).waitFor();
+    assert.equal((await cap("pkm.chat", "get", { chatId: chat.id, light: true })).chat.model.effort, "low");
+    await page.locator("#setup").click();
+    await page.getByRole("menuitem", { name: /^Effort: Low/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^High/ }).click();
+    await page.locator("#setupMore", { hasText: "· High ·" }).waitFor();
+  } else {
+    t.diagnostic("this PKM Chat has no levels of effort yet");
+    assert.equal(await page.getByRole("menuitem", { name: /^Effort: High/ }).isDisabled(), true);
+    await page.keyboard.press("Escape");
+  }
   // How much it sees, with the keyboard; the space bar in the menu is no "hold to talk".
   await page.locator("#setup").click();
   await page.getByRole("menuitem", { name: /^Context 1M/ }).focus();

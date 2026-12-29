@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+- The same as 1.3.2, packaged anew.
+
 ## 1.3.2
 
 - Settings › Retrieval models fits a side bar (340 px): a model's size and buttons go under its text, and the table of
