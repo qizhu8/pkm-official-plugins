@@ -8,7 +8,7 @@
 import type { Lang } from "./language.js";
 
 export interface Asked { hash: string; say: string; zh: boolean; items: Array<{ to: string; words: string; task?: boolean }> }
-export interface Heard { text?: string; startedAt?: number; sure?: boolean; silence?: boolean; click?: "send" | "drop" }
+export interface Heard { text?: string; startedAt?: number; /** How long PKM had been silent then: its own words from the loudspeaker are no answer. */ quietMs?: number; sure?: boolean; silence?: boolean; click?: "send" | "drop" }
 export interface Verdict { sent: boolean; /** It does not count: keep listening. */ ignored?: boolean; /** Not an answer: his next message. */ passOn?: boolean; /** To be said at once. */ say?: string }
 /** The manager in PKM Chat. */
 export interface Asks { read(hash: string): Promise<{ listening: boolean }>; answer(hash: string, heard: Heard): Promise<Verdict> }
@@ -34,6 +34,7 @@ export class ReadBack {
   private asked: Asked | null = null;
   private ready = false;
   private startedAt = 0;
+  private quietMs = 0;
   private again = 0;
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<void> = Promise.resolve();
@@ -65,13 +66,13 @@ export class ReadBack {
   private silent(asked: Asked) { this.timer = null; if (this.asked === asked && !this.deps.talking()) void this.settle(asked, { silence: true }); }
 
   /** He begins to talk now. */
-  started(): void { this.startedAt = Date.now(); }
+  started(quietMs = 0): void { this.startedAt = Date.now(); this.quietMs = quietMs; }
   /** What he said, whole; empty: it was only a noise. */
   heard(text: string, sure: boolean): void {
     const asked = this.asked;
     if (!asked) return;
     if (!text.trim()) { this.deps.goOn(); if (this.ready && !this.timer) this.silent(asked); return; }
-    void this.settle(asked, { text, startedAt: this.startedAt, sure });
+    void this.settle(asked, { text, startedAt: this.startedAt, quietMs: this.quietMs, sure });
   }
   click(send: boolean): void { if (this.asked) void this.settle(this.asked, { click: send ? "send" : "drop" }); }
   /** He writes or does something else: PKM Chat hears of it with that message. */

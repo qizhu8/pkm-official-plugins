@@ -139,7 +139,7 @@ export class Call {
     if (e.ev === "gone") return void this.again();
     if (e.ev === "start") {
       this.hearing = true;
-      this.back?.started();
+      if (!this.pending) this.back?.started(this.talk.speaking ? 0 : Date.now() - this.quietAt);
       if (this.pending) { clearTimeout(this.pending.timer); if (!this.pending.quietly) this.send({ t: "pending", text: this.pending.text }); }
       this.talk.listenUp(); this.state();
     } else if (e.ev === "flushed") return;
@@ -218,8 +218,10 @@ export class Call {
     this.listenLoudly(true);
     this.send({ t: "quiet" });
   }
+  /** Since when PKM is silent. */
+  private quietAt = 0;
   /** While PKM speaks, a voice must last a little longer to count as talking over it. */
-  private listenLoudly(now = false) { if (this.aloud && (now || !this.talk.speaking)) { this.aloud = false; this.ear?.speaking(false); } }
+  private listenLoudly(now = false) { if (this.aloud && (now || !this.talk.speaking)) { this.aloud = false; this.quietAt = Date.now(); this.ear?.speaking(false); } }
 
   // ---- to the page --------------------------------------------------------------------------------------------------
   private waits = false;

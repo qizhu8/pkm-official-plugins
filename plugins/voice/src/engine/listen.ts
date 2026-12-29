@@ -5,6 +5,7 @@
  * One model does the live text and the final text: it is fast enough (5 s of speech in 0.2 s) to read the sentence again
  * while it grows. The first look happens early in a pause, so when the pause is long enough the text is usually ready.
  */
+import { EchoGate } from "../core/echo-gate.js";
 import { NO_SPACES } from "../core/language.js";
 import { TURN, TurnTaker, type TurnOptions } from "../core/turns.js";
 
@@ -38,6 +39,7 @@ export class Listener {
   /** Raised when a turn ends or is dropped: late results of the old one are ignored. */
   private turn = 0;
   speaking = false;
+  private readonly gate = new EchoGate();
   readonly taker: TurnTaker;
   constructor(private readonly deps: ListenDeps, private mode: "free" | "hold" = "free", options: TurnOptions = TURN) { this.taker = new TurnTaker(options); }
 
@@ -82,8 +84,10 @@ export class Listener {
       if (this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
       return;
     }
-    const was = this.taker.talking, event = this.taker.frame(voice, WINDOW_MS, this.speaking);
-    if (event === "start") { this.sound = [...this.pre, w]; this.pre = []; this.deps.on({ ev: "start" }); return; }
+    const was = this.taker.talking, his = this.gate.passes(w, WINDOW_MS, this.speaking), event = this.taker.frame(voice && (was || his), WINDOW_MS, this.speaking);
+    if (voice && was) this.gate.talks(w, this.speaking);
+    if (event === "end") this.gate.ends();
+    if (event === "start") { this.gate.begins(); this.sound = [...this.pre, w]; this.pre = []; this.deps.on({ ev: "start" }); return; }
     if (!was) { this.pre.push(w); if (this.pre.length > PREROLL) this.pre.shift(); return; }
     this.sound.push(w);
     if (event === "end") return void this.finish(this.pauseBefore);

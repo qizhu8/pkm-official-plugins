@@ -66,6 +66,7 @@ test("read back whole and as a sentence of its own; his answer counts from its e
   assert.deepEqual([w.last("ask").ask.items[0].words, w.last("ask").ask.forMs], ["skip row 12", 300]);
   await wait(3); w.says("Yes.", { sure: 0.9 });
   await until("sent", () => w.said().at(-1) === "Sent to “Upload”.");
+  assert.ok(w.answered[0].quietMs >= 0 && w.answered[0].quietMs < 200, "PKM Chat hears how long PKM had been silent");
   assert.deepEqual([w.answered.length, w.answered[0].sure, w.answered[0].hash, w.messages.length, w.last("ask").ask], [1, true, "h1", 1, null]);
   await w.call.end();
 });

@@ -103,7 +103,7 @@ try {
     await until("the question", open, 60_000); await picture("3-read-back");
     check(heard().length === n + 1, `messages: ${heard().slice(n).join(" | ")}`);
     check(!(await queued(uploads["三月上传"])).length, "sent before the yes");
-    await wait(300); await say("好的，发吧。");
+    await wait(300); await wait(500); await say("发送。");
     await until("sent", async () => (await queued(uploads["三月上传"])).length);
     await until("told", () => said().some(t => /已发给/.test(t))); await calm();
     return `sent: ${await queued(uploads["三月上传"])}; first sound ${seen.find(m => m.t === "say" && m.at > end).at - end} ms after his last word`;
@@ -114,7 +114,7 @@ try {
     await say("Yes, but tell it row thirteen.");
     await until("another question", () => open() && open() !== first, 60_000); await wait(300);
     check(!(await queued(uploads.Upload)).length, "sent although it changed");
-    await say("Yes, please."); await until("sent", async () => (await queued(uploads.Upload)).length); await calm();
+    await wait(500); await say("Send it."); await until("sent", async () => (await queued(uploads.Upload)).length); await calm();
     return `sent: ${await queued(uploads.Upload)}`;
   });
   await step("no", async () => { const n = (await queued(uploads.Upload)).length; await say("Tell the upload to stop now."); await until("the question", open, 60_000); await wait(300); await say("No, don't send it."); await until("told", () => seen.filter(m => m.t === "ask").at(-1).ask === null); await calm(); check((await queued(uploads.Upload)).length === n, "sent after a no"); });

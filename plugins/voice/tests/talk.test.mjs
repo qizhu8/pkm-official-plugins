@@ -43,6 +43,16 @@ test("the ear: the words are read during the pause, a long talk in parts, the bu
   assert.deepEqual(["検索する と、おそらく", "你好 。 这个 plugin 很好", "두 개 이상"].map(tidy), ["検索すると、おそらく", "你好。这个 plugin 很好", "두 개 이상"]);
 });
 
+test("PKM's own voice from the loudspeaker, much quieter than he is, is not heard as him; he can still talk over it", async () => {
+  const out = [], l = new Listener({ voice: w => w[0] > 0, recognize: async () => ({ text: "one two three four five." }), on: e => { if (e.ev !== "partial") out.push(e.ev); } });
+  const sound = async (v, n) => { for (let i = 0; i < n; i++) l.push(new Float32Array(WINDOW).fill(v)); await settle(); }, heard = () => out.splice(0);
+  l.speaking = true; await sound(0.05, 20); assert.deepEqual(heard(), ["start"], "nothing is known yet: everything counts"); l.drop();
+  l.speaking = false; await sound(0, 30); await sound(0.5, 30); await sound(0, 50); assert.deepEqual(heard(), ["start", "final"]);
+  l.speaking = true; await sound(0.05, 40); l.speaking = false; await sound(0.05, 10); assert.deepEqual(heard(), [], "the echo, and what is late of it");
+  await sound(0, 20); await sound(0.1, 20); await sound(0, 50); assert.deepEqual(heard(), ["start", "final"], "quietly said, when PKM is silent");
+  l.speaking = true; await sound(0.4, 12); assert.deepEqual(heard(), ["start"]);
+});
+
 test("two or three sentences are said, the rest is on the screen; no code, lists or links; what came before the tools is not the answer", async () => {
   const w = talk([[text("Let me check the files. "), { type: "round", tools: ["search"] }, text("It is at **three**. "), text("Room 7.\n\n```\ncode\n```\n"), end()],
     [text(Array.from({ length: 12 }, (_, i) => `Part ${i} is one more quite long sentence about the plan that nobody wants to hear.`).join(" ")), end()]]);
