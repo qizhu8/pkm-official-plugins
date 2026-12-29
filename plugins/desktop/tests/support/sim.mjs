@@ -82,11 +82,11 @@ export function fakeModel(script, usage = () => undefined) {
       // coordinates (here: of the whole screen) it asks for that picture.
       const said = params.messages.findLast(m => m.role === "tool")?.content ?? "", shows = Array.isArray(last.content) ? textOf(last) : "";
       if (/^not done: (this step is one the user reviews|x and y)/.test(said) && !state.again) { state.again = true; state.calls--; } else state.again = false;
-      const planned = script[state.calls]?.(params.messages), points = (planned?.arguments?.actions ?? []).some(a => typeof a.x === "number" || a.path);
+      const planned = await script[state.calls]?.(params.messages), points = (planned?.arguments?.actions ?? []).some(a => typeof a.x === "number" || a.path);
       if (points && !/: the screen$/m.test(shows)) { state.again = false; return answer({ name: "look", arguments: { what: "screen" } }); }
       const step = script[state.calls++];
       if (!step) return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: "done", arguments: JSON.stringify({ status: "done", summary: "finished" }) }], finishReason: "tool_calls", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) };
-      const call = step(params.messages);
+      const call = planned;
       return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: call.name, arguments: JSON.stringify(call.arguments) }], finishReason: "tool_calls", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) };
     },
   } } };

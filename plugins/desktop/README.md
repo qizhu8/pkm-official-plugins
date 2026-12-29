@@ -116,6 +116,38 @@ items so far, and the steps of the current one. PKM Chat and `desktop_task_statu
 - An agent that rather starts one task for each item names the job and the item (`job.item`): you are asked for each, and still see
   the progress of the whole.
 
+## In Real Browser
+
+A task can work in a page of one of your **Real Browser** windows (optional plugin, 0.9.2-beta.4 or later), and on the screen for the
+rest, in one list of steps; steps in the page say *in Real Browser*. The agent names the page (`web`), or it is the address in the goal
+when such a window shows that site already. An ordinary Edge or Chrome window is worked in with the mouse, as before.
+
+- **In a tab of its own, in the background.** Your tabs, the tab in front and the focus stay. No mouse, no pictures: you can go on
+  using the computer, and moving the mouse pauses nothing then. **Esc twice does not stop it either**, since you press Esc for other
+  things meanwhile: Stop in the task list or in PKM Chat does, before the next call, and Pause holds it. The card and the list say so.
+  In steps on the screen Esc twice stops as always.
+- **You are asked once, on this task's card**: which browser, which sites, from which folders files may be uploaded. Real Browser is
+  told who asked for the task, and asks nothing itself.
+- **If you click or type in the job's tab** it pauses at that step (*You are using this tab*) until Resume, and reads the page again.
+  If you hide the tab from agents, it waits until you show it. Sign-ins, codes and captchas are yours; it goes on by itself then.
+- **Before something is sent** you see it as short lines read back from the page (*Task group · File · Records · Judges*) beside the task
+  list and in Needs You: *OK, Submit*, *Not this one*, or *OK for the rest of this job*. If a value changes the question comes again;
+  directly before the click Real Browser compares once more. Only you can answer it.
+- **Tabs you hide are hidden here, too**: while a window shows one it is black in every picture, not read, and gets no click and no
+  key. If Real Browser is installed and does not say what is hidden, all of its windows count as hidden.
+
+### The same steps for a table
+
+`job {title, rows, steps}` does the same steps for every row, **without a model**: open, click, fill, choose, check, upload, press,
+expect, submit, with `{column}` for what differs. Things are named as the page calls them, with what surrounds them (*Actions* in the row
+*219747*), never by place; one that is there twice, or not, stops the row. The card shows the whole table before you allow it.
+
+- PKM compares after each step. **The first difference stops the row before anything is sent**, and you choose: try again, leave it
+  out, stop.
+- **A submit is pressed at most once for a row.** That it will be pressed is written down first; if nobody can see whether it worked, the row
+  is *to check* and is never submitted again, also when the job is started again after a restart: rows that were done are left out.
+- 43 modelled uploads (`tests/rows.test.mjs`): one permission, one review, no model call, no picture.
+
 ## When it needs you
 
 One request at a time, as a card on the screen and, at the same time, in PKM › Needs You (and from there on your phone, if
@@ -249,8 +281,8 @@ the plugin or PKM).
 
 Helper protocol: one JSON message per line on stdin/stdout — `hello` (with the screens), `check` (draws a card unseen),
 `session.begin` (`screen`: only this one, else the one with the pointer; `places`: where the user had the task list), `observe` (`image {what: none|window|screen|area}`, `quick`: only the elements, with `uiTree`,
-`screen`: look at this one), `probe`, `open.check` (what `open` would start and whether it may), `act`, `panel` (`{stop, title, steps: [{state: done|failed|now|next, text}]}`), `card`, `card.hide`,
-`overlay`, `control` (`handoff`: the user is at work, look at nothing until `resume`), `session.end` (`putBack`: the user's windows
+`screen`: look at this one), `probe`, `browsers` and `blind {pids}` (windows of Real Browser, and those that show a hidden tab), `open.check` (what `open` would start and whether it may), `act`, `panel` (`{stop, title, steps: [{state: done|failed|now|next, text}]}`), `card`, `card.hide`,
+`overlay`, `control` (`handoff`: the user is at work, look at nothing until `resume`; `way: browser`: the steps are in Real Browser, the mouse is the user's), `session.end` (`putBack`: the user's windows
 where they were), `exit`; events `ready`, `takeover`,
 `stop`, `resume`, `card` (with the `options` chosen on it), `place` (the user moved or opened the task list), `moved` (PKM brought a
 window to the task's screen), `user` (`busy`: they use the computer, PKM waits; `long`, `own`), `same-window`, `lock`, `unlock`, `warning`, `error`. `--backend sim` runs a scripted fake desktop (tests,
@@ -291,7 +323,7 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 
 | Tool | |
 |---|---|
-| `desktop_task {goal, context?, apps?, job?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. `job {title, items, item?}`: the same for a list. For web pages try Real Browser first: it needs no mouse and no pictures, and uploads files by path. |
+| `desktop_task {goal, context?, apps?, web?, job?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. `web {url, browser?}`: a page in Real Browser. `job {title, items, item?}`: the same for a list; `job {title, rows, steps}` with `web`: the same steps for a table, without a model. |
 | `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, `job` (progress and the state of each item), result, `usage` (`text` in one line, `details`, steps, pictures, tokens, `copilotCredits`, `answeredBy`); waits up to 100 s for a change. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it also answers a question the task asked, when the status says `youMayAnswer`. |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
@@ -397,14 +429,11 @@ screens with other rotation, a screen unplugged; a touchpad; leaving the overlay
 **To watch on the first real run**: Windows must keep PKM's mark on the agent's own input. If it does not, the agent
 pauses itself at its first step; the log then says "paused by … input without a device, … ms after its own input".
 
-## Next: Real Browser as a way to act
+## Next: show once, repeat
 
-A task will work in a page of a Real Browser window through that plugin (no mouse, no pictures) and use the mouse for the rest, in one
-list of steps. What it does the same way for a list of rows then needs no model: [Show once, repeat](docs/show-once.md).
+A table job needs its steps from an agent. Taking them from a task that worked: [Show once, repeat](docs/show-once.md).
 
 ## Next: 0.7.0
 
-Press and fill through UI Automation (`Invoke`, `Toggle`, `SelectionItem`, `ExpandCollapse`, `Value`) without moving the real
-mouse, where an element supports it; PKM's pointer already shows the place on its own. The checks stay the same (app limit, block
-list, admin windows, passwords, reviews), asked of the element and its window instead of what lies under the mouse, and the real
-mouse stays the fallback. Keyboard focus remains shared, so this is no promise that you can work beside it.
+PKM's own pointer: working through elements instead of the mouse where a program allows it, so that yours stays free outside of the
+browser, too; what is possible for which programs: [PKM's own pointer](docs/own-pointer.md).

@@ -36,7 +36,9 @@ test("the screen shows the progress of the job, the item and its step", { skip }
   await card(env, "grant");
   await env.click("grant", "allow");
   await env.until(taskId, x => x.request);
-  const { panel } = (await state(env)).overlay;
+  // The list is told at most five times a second.
+  let { panel } = (await state(env)).overlay;
+  for (let i = 0; i < 50 && !panel.steps.some(s => s.text === "Open the dialog"); i++) { await wait(20); ({ panel } = (await state(env)).overlay); }
   assert.equal(panel.title, "Upload the files: 2 of 4, 1 not done · c.tsv");
   assert.deepEqual(panel.steps.map(s => s.text).slice(0, 3), ["a.tsv", "b.tsv: no such row", "Open the dialog"]);
   // Stop is for the whole job; what was begun is told, and nothing else starts.

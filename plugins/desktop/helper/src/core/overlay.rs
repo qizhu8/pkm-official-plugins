@@ -167,6 +167,8 @@ pub enum Cmd {
     /// The agent acted: the task list need not be out of its way any more.
     /// PKM opens a program now: its window may come up on another screen before PKM brings it here.
     Opening(bool),
+    /// PKM works in Real Browser now, or on the screen again.
+    Quiet(bool),
     Back,
     /// The screens changed (size, scale, taskbar, plugged in or out), or the agent works on another one now.
     Screen,
@@ -257,6 +259,7 @@ pub struct View {
     copied: bool,
     arrow: Arrow,
     opening: bool,
+    quiet: bool,
     label: String,
     note_until: u64,
     /// The time of the last command or timer: pictures are made right after it.
@@ -398,6 +401,26 @@ fn put(out: &mut Vec<Draw>, text: &str, rect: Rect, color: Color, bold: bool, st
     }
 }
 
+/// How much of `room` each column gets: what it wants, as long as that is no more than its share of what is left.
+fn shares(want: Vec<i32>, room: i32) -> Vec<i32> {
+    let mut order: Vec<usize> = (0..want.len()).collect();
+    order.sort_by_key(|i| want[*i]);
+    let (mut out, mut left) = (want.clone(), room);
+    for (n, i) in order.into_iter().enumerate() {
+        out[i] = want[i].min(left / (want.len() - n) as i32);
+        left -= out[i];
+    }
+    out
+}
+
+/// A text in as many lines as it needs, from `x` to the card's edge.
+fn lines_at(out: &mut Vec<Draw>, y: &mut i32, text: &str, x: i32, full: i32, color: Color, bold: bool) {
+    for line in wrap(text, full - 18 - x, ALL) {
+        put(out, &line, rect(x, *y, full - 10 - x, 22), color, bold, Style::Line);
+        *y += 22;
+    }
+}
+
 fn put_button(out: &mut Vec<Draw>, b: &ButtonBox) {
     out.push(Draw::Fill(b.rect, if b.primary { PRIMARY } else { PLAIN }));
     put(out, &b.label, b.rect, if b.primary { ON_ACCENT } else { LIGHT }, false, Style::Center);
@@ -466,7 +489,7 @@ impl View {
     /// The lines on the screens without the task list, one each: only the emergency key and where PKM works.
     fn away(&self) -> Vec<(&Spot, String)> {
         // While it only asks whether it may, nothing works anywhere.
-        if !self.on() || self.state == "grant" {
+        if !self.on() || self.quiet || self.state == "grant" {
             return Vec::new();
         }
         let (key, fallback) = if self.waits() { ("awayPaused", "PKM waits on screen {screen} · Press Esc twice to stop") }
@@ -504,7 +527,7 @@ impl View {
                 if self.on() {
                     let color = if self.waits() { AMBER } else { PURPLE };
                     ops.extend((0..4).map(|i| Op::Color(Win::Edge(i), color)));
-                    ops.extend(frame(Win::Edge, Some(screen.bounds), px(4)));
+                    ops.extend(frame(Win::Edge, Some(screen.bounds).filter(|_| !self.quiet), px(4)));
                     ops.extend(self.arrange());
                 } else {
                     // The next task finds the list where the user had it.
@@ -536,6 +559,12 @@ impl View {
             }
             Cmd::Opening(on) => {
                 if std::mem::replace(&mut self.opening, on) != on {
+                    ops.extend(self.away_ops());
+                }
+            }
+            Cmd::Quiet(on) => {
+                if std::mem::replace(&mut self.quiet, on) != on && self.on() {
+                    ops.extend(frame(Win::Edge, Some(screen.bounds).filter(|_| !on), px(4)));
                     ops.extend(self.away_ops());
                 }
             }
@@ -623,7 +652,7 @@ impl View {
             }
             Cmd::Screen => {
                 if self.on() {
-                    ops.extend(frame(Win::Edge, Some(screen.bounds), px(4)));
+                    ops.extend(frame(Win::Edge, Some(screen.bounds).filter(|_| !self.quiet), px(4)));
                 }
                 if self.card_at.is_some() {
                     ops.extend([self.place_card(), Op::Repaint(Win::Card)]);
@@ -651,6 +680,10 @@ impl View {
                 let timer = if card["deadline"].is_u64() { Op::Timer(Win::Card, 100) } else { Op::StopTimer(Win::Card) };
                 // It comes where the user looks now; the same one again (a reminder) too.
                 self.card_on = self.scene.spots.get(self.scene.eyes).cloned().unwrap_or_default();
+                // What is about to be sent belongs to the list, and must not cover the page it was read from.
+                if card["with"] == "list" && self.on() {
+                    self.card_on = self.list_on().clone();
+                }
                 (self.card, self.card_moved, self.scrolled, self.hover, self.copied) = (card, false, 0, false, false);
                 ops.extend([self.place_card(), Op::Repaint(Win::Card), timer]);
                 ops.extend(self.arrange());
@@ -816,7 +849,15 @@ impl View {
         self.card_at = Some(match self.card_at.filter(|_| self.card_moved) {
             Some(r) => panel::keep_inside(Rect { width: on.px(width), height: on.px(height), ..r }, on.work),
             // The user works on the screen: the card goes beside it.
-            None => panel::card(&on, width, height, self.beside(), self.card["kind"] == "do"),
+            // Right at the floating list it belongs to.
+            None if self.card["with"] == "list" && self.floats() && self.beside().is_some() => {
+                let (list, gap) = (self.beside().unwrap_or_default(), on.px(GAP));
+                let (width, height) = (on.px(width), on.px(height));
+                let at = |y| panel::keep_inside(Rect { x: list.x + list.width - width, y, width, height }, on.work);
+                [at(list.y - gap - height), at(list.y + list.height + gap)].into_iter().find(|r| !overlap(*r, list, 0))
+                    .unwrap_or_else(|| panel::card(&on, on.units(width), on.units(height), Some(list), true))
+            }
+            None => panel::card(&on, width, height, self.beside(), self.card["kind"] == "do" || self.card["with"] == "list" && self.floats()),
         });
         place(Win::Card, self.card_at)
     }
@@ -883,6 +924,9 @@ impl View {
                     let chosen = row["items"].as_array().into_iter().flatten().find(|i| i["id"] == row["value"]).map(|i| plain(&i["label"]));
                     format!("{text} {}", chosen.unwrap_or_default())
                 }
+                Some("pair") => format!("{text}: {}", plain(&row["value"])),
+                Some("table") => std::iter::once(&row["columns"]).chain(row["rows"].as_array().into_iter().flatten())
+                    .map(|r| r.as_array().into_iter().flatten().map(plain).collect::<Vec<_>>().join("\t")).collect::<Vec<_>>().join("\r\n"),
                 Some("check") => format!("[{}] {text}", if row["value"] == true { "x" } else { " " }),
                 _ => text,
             });
@@ -919,12 +963,7 @@ impl View {
             }
             y = if self.card["deadline"].is_u64() { y.max(58) } else { y } + gap;
             let head = y;
-            let mut lines = |y: &mut i32, t: &str, x: i32, color, bold| {
-                for line in wrap(t, full - 18 - x, ALL) {
-                    put(&mut out, &line, rect(x, *y, full - 10 - x, 22), color, bold, Style::Line);
-                    *y += 22;
-                }
-            };
+            macro_rules! lines { ($y:expr, $t:expr, $x:expr, $color:expr, $bold:expr) => { lines_at(&mut out, $y, $t, $x, full, $color, $bold) } }
             let (mut step, mut boxes, mut buttons, mut most) = (0, Vec::new(), Vec::new(), 0);
             for row in rows.iter().take(16) {
                 let (t, top) = (plain(&row["text"]), y);
@@ -932,12 +971,12 @@ impl View {
                 match row["style"].as_str().unwrap_or("") {
                     "step" => {
                         step += 1;
-                        lines(&mut top.clone(), &step.to_string(), 20, AMBER, true);
-                        lines(&mut y, &t, 42, LIGHT, false);
+                        lines!(&mut top.clone(), &step.to_string(), 20, AMBER, true);
+                        lines!(&mut y, &t, 42, LIGHT, false);
                     }
                     "value" => {
                         y += 4;
-                        lines(&mut y, &t, 32, WHITE, true);
+                        lines!(&mut y, &t, 32, WHITE, true);
                         boxes.push(Draw::Fill(rect(20, top, full - 40, y + 4 - top), PLAIN));
                         y += 8;
                     }
@@ -947,7 +986,48 @@ impl View {
                         most = all.len().saturating_sub(task);
                         y += 4;
                         for line in all.iter().skip(self.scrolled.min(most)).take(task) {
-                            lines(&mut y, line, 32, WHITE, false);
+                            lines!(&mut y, line, 32, WHITE, false);
+                        }
+                        boxes.push(Draw::Fill(rect(20, top, full - 40, y + 4 - top), PLAIN));
+                        if most > 0 {
+                            for (id, label, y) in [("scroll:up", "▲", top + 4), ("scroll:down", "▼", y - 22)] {
+                                buttons.push(ButtonBox { id: id.into(), label: label.into(), primary: false, rect: rect(full - 46, y, 22, 22) });
+                            }
+                        }
+                        y += 8;
+                    }
+                    // What a field is called, and beside it what it holds.
+                    "pair" => {
+                        let left = (full * 2 / 5).min(200);
+                        for (i, line) in wrap(&t, left - 30, ALL).into_iter().enumerate() {
+                            put(&mut out, &line, rect(20, top + 22 * i as i32, left - 24, 22), NOTE, false, Style::Line);
+                            y = y.max(top + 22 * (i as i32 + 1));
+                        }
+                        let mut right = top;
+                        lines_at(&mut out, &mut right, &plain(&row["value"]), left, full, WHITE, true);
+                        y = y.max(right);
+                    }
+                    // Rows with the same columns; the first one is the head. What does not fit is scrolled.
+                    "table" => {
+                        let cells = |r: &Value| r.as_array().into_iter().flatten().map(plain).collect::<Vec<_>>();
+                        let all: Vec<Vec<String>> = row["rows"].as_array().into_iter().flatten().map(cells).collect();
+                        let head = cells(&row["columns"]);
+                        // A column is as wide as its longest cell; when that is too much, only the long ones give in: an
+                        // id or a number is never cut.
+                        let room = full - 40 - 34;
+                        let wide: Vec<i32> = (0..head.len()).map(|c| all.iter().chain([&head]).filter_map(|r| r.get(c)).map(|t| roomy(&panel::short_paths(t)) + 16).max().unwrap_or(0)).collect();
+                        let wide = shares(wide, room);
+                        most = all.len().saturating_sub(task);
+                        y += 4;
+                        let shown = std::iter::once(&head).chain(all.iter().skip(self.scrolled.min(most)).take(task));
+                        for (i, r) in shown.enumerate() {
+                            let mut x = 32;
+                            for (c, w) in r.iter().zip(&wide) {
+                                let fits = wrap(&panel::short_paths(c), w - 10, 1).into_iter().next().unwrap_or_default();
+                                put(&mut out, &fits, rect(x, y, *w, 22), if i == 0 { NOTE } else { WHITE }, i == 0, Style::Line);
+                                x += w;
+                            }
+                            y += 22;
                         }
                         boxes.push(Draw::Fill(rect(20, top, full - 40, y + 4 - top), PLAIN));
                         if most > 0 {
@@ -959,7 +1039,7 @@ impl View {
                     }
                     // One of several, e.g. the screen: the chosen one is filled.
                     "choice" => {
-                        lines(&mut (top + 2).clone(), &t, 20, LIGHT, false);
+                        lines!(&mut (top + 2).clone(), &t, 20, LIGHT, false);
                         let start = 20 + roomy(&t) + 10;
                         let mut x = start;
                         for item in row["items"].as_array().into_iter().flatten().take(8) {
@@ -975,11 +1055,11 @@ impl View {
                     }
                     "check" => {
                         buttons.push(ButtonBox { id: format!("option:{id}"), label: if row["value"] == true { "✓" } else { " " }.into(), primary: row["value"] == true, rect: rect(20, y + 1, 20, 20) });
-                        lines(&mut y, &t, 48, LIGHT, false);
+                        lines!(&mut y, &t, 48, LIGHT, false);
                     }
-                    "warn" => lines(&mut y, &t, 20, AMBER_TEXT, false),
-                    "text" => lines(&mut y, &t, 20, LIGHT, false),
-                    _ => lines(&mut y, &t, 20, NOTE, false),
+                    "warn" => lines!(&mut y, &t, 20, AMBER_TEXT, false),
+                    "text" => lines!(&mut y, &t, 20, LIGHT, false),
+                    _ => lines!(&mut y, &t, 20, NOTE, false),
                 }
                 y += (gap - 2).max(0);
             }
@@ -1004,8 +1084,10 @@ impl View {
         let line = if self.beside().is_some() && !self.place.dock.side() && !self.floats() { HEAD + GAP } else { 0 };
         let room = screen.units(screen.work.height) - 2 * GAP - line;
         let wide = (screen.units(screen.work.width) - 40).clamp(300, 640);
-        let tries = [(480, 6, 6), (480, 4, 6), (wide, 4, 4), (wide, 2, 2)];
-        let made = tries.into_iter().map(|(w, task, gap)| layout(w.min(wide), task, gap)).find(|(s, ..)| s.height <= room);
+        // A table is read: more of it at once.
+        let table = rows.iter().any(|r| r["style"] == "table");
+        let tries: &[(i32, usize, i32)] = if table { &[(wide, 12, 6), (wide, 8, 4), (wide, 5, 4), (wide, 2, 2)] } else { &[(480, 6, 6), (480, 4, 6), (wide, 4, 4), (wide, 2, 2)] };
+        let made = tries.iter().map(|&(w, task, gap)| layout(w.min(wide), task, gap)).find(|(s, ..)| s.height <= room);
         let (mut shape, answers, head, body) = made.unwrap_or_else(|| layout(wide, 2, 0));
         let over = shape.height - room;
         if over > 0 {
@@ -1363,7 +1445,7 @@ impl View {
     /// For tests of the whole: where everything is now.
     pub fn whereabouts(&self) -> Value {
         let r = |r: Option<Rect>| r.map_or(Value::Null, |r| serde_json::json!([r.x, r.y, r.width, r.height]));
-        serde_json::json!({ "card": r(self.card_at), "panel": r(self.panel_at.filter(|_| self.on()).map(|r| if self.list_look() == Look::Float { self.list_rect(Look::Float) } else { r })), "open": self.open(), "look": format!("{:?}", self.list_look()), "dock": self.place.dock.name(), "edge": r(Some(self.screen.bounds).filter(|_| self.on())),
+        serde_json::json!({ "card": r(self.card_at), "panel": r(self.panel_at.filter(|_| self.on()).map(|r| if self.list_look() == Look::Float { self.list_rect(Look::Float) } else { r })), "open": self.open(), "look": format!("{:?}", self.list_look()), "dock": self.place.dock.name(), "edge": r(Some(self.screen.bounds).filter(|_| self.on() && !self.quiet)),
             "pointer": self.arrow.at.map(|_| serde_json::json!([self.arrow.to.x, self.arrow.to.y])),
             "away": self.away().iter().map(|(s, text)| serde_json::json!({ "screen": s.number, "text": text, "at": r(Some(View::away_rect(s, text))) })).collect::<Vec<_>>() })
     }
@@ -2119,6 +2201,36 @@ mod tests {
         v.apply(Cmd::Drop(Point { x: 206, y: 306 }), screen(1.0), 0);
         assert_eq!(v.panel_at.map(|r| (r.x, r.y)), Some((200, 300)));
         assert!(v.place_value()["place"]["float"].is_array());
+    }
+
+    #[test]
+    fn a_table_never_cuts_what_is_short_and_a_review_stands_at_the_list() {
+        assert_eq!(shares(vec![200, 900, 70, 60], 566), [200, 236, 70, 60]);
+        assert_eq!(shares(vec![100, 100], 566), [100, 100]);
+        let rows: Vec<Value> = (0..43).map(|i| json!([format!("SLAB-Headline_{i}"), format!("C:\\Users\\me\\Some folder\\SLAB-Headline_{i}.tsv"), "219747", "3"])).collect();
+        for scale in [1.0, 1.5] {
+            let mut v = View::default();
+            v.apply(Cmd::Card(json!({ "card": "grant", "title": "Let PKM do this?", "rows": [{ "style": "table", "columns": ["43 rows", "file", "group", "judges"], "rows": rows }], "buttons": [{ "id": "allow", "label": "Allow" }] })), screen(scale), 0);
+            let at = v.card_at.unwrap();
+            let seen = |v: &View| texts(&v.paint(Win::Card, at.width, at.height, 0)).into_iter().map(str::to_string).collect::<Vec<_>>();
+            assert!(["219747", "judges", "group", "3", "SLAB-Headline_0"].iter().all(|t| seen(&v).iter().any(|s| s == t)), "{:?}", seen(&v));
+            // All of it can be read.
+            for _ in 0..43 { v.apply(Cmd::Wheel(Win::Card, 1), screen(scale), 0); }
+            assert!(seen(&v).contains(&"SLAB-Headline_42".into()) && v.copy_text().contains("C:\\Users\\me\\Some folder\\SLAB-Headline_7.tsv\t219747"));
+            // What is about to be sent: at the list, not over it, and every value whole.
+            let mut v = floating(scale);
+            v.apply(Cmd::Card(json!({ "card": "c", "with": "list", "title": "Is this right?", "rows": [{ "style": "pair", "text": "Task group", "value": "Textual Asset EN - Default (219747)" }, { "style": "pair", "text": "Judges", "value": "3" }], "buttons": [{ "id": "proceed", "label": "OK, Submit" }] })), screen(scale), 0);
+            let (card, list) = (v.card_at.unwrap(), v.list_rect(Look::Float));
+            assert!(inside(card, screen(scale).work) && card.intersect(list).is_none() && card.x + card.width == list.x + list.width, "{card:?} {list:?}");
+            assert!(v.copy_text().contains("Task group: Textual Asset EN - Default (219747)\r\nJudges: 3"));
+            // With two screens it is on the list's.
+            let mut v = working(scale);
+            v.apply(Cmd::Card(json!({ "card": "c", "with": "list", "title": "?" })), Scene { eyes: 1, ..two(scale) }, 0);
+            assert_eq!(v.card_on.name, "a");
+        }
+        let mut v = floating(1.0);
+        let ops = v.apply(Cmd::Quiet(true), screen(1.0), 0);
+        assert!(ops.contains(&Op::Hide(Win::Edge(0))) && v.whereabouts()["edge"].is_null(), "in Real Browser the screen is the user's");
     }
 
     #[test]

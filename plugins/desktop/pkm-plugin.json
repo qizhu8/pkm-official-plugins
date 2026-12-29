@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. Sending, posting and deleting wait for your review; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.6.0-beta.4",
+  "version": "0.6.0-beta.5",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -48,6 +48,18 @@
       "pkm.portal": {
         "major": 1,
         "optional": true
+      },
+      "pkm.realbrowser.job": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.permissions": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.realbrowser": {
+        "major": 1,
+        "optional": true
       }
     }
   },
@@ -71,6 +83,9 @@
     "subscribe": [
       {
         "topic": "pkm.approval.changed"
+      },
+      {
+        "topic": "realbrowser.job.changed"
       }
     ]
   },
@@ -94,7 +109,7 @@
     "tools": [
       {
         "name": "desktop_task",
-        "description": "Do a task on the user's Windows computer with its screen, mouse and keyboard, while the user watches (Desktop Control, Preview). For web pages try Real Browser first (pkm.realbrowser: snapshot, act, upload; it also uploads the user's files by path): it needs no mouse and no pictures. Use this for what is outside of web pages (programs, Windows dialogs) or for a page Real Browser cannot use. Returns at once with a taskId; the user must allow this task on their screen first, and it ends when the task is done. Use desktop_task_status to follow it. Write the goal in plain words, with every detail the task needs; never include passwords. A page or program that is open already is used, not opened again, so say which one is meant. For a list of items (files, rows) give one job instead of many tasks. Sending, posting, paying, deleting and installing are reviewed by the user.",
+        "description": "Do a task on the user's Windows computer with its screen, mouse and keyboard, while the user watches (Desktop Control, Preview). For a few steps on a web page alone use Real Browser itself (pkm.realbrowser: snapshot, act, upload). Use this for programs and Windows dialogs, for work that needs both, and for a job with many rows on a page: with web it works in Real Browser without the mouse and without pictures, shows its steps and asks once. Returns at once with a taskId; the user must allow this task on their screen first, and it ends when the task is done. Use desktop_task_status to follow it. Write the goal in plain words, with every detail the task needs; never include passwords. A page or program that is open already is used, not opened again, so say which one is meant. For a list of items (files, rows) give one job instead of many tasks. Sending, posting, paying, deleting and installing are reviewed by the user.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -118,7 +133,7 @@
             },
             "job": {
               "type": "object",
-              "description": "The same task for a list of items, one after the other, with one permission, one progress on the screen and in PKM, and one Pause and Stop. Each item is tried once",
+              "description": "The same task for a list, one after the other, with one permission, one progress on the screen and in PKM, and one Pause and Stop. Each item is tried once. Either items (a model does the goal for each), or rows + steps with web (the same steps in a page for each row, no model: exact, fast and without cost; it stops at the first difference and asks the user)",
               "properties": {
                 "title": {
                   "type": "string",
@@ -140,11 +155,169 @@
                 "item": {
                   "type": "string",
                   "description": "Only when you start one task for each item yourself: which of the items this one is. The user is then asked for each"
+                },
+                "rows": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 160
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  },
+                  "description": "One object for each row, all with the same columns, e.g. {name, file, group, judges}. Each name once. Rows that were done or submitted in an earlier run of a job with this title are left out"
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 40,
+                  "description": "The steps of one row; {column} is replaced in every text. Look at the page first (pkm.realbrowser snapshot) and name things as it does. Put expect steps where something loads or where a wrong value would matter; never guess",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "do"
+                    ],
+                    "properties": {
+                      "do": {
+                        "enum": [
+                          "open",
+                          "click",
+                          "fill",
+                          "choose",
+                          "check",
+                          "upload",
+                          "press",
+                          "expect",
+                          "submit"
+                        ]
+                      },
+                      "say": {
+                        "type": "string",
+                        "description": "what the user reads for this step"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "what the page calls the element (its whole name, else words of it)"
+                      },
+                      "role": {
+                        "type": "string",
+                        "description": "button, menuitem, textbox, checkbox, … when the name is not enough"
+                      },
+                      "in": {
+                        "type": "string",
+                        "description": "words of the row, dialog or menu around it, e.g. the row's id"
+                      },
+                      "url": {
+                        "type": "string",
+                        "description": "open"
+                      },
+                      "with": {
+                        "type": "string",
+                        "description": "fill: the text"
+                      },
+                      "option": {
+                        "type": "string",
+                        "description": "choose"
+                      },
+                      "on": {
+                        "type": "boolean",
+                        "description": "check"
+                      },
+                      "file": {
+                        "type": "string",
+                        "description": "upload: whole path on this computer"
+                      },
+                      "keys": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "press: one key, e.g. [\"Enter\"]"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "expect: words that are in the page"
+                      },
+                      "value": {
+                        "type": "string",
+                        "description": "expect: what the element name holds"
+                      },
+                      "gone": {
+                        "type": "boolean",
+                        "description": "expect: that it is not there"
+                      },
+                      "seconds": {
+                        "type": "number",
+                        "description": "how long to wait for it, 10 unless given"
+                      },
+                      "then": {
+                        "type": "string",
+                        "description": "submit: a text the page shows only when it worked"
+                      },
+                      "shows": {
+                        "type": "array",
+                        "maxItems": 14,
+                        "description": "submit: the lines the user sees before it, read back from the page: name (a field) or after (the words before a value in the text); is: what it must be, else the row stops",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "label"
+                          ],
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "after": {
+                              "type": "string"
+                            },
+                            "in": {
+                              "type": "string"
+                            },
+                            "is": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               },
               "required": [
-                "title",
-                "items"
+                "title"
+              ]
+            },
+            "web": {
+              "type": "object",
+              "description": "A page in one of the user's Real Browser windows (plugin pkm.realbrowser, optional). The task works there in a tab of its own, without the mouse and without pictures, and uses the screen for the rest. The user is asked once, on this task's card. Without it, an https address in the goal is used the same way if such a window shows that site already",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "description": "https address where it begins"
+                },
+                "browser": {
+                  "type": "string",
+                  "description": "the browser's name or a windowId (pkm.realbrowser windows); needed when several could be meant"
+                }
+              },
+              "required": [
+                "url"
               ]
             }
           },
@@ -410,7 +583,7 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "5fec29377d53f3f715c3108955410d2b2c23a777142ec9f5d358edef3a5bd4db",
-    "dist/index.js": "36c15684f481f2ebc85ef851bce0fe4a0420e3ffbbfe18f6d71a6f242fdef081"
+    "bin/win32-x64/pkm-desktop-helper.exe": "6bea9f3f1fddb877a04669017383b7c63f462c7808427e69c15b8598e7b25ca2",
+    "dist/index.js": "8c652a2b2069ec8e57ac85af32ad431ab8816a186507e985766914b0e56e25e7"
   }
 }

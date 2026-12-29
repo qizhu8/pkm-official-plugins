@@ -1,0 +1,103 @@
+/**
+ * Real Browser as a way to act (optional): pages of one of its windows without the mouse and without pictures, in a tab of the
+ * job's own. The contract is realbrowser-job-interface.md. The job, its questions and its one permission stay here; Real
+ * Browser says what it cannot do now (`status`), and then nothing was done.
+ */
+import type { PluginContext } from "@pkm/sdk";
+import path from "node:path";
+import type { Page } from "./routine.js";
+
+export const WEB = "pkm.realbrowser.job";
+/** The job is held also while it waits and between its steps; the lease is much longer than the pause between renewals. */
+const RENEW_MS = 20_000, LEASE_MS = 90_000;
+
+export interface WebWindow { window: string; browser: string; title: string; pid?: number; tabs: Array<{ tab: string; url: string; title: string; active?: boolean; hidden?: boolean }> }
+/** What the job may do in Real Browser, as the card says it. */
+export interface WebPlan { window: string; browser: string; url: string; sites: string[]; folders: string[] }
+export type TabState = "ok" | "hidden" | "user" | "closed";
+export type Stop = { status: "hidden" } | { status: "user" } | { status: "handoff"; kind?: string } | { status: "gone" } | { status: "ended"; why?: string };
+export interface Result { status: "done" | "failed" | "skipped"; sent: "yes" | "no" | "unknown"; error?: string }
+export type Did = { status: "ok" | "failed" | "review" | "changed" | "site"; results?: Result[]; index?: number; kind?: string; label?: string; site?: string; now?: Array<{ ref: string; value: string }>; url?: string };
+export type Uploaded = { status: "ok"; files: Array<{ name: string; size: number }> } | { status: "folder"; folder: string } | { status: "failed"; error: string };
+export const stopped = (r: { status: string }): r is Stop => ["hidden", "user", "handoff", "gone", "ended"].includes(r.status);
+export type WebAction = { type: "click"; ref: string } | { type: "fill"; ref: string; text: string } | { type: "choose"; ref: string; option: string } | { type: "check"; ref: string; on: boolean } | { type: "press"; keys: string[] } | { type: "scroll"; ref: string };
+export interface Reviewed { id: string; approval?: string; by: string; at: number; label: string; values: Array<{ ref: string; value: string }>; shown: Array<{ label: string; value: string }> }
+
+const siteOf = (url: string) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ""; } catch { return ""; } };
+export const noProvider = (error: unknown) => /no enabled plugin provides|no provider/i.test((error as Error)?.message ?? "");
+const folderOf = (file: string) => (/^[A-Za-z]:[\\/]|^\\\\/.test(file) ? path.win32 : path.posix).dirname(file);
+
+/**
+ * Where the job works. `browser`: a window's id or its browser's name; without one the window that shows the site, else the
+ * only one (`shown`: only a window that shows it). An error tells the agent which there are.
+ */
+export async function planWeb(ctx: PluginContext, asked: { url: string; browser?: string }, urls: string[], files: string[], shown = false): Promise<WebPlan> {
+  const sites = [...new Set([asked.url, ...urls].map(siteOf))];
+  if (sites.some(s => !s)) throw new Error("web.url and every open step need a whole address (https://…)");
+  let windows: WebWindow[];
+  try { ({ windows } = await ctx.call<{ windows: WebWindow[] }>(WEB, "windows", {}, { deadlineMs: 5000 })); } catch (error) {
+    throw new Error(noProvider(error) ? "web needs Real Browser 0.9.2-beta.4 or later (plugin pkm.realbrowser), which is not here; leave web out to work with the mouse" : `Real Browser does not answer: ${(error as Error).message}`);
+  }
+  const wanted = asked.browser?.trim().toLowerCase();
+  const named = wanted ? windows.filter(w => w.window === asked.browser || w.browser.toLowerCase() === wanted) : windows;
+  const there = named.filter(w => w.tabs.some(t => siteOf(t.url) === sites[0]));
+  if (shown && !there.length) throw new Error("no window shows this site");
+  const w = there.length === 1 ? there[0] : named.length === 1 ? named[0] : there[0];
+  if (!w) throw new Error(windows.length ? `name the browser in web.browser: ${windows.map(x => `“${x.browser}” (${x.window})`).join(", ")}` : "no window of Real Browser is open; open one with pkm.realbrowser open_window first");
+  return { window: w.window, browser: w.browser, url: asked.url, sites, folders: [...new Set(files.map(folderOf))] };
+}
+
+export class Web {
+  tab = "";
+  private timer: NodeJS.Timeout | undefined;
+  private stateNow: TabState = "ok";
+  private live = false;
+  constructor(private readonly ctx: PluginContext, readonly job: string, readonly plan: WebPlan, private readonly onState: (state: TabState) => void) {}
+
+  private call<T>(method: string, args: Record<string, unknown> = {}, deadlineMs = 15_000): Promise<T> { return this.ctx.call<T>(WEB, method, { job: this.job, ...args }, { deadlineMs }); }
+
+  /** While the agent's own call is running: Real Browser takes from the kernel who asks. It gives no access yet. */
+  async begin(title: string) { await this.call("begin", { title: title.slice(0, 200), windows: [this.plan.window], sites: this.plan.sites, folders: this.plan.folders }); }
+
+  /** After the user's yes on the card. */
+  async allow(by: string) {
+    await this.call("allow", { by, at: Date.now() });
+    this.live = true;
+    const renew = async () => {
+      if (!this.live) return;
+      await this.look().catch(error => this.ctx.log.warn(`Real Browser, holding the job: ${(error as Error).message}`));
+      if (this.live) { this.timer = setTimeout(() => void renew(), RENEW_MS); this.timer.unref?.(); }
+    };
+    void renew();
+  }
+  /** Holds the job, and asks how its tab is. */
+  async look(): Promise<TabState> {
+    const r = await this.call<{ tabs?: Array<{ tab: string; state: TabState }> }>("renew", { ms: LEASE_MS }, 5000);
+    const t = this.tab ? r.tabs?.find(t => t.tab === this.tab) : undefined;
+    return this.is(!this.tab ? "ok" : t?.state ?? "closed");
+  }
+  /** Also from Real Browser's event. */
+  is(state: TabState): TabState {
+    if (state !== this.stateNow) { this.stateNow = state; this.onState(state); }
+    return state;
+  }
+  get state() { return this.stateNow; }
+
+  async open(url: string): Promise<{ status: "ok" } | { status: "site"; site: string }> {
+    const r = await this.call<{ status: "ok"; tab: string } | { status: "site"; site: string }>("open", { window: this.plan.window, url }, 30_000);
+    if (r.status === "ok") { this.tab = r.tab; this.stateNow = "ok"; return { status: "ok" }; }
+    return r;
+  }
+  allowSite(site: string, by: string) { return this.call("allowSite", { site, by, at: Date.now() }); }
+  see() { return this.call<({ status: "ok" } & Page) | Stop>("see", { tab: this.tab, limit: 1500 }); }
+  do(actions: WebAction[], reviewed?: Reviewed) { return this.call<Did | Stop>("do", { tab: this.tab, actions, ...(reviewed ? { reviewed } : {}) }, 30_000); }
+  upload(ref: string, files: string[]) { return this.call<Uploaded | Stop>("upload", { tab: this.tab, ref, files }, 60_000); }
+  wait(ms: number) { return this.call<{ status: "ok"; changed: boolean } | Stop>("wait", { tab: this.tab, ms }, ms + 5000); }
+  /** The user clicked Resume: what they did in the tab until now is fine. */
+  resume() { return this.call("resume", { tab: this.tab }); }
+  async end() {
+    this.live = false;
+    clearTimeout(this.timer);
+    await this.call("end", {}, 5000).catch(error => { if (!noProvider(error)) this.ctx.log.warn(`Real Browser, ending the job: ${(error as Error).message}`); });
+  }
+}

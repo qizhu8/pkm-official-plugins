@@ -10,6 +10,10 @@
  * are used up, and stops when the task ends.
  */
 import type { PluginContext } from "@pkm/sdk";
+import { HIDDEN_TAB } from "./blind.js";
+import { pageLook } from "./pages.js";
+import { readSteps, type Page } from "./routine.js";
+import { runSteps } from "./rows.js";
 import { MODEL_CAPABILITY, readChatChunks, type ChatMessage, type ChatResult, type ContentPart, type ModelInfo, type ProviderDescription,
   type ToolDefinition } from "@pkm/sdk/contracts/model";
 import type { ActV2Result, Expectation } from "@pkm/sdk/contracts/computer-v2";
@@ -147,6 +151,14 @@ export const TOOLS: ToolDefinition[] = [
     steps: { type: "array", items: { type: "string", maxLength: 140 }, minItems: 1, maxItems: 3 } }, required: ["kind", "app", "steps"] } },
 ];
 
+const WEB_HELP = (browser: string, url: string) => `
+There is also a page in the user's Real Browser “${browser}”, in a tab of your own (${url}). Work there with the tool web, not with the mouse: it needs no picture and leaves the mouse to the user. After web you get the page's elements in the same form (names, and what surrounds them), and act does not work there. look turns back to the screen, for what is outside of the page (programs, Windows dialogs); web turns to the page again. Files are given to a page with upload and their path, without a file dialog. What sends, submits, pays or deletes is do: submit: the user sees the values first.`;
+const WEB_TOOL: ToolDefinition = { name: "web", description: "Do 1-15 steps in the page, or read it.", parameters: { type: "object", properties: {
+  intent: S, next: S, read: { type: "boolean", description: "also the page's text" },
+  steps: { type: "array", maxItems: 15, items: { type: "object", required: ["do"], properties: { do: { enum: ["open", "click", "fill", "choose", "check", "upload", "press", "expect", "submit"] }, name: { type: "string", description: "what the page calls it" }, role: S,
+    in: { type: "string", description: "words of the row, dialog or menu around it" }, url: S, with: { type: "string", description: "fill" }, option: S, on: { type: "boolean" }, file: S, keys: { type: "array", items: S }, text: { type: "string", description: "expect: in the page" }, value: S, gone: { type: "boolean" }, seconds: N,
+    then: { type: "string", description: "submit: a text the page shows only when it worked" }, shows: { type: "array", items: { type: "object", properties: { label: S, name: S, after: S } }, description: "submit: what the user has to see; name: a field, after: the words before the value" } } } } }, required: ["intent"] } };
+
 /** Why the next look comes with a picture; null: the elements are enough. */
 export type Want = { why: "first" | "asked" | "went-wrong" | "review" | "unclear" | "user" | "habit"; glance: Glance; screen?: number };
 
@@ -173,6 +185,16 @@ const screensText = (frame: Frame): string | undefined => !frame.screens?.length
 /** Address → the name of its tab, for the pages PKM opened since it runs. */
 const PAGES = new Map<string, string>();
 
+/** The page of the job's tab when it is PKM's turn; null: something was in the way, ask again. */
+async function seePage(task: DesktopTask): Promise<Page | null> {
+  await task.way("browser");
+  if (!task.web!.tab) {
+    const r = await task.web!.open(task.web!.plan.url);
+    if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
+  }
+  return task.timed("look", task.inPage(web => web.see()));
+}
+
 /** Run a granted task until it ends. Never throws: failures end the task. */
 export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, lang: "en" | "zh-hans" = "en"): Promise<void> {
   const asker = task.record.asker;
@@ -183,7 +205,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   let told: string[] = [];
   const begin = (item: { goal: string; note: string } | null) => {
     [tree, said, told] = [new TreeView(), [], []];
-    return new Talk(SYSTEM, goalOf(item), () => soFar(task, said));
+    return new Talk(task.web ? SYSTEM + WEB_HELP(task.web.plan.browser, task.web.plan.url) : SYSTEM, goalOf(item), () => soFar(task, said));
   };
   let talk = begin(task.nextItem());
   let want: Want | null = { why: "first", glance: WINDOW };
@@ -191,7 +213,59 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   /** Windows whose elements said too little lately, or whose picture the model asked for: a picture comes with the next
    *  look at once. It costs less than a second call. By program: until which turn, and how large. */
   const pictured = new Map<string, { until: number; glance: Glance }>();
+  const tools = task.web ? [...TOOLS, WEB_TOOL] : TOOLS;
+  /** The model works in the page now: the screen is not looked at. */
+  let inPage = !!task.web, words = false;
   let shown = "", opened = "", acted = false, before: Line[] = [];
+  const inThePage = async (args: any): Promise<string> => {
+    words = args.read === true;
+    try {
+      const steps = args.steps?.length ? readSteps(args.steps, []) : [];
+      if (typeof args.next === "string") task.record.next = clean(args.next, 200);
+      // What the user reads is the model's sentence; the single steps are in the record.
+      if (steps.length) steps[0].say ??= clean(args.intent, 160) || undefined;
+      return steps.length ? (await task.timed("act", runSteps(task, task.web!, lang, steps))).text : "the next message has the page";
+    } catch (error) { return `not done: ${(error as Error).message}`; }
+  };
+  /** What is the same on the screen and in a page. Its outcome for the model; `next`: another item begins; `ended`. */
+  const common = async (name: string, args: any): Promise<string | "ended" | "next"> => {
+    let outcome = "";
+    switch (name) {
+        case "done":
+          // Of a job only this item is over; the next one starts afresh.
+          if (task.record.job && task.record.job.only === undefined) {
+            if (!(await task.itemEnds(args.status === "failed" ? "failed" : args.status === "check" ? "check" : "done", args.status === "done" ? "" : String(args.summary ?? "")))) return "ended";
+            talk = begin(task.nextItem());
+            want = { why: "first", glance: WINDOW };
+            return "next";
+          }
+          if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
+          await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
+          return "ended";
+        case "handoff": {
+          const spec = readHandoff(args), at = await task.inFront();
+          if (task.state !== "running") { outcome = `not handed over: the task is ${task.state}`; break; }
+          if (!canSay(spec)) { outcome = "not handed over: say in steps exactly what the user must do; if you cannot, call done with status failed and say why"; break; }
+          outcome = await task.handOver({ ...spec, ...(at ? { window: at.window } : {}) }, task.noteStep(spec.steps?.join(" ") || shortOf(spec, lang), `handoff: ${spec.kind}`));
+          want = { why: "user", glance: WINDOW };
+          break;
+        }
+        case "ask_user": {
+          const spec = readQuestion(args);
+          outcome = "refused" in spec ? `not asked: ${spec.refused}`
+            : task.state !== "running" ? `not asked: the task is ${task.state}` : await task.askUser(spec);
+          if (/^(the user answered|answer from)/.test(outcome) && !("refused" in spec)) {
+            said.push(`asked “${spec.question}”: ${outcome}`);
+            // What comes now is what they answered about, often a step that is reviewed.
+            want = { why: "user", glance: WINDOW };
+          }
+          break;
+        }
+      default:
+        outcome = `unknown tool ${name}`;
+    }
+    return outcome;
+  };
   try {
     for (let turn = 0; !task.final; turn++) {
       // Wait while it is not ours to act. The user may have changed anything meanwhile.
@@ -203,6 +277,44 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       const steering = task.takeSteering();
       for (const s of steering) said.push(`“${clean(s, 2000)}”`);
       let frame: Frame, lines: Line[];
+      if (inPage) {
+        const page = await seePage(task);
+        if (task.final) return;
+        if (page) {
+          const look = pageLook(page, task.web!.plan.browser, words, [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])]);
+          [told, words] = [[], false];
+          const messages = talk.look(look);
+          task.setPanelPhase("choosing");
+          const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools, maxOutputTokens: 1500 }, { provider: choice.provider, deadlineMs: 120_000 });
+          const result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
+          task.spend(callUsage(result, estimateInput(messages, tools), false), answeredBy(choice, result.model));
+          if (task.final) return;
+          const call = result.toolCalls?.[0];
+          if (!call) { if (++noTool >= 2) { await task.end("failed", "the model did not choose an action", result.text || "The model did not choose an action."); return; } talk.said(result.text || "(nothing)", "Call exactly one tool."); continue; }
+          noTool = 0;
+          let args: any = {};
+          try { args = JSON.parse(call.arguments || "{}"); } catch { args = {}; }
+          let outcome: string | null = null;
+          if (call.name === "web") {
+            outcome = await inThePage(args);
+          } else if (call.name === "look") {
+            inPage = false;
+            await task.way("screen");
+            want = { why: "asked", glance: args.what === "screen" ? { what: "screen", maxEdge: 1366 } : WINDOW };
+            outcome = "the next message shows the screen";
+          } else if (call.name === "act") outcome = "not done: act works on the screen; call look first, or use web for the page";
+          if (outcome === null) {
+            const over = await common(call.name, args);
+            if (over === "ended") return;
+            if (over === "next") continue;
+            outcome = over;
+          }
+          if (task.final) return;
+          talk.did(call, result.text || "", outcome, `${call.name} ${args.intent ? `“${String(args.intent).slice(0, 120)}” ` : ""}→ ${outcome}`);
+          continue;
+        }
+        continue;
+      }
       try {
         // After an action, wait for the screen to settle instead of a fixed sleep.
         const settleMs = turn > 0 ? 70 : 0;
@@ -253,15 +365,17 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       told = [];
       task.setPanelPhase("choosing");
       let result: ChatResult;
+      // Between the look and now the user may have hidden what is in the picture.
+      if (picture && !(await task.mayBeSeen())) { talk.unsaid(); want = { why: "user", glance: WINDOW }; continue; }
       try {
         // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
-        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: TOOLS, maxOutputTokens: 1200 },
+        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools, maxOutputTokens: 1200 },
           { provider: choice.provider, deadlineMs: 120_000 });
         result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
       } finally {
         await task.releaseFrame();
       }
-      task.spend(callUsage(result, estimateInput(messages, TOOLS, picture ? frame : undefined), !!picture), answeredBy(choice, result.model));
+      task.spend(callUsage(result, estimateInput(messages, tools, picture ? frame : undefined), !!picture), answeredBy(choice, result.model));
       if (task.final) return;
       const call = result.toolCalls?.[0];
       if (!call) {
@@ -275,17 +389,19 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       let outcome = "";
       looks = call.name === "look" ? looks + 1 : 0;
       switch (call.name) {
-        case "done":
-          // Of a job only this item is over; the next one starts afresh.
-          if (task.record.job && task.record.job.only === undefined) {
-            if (!(await task.itemEnds(args.status === "failed" ? "failed" : args.status === "check" ? "check" : "done", args.status === "done" ? "" : String(args.summary ?? "")))) return;
-            talk = begin(task.nextItem());
-            want = { why: "first", glance: WINDOW };
-            continue;
-          }
-          if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return; }
-          await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
-          return;
+        case "done": case "handoff": case "ask_user": {
+          const over = await common(call.name, args);
+          if (over === "ended") return;
+          if (over === "next") continue;
+          outcome = over;
+          break;
+        }
+        case "web":
+          if (!task.web) { outcome = "there is no page for this task; use act"; break; }
+          inPage = true;
+          await task.way("browser");
+          outcome = await inThePage(args);
+          break;
         case "look": {
           const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : undefined;
           const area = args.what === "area" && !!frame.ref && [args.x, args.y, args.width, args.height].every(v => n(v) !== undefined);
@@ -293,25 +409,6 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (want.glance.what === "window") pictured.set(shown, { until: turn + 6, glance: frame.ref ? LARGER : pictured.get(shown)?.glance ?? WINDOW });
           // An area belongs to the picture it was named on; without one the whole window comes.
           outcome = looks > 4 ? "this is the fifth picture without a step in between: act on what you see, ask the user, or call done" : args.what === "area" && !area ? "an area needs a picture first; the next message has one" : "the next message has the picture";
-          break;
-        }
-        case "handoff": {
-          const spec = readHandoff(args), at = await task.inFront();
-          if (task.state !== "running") { outcome = `not handed over: the task is ${task.state}`; break; }
-          if (!canSay(spec)) { outcome = "not handed over: say in steps exactly what the user must do; if you cannot, call done with status failed and say why"; break; }
-          outcome = await task.handOver({ ...spec, ...(at ? { window: at.window } : {}) }, task.noteStep(spec.steps?.join(" ") || shortOf(spec, lang), `handoff: ${spec.kind}`));
-          want = { why: "user", glance: WINDOW };
-          break;
-        }
-        case "ask_user": {
-          const spec = readQuestion(args);
-          outcome = "refused" in spec ? `not asked: ${spec.refused}`
-            : task.state !== "running" ? `not asked: the task is ${task.state}` : await task.askUser(spec);
-          if (/^(the user answered|answer from)/.test(outcome) && !("refused" in spec)) {
-            said.push(`asked “${spec.question}”: ${outcome}`);
-            // What comes now is what they answered about, often a step that is reviewed.
-            want = { why: "user", glance: WINDOW };
-          }
           break;
         }
         case "act": {
@@ -329,6 +426,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (r.status === "interrupted" && /^the user used the computer in the middle/.test(r.reason ?? "") && actions.some(a => a?.type === "open")) outcome += "; it was already being opened: look for its window before you open it again";
           if (r.status === "handoff") { outcome += `; ${await task.handed()}`; want = { why: "user", glance: WINDOW }; }
           else if (r.reason?.startsWith(NEEDS_PICTURE)) { outcome = `not done: ${r.reason.slice(NEEDS_PICTURE.length + 2)}`; want = { why: "review", glance: WINDOW }; }
+          else if (r.reason?.includes(HIDDEN_TAB)) { await task.waitsHidden(); outcome = "not done: the user had hidden this tab from you. It is shown again now; look at it before you go on"; want = { why: "user", glance: WINDOW }; }
           else if (r.status !== "completed") want = { why: "went-wrong", glance: WINDOW };
           // A program or window the step named is no surprise.
           if (r.status === "completed" && actions.some(a => a.type === "open" || a.type === "focus_app" || a.type === "keypress")) wasThere = "";
