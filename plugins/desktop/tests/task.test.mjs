@@ -180,6 +180,7 @@ test("a picture at the first look, then only when it is needed; what each step u
     m => act("Send the reply to Anna", [{ type: "click", element: elementId(m, "Send") }]),
     finish,
   ]);
+  await env.click((await env.until(env.taskId, x => x.confirm)).confirm.confirmId, "proceed");
   const end = await env.ended();
   const pictures = env.model.state.sent.map(p => Array.isArray(p.messages.at(-1).content));
   // First; two of text; asked for; and since it was asked for in this window, with the next ones at once: so the send needs no

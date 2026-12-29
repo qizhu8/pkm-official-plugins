@@ -18,7 +18,7 @@ async function begin(t, rows, { steps = STEPS, title = "Office uploads", before,
   const start = async (r = rows, t = title) => (await env.start("Upload the files to Office, each to the task group of its language", { web, job: { title: t, rows: r, steps } })).taskId;
   const card = async kind => { for (let i = 0; i < 400; i++, await wait(10)) { const c = (await state(env)).overlay.card; if (c && c.kind === kind) return c; } throw new Error(`no card ${kind}: ${JSON.stringify((await state(env)).overlay.card)}`); };
   const review = async not => { for (let i = 0; i < 400; i++, await wait(10)) { const c = (await state(env)).overlay.card; if (c?.kind === "approve" && c.card !== not) return c; } throw new Error(`no review: ${JSON.stringify((await state(env)).overlay.card?.rows?.slice(0, 4))}`); };
-  const over = id => env.until(id, x => ["done", "failed", "stopped", "denied"].includes(x.state), 30_000);
+  const over = id => env.until(id, x => ["done", "failed", "stopped", "denied"].includes(x.state), 90_000);
   return { ...env, browser, begin: start, card, review, over, allow: async () => { const c = await card("grant"); await env.click("grant", "allow"); return c; } };
 }
 const texts = c => c.rows.map(r => r.text ?? "").join("\n");

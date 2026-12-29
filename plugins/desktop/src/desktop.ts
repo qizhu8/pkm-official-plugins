@@ -1494,7 +1494,7 @@ export class DesktopTask {
     const view: ConfirmView = { confirmId, kind: v.level as ConfirmKind, sensitive: v.kind ?? "unknown", label: v.label ?? label, why: v.why };
     const decided = new Promise<{ decision: "proceed" | "stop"; by: string }>(resolve => { this.confirmDecision = resolve; });
     // In Needs You, too: so it reaches a phone, and says there that only this computer can answer it.
-    const asked: UserRequest = { type: "answer", question: `${title(this.lang)}${v.label ? ` ${v.label}` : ""}`.slice(0, 480), about: "permission", permission: true, userOnly: true, choices: [w.allowOnce, w.deny], id: confirmId, attempt: 1, askedAt: Date.now(), until: Date.now() + wait };
+    const asked: UserRequest = { type: "answer", question: `${title(this.lang)}${v.label ? ` ${v.label}` : ""}`.slice(0, 480), permission: true, userOnly: true, choices: [w.allowOnce, w.deny], id: confirmId, attempt: 1, askedAt: Date.now(), until: Date.now() + wait };
     this.reviewing = asked;
     this.setState("confirm", { confirm: view });
     await this.link.request("card", { card: confirmId, kind: v.level, copy: w.copy, copied: w.copied, caption: w.ask.feature, title: title(this.lang),
