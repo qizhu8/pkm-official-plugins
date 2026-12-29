@@ -6,7 +6,7 @@
   const LICENCE = "https://www.microsoft.com/licensing/guidance/Microsoft-365-Unattended-License";
   const TONE = { off: "idle", asked: "warn", starting: "idle", on: "ok", asleep: "ok", "sign-in": "warn", window: "warn", refused: "err", "no-list": "err", changed: "err", stopped: "warn", failed: "err" };
   const KINDS = ["person", "group", "meeting", "channel"], ICON = { person: "account", group: "organization", meeting: "calendar", channel: "megaphone" };
-  const TABS = ["general", "auto", "summaries", "settings"], MODES = ["off", "tell", "draft", "auto"];
+  const TABS = ["general", "auto", "summaries", "settings"], MODES = ["off", "tell", "draft", "auto"], DAYS = 3;
   /** Connected: what is asked for now is done, at the latest when Teams is there again. */
   const WORKS = ["starting", "on", "asleep", "window", "failed", "no-list"], AWAY = ["starting", "failed"];
   const YEAR = 365 * 86_400_000, PART = 30, KEEP_NAMES_MS = 10 * 60_000;
@@ -41,6 +41,8 @@
     const d = new Date(at), clock = d.toLocaleTimeString(lang(), { timeStyle: "short" }), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
     return days === 0 ? clock : days === 1 ? t("tm.yesterday", { time: clock }) : days < 7 ? `${d.toLocaleDateString(lang(), { weekday: "short" })} ${clock}` : d.toLocaleDateString(lang(), { year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
   };
+  /** The end of a permission: day and clock. */
+  const until = at => new Date(at).toLocaleString(lang(), { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const number = (n, digits = 0) => Number(n).toLocaleString(lang(), { maximumFractionDigits: digits });
   const credits = n => t("tm.credits", { n: n > 0 && n < 0.01 ? "< 0.01" : number(n, n < 1 ? 2 : 1) });
   /** Which model, and what it cost: right under a title. */
@@ -69,9 +71,11 @@
   const core = s => JSON.stringify(s, (k, v) => k === "memory" ? undefined : v);
   function take(next) {
     if (!next) return;
-    const changed = !state || core(next) !== core(state);
+    const changed = !state || core(next) !== core(state), came = !!state && next.canList && !state.canList;
     state = next;
     if (changed) { updated = Date.now(); draw(); }
+    // Teams has just started: the chats the user waits for come by themselves.
+    if (came && !list && tab === "auto" && wantsList()) void loadList();
   }
   /** A click of the user. `id`: the button that shows it. */
   async function act(id, method, args, done) {
@@ -84,8 +88,9 @@
   let looking = null;
   const look = () => looking ??= call("state").then(take, error => { problem = error?.message ?? String(error); draw(); }).finally(() => { looking = null; });
   /** The names of all chats. In place: what was there stays until the new list is here. */
+  const wantsList = () => ui.adding || !state.chosen.length && !state.sections.length;
   async function loadList() {
-    if (ui.loading || !state || !WORKS.includes(state.phase)) return;
+    if (ui.loading || !state || !WORKS.includes(state.phase) || begins()) return;
     ui.loading = true;
     draw();
     try { list = await call("chats"); problem = ""; updated = Date.now(); } catch (error) { problem = error?.message ?? String(error); } finally { ui.loading = false; draw(); }
@@ -106,13 +111,18 @@
     return el("div", { key: name, className: "tm-stack tm-tight", part: name }, more ? button(`${name}:new`, t("tm.fresh", { n: more }), () => { orders.delete(name); over = ""; draw(); }) : "", el(tag, { className }, ...shown.map(row)));
   };
 
+  /** Teams starts and was not there yet: nobody may think that there is nothing, or that they are not signed in. */
+  const begins = () => state.phase === "starting" && !state.known;
+  const started = () => t(state.signedIn ? "tm.is.started" : "tm.is.starting");
+  const starts = () => card("starts", el("div", { className: "tm-row", role: "status" }, icon("loading codicon-modifier-spin"), el("span", { className: "tm-grow", textContent: started() })));
+
   // ==== General ======================================================================================================================
   function general() {
     const s = state, on = s.phase !== "off", missing = s.browser === "missing";
-    const say = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : s.phase === "stopped" ? t("tm.is.stopped", { size: size(s.needed) })
+    const say = missing ? t("tm.missing") : s.phase === "off" && s.denied ? t("tm.denied") : s.why === "no-window" ? t("tm.noWindow") : s.phase === "starting" ? started() : s.phase === "stopped" ? t("tm.is.stopped", { size: size(s.needed) })
       : s.phase === "asleep" ? t("tm.is.asleep", { time: when(s.nextLook), n: s.every }) : t(s.phase === "sign-in" && s.open ? "tm.is.signing-in" : `tm.is.${s.phase}`);
     const shows = ["sign-in", "refused", "no-list"].includes(s.phase) && s.why !== "no-window";
-    const connect = card("connection", el("p", { role: "status", textContent: say }), on && s.account ? small(t("tm.account", { name: s.account })) : "",
+    const connect = card("connection", el("div", { className: "tm-row", role: "status" }, s.phase === "starting" ? icon("loading codicon-modifier-spin") : "", el("span", { className: "tm-grow", textContent: say })), on && s.account ? small(t("tm.account", { name: s.account })) : "",
       missing ? "" : el("div", { className: "tm-row" },
         !on ? button("connect", t("tm.connect"), id => act(id, "connect"), { primary: true }) : "",
         !on ? s.own.map(b => button(`own:${b.id}`, t("tm.own", { name: b.name }), id => act(id, "connect", { browser: b.id }))) : "",
@@ -132,10 +142,18 @@
   function auto() {
     const s = state, itself = s.chosen.some(c => c.mode === "auto" && !c.paused), paused = s.chosen.filter(c => c.paused);
     if (s.phase === "off") return [card("notyet", el("p", { textContent: t("tm.first") }), el("div", { className: "tm-row" }, button("goGeneral", t("tm.tab.general"), () => go("general"))))];
-    return [
+    return [notice(), begins() ? starts() : "",
       itself || s.stopped ? el("div", { key: "stopRow", className: "tm-row" }, el("span", { className: "tm-grow", role: "status", textContent: s.stopped ? t("tm.auto.stopped") : "" }), button("stop", t(s.stopped ? "tm.auto.again" : "tm.auto.stop"), id => act(id, "auto", { stop: !s.stopped }), { danger: !s.stopped })) : "",
       paused.length ? card("paused", el("p", {}, t("tm.paused")), el("ul", { className: "tm-list" }, paused.map(c => el("li", { key: `p:${c.id}` }, lineName(c), button(`start:${c.id}`, t("tm.paused.start"), id => act(id, "begin", { id: c.id, yes: true }), { primary: true }), button(`keep:${c.id}`, t("tm.paused.keep"), id => act(id, "begin", { id: c.id, yes: false })))))) : "",
-      waiting(), answered(), news(), chosen(), adder()];
+      waiting(), answered(), news(), chosen(), begins() ? "" : adder()];
+  }
+  /** What an update changed about automatic answers: one sentence each, until it was read. */
+  function notice() {
+    const n = state.notice;
+    if (!n.told && !n.ends) return "";
+    return card("notice", n.told ? el("p", { textContent: t("tm.notice.told") }) : "", n.ends ? el("p", { textContent: t("tm.notice.ends") }) : "",
+      n.ends ? el("ul", { className: "tm-list" }, state.chosen.filter(c => c.until).map(c => el("li", { key: `e:${c.id}` }, lineName(c), el("span", { className: "tm-small", textContent: t("tm.until", { date: until(c.until) }) })))) : "",
+      el("div", { className: "tm-row" }, button("noted", t("tm.ok"), id => act(id, "noted"), { primary: true })));
   }
   const lineName = (c, extra) => el("span", { className: "tm-line", title: nameOf(c) }, icon(ICON[c.kind] ?? "comment"), el("span", { className: "tm-name", textContent: nameOf(c) }), extra);
 
@@ -154,7 +172,7 @@
     const go = (what, args) => act(`${what}:${d.id}`, what, args ?? { id: d.id }, merge);
     return el("div", { key: `d:${d.id}`, className: "tm-item" }, el("h4", { textContent: t("tm.draft.to", { name: d.name }) }), small(used(d)), d.q ? el("p", { className: "tm-quote", textContent: d.who ? `${d.who}: ${d.q}` : d.q }) : "",
       editing ? el("textarea", { key: "edit", className: "pkm-textarea", value: ui.edit.get(d.id), maxLength: 4000, "aria-label": t("tm.draft.to", { name: d.name }), oninput: e => ui.edit.set(d.id, e.target.value) }) : el("p", { className: "tm-text", textContent: d.text }),
-      note ? el("p", { role: d.state === "due" ? undefined : "status", className: d.state === "outdated" ? "tm-small" : "", textContent: note }) : "", d.why && d.state === "ready" ? copyDetails(`copy:${d.id}`) : "", why(d),
+      note ? el("p", { role: d.state === "due" ? undefined : "status", className: d.state === "outdated" ? "tm-small" : "", textContent: note }) : "", d.why && d.state === "ready" ? copyDetails(`copy:${d.id}`) : "", why(d), pics(d.pics),
       el("div", { className: "tm-row" },
         d.state === "due" ? [button(`draft.hold:${d.id}`, t("tm.auto.hold"), () => go("draft.hold"), { primary: true }), button(`now:${d.id}`, t("tm.auto.now"), () => send(d.text))] : "",
         d.state === "ready" || d.state === "sending" ? [button(`send:${d.id}`, t("tm.draft.send"), () => send(ui.edit.get(d.id) ?? d.text), { primary: true, disabled: busy }), editing ? "" : button(`edit:${d.id}`, t("tm.draft.edit"), () => { ui.edit.set(d.id, d.text); draw(); }, { disabled: busy })] : "",
@@ -163,6 +181,13 @@
   }
   const merge = r => { const { result: _, ...now } = r ?? {}; take({ ...state, ...now }); };
   const why = d => { const parts = [d.said && t("tm.because", { why: d.said }), d.notes?.length && t("tm.notes.used", { list: d.notes.join("; ") })].filter(Boolean); return parts.length ? small(parts.join(" · ")) : ""; };
+  /** Pictures in the messages: how many the model saw, how many not and why. */
+  function pics(p) {
+    if (!p || !p.seen && !p.left) return "";
+    const text = [p.seen ? t("tm.pics.seen", { n: p.seen }) : "", p.left ? t("tm.pics.left", { n: p.left }) + (p.why && p.why !== "off" ? ` (${t(`tm.pics.${p.why}`)})` : "") : ""].filter(Boolean).join(" · ");
+    return el("div", { className: "tm-row tm-small" }, el("span", { textContent: text }), p.why === "off" ? picsOn() : "");
+  }
+  const picsOn = () => el("button", { type: "button", className: "tm-link", textContent: t("tm.pics.on"), onclick: () => { ui.folded.set("model", true); go("settings"); } });
   /** What did not work, in words, and the rest to copy. */
   const trouble = (key, text, details) => el("div", { key, className: "tm-row" }, el("span", { className: "tm-grow", role: "status", textContent: text }), details ? button(`${key}:copy`, t("tm.copyDetails"), () => PKM.copy(details, { toast: t("tm.copied") })) : "");
   const copyDetails = key => state.details ? el("div", { className: "tm-row" }, button(key, t("tm.copyDetails"), () => PKM.copy(state.details, { toast: t("tm.copied") }))) : "";
@@ -187,17 +212,27 @@
 
   // ---- the chosen ones: a line each; the rest opens under it
   function chosen() {
-    const s = state, all = s.chosen.toSorted((a, b) => a.name.localeCompare(b.name));
-    if (!all.length) return "";
-    return card("chosen", el("h3", { textContent: t("tm.chats") }), el("ul", { className: "tm-list" }, all.map(c => {
-      const on = ui.open === c.id;
-      return el("li", { key: `c:${c.id}` }, lineName(c), sumButton(c), modeOf(c), button(`more:${c.id}`, t("tm.more.of", { name: nameOf(c) }), () => { ui.open = on ? "" : c.id; ui.threads = null; draw(); }, { only: true, glyph: on ? "chevron-down" : "chevron-right", "aria-expanded": String(on) }),
-        s.unrestored.includes(c.id) ? el("p", { className: "tm-small tm-wide", textContent: t("tm.mark.lost") }) : "", on ? panel(c) : "", under(c));
-    })));
+    const s = state, by = (a, b) => a.name.localeCompare(b.name), all = s.chosen.filter(c => !c.section).toSorted(by);
+    if (!all.length && !s.sections.length) return "";
+    return card("chosen", el("h3", { textContent: t("tm.chats") }), el("ul", { className: "tm-list" }, s.sections.map(x => {
+      const on = ui.folded.get(`rule:${x.id}`) === true, its = s.chosen.filter(c => c.section === x.id).toSorted(by), name = sectionName(x);
+      return el("li", { key: `sec:${x.id}` }, el("span", { className: "tm-line", title: name }, icon(x.pinned ? "pinned" : "folder"), el("span", { className: "tm-name", textContent: name }), el("span", { className: "tm-small tm-n", textContent: String(its.length) })), ruleOf(x), button(`moreSec:${x.id}`, t("tm.sec.more", { name }), () => { ui.folded.set(`rule:${x.id}`, !on); draw(); }, { only: true, glyph: on ? "chevron-down" : "chevron-right", "aria-expanded": String(on) }),
+        on ? el("div", { className: "tm-panel" }, small(t("tm.sec.text")), x.left ? small(t("tm.sec.left", { n: x.left })) : "", its.length ? el("ul", { className: "tm-list" }, its.map(chosenLine)) : small(t("tm.sec.none"))) : "");
+    }), all.map(chosenLine)));
   }
-  function modeOf(c) {
-    const mode = c.mode ?? state.chosen.find(x => x.id === c.id)?.mode ?? "off";
-    return select(`mode:${c.id}`, mode, MODES.map(m => [m, t(`tm.mode.${m}`)]), (v, node) => void setMode(c, v, mode, node), { "aria-label": t("tm.mode.of", { name: nameOf(c) }), disabled: ui.busy.has(`mode:${c.id}`) });
+  const sectionName = x => x.pinned ? t("tm.pinned") : x.name || t("tm.section");
+  /** One rule for all chats of a section. Never "Answer by PKM": that is chosen for one chat at a time. */
+  const ruleOf = x => select(`rule:${x.id}`, state.sections.find(r => r.id === x.id)?.mode ?? "off", ["off", "tell", "draft"].map(m => [m, t(`tm.mode.${m}`)]), (v, node) => { const before = state.sections.find(r => r.id === x.id)?.mode ?? "off"; void act(`rule:${x.id}`, "section", { id: x.id, mode: v }).then(r => { if (!r) node.value = before; }); }, { "aria-label": t("tm.sec.rule", { name: sectionName(x) }), disabled: ui.busy.has(`rule:${x.id}`) });
+  function chosenLine(c) {
+    const s = state, on = ui.open === c.id;
+    return el("li", { key: `c:${c.id}` }, lineName(c, c.until && !c.ended ? el("span", { className: "tm-small tm-until", textContent: t("tm.until", { date: until(c.until) }) }) : ""), sumButton(c), modeOf(c), button(`more:${c.id}`, t("tm.more.of", { name: nameOf(c) }), () => { ui.open = on ? "" : c.id; ui.threads = null; draw(); }, { only: true, glyph: on ? "chevron-down" : "chevron-right", "aria-expanded": String(on) }),
+      c.ended ? el("div", { className: "tm-row tm-wide" }, el("span", { className: "tm-small tm-grow", textContent: t("tm.ended") }), button(`extend:${c.id}`, t("tm.ended.more", { n: DAYS }), id => act(id, "extend", { id: c.id, days: DAYS }))) : "",
+      s.unrestored.includes(c.id) ? el("p", { className: "tm-small tm-wide", textContent: t("tm.mark.lost") }) : "", on ? panel(c) : "", under(c));
+  }
+  /** `inside`: it stands in a section with a rule. */
+  function modeOf(c, inside = c.section || c.ruled) {
+    const mode = c.section ? "section" : c.mode ?? state.chosen.find(x => x.id === c.id)?.mode ?? "off";
+    return select(`mode:${c.id}`, mode, [...(inside ? ["section"] : []), ...MODES].map(m => [m, t(`tm.mode.${m}`)]), (v, node) => void setMode(c, v, mode, node), { "aria-label": t("tm.mode.of", { name: nameOf(c) }), disabled: ui.busy.has(`mode:${c.id}`) });
   }
   async function setMode(c, mode, before, node) {
     const args = { id: c.id, mode }, known = state.chosen.find(x => x.id === c.id);
@@ -213,7 +248,7 @@
     const set = args => act(`set:${c.id}`, "listen", { id: c.id, ...args }), out = [tick("mention", t("tm.mention"), c.mention, v => set({ mention: v }))];
     if (c.kind !== "person") out.push(tick("all", t("tm.mention.all"), c.all, v => set({ all: v }), { disabled: !c.mention }));
     if (c.kind === "channel" && !c.thread) out.push(field(t("tm.scope"), select("scope", c.scope, ["mine", "all"].map(v => [v, t(`tm.scope.${v}`)]), v => set({ scope: v }))));
-    if (c.mode === "auto") out.push(...autoFields(c));
+    if (c.mode === "auto" || c.ended) out.push(...autoFields(c));
     if (c.mode === "auto" || c.mode === "draft") out.push(tryIt(c));
     out.push(periods(c.id));
     if (c.kind !== "channel") out.push(el("div", { className: "tm-row" }, ["read", "unread"].map(v => button(`mark:${v}:${c.id}`, t(`tm.mark.${v}`), id => mark(id, { id: c.id, as: v }), { disabled: !WORKS.includes(state.phase) }))), small(t("tm.mark.hint")));
@@ -222,7 +257,8 @@
   function autoFields(c) {
     const a = c.auto, put = v => act(`set:${c.id}`, "listen", { id: c.id, auto: v }), waits = [...new Set([30, 60, 300, 900, a.waitSec])].sort((x, y) => x - y);
     const folders = [...new Set([...a.folders, ...(ui.folders ?? [])])].sort();
-    return [field(t("tm.auto.instruction"), el("textarea", { key: "instruction", className: "pkm-textarea", value: a.instruction, maxLength: 600, placeholder: t("tm.auto.example"), onchange: e => put({ instruction: e.target.value }) }), t("tm.auto.instruction.hint")),
+    return [c.ended ? "" : field(t("tm.until.label"), select(`until:${c.until}`, "", [["", until(c.until)], ...[1, 3, 7].map(n => [String(n), t(`tm.until.${n}`)])], v => v && act(`extend:${c.id}`, "extend", { id: c.id, days: Number(v) })), t("tm.until.hint")),
+      field(t("tm.auto.instruction"), el("textarea", { key: "instruction", className: "pkm-textarea", value: a.instruction, maxLength: 600, placeholder: t("tm.auto.example"), onchange: e => put({ instruction: e.target.value }) }), t("tm.auto.instruction.hint")),
       el("div", { className: "tm-row" }, field(t("tm.auto.wait"), select("wait", String(a.waitSec), waits.map(n => [String(n), n < 60 ? t("tm.seconds", { n }) : t("tm.minutes", { n: Math.round(n / 60) })]), v => put({ waitSec: Number(v) }))), field(t("tm.auto.most"), el("input", { key: "most", className: "pkm-input tm-num", type: "number", min: "1", max: "20", value: String(a.perHour), onchange: e => put({ perHour: Number(e.target.value) }) }))),
       field(t("tm.auto.sign"), el("input", { key: "sign", type: "text", className: "pkm-input tm-wideinput", value: a.sign, maxLength: 80, onchange: e => put({ sign: e.target.value }) }), t("tm.auto.sign.hint")),
       el("div", { className: "tm-field" }, el("span", { textContent: t("tm.auto.notes") }), folders.length ? el("div", { className: "tm-pick" }, folders.map(f => tick(`f:${f}`, f, a.folders.includes(f), v => put({ folders: v ? [...a.folders, f] : a.folders.filter(x => x !== f) })))) : "", ui.folders ? "" : button("folders", t("tm.auto.notes.pick"), id => act(id, "folders", {}, r => { ui.folders = r.folders; })), el("small", { className: "tm-small", textContent: t("tm.auto.notes.hint") }))];
@@ -239,20 +275,20 @@
 
   // ---- add
   function adder() {
-    const s = state, open = ui.adding || !s.chosen.length;
+    const s = state, open = wantsList();
     if (!list && !s.canList) return card("add", small(t("tm.reading")));
     if (!open) return el("div", { key: "addRow", className: "tm-row" }, button("add", t("tm.add"), () => { ui.adding = true; void loadList(); draw(); }, { glyph: "add" }));
     return card("add", el("h3", { textContent: t("tm.add") }), small(t("tm.add.text")),
       el("div", { className: "tm-row" }, el("input", { key: "search", className: "pkm-input tm-search", type: "search", value: ui.words, placeholder: t("tm.search"), "aria-label": t("tm.search"), autocomplete: "off", oninput: e => { ui.words = e.target.value; ui.most = PART; draw(); searchSoon(); } }), select("kind", ui.kind, [["", t("tm.kind.all")], ...KINDS.map(k => [k, t(`tm.kind.${k}`)])], v => { ui.kind = v; ui.most = PART; draw(); }, { "aria-label": t("tm.kind") })),
       el("div", { key: "adds", part: "adds", className: "tm-stack tm-tight" }, ...suggestions()));
   }
-  const row = c => {
+  const row = (c, inside = false) => {
     const has = state.chosen.find(x => x.id === c.id), extra = c.unread ? el("span", { className: c.count ? "pkm-count" : "tm-unread", textContent: c.count ? String(c.count) : "", title: t("tm.unread"), role: "img", "aria-label": c.count ? t("tm.unread.n", { n: c.count }) : t("tm.unread") }) : "";
-    return el("li", { key: `r:${c.id}` }, lineName(c, extra), el("span", { className: "tm-small tm-when", textContent: c.at ? when(c.at) : "" }), has ? el("span", { className: "tm-small", textContent: t(`tm.mode.${has.mode}`) }) : modeOf(c));
+    return el("li", { key: `r:${c.id}` }, lineName(c, extra), el("span", { className: "tm-small tm-when", textContent: c.at ? when(c.at) : "" }), has ? el("span", { className: "tm-small", textContent: t(`tm.mode.${has.mode}`) }) : modeOf(c, inside));
   };
-  function section(key, title, items, more = "") {
+  function section(key, title, items, more = "", inside = false) {
     if (!items.length) return "";
-    return fold(`s:${key}`, [title, " ", el("span", { className: "tm-small", textContent: String(items.length) })], () => [more, el("ul", { className: "tm-list" }, (ui.words.trim() ? items : items.slice(0, ui.most)).map(row)), !ui.words.trim() && items.length > ui.most ? button(`most:${key}`, t("tm.more", { n: items.length - ui.most }), () => { ui.most += PART * 2; draw(); }) : ""], true);
+    return fold(`s:${key}`, [title, " ", el("span", { className: "tm-small", textContent: String(items.length) })], () => [more, el("ul", { className: "tm-list" }, (ui.words.trim() ? items : items.slice(0, ui.most)).map(c => row(c, inside))), !ui.words.trim() && items.length > ui.most ? button(`most:${key}`, t("tm.more", { n: items.length - ui.most }), () => { ui.most += PART * 2; draw(); }) : ""], true);
   }
   /** While searching: whole words first, then the beginning of a word, then the middle. */
   const best = items => {
@@ -269,9 +305,8 @@
     for (const g of list.groups) {
       const items = g.ids.map(id => by.get(id)).filter(c => c && fits(c, g.name));
       items.forEach(c => shown.add(c.id));
-      const ids = g.ids.filter(id => by.has(id)), all = ids.filter(id => state.chosen.some(c => c.id === id)).length;
-      const bulk = g.pinned || words ? "" : el("div", { className: "tm-row" }, all < ids.length ? button(`tell:${g.id}`, t("tm.section.tell", { n: ids.length - all }), id => act(id, "group", { ids, mode: "tell" })) : "", all ? button(`none:${g.id}`, t("tm.section.off", { n: all }), id => act(id, "group", { ids, mode: "off" })) : "");
-      out.push(section(`g:${g.id}`, g.pinned ? t("tm.pinned") : g.name || t("tm.section"), items, [bulk, g.cut ? small(t("tm.section.cut", { n: g.ids.length })) : ""]));
+      const bulk = words ? "" : el("div", { key: `all:${g.id}`, className: "tm-row tm-rule" }, el("span", { className: "tm-grow", textContent: t("tm.sec.all") }), ruleOf(g));
+      out.push(section(`g:${g.id}`, g.pinned ? t("tm.pinned") : g.name || t("tm.section"), items, [bulk, g.cut ? small(t("tm.section.cut", { n: g.ids.length })) : ""], state.sections.some(x => x.id === g.id)));
     }
     const rest = list.chats.filter(c => !shown.has(c.id) && fits(c)), recent = best(rest.filter(c => ui.old || words || !c.at || c.at > Date.now() - YEAR)), people = recent.filter(c => c.kind !== "channel"), channels = recent.filter(c => c.kind === "channel").sort((a, b) => Number(b.near === true) - Number(a.near === true) || b.at - a.at);
     const threads = (words ? ui.found ?? [] : list.threads).map(x => ({ ...x, kind: "channel", name: x.name ?? x.title })).filter(c => !ui.kind || ui.kind === "channel");
@@ -325,13 +360,13 @@
   /** One chat's part. `alone`: it is all of the summary, so model and credits stand here. */
   function block(s, b, alone) {
     if (!b) return "";
-    const facts = [b.messages ? t("tm.sum.count", { n: b.messages }) : "", b.from ? t("tm.sum.after", { date: when(b.from) }) : ""].filter(Boolean).join(" · "), limits = [b.since ? t("tm.sum.from", { date: day(b.since) }) : "", b.cut ? t("tm.sum.cut") : "", b.parts ? t("tm.sum.parts", { n: b.parts }) : ""].filter(Boolean).join(" ");
+    const facts = [b.messages ? t("tm.sum.count", { n: b.messages }) : "", b.from ? t("tm.sum.after", { date: when(b.from) }) : ""].filter(Boolean).join(" · "), limits = [b.since ? t("tm.sum.from", { date: day(b.since) }) : "", b.cut ? t("tm.sum.cut") : "", b.seen ? t("tm.sum.seen", { n: b.seen }) : "", b.parts ? t("tm.sum.parts", { n: b.parts }) : ""].filter(Boolean).join(" ");
     const marks = b.chat && b.kind !== "channel" && b.messages, items = [
       ...(marks ? [button(`sr:${s.id}:${b.chat}`, t("tm.mark.read"), id => mark(id, { summary: s.id, chat: b.chat, as: "read" }), { only: true, glyph: "mail-read" }), button(`su:${s.id}:${b.chat}`, t("tm.mark.unread"), id => mark(id, { summary: s.id, chat: b.chat, as: "unread" }), { only: true, glyph: "mail" })] : []),
       ...(b.chat && b.since && state.chosen.some(c => c.id === b.chat) ? [button(`so:${s.id}:${b.chat}`, t("tm.sum.older"), id => act(id, "summarize", { id: b.chat, span: Math.min(b.from, b.since - 14 * 86_400_000), older: true }), { only: true, glyph: "history" })] : []),
       ...(alone ? [button(`sd:${s.id}`, t("tm.forget"), id => act(id, "summaries", { drop: s.id }), { only: true, glyph: "trash" })] : [])];
     return el("div", { key: `b:${b.chat || b.name}`, className: "tm-item" }, el("div", { className: "tm-row" }, el("h4", { className: "tm-line" }, icon(ICON[b.kind] ?? "comment"), el("span", { className: "tm-grow", textContent: b.name || t("tm.noName", { kind: "" }) })), ...items),
-      small([alone ? used(s) : "", facts].filter(Boolean).join(" · ")), limits ? small(limits) : "",
+      small([alone ? used(s) : "", facts].filter(Boolean).join(" · ")), limits ? small(limits) : "", b.blind === "off" || b.blind && b.blind !== "failed" ? el("div", { className: "tm-row tm-small" }, b.blind === "off" ? picsOn() : t(`tm.pics.${b.blind}`)) : "",
       b.missing ? trouble(`bm:${s.id}:${b.chat}`, t("tm.sum.missing", { why: reason(b.missing) }), b.missing.details) : "",
       b.points.length ? POINTS.filter(k => b.points.some(p => p.kind === k)).map(k => [el("strong", { textContent: t(`tm.point.${k}`) }), el("ul", { className: "tm-points" }, b.points.filter(p => p.kind === k).map(p => point(p)))]) : b.missing ? "" : el("p", { textContent: t("tm.sum.empty") }));
   }
@@ -349,6 +384,7 @@
   function summaries() {
     const s = state;
     if (s.phase === "off") return [card("notyet", el("p", { textContent: t("tm.first") }), el("div", { className: "tm-row" }, button("goGeneral", t("tm.tab.general"), () => go("general"))))];
+    if (begins()) return [starts(), ...s.summaries.map(summaryCard)];
     if (!s.chosen.length && !s.summaries.length) return [card("nochats", el("p", { textContent: t("tm.sum.choose") }), el("div", { className: "tm-row" }, button("goAuto", t("tm.tab.auto"), () => go("auto"))))];
     const f = s.sumFailed;
     return [card("make", periods(""), s.loading ? small(t("tm.loading", { name: s.loading })) : "", f && !s.summing.length ? el("p", { role: "status", textContent: t(`tm.sum.${f.why}`) }) : "", s.daily ? small(t("tm.sum.dailyAt", { time: s.daily })) : ""), ...s.summaries.map(summaryCard), s.summaries.length ? small(t("tm.mark.hint")) : ""];
@@ -365,9 +401,10 @@
     const from = s.quiet[0], to = s.quiet[1], facts = [[t("tm.fact.allowed"), s.allowedAt && t("tm.fact.allowedText", { date: day(s.allowedAt) })], [t("tm.fact.write"), s.writeSince && t("tm.fact.allowedText", { date: day(s.writeSince) })], [t("tm.fact.memory"), s.memory && size(s.memory)], [t("tm.fact.browser"), s.uses]].filter(f => f[1]);
     return [
       fold("model", [t("tm.settings.model"), m?.used || m?.picked ? el("span", { className: "tm-small", textContent: ` · ${m.used || m.picked}` }) : ""], () => [field(t("tm.model"), select("model", m?.picked ?? "", [["", m?.used && !m.picked ? t("tm.model.auto", { name: m.used }) : t("tm.model.pkm")], ...(m?.models ?? []).map(x => [x.id, x.label])], v => act("model", "model", { model: v }, r => { ui.models = r; }))),
+        el("div", { className: "tm-field" }, tick("pictures", t("tm.pics.set"), s.pictures, v => act("pictures", "model", { pictures: v }, r => { ui.models = r; void look(); })), el("small", { className: "tm-small", textContent: t(s.pictures && m && !m.sees ? "tm.pics.blind" : "tm.pics.hint") })),
         el("div", { className: "tm-field" }, el("span", { textContent: t(inCredits ? "tm.limit.credits" : "tm.limit.tokens") }), amount), u.full ? el("p", { role: "status", textContent: t("tm.used.full") }) : "", small(t("tm.settings.text"))], true),
       card("answers", el("h3", { textContent: t("tm.settings.answers") }), el("div", { className: "tm-field" }, el("span", { textContent: t("tm.quiet") }), el("div", { className: "tm-row" }, time("quietFrom", from, t("tm.quiet.from"), v => v && act("quiet", "auto", { from: v, to })), el("span", { "aria-hidden": "true", textContent: "–" }), time("quietTo", to, t("tm.quiet.to"), v => v && act("quiet", "auto", { from, to: v })))),
-        field(t("tm.tell"), select("tell", s.tell, ["now", "hour", "day", "off"].map(v => [v, t(`tm.tell.${v}`)]), v => act("tell", "auto", { tell: v })), t("tm.tell.hint")), field(t("tm.daily"), time("daily", s.daily, t("tm.daily"), v => act("daily", "summaries", { daily: v })))),
+        field(t("tm.tell"), select("tell", s.tell, ["now", "hour", "day"].map(v => [v, t(`tm.tell.${v}`)]), v => act("tell", "auto", { tell: v })), t("tm.tell.hint")), field(t("tm.daily"), time("daily", s.daily, t("tm.daily"), v => act("daily", "summaries", { daily: v })))),
       s.phase === "off" ? "" : card("runs", el("h3", { textContent: t("tm.runs") }), field(t("tm.runs.how"), select("every", String(s.every), [0, 2, 5, 10, 30].map(n => [String(n), n ? t("tm.runs.every", { n }) : t("tm.runs.open")]), v => act("every", "runs", { every: Number(v) })), s.every ? t("tm.runs.late", { n: s.every }) : ""),
         s.every ? "" : field(t("tm.look"), select("rare", String(s.rare), [["false", t("tm.look.usual")], ["true", t("tm.look.rare")]], v => act("rare", "runs", { rare: v === "true" })), t("tm.look.hint")), facts.length ? el("dl", { className: "pkm-facts" }, facts.map(([a, b]) => el("div", {}, el("dt", { textContent: a }), el("dd", { textContent: b })))) : ""),
       s.phase === "off" || s.phase === "asked" ? "" : fold("faults", t("tm.faults"), faults)];
@@ -383,7 +420,7 @@
 
   // ==== the page =====================================================================================================================
   const VIEW = { general, auto, summaries, settings };
-  const waits = () => ({ auto: state.drafts.filter(d => d.state !== "due" && d.state !== "sending").length + state.missed.filter(m => m.state !== "draft").length + state.chosen.filter(c => c.paused).length, general: ["sign-in", "asked", "changed", "stopped"].includes(state.phase) ? 1 : 0 });
+  const waits = () => ({ auto: state.drafts.filter(d => d.state !== "due" && d.state !== "sending").length + state.missed.filter(m => m.state !== "draft").length + state.chosen.filter(c => c.paused).length + (state.notice.told || state.notice.ends ? 1 : 0), general: ["sign-in", "asked", "changed", "stopped"].includes(state.phase) ? 1 : 0 });
   function draw() {
     if (!state) { if (problem) PATCH($("page"), [small(problem)]); return; }
     if (!tab) { const w = waits(); tab = state.phase === "off" ? "general" : w.general ? "general" : w.auto ? "auto" : TABS.includes(localStorage.getItem("pkm.teams.tab")) ? localStorage.getItem("pkm.teams.tab") : state.chosen.length ? "auto" : "general"; }
@@ -402,7 +439,7 @@
     tab = id;
     try { localStorage.setItem("pkm.teams.tab", id); } catch { /* not kept */ }
     draw();
-    if (id === "auto") { void call("looked").catch(() => undefined); void call("seen").catch(() => undefined); if (!list && (ui.adding || !state.chosen.length)) void loadList(); }
+    if (id === "auto") { void call("looked").catch(() => undefined); void call("seen").catch(() => undefined); if (!list && wantsList()) void loadList(); }
     if (id === "summaries") void call("seen").catch(() => undefined);
   }
   /** Arrows between the tabs, as in any row of tabs. The user pressed a key: here the focus moves. */
@@ -424,7 +461,7 @@
   PKM.events(["teams.*"], () => { if (!document.hidden) void look(); });
   // Coming back: what was there is there at once, and then brought up to date in its place.
   let dropped = 0;
-  const back = () => { clearTimeout(dropped); void look().then(() => { if (tab === "auto" && state) { void call("looked").catch(() => undefined); void call("seen").catch(() => undefined); if (ui.adding || !state.chosen.length) void loadList(); } }); };
+  const back = () => { clearTimeout(dropped); void look().then(() => { if (tab === "auto" && state) { void call("looked").catch(() => undefined); void call("seen").catch(() => undefined); if (wantsList()) void loadList(); } }); };
   PKM.onShow(back);
   document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(dropped); dropped = setTimeout(() => { list = null; ui.found = ui.link = null; }, KEEP_NAMES_MS); } });
   tab = TABS.includes(new URLSearchParams(window.PKM_QUERY ?? location.search).get("surface")) ? new URLSearchParams(window.PKM_QUERY ?? location.search).get("surface") : "";

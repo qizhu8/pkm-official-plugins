@@ -9,6 +9,7 @@
  * - Sending needs a second yes of the user (`ask.write`). Then `write.*` lets one message out at a time: the plugin says chat and
  *   text first, this file types exactly that text, and only that message passes. Answers are small, plain data, and refused when a sign-in token is in them. Cookies,
  *   the profile, pictures of the page and other browsers are not to be had here.
+ * - `picture.*` gives one picture that stands in a message, by the app's id of it (picture.ts).
  * - Agents cannot use such a browser, whatever the user granted before.
  * - One process per profile. When the user opens it as a window, the hidden one goes; when that window closes, it comes back.
  */
@@ -19,6 +20,7 @@ import { judge, judgeMark, type Mark, type Write } from "./gate.js";
 import type { Memory } from "./memory.js";
 import { leanPatterns, skipOf } from "./lean.js";
 import type { Identity } from "./model.js";
+import { kindOfPicture, MAX_PICTURE, MOST_WANTED, PICTURE_MS, pictureOf, type PictureSites, type Wanted } from "./picture.js";
 import type { BrowserWindow } from "./window.js";
 
 export interface Site {
@@ -34,6 +36,8 @@ export interface Site {
   readMarks: string[];
   /** The requests that send something: see gate.ts. */
   sends: string[];
+  /** Where the app keeps the pictures of its messages. */
+  pictures: PictureSites;
   /** Where the user ends it. */
   place: { en: string; "zh-hans": string };
 }
@@ -41,7 +45,8 @@ const START_TEAMS = "https://teams.cloud.microsoft/";
 export const SITES: Record<string, Site> = {
   teams: { name: "Microsoft Teams", start: START_TEAMS, hosts: ["teams.cloud.microsoft", "teams.microsoft.com"], handOver: /^\/(l|dl)(\/|$)/i, signIn: ["microsoftonline.com", "login.microsoft.com", "login.live.com", "sts.microsoft.com"],
     // The browser compares capital letters: `consumptionhorizon` and `consumptionHorizonBookmark`.
-    readMarks: ["*onsumption?orizon*"], sends: ["*/conversations/*/messages*"], place: { en: "the Teams page", "zh-hans": "Teams 页面" } },
+    readMarks: ["*onsumption?orizon*"], sends: ["*/conversations/*/messages*"],
+    pictures: { hosts: ["teams.cloud.microsoft", "teams.microsoft.com", "asm.skype.com"], path: /\/objects\/([\w-]{5,200})\/(?:views|content)\//i, patterns: ["*/objects/*/views/*", "*/objects/*/content/*"] }, place: { en: "the Teams page", "zh-hans": "Teams 页面" } },
 };
 export type PageKind = "app" | "sign-in" | "other" | "loading";
 export function kindOf(site: Site, url: string): PageKind {
@@ -150,6 +155,7 @@ export class PluginApps {
     this.writes.delete(w.id);
     this.marks.delete(w.id);
     this.counts.delete(w.id);
+    this.wanted.delete(w.id);
     const cookies = this.carried.get(identity);
     this.carried.delete(identity);
     if (cookies) await w.setCookies(cookies).catch(() => undefined);
@@ -171,7 +177,7 @@ export class PluginApps {
 
   /** Hidden pages go nowhere but to the app and its sign-in; a page they open in a new tab is closed. */
   private async guard(w: BrowserWindow, site: Site) {
-    const marks = [...site.readMarks, ...site.sends].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks, ...leanPatterns()], workers = [...marks, ...leanPatterns()];
+    const marks = [...site.readMarks, ...site.sends, ...site.pictures.patterns].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks, ...leanPatterns()], workers = [...marks, ...leanPatterns()];
     const like = (list: string[]) => list.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, ".")).join(".*"), "i")), isMark = like(site.readMarks), isSend = like(site.sends);
     const send = (method: string, params: Record<string, unknown>, session?: string) => w.cdp.send(method, params, session, 10_000).catch(() => undefined);
     w.cdp.on((e: CdpEvent) => {
@@ -187,6 +193,7 @@ export class PluginApps {
           return;
         }
         if (isSend.some(r => r.test(String(request?.url ?? "")))) { void this.sending(w, e, answer); return; }
+        if (this.picturing(w, e, site)) return;
         const skip = skipOf(String(e.params.resourceType ?? ""), String(request?.url ?? ""));
         if (skip) {
           if (this.full.has(w.identity.id)) return void send("Fetch.continueRequest", { requestId }, e.sessionId);
@@ -240,6 +247,60 @@ export class PluginApps {
     write!.passed++;
     write!.key = v.key;
     await go("Fetch.continueRequest", { interceptResponse: true });
+  }
+  /** Pictures that may come in, by window and then by id. */
+  private wanted = new Map<string, Map<string, Wanted>>();
+  /** True: this request was for one of them, or its answer. */
+  private picturing(w: BrowserWindow, e: CdpEvent, site: Site): boolean {
+    const { requestId, request, responseStatusCode, responseErrorReason, responseHeaders } = e.params, answered = responseStatusCode !== undefined || !!responseErrorReason;
+    const ref = pictureOf(site.pictures, String(request?.url ?? "")), p = [...this.wanted.get(w.id)?.values() ?? []].find(p => p.ref === ref && p.state === "waiting" && Date.now() < p.until);
+    const go = (method: string, params: Record<string, unknown> = {}) => w.cdp.send<any>(method, { requestId, ...params }, e.sessionId, 20_000).catch(() => null);
+    if (!p || !/^GET$/i.test(String(request?.method))) { if (answered) void go("Fetch.continueRequest"); return answered; }
+    if (!answered) { void go("Fetch.continueRequest", { interceptResponse: true }); return true; }
+    const fail = (why: string) => Object.assign(p, { state: "failed", why });
+    const size = Number((responseHeaders as Array<{ name: string; value: string }> | undefined)?.find(h => /^content-length$/i.test(h.name))?.value) || 0;
+    void (async () => {
+      // The app may ask again, with its key or at another address of the same picture: until its time is over.
+      if (responseStatusCode !== 200) { p.why = `answer ${responseStatusCode ?? "none"}`; return void go("Fetch.continueRequest"); }
+      if (size > MAX_PICTURE) fail("too large");
+      else {
+        const r = await go("Fetch.getResponseBody"), bytes = r ? Buffer.from(r.body, r.base64Encoded ? "base64" : "utf8") : null, mime = bytes && kindOfPicture(bytes);
+        if (!bytes) fail("not received"); else if (bytes.length > MAX_PICTURE) fail("too large"); else if (!mime) fail("another kind of picture"); else if (p.state === "waiting") Object.assign(p, { state: "done", bytes, mime, why: undefined });
+      }
+      // The page itself goes without it, as always.
+      await go("Fetch.failRequest", { errorReason: "BlockedByClient" });
+    })();
+    return true;
+  }
+  /** Lets one picture of a message in. `url`: the address that stands in the message, to ask for it now; without it the app does that itself when it shows the message. */
+  async startPicture(plugin: string, p: { ref?: unknown; url?: unknown }) {
+    const { app, w } = await this.hidden(plugin), site = SITES[app.site];
+    if (typeof p.ref !== "string" || !/^[\w-]{5,200}$/.test(p.ref) || p.url !== undefined && (typeof p.url !== "string" || p.url.length > 1000 || pictureOf(site.pictures, p.url) !== p.ref)) throw refuse("INVALID_ARGUMENT", "ref, and as url only the app's own address of it");
+    await w.sync();
+    const { targetId, sessionId } = w.sessionOf();
+    if (kindOf(site, w.tabs.get(targetId)?.url ?? "") !== "app") throw refuse("NOT_READY", `${site.name} is not shown`);
+    const all = this.wanted.get(w.id) ?? new Map<string, Wanted>(), now = Date.now(), id = randomUUID();
+    this.wanted.set(w.id, all);
+    for (const [k, x] of all) if (now > x.until + PICTURE_MS) all.delete(k);
+    if (all.size >= MOST_WANTED) throw refuse("NOT_READY", "enough pictures at once");
+    all.set(id, { id, ref: p.ref, until: now + PICTURE_MS, state: "waiting" });
+    if (p.url) {
+      const { executionContextId } = await w.cdp.send("Page.createIsolatedWorld", { frameId: targetId, worldName: "pkm-app" }, sessionId, 10_000);
+      await w.cdp.send("Runtime.evaluate", { contextId: executionContextId, expression: `void (new Image().src = ${JSON.stringify(p.url)})` }, sessionId, 10_000);
+    }
+    return { id };
+  }
+  /** `end`: nothing comes in any more, and `picture` has what came: its bytes, in PKM's memory for a minute, never on disk. */
+  async statePicture(plugin: string, id: unknown, end: boolean) {
+    const { w } = await this.hidden(plugin), p = this.wanted.get(w.id)?.get(String(id));
+    if (!p) throw refuse("NOT_READY", "this picture is over");
+    const { bytes, mime } = p, state = p.state === "waiting" && Date.now() >= p.until ? "failed" as const : p.state;
+    const picture = end && bytes && mime ? { image: await this.host.ctx().blobs.create(bytes, { memory: true, ttlMs: 60_000 }), mime, size: bytes.length } : null;
+    if (end) {
+      this.wanted.get(w.id)?.delete(p.id);
+      this.host.audit({ actor: `plugin:${plugin}`, op: "app.picture", identity: w.identity.id, window: w.id, outcome: picture ? "done" : "not had", detail: { picture: createHash("sha256").update(p.ref).digest("hex").slice(0, 16), ...(p.why ? { why: p.why } : {}) } });
+    }
+    return { state, why: p.why ?? null, picture };
   }
   /** Browsers whose hidden page loads everything, to compare. */
   private full = new Set<string>();
@@ -626,7 +687,7 @@ export function appApi(apps: PluginApps, host: Host) {
   };
   const after = (plugin: string) => apps.state(plugin, false);
   return {
-    state: m(async (plugin, p) => ({ ...await apps.state(plugin, p.memory === true), version: host.ctx().manifest.version })),
+    state: m(async (plugin, p) => ({ ...await apps.state(plugin, p.memory === true), version: host.ctx().manifest.version, pictures: true })),
     /** The user's browsers, to choose one: names only. */
     browsers: m(async plugin => ({ browsers: host.identities().filter(i => !i.burn && [null, plugin].includes(apps.ownerOf(i.id))).map(i => ({ id: i.id, name: i.name })) })),
     ask: m(async (plugin, p, name) => apps.ask(plugin, await name(), p)),
@@ -639,6 +700,8 @@ export function appApi(apps: PluginApps, host: Host) {
     "end.write": m(async plugin => { await apps.endWrite(plugin); return after(plugin); }),
     wake: m(async (plugin, p) => { await apps.wake(plugin, p.on === true); return {}; }),
     "write.start": m(async (plugin, p) => apps.startWrite(plugin, p)),
+    "picture.start": m(async (plugin, p) => apps.startPicture(plugin, p)),
+    "picture.state": m(async (plugin, p) => apps.statePicture(plugin, p.id, p.end === true)),
     "mark.start": m(async (plugin, p) => apps.startMark(plugin, p)),
     "mark.state": m(async (plugin, p) => apps.stateMark(plugin, p.id, p.end === true)),
     "write.type": m(async (plugin, p) => { await apps.typeWrite(plugin, p.id); return {}; }),

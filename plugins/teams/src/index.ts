@@ -7,7 +7,7 @@
  */
 import { definePlugin, isLocalUser, PkmCallError, runDetached, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { attentionOwner } from "@pkm/sdk/contracts/attention";
-import { linkOf } from "./draft.js";
+import { linkOf, TELLS, type Tell } from "./draft.js";
 import { noteFolders } from "./notes.js";
 import { ANSWER, TOOL } from "./status.js";
 import { Connection, TeamsError, type Options } from "./service.js";
@@ -20,6 +20,7 @@ export { Drafts, linkOf, tidy } from "./draft.js";
 export { parseLink } from "./link.js";
 export { routesOf } from "./write.js";
 export { estimate, Model } from "./model.js";
+export { Pictures } from "./pictures.js";
 export * from "./rules.js";
 export { Summaries } from "./summary.js";
 export { OwnChat } from "./own.js";
@@ -82,8 +83,16 @@ export default definePlugin({
       threads: user((c, p) => c.threads(String(p.id ?? "").slice(0, 300))),
       listen: user(async (c, p) => { await c.listen(String(p.id ?? "").slice(0, 300), p); return c.state(); }),
       /** For all automatic answers: stopped or not, quiet hours, the list of what was sent. */
-      auto: user(async (c, p) => { if (typeof p.stop === "boolean") await c.drafts.stop(p.stop); if (typeof p.from === "string") await c.drafts.quiet(p.from, String(p.to)); if (p.forget === true) await c.drafts.forget(); if (["now", "hour", "day", "off"].includes(p.tell as string)) await c.drafts.tellBy(p.tell as "now"); return c.state(); }),
-      group: user(async (c, p) => { await c.listenAll(Array.isArray(p.ids) ? p.ids.map(String) : [], p.mode === "tell" ? "tell" : "off"); return c.state(); }),
+      auto: user(async (c, p) => {
+        // When the user is told of an answer is theirs to choose; that they are told is not, whoever asks.
+        if (p.tell !== undefined && !TELLS.includes(p.tell as Tell)) throw new TeamsError("always-told", "PKM always tells you when it answered for you");
+        if (typeof p.stop === "boolean") await c.drafts.stop(p.stop); if (typeof p.from === "string") await c.drafts.quiet(p.from, String(p.to)); if (p.forget === true) await c.drafts.forget(); if (p.tell !== undefined) await c.drafts.tellBy(p.tell as Tell); return c.state();
+      }),
+      /** More time for "Answer by PKM" in one chat, from now. */
+      extend: user(async (c, p) => { await c.extend(String(p.id ?? "").slice(0, 300), p.days); return c.state(); }),
+      /** The user has read what the update changed. */
+      noted: user(async c => { await c.noted(); return c.state(); }),
+      section: user(async (c, p) => { await c.section(String(p.id ?? "").slice(0, 300), p.mode); return c.state(); }),
       /** The search for something to add: words of a thread, or a pasted link. `load`: opens it in the hidden page when Teams has not stored it. */
       find: user((c, p) => c.find(String(p.text ?? "").slice(0, 2000), p.load === true)),
       try: user((c, p) => c.tryIt(String(p.id ?? "").slice(0, 300), String(p.text ?? ""), p.me === true)),
@@ -112,7 +121,7 @@ export default definePlugin({
       "draft.drop": user(async (c, p) => { await c.drafts.drop(String(p.id ?? "")); return c.drafts.state(); }, own),
       "draft.renew": user(async (c, p) => { await c.drafts.renew(String(p.id ?? "")); return c.drafts.state(); }, own),
       models: user(c => c.model.list()),
-      model: user(async (c, p) => { if (typeof p.tokens === "number" || typeof p.credits === "number") await c.model.setLimit({ ...(typeof p.tokens === "number" ? { tokens: p.tokens } : {}), ...(typeof p.credits === "number" ? { credits: p.credits } : {}) }); if (typeof p.model === "string") await c.model.pick(p.model); return c.model.list(); }),
+      model: user(async (c, p) => { if (typeof p.tokens === "number" || typeof p.credits === "number") await c.model.setLimit({ ...(typeof p.tokens === "number" ? { tokens: p.tokens } : {}), ...(typeof p.credits === "number" ? { credits: p.credits } : {}) }); if (typeof p.model === "string") await c.model.pick(p.model); if (typeof p.pictures === "boolean") await c.model.look(p.pictures); return c.model.list(); }),
       "draft.hold": user(async (c, p) => { await c.drafts.hold(String(p.id ?? "")); return c.drafts.state(); }, own),
       test: user(async c => { await c.sendTest(); return c.state(); }),
       /** As read or unread, because the user pressed it: one chat, or those of a summary. */

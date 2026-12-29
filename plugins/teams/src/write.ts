@@ -29,7 +29,7 @@ export type Part = keyof typeof PART;
 export const partIn = (p?: string) => p && p in PART ? PART[p as Part] : null;
 /**
  * `not-sent`: certain that nothing left. `why`: `not-allowed`, `not-ready`, `no-line` (the chat is not in Teams' list), `changed` (a part is
- * missing), `draft` (the user has something in the box), `newer`, `not-filled`, `stopped` (the message was not exactly ours), `failed`.
+ * missing), `draft` (the user has something in the box), `newer`, `not-filled`, `stopped` (the message was not exactly ours), `held` (`may` said no), `failed`.
  */
 export interface Written { state: "sent" | "unknown" | "not-sent"; why?: string; part?: Part; /** For developers: what Teams or the gate said. */ said?: string; id?: number }
 /** One way that was tried, and how it ended. */
@@ -232,8 +232,8 @@ export class Writer {
     await this.t.browser("wake", { on: false }).catch(() => undefined);
   }
 
-  /** `newer`: after this message the text no longer fits. `began`: called when it may leave from now on. */
-  async send(to: string, text: string, o: { newerThan?: number; began?: () => Promise<void> } = {}): Promise<Written> {
+  /** `newerThan`: after this message the text no longer fits. `may`: asked right before Send is pressed. */
+  async send(to: string, text: string, o: { newerThan?: number; may?: () => Promise<boolean> } = {}): Promise<Written> {
     const note = this.note("send", to), start = note.at, step = (name: string) => { note.steps.push([name, this.t.now() - start]); };
     let write = "", mayHaveLeft = false, typed = false;
     const done = (r: Written) => this.end(note, r);
@@ -266,7 +266,7 @@ export class Writer {
         if (!kept) typed = false;
         return done(p.box === "ours" ? { state: "not-sent", why: "changed", part: p.sends === 1 ? "send-off" : "send-button" } : { state: "not-sent", why: "not-filled" });
       }
-      await o.began?.();
+      if (o.may && !await o.may()) { if (await clear()) typed = false; return done({ state: "not-sent", why: "held" }); }
       mayHaveLeft = true;
       if (!(await this.at(to, text, "", "send")).did) { mayHaveLeft = false; if (await clear()) typed = false; return done({ state: "not-sent", why: "not-filled" }); }
       step("pressed");

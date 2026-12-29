@@ -6,7 +6,7 @@
     "zh-hans": "Teams"
   },
   "description": "Optional (Preview): Microsoft Teams with PKM. Write “pkm” in your own Teams chat, from your phone, and PKM answers there how your computers are and what waits for you, and takes your answer. Choose chats, channels or threads: PKM tells you what is new, drafts an answer that you send, answers by itself what you allowed, or summarizes. It reads Teams' own data, never pictures of the screen, in a hidden browser of its own, and never touches your Teams window. Everything is off until you switch it on; needs Real Browser. No bot, app registration or admin.",
-  "version": "0.5.0-beta.3",
+  "version": "0.5.0-beta.4",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -145,12 +145,12 @@
     ]
   },
   "files": {
-    "dist/index.js": "853731f2473ec33915e1797200172f26dd5230b43168200ac41c0dad7babe6c9",
-    "ui/app.js": "4b5bf8251d84a8f6a522649b410f27792e24a1b6806306905a59bc512eb96f61",
+    "dist/index.js": "a951a609a893595bcd4b36c7bda506f9a0d6242414ed485ec225e10258835608",
+    "ui/app.js": "331ce957adf7d4688313504bd1f1cba561fac0aca67facd3432e1ba8afe7bc5d",
     "ui/dom.js": "3f2b3b39cf38db851f61b366a01a919e450232597345f2fa65d63d8f0593bb70",
-    "ui/index.html": "4e77a5c7329096f033df4055b54232d4cd7164debef0008cc6c186d2878d6f49",
-    "ui/locales/en.js": "c098958d36c6925e469670c9fcd381b20a063f965d47498a8b5150574dff046c",
-    "ui/locales/zh-hans.js": "827e01e5c272232662fd61f804b92710db4a35794cc96ff8dc3f64d9eea52c57",
+    "ui/index.html": "2e19a86fd3df54ccf09add5dbb2b5f5047ea68d55e2f39d134172eb4e493dbc1",
+    "ui/locales/en.js": "f6cd7b462a0746b6dfbf2afc8c36d887a2b439094f8900db79b7c2a2367f1a3e",
+    "ui/locales/zh-hans.js": "d1e654b878f0961cd805597b386028e24ea4baa4fef9fb3b39759d69bab5b814",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

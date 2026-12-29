@@ -99,8 +99,8 @@ export interface Message {
   /** What is in it that is no text. In the text each stands as `[picture]`, `[file: name]` and the like, so that it is never left out in silence. */
   parts?: Attachment[];
 }
-/** `ref`: Teams' own id of the stored object, `name`: a file's name or a picture's description, `at`: the place in the text. */
-export interface Attachment { kind: "picture" | "sticker" | "video" | "voice" | "file" | "card"; at: number; ref?: string; name?: string; size?: number; type?: string }
+/** `ref`: Teams' own id of the stored object, `src`: its address, as it stands in the message, `name`: a file's name or a picture's description, `at`: the place in the text. */
+export interface Attachment { kind: "picture" | "sticker" | "video" | "voice" | "file" | "card"; at: number; ref?: string; src?: string; name?: string; size?: number; type?: string }
 export interface Thread { root: number; title: string; at: number; count: number; /** The user wrote in it or is mentioned in it. */ mine: boolean }
 export type Messages = { ok: false; why: string } | { ok: true; /** The newest one of the chat, whatever was asked. */ newest: { id: number; mine: boolean } | null; stored: number; list: Message[]; threads?: Thread[]; /** The oldest one Teams has here. */ oldest: number; /** More than could be given. */ cut?: boolean; tenant?: string; group?: string; /** The user's own id. */ me?: string;
   /** What Teams has stored of it, apart from the last message that stands in the list: how many, from when to when. */ kept: { n: number; newest: number; oldest: number }; /** When the chat began, 0: not known. */ created: number };
@@ -128,8 +128,8 @@ export async function messages(q: { id: string; mode: "commands" | "last" | "wri
     if (/^<attachment/i.test(tag)) return "";
     if (!uri && (/emoji/i.test(type) || alt && [...alt].length <= 4 && !/[a-z0-9]/i.test(alt))) return alt;
     const kind = /video/i.test(uri) ? "video" as const : /audio|voice/i.test(uri) ? "voice" as const : uri && !/pict|image/i.test(uri) ? "file" as const : /giphy|sticker|animated/i.test(type) ? "sticker" as const : "picture" as const;
-    const ref = /\/objects\/([\w-]{5,150})/i.exec(tag)?.[1] ?? attr(tag, "itemid").slice(0, 150), what = /^(image|picture|bild|图片|图像)$/i.test(alt) ? "" : alt.slice(0, 120);
-    parts.push({ kind, at: 0, ...(ref ? { ref } : {}), ...(what ? { name: what } : {}) });
+    const ref = /\/objects\/([\w-]{5,150})/i.exec(tag)?.[1] ?? attr(tag, "itemid").slice(0, 150), what = /^(image|picture|bild|图片|图像)$/i.test(alt) ? "" : alt.slice(0, 120), src = attr(tag, "src").replace(/&amp;/g, "&");
+    parts.push({ kind, at: 0, ...(ref ? { ref } : {}), ...(ref && kind === "picture" && src.length < 1000 && /^https:\/\/[^\s]+\/objects\//i.test(src) ? { src } : {}), ...(what ? { name: what } : {}) });
     return ` [${kind === "voice" ? "voice message" : kind}${what ? `: ${what}` : ""}] `;
   });
   const plain = (html: string) => html.replace(/<li\b[^>]*>/gi, "\n- ").replace(/<(?:br|\/p|\/div|\/tr|\/h\d|\/pre|\/blockquote)\b[^>]*>/gi, "\n").replace(/<\/t[dh]>/gi, " | ").replace(/<[^>]*>/g, "")

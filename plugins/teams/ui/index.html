@@ -46,6 +46,10 @@
     .tm-sum { white-space: nowrap; }
     .tm-word { display: inline; }
     .tm-search { flex: 1 1 160px; min-width: 0; }
+    .tm-n, .tm-until { flex: none; }
+    .tm-rule { padding-bottom: var(--pkm-gap-s); }
+    .tm-link { padding: 0; border: 0; background: none; color: var(--vscode-textLink-foreground, var(--pkm-accent)); font: inherit; text-align: start; cursor: pointer; }
+    .tm-link:hover { text-decoration: underline; }
     .tm-end { justify-content: flex-end; }
     @container pkm-content (max-width: 560px) { .tm-panel { padding-inline-start: 0; } .tm-sum .tm-word, .tm-when { display: none; } }
     [hidden] { display: none !important; }
