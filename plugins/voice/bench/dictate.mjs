@@ -36,6 +36,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1500, height: 760 } });
   await page.addInitScript(() => { if (window === top) localStorage.setItem("pkm.shell.ui.sidePanel", JSON.stringify({ width: 900 })); });
   page.on("pageerror", e => console.log("page:", e.message)); page.on("console", m => /error|warning/.test(m.type()) && console.log("console:", m.text()));
+  if (process.env.WORDS) { await page.addInitScript(() => addEventListener("message", e => { if (e.data?.type === "pkm.speech" && e.data.ev && e.data.ev !== "level") console.log(`${(performance.now() / 1000).toFixed(1)} ${JSON.stringify(e.data)}`); })); page.on("console", m => m.type() === "log" && /pkm.speech/.test(m.text()) && console.log("  ", m.text().slice(0, 230))); }
   await page.goto(`${url}#token=${token}`);
   await page.waitForFunction(() => document.getElementById("connection")?.dataset.status === "connected");
   await page.locator("#open-pkm-chat-button[aria-pressed]").waitFor();

@@ -321,7 +321,7 @@
   },
   "files": {
     "dist/engine.js": "714648d608d3a9e517121ec327f88a12180f83962ed425e978a757e94f0d1397",
-    "dist/index.js": "b17ce7f1f2929dc800ae57879e3ccc367c2dd28120277294cff0a7083c5f8443",
+    "dist/index.js": "f43638df8ed3540cf78d532f07126c52cc7d5837debe6fc3941d4595b1b60618",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
     "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
@@ -335,8 +335,6 @@
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
-    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/talk.html": "139daf0b33ce1c8e3261dec7c215cf9dd9cf6e0c9c811821d38d2c4ee4d1e005",
-    "ui/talk.js": "71e29b7259986c59b4694d315c71ad3b88ffa8b916674650b246d3386bbbe2f0"
+    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc"
   }
 }

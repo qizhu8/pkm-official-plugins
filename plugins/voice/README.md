@@ -1,10 +1,10 @@
 # Voice (`pkm.voice`, Preview)
 
 PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
-reads a reply or a note aloud. And you can **call** a Chat or a Chatroom room and talk, as on the phone.
+reads a reply or a note aloud. And you can **dictate**: click the microphone, and your words appear in the input.
 
-There is no cloud: speaking and listening run on your own machines and cost no tokens. The microphone is used only on the call page,
-during a call you started.
+There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone opens only when you click it, and you
+see that it is open.
 
 ## Set up
 
@@ -22,7 +22,7 @@ A sentence is never said by two computers.
 ## Languages
 
 Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. Choose by language; **Get it** shows the size and
-uses the model at once. They are in Talk too.
+uses the model at once.
 
 | Speaks | Download | |
 | --- | --- | --- |
@@ -43,26 +43,23 @@ uses the model at once. They are in Talk too.
 - **Understanding**: one is used at a time. Changing it works during a call.
 - Languages are recognized by script and by frequent words. Two or three words alone can be taken for English.
 
-## Talk: a call
+## Dictate
 
-1. **Talk** (or the microphone button in a Chat or a room, with a PKM version that has it). Choose a new Chat, a Chat or a room.
-2. **Talk** opens a page in your normal browser. VS Code gives no microphone to its own pages. With PKM on a server, VS Code forwards
-   the page to your computer.
-3. **Start talking.** The browser asks for the microphone once.
-4. Hold the button (or the space bar) and talk. Or switch on **Hands-free**: then PKM notices when you have finished.
-5. PKM answers aloud, in two or three sentences. The rest is on the screen. Talk over it and it stops at once.
+Needs PKM with the microphone in the input (after 5.1.45), and a model of **What PKM understands**.
 
-- **To be heard**, PKM needs a speech model: *Get it* in Talk (176 MB or more, by language). Without it you type and hear the answers. PKM on a
-  server also needs a downloaded voice.
-- **Test the microphone** (before the call, or in Settings › Voice): choose it, see whether you are loud enough, say one sentence, and read what PKM
-  understood. You can play your sentence once; it is not stored. If nothing arrives, the page says what to do. In a call a small bar shows your level.
-- **A Chat**: what you say becomes your message in it, marked with a microphone. It uses its tools as always.
-- **A room**: what you say is posted as your message. The answer of the member you chose, or whose name you say first, is read aloud.
-  Without the button you see for a moment what will be posted, and can take it back.
-- **A voice approves nothing.** What needs your click in a Chat needs it in a call too, and waits in Needs You. A Chat set to
-  *Allow All* cannot be called. What you allowed for good before ("do not ask again") stays allowed.
-- **Hands-free** is off at first: others in the room are heard too.
-- The page shows the length of the call and its tokens. Closing the page hangs up after 20 seconds.
+1. Click the microphone in PKM Chat or in a room (or press Ctrl+Alt+V, on a Mac ⌥⌘V), and speak. The words appear where the cursor is, grey
+   until they are final. Pauses do not matter: it stays one text.
+2. Click again, or press Enter or Esc, to stop. Correct the text if you like. **Enter** then sends it, as always. Dictation never sends.
+
+- **Auto · 中 · EN**, beside the microphone while it listens: the language you speak. You can change it in the middle; what is written stays. The model for
+  Chinese and English understands both in any case: there it only chooses the voice for answers. The model for Japanese, Korean, Cantonese, Chinese and
+  English listens for the language you choose, and then understands the others less well.
+- **VS Code with PKM on another computer (Remote-SSH)**: the first time, PKM offers a small extension for the VS Code in front of you, PKM
+  Microphone. It asks you once for each server. What you say goes over VS Code's connection to PKM there and becomes text.
+- **VS Code on this computer** needs nothing more. macOS is not supported in VS Code yet.
+- **PKM in a browser**: the browser asks once. It works at localhost and over HTTPS.
+- It stops by itself after a minute of silence, when you leave the window or the Chat, and when the connection breaks.
+- **Test the microphone** in Settings › Voice uses your browser's microphone.
 
 ## What PKM says
 
@@ -84,9 +81,9 @@ that button). Code, tables and formulas are named, not read. Links and markup ar
 
 ## What you should know
 
-- Sound is never stored. What you say in a call is stored as text, in the Chat or the room. Announcements are not stored. Sentences that look like they contain a key or a password are not said.
+- Sound is never stored. What you dictate is text in the input until you send or delete it. Announcements are not stored. Sentences that look like they contain a key or a password are not said.
 - Anyone near your loudspeaker hears it.
-- Agents and other plugins cannot start a call, open the microphone, make PKM read a text, switch the voice on, or lift the silence.
+- Agents and other plugins cannot open the microphone, make PKM read a text, switch the voice on, or lift the silence.
 - The voice runs only while it is needed and ends one to two minutes later.
 - Settings › Voice › **Remove** deletes a model.
 - The call page is served on this computer only (127.0.0.1). Its address works once.

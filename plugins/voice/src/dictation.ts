@@ -3,6 +3,7 @@
  * takes the words from each answer: nothing is published, so no other plugin hears of it. Sound and text are only here in
  * memory, and only until the dictation ends. It never sends anything anywhere: what happens with the text is the user's Enter.
  */
+import { Gain } from "./core/gain.js";
 import type { Ear, EarEvent } from "./engine/client.js";
 
 export type Expect = "auto" | "zh" | "en";
@@ -16,6 +17,7 @@ export class Dictation {
   readonly id = crypto.randomUUID();
   private ear: Ear | null = null;
   private early: Buffer[] = [];
+  private readonly gain = new Gain();
   private words: Word[] = [];
   private next = 0;
   private timer: NodeJS.Timeout | null = null;
@@ -52,6 +54,7 @@ export class Dictation {
     if (n !== this.next) return this.take();
     this.next++;
     if (this.failed || !pcm.length) return this.take();
+    pcm = this.gain.apply(pcm);
     if (this.ear) this.ear.push(pcm);
     else { this.early.push(pcm); while (this.early.reduce((sum, b) => sum + b.length, 0) > WAIT_BYTES) this.early.shift(); }
     return this.take();

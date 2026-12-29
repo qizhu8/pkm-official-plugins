@@ -282,7 +282,7 @@ gives the way out for each refusal: the site is blocked, the system blocks the b
 error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
 there (both models share the runtime); it asks only when the size grew by more than 20 MB and a tenth.
 
-## Dictation: where the sound comes from (found out 2026-12-29, not built yet)
+## Dictation: where the sound comes from
 
 He clicks the microphone in an input and it listens at once: no page, no dialog. Lines are of VS Code 1.143.0, commit `2d0b7506`.
 
@@ -352,22 +352,36 @@ the 2.3 s have to be looked at on a real one. Chrome's Memory Saver may discard 
 | PKM in a browser | the shell page | the browser's question | one click |
 | the companion is forbidden (`extensions.allowed`), macOS for now | the tab of d | one click, the browser's question | one click while the tab is there |
 
-### Rules for building it
+### How it is built
 
-- **One source for all:** 16 kHz, 16 bit, mono, with start, stop and level. Dictation and the hands-free call with the PKM manager take the same, so the call
-  needs no browser page either. Open for the call: PKM's own voice in the microphone. The browser cancels it; Windows does for streams of the kind
-  "communications" where the device can, which only a real PC shows. Without it hands-free needs headphones.
-- **Only his click opens it.** The shell checks for a fresh click or key (`navigator.userActivation`). The companion asks PKM's extension back before it opens, and
-  PKM says yes only for that click: a command called by an agent opens nothing. It is no capability, so plugins cannot call it. Another VS Code extension
-  has all rights of the user anyway; against that nothing here helps.
-- It closes after 60 s without speech, when the view or window is left, and when PKM does not answer for 2 s. Sound is in memory only.
-- The recognizer needs about 2 s to load when it is cold: the sound is kept from the click on and read then, so no word is lost.
-- **Dictation never sends.** Enter does.
-- **"Auto · 中 · EN"** beside the lit microphone, changes without a stop, is remembered, and also chooses the voice of an answer. What is written stays. X-ASR takes
-  no language: there the switch changes the voice only, and the button's hint has to say so. SenseVoice takes one (`engine/main.ts`, today fixed to `auto`);
-  whether it can change without loading the model again is to be tried. Parakeet finds the language itself.
-- **Hands-free joins phrases:** a pause neither sends nor processes. The text is handed over once, when he says or clicks that he is done, or after about 3 s
-  (to be measured) of silence with a visible countdown that ends when he speaks. "Stop" while PKM speaks acts at once.
+```
+ input of a view ◀─words─ shell (ui-shell/speech.js) ◀─sound─ host: this window, or the companion on the PC
+ PKM.dictation   ─click─▶        │  ▲                          browser: this page (speech-browser.js)
+                          dictate.push / words
+                                 ▼  │
+                          pkm.voice: Dictation ─▶ the recognizer's process
+```
+
+- **Two extensions, not one with two kinds.** VS Code picks one place for an extension in a window: `pickExtensionHostKind` returns a single one
+  (`src/vs/workbench/services/extensions/electron-browser/nativeExtensionService.ts` 709-746). Both sides are needed at once. The code that records is
+  one file for both.
+- **Who can open it** is in `clients/microphone-host/README.md` of the PKM repository. In short: the window in front and just used, as VS Code on
+  the PC says; a token of the click that counts once; the user's yes for each server. Limit: PKM's extension on the server is trusted.
+- **Nothing is published.** The words are in the answers to `dictate.push`, so no other plugin hears of them. One request at a time keeps the order.
+- **No word is lost**: sound is kept from the click on while the model loads, and new sound waits while a sentence is being finished. Before, a
+  slow recognizer mixed two sentences and one disappeared; that could happen in a call too.
+- **Gain.** A microphone opened without a browser has no automatic gain. `core/gain.ts` follows the voice, at most 30 dB. Characters that differ from
+  the text at -30 dBFS (12 clips, hiss at -75, X-ASR): at -50 1.1 % without and 0.5 % with it, at -60 5.0 and 1.5 %. At -30 it changes 1.2 %.
+- **The language** reaches SenseVoice in 0.1 ms, without loading. With English chosen it reads Chinese badly: it follows the user, not a guess.
+- One source for the call too: 16 kHz, 16 bit, mono, with start, stop and level. Open there: PKM's own voice in the microphone. The browser removes
+  it; Windows does for "communications" where the device can. Else hands-free needs headphones.
+- **Hands-free joins phrases** (not built): a pause neither sends nor processes. Handed over once, when he is done, or after about 3 s of silence with a
+  visible countdown that ends when he speaks.
+
+**Tried in a real VS Code 1.143 connected to its real server, on one very busy Linux machine**, with the real recognizer (PKM:
+`framework/tests/real-vscode/microphone.mjs`): from "Get it" to the question 1.3 to 5.9 s, a later click listens after about 1 s, a broken connection closes
+the microphone after 4.4 s. Capture on Windows: the shipped files in the real `Code.exe` under Wine, first sound 0.8 to 1.2 s after the start (once
+1.9 s), with the start of the process.
 
 ### Only his PC can show
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0-beta.1
+
+- **Dictate**: click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor, grey until final. Enter, Esc or another
+  click stops; nothing is sent by it. Needs a PKM newer than 5.1.45.
+- **Auto · 中 · EN** beside the microphone, also in the middle of a sentence. It is remembered.
+- The page **Talk** is gone. Talking hands-free comes back at the microphone.
+- No sentence is lost when the model is slow or still loading. A quiet microphone is made louder.
+
 ## 0.3.0-beta.4
 
 - **Talk with a Chat that has Allow All**: PKM offers to ask you first, with one click, before the call opens. Until now the page opened and then refused.

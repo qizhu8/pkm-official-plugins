@@ -49,6 +49,7 @@ export { firstSentence, joined, secret, toRead } from "./core/brief.js";
 export { codeOf, languageOf, speaksLanguage, voiceLanguage, weigh } from "./core/language.js";
 export { phrase } from "./core/phrases.js";
 export { Dictation } from "./dictation.js";
+export { Gain } from "./core/gain.js";
 export { plain, Sentences } from "./core/text.js";
 export { speakNumbers } from "./core/numbers.js";
 export { Front } from "./engine/front.js";
