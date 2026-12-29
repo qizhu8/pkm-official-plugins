@@ -96,6 +96,13 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance i, con
     if (std::string(name) == "vkCreateComputePipelines") { real_create = reinterpret_cast<PFN_vkCreateComputePipelines>(f); return reinterpret_cast<PFN_vkVoidFunction>(create); }
     return f;
 }
+#ifdef PKM_WRITER
+// llama.cpp's newer ggml links to this one too.
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice d, const char * name) {
+    if (!real_device) vkGetInstanceProcAddr(instance, "vkGetDeviceProcAddr");
+    return of_device(d, name);
+}
+#endif
 VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice d, VkPhysicalDeviceFeatures2 * f) { reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(real_instance(instance, "vkGetPhysicalDeviceFeatures2"))(d, f); }
 VKAPI_ATTR void VKAPI_CALL vkCmdCopyBuffer(VkCommandBuffer c, VkBuffer from, VkBuffer to, uint32_t n, const VkBufferCopy * r) { static const auto f = reinterpret_cast<PFN_vkCmdCopyBuffer>(real_instance(instance, "vkCmdCopyBuffer")); f(c, from, to, n, r); }
 }

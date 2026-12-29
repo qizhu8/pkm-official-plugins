@@ -154,6 +154,30 @@ async function withNatural(t, { more, card, answer = { ok: true }, locale = "en-
   w.box = w.page.locator('#voices li[data-model="natural"]'); const fold = w.page.locator("#voices .vm-rest > summary"); await fold.waitFor(); assert.equal(await w.box.isVisible(), false, "offered, not pushed"); if (!(await w.page.locator("#voices .vm-rest").evaluate(e => e.open))) await fold.click(); await w.box.waitFor();
   return w;
 }
+test("understanding with a graphics card: one short row that is recommended, one for the clean-up with the user's wishes; without a card neither", { skip: needsBrowser }, async t => {
+  const card = { by: "Qwen", licence: "Apache-2.0", licenceUrl: "https://x.example/l", source: "https://x.example/s", languages: ["zh", "en"], bytes: 2.5e9, megabytes: 2487, card: { there: true, needGb: 4 } }, sets = [];
+  const open = (there, installed, more = {}) => openView(t, ui, { width: 420, ...more, capability: (c, method, args) => {
+    if (c === "pkm.setup") return { steps: [] };
+    if (method === "set") { sets.push(args); return { ...STATES.windows, settings: { ...STATES.windows.settings, ...args } }; }
+    const models = { possible: true, offer: false, system: null, models: [{ ...MODEL, installed: true, inUse: !installed }, { ...card, id: "qwen3-asr", use: "listen", name: "Qwen3-ASR 1.7B (8 bit)", installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "gemma-4", use: "write", name: "Gemma 4 E4B (4 bit)", megabytes: 4221, installed, inUse: installed, card: { there, needGb: 4 } }] };
+    return method === "models" ? models : method === "chats" ? { chats: [] } : { ...STATES.windows, ...models };
+  } });
+  const fresh = await open(true, false), row = fresh.locator('#listens li[data-model="qwen3-asr"]');
+  await row.waitFor();
+  assert.equal(await fresh.locator("#listens > li").first().getAttribute("data-model"), "qwen3-asr", "seen at once");
+  assert.match(await row.innerText(), /Better at Chinese with English words[\s\S]*Recommended[\s\S]*Get it \(2\.5 GB\)/);
+  assert.match(await fresh.locator("#writes").innerText(), /Put right what was heard[\s\S]*Nothing leaves this computer[\s\S]*Get it \(4\.2 GB\)/);
+  assert.equal(await fresh.locator("#wishesRow").isVisible(), false);
+  const here = await open(true, true);
+  await here.locator("#wishes").fill("Write pkm as PKM."); await here.locator("#wishes").blur();
+  await here.waitForTimeout(50);
+  assert.deepEqual(sets, [{ wishes: "Write pkm as PKM." }]);
+  assert.equal(await here.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  const none = await open(false, false);
+  await none.locator("#listens li").first().waitFor();
+  assert.doesNotMatch(await none.locator("body").innerText(), /Better at Chinese|Put right what was heard/);
+});
+
 test("natural voices, before the download: heard first; a card that cannot do it is one sentence and no download", { skip: needsBrowser }, async t => {
   const w = await withNatural(t, { answer: { ok: false, problem: "busy", text: { en: "Another program is using the graphics card. Try again when it is finished.", "zh-hans": "x" } } }), qwen = w.box.locator('li[data-model="qwen3-tts"]');
   await qwen.getByRole("button", { name: "Hear it" }).click();

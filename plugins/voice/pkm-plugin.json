@@ -294,12 +294,43 @@
               "en": "Chinese and English with technical words (needs a graphics card)",
               "zh-hans": "中英混合和技术词（需要显卡）"
             },
-            "downloadBytes": 2487617600,
+            "downloadBytes": 2487191829,
             "diskBytes": 2530000000,
             "seconds": 300,
             "description": {
               "en": "Qwen3-ASR 1.7B by Qwen (Alibaba Group), Apache-2.0. Makes far fewer mistakes, knows the names of your Chats, and works together with one of the choices above. Needs a graphics card with 4 GB of free memory.",
               "zh-hans": "Qwen（阿里巴巴集团）的 Qwen3-ASR 1.7B，Apache-2.0。听错少得多，认识你的对话名称，与上面的某一项配合工作。需要显卡有 4 GB 空闲显存。"
+            }
+          }
+        ]
+      },
+      {
+        "id": "write",
+        "kind": "download",
+        "required": false,
+        "title": {
+          "en": "Put right what was heard (optional)",
+          "zh-hans": "校正听写的文字（可选）"
+        },
+        "description": {
+          "en": "A small language model on your graphics card takes out fillers and puts misheard words right. Nothing leaves this computer. From huggingface.co and PKM's own plugin repository on GitHub, checked against fixed checksums.",
+          "zh-hans": "用你显卡上的小语言模型去掉口头语、改正听错的词。内容不会离开这台电脑。来自 huggingface.co 和 PKM 在 GitHub 上的插件仓库，并按固定的校验和检查。"
+        },
+        "seconds": 600,
+        "cpu": "low",
+        "choices": [
+          {
+            "id": "gemma-4",
+            "title": {
+              "en": "Gemma 4 E4B (needs a graphics card)",
+              "zh-hans": "Gemma 4 E4B（需要显卡）"
+            },
+            "downloadBytes": 4220609124,
+            "diskBytes": 4270000000,
+            "seconds": 600,
+            "description": {
+              "en": "By Google, Apache-2.0. Needs a graphics card with 4 GB of free memory.",
+              "zh-hans": "Google，Apache-2.0。需要显卡有 4 GB 空闲显存。"
             }
           }
         ]
@@ -424,18 +455,18 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "4a8a9089fadd7a7c8c517d64cedf0aa1a7b028772bb459b9d94f3239e2bfb8d9",
-    "dist/index.js": "f1b824c1b60949768d2ace3ff03ff0ae0150f620419fe00dfb03e389fb57aa06",
+    "dist/index.js": "d81a85ef9964fa11e82915c70b020817892b3a3eea59a16560849c631c6f48db",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
-    "ui/app.js": "b70b6b392ce291747d5faf9d19a1b1e37ac3f078bdbccbc3e34f7e566b4f6c98",
+    "ui/app.js": "8d05071caec3778c83cf42f3986cca90946fbb9c2968b3f30ae02fe79e657be3",
     "ui/call-ask.js": "286f0082fff38a3ff6fea55452f30b7949d9e3527f8f490eda9a83034c59f666",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "23051a122756025f63788a388e85e732608c6ca83d5e30e0cf0f8f1022b47b69",
     "ui/call.js": "702c85f7134f730e1aae0b91a246097eade69124be071334d45a7efeef06beeb",
-    "ui/index.html": "d7625bb884f9e14d4f23cb8392d8cbc2e785f6e62236f1368aa9d6bef29b99a0",
-    "ui/locales/en.js": "55cabb3940c2d3ee346abc62be5b7e081e7ecb8a1fbced75ac19bd49e576c640",
-    "ui/locales/zh-hans.js": "a0e504340ecd9e46860344a724f2578174c2fcce4ca9044ab3e9a261770e2782",
-    "ui/models.js": "f7faff51f126b9457c36d5079e778d5db2b3bdb7803ea658ff59ab595f3c1dd0",
+    "ui/index.html": "46d2cd50785928317139e645ecb322d8a23714012da11e25ffbc2e4f276561da",
+    "ui/locales/en.js": "0d0f8ddcfc1583ad5bb80b646106153420d30c99b53a50067545b67eacb54d4d",
+    "ui/locales/zh-hans.js": "d23040d4f8f1bc33c3e6d826df3dc24b9eeadf1a7504059cb8d9bd93de00b272",
+    "ui/models.js": "c7dad4b506e68485d3c4d1daba30d9e042dea0dfe7d76470e16acd2d596745d4",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

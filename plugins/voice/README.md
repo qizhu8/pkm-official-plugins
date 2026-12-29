@@ -56,6 +56,9 @@ and English mix (numbers in [DESIGN.md](DESIGN.md)).
 - **Better at Chinese with English words** needs a graphics card with 4 GB of free memory. It reads each finished sentence again and is told the words PKM knows:
   technical words, and the names of your Chats, their folders and rooms. One of the others shows the words at once, and its text counts when the card is
   busy or too slow. The memory of the card is free again 90 seconds after the last sentence.
+- **Put right what was heard** also needs a graphics card (4 GB free). A small language model takes out "um" and words said twice, and puts misheard words and
+  punctuation right. It may only put in words PKM knows and that sound like what was heard, and it cannot change a number. **How it is written** takes your wishes
+  ("write pkm as PKM"). If it is late, the text stays as it was heard. Both rows together need about 7 GB of the card's memory. No model outside your computer is ever asked.
 - **Numbers** you say become digits (ports, versions, counts), and known technical words are put right, with every recognizer.
 - **Understanding**: one is used at a time. Changing it works during a call.
 - Languages are recognized by script and by frequent words. Two or three words alone can be taken for English.
@@ -170,6 +173,7 @@ Nemotron 3.5 ASR Streaming 0.6B by NVIDIA ([OpenMDW-1.1](https://openmdw.ai/lice
 Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
 Better understanding: Qwen3-ASR 1.7B by Qwen, Alibaba Group (Apache-2.0), as an 8-bit file of the audio.cpp project; it runs in the same program as the natural voices.
+Clean-up: Gemma 4 E4B by Google (Apache-2.0), as a 4-bit file made by Unsloth. It runs in `pkm-writer`, which is llama.cpp b13793 (MIT) built by us from source with [native/](native/build.sh).
 Natural voices: Qwen3-TTS 1.7B CustomVoice by Qwen, Alibaba Group (Apache-2.0) and VoxCPM2 by OpenBMB (Apache-2.0; no impersonation, fraud or
 disinformation, and what it says for others is to be labelled as made by a machine), both as 8-bit files of the audio.cpp project. The program that runs them,
 `pkm-natural`, is audio.cpp 0.9.9 (Apache-2.0) built by us from source with [native/](native/build.sh); it lies in this repository under `binaries/`.

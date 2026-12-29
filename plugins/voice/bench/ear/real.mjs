@@ -12,6 +12,7 @@ const k = await startKernel(root, ["--dev"]), cap = (capability, method, params 
 try {
   for (const p of ["settings", "chat"]) await k.call("plugins.install", { path: path.join(process.env.PKM_REPO, "plugins", p), bundled: true });
   await k.call("plugins.install", { path: here, bundled: true });
+  if (process.env.TIDY) { console.log("clean-up card:", JSON.stringify(await k.call("capabilities.call", { capability: "pkm.voice", method: "card", params: { id: "gemma-4" }, deadlineMs: 120_000, userAction: true }).catch(e => e.message))); await cap("pkm.voice", "models.use", { id: "gemma-4" }); } else fs.rmSync(data + "/gemma4-e4b-qat-2026-06", { recursive: true, force: true });
   if (light) await cap("pkm.voice", "models.use", { id: light });
   console.log("card:", JSON.stringify(await k.call("capabilities.call", { capability: "pkm.voice", method: "card", params: { id: model }, deadlineMs: 120_000, userAction: true }).catch(e => e.message)));
   await cap("pkm.voice", "models.use", { id: model });

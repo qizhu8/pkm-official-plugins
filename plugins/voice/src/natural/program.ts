@@ -13,7 +13,9 @@ export interface Piece { pcm: Buffer; rate: number }
 export interface Said { stopped: boolean; /** It was stopped because it became too long. */ cut: boolean }
 export interface Speaking { text: string; language: string; options: Record<string, string>; /** The file of a designed voice. */ voice?: string; mostMs: number }
 export interface Listening { pcm: Buffer; context: string; options: Record<string, string> }
-export interface Loading { program: string; model: string; family: string; session?: Record<string, string>; needMb: number; /** The first thing of all, which nobody waits for: something to say, or to listen to. */ warm: Speaking | Listening }
+/** A text to write anew: the instructions before it (they stay in memory), and what ends it. */
+export interface Writing { before: string; text: string; after: string; most: number }
+export interface Loading { program: string; model: string; family: string; session?: Record<string, string>; needMb: number; /** The first thing of all, which nobody waits for: something to say, or to listen to. */ warm: Speaking | Listening | Writing }
 export class NoCard extends Error { constructor(readonly problem: CardProblem, readonly verdict: Verdict) { super(`no graphics card for it: ${problem}`); } }
 /** Our programs that run now. A card that is busy with another one of them (the voice, while this one listens) is not busy. */
 const running = new Set<Program>();
@@ -98,7 +100,7 @@ export class Program {
     this.card = v.card;
     await this.ask({ op: "load", family: w.family, model: w.model, device: v.card.index, threads: 4, compiled: path.join(this.ctx.dataDir, "voice", `compiled-${w.family}-${(v.card.id || String(v.card.index)).replace(/\W/g, "-")}.bin`), session: w.session ?? {}, ...("pcm" in w.warm ? { task: "asr" } : {}) }, "ready", START_MS);
     // The first sentence of all is slow: the card's driver translates the programs for this card, once.
-    await ("pcm" in w.warm ? this.hear(w.warm.pcm, w.warm.context, w.warm.options, START_MS) : this.ask({ op: "say", ...w.warm }, undefined, START_MS));
+    await ("before" in w.warm ? this.write(w.warm, START_MS) : "pcm" in w.warm ? this.hear(w.warm.pcm, w.warm.context, w.warm.options, START_MS) : this.ask({ op: "say", ...w.warm }, undefined, START_MS));
     this.state = "ready"; this.readyMs = Math.round(performance.now() - began); this.used = Date.now();
     this.watch();
   }
@@ -155,7 +157,7 @@ export class Program {
     this.expected = Date.now() + 10_000;
     await this.start();
     const w = this.what();
-    if (this.nudging || !w || "pcm" in w.warm) return;
+    if (this.nudging || !w || !("mostMs" in w.warm)) return;
     const warm = w.warm;
     const nudge = () => {
       if (Date.now() > this.expected || this.state !== "ready") { clearInterval(this.nudging!); this.nudging = null; }
@@ -170,6 +172,7 @@ export class Program {
   async say(what: Speaking, group: string, on: (p: Piece) => void): Promise<Said> { await this.start(); this.expected = 0; this.hush("nudge"); this.used = Date.now(); return this.ask({ op: "say", ...what }, undefined, undefined, on, group); }
   /** The text of one sentence, 16 kHz and 16 bit. `context`: what the model should know. */
   async hear(pcm: Uint8Array, context: string, options: Record<string, string>, ms: number): Promise<{ text: string; language: string; ms: number }> { this.used = Date.now(); return this.ask({ op: "hear", context, options }, undefined, ms, undefined, "", pcm); }
+  async write(what: Writing, ms: number): Promise<{ text: string; whole: boolean; ms: number }> { this.used = Date.now(); return this.ask({ op: "write", ...what }, undefined, ms); }
   hush(group: string) { for (const [n, w] of this.waiting) if (w.group === group) this.send({ op: "hush", n }); }
   private kill() { const id = this.id; this.state = "off"; if (id) { detached(() => void this.ctx.call("pkm.process", "kill", { process: id, signal: "KILL" }).catch(() => undefined)); this.gone(id); } }
   /** Resolves when the process is gone: only then are its files free, and the card. */

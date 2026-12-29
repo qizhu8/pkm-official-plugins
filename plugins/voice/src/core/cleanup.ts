@@ -1,9 +1,10 @@
 /**
  * What a small local model may change in a heard sentence. It sees the sentence and the words PKM knows and gives back a better one;
- * here each of its changes is looked at alone, and only these are taken: a known word for something that was misheard, a filler or
+ * here each of its changes is looked at alone, and only these are taken: a known word for something that sounds like it, a filler or
  * a repetition less, punctuation. Never another word, another number, or an answer. The rest stays as it was heard.
  * The idea (live words first, then a small model, then the raw text if anything is odd) is that of VS Code's dictation.
  */
+import { soundsLike } from "./sound.js";
 import type { Terms } from "./terms.js";
 
 export const LONGEST = 1000;
@@ -60,7 +61,7 @@ function allowed(was: string[], now: string[], before: string[], after: string[]
   if (!now.length) return was.every(w => FILLER.test(w)) || said2(was, before, after);
   const left = was.filter(w => !FILLER.test(w));
   // Something new out of nothing, or a long piece for one word: made up.
-  return left.length > 0 && left.length <= 2 + now.length * 3 && terms.knows(now.filter(w => !/\d/.test(w)));
+  return left.length > 0 && left.length <= 2 + now.length * 3 && terms.knows(now.filter(w => !/\d/.test(w))) && soundsLike(left.join(""), now.join(""));
 }
 /** "跟我们跟我们": the same just before or just after. */
 const said2 = (was: string[], before: string[], after: string[]) => was.join(" ") === before.slice(-was.length).join(" ") || was.join(" ") === after.slice(0, was.length).join(" ");

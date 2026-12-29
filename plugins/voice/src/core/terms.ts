@@ -3,6 +3,7 @@
  * Chats, projects and plugins), and only where what stands there is no word, or an absurd one. Everything else stays as heard.
  */
 import { NEIGHBOURS } from "./neighbours.js";
+import { distance } from "./sound.js";
 
 /** Words of the trade that are said in the middle of Chinese sentences. */
 export const TRADE = ["PKM", "Portal", "agent", "Copilot", "VS Code", "Claude", "Codex", "Gemini", "Qwen", "GPT", "Opus", "Sonnet", "GitHub", "pull request", "issue", "commit", "merge", "rebase", "branch", "push", "diff", "release", "CHANGELOG", "README", "repo", "review",
@@ -11,7 +12,7 @@ export const TRADE = ["PKM", "Portal", "agent", "Copilot", "VS Code", "Claude", 
 const SOUNDS: Array<[RegExp, string]> = [
   [/A\s?片(?![区段])|[诶哎]\s?(?:整|真|郑)特|阿?爱真特|a\s?gent\b|\ba?gen t\b/gi, "agent"], [/保生(?!大帝)/g, "发生"], [/\b(?:P\s?PM|P\s?K\s?N|B\s?KM|PK\s?am|P\s?克\s?M)\b/gi, "PKM"],
   [/\b(?:d\s?bu|d\s?bug|dbugg?|de\s?bug|the bug(?=\s?一下))(?![a-z])/gi, "debug"], [/\b(?:coppi|copp?y\s?lot|co[-\s]?pilot|co[-\s]?pilate|coppilot|capilot|oh,? pilot)(?![a-z])/gi, "Copilot"],
-  [/\b(?:pool|poor|pole)\s?request/gi, "pull request"], [/\b(?:git\s?hub|gi[td]?h?ub|dig\s?hub|get\s?hub)(?![a-z])/gi, "GitHub"], [/\breal\s?(?:brother|brows[ae]r?|browse)(?![a-z])/gi, "Real Browser"],
+  [/\b(?:pool|poor|pole)\s?request|破\s?request/gi, "pull request"], [/\b(?:git\s?hub|gi[td]?h?ub|dig\s?hub|get\s?hub)(?![a-z])/gi, "GitHub"], [/\breal\s?(?:brother|brows[ae]r?|browse)(?![a-z])/gi, "Real Browser"],
   [/\b(?:v\s?s\s?co[dt]e?|vis\s?code|b\s?s\s?code)(?![a-z])/gi, "VS Code"], [/\bpo?r?tt?o?a?l?al(?![a-z])|\bportto(?![a-z])/gi, "Portal"], [/\b(?:plug\s?in|plugn|pl\s?in|pluginin)(?![a-z])/gi, "plugin"], [/\bto do board/gi, "Todo Board"], [/\bchatroom/gi, "Chat Room"],
   [/\bcode\s?x(?![a-z])|\bcodeex/gi, "Codex"], [/\b(?:work\s?flow)(?![a-z])/gi, "workflow"], [/\btime\s?out(?![a-z])/gi, "timeout"], [/\bread\s?me(?![a-z])/gi, "README"], [/\bchange\s?log(?![a-z])/gi, "CHANGELOG"], [/\btype\s?script(?![a-z])/gi, "TypeScript"],
 ];
@@ -19,12 +20,6 @@ const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** "P K M" and "V S Code": letters said one by one belong together. */
 const spelled = (t: string) => t.replace(/(?<![A-Za-z])[A-Z](?: [A-Z])+(?![A-Za-z])/g, m => m.replaceAll(" ", ""));
 
-function distance(a: string, b: string, most: number): number {
-  if (Math.abs(a.length - b.length) > most) return most + 1;
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))); row = next; }
-  return row[b.length];
-}
 export class Terms {
   readonly all: string[];
   private readonly exact = new Map<string, string>();

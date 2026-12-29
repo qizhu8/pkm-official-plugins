@@ -4,12 +4,13 @@
  * memory, and only until the dictation ends. It never sends anything anywhere: what happens with the text is the user's Enter.
  */
 import { Gain } from "./core/gain.js";
+import { WAIT_MS } from "./hearing.js";
 import type { Ear, EarEvent } from "./engine/client.js";
 
 export type Expect = "auto" | "zh" | "en";
 export const expectOf = (v: unknown): Expect => v === "zh" || v === "en" ? v : "auto";
 export type Word = { ev: "partial" | "final"; text: string } | { ev: "speech" } | { ev: "problem"; reason: "engine" };
-interface Tool { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: "free"): Ear }
+interface Tool { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: "free", options?: object, wait?: number): Ear }
 /** Without sound for this long the page is gone. A minute of sound may wait while the model loads. */
 const GONE_MS = 20_000, WAIT_BYTES = 60 * 32_000, LAST_MS = 8000;
 
@@ -29,7 +30,7 @@ export class Dictation {
   constructor(tool: Tool, private lang: Expect, private readonly onEnd: () => void, private readonly log: (line: string) => void = () => undefined, private readonly goneMs = GONE_MS) {
     this.ready = tool.start().then(() => {
       if (this.over) return;
-      this.ear = tool.listen(e => this.hears(e), "free");
+      this.ear = tool.listen(e => this.hears(e), "free", undefined, WAIT_MS.dictation);
       this.ear.language(this.lang);
       for (const pcm of this.early.splice(0)) this.ear.push(pcm);
     }).catch(error => { this.log(`dictation: ${(error as Error).message}`); this.problem(); });

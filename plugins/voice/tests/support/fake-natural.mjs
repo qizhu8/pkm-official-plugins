@@ -32,6 +32,12 @@ async function hear(m, bytes) {
   if (text === "CRASH") process.exit(3);
   await wait(ms); send({ ev: "heard", n: m.n, text, language: "Chinese", ms });
 }
+// Writing anew: PKM_FAKE_WRITES has what comes back, one after the other; else the same text.
+async function write(m) {
+  const f = process.env.PKM_FAKE_WRITES, list = f && fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : [], { text = m.text, ms = 2, whole = true } = m.n === "1" ? {} : list.shift() ?? {};
+  if (m.n !== "1" && f) fs.writeFileSync(f, JSON.stringify(list));
+  await wait(ms); send({ ev: "written", n: m.n, text, whole, ms });
+}
 process.stdin.on("data", chunk => {
   rest = Buffer.concat([rest, chunk]);
   while (rest.length >= 4 && rest.length >= 4 + rest.readUInt32LE(0)) {
@@ -41,6 +47,7 @@ process.stdin.on("data", chunk => {
     else if (m.op === "load") send({ ev: "ready", ms: 1 });
     else if (m.op === "say") { queue.push(m); void next(); }
     else if (m.op === "hear") void hear(m, total - 4 - j);
+    else if (m.op === "write") void write(m);
     else if (m.op === "hush") hushed.add(m.n);
   }
 });

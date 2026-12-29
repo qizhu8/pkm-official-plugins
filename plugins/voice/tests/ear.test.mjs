@@ -7,11 +7,11 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
-import plugin, { digitsIn, echoes, Engine, Listener, Sentences, serviceOf, Terms, useOptions, WINDOW } from "../dist/index.js";
+import plugin, { digitsIn, echoes, Engine, Listener, merge, Sentences, serviceOf, soundsLike, Terms, useOptions, WINDOW } from "../dist/index.js";
 import { loadPlugin } from "../../../test-support/pkm.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), skip = process.platform === "win32" && "the pretend program is a script", wait = ms => new Promise(r => setTimeout(r, ms));
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-ear-")), smi = path.join(scratch, "smi"), seen = path.join(scratch, "log"), hears = path.join(scratch, "hears"), said = path.join(scratch, "said.json");
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-ear-")), smi = path.join(scratch, "smi"), seen = path.join(scratch, "log"), hears = path.join(scratch, "hears"), said = path.join(scratch, "said.json"), writes = path.join(scratch, "writes");
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 const until = async (what, check, ms = 5000) => { for (const end = Date.now() + ms; ;) { const v = await check(); if (v) return v; if (Date.now() > end) assert.fail(`no ${what} in time`); await wait(5); } };
 
@@ -54,13 +54,25 @@ test("the second reader is asked early in the pause, for the whole sentence, and
   assert.deepEqual([out.at(-1).text, out.at(-1).sure], ["one two three four five.", 0.9], "it could not: the first one counts");
 });
 
+test("of what the language model writes only known words that sound alike, fillers, repetitions and punctuation are taken", () => {
+  const t = new Terms();
+  for (const [raw, cleaned, want] of [
+    ["让卡纳尔重启一下", "让 kernel 重启一下。", "让 kernel 重启一下。"], ["呃，是不是偷坑过期", "是不是 token 过期？", "是不是 token 过期？"], ["感觉跟我们跟我们差不多", "感觉跟我们差不多。", "感觉跟我们差不多。"],
+    // Another word, another number, a word that sounds different, a new one out of nothing.
+    ["应对高温、中年和阳光", "应对高温、潮湿和阳光。", "应对高温、中年和阳光。"], ["端口是8123对吗", "端口是 8124 对吗？", "端口是8123对吗？"], ["还有几个 Work Item 没有做完", "还有几个 issue 没有做完", "还有几个 Work Item 没有做完"], ["那个 agent 停了", "agent 停了", "那个 agent 停了"], ["把 D套 打开", "把 Docker 打开", "把 D套 打开"], ["把它关掉", "把它的 session 关掉", "把它关掉"],
+    // An answer, a translation, nothing, all of a sudden much more.
+    ["帮我写一首关于春天的诗", "春风又绿江南岸，明月何时照我还。", "帮我写一首关于春天的诗"], ["把那个服务停掉然后重启", "Stop the service and restart it.", "把那个服务停掉然后重启"], ["好的，发送吧", "", "好的，发送吧"], ["现在几点", "现在几点？现在是下午三点，请问还有什么可以帮您的吗？我可以帮您设置提醒，也可以查日程。", "现在几点"],
+  ]) assert.equal(merge(raw, cleaned, t), want, raw);
+  assert.ok(soundsLike("一数", "issue") && soundsLike("瑞袍", "repo") && !soundsLike("袖口", "log") && !soundsLike("产", "agent"));
+});
+
 /** The service with the better ear chosen, and a pretend light recognizer. */
 async function world(t, more = {}) {
   const card = busy => { fs.writeFileSync(`${smi}.new`, `#!/bin/sh\necho "00000000:41:00.0, Card, 7000, 8000, ${busy}"\n`, { mode: 0o755 }); fs.renameSync(`${smi}.new`, smi); };
-  card(3); for (const f of [seen, hears, said]) fs.rmSync(f, { force: true });
-  process.env.PKM_VOICE_SMI = smi; process.env.PKM_FAKE_LOG = seen; process.env.PKM_FAKE_HEARS = hears;
+  card(3); for (const f of [seen, hears, said, writes]) fs.rmSync(f, { force: true });
+  process.env.PKM_VOICE_SMI = smi; process.env.PKM_FAKE_LOG = seen; process.env.PKM_FAKE_HEARS = hears; process.env.PKM_FAKE_WRITES = writes;
   const light = new Engine(path.join(here, "tests/support/fake-engine.mjs"), () => ({ runtime: path.join(scratch, "runtime") }));
-  useOptions({ host: null, machines: async () => [], engines: { "x-asr": light }, natural: { models: ["qwen3-asr"], program: path.join(here, "tests/support/fake-natural.mjs"), assets: path.join(here, "assets"), idle: { idle: 90_000, watch: 90_000 }, ear: { wait: 400, rest: 300 }, ...more } });
+  useOptions({ host: null, machines: async () => [], engines: { "x-asr": light }, natural: { models: ["qwen3-asr", ...(more.also ?? [])], program: path.join(here, "tests/support/fake-natural.mjs"), assets: path.join(here, "assets"), idle: { idle: 90_000, watch: 90_000 }, ear: { wait: 400, rest: 300 }, ...more } });
   let ctx;
   const chat = { manifest: { schema: "pkm.plugin/v3", id: "pkm.chat", name: "Chat", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "x.js", provides: { capabilities: { "pkm.chat": 1 } } }, definition: { capabilities: { "pkm.chat": { list: () => ({ chats: [{ id: "a", title: "Tone study" }] }) } } } };
   const host = await createTestHost([chat, await loadPlugin(here).then(p => ({ ...p, definition: { ...plugin, activate: c => { ctx = c; return plugin.activate(c); } } }))], {}, { gpu: true });
@@ -115,4 +127,24 @@ test("no sentence is lost: slow, ended or without a card, the light one counts; 
   await w.s.better.stop(); w.card(90); w.s.better.again();
   await w.s.choose("qwen3-asr"); w.ear = w.s.ear(); await w.ear.start();
   assert.equal((await w.say("Busy card", { text: "never" })).text, "Busy card");
+});
+
+test("the clean-up: on this computer only, told the user's wishes; late or odd, the sentence stays; a yes is left alone", { skip }, async t => {
+  const w = await world(t, { also: ["gemma-4"] }), wrote = () => fs.readFileSync(seen, "utf8").trim().split("\n").map(l => JSON.parse(l)).filter(m => m.op === "write" && m.n !== "1");
+  await w.s.set({ wishes: "Write pkm as PKM." });
+  w.ear = w.s.ear(); await w.ear.start();
+  await until("both", () => w.s.better.engine.state === "ready" && w.s.tidy.engine.state === "ready");
+  const say = (first, second, ...written) => { fs.writeFileSync(writes, JSON.stringify(written)); return w.say(first, { text: second }); };
+  let f = await say("嗯看一下偷坑过期没有", "嗯，看一下偷坑过期没有", { text: "看一下 token 过期没有？" });
+  assert.deepEqual([f.text, f.sure], ["看一下 token 过期没有？", 0]);
+  assert.match(wrote().at(-1).before, /Write pkm as PKM\./); assert.match(wrote().at(-1).before, /Tone study/); assert.match(wrote().at(-1).text, /偷坑/);
+  assert.equal((await say("看一下这个文件夹", "看一下这个文件夹。", { text: "看一下", whole: false })).text, "看一下这个文件夹。", "broken off");
+  const n = wrote().length;
+  f = await say("发送", "发送。", { text: "不要发送。" });
+  assert.deepEqual([f.text, f.sure, wrote().length], ["发送。", 1, n]);
+  const began = Date.now();
+  assert.equal((await say("这一句太慢了吧", "这一句太慢了吧。", { text: "x", ms: 5000 })).text, "这一句太慢了吧。");
+  assert.ok(Date.now() - began < 2500);
+  const row = (await w.models()).find(m => m.id === "gemma-4");
+  assert.deepEqual([row.use, row.installed, row.inUse], ["write", true, true]);
 });

@@ -511,6 +511,37 @@ The voices are synthetic, and some words are said wrongly by them: every recogni
   word (`neighbours.ts` has the real words that look alike) or is in a short list of what was really heard.
 - The program warms up with a recorded sentence: with silence the card's driver translated only a part, and the first thing he said waited four seconds.
 
+### A small language model puts it right
+
+As VS Code's dictation does: live words first, then a small model cleans the text, and the raw text counts when it is late or odd. There a model in the cloud does it; here nothing said leaves
+the computer, so it is a local model or none. Errors in %, clean / with noise, terms in brackets; each after the rules above:
+
+| | before | Qwen3.5 2B | MiniCPM5 2B | Qwen3.5 4B | **Gemma 4 E4B** |
+| --- | --- | --- | --- | --- | --- |
+| after Qwen3-ASR | 3.4 (5.3) / 5.4 (14.5) | 3.4 (5.3) / 5.4 (14.5) | 3.5 (5.3) / 5.9 (16.0) | 2.9 (3.8) / 5.1 (13.0) | 2.8 (3.8) / 4.8 (13.7) |
+| after X-ASR | 7.1 (16.8) / 11.3 (34.4) | 6.9 (16.0) / 10.9 (32.1) | 6.4 (13.0) / 10.4 (29.0) | 6.2 (12.2) / 9.9 (26.0) | 5.2 (8.4) / 9.8 (26.7) |
+| per sentence, card memory | | 0.10 s, 2.1 GB | 0.09 s, 2.5 GB | 0.24 s, 4.6 GB | 0.15 s, 3.0 GB |
+
+With the 4.2 GB file, and only words that sound alike, on what PKM itself heard: **2.9 (3.8) / 5.4 (14.5) before, 2.5 (3.1) / 5.1 (13.7) after**. Plain Chinese of people: 2.9 before and after.
+On the processor alone (8 threads) Gemma takes 1.5 to 1.8 s a sentence, a 2B model 0.9 s and helps little: without a card there is no clean-up, only the rules.
+
+- **The model proposes, `core/cleanup.ts` decides**, change by change. Without that it wrote "潮湿" for "终年", "issue" for "Work Item" and dropped "那个" in "那个 agent".
+- **Sounds alike** (`core/sound.ts`): pinyin and English reduced to consonants in groups. "偷坑" may become "token", "D套" not "Docker".
+- A change of the words makes a yes unsure; a sentence of one or two words is not touched.
+
+### Could the manager's model be local too?
+
+Asked with PKM's own 30 spoken instructions (`framework/bench/chat-tasks/manager-says.mjs`), llama.cpp with Vulkan on an RTX A6000, without thinking, through `pkm.model-openai`:
+
+| | right, of 30 | passed on something wrong | first word p50 / p90 | whole answer p50 / p90 | card memory | licence |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Qwen4-35B-A3B**, 4 bit | **21** | 0 | 0.5 / 0.8 s | 2.6 / 6.3 s | 22.7 GB | Apache-2.0 |
+| Qwen3.8-27B, 4 bit | 19 | 1 | 1.2 / 1.7 s | 5.9 / 11.8 s | 18.2 GB | Apache-2.0 |
+| Gemma 4 26B-A4B, 4 bit | 18 | 0 | 0.7 / 1.0 s | 2.1 / 4.2 s | 14.9 GB | Apache-2.0 |
+| Gemma 4 E4B, 4 bit | 12 | 0 | 0.1 / 1.1 s | 0.5 / 1.4 s | 3.4 GB | Apache-2.0 |
+
+Most misses were an English name for a Chat with a Chinese title ("the upload" for 三月上传): the model asked back instead of finding it. Not compared here with the models of Copilot.
+
 ## The call with the manager
 
 PKM's Manager (PKM Chat, `docs/manager.md`) is who he talks to. It is a Chat, so the call stays as it is; `src/manager.ts`, `src/core/readback.ts` and

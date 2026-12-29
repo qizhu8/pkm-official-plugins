@@ -233,16 +233,19 @@ test("the download: exact files only, all or nothing, out of the package, remova
   served["https://a/m"] = model;
   await install(ctx, parts, { signal: new AbortController().signal, report: (d, n) => seen.push([d, n]), fetch: get });
   assert.deepEqual([seen, fs.readdirSync(path.join(dir, "voice/runtime-1")).sort(), fs.readdirSync(path.join(dir, "voice")).sort()], [[[5, 5]], ["part.json", "sherpa-onnx.node"], ["runtime-1", "tts-1"]]);
-  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.deepEqual(MODELS.map(m => partsOf(m, p).length), p === "win32-x64" ? [2, 2, 2, 2, 0, 1, 1, 0, 0] : [3, 3, 3, 3, p === "darwin-arm64" ? 0 : 2, 2, 2, ...(p === "darwin-arm64" ? [0, 0] : [2, 2])], p);
+  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.deepEqual(MODELS.map(m => partsOf(m, p).length), p === "win32-x64" ? [2, 2, 2, 2, 0, 1, 1, 0, 0, 0] : [3, 3, 3, 3, p === "darwin-arm64" ? 0 : 2, 2, 2, ...(p === "darwin-arm64" ? [0, 0, 0] : [2, 2, 2])], p);
   // Removing listening leaves the voice, and what both need.
   const put = () => { for (const p of catalog()) { const f = path.join(dir, "voice", `${p.id}-${p.version}`); fs.mkdirSync(f, { recursive: true }); fs.writeFileSync(path.join(f, "part.json"), JSON.stringify({ version: p.version })); } }, left = () => fs.readdirSync(path.join(dir, "voice")).filter(n => !n.endsWith("-1")).map(n => n.split("-")[0]).sort();
   // What needs a graphics card has its own program and shares nothing with the rest.
-  const own = catalog().some(p => p.id === "natural") ? ["natural", "qwen3asr", "qwen3tts", "voxcpm2"] : [];
+  const own = catalog().some(p => p.id === "natural") ? ["gemma4", "natural", "qwen3asr", "qwen3tts", "voxcpm2", "writer"] : [];
   put(); await remove(ctx, modelOf("x-asr"));
   assert.deepEqual(left(), [...own, "nemotron", "parakeet", "runtime", "sensevoice", "supertonic", "tts", "vad"].sort(), "the others need the runtime and the detector");
   for (const id of ["sense-voice", "parakeet", "nemotron"]) await remove(ctx, modelOf(id));
   assert.deepEqual(left(), [...own, "runtime", "supertonic", "tts"].sort());
   for (const id of ["matcha", "supertonic"]) await remove(ctx, modelOf(id));
+  assert.deepEqual(left(), own);
+  await remove(ctx, modelOf("gemma-4"));
+  own.splice(own.indexOf("gemma4"), 1); own.splice(own.indexOf("writer"), 1);
   assert.deepEqual(left(), own);
   await remove(ctx, modelOf("qwen3-asr"));
   assert.deepEqual(left(), own.filter(x => x !== "qwen3asr"));
@@ -253,8 +256,8 @@ test("the download: exact files only, all or nothing, out of the package, remova
 });
 
 test("our own programs for the graphics card: what lies in this repository is what is fetched", () => {
-  for (const [platform, program] of [["linux-x64", "pkm-natural"], ["win-x64", "pkm-natural.exe"]]) {
-    const [file] = catalog(platform).find(p => p.id === "natural").files, name = decodeURIComponent(new URL(file.url).pathname).split("/main/")[1], data = fs.readFileSync(path.join(here, "../..", name));
+  for (const [platform, id, program] of [["linux-x64", "natural", "pkm-natural"], ["win-x64", "natural", "pkm-natural.exe"], ["linux-x64", "writer", "pkm-writer"], ["win-x64", "writer", "pkm-writer.exe"]]) {
+    const [file] = catalog(platform).find(p => p.id === id).files, name = decodeURIComponent(new URL(file.url).pathname).split("/main/")[1], data = fs.readFileSync(path.join(here, "../..", name));
     assert.deepEqual([data.length, createHash("sha256").update(data).digest("hex")], [file.bytes, file.sha256], name);
     assert.deepEqual([...untar(gunzipSync(data))].filter(e => file.unpack.test(e.name)).map(e => path.basename(e.name)).sort(), ["LICENSES.txt", program]);
   }

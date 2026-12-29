@@ -51,6 +51,7 @@
     $("place").value = set.where;
     if (!moving) { $("speed").value = set.speed; $("volume").value = set.volume; }
     numbers();
+    if (document.activeElement !== $("wishes")) $("wishes").value = set.wishes ?? "";
     $("quiet").checked = !!set.quiet;
     $("from").disabled = $("to").disabled = !set.quiet;
     if (set.quiet) { $("from").value = set.quiet.from; $("to").value = set.quiet.to; }
@@ -96,6 +97,9 @@
   addEventListener("pkm:locale", () => { render(); void refresh(); });
   VoiceModels.mount($("voices"), "voice");
   VoiceModels.mount($("listens"), "listen");
+  VoiceModels.mount($("writes"), "write");
+  VoiceModels.watch(s => { $("wishesRow").hidden = !s.models.some(m => m.use === "write" && m.installed); });
+  $("wishes").onchange = () => save({ wishes: $("wishes").value });
   PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });
   PKM.onShow(() => { void refresh(); void loadChats(); void VoiceModels.load(); });
   void refresh();

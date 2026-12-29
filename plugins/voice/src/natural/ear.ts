@@ -10,8 +10,8 @@ import type { Model } from "../parts.js";
 import type { Why } from "./voice.js";
 import { type Loading, NoCard, Program } from "./program.js";
 
-export interface EarTimes { /** The longest wait for the card in one sentence. */ wait: number; rest: number }
-const TIMES: EarTimes = { wait: 1500, rest: 60_000 };
+export interface EarTimes { /** Never a longer wait for the card in one sentence. */ wait: number; rest: number }
+const TIMES: EarTimes = { wait: 2000, rest: 60_000 };
 const HAN = /\p{Script=Han}/gu;
 /** Shorter is a click or a breath, and the model would make words of it. */
 const LEAST_BYTES = 0.25 * 32_000, MOST_BYTES = 60 * 32_000;
@@ -34,9 +34,9 @@ export class CardEar {
   start(): void { if (!this.off) void this.engine.start().catch(error => { this.failed(this.whyOf(error)); }); }
 
   /** `first`: how the light one read it. null: that one counts. */
-  async read(pcm: Buffer, first: Read): Promise<Read | null> {
+  async read(pcm: Buffer, first: Read, wait = this.times.wait): Promise<Read | null> {
     if (this.off || pcm.length < LEAST_BYTES || pcm.length > MOST_BYTES) return null;
-    const until = Date.now() + this.times.wait, left = () => until - Date.now();
+    const until = Date.now() + Math.min(wait, this.times.wait), left = () => until - Date.now();
     try {
       if (this.engine.state !== "ready") {
         this.start();
@@ -63,7 +63,7 @@ export class CardEar {
       await this.engine.start();
       const began = performance.now();
       await this.engine.hear(this.sample(), contextFor(this.terms().all), {}, 20_000);
-      return performance.now() - began < this.times.wait ? null : "slow";
+      return performance.now() - began < 1500 ? null : "slow";
     } catch (error) { return this.whyOf(error); }
   }
   stop() { return this.engine.stop(); }
