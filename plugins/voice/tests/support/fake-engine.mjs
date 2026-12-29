@@ -1,5 +1,5 @@
 // Stands in for dist/engine.js in tests: the same messages, a quiet tone instead of a voice, no model. Listening "hears"
-// SAID, one after the other: with the button when it goes up, without it after half a second of any sound.
+// SAID, one after the other: with the button when it goes up (some words before that), without it after half a second of any sound.
 const SAID = ["When is the meeting?", "Delete the old notes.", "Hello everybody.", "And tomorrow?"];
 let rest = Buffer.alloc(0), heard = 0;
 const ears = new Map();
@@ -18,7 +18,7 @@ process.stdin.on("data", chunk => {
     else if (m.op === "open") ears.set(m.id, { mode: m.mode, n: 0, down: false });
     else if (m.op === "mode") { ear.mode = m.mode; ear.n = 0; }
     else if (m.op === "hold") { ear.down = m.down; if (m.down) { ear.n = 0; send({ ev: "start", id: m.id }); } else final(m.id, ear.n > 3 ? SAID[heard++ % SAID.length] : ""); }
-    else if (m.op === "sound" && ear) { ear.n++; if (ear.mode === "free") { if (ear.n === 6) send({ ev: "start", id: m.id }); if (ear.n === 16) { final(m.id, SAID[heard++ % SAID.length]); ear.n = -100; } } }
+    else if (m.op === "sound" && ear) { ear.n++; if (ear.down && ear.n === 8) send({ ev: "partial", id: m.id, text: "Words so far" }); if (ear.mode === "free") { if (ear.n === 6) send({ ev: "start", id: m.id }); if (ear.n === 16) { final(m.id, SAID[heard++ % SAID.length]); ear.n = -100; } } }
   }
 });
 process.stdin.on("end", () => process.exit(0));

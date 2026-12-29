@@ -2,6 +2,7 @@
 // Settings › Voice and Talk, real downloads, real models, calls in several languages with recorded speech as the microphone.
 // PKM's Chat has a scripted model. No loudspeaker. Leaves pictures.
 //   PKM_REPO=… PKM_KERNEL=… PKM_PLAYWRIGHT=… node bench/walk.mjs <scratch folder> <folder for pictures> <clips: { set, wav, ref, dur }[] as manifest.json> <clips folder>
+//   WALK=first-steps: only what a new user does. WALK=many-languages: only the model for many languages (clips with ar, tr, hi, vi).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -99,6 +100,37 @@ try {
       await mb.close();
     }
     throw new Error("the first steps are done");
+  }
+  if (process.env.WALK === "many-languages") {
+    // One model for many languages: fetched by a click, its words while one speaks in the test, a hands-free call, removed again.
+    const s = await pkm(b, "pkm.voice/voice", { height: 1700 }), row = s.view.locator('li[data-model="nemotron"]');
+    await row.getByRole("button", { name: /Get it/ }).click();
+    await row.getByText("In use").waitFor({ timeout: 900_000 });
+    await row.locator("summary").click();
+    await s.shot("many-settings-en");
+    const list = ["ar", "tr", "hi", "vi"].map(l => clip(l, 1)), mb = await browser(["--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${mic("many-try", [list[1]], 8)}%noloop`]), page = watch(await mb.newPage({ viewport: { width: 600, height: 500 } })), seen = [];
+    page.on("websocket", ws => ws.on("framereceived", f => { if (typeof f.payload === "string" && JSON.parse(f.payload).t === "trying") seen.push(JSON.parse(f.payload).text); }));
+    await page.goto((await cap("pkm.voice", "call.test", { locale: "en" })).url);
+    await page.getByRole("button", { name: "Test the microphone" }).click();
+    await page.waitForTimeout(5500);
+    await page.getByRole("button", { name: "Say one sentence" }).click();
+    await until("words while one speaks", () => seen.length > 3);
+    await page.screenshot({ path: path.join(shots, "many-test-live.png") });
+    await page.getByText(/PKM understood in/).waitFor({ timeout: 40_000 });
+    console.log("said:", list[1].ref, "\nwhile speaking:", seen, "\nshown:", await page.locator("#result").innerText());
+    await page.screenshot({ path: path.join(shots, "many-test.png") });
+    await mb.close();
+    await talk("many-languages", list, ["Tamam.", "Tamam.", "Tamam.", "Tamam."]);
+    console.table(said);
+    uiLanguage("zh-hans");
+    const n = await pkm(b, "pkm.voice/voice", { width: 420, height: 1900 });
+    await n.view.getByText("使用中").first().waitFor();
+    await n.shot("many-settings-zh");
+    await row.getByRole("button", { name: "Remove" }).click();
+    await s.view.getByRole("button", { name: "Remove" }).last().click();
+    await row.getByRole("button", { name: /Get it/ }).waitFor();
+    console.log("after Remove:", fs.readdirSync(path.join(root, ".pkm/kernel/data/pkm.voice/voice")), "page errors:", errors);
+    throw new Error("many languages: done");
   }
   // Talk, nothing there yet: the list is open. Get the default from here.
   uiLanguage("en");

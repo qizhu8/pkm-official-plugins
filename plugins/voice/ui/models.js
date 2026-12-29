@@ -92,6 +92,7 @@ window.VoiceModels = (() => {
       el("p", { textContent: and(m.languages.map(name)) }), el("p", { textContent: t("vm.model", { name: m.name, by: m.by, n: m.megabytes }) }),
       el("p", {}, `${t("vm.licence")}: ${m.licence} · `, link(m.licenceUrl)), el("p", {}, `${t("vm.source")}: `, link(m.source)))];
     const item = el("li", {}, el("div", { className: "vm-text" }, el("strong", { textContent: m.system ? t("vm.system") : short(m.languages) }), ...(m.system ? [el("small", { className: "pkm-muted", textContent: m.languages.length ? short(m.languages) : "" })] : []),
+      ...(m.rough ? [el("small", { className: "pkm-muted", textContent: t("vm.rough") })] : []),
       ...(failed ? [el("p", { className: "pkm-form-note err", role: "alert", textContent: t("vm.failed", { text: step.error?.code === "download" ? step.error.message?.[PKM.i18n.locale] ?? step.error.message?.en ?? "" : t("er.other") }) })] : []), ...details), el("div", { className: "vm-do" }, ...actions));
     item.dataset.model = m.id;
     return item;

@@ -11,9 +11,20 @@
   <script src="locales/zh-hans.js"></script>
   <style>
     body { margin: 0; height: 100dvh; }
-    .ca-page { height: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; min-height: 0; }
+    .ca-page { container: ca / inline-size; width: 100%; height: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; min-height: 0; }
     .ca-head { display: flex; align-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-m); flex-wrap: wrap; }
     .ca-head h1 { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--pkm-fs-l); overflow-wrap: anywhere; }
+    .ca-behind { display: flex; align-items: center; gap: var(--pkm-gap-s); min-width: 0; font-size: var(--pkm-fs-s); }
+    .ca-quiet { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 6px; border: 0; border-radius: var(--pkm-radius-s); background: transparent; color: var(--pkm-muted); font: inherit; cursor: pointer; }
+    .ca-quiet:hover, .ca-quiet[aria-expanded="true"] { background: var(--pkm-hover); color: var(--pkm-fg); }
+    .ca-quiet #setupName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24ch; }
+    .ca-quiet #setupMore, #clock, #usedText { white-space: nowrap; }
+    #member { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 20ch; }
+    #clock { font-variant-numeric: tabular-nums; }
+    .ca-used { position: relative; border-radius: var(--pkm-radius-s); cursor: default; }
+    .ca-tip { display: none; position: absolute; z-index: 60; top: calc(100% + 6px); inset-inline-end: 0; width: max-content; max-width: min(360px, 90vw); padding: var(--pkm-gap-s) var(--pkm-gap-m); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m, 6px); background: var(--pkm-raised); color: var(--pkm-fg); box-shadow: var(--pkm-shadow); white-space: pre-line; text-align: start; }
+    .ca-used:hover .ca-tip, .ca-used:focus .ca-tip { display: block; }
+    @container ca (max-width: 560px) { .ca-wide { display: none !important; } .ca-quiet #setupName { max-width: 16ch; } }
     .ca-stage { display: grid; justify-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) var(--pkm-gap-m); text-align: center; }
     .ca-stage p { margin: 0; max-width: 60ch; overflow-wrap: anywhere; }
     .ca-ring { --loud: 0; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; border: 3px solid var(--pkm-border); color: var(--pkm-muted); box-shadow: 0 0 0 calc(var(--loud) * 18px) var(--pkm-accent-soft); transition: box-shadow .1s, border-color .2s; }
@@ -54,7 +65,12 @@
     <header class="ca-head">
       <h1 id="title"></h1>
       <span id="live" class="pkm-chip ok" hidden><span class="codicon codicon-mic" aria-hidden="true"></span><span data-i18n="ca.mic.on"></span></span>
-      <span id="cost" class="pkm-muted"></span>
+      <span class="ca-behind">
+        <button id="setup" type="button" class="ca-quiet" aria-haspopup="menu" hidden><span id="setupName"></span><span id="setupMore" class="ca-wide"></span><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>
+        <span id="member" class="pkm-muted" hidden></span>
+        <span id="clock" class="pkm-muted"></span>
+        <span id="used" class="ca-used ca-wide pkm-muted" tabindex="0" aria-describedby="usedMore" hidden><span id="usedText"></span><span id="usedMore" class="ca-tip" role="tooltip"></span></span>
+      </span>
     </header>
     <section class="ca-stage">
       <div id="ring" class="ca-ring" data-state="off" aria-hidden="true"><span id="icon" class="codicon codicon-mic"></span></div>
