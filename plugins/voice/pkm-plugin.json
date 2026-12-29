@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.4.0-beta.3",
+  "version": "0.4.0-beta.4",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -287,6 +287,20 @@
               "en": "Nemotron 3.5 ASR Streaming by NVIDIA, OpenMDW-1.1. One model for many languages; in the languages of the other choices it makes more mistakes than they do. Needs about 1.2 GB of memory during a call.",
               "zh-hans": "NVIDIA 的 Nemotron 3.5 ASR Streaming，OpenMDW-1.1。一个模型听懂很多语言；其他选项已有的语言，它听错的更多。通话时约需 1.2 GB 内存。"
             }
+          },
+          {
+            "id": "qwen3-asr",
+            "title": {
+              "en": "Chinese and English with technical words (needs a graphics card)",
+              "zh-hans": "中英混合和技术词（需要显卡）"
+            },
+            "downloadBytes": 2487617600,
+            "diskBytes": 2530000000,
+            "seconds": 300,
+            "description": {
+              "en": "Qwen3-ASR 1.7B by Qwen (Alibaba Group), Apache-2.0. Makes far fewer mistakes, knows the names of your Chats, and works together with one of the choices above. Needs a graphics card with 4 GB of free memory.",
+              "zh-hans": "Qwen（阿里巴巴集团）的 Qwen3-ASR 1.7B，Apache-2.0。听错少得多，认识你的对话名称，与上面的某一项配合工作。需要显卡有 4 GB 空闲显存。"
+            }
           }
         ]
       }
@@ -409,8 +423,8 @@
     "assets/vox-m1.wav": "7eaa842fa15e7fba5833c18de6e2993efc16b80e3ca8b02fd5a6d9c4456e1b5a",
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
-    "dist/engine.js": "37e579c6b0337cbbdaad5ecca3804f89340df58365f71c025c786a470b47074f",
-    "dist/index.js": "a4c7f9f5351f9eba41f4323c6e086074ec165785d8398c9a179a3c3c7b8c2f4d",
+    "dist/engine.js": "4a8a9089fadd7a7c8c517d64cedf0aa1a7b028772bb459b9d94f3239e2bfb8d9",
+    "dist/index.js": "f1b824c1b60949768d2ace3ff03ff0ae0150f620419fe00dfb03e389fb57aa06",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
     "ui/app.js": "b70b6b392ce291747d5faf9d19a1b1e37ac3f078bdbccbc3e34f7e566b4f6c98",
     "ui/call-ask.js": "286f0082fff38a3ff6fea55452f30b7949d9e3527f8f490eda9a83034c59f666",
@@ -419,9 +433,9 @@
     "ui/call.html": "23051a122756025f63788a388e85e732608c6ca83d5e30e0cf0f8f1022b47b69",
     "ui/call.js": "702c85f7134f730e1aae0b91a246097eade69124be071334d45a7efeef06beeb",
     "ui/index.html": "d7625bb884f9e14d4f23cb8392d8cbc2e785f6e62236f1368aa9d6bef29b99a0",
-    "ui/locales/en.js": "d91a25a4fa92d2d218f2e7c0329e70b947c6e67ebfef4e48a5d0709aeaca3a42",
-    "ui/locales/zh-hans.js": "389b4b9ded95841b7aaa51f4df0324201759f0a8f1d2deb0f8a28d55e4dfdabf",
-    "ui/models.js": "6fbef8ccc7484ee9cea7ecab766e6a4295de1e9c1990d5a45123438e2ba88a0c",
+    "ui/locales/en.js": "55cabb3940c2d3ee346abc62be5b7e081e7ecb8a1fbced75ac19bd49e576c640",
+    "ui/locales/zh-hans.js": "a0e504340ecd9e46860344a724f2578174c2fcce4ca9044ab3e9a261770e2782",
+    "ui/models.js": "f7faff51f126b9457c36d5079e778d5db2b3bdb7803ea658ff59ab595f3c1dd0",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

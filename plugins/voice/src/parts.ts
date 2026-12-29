@@ -12,7 +12,7 @@ import type { Lang } from "./core/language.js";
 import type { Paths } from "./engine/main.js";
 
 export interface PartFile { name: string; url: string; bytes: number; sha256: string; /** A package (.tgz): these files are taken out of it, the package itself is not kept. */ unpack?: RegExp }
-export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "nemotron" | "tts" | "supertonic" | "natural" | "qwen3tts" | "voxcpm2"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
+export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "nemotron" | "tts" | "supertonic" | "natural" | "qwen3tts" | "voxcpm2" | "qwen3asr"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
 
 const hf = (repo: string, revision: string) => (name: string, bytes: number, sha256: string, from = name): PartFile => ({ name, bytes, sha256, url: `https://huggingface.co/${repo}/resolve/${revision}/${from}` });
 const RUNTIME = "2.0.4";
@@ -26,10 +26,12 @@ const RUNTIMES: Record<string, [bytes: number, sha256: string]> = {
 };
 /** Our own build of audio.cpp for the graphics card (`native/`), from this repository. */
 const NATURAL: Record<string, [bytes: number, sha256: string]> = {
-  "linux-x64": [13_886_499, "73127795584034f404ee9f9ab82507d35fb3a57b8b836727f12272f3a9b50779"],
-  "win-x64": [13_900_592, "292614502097068b74e43f6769d60e843d459f55fd6293262082e3a8ecd4bea6"],
+  "linux-x64": [14_174_229, "9e546406aa43fb7e2a34f2c419e395ca70e0b7b02c9a1b929d39600f0e3a6904"],
+  "win-x64": [14_188_814, "459f431d8f51dea35ad5ff264fe20339c7266175f0cd0ac8059ec699cb866670"],
 };
-export const NATURAL_VERSION = "1";
+export const NATURAL_VERSION = "2";
+/** The programs that can do it too: the first one can speak, but not listen. */
+const NATURAL_BEFORE = ["1"];
 const asr = hf("csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", "ce812cc05d858539a68dd42e86f4fd7a9ce1acf0");
 const sensevoice = hf("csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", "2365baeacb507f821a0c8120fcee3d484dba7a07");
 const parakeet = hf("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "1b9656b62082e659d631466eedad15e7fa75b2e0");
@@ -86,7 +88,9 @@ export function catalog(platform = platformOf()): Part[] {
     { id: "qwen3tts" as const, version: "1.7b-q8-2026-12-24", name: "Qwen3-TTS 1.7B CustomVoice (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", files: [
       gguf("model.gguf", 2_817_055_200, "c8ac3f94b6e73f137c0e7ecc9270bc8faec7a476ff799b87e48844d1d0987ac3", "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf")] },
     { id: "voxcpm2" as const, version: "q8-2026-12-24", name: "VoxCPM2 (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/openbmb/VoxCPM2", files: [
-      gguf("model.gguf", 2_955_007_488, "8df1faf274e1bdeedef1fd9ddd6aba6632536f66f2e080991d2352af35ceef72", "VoxCPM2-GGUF/voxcpm2-q8_0.gguf")] }] : []),
+      gguf("model.gguf", 2_955_007_488, "8df1faf274e1bdeedef1fd9ddd6aba6632536f66f2e080991d2352af35ceef72", "VoxCPM2-GGUF/voxcpm2-q8_0.gguf")] },
+    { id: "qwen3asr" as const, version: "1.7b-q8-2026-12-24", name: "Qwen3-ASR 1.7B (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B", files: [
+      gguf("model.gguf", 2_473_017_600, "3bc2462eca3a3a8f56abcd860d0943ffdc0546547dde55a9d08589607d6f3936", "Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf")] }] : []),
     { id: "vad", version: "silero-5", name: "Silero VAD", licence: "MIT", source: "https://github.com/snakers4/silero-vad", files: [
       silero("model.onnx", 2_243_022, "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808", "onnx/model.onnx")] },
   ];
@@ -94,7 +98,7 @@ export function catalog(platform = platformOf()): Part[] {
 export type Use = "voice" | "listen";
 /** A model the user can choose. The first of each use is the default. */
 export interface Model {
-  id: "x-asr" | "sense-voice" | "parakeet" | "nemotron" | "matcha" | "supertonic" | "qwen3-tts" | "voxcpm2"; use: Use;
+  id: "x-asr" | "sense-voice" | "parakeet" | "nemotron" | "qwen3-asr" | "matcha" | "supertonic" | "qwen3-tts" | "voxcpm2"; use: Use;
   /** What it understands or speaks, the most asked for first. */
   languages: Lang[];
   part: Part["id"]; by: string; licenceUrl: string;
@@ -113,6 +117,8 @@ export const MODELS: readonly Model[] = [
   // Only what NVIDIA calls ready without more training; Greek, Thai, Hebrew and others are in it, but not usable yet.
   { id: "nemotron", use: "listen", part: "nemotron", by: "NVIDIA", licenceUrl: "https://openmdw.ai/license/1-1/", rough: true,
     languages: ["ar", "hi", "tr", "vi", "nb", "en", "ja", "ko", "fr", "es", "de", "it", "pt", "ru", "nl", "uk", "zh", "pl", "sv", "cs", "da", "bg", "fi", "hr", "sk", "hu", "ro", "et"] },
+  // Reads the finished sentence again, for one of the others: they find the pauses, show the words at once and take over when the card is busy.
+  { id: "qwen3-asr", use: "listen", part: "qwen3asr", by: "Qwen, Alibaba Group", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en"], card: { family: "qwen3_asr", needMb: 3300, options: {} } },
   { id: "matcha", use: "voice", part: "tts", languages: ["zh", "en"], by: "dengcunqin", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
   { id: "supertonic", use: "voice", part: "supertonic", by: "Supertone", licenceUrl: "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE", limits: true,
     languages: ["ja", "ko", "fr", "es", "de", "en", "it", "pt", "ru", "ar", "hi", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "tr", "vi", "id"] },
@@ -135,9 +141,18 @@ export function pathsFor(ctx: PluginContext, m: Model): Paths | null {
 }
 /** The program and the weights of a voice for the graphics card, when both are there. */
 export function naturalFor(ctx: PluginContext, m: Model): { program: string; model: string } | null {
-  const parts = partsOf(m), own = parts.find(p => p.id === m.part), program = parts.find(p => p.id === "natural");
-  return m.card && own && program && installed(ctx, own) && installed(ctx, program) ? { program: programIn(ctx, program), model: path.join(folderOf(ctx, own), "model.gguf") } : null;
+  const own = partsOf(m).find(p => p.id === m.part), program = programFor(ctx, m);
+  return m.card && own && program && installed(ctx, own) ? { program, model: path.join(folderOf(ctx, own), "model.gguf") } : null;
 }
+/** The program for it that is here. */
+export function programFor(ctx: PluginContext, m: Model): string | null {
+  const now = partsOf(m).find(p => p.id === "natural");
+  if (!now) return null;
+  const all = [now, ...(m.use === "voice" ? NATURAL_BEFORE.map(v => ({ ...now, version: now.version.replace(/^\d+/, v) })) : [])], here = all.find(p => installed(ctx, p));
+  return here ? programIn(ctx, here) : null;
+}
+/** What has to be fetched for it. */
+export const missingFor = (ctx: PluginContext, m: Model, parts = partsOf(m)) => parts.filter(p => p.id === "natural" ? !programFor(ctx, m) : !installed(ctx, p));
 export const programIn = (ctx: PluginContext, program: Part) => path.join(folderOf(ctx, program), process.platform === "win32" ? "pkm-natural.exe" : "pkm-natural");
 /** Whether everything of this model is there. */
 export const complete = (ctx: PluginContext, m: Model) => m.card ? !!naturalFor(ctx, m) : !!pathsFor(ctx, m);
@@ -230,14 +245,14 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
 /** Older versions of the parts, after a newer one is there. */
 function sweep(ctx: PluginContext, parts: Part[]) {
   const keep = new Set(parts.map(p => path.basename(folderOf(ctx, p))));
-  for (const name of fs.readdirSync(home(ctx))) if (!keep.has(name) && parts.some(p => name.startsWith(`${p.id}-`))) fs.rmSync(path.join(home(ctx), name), { recursive: true, force: true });
+  for (const name of fs.readdirSync(home(ctx))) if (!keep.has(name) && parts.some(p => name.startsWith(`${p.id}-`))) try { fs.rmSync(path.join(home(ctx), name), { recursive: true, force: true }); } catch { /* A program of it still runs (Windows): the next time. */ }
 }
 /** Removes what only this model needs. */
 export async function remove(ctx: PluginContext, m: Model): Promise<void> {
   const others = MODELS.filter(x => x !== m && complete(ctx, x)).flatMap(x => partsOf(x).map(p => p.id));
-  for (const part of partsOf(m)) {
+  for (const part of partsOf(m)) for (const name of fs.existsSync(home(ctx)) ? fs.readdirSync(home(ctx)).filter(n => n.startsWith(`${part.id}-`)) : []) {
     if (others.includes(part.id)) continue;
-    const folder = folderOf(ctx, part);
+    const folder = path.join(home(ctx), name);
     await ctx.call("pkm.gc", "release", { path: `voice/${path.basename(folder)}` }).catch(() => undefined);
     // On Windows a file is locked until the process that had it is really gone.
     fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

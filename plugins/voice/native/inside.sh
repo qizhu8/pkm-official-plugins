@@ -28,7 +28,7 @@ T
   cmake -G Ninja -S /pkm -B "$b/make" -DCMAKE_TOOLCHAIN_FILE="$b/toolchain.cmake" -DCMAKE_BUILD_TYPE=Release -DAUDIOCPP=/src -DUTF8_RESOURCE="$b/utf8.res" \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--gc-sections" \
     -DVulkan_INCLUDE_DIR="$b/include" -DVulkan_LIBRARY="$vulkan" -DVulkan_GLSLC_EXECUTABLE=/usr/bin/glslc \
-    -DAUDIOCPP_VERSION=0.9.9 -DAUDIOCPP_DEPLOYMENT_BUILD=ON -DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS="qwen3_tts;voxcpm2" \
+    -DAUDIOCPP_VERSION=0.9.9 -DAUDIOCPP_DEPLOYMENT_BUILD=ON -DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS="${MODELS:-qwen3_tts;voxcpm2;qwen3_asr}" \
     -DENGINE_ENABLE_VULKAN=ON -DENGINE_ENABLE_CUDA=OFF -DENGINE_ENABLE_OPENMP=OFF -DGGML_OPENMP=OFF -DENGINE_ENABLE_NATIVE_CPU=OFF -DENGINE_ENABLE_LLAMAFILE=ON \
     -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF > "$b/cmake.log" 2>&1 || { tail -40 "$b/cmake.log"; exit 1; }
   nice -n 10 ninja -C "$b/make" -j "$JOBS" pkm-natural > "$b/ninja.log" 2>&1 || { grep -E 'error|undefined|FAILED' "$b/ninja.log" | head -60; exit 1; }

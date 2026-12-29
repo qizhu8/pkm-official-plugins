@@ -36,8 +36,8 @@ export async function permitted(ctx: PluginContext, platform = process.platform)
   } catch { return { available: false, granted: false }; }
 }
 /** The user's click on this voice is the yes; without a click PKM's kernel refuses. */
-export async function ask(ctx: PluginContext): Promise<boolean> {
-  try { return (await ctx.call<any>("pkm.permissions", "request", { devices: ["gpu"], reason: "Speak with a natural voice on the graphics card" })).granted === true; } catch { return false; }
+export async function ask(ctx: PluginContext, listens = false): Promise<boolean> {
+  try { return (await ctx.call<any>("pkm.permissions", "request", { devices: ["gpu"], reason: listens ? "Understand you better with the graphics card" : "Speak with a natural voice on the graphics card" })).granted === true; } catch { return false; }
 }
 
 export function parseSmi(text: string): Card[] {

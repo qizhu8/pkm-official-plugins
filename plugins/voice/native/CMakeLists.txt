@@ -1,4 +1,4 @@
-# pkm-natural: audio.cpp with two models (Qwen3-TTS, VoxCPM2) and Vulkan, as one program that talks over stdin and stdout.
+# pkm-natural: audio.cpp with the models of inside.sh and Vulkan, as one program that talks over stdin and stdout.
 cmake_minimum_required(VERSION 3.24)
 project(pkm_natural LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)

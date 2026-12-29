@@ -321,6 +321,7 @@ test("the model behind the call: seen at the top, changed by a click in the midd
   // Said aloud or typed, a wish changes nothing: that is for the click.
   await say("Use the model fake-1 with a context of 32k"); await page.locator(".pkm-message", { hasText: "Good." }).waitFor();
   assert.deepEqual(await setting(), ["fake-big", 200_000]);
+  await page.locator("#usedText", { hasText: "11.9k tokens" }).waitFor();
   await page.locator("#used").focus();
   await shot(page, "call-used");
   await page.setViewportSize({ width: 340, height: 640 });

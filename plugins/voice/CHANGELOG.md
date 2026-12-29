@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0-beta.4
+
+**PKM understands Chinese with English technical words far better**
+- **Settings › Voice › Better at Chinese with English words** (computers with a graphics card, 4 GB of its memory free; 2.5 GB to fetch). Technical words were wrong in
+  4 of 100 instead of 41, all words in 3 of 100 instead of 14 (60 test sentences; with noise 15 instead of 56, and 5 instead of 19). It knows the names of your Chats, their
+  folders and rooms. It works together with the recognizer you have: that one shows the words at once and takes over when the card is busy, so no sentence is lost.
+- **Numbers are digits**: "端口三七零一零" is 端口37010, "五点一点四六" is 5.1.46, "百分之三十五" is 35%. With every recognizer.
+- Known words are put right with every recognizer: "coppi" is Copilot, "dbu" is debug, "P P M" is PKM. Never an absurd word where a known one sounds the same.
+- What a model writes for the machine by mistake (tool-call syntax) is not read aloud any more, and not shown on the call page.
+- Nothing you say leaves your computer, as before.
+
 ## 0.4.0-beta.3
 
 **Speak instead of type**

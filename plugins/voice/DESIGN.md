@@ -479,6 +479,38 @@ a call, and keeps nothing. The page gives the way out for each refusal: the site
 error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
 there (both models share the runtime); it asks only when the size grew by more than 20 MB and a tenth.
 
+## Chinese with English technical words
+
+A first real call: "agent" became "A片", "PKM" became "PPM", "37010" became "3系010". Measured with 60 new sentences full of such words (`bench/ear/sents.py`), each by two of nine
+voices, one clean, one 1.2 times as fast, in a room, with people and a fan 12 dB below; and 120 recordings of people (40 mixed, 40 Chinese, 40 English). Errors in %; a character,
+an English word or a number each count once; "terms" are the 131 technical words, 81 of them known to PKM.
+
+| | clean: words, terms | noise: words, terms | people: mixed, zh, en | per sentence | memory | licence |
+| --- | --- | --- | --- | --- | --- | --- |
+| SenseVoice (what he had) | 13.6, 40.5 | 19.4, 55.7 | 17.8, 4.5, 5.5 | 0.17 s, processor | 0.4 GB | FunASR 1.1 |
+| X-ASR (PKM's default) | 8.0, 16.8 | 13.0, 34.4 | 11.9, 4.4, 5.3 | 0.13 s, processor | 0.5 GB | Apache-2.0 |
+| the same with hot words | 7.4, 16.0 | 12.2, 30.5 | 12.3, 4.5, 5.2 | 0.17 s | 0.5 GB | |
+| FireRedASR2 AED | 9.1, 26.0 | 15.0, 38.2 | 12.6, 3.8, 6.1 | 2.0 s, processor | 1.8 GB | Apache-2.0 |
+| Fun-ASR-Nano | 8.0, 16.8 | 13.7, 35.9 | 15.2, 3.1, 3.7 | 0.17 s | 1.5 GB card | Apache-2.0 |
+| Whisper large-v3-turbo, with the words as prompt | 7.9, 17.6 | 28.0, 30.5 | 13.7, 4.8, 3.0 | 0.11 s | 2.1 GB card | MIT |
+| Cohere Transcribe 2.0 (takes no words) | 7.4, 15.3 | 10.2, 26.0 | 10.0, 3.2, 2.5 | 0.07 s | 2.4 GB card | Apache-2.0 |
+| Qwen3-ASR 0.6B, told the words as a list | 5.9, 9.2 | 23.8, 33.6 | 15.4, 3.5, 3.9 | 0.16 s | 1.9 GB card | Apache-2.0 |
+| Qwen3-ASR 1.7B | 6.5, 9.2 | 10.5, 23.7 | 11.9, 2.7, 2.4 | 0.21 s | 3.1 GB card | Apache-2.0 |
+| the same, told the words as a sentence | 3.6, 5.3 | 6.3, 14.5 | 11.8, 3.0, 3.0 | 0.25 s | 3.3 GB card | |
+| **PKM with it, through the kernel, with the rules below** | **2.9, 3.8** | **5.4, 14.5** | 11.8, 2.9, 2.5 | none after the pause | | |
+
+Not measured: FireRedAudio and Ming 3.0 Audio (14 GB), dots.scribe-mini (writes meetings with speakers), VibeVoice ASR 1.5B (32 % wrong this way), Confucius4-R2T2 (its licence has conditions).
+The voices are synthetic, and some words are said wrongly by them: every recognizer has the same clips, but the numbers of a person will differ.
+
+- **Two together.** The light recognizer finds the pauses and shows the words. The finished sentence goes to the card early in the pause (after 220 ms), so its text is there when the
+  pause is long enough. It has 1.5 s; then, or when the card is busy or gone, the light one's text counts (`src/natural/ear.ts`).
+- **The words as a sentence**, not as a list: from a bare list the model once wrote the whole list instead of what was said. That is also noticed, and read again without.
+- **Told that it is Chinese** when the light one heard Chinese: else it sometimes translated a sentence with many English words.
+- **A yes** counts only when both read the same: 78 of 85 short answers, 79 with X-ASR alone.
+- **Rules after every recognizer**: `core/digits.ts` (numbers), `core/terms.ts` (known words). A word is changed only to a known one and only where what stands there is no
+  word (`neighbours.ts` has the real words that look alike) or is in a short list of what was really heard.
+- The program warms up with a recorded sentence: with silence the card's driver translated only a part, and the first thing he said waited four seconds.
+
 ## The call with the manager
 
 PKM's Manager (PKM Chat, `docs/manager.md`) is who he talks to. It is a Chat, so the call stays as it is; `src/manager.ts`, `src/core/readback.ts` and
