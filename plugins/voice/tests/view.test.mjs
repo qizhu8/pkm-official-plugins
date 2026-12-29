@@ -45,9 +45,9 @@ for (const [name, state, locale, width, where] of [["server", STATES.server, "en
 const partners = { chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }], rooms: [{ id: "r1", name: "Design", members: [{ name: "Bob", agent: false }, { name: "Ada", agent: true }] }] };
 for (const [width, locale] of [[900, "en-US"], [340, "zh-CN"]])
   test(`Talk, ${width} px: whom to call, and who answers aloud in a room; the address when PKM cannot open the browser`, { skip: needsBrowser }, async t => {
-    const calls = [], page = await openView(t, ui, { width, locale, file: "talk.html", capability: (_c, method, args) => { calls.push([method, args]); return method === "call.partners" ? partners : method === "call.open" ? { url: "http://127.0.0.1:47880/#c=abc" } : { active: null, last: { name: "Diary", seconds: 75, usage: width > 600 ? { credits: 1.234 } : null }, listen: listening.listen }; } });
+    const calls = [], page = await openView(t, ui, { width, locale, file: "talk.html", capability: (_c, method, args) => { calls.push([method, args]); return method === "call.partners" ? partners : method === "call.open" ? { url: "http://127.0.0.1:47880/#c=abc" } : { active: null, last: { name: "Diary", seconds: 75, usage: width > 600 ? { call: { credits: 1.234 } } : null }, listen: listening.listen }; } });
     await page.locator("#last", { hasText: "1:15" }).waitFor();
-    assert.equal(await page.locator("#last").innerText(), width > 600 ? "Last call: Diary, 1:15, 1.23 Copilot credits." : "上次通话：Diary，1:15。", "credits when they are known, never tokens");
+    assert.equal(await page.locator("#last").innerText(), width > 600 ? "Last call: Diary, 1:15, 1.23 Copilot credits." : "上次通话：Diary，1:15。", "credits when they are known");
     assert.equal(await page.locator("#memberRow").isVisible(), false);
     await page.locator("#who").selectOption("room:r1");
     assert.equal(await page.locator("#member").inputValue(), "Ada", "an agent answers, not a person");

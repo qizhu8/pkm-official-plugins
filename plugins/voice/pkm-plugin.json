@@ -341,22 +341,22 @@
   },
   "files": {
     "dist/engine.js": "224c790a21bbdbe09f5c564389ed04268acefd968d57e0d01aad86d41c955c05",
-    "dist/index.js": "73a73b975676705ca6961ba4124073de7a9d7008b97cc9eaa033fd03d3a68f7e",
+    "dist/index.js": "1daf180616d1c618dd656d5bb2429820c2b3f480f8bd35bce50ab0c13409f9b4",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
     "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
-    "ui/call.html": "b4da55588be8ebd198ab6790b4a52fbbd4ec70ab7f386c2830231f587a3b88b7",
-    "ui/call.js": "5e0362f854843cca44bce5e2f425b9a1fe77d6e9d1600d16f0dc29c03ac95f1c",
+    "ui/call.html": "2c64dc501b35dc76af5d328810c3f30057e9f236de78f5215efb75982af314da",
+    "ui/call.js": "f73dba359572e96625ba6339d772f882be25d6cab71abf382f6e354d4e8f5e54",
     "ui/index.html": "70145e20847944f5ede78b7570ff476c1d115600226393d6b9fc3895cc743024",
-    "ui/locales/en.js": "498539bba59be5b25aa69188ce8400feb9d7b7a609d7f3f7f7719a2098def888",
-    "ui/locales/zh-hans.js": "fe63882085374a4e965b848d2d757b19fcc429f8926256231b8b86f5bbfbdcb9",
+    "ui/locales/en.js": "d5167c4c27f058f0d88e38a014e47d2a9b688921577a1ac5ac544b2deaf444d7",
+    "ui/locales/zh-hans.js": "a312984a04b2e449fd48ad17a11a022a0072b0e91933a7d80a83f15416d9d29e",
     "ui/models.js": "a640f378d520fa59f8ac269822d234422eb5a2cb311de242499606c457f28c04",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
     "ui/talk.html": "139daf0b33ce1c8e3261dec7c215cf9dd9cf6e0c9c811821d38d2c4ee4d1e005",
-    "ui/talk.js": "f569b8e258c53141dcfd2223802494c809b769dc4585315d5879d2ad42bb6406"
+    "ui/talk.js": "deb4079e12a70cb1d3baf896134ed677a614208b99a6ef6eb4d386871e0fa6d6"
   }
 }

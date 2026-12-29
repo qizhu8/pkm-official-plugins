@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { Brain, type Wanted } from "./brain.js";
 import { Call, delays, type CallPage, type CallTools, type Mode } from "./call.js";
 import type { Ear } from "./engine/client.js";
 import { encode } from "./engine/frames.js";
@@ -33,8 +34,8 @@ export function lookOf(raw: unknown): Look {
   for (const [k, v] of Object.entries(r.vars ?? {}).slice(0, 400)) if (/^--(?:vscode|pkm)-[\w-]{1,80}$/.test(k) && typeof v === "string" && /^[#\w(),.%"' /-]{1,160}$/.test(v) && !/url\(/i.test(v)) vars[k] = v;
   return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
 }
-interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean }
-export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; takeBackMs?: number; holdMs?: number }
+interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean; /** The model behind it; a room has none of its own. */ brain?: Brain }
+export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number }
 
 /** One sentence to try the microphone with: its words go back to the page while it is spoken, as in a call, and nothing is kept. */
 class Try {
@@ -72,6 +73,8 @@ export class Calls {
   private server: { port: number; close(): Promise<void> } | null = null;
   private opening: Promise<{ port: number }> | null = null;
   private socket: WsConnection | null = null;
+  /** The page that has the call now. */
+  private page: CallPage | null = null;
   private away: NodeJS.Timeout | null = null;
   private rest: NodeJS.Timeout | null = null;
   private starting = false;
@@ -84,7 +87,8 @@ export class Calls {
   async open(target: Target | null, name: string, look: Look, locale: string): Promise<{ url: string }> {
     const { port } = await this.listen();
     const code = randomBytes(24).toString("base64url");
-    this.ticket = { code, session: randomBytes(24).toString("base64url"), target, name, look, locale, until: Date.now() + TICKET_MS, used: false };
+    const t: Ticket = this.ticket = { code, session: randomBytes(24).toString("base64url"), target, name, look, locale, until: Date.now() + TICKET_MS, used: false };
+    if (target?.kind === "chat") t.brain = new Brain(this.ctx, () => t.target?.kind === "chat" ? t.target.id : undefined, this.deps.wanted);
     this.restSoon(TICKET_MS + REST_MS);
     return { url: `http://127.0.0.1:${port}/#c=${code}` };
   }
@@ -162,7 +166,15 @@ export class Calls {
     if (this.active && this.session !== t.session) await this.hangUp();
     this.deps.warm();
     page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
+    this.page = page;
+    void this.tellSetup(t);
     if (this.active && !this.active.ended) this.active.attach(page);
+  }
+  /** Which model is behind the call, or who in a room. A Chat plugin that cannot tell leaves the page without it. */
+  private async tellSetup(t: Ticket) {
+    const callee = this.active?.callee;
+    if (t.target?.kind === "room") return this.page?.send({ t: "setup", member: callee instanceof RoomCallee ? callee.member : t.target.member ?? "" });
+    try { if (t.brain) this.page?.send({ t: "setup", ...await t.brain.setup() }); } catch (error) { this.ctx.log.warn(`the model of a call: ${(error as Error).message}`); }
   }
   private async message(t: Ticket, page: CallPage, m: Record<string, any>) {
     const call = this.active;
@@ -176,6 +188,12 @@ export class Calls {
       case "played": return call?.played(String(m.id));
       case "stop": return call?.hush();
       case "take-back": return call?.takeBack();
+      case "choices": return void page.send({ t: "choices", ...(t.brain ? await t.brain.choices().catch(() => ({ models: [], sizes: [] })) : { models: [], sizes: [] }) });
+      // Only this message changes the model: the page has the user's session, and no word that is heard comes here.
+      case "choose":
+        if (!t.brain) return;
+        try { await t.brain.choose(m); } catch (error) { this.ctx.log.warn(`choosing a model: ${(error as Error).message}`); page.send({ t: "problem", reason: "model" }); }
+        return this.tellSetup(t);
       case "end": return this.hangUp();
     }
   }
@@ -184,8 +202,8 @@ export class Calls {
     this.starting = true;
     try {
       await this.active?.end();
-      const callee: Callee = t.target.kind === "chat" ? await ChatCallee.open(this.ctx, t.target.id, t.name) : await RoomCallee.open(this.ctx, t.target);
-      const call: Call = this.active = new Call(callee, this.deps.tools(), { takeBackMs: this.deps.takeBackMs, holdMs: this.deps.holdMs, log: line => this.ctx.log.warn(`a call: ${line}`), onEnd: () => {
+      const callee: Callee = t.target.kind === "chat" ? await ChatCallee.open(this.ctx, t.target.id, t.name, () => t.brain!.forNew()) : await RoomCallee.open(this.ctx, t.target);
+      const call: Call = this.active = new Call(callee, this.deps.tools(), { takeBackMs: this.deps.takeBackMs, holdMs: this.deps.holdMs, log: line => this.ctx.log.warn(`a call: ${line}`), onAnswer: () => void this.tellSetup(t), onEnd: () => {
         clearTimeout(longest);
         if (this.active === call) this.active = null;
         this.last = { name: callee.name, seconds: call.seconds, usage: call.usage, delays: delays(call.timings) };
@@ -198,6 +216,7 @@ export class Calls {
       if (callee instanceof ChatCallee) { t.target = { kind: "chat", id: callee.id }; t.name = callee.name; }
       await call.start(mode);
       if (!call.ended) call.attach(page);
+      void this.tellSetup(t);
       this.changed();
     } catch (error) {
       this.ctx.log.warn(`a call could not begin: ${(error as Error).message}`);

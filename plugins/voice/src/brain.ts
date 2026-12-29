@@ -1,0 +1,104 @@
+/**
+ * The model behind a call: which one answers, how much of the conversation it sees, how full that is. Read from PKM Chat and
+ * set there, so it is the Chat's own setting, also after the call. Only the user's page asks for a change (`calls.ts`).
+ */
+import type { PluginContext } from "@pkm/sdk";
+
+export interface Key { provider: string; id: string }
+/** What the user chose last, for the next new Chat. `context` is missing when it is all the model can. */
+export interface Wanted { model: Key | null; context?: number }
+export type Cost = { kind: "included" } | { kind: "times"; n: number } | { kind: "metered"; input: number; output: number; currency: string };
+export interface Choice { /** Null: PKM's Auto. */ key: Key | null; label: string; source: string; context: number | null; cost?: Cost; /** Known to cost more than the one in use. */ more?: boolean; inUse: boolean }
+export interface Setup {
+  model: Key | null; /** Of Auto: the model it takes now. */ label: string;
+  /** The model's own: PKM Chat has no setting for it. */
+  effort?: string;
+  context: number | null; most: number | null; /** What the last answer sent to the model; `about`: PKM's estimate. */ used: number | null; about?: boolean;
+}
+const SIZES = [32_000, 64_000, 128_000, 200_000, 400_000, 1_000_000];
+const FRESH_MS = 60_000;
+/** Smaller than this and PKM's own instructions hardly fit. */
+const LEAST = 16_000;
+
+interface Info { id: string; label?: string; contextWindow?: number; status?: string; capabilities?: { tools?: boolean; embeddings?: boolean; reasoning?: { default?: string | null } | null }; pricing?: { tier?: string; multiplier?: number; inputPerMillion?: number; outputPerMillion?: number; currency?: string } }
+interface Source { provider: string; models: Info[]; error?: unknown; description?: { label?: string; auth?: string; setup?: { state?: string } } }
+interface Known { list: Array<{ key: Key; source: string; info: Info }>; auto: Key | null; preferred: Key | null }
+const same = (a: Key | null | undefined, b: Key | null | undefined) => !!a && !!b && a.provider === b.provider && a.id === b.id;
+const positive = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+
+function costOf(info: Info): Cost | undefined {
+  const p = info.pricing;
+  if (positive(p?.inputPerMillion)) return { kind: "metered", input: p.inputPerMillion, output: p.outputPerMillion ?? 0, currency: p.currency ?? "USD" };
+  if (p?.tier === "included") return { kind: "included" };
+  return positive(p?.multiplier) ? { kind: "times", n: p.multiplier } : undefined;
+}
+/** Only what can be compared: a multiplier with a multiplier, a price with a price. */
+export function dearer(a: Cost | undefined, b: Cost | undefined): boolean {
+  if (!a || !b || a.kind === "included") return false;
+  if (b.kind === "included") return true;
+  if (a.kind === "times") return b.kind === "times" && a.n > b.n;
+  return b.kind === "metered" && a.currency === b.currency && a.input + a.output > b.input + b.output;
+}
+
+export class Brain {
+  private known: { at: number; what: Promise<Known> } | null = null;
+  constructor(private readonly ctx: PluginContext, private readonly chat: () => string | undefined, private readonly wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }) {}
+
+  private models(): Promise<Known> {
+    if (this.known && Date.now() - this.known.at < FRESH_MS) return this.known.what;
+    const what = this.ctx.call<any>("pkm.chat", "models", {}, { deadlineMs: 20_000 }).then((r): Known => ({
+      list: (r.providers as Source[]).filter(p => !p.error && p.description?.auth !== "missing" && (!p.description?.setup || p.description.setup.state === "ready"))
+        .flatMap(p => p.models.filter(m => m.capabilities?.tools !== false && !m.capabilities?.embeddings && (!m.status || m.status === "active" || m.status === "unknown")).map(info => ({ key: { provider: p.provider, id: info.id }, source: p.description?.label ?? p.provider, info }))),
+      auto: r.auto ?? null, preferred: r.preferred ?? null }));
+    this.known = { at: Date.now(), what };
+    what.catch(() => { this.known = null; });
+    return what;
+  }
+  /** The Chat's own choice; before there is a Chat, what the new one will get. */
+  private async now(): Promise<{ model: Key | null; context?: number; used: number | null; about?: boolean }> {
+    const id = this.chat();
+    if (!id) return { ...await this.forNew(), used: null };
+    const [{ chat }, spent] = await Promise.all([this.ctx.call<any>("pkm.chat", "get", { chatId: id, light: true }), this.ctx.call<any>("pkm.chat", "performance", { chatId: id }).catch(() => null)]);
+    // An answer with tools asks the model several times: the last time says how full it is.
+    const last = (spent?.replies as any[] | undefined)?.findLast(r => r.rounds?.length)?.rounds.at(-1), real = last?.inputTokens;
+    return { model: chat.model?.provider && chat.model.id ? { provider: chat.model.provider, id: chat.model.id } : null, ...(positive(chat.contextWindow) ? { context: chat.contextWindow } : {}),
+      ...(positive(real) ? { used: real } : positive(last?.estimatedInputTokens) ? { used: last.estimatedInputTokens, about: true } : { used: null }) };
+  }
+  /** What a new Chat of a call begins with: the last choice here, else the last one in PKM Chat. */
+  async forNew(): Promise<Wanted> {
+    const w = this.wanted.get(), k = await this.models();
+    if (w && (!w.model || k.list.some(m => same(m.key, w.model)))) return w;
+    return { model: k.preferred && k.list.some(m => same(m.key, k.preferred)) ? k.preferred : null };
+  }
+  async setup(): Promise<Setup> {
+    const [now, k] = await Promise.all([this.now(), this.models()]), key = now.model ?? k.auto, info = k.list.find(m => same(m.key, key))?.info, most = positive(info?.contextWindow) ? info.contextWindow : null;
+    return { model: now.model, label: info?.label ?? key?.id ?? "", ...(info?.capabilities?.reasoning?.default ? { effort: info.capabilities.reasoning.default } : {}),
+      context: now.context ?? most, most, used: now.used, ...(now.about ? { about: true } : {}) };
+  }
+  async choices(): Promise<{ models: Choice[]; sizes: number[]; setup: Setup }> {
+    const [setup, k] = await Promise.all([this.setup(), this.models()]), costNow = k.list.find(m => same(m.key, setup.model ?? k.auto)), before = costNow && costOf(costNow.info);
+    const row = (key: Key | null, label: string, source: string, info: Info | undefined): Choice => { const cost = info && costOf(info); return { key, label, source, context: info?.contextWindow ?? null, ...(cost ? { cost } : {}), ...(dearer(cost, before) ? { more: true } : {}), inUse: key ? same(key, setup.model) : !setup.model }; };
+    const auto = k.list.find(m => same(m.key, k.auto));
+    return { setup, models: [...(auto ? [row(null, auto.info.label ?? auto.key.id, auto.source, auto.info)] : []), ...k.list.map(m => row(m.key, m.info.label ?? m.key.id, m.source, m.info))],
+      sizes: setup.most ? [...SIZES.filter(n => n < setup.most! * 0.95), setup.most] : [] };
+  }
+  /** The user's click. It counts from the next answer. */
+  async choose(p: { model?: unknown; context?: unknown }): Promise<void> {
+    const k = await this.models(), now = await this.now(), windowOf = (key: Key | null) => k.list.find(m => same(m.key, key ?? k.auto))?.info.contextWindow ?? null, before = windowOf(now.model), change: { model?: Key | null; contextWindow?: number } = {};
+    if (p.model !== undefined) {
+      const raw = p.model as Partial<Key> | null, model = raw === null ? null : k.list.find(m => m.key.provider === raw.provider && m.key.id === raw.id)?.key;
+      if (model === undefined) throw new Error("This model is not there any more.");
+      change.model = model;
+    }
+    const model = change.model === undefined ? now.model : change.model, most = windowOf(model);
+    if (p.context !== undefined) {
+      const n = Math.floor(Number(p.context));
+      if (!(n >= LEAST) || most && n > most) throw new Error("This model cannot see that much.");
+      change.contextWindow = n;
+    // "All it can" stays all the next model can, and nothing is more than that.
+    } else if (now.context && most && (now.context > most || now.context === before)) change.contextWindow = most;
+    const context = change.contextWindow ?? now.context, id = this.chat();
+    if (id) await this.ctx.call("pkm.chat", "configure", { chatId: id, ...change });
+    await this.wanted.set({ model, ...(context && context !== most ? { context } : {}) });
+  }
+}

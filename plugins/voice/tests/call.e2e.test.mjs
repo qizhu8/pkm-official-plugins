@@ -29,6 +29,10 @@ async function world(t) {
   for (const f of ["dist", "ui", "package.json", "pkm-plugin.json"]) fs.cpSync(path.join(here, f), path.join(copy, f), { recursive: true });
   fs.copyFileSync(path.join(here, "tests/support/fake-engine.mjs"), path.join(copy, "dist/engine.js"));
   fs.cpSync(path.join(pkmRepo, "plugins/chat/tests/fixtures/fake-model"), model, { recursive: true });
+  // A second model: bigger, dearer, with a thinking effort.
+  const source = path.join(model, "index.mjs"), one = 'pricing: { tier: "included" } }] }', code = fs.readFileSync(source, "utf8");
+  assert.ok(code.includes(one));
+  fs.writeFileSync(source, code.replace(one, 'pricing: { tier: "included" } }, { id: "fake-big", label: "Fake Opus 5.6", contextWindow: 1000000, maxOutputTokens: 1024, status: "active", capabilities: { tools: true, vision: true, reasoning: { efforts: ["low", "high"], default: "high" } }, pricing: { tier: "premium", multiplier: 10 } }] }'));
   fs.cpSync(path.join(pkmRepo, "plugins/chat/tests/fixtures/fake-tools"), tools, { recursive: true });
   pin(copy); pin(model); pin(tools);
   const k = await startKernel(root, ["--dev", "--http", "127.0.0.1:0", "--ui", uiShell]);
@@ -99,7 +103,7 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   await page.locator("#state", { hasText: "Speaking" }).waitFor();
   await shot(page, "call-speaking");
   await page.locator(".pkm-message", { hasText: "bring the plan" }).waitFor();
-  await until("length and credits", async () => /0:\d\d · 0\.42 Copilot credits/.test(await page.locator("#cost").innerText()));
+  await until("length, tokens and credits", async () => /^0:\d\d$/.test(await page.locator("#clock").innerText()) && await page.locator("#usedText").innerText() === "920 tokens · 0.42 credits");
   await page.getByText("Hold the button and talk").waitFor();
   const asked = (await cap("pkm.chat", "get", { chatId: chat.id })).messages.filter(m => m.role === "user");
   if (native) assert.deepEqual(asked.map(m => [m.content, m.inputOrigin, m.spoken]), [["When is the meeting?", "local-user", true]]);
@@ -176,6 +180,8 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
     await third.goto((await cap("pkm.voice", "call.open", { target: { kind: "room", id: room.id, member: "Ada" }, locale: "en" })).url);
     await third.getByRole("button", { name: "Start talking" }).click();
     await third.getByText("Hold the button and talk").waitFor();
+    await third.locator("#member", { hasText: "Ada" }).waitFor();
+    assert.equal(await third.locator("#setup").isVisible(), false, "a member has a model of its own");
     await third.locator("#text").fill("Ada, how are you?"); await third.keyboard.press("Enter");
     const answer = await until("the answer to approve", async () => (await pending()).find(a => JSON.stringify(a).includes("all is well")), 60_000);
     await third.getByText("This needs your click").waitFor();
@@ -195,6 +201,68 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
     assert.equal(await count(), before + 1);
     await third.close(); await fourth.close();
   } else await second.close();
+  assert.deepEqual(errors, []);
+});
+
+test("the model behind the call: seen at the top, changed by a click in the middle of a call, kept in the Chat and for the next new one", { skip, timeout: 180_000 }, async t => {
+  const { k, cap, script, chat, page, context, errors } = await world(t), used = async () => (await k.call("commands.invoke", { plugin: "example.model", command: "calls", args: {} })).calls?.map(c => c.model);
+  const say = async words => { await page.locator("#text").fill(words); await page.keyboard.press("Enter"); }, setting = async () => { const { model, contextWindow } = (await cap("pkm.chat", "get", { chatId: chat.id, light: true })).chat; return [model?.id, contextWindow]; };
+  await script([{ content: "It is at three.", usage: { inputTokens: 5760, outputTokens: 40, cachedInputTokens: 1000 } }, { content: "At four.", usage: { inputTokens: 6000, outputTokens: 40, copilotNanoAiu: 800_000_000 } }, { content: "Good." }]);
+  await page.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, locale: "en" })).url);
+  await page.locator("#setup", { hasText: "Fake model" }).waitFor();
+  assert.equal(await page.locator("#setupMore").innerText(), "· Context 32k");
+  await page.getByRole("button", { name: "Start talking" }).click();
+  await say("When is it?");
+  await page.locator("#usedText", { hasText: /^5\.8k tokens$/ }).waitFor();
+  await page.locator("#used").focus();
+  await page.getByRole("tooltip").getByText("The credits of this call are not known").waitFor();
+  await page.locator("#setup").click();
+  await page.getByRole("menuitem", { name: /^Context 32k.*18 % full now/ }).waitFor();
+  await page.getByRole("menuitem", { name: /^Model: Fake model/ }).click();
+  const big = page.getByRole("menuitemcheckbox", { name: /Fake Opus 5\.6/ });
+  assert.match(await big.innerText(), /Context 1M · cost ×10 · costs more than now/);
+  await shot(page, "call-models");
+  await big.click();
+  await page.locator("#setup", { hasText: "Fake Opus 5.6· High · Context 1M" }).waitFor();
+  assert.deepEqual(await setting(), ["fake-big", undefined]);
+  // How much it sees, with the keyboard; the space bar in the menu is no "hold to talk".
+  await page.locator("#setup").click();
+  await page.getByRole("menuitem", { name: /^Context 1M/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("menuitemcheckbox", { name: "200k", exact: true }).focus();
+  await shot(page, "call-context");
+  await page.keyboard.press("Space");
+  await page.locator("#setupMore", { hasText: "Context 200k" }).waitFor();
+  assert.deepEqual([await setting(), await page.locator("#hold").getAttribute("aria-pressed")], [["fake-big", 200_000], "false"]);
+  await say("And on Friday?");
+  await page.locator("#usedText", { hasText: "11.8k tokens · 0.8 credits" }).waitFor();
+  assert.deepEqual(await used(), ["fake-1", "fake-big"], "from the next answer");
+  // Said aloud or typed, a wish changes nothing: that is for the click.
+  await say("Use the model fake-1 with a context of 32k"); await page.locator(".pkm-message", { hasText: "Good." }).waitFor();
+  assert.deepEqual(await setting(), ["fake-big", 200_000]);
+  await page.locator("#used").focus();
+  await shot(page, "call-used");
+  await page.setViewportSize({ width: 340, height: 640 });
+  await page.locator("#setup").click();
+  await page.getByRole("menuitem", { name: /11\.9k tokens/ }).waitFor();
+  assert.deepEqual([await page.locator("#setupMore").isVisible(), await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)], [false, 0]);
+  await shot(page, "call-model-narrow");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 900, height: 760 });
+  await page.getByRole("button", { name: "Hang up" }).click();
+  // The next new Chat begins with it, in Chinese.
+  const next = await context.newPage(); next.on("pageerror", e => errors.push(e.message));
+  await next.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat" }, locale: "zh-hans" })).url);
+  await next.locator("#setup", { hasText: "Fake Opus 5.6· 高 · 上下文 200k" }).waitFor();
+  await next.getByRole("button", { name: "开始通话" }).click();
+  await next.locator("#hold").waitFor();
+  const made = (await cap("pkm.chat", "list", {})).chats.find(c => c.id !== chat.id), { model, contextWindow } = (await cap("pkm.chat", "get", { chatId: made.id, light: true })).chat;
+  assert.deepEqual([model.id, contextWindow], ["fake-big", 200_000]);
+  await next.setViewportSize({ width: 340, height: 640 });
+  await next.locator("#setup").click();
+  await next.getByRole("menuitem", { name: /^模型/ }).waitFor();
+  await shot(next, "call-model-narrow-zh");
+  assert.equal(await next.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
   assert.deepEqual(errors, []);
 });
 

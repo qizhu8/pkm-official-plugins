@@ -48,7 +48,7 @@ export class Call {
   private pending: { text: string; timer: NodeJS.Timeout } | null = null;
   private timing: (Timing & { from: number; said?: string }) | null = null;
 
-  constructor(readonly callee: Callee, private readonly with_: CallTools, private readonly options: ConversationOptions & { takeBackMs?: number; onEnd?(): void; log?(line: string): void } = {}) {
+  constructor(readonly callee: Callee, private readonly with_: CallTools, private readonly options: ConversationOptions & { takeBackMs?: number; onEnd?(): void; /** An answer is over: what it used and how full the model is changed. */ onAnswer?(): void; log?(line: string): void } = {}) {
     const mouth: Mouth = { say: (id, text, line, lang) => this.say(id, text, line, lang), quiet: () => this.quiet() };
     this.talk = new Conversation(callee, mouth, e => this.event(e), options);
     callee.heard?.((who, text, asked) => { this.talk.incoming(who, text, asked); if (asked) this.talk.answered(); this.state(); });
@@ -184,6 +184,7 @@ export class Call {
     else {
       this.busy = e.on; this.tools = e.tools ?? [];
       if (this.waits) { this.waits = false; this.send({ t: "needs-you", on: false }); }
+      if (!e.on) this.options.onAnswer?.();
       if (!e.on) void this.callee.usage().then(u => { if (u && !this.ended) { this.usage = u; this.send({ t: "usage", ...u }); } }, () => undefined);
       this.state();
     }

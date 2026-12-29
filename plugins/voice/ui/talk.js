@@ -12,7 +12,7 @@
     $("now").hidden = $("chip").hidden = !c;
     if (c) { $("chip").textContent = t("tk.on"); $("nowText").textContent = t("tk.now", { name: c.name, time: minutes(c.seconds) }); }
     $("last").hidden = !s?.last || !!c;
-    const credits = s?.last?.usage?.credits;
+    const credits = s?.last?.usage?.call.credits;
     if (s?.last) $("last").textContent = t(credits ? "tk.last" : "tk.last.free", { name: s.last.name, time: minutes(s.last.seconds), n: credits ? new Intl.NumberFormat(PKM.i18n.locale, credits < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(credits) : "" });
   }
   function fill() {

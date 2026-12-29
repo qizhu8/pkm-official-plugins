@@ -12,7 +12,7 @@ import type { Lang } from "./core/language.js";
 import type { Paths } from "./engine/main.js";
 
 export interface PartFile { name: string; url: string; bytes: number; sha256: string; /** A package (.tgz): these files are taken out of it, the package itself is not kept. */ unpack?: RegExp }
-export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "tts" | "supertonic"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
+export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "nemotron" | "tts" | "supertonic"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
 
 const hf = (repo: string, revision: string) => (name: string, bytes: number, sha256: string, from = name): PartFile => ({ name, bytes, sha256, url: `https://huggingface.co/${repo}/resolve/${revision}/${from}` });
 const RUNTIME = "2.0.4";
@@ -27,6 +27,8 @@ const RUNTIMES: Record<string, [bytes: number, sha256: string]> = {
 const asr = hf("csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", "ce812cc05d858539a68dd42e86f4fd7a9ce1acf0");
 const sensevoice = hf("csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", "2365baeacb507f821a0c8120fcee3d484dba7a07");
 const parakeet = hf("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "1b9656b62082e659d631466eedad15e7fa75b2e0");
+// The 560 ms export: words every half second, and 0.3 of real time to compute (DESIGN.md).
+const nemotron = hf("csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11", "ab43d895f5985b1bbab8b6eac8607fcdc05343f3");
 const supertonic = hf("csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11", "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4");
 const silero = hf("onnx-community/silero-vad", "e71cae966052b992a7eca6b17738916ce0eca4ec");
 const matcha = hf("csukuangfj/matcha-icefall-zh-en", "fbe59d77057428c32111d5f3ea4ed67a7d440c61");
@@ -58,6 +60,11 @@ export function catalog(platform = platformOf()): Part[] {
       parakeet("decoder.int8.onnx", 11_845_274, "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"),
       parakeet("joiner.int8.onnx", 6_355_277, "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"),
       parakeet("tokens.txt", 93_939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d")] },
+    { id: "nemotron", version: "3.5-streaming-560ms-2026-06-11", name: "Nemotron 3.5 ASR Streaming 0.6B (int8)", licence: "OpenMDW-1.1", source: "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b", files: [
+      nemotron("encoder.int8.onnx", 657_601_403, "012e9321373af99021415e0b0eb3ec827b4be3153be6f30d9b448fe65e896e68"),
+      nemotron("decoder.int8.onnx", 14_978_075, "19f9c98fc6d0a2c33a65a43b36fdb2e914c26c0aa9764be3aebc502a1e982fb0"),
+      nemotron("joiner.int8.onnx", 9_504_438, "4101c7c679a0bc30483794b27a059e34e79232aa2068d78d51231a22c8b0d7ce"),
+      nemotron("tokens.txt", 131_440, "729cc103155bafa785f9cd45746cd41cabe97eab7182fc04d594129587958f8a")] },
     { id: "supertonic", version: "3-2026-05-11", name: "Supertonic 3 (int8)", licence: "OpenRAIL-M", source: "https://huggingface.co/Supertone/supertonic-3", files: [
       supertonic("duration_predictor.int8.onnx", 3_700_147, "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"),
       supertonic("text_encoder.int8.onnx", 36_416_150, "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"),
@@ -73,7 +80,7 @@ export function catalog(platform = platformOf()): Part[] {
 export type Use = "voice" | "listen";
 /** A model the user can choose. The first of each use is the default. */
 export interface Model {
-  id: "x-asr" | "sense-voice" | "parakeet" | "matcha" | "supertonic"; use: Use;
+  id: "x-asr" | "sense-voice" | "parakeet" | "nemotron" | "matcha" | "supertonic"; use: Use;
   /** What it understands or speaks, the most asked for first. */
   languages: Lang[];
   part: Part["id"]; by: string; licenceUrl: string;
@@ -85,6 +92,9 @@ export const MODELS: readonly Model[] = [
   { id: "sense-voice", use: "listen", part: "sensevoice", languages: ["ja", "ko", "yue", "zh", "en"], by: "FunAudioLLM, Alibaba Group", licenceUrl: "https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE" },
   { id: "parakeet", use: "listen", part: "parakeet", by: "NVIDIA", licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
     languages: ["en", "fr", "es", "de", "it", "pt", "ru", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "mt"] },
+  // Only what NVIDIA calls ready without more training; Greek, Thai, Hebrew and others are in it, but not usable yet.
+  { id: "nemotron", use: "listen", part: "nemotron", by: "NVIDIA", licenceUrl: "https://openmdw.ai/license/1-1/",
+    languages: ["en", "ja", "ko", "fr", "es", "de", "it", "pt", "ru", "ar", "hi", "tr", "vi", "nl", "uk", "zh", "pl", "sv", "cs", "nb", "da", "bg", "fi", "hr", "sk", "hu", "ro", "et"] },
   { id: "matcha", use: "voice", part: "tts", languages: ["zh", "en"], by: "dengcunqin", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
   { id: "supertonic", use: "voice", part: "supertonic", by: "Supertone", licenceUrl: "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE", limits: true,
     languages: ["ja", "ko", "fr", "es", "de", "en", "it", "pt", "ru", "ar", "hi", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "tr", "vi", "id"] },

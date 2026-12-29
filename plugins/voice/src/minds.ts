@@ -1,10 +1,12 @@
 /** Who can be called: a PKM Chat, or a Chatroom room. Both only through what those plugins offer to others. */
 import { type PkmEvent, type PluginContext } from "@pkm/sdk";
+import type { Wanted } from "./brain.js";
 import type { Mind, MindEvent } from "./core/conversation.js";
 
 export type Target = { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
-/** Copilot credits, as PKM Chat counts them. */
-export interface Usage { credits: number }
+/** Tokens and Copilot credits as PKM Chat counts them. `about`: some of the tokens are PKM's estimate. Credits are null when nobody reported them. */
+export interface Used { input: number; output: number; cached: number; credits: number | null; about: boolean }
+export interface Usage { call: Used; chat: Used }
 export interface Callee extends Mind {
   readonly name: string;
   readonly kind: "chat" | "room";
@@ -12,7 +14,7 @@ export interface Callee extends Mind {
   readonly link: string | null;
   /** Somebody else said something (a room). `asked`: the one who was asked. */
   heard?(on: (who: string, text: string, asked: boolean) => void): void;
-  /** Copilot credits this call has cost so far, as the Chat's provider reports them. Null: not known. */
+  /** What this call used so far, and its whole Chat. Null: not known. */
   usage(): Promise<Usage | null>;
   close(): void;
 }
@@ -37,10 +39,10 @@ export class ChatCallee implements Callee {
   private running = false;
   private tools = false;
   private stopping: Promise<unknown> | null = null;
-  private before: number | null = null;
+  private before: Used & { guessed: number } | null = null;
   private constructor(private readonly ctx: PluginContext, readonly id: string, readonly name: string, readonly link: string | null, private readonly native: boolean, private readonly asks: boolean) {}
 
-  static async open(ctx: PluginContext, id: string | undefined, title: string): Promise<ChatCallee> {
+  static async open(ctx: PluginContext, id: string | undefined, title: string, wanted?: () => Promise<Wanted>): Promise<ChatCallee> {
     const features: { spoken?: boolean; spokenAsks?: boolean } = await ctx.call<object>("pkm.chat", "config.get", {}).catch(() => ({}));
     let chat: any;
     if (id) {
@@ -48,8 +50,9 @@ export class ChatCallee implements Callee {
       // A recording or a guest must not run what this Chat runs without asking. From PKM 5.1.45 a spoken message always asks.
       if (chat.permissionMode === "allow-all" && !features.spokenAsks) throw new CallError(ALLOW_ALL, "allow-all");
     } else {
-      const { preferred } = await ctx.call<any>("pkm.chat", "models", {}, { deadlineMs: 20_000 }).catch(() => ({ preferred: null }));
-      chat = (await ctx.call<any>("pkm.chat", "create", { title, permissionMode: "protective", ...(preferred ? { model: preferred } : {}) })).chat;
+      const { model, context } = await wanted?.().catch(() => null) ?? { model: null, context: undefined };
+      chat = (await ctx.call<any>("pkm.chat", "create", { title, permissionMode: "protective", ...(model ? { model } : {}) })).chat;
+      if (context) await ctx.call("pkm.chat", "configure", { chatId: chat.id, contextWindow: context });
     }
     const callee = new ChatCallee(ctx, chat.id, String(chat.title ?? title), typeof chat.url === "string" ? chat.url : null, features.spoken === true, features.spokenAsks === true);
     callee.before = await callee.total();
@@ -157,10 +160,18 @@ export class ChatCallee implements Callee {
   private async last(): Promise<{ content: string; error?: string } | null> {
     try { return ((await this.ctx.call<any>("pkm.chat", "get", { chatId: this.id, light: true })).messages as any[]).filter(m => m.role === "assistant").at(-1) ?? null; } catch { return null; }
   }
-  private async total() {
-    try { const { own } = await this.ctx.call<any>("pkm.chat", "usage", { chatId: this.id }), credits = own.credits ?? own.copilotNanoAiu / 1e9; return Number.isFinite(credits) ? credits as number : null; } catch { return null; }
+  private async total(): Promise<(Used & { guessed: number; reported: boolean }) | null> {
+    try {
+      const { own, latest } = await this.ctx.call<any>("pkm.chat", "usage", { chatId: this.id }), n = (v: unknown) => Number(v) || 0, credits = own.credits ?? n(own.copilotNanoAiu) / 1e9, reported = latest?.creditsReported === true, guessed = n(own.estimatedInputTokens) + n(own.estimatedOutputTokens);
+      return { input: n(own.inputTokens) + n(own.estimatedInputTokens), output: n(own.outputTokens) + n(own.estimatedOutputTokens), cached: n(own.cachedInputTokens), credits: credits > 0 || reported ? credits : null, about: guessed > 0, guessed, reported };
+    } catch { return null; }
   }
-  async usage() { const now = await this.total(), credits = now === null || this.before === null ? 0 : now - this.before; return credits > 0 ? { credits } : null; }
+  async usage() {
+    const now = await this.total(), before = this.before;
+    if (!now || !before) return null;
+    const { guessed, reported, ...chat } = now, more = (k: "input" | "output" | "cached") => Math.max(0, chat[k] - before[k]), credits = Math.max(0, (chat.credits ?? 0) - (before.credits ?? 0));
+    return { chat, call: { input: more("input"), output: more("output"), cached: more("cached"), credits: credits || reported ? credits : null, about: guessed > before.guessed } };
+  }
   close() { /* the Chat stays, with everything that was said */ }
 }
 

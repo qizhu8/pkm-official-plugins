@@ -21,6 +21,7 @@ import { Here, type Machine, machines, OtherMachine, Windows } from "./outputs.j
 import { bytesOf, catalog, install, installed, mb, type Model, modelOf, MODELS, partsOf, pathsFor, possible, remove, type Use } from "./parts.js";
 import { Sources } from "./sources.js";
 import { LocalVoice, MacHost, NoVoice, type Player, type Voice, type VoiceInfo, WindowsHost } from "./voices.js";
+import type { Wanted } from "./brain.js";
 import { fromWav, louder, msOf, resample, toWav, type Pcm } from "./wav.js";
 
 export interface Settings {
@@ -30,6 +31,8 @@ export interface Settings {
   chats: Array<{ id: string; title: string }>;
   /** The user answered the offer to let PKM speak, or found the switch: it is not offered again. */
   offered?: boolean;
+  /** The model and context the user chose last in a call. */
+  wanted?: Wanted;
   /** Since 0.3.0-beta.2 all voices are equally loud and 60 % is where one begins. */
   leveled: boolean;
 }
@@ -49,6 +52,7 @@ export { plain, Sentences } from "./core/text.js";
 export { speakNumbers } from "./core/numbers.js";
 export { Front } from "./engine/front.js";
 export { Engine } from "./engine/client.js";
+export { Brain, dearer } from "./brain.js";
 export { Call, delays } from "./call.js";
 export { lookOf, PORTS } from "./calls.js";
 export { Conversation, echo } from "./core/conversation.js";
@@ -88,7 +92,7 @@ export class Service {
     const engine = (m: Model) => options.engines?.[m.id] ?? new Engine(path.join(dist, "engine.js"), () => pathsFor(ctx, m), line => ctx.log.warn(line));
     this.locals = MODELS.filter(m => m.use === "voice").map(m => new LocalVoice(m, engine(m)));
     for (const m of MODELS) if (m.use === "listen") this.ears.set(m.id, engine(m));
-    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs });
+    this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), warm: () => this.warm(), wanted: { get: () => this.settings.wanted, set: async wanted => { this.settings = { ...this.settings, wanted }; await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] }); } }, takeBackMs: options.takeBackMs, holdMs: options.holdMs });
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
       { can: lang => !!this.localFor(lang), wav: async (text, lang) => toWav(await this.localFor(lang)!.speak(text, { speed: this.settings.speed, lang })).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
@@ -222,7 +226,6 @@ export class Service {
     if (this.calls.active) throw new PkmCallError("failed", "You are in a call. Hang up first.", "in-call");
     return this.calls.open(null, "", lookOf(p.look), str(p.locale, 20) || "en");
   }
-  /** One sentence of the user's own microphone, 16 kHz; null without a model for it. */
   callState() { return { ...this.calls.state(), listens: this.listening()?.languages ?? [] }; }
   async transcribe(wav: Buffer) {
     const ear = this.ear();
