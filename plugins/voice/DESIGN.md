@@ -300,8 +300,11 @@ recordings. Nine steps: no, yes-but, silence, a click, a failure, a new task and
 
 | | Steps right | |
 | --- | --- | --- |
-| kernel 0.4 · 0.3 | 9 · 9 of 9 | first sound 2 s after his yes (1 s waits for a "but"), 3.0 s after his last word |
+| kernel 0.4, two runs · 0.3, two runs | 8, 8 · 8, 9 of 9 | first sound 2 s after his yes (1 s waits for a "but"), 3.0 s after his last word |
 | PKM's voice in the microphone, 20 dB quieter, nothing cancels it | 9 of 9 | without the gate 3 of 9: PKM answered itself, but never sent anything |
+
+The three misses were the recognizer's, with the synthetic voice: "发送" read as nothing, "发送" read rightly but doubted (both are read twice since), and "Tell the
+upload" heard as "The upload". Each time nothing was sent.
 
 **How certain a yes must be** (`bench/sure.mjs`; the certainty of the least certain word, X-ASR). "Yes" and "no" in 69 forms by four voices, and 5,760 pieces
 (0.3 to 1.5 s) of 480 recorded sentences of people in twelve languages:
