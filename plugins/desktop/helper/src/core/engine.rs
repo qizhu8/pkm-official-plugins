@@ -8,6 +8,7 @@ use super::keys::{self, Key};
 use super::motion::{self, Speed};
 use super::open::{self, Verdict};
 use super::screens::{self, Monitor};
+use super::mark::Act;
 use super::{policy, Button, Desktop, Point, Rect, WindowInfo};
 use serde_json::{json, Value};
 
@@ -58,7 +59,8 @@ pub struct Context<'a> {
     pub point: &'a dyn Fn(Point) -> u64,
     /// The real pointer moved with a button held down.
     pub on_drag: &'a dyn Fn(Point),
-    pub on_press: &'a dyn Fn(),
+    /// What it does now, for so many ms, for the mark at that place.
+    pub on_act: &'a dyn Fn(Act, u64),
     /// The target it is about to click (None hides it).
     pub on_target: &'a dyn Fn(Option<Rect>),
     /// The screen of the task: a page opens in a new window when the browser only has windows on other screens.
@@ -193,7 +195,9 @@ impl Run<'_, '_> {
         if screens::at(&now, p).is_none() {
             return Err(Halt::Failed("the point is outside the screen".into()));
         }
-        self.window_ok(&self.desktop.window_at(p))?;
+        let window = self.desktop.window_at(p);
+        self.window_ok(&window)?;
+        self.desktop.reads().choose(&window);
         if let Some(expected) = a.get("verify") {
             let name = expected["name"].as_str().unwrap_or("").to_lowercase();
             let found = self.desktop.element_at(p);
@@ -225,12 +229,16 @@ impl Run<'_, '_> {
         self.wait(self.ctx.speed.click_dwell())?;
         (self.ctx.on_target)(None);
         for i in 0..count {
+            if i == 0 {
+                self.check()?;
+                self.pointer_ok(p)?;
+                (self.ctx.on_act)(Act::Click { button: b, count }, 0);
+            }
             if i > 0 {
                 (self.ctx.sleep)(40);
             }
             self.check()?;
             self.pointer_ok(p)?;
-            (self.ctx.on_press)();
             self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
@@ -271,6 +279,7 @@ impl Run<'_, '_> {
     fn keyboard_ok(&self, typing: bool) -> Result<WindowInfo, Halt> {
         let window = self.desktop.foreground();
         self.window_ok(&window)?;
+        self.desktop.reads().choose(&window);
         if typing && self.desktop.focused().is_some_and(|e| e.password) {
             return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(window)));
         }
@@ -313,6 +322,7 @@ impl Run<'_, '_> {
                 }
                 let (dx, dy) = (a["dx"].as_f64().unwrap_or(0.0), a["dy"].as_f64().unwrap_or(0.0));
                 // Models give pixels; the wheel moves in notches of ~100 px (120 units).
+                (self.ctx.on_act)(Act::Scroll { dx: dx as i32, dy: dy as i32 }, 0);
                 self.sent = true;
                 self.desktop.wheel((dx * 1.2).round() as i32, (-dy * 1.2).round() as i32);
                 self.wait(60)
@@ -325,7 +335,7 @@ impl Run<'_, '_> {
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
-                (self.ctx.on_press)();
+                (self.ctx.on_act)(Act::Drag(screen.clone()), 0);
                 self.sent = true;
                 self.desktop.button(Button::Left, true);
                 self.held_buttons.push(Button::Left);
@@ -343,6 +353,9 @@ impl Run<'_, '_> {
                 let mut seen = self.keyboard_ok(true)?;
                 let text = a["text"].as_str().unwrap_or("");
                 let delay = self.ctx.speed.char_delay();
+                // A field as large as a page is no place to stand beside.
+                let field = self.desktop.focused().map(|e| e.rect).filter(|r| r.width > 0 && r.height > 0 && r.height < 200);
+                (self.ctx.on_act)(Act::typed(text, field, false), (delay * text.chars().count() as u64).max(250));
                 if delay == 0 && !self.limited() {
                     self.sent = true;
                     self.desktop.text(text);
@@ -370,6 +383,7 @@ impl Run<'_, '_> {
                 // Start opens over any window; PKM does nothing in the one below it.
                 let start = keys::opens_start(&chord) && self.held_keys.is_empty();
                 let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
+                (self.ctx.on_act)(Act::Keys(keys::caps(&names)), 0);
                 for k in &chord {
                     if !start {
                         self.focus_ok(&mut seen, typing)?;
@@ -390,6 +404,7 @@ impl Run<'_, '_> {
                 if kind == "key_down" {
                     self.chord_ok(&self.held_keys.iter().copied().chain([k]).collect::<Vec<_>>())?;
                     self.keyboard_ok(false)?;
+                    (self.ctx.on_act)(Act::Keys(keys::caps(&[name])), 0);
                     self.sent = true;
                     self.desktop.key(k, true).map_err(Halt::Failed)?;
                     self.held_keys.push(k);
@@ -553,15 +568,22 @@ mod tests {
 
     const WHOLE: Mapping = Mapping { region: Rect { x: 0, y: 0, width: 1280, height: 800 }, width: 1280, height: 800 };
 
+    /// In a task, which may read what it works in.
+    fn scene() -> SimDesktop {
+        let d = SimDesktop::scene();
+        d.reads.begin(Vec::new(), &[]);
+        d
+    }
+
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
-            point: &|_| 0, on_drag: &|_| {}, on_press: &|| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+            point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]
     fn the_panel_makes_way_before_anything_is_checked_or_moved() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let (i, before) = (Interrupt::default(), d.cursor());
         let asked = std::cell::RefCell::new(Vec::new());
         let moved = std::cell::Cell::new(false);
@@ -578,7 +600,7 @@ mod tests {
 
     #[test]
     fn clicks_types_and_presses_keys() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let body = d.element_center("Message body");
         let out = run(&mut d, &[json!({ "type": "focus_app", "app": "outlook" }), json!({ "type": "click", "x": body.x, "y": body.y }),
@@ -591,21 +613,21 @@ mod tests {
     #[test]
     fn hands_password_fields_admin_and_blocked_windows_to_the_user() {
         let i = Interrupt::default();
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.show_password_dialog();
         let field = d.element_center("Password");
         let out = run(&mut d, &[json!({ "type": "click", "x": field.x, "y": field.y }), json!({ "type": "type", "text": "secret" })], &ctx(&i, &[]));
         assert_eq!((out.status, out.handoff.as_ref().map(|h| h.0.as_str())), ("handoff", Some("password")));
         assert!(d.value_of("Password").unwrap_or_default().is_empty(), "nothing typed");
 
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.show_uac();
         let yes = d.element_center("Yes");
         let out = run(&mut d, &[json!({ "type": "click", "x": yes.x, "y": yes.y })], &ctx(&i, &[]));
         assert_eq!(out.status, "handoff");
         assert!(!d.log.iter().any(|l| l.starts_with("click Yes")));
 
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let notepad = d.element_center("Text editor");
         let blocked = vec!["notepad.exe".to_string()];
         let out = run(&mut d, &[json!({ "type": "click", "x": notepad.x, "y": notepad.y })], &ctx(&i, &blocked));
@@ -618,7 +640,7 @@ mod tests {
         let i = Interrupt::default();
         let blocked = vec!["code.exe".to_string()];
         let page = r"C:\Users\someone\Local\pkm-desktop-test.html";
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.show_vscode();
         let c = ctx(&i, &blocked);
         let typed = run(&mut d, &[json!({ "type": "type", "text": "msedge" })], &c);
@@ -629,7 +651,7 @@ mod tests {
         assert!(d.foreground().title.contains("pkm-desktop-test.html") && d.log.iter().all(|l| !l.contains("in Code.exe")), "{:?}", d.log);
         // Another window of the task, or Start, from the same situation.
         for a in [json!({ "type": "focus_app", "app": "notepad" }), json!({ "type": "keypress", "keys": ["WIN"] })] {
-            let mut d = SimDesktop::scene();
+            let mut d = scene();
             d.show_vscode();
             assert_eq!(run(&mut d, &[a], &c).status, "completed");
         }
@@ -639,7 +661,7 @@ mod tests {
     #[test]
     fn open_starts_only_what_the_rules_and_the_user_allow() {
         let i = Interrupt::default();
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let setup = json!({ "type": "open", "target": r"C:\Users\me\Downloads\setup.exe" });
         let out = run(&mut d, &[setup.clone()], &ctx(&i, &[]));
         assert!(out.status == "failed" && out.reason.unwrap().contains("needs the user's review") && !d.log.iter().any(|l| l.starts_with("start")));
@@ -658,7 +680,7 @@ mod tests {
         let page = json!({ "type": "open", "target": "https://example.com/a" });
         let home = Some(Rect { x: 0, y: 0, width: 1280, height: 800 });
         let started = |x: Option<i32>, home| {
-            let mut d = SimDesktop::scene();
+            let mut d = scene();
             if let Some(x) = x {
                 d.show_password_dialog();
                 d.place("msedge.exe", x, 50);
@@ -678,7 +700,7 @@ mod tests {
 
     #[test]
     fn a_takeover_stops_the_batch_and_releases_keys() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Arc::new(Interrupt::default());
         let flag = i.clone();
         let sleeps = std::cell::Cell::new(0);
@@ -693,7 +715,7 @@ mod tests {
 
     #[test]
     fn refuses_the_users_chords_and_stale_targets() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let out = run(&mut d, &[json!({ "type": "keypress", "keys": ["CTRL", "ALT", "SPACE"] })], &ctx(&i, &[]));
         assert_eq!(out.status, "failed");
@@ -737,7 +759,7 @@ mod tests {
 
     /// Notepad is on a second screen at 150 %, left of the first one and higher up.
     fn two_screens() -> SimDesktop {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         d.monitors.push(screens::desks::monitor("sim2", -1920, -300, 1920, 1080, 1.5));
         d.monitors[1].number = 2;
         d.place("notepad.exe", -1500, -100);
@@ -793,7 +815,7 @@ mod tests {
 
     #[test]
     fn it_waits_while_the_user_drags_the_task_list() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let left = std::cell::Cell::new(5);
         let c = Context { held: &|| left.get() > 0, sleep: &|_| left.set(left.get() - 1), ..ctx(&i, &[]) };
@@ -805,15 +827,19 @@ mod tests {
 
     #[test]
     fn pkms_pointer_leads_and_the_real_one_follows() {
-        let mut d = SimDesktop::scene();
+        let mut d = scene();
         let i = Interrupt::default();
         let (log, slept) = (std::cell::RefCell::new(Vec::new()), std::cell::Cell::new(0));
-        let c = Context { speed: Speed::Instant, point: &|p| { log.borrow_mut().push(format!("to {},{}", p.x, p.y)); 250 }, on_press: &|| log.borrow_mut().push("press".into()),
+        let c = Context { speed: Speed::Instant, point: &|p| { log.borrow_mut().push(format!("to {},{}", p.x, p.y)); 250 }, on_act: &|act, _| log.borrow_mut().push(act.name().into()),
             on_drag: &|_| log.borrow_mut().push("drag".into()), sleep: &|ms| slept.set(slept.get() + ms), ..ctx(&i, &[]) };
         run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300 })], &c);
-        assert_eq!((log.borrow().join(" "), slept.get()), ("to 300,300 press".into(), 250));
+        assert_eq!((log.borrow().join(" "), slept.get()), ("to 300,300 click".into(), 250));
         log.borrow_mut().clear();
         run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] })], &c);
-        assert_eq!(log.borrow().join(" "), "to 300,300 press drag");
+        assert_eq!(log.borrow().join(" "), "to 300,300 drag drag");
+        log.borrow_mut().clear();
+        run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300, "button": "right" }), json!({ "type": "double_click", "x": 300, "y": 300 }), json!({ "type": "scroll", "x": 300, "y": 300, "dy": 200 }),
+            json!({ "type": "type", "text": "C:\\work\\list.csv" }), json!({ "type": "type", "text": "hello" }), json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c);
+        assert_eq!(log.borrow().join(" "), "to 300,300 right-click to 300,300 double-click to 300,300 scroll file type keys", "each kind says what it is, a double click once");
     }
 }

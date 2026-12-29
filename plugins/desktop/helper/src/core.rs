@@ -9,6 +9,8 @@ pub mod held;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ink;
 pub mod keys;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod mark;
 pub mod motion;
 pub mod open;
 // Only the Windows backend draws.
@@ -18,6 +20,7 @@ pub mod overlay;
 pub mod panel;
 pub mod placement;
 pub mod policy;
+pub mod reads;
 pub mod report;
 pub mod screens;
 pub mod sim;
@@ -170,9 +173,22 @@ pub trait Desktop: Send + open::Shell {
     fn cursor(&self) -> Point;
     fn foreground(&self) -> WindowInfo;
     fn window_at(&self, p: Point) -> WindowInfo;
+    /// Which windows may be asked for what is in them; the three below ask it first.
+    fn reads(&self) -> &reads::Reads;
+    /// The task is over: nothing is asked any more, and what asking needs is let go, although the result stays on the screen.
+    fn stops_reading(&self) {
+        self.reads().end();
+    }
+    /// Whether the window in front may be asked.
+    fn may_ask_front(&self) -> bool;
+    /// The processes that have a window, also a hidden or minimized one.
+    fn with_windows(&self) -> Vec<u32> {
+        self.windows().into_iter().map(|(_, w, _)| w.pid).collect()
+    }
     fn element_at(&self, p: Point) -> Option<Element>;
     fn focused(&self) -> Option<Element>;
-    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Vec<Node>;
+    /// None: the window in front is no window of the task and was not asked.
+    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
     fn move_to(&mut self, p: Point);
     fn button(&mut self, b: Button, down: bool);
     fn wheel(&mut self, dx: i32, dy: i32);
@@ -180,6 +196,18 @@ pub trait Desktop: Send + open::Shell {
     fn text(&mut self, text: &str);
     /// The open windows of `app` (exe name or title words), front to back, each with a handle for `raise`.
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)>;
+    /// The minimized windows of a program.
+    fn small_windows(&self, _pid: u32) -> Vec<isize> {
+        Vec::new()
+    }
+    /// Shows a window above the others, also one that was made small. Nothing is activated.
+    fn put_above(&mut self, _window: isize) {}
+    /// Where a browser's window shows its page, without tabs and address.
+    fn page_area(&self, _window: isize) -> Option<Rect> {
+        None
+    }
+    /// Puts a window right behind the one in front. Nothing is activated.
+    fn put_behind(&mut self, _window: isize) {}
     /// Bring a window of `find_windows` or `windows` to the front.
     fn raise(&mut self, window: isize) -> Result<(), String>;
     /// Let Windows start a program or open a file or address (`open::decide` said yes).

@@ -17,6 +17,7 @@ import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appLimit } from "./apps.js";
 import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } from "./asker.js";
+import { treeOf, type Concept } from "./concept.js";
 import { DEFAULTS, DesktopTask, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, lineOf, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
@@ -27,6 +28,7 @@ import { Consent } from "./consent.js";
 import { progress, readJob, readTable, type ItemState, type Job } from "./job.js";
 import { forRow, rowKey } from "./routine.js";
 import { runRows } from "./rows.js";
+import type { Way } from "./lesson.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
@@ -51,18 +53,26 @@ export interface Options {
 }
 
 const LEASE_MS = 60_000;
+const TREE = "job-tree:";
 const PLACES = "list-places";
+/** Whether a job works in the open tab of a site, or apart from it: what the user chose last. */
+const PAGE_IN = "page-in";
 /** What came of the rows of table jobs, by the job's title: a row that was submitted, or may have been, is never submitted
  *  again because the job is started again. */
-const ROWS = "job-rows:";
+const ROWS = "job-rows:", WAY = "job-way:";
 const ROWS_KEPT = 60 * 24 * 3600_000;
+
+/** Whole paths in a table: files the job may give to the page. */
+const filesIn = (job: Job) => job.items.flatMap(i => Object.values(i.values!)).filter(v => /^([A-Za-z]:[\\/]|\\\\|\/).*\.\w{1,8}$/.test(v));
 
 export function createPlugin(options: Options = {}) {
   let ctx: PluginContext;
   const tasks = new Map<string, DesktopTask>();
   let current: DesktopTask | null = null;
+  /** It is over, and its list is still on the screen with the result. */
+  let ended: DesktopTask | null = null;
   const sessions = new Map<string, DesktopTask>();
-  const timing: Timing = { grantTimeoutMs: 5 * 60_000, approveTimeoutMs: 2 * 60_000, ...options.timing };
+  const timing: Timing = { grantTimeoutMs: 5 * 60_000, ...options.timing };
   const lang = options.lang ?? systemLang();
   /** Jobs whose items an agent starts one by one, by asker and title. */
   const jobs = new Map<string, Job>();
@@ -84,7 +94,7 @@ export function createPlugin(options: Options = {}) {
       void ctx.store.commit({ changes: [{ key: `task:${task.id}`, value: task.view() }] }).catch(e => ctx.log.warn(`saving task ${task.id}: ${(e as Error).message}`));
     };
     clearTimeout(saveTimers.get(task.id));
-    if (task.record.job?.steps && durable) keepRows(task.record.job);
+    if ((task.record.job?.steps || task.record.job?.learn) && durable) keepRows(task.record.job);
     if (durable) write();
     else { const t = setTimeout(write, 400); t.unref?.(); saveTimers.set(task.id, t); }
     void ctx.publish("desktop.task.changed", { taskId: task.id, state: task.state, step: task.record.step }, { durable: false }).catch(() => undefined);
@@ -92,11 +102,26 @@ export function createPlugin(options: Options = {}) {
   }
 
   const rowsOf = async (title: string) => (await ctx.store.get<{ at: number; rows: Record<string, ItemState> }>(`${ROWS}${title.toLowerCase()}`).catch(() => null))?.value?.rows ?? {};
+  /** How a table was done: kept under the job's name, and used again for a table with the same columns in the same place. */
+  async function wayOf(job: Job | undefined): Promise<{ way: Way | null; keep: (way: Way) => void }> {
+    if (!job?.learn) return { way: null, keep: () => undefined };
+    const key = `${WAY}${job.way!.toLowerCase()}`, columns = Object.keys(job.items[0].values!).sort().join("|");
+    const was = (await ctx.store.get<Way>(key).catch(() => null))?.value;
+    if (!(await settings()).keepWays) return { way: null, keep: () => undefined };
+    const treeKey = `${TREE}${job.way!.toLowerCase()}`;
+    let last = "", tree = (await ctx.store.get<Concept>(treeKey).catch(() => null))?.value ?? undefined;
+    return { way: was && [...was.columns].sort().join("|") === columns ? was : null, keep: way => {
+      tree = treeOf(way, job.title, job.right, tree);
+      const now = JSON.stringify([way.steps, way.columns]), same = now === last, value = tree;
+      last = now;
+      keeping = keeping.then(() => ctx.store.commit({ changes: [...(same ? [] : [{ key, value: { ...way, at: Date.now() } }]), { key: treeKey, value }] })).catch(error => ctx.log.warn(`keeping how a job is done: ${(error as Error).message}`));
+    } };
+  }
   let keeping: Promise<unknown> = Promise.resolve();
   /** Before the button is pressed (`sending`), and when a row is over. */
   function keepRows(job: Job) {
     const now = Object.fromEntries(job.items.flatMap(i => i.sending || i.state === "check" ? [[rowKey(i.values!), "check"]] : i.state === "done" ? [[rowKey(i.values!), "done"]] : []));
-    if (!job.steps!.some(s => s.do === "submit") || !Object.keys(now).length) return;
+    if (job.steps && !job.steps.some(s => s.do === "submit") || !Object.keys(now).length) return;
     keeping = keeping.then(async () => {
       const before = await rowsOf(job.title), key = `${ROWS}${job.title.toLowerCase()}`;
       // Not submitted after all: then it is open again.
@@ -139,12 +164,18 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false): Promise<DesktopTask> {
-    const { web: plan, ...rest } = asked, web = plan ? { browser: plan.browser, sites: plan.sites, folders: plan.folders } : undefined;
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>): Promise<DesktopTask> {
+    const { web: plan, ...rest } = asked;
+    const site = plan?.sites[0] ?? "", kept = plan?.open ? (await ctx.store.get<Record<string, "open" | "window">>(PAGE_IN).catch(() => null))?.value ?? {} : {};
+    if (plan?.open) plan.in = plan.open.why ? "window" : kept[site] ?? "open";
+    const keepPage = (where: "open" | "window") => { if (kept[site] !== where) void ctx.store.commit({ changes: [{ key: PAGE_IN, value: Object.fromEntries([...Object.entries(kept).filter(([k]) => k !== site), [site, where]].slice(-50)) }] }).catch(() => undefined); };
+    const web = plan ? { browser: plan.browser, sites: plan.sites, folders: plan.folders, ...(plan.open ? { open: plan.open, in: plan.in } : {}) } : undefined;
     const goal = { ...rest, apps: appLimit(asked.apps), ...(web ? { web } : {}) };
     // Now, while the agent's own call is served: the kernel says who asks.
     const consent = asked.kind === "session" ? null : await Consent.of(ctx);
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
+    // The list of the job before makes room.
+    ended?.closeList();
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
     let link: HelperLink, displays: Display[];
@@ -155,7 +186,7 @@ export function createPlugin(options: Options = {}) {
       throw error;
     }
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
-    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
+    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, keepPage, again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
       allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
     task.consent = consent;
     if (plan) {
@@ -177,12 +208,15 @@ export function createPlugin(options: Options = {}) {
     void (async () => {
       while (!task.final) await task.waitChange(5000);
       clearInterval(beat);
+      // The next one can begin while this list is still read.
+      if (current === task) [current, ended] = [null, task];
       // The screen says what came of it first.
       await Promise.race([task.said(), link.alive ? new Promise(() => undefined) : Promise.resolve()]);
       await link.close().catch(() => undefined);
       await ctx.executions.update(execution.id, execution.epoch, task.state === "failed"
         ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
       if (current === task) current = null;
+      if (ended === task) ended = null;
       // Keep the last 20 tasks in memory; the store keeps their text record.
       if (tasks.size > 20) for (const id of [...tasks.keys()].slice(0, tasks.size - 20)) tasks.delete(id);
     })();
@@ -210,23 +244,23 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
     if (goal.job?.steps) {
       // No model decides anything here.
-      const task = await open(goal, s, "", who, fromChat);
+      const task = await open(goal, s, "", who, fromChat, again);
       void (async () => {
         try { if (await task.requestGrant("")) await runRows(task, task.web!, lang); } catch (error) { await task.end("failed", (error as Error).message); }
       })();
       return task;
     }
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
-    const task = await open(goal, s, choice.label, who, fromChat);
+    const task = await open(goal, s, choice.label, who, fromChat, again);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang);
+        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -274,17 +308,17 @@ export function createPlugin(options: Options = {}) {
       handoff: `The user must do a step themselves: ${r.banner?.text ?? ""}`,
     } as Record<string, string>;
     const q = r.request;
-    return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}),
+    return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}), ...(task.timesAsked.count ? { asked: { times: task.timesAsked.count, slowestSeconds: Math.round(task.timesAsked.slowest / 100) / 10 } } : {}),
       ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : q.type === "more" ? { type: "keep-going", why: q.why, done: q.done, left: q.left } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
-      ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, ...i }) => i) } } : {}),
+      ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, pressed: _p, sent, ...i }) => task.final && sent ? { ...i, sent } : i), ...(r.job.checked && task.final ? { checked: r.job.checked } : {}) } } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
       ...(r.usage.calls ? { usage: { ...(r.time ? { seconds: Object.fromEntries(Object.entries(r.time).map(([k, v]) => [k, Math.round(v / 100) / 10])) } : {}), steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
         outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
         // Null: GitHub Copilot did not report them for every call. Absent: the model is not billed in credits.
         ...(r.source?.copilot || r.usage.creditCalls ? { copilotCredits: (r.usage.creditCalls ?? 0) >= r.usage.calls ? r.usage.copilotNanoAiu! / 1e9 : null, creditsReportedFor: r.usage.creditCalls ?? 0 } : {}),
         ...(r.source ? { source: r.source.name, answeredBy: r.answered ?? null } : {}) } } : {}),
-      ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
+      ...(r.list ? { list: r.list } : {}), ...(r.grant ? { allowedUntil: new Date(r.grant.expiresAt).toISOString() } : {}) };
   }
 
   /** What a task needs before it asks the user: a model that sees images, and a helper that can draw the card. */
@@ -369,13 +403,21 @@ export function createPlugin(options: Options = {}) {
         if (!goal) throw new Error("goal is required");
         const who = await whoAsks(ctx, info ?? {} as CallInfo, lang), key = `${who.key ?? who.name}|${String(args?.job?.title ?? "")}`;
         const table = args?.job && (args.job.rows !== undefined || args.job.steps !== undefined);
-        if (table && !args.web?.url) throw new Error("a job with rows and steps works in Real Browser: give web.url, the page it starts at");
+        if (args?.job?.steps !== undefined && !args.web?.url) throw new Error("a job with rows and steps works in Real Browser: give web.url, the page it starts at");
         const job = table ? readTable(args.job, await rowsOf(String(args.job.title ?? "").trim())) : readJob(args?.job, jobs.get(key));
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
-        const web = table ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), each("file")) : await pageFor(args, goal);
-        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) },
-          isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), who);
+        const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
+        const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) }, chat, by, table ? again : undefined);
+        // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
+        const again = async (names: string[]) => {
+          const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));
+          for (const i of rows.items) if (!names.includes(i.name)) Object.assign(i, { state: "done", earlier: true });
+          for (let n = 0; n < 100 && current; n++) await new Promise(r => setTimeout(r, 100));
+          await start(rows, who).catch(error => ctx.log.warn(`doing the rest of a job again: ${(error as Error).message}`));
+        };
+        const task = await start(job, who);
         // An agent that starts the items one by one sees the whole progress, too.
         if (task.record.job && !table) { jobs.delete(key); jobs.set(key, task.record.job); if (jobs.size > 20) jobs.delete(jobs.keys().next().value!); }
         return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };
@@ -384,9 +426,15 @@ export function createPlugin(options: Options = {}) {
         const task = find(args?.taskId);
         const wait = remaining(info, Math.min(Number(args?.waitSeconds ?? 0), 100) * 1000);
         if (wait > 0 && !task.final) {
-          const before = JSON.stringify([task.state, task.record.step]);
+          // What it needs somebody for, if anything: a step that was done is no reason to answer.
+          const needs = () => { const { state, request, confirm, banner } = task.record; return state === "running" || task.waitsForUser ? "" : JSON.stringify([state, request?.id, confirm?.confirmId, banner?.kind]); };
           const until = Date.now() + wait;
-          while (!task.final && JSON.stringify([task.state, task.record.step]) === before && Date.now() < until) await task.waitChange(until - Date.now());
+          for (let had = needs(), now = had; !task.final && Date.now() < until; now = needs()) {
+            if (!now || now === had) { had = now; await task.waitChange(until - Date.now()); continue; }
+            // Between an answer and going on it is paused for a moment.
+            await new Promise(r => setTimeout(r, 250));
+            if (needs() === now) break;
+          }
         }
         return summary(task);
       },
@@ -476,6 +524,18 @@ export function createPlugin(options: Options = {}) {
           if (!find(args?.taskId).answer(String(args?.requestId ?? ""), String(args?.action ?? ""), typeof args?.text === "string" ? args.text : undefined, by, { place: "computer" })) throw new Error("this request is no longer open, or this is not one of its answers");
           return { decided: true };
         },
+        /** How jobs are done, as PKM keeps it: the names of their steps; all of it can be deleted. */
+        "ways.list": async (args: any, _c, info) => {
+          needUser(info, args);
+          const { entries } = await ctx.store.list<Concept>({ prefix: TREE, limit: 200 });
+          return { jobs: entries.map(e => ({ name: e.key.slice(TREE.length), title: e.value.purpose, steps: (e.value.parts ?? []).map(p => ({ purpose: p.purpose, holds: p.holds, ways: p.forms?.length ?? 0 })) })) };
+        },
+        "ways.forget": async (args: any, _c, info) => {
+          needUser(info, args);
+          const names = args?.name === undefined ? (await ctx.store.list({ prefix: TREE, limit: 200 })).entries.map(e => e.key.slice(TREE.length)) : [String(args.name)];
+          if (names.length) await ctx.store.commit({ changes: names.flatMap(n => [{ key: `${TREE}${n}`, value: null }, { key: `${WAY}${n}`, value: null }]) });
+          return { forgotten: names.length };
+        },
         "history.clear": async (_args: any, _c, info) => {
           needUser(info, _args);
           const { entries } = await ctx.store.list({ prefix: "task:", limit: 1000 });
@@ -551,11 +611,12 @@ export function createPlugin(options: Options = {}) {
 
 export default createPlugin();
 
-export { panel, PanelSender } from "./panel.js";
+export { panel, result, PanelSender } from "./panel.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { add, callUsage, estimateInput, pictureTokens, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
+export { overlayLabels } from "./text.js";
 export { NextTasks, Refused } from "./who.js";

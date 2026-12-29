@@ -12,6 +12,7 @@ use crate::core::guard::{physical_click, InputFrom, Source};
 use crate::core::held::{self, Held};
 use crate::core::ink::{compose, Font, Type};
 use crate::core::keys::{self, Key};
+use crate::core::mark::Act;
 use crate::core::open::Shell;
 use crate::core::overlay::{Cmd, Color, Draw, Op, Scene, Style, View, Win, PINK, PURPLE};
 use crate::core::placement::Placed;
@@ -20,7 +21,7 @@ use crate::core::screens::{self, Monitor};
 use crate::core::unseen::{self, Curtain};
 use crate::core::{now_ms, Button, Desktop, Element, Front, Node, Owner, Point, Rect, WindowInfo};
 use crate::{Overlay, Shared};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
@@ -211,10 +212,35 @@ fn window_info(hwnd: HWND) -> WindowInfo {
 // ---- UI Automation ----------------------------------------------------------------------------------------------------
 
 thread_local! {
-    static UIA: Option<IUIAutomation> = unsafe {
+    /// Where the button went down on a window of ours.
+    static PRESSED: std::cell::Cell<Option<Point>> = const { std::cell::Cell::new(None) };
+    static COM: () = unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
     };
+}
+
+/// COM is ready on this thread.
+fn com() {
+    COM.with(|_| ());
+}
+
+/// UI Automation. A program notices when it is asked: at the first `ElementFromHandle`, `ElementFromPoint` or `GetFocusedElement`
+/// that reaches one of its windows, Windows sends it WM_GETOBJECT, and a web engine (VS Code, Teams, a browser) then builds its
+/// accessibility tree. By what is asked then, at the latest by the Text pattern, it takes the caller for a screen reader: VS Code
+/// says "Screen Reader Optimized" and plays its sounds. So every call here is for a window that `Reads` lets through, there is no event handler (one
+/// on the desktop would reach every program), and the client exists only while a task runs.
+struct Client(IUIAutomation);
+// It is made in the multithreaded apartment, which every thread that uses it is in (`com`).
+unsafe impl Send for Client {}
+static UIA: std::sync::Mutex<Option<Client>> = std::sync::Mutex::new(None);
+
+fn uia() -> Option<IUIAutomation> {
+    com();
+    let mut client = UIA.lock().unwrap_or_else(|e| e.into_inner());
+    if client.is_none() {
+        *client = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok().map(Client);
+    }
+    client.as_ref().map(|c| c.0.clone())
 }
 
 fn role_name(id: i32) -> &'static str {
@@ -265,9 +291,10 @@ fn cached_state(e: &IUIAutomationElement) -> Option<&'static str> {
 /// What a text field contains. Never asked of a password field.
 fn text_of(e: &IUIAutomationElement) -> Option<String> {
     unsafe {
+        let web = e.CurrentFrameworkId().is_ok_and(|f| crate::core::reads::web_framework(&f.to_string()));
         let value = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentValue().ok()).map(|v| v.to_string()).filter(|v| !v.is_empty());
         // Editors without a value have a text.
-        value.or_else(|| e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?.GetText(200).ok().map(|t| t.to_string()))
+        value.or_else(|| if web { None } else { Some(e) }?.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?.GetText(200).ok().map(|t| t.to_string()))
             .map(|v| v.chars().take(200).collect())
     }
 }
@@ -288,41 +315,38 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
     }
 }
 
-fn tree(max_nodes: usize, depth: usize) -> Vec<Node> {
-    UIA.with(|uia| {
-        let Some(uia) = uia else { return Vec::new() };
-        unsafe {
-            let hwnd = GetForegroundWindow();
-            let Ok(root) = uia.ElementFromHandle(hwnd) else { return Vec::new() };
-            let Ok(request) = uia.CreateCacheRequest() else { return Vec::new() };
-            for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
-                UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_AutomationIdPropertyId, UIA_ToggleToggleStatePropertyId,
-                UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
-                let _ = request.AddProperty(id);
-            }
-            let _ = request.SetTreeScope(TreeScope_Subtree);
-            // Only what is on screen, in the control view.
-            if let (Ok(view), Ok(onscreen)) = (uia.ControlViewCondition(), uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))) {
-                if let Ok(both) = uia.CreateAndCondition(&view, &onscreen) {
-                    let _ = request.SetTreeFilter(&both);
-                }
-            }
-            let Ok(cached) = root.BuildUpdatedCache(&request) else { return Vec::new() };
-            let texts = std::cell::Cell::new(0);
-            crate::core::tree::pick(cached, max_nodes, depth, |e| {
-                let Ok(children) = e.GetCachedChildren() else { return Vec::new() };
-                (0..children.Length().unwrap_or(0)).filter_map(|i| children.GetElement(i).ok()).collect()
-            }, |e| {
-                let mut element = cached_element(e);
-                // Without a picture the text of a field is only known from here. Each costs a call to the other program.
-                if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts.get() < 40 {
-                    texts.set(texts.get() + 1);
-                    element.value = text_of(e);
-                }
-                element
-            })
+fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
+    let Some(uia) = uia() else { return Vec::new() };
+    unsafe {
+        let Ok(root) = uia.ElementFromHandle(hwnd) else { return Vec::new() };
+        let Ok(request) = uia.CreateCacheRequest() else { return Vec::new() };
+        for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
+            UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_AutomationIdPropertyId, UIA_ToggleToggleStatePropertyId,
+            UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
+            let _ = request.AddProperty(id);
         }
-    })
+        let _ = request.SetTreeScope(TreeScope_Subtree);
+        // Only what is on screen, in the control view.
+        if let (Ok(view), Ok(onscreen)) = (uia.ControlViewCondition(), uia.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))) {
+            if let Ok(both) = uia.CreateAndCondition(&view, &onscreen) {
+                let _ = request.SetTreeFilter(&both);
+            }
+        }
+        let Ok(cached) = root.BuildUpdatedCache(&request) else { return Vec::new() };
+        let texts = std::cell::Cell::new(0);
+        crate::core::tree::pick(cached, max_nodes, depth, |e| {
+            let Ok(children) = e.GetCachedChildren() else { return Vec::new() };
+            (0..children.Length().unwrap_or(0)).filter_map(|i| children.GetElement(i).ok()).collect()
+        }, |e| {
+            let mut element = cached_element(e);
+            // Without a picture the text of a field is only known from here. Each costs a call to the other program.
+            if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts.get() < 40 {
+                texts.set(texts.get() + 1);
+                element.value = text_of(e);
+            }
+            element
+        })
+    }
 }
 
 /// The address bar and the tabs of a browser window, never anything of its pages.
@@ -423,7 +447,24 @@ pub fn release_down() {
     release(&held);
 }
 
-pub struct WinDesktop;
+#[derive(Default)]
+pub struct WinDesktop(crate::core::reads::Reads);
+
+/// Whether a web engine shows something in this window.
+fn web(hwnd: HWND) -> bool {
+    unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+        let is = crate::core::reads::web_class(&class_of(hwnd));
+        if is {
+            unsafe { *(found.0 as *mut bool) = true };
+        }
+        BOOL(!is as i32)
+    }
+    let mut found = crate::core::reads::web_class(&class_of(hwnd));
+    if !found {
+        let _ = unsafe { EnumChildWindows(Some(hwnd), Some(each), LPARAM(&mut found as *mut bool as isize)) };
+    }
+    found
+}
 
 /// The screens there are now.
 pub fn monitors() -> Vec<Monitor> {
@@ -441,6 +482,14 @@ pub fn monitors() -> Vec<Monitor> {
             }
         });
         BOOL(1)
+    }
+    #[cfg(feature = "pretend-screens")]
+    if let Some(all) = std::env::var("PKM_SCREENS").ok().and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok()) {
+        return screens::numbered(all.iter().enumerate().map(|(i, m)| {
+            let n = |k: &str| m[k].as_i64().unwrap_or(0) as i32;
+            let bounds = Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") };
+            Monitor { name: format!("pretend{i}"), number: 0, bounds, work: Rect { height: bounds.height - 40, ..bounds }, scale: m["scale"].as_f64().unwrap_or(1.0), primary: i == 0 }
+        }).collect());
     }
     let mut found: Vec<Monitor> = Vec::new();
     unsafe {
@@ -708,21 +757,62 @@ impl Desktop for WinDesktop {
         }
     }
 
+    fn reads(&self) -> &crate::core::reads::Reads {
+        &self.0
+    }
+
+    fn stops_reading(&self) {
+        self.0.end();
+        UIA.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
+    fn may_ask_front(&self) -> bool {
+        self.0.may(&self.foreground(), || web(unsafe { GetForegroundWindow() }))
+    }
+
+    fn with_windows(&self) -> Vec<u32> {
+        unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+            let found = unsafe { &mut *(found.0 as *mut Vec<u32>) };
+            // Also the app in a store app's frame.
+            for pid in [process_of(hwnd), framed_app(hwnd)] {
+                if pid != 0 && !found.contains(&pid) {
+                    found.push(pid);
+                }
+            }
+            BOOL(1)
+        }
+        let mut found: Vec<u32> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut Vec<u32> as isize)) };
+        found
+    }
+
     fn element_at(&self, p: Point) -> Option<Element> {
-        UIA.with(|uia| unsafe {
-            let e = uia.as_ref()?.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
+        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: p.x, y: p.y }), GA_ROOT) };
+        if !self.0.may(&self.window_at(p), || web(root)) {
+            return None;
+        }
+        let uia = uia()?;
+        unsafe {
+            let e = uia.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
             // The overlay is no part of what the agent sees.
             let own = e.CurrentProcessId().is_ok_and(|pid| pid as u32 == GetCurrentProcessId());
             (!own).then(|| current_element(&e))
-        })
+        }
     }
 
     fn focused(&self) -> Option<Element> {
-        UIA.with(|uia| unsafe { uia.as_ref()?.GetFocusedElement().ok().map(|e| current_element(&e)) })
+        // The focus is in the window in front, whichever program that is.
+        if !self.may_ask_front() {
+            return None;
+        }
+        let uia = uia()?;
+        unsafe { uia.GetFocusedElement() }.ok().map(|e| current_element(&e))
     }
 
-    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Vec<Node> {
-        tree(max_nodes, depth)
+    fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
+        // The same window is asked about and read, also when another one comes to the front meanwhile.
+        let front = unsafe { GetForegroundWindow() };
+        (self.may_ask_front() && front == unsafe { GetForegroundWindow() }).then(|| tree(front, max_nodes, depth))
     }
 
     fn move_to(&mut self, p: Point) {
@@ -803,32 +893,93 @@ impl Desktop for WinDesktop {
     }
 
     fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> {
-        UIA.with(|uia| {
-            let uia = uia.as_ref()?;
-            windows.iter().copied().find(|w| {
-                let shows = |found: &(Vec<IUIAutomationElement>, Vec<IUIAutomationElement>)| found.0.iter().any(|e| text_of(e).is_some_and(|v| crate::core::open::same_page(&v, page)));
-                let Some(parts) = browser_parts(uia, HWND(*w as _)) else { return false };
+        let uia = &uia()?;
+        windows.iter().copied().find(|w| {
+            let shows = |found: &(Vec<IUIAutomationElement>, Vec<IUIAutomationElement>)| found.0.iter().any(|e| text_of(e).is_some_and(|v| crate::core::open::same_page(&v, page)));
+            let Some(parts) = browser_parts(uia, HWND(*w as _)) else { return false };
+            if shows(&parts) {
+                return true;
+            }
+            // Which address another tab has is not known without going there; its name is, if PKM opened it before.
+            let selection = |e: &IUIAutomationElement| unsafe { e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) }.ok();
+            let named: Vec<&IUIAutomationElement> = parts.1.iter().filter(|e| !title.is_empty() && unsafe { e.CurrentName() }.is_ok_and(|n| n.to_string().starts_with(title))).collect();
+            let (&[tab], Some(before)) = (named.as_slice(), parts.1.iter().find(|e| selection(e).is_some_and(|s| unsafe { s.CurrentIsSelected() }.is_ok_and(|b| b.as_bool())))) else { return false };
+            if selection(tab).is_none_or(|s| unsafe { s.Select() }.is_err()) {
+                return false;
+            }
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(80));
                 if shows(&parts) {
                     return true;
                 }
-                // Which address another tab has is not known without going there; its name is, if PKM opened it before.
-                let selection = |e: &IUIAutomationElement| unsafe { e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) }.ok();
-                let named: Vec<&IUIAutomationElement> = parts.1.iter().filter(|e| !title.is_empty() && unsafe { e.CurrentName() }.is_ok_and(|n| n.to_string().starts_with(title))).collect();
-                let (&[tab], Some(before)) = (named.as_slice(), parts.1.iter().find(|e| selection(e).is_some_and(|s| unsafe { s.CurrentIsSelected() }.is_ok_and(|b| b.as_bool())))) else { return false };
-                if selection(tab).is_none_or(|s| unsafe { s.Select() }.is_err()) {
-                    return false;
+            }
+            // Another page by now: back to the tab that was there.
+            let _ = selection(before).map(|s| unsafe { s.Select() });
+            false
+        })
+    }
+
+    fn small_windows(&self, pid: u32) -> Vec<isize> {
+        unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let _ = report::guard(|| unsafe {
+                let (pid, found) = &mut *(lparam.0 as *mut (u32, Vec<isize>));
+                if process_of(hwnd) == *pid && IsWindowVisible(hwnd).as_bool() && IsIconic(hwnd).as_bool() && GetWindowTextLengthW(hwnd) > 0 {
+                    found.push(hwnd.0 as isize);
                 }
-                for _ in 0..10 {
-                    std::thread::sleep(Duration::from_millis(80));
-                    if shows(&parts) {
-                        return true;
+            });
+            BOOL(1)
+        }
+        let mut search = (pid, Vec::new());
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut search as *mut (u32, Vec<isize>) as isize));
+        }
+        search.1
+    }
+
+    fn page_area(&self, window: isize) -> Option<Rect> {
+        // Of all tabs only the one in front has a visible one.
+        unsafe extern "system" fn each(h: HWND, into: LPARAM) -> BOOL {
+            let mut class = [0u16; 64];
+            unsafe {
+                let n = GetClassNameW(h, &mut class) as usize;
+                let mut r = RECT::default();
+                if IsWindowVisible(h).as_bool() && String::from_utf16_lossy(&class[..n]) == "Chrome_RenderWidgetHostHWND" && GetWindowRect(h, &mut r).is_ok() {
+                    let (r, best) = (rect_of(r), &mut *(into.0 as *mut Option<Rect>));
+                    if best.is_none_or(|b| (b.width as i64 * b.height as i64) < r.width as i64 * r.height as i64) {
+                        *best = Some(r);
                     }
                 }
-                // Another page by now: back to the tab that was there.
-                let _ = selection(before).map(|s| unsafe { s.Select() });
-                false
-            })
-        })
+            }
+            true.into()
+        }
+        let mut best: Option<Rect> = None;
+        unsafe {
+            let _ = EnumChildWindows(Some(HWND(window as _)), Some(each), LPARAM(&mut best as *mut _ as isize));
+        }
+        best.filter(|r| r.width > 0 && r.height > 0)
+    }
+
+    fn put_above(&mut self, window: isize) {
+        let hwnd = HWND(window as _);
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+            }
+            // Among the ordinary windows on top, without the focus. Twice: Windows leaves a window of another program where it is
+            // unless it was above all for a moment.
+            for z in [HWND_TOPMOST, HWND_NOTOPMOST] {
+                let _ = SetWindowPos(hwnd, Some(z), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
+    }
+
+    fn put_behind(&mut self, window: isize) {
+        unsafe {
+            let front = GetAncestor(GetForegroundWindow(), GA_ROOT);
+            if !front.0.is_null() && front.0 as isize != window {
+                let _ = SetWindowPos(HWND(window as _), Some(front), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
     }
 
     fn raise(&mut self, window: isize) -> Result<(), String> {
@@ -854,7 +1005,7 @@ impl Desktop for WinDesktop {
 
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
         let (file, argument) = (HSTRING::from(file), argument.map(HSTRING::from));
-        UIA.with(|_| ()); // COM is ready on this thread.
+        com();
         let mut info = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI, lpVerb: w!("open"),
             lpFile: PCWSTR(file.as_ptr()), lpParameters: argument.as_ref().map_or(PCWSTR::null(), |a| PCWSTR(a.as_ptr())), nShow: SW_SHOWNORMAL.0, ..Default::default() };
         unsafe {
@@ -877,9 +1028,13 @@ enum Job {
     Check(Value, Sender<Done>),
     MakeWay(Vec<Point>, Sender<()>),
     /// PKM's pointer goes there; the ms it takes.
-    Point(Point, Sender<u64>),
+    Point(Point, Option<u64>, Sender<u64>),
     /// Take the whole overlay off the screen, or put it back.
     Hide(bool, Sender<Done>),
+    /// Its id, title and text; none: it goes.
+    Notify(Option<(String, String, String)>, Sender<Done>),
+    /// Where the list is, as Windows says it.
+    Where(Sender<Value>),
 }
 
 #[derive(Clone)]
@@ -917,6 +1072,15 @@ impl Overlay for WinOverlay {
     fn opening(&self, on: bool) {
         let _ = self.push(Job::Do(Cmd::Opening(on)));
     }
+    fn page(&self, at: Option<Rect>) {
+        let _ = self.push(Job::Do(Cmd::Page(at)));
+    }
+    fn listed(&self) -> Value {
+        self.ask(Job::Where).unwrap_or_else(|e| json!({ "shown": false, "why": e }))
+    }
+    fn picture(&self, picture: Option<crate::core::ink::Picture>) -> Result<(), String> {
+        self.push(Job::Do(Cmd::Picture(picture.map(Arc::new))))
+    }
     fn quiet(&self, on: bool) {
         let _ = self.push(Job::Do(Cmd::Quiet(on)));
     }
@@ -943,23 +1107,26 @@ impl Overlay for WinOverlay {
         *lock(&AGENT) = agent.to_string();
         let _ = self.push(Job::Do(Cmd::Screen));
     }
-    fn point(&self, p: Option<Point>) -> u64 {
+    fn point(&self, p: Option<Point>, most: Option<u64>) -> u64 {
         match p {
-            Some(p) => self.ask(|reply| Job::Point(p, reply)).unwrap_or(0),
+            Some(p) => self.ask(|reply| Job::Point(p, most, reply)).unwrap_or(0),
             None => {
                 let _ = self.push(Job::Do(Cmd::NoPointer));
                 0
             }
         }
     }
-    fn press(&self) {
-        let _ = self.push(Job::Do(Cmd::Press));
+    fn act(&self, act: Act, ms: u64) {
+        let _ = self.push(Job::Do(Cmd::Act(act, ms)));
     }
     fn drag(&self, p: Point) {
         let _ = self.push(Job::Do(Cmd::Drag(p)));
     }
     fn target(&self, r: Option<Rect>) {
         let _ = self.push(Job::Do(Cmd::Target(r)));
+    }
+    fn notify(&self, note: Option<(&str, &str, &str)>) -> Result<(), String> {
+        self.ask(|reply| Job::Notify(note.map(|(id, title, text)| (id.into(), title.into(), text.into())), reply))?
     }
     fn annotate(&self, shape: &str, at: Point, text: &str, ttl_ms: u64) {
         let _ = self.push(Job::Do(Cmd::Annotate(shape.into(), at, text.into(), ttl_ms)));
@@ -1008,6 +1175,65 @@ fn hwnd(win: Win) -> HWND {
 
 fn win_of(hwnd: HWND) -> Option<Win> {
     WINDOWS.iter().position(|w| w.load(Ordering::SeqCst) == hwnd.0 as isize).and_then(Win::at)
+}
+
+/// Why nobody can see a window of ours that should be there; none: it is on the screen and in front.
+fn unseen_why(h: HWND, clicks: bool) -> Option<String> {
+    unsafe {
+        if h.0.is_null() || !IsWindowVisible(h).as_bool() {
+            return Some("its window is not shown".into());
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
+        if cloaked != 0 {
+            return Some("it is on another virtual desktop".into());
+        }
+        let mut r = RECT::default();
+        let _ = GetWindowRect(h, &mut r);
+        let r = rect_of(r);
+        if !monitors().iter().any(|m| m.bounds.contains(r.center())) {
+            return Some(format!("it is outside of the screens, at {},{}", r.x, r.y));
+        }
+        // It takes clicks, so the window at its middle is this one, or one that covers it.
+        let c = r.center();
+        let over = WindowFromPoint(POINT { x: c.x, y: c.y });
+        (clicks && over != h && process_of(over) != GetCurrentProcessId()).then(|| format!("a window of {} covers it", process_info(process_of(over)).0))
+    }
+}
+
+/// Our windows come along to the virtual desktop the user is on.
+fn to_this_desktop() {
+    unsafe {
+        com();
+        let Ok(desktops) = CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) else { return };
+        let Ok(id) = desktops.GetWindowDesktopId(GetForegroundWindow()) else { return };
+        for w in WINDOWS.iter().map(|w| HWND(w.load(Ordering::SeqCst) as _)).filter(|w| !w.0.is_null()) {
+            let _ = desktops.MoveWindowToDesktop(w, &id);
+        }
+    }
+}
+
+/// Where the list is, checked with Windows; what hides it is put right once.
+fn where_is() -> Value {
+    let look = || view(|v| crate::listed(&v.whereabouts())).unwrap_or_else(|| json!({ "shown": false, "why": "the overlay is busy" }));
+    let mut out = look();
+    if out["shown"] != true {
+        return out;
+    }
+    let float = out["look"] == "float";
+    let win = hwnd(if float { Win::Strip } else { Win::Panel });
+    if unseen_why(win, !float).is_some() {
+        to_this_desktop();
+        tell(apply(Cmd::Screen));
+        unsafe {
+            let _ = SetWindowPos(win, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        out = look();
+    }
+    if let Some(why) = unseen_why(win, !float) {
+        (out["shown"], out["why"]) = (json!(false), json!(why));
+    }
+    out
 }
 
 /// The screens now, which is the agent's, and which one the user looks at.
@@ -1612,6 +1838,39 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     })
 }
 
+/// The icon of a notification that is shown, and its id.
+static NOTE: Mutex<Option<String>> = Mutex::new(None);
+static SINK: AtomicIsize = AtomicIsize::new(0);
+const NOTE_MESSAGE: u32 = WM_APP + 9;
+
+/// A notification of Windows: its sound, its quiet hours and its history. Its icon in the task bar is there only as long.
+fn notify(note: Option<(String, String, String)>) -> Done {
+    let mut data = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: HWND(SINK.load(Ordering::SeqCst) as _), uID: 1, ..Default::default() };
+    let mut shown = lock(&NOTE);
+    unsafe {
+        if shown.take().is_some() {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+        }
+        let Some((id, title, text)) = note else { return Ok(()) };
+        fn put(to: &mut [u16], text: &str) {
+            let most = to.len() - 1;
+            text.encode_utf16().take(most).enumerate().for_each(|(i, c)| to[i] = c);
+        }
+        put(&mut data.szInfoTitle, &title);
+        put(&mut data.szInfo, &text);
+        put(&mut data.szTip, "PKM Desktop Control");
+        data.uFlags = NIF_INFO | NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        data.uCallbackMessage = NOTE_MESSAGE;
+        data.hIcon = LoadIconW(None, IDI_INFORMATION).unwrap_or_default();
+        data.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+        if !Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
+            return Err("Windows did not take the notification".into());
+        }
+        *shown = Some(id);
+    }
+    Ok(())
+}
+
 /// The overlay hit an internal error: the user may not see what happens, so PKM ends the task.
 fn overlay_failed(error: &str) {
     static TOLD: AtomicU64 = AtomicU64::new(0);
@@ -1624,6 +1883,15 @@ fn overlay_failed(error: &str) {
 
 fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        // A click on the notification, or on its icon.
+        NOTE_MESSAGE => {
+            if matches!(lparam.0 as u32 & 0xffff, NIN_BALLOONUSERCLICK | WM_LBUTTONUP) {
+                if let (Some(shared), Some(id)) = (SHARED.get(), lock(&NOTE).clone()) {
+                    shared.emit(json!({ "event": "notify", "note": id }));
+                }
+            }
+            LRESULT(0)
+        }
         WM_INPUT => {
             raw_input(lparam);
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -1657,6 +1925,7 @@ fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             // The list by its head, a card by everything that is no button. A press by hand only.
             if let Some((win, ..)) = part(hwnd, at).filter(|(_, _, id)| id == "drag") {
                 if by_hand() {
+                    PRESSED.with(|p| p.set(Some(on_desktop(hwnd, at))));
                     tell(apply(Cmd::Grab(win, on_desktop(hwnd, at))));
                     unsafe { SetCapture(hwnd) };
                 }
@@ -1693,7 +1962,19 @@ fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         }
         WM_LBUTTONUP => {
             let at = place_of_message(lparam);
-            if HELD.load(Ordering::SeqCst) {
+            // Pressed and let go in one place, beside the buttons: meant for what is under the list.
+            let through = HELD.load(Ordering::SeqCst) && win_of(hwnd) == Some(Win::Panel) && PRESSED.with(|p| p.get()).is_some_and(|p| (p.x - on_desktop(hwnd, at).x).abs() < 4 && (p.y - on_desktop(hwnd, at).y).abs() < 4);
+            if through {
+                tell(apply(Cmd::LetGo));
+                unsafe {
+                    let _ = ReleaseCapture();
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    send(&[button_event(Button::Left, true), button_event(Button::Left, false)]);
+                    // Windows looks for the window under the pointer when it hands the click on.
+                    std::thread::sleep(Duration::from_millis(60));
+                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+            } else if HELD.load(Ordering::SeqCst) {
                 tell(apply(Cmd::Drop(on_desktop(hwnd, at))));
                 unsafe {
                     let _ = ReleaseCapture();
@@ -1742,7 +2023,7 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
         Win::Note(_) => (true, Some(PINK), 190),
         // These bring their own transparency with every picture (`layer`).
         Win::Panel => (false, None, 0),
-        Win::Pointer | Win::Strip | Win::Away(_) | Win::Ghost => (true, None, 0),
+        Win::Pointer | Win::Mark | Win::Strip | Win::Away(_) => (true, None, 0),
         Win::Card => (false, None, 245),
         Win::Label => (true, None, 235),
     };
@@ -1787,6 +2068,7 @@ fn set_up() -> Result<Started, String> {
         // Raw Input and session changes go to a hidden window of this thread.
         let sink = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("PKM Desktop Control"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)
             .map_err(|e| format!("Windows did not create the input window: {e}"))?;
+        SINK.store(sink.0 as isize, Ordering::SeqCst);
         let devices = [
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
             RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink },
@@ -1825,19 +2107,28 @@ fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>
             let job = lock(queue).pop_front();
             let Some(job) = job else { break };
             let (reply, done) = match job {
+                Job::Do(cmd @ Cmd::Act(..)) => (None, report::guard(|| {
+                    let motion = motion();
+                    tell(change(|v| { v.motion = motion; (Vec::new(), ()) }).and_then(|()| apply(cmd)));
+                }).map(Ok)),
                 Job::Do(cmd) => (None, report::guard(|| tell(apply(cmd))).map(Ok)),
                 Job::MakeWay(targets, reply) => (None, report::guard(|| {
                     let scene = scene();
                     tell(change(|v| (v.make_way(&targets, scene, now_ms()), ())));
                     let _ = reply.send(());
                 }).map(Ok)),
-                Job::Point(p, reply) => (None, report::guard(|| {
+                Job::Point(p, most, reply) => (None, report::guard(|| {
                     let (scene, motion) = (scene(), motion());
-                    let _ = reply.send(change(|v| v.point(p, motion, scene, now_ms())).unwrap_or(0));
+                    let _ = reply.send(change(|v| v.point(p, most, motion, scene, now_ms())).unwrap_or(0));
                 }).map(Ok)),
+                Job::Where(reply) => {
+                    let _ = reply.send(report::guard(where_is).unwrap_or_else(|e| json!({ "shown": false, "why": e })));
+                    continue;
+                }
                 Job::Show(card, reply) => (Some(reply), report::guard(|| show(card))),
                 Job::Panel(content, reply) => (Some(reply), report::guard(|| show_panel(content))),
                 Job::Check(card, reply) => (Some(reply), report::guard(|| check(card))),
+                Job::Notify(note, reply) => (Some(reply), report::guard(|| notify(note))),
                 Job::Hide(hidden, reply) => (Some(reply), report::guard(|| hide(hidden))),
             };
             if let Err(e) = &done {
@@ -1870,7 +2161,7 @@ pub fn build(common: impl FnOnce(Box<dyn Desktop>, Box<dyn Overlay>) -> Shared) 
     let started = rx.recv().map_err(|_| "the overlay thread ended while it started".to_string())??;
     let overlay = WinOverlay { tid: started.tid, queue };
     let _ = CURTAIN.set(OverlayCurtain { overlay: overlay.clone(), never: started.warnings.iter().any(|w| w.starts_with(IN_IMAGES)) });
-    let mut shared = common(Box::new(WinDesktop), Box::new(overlay));
+    let mut shared = common(Box::new(WinDesktop::default()), Box::new(overlay));
     shared.unwatched = started.unwatched;
     for warning in started.warnings {
         shared.emit(serde_json::json!({ "event": "warning", "warning": warning }));

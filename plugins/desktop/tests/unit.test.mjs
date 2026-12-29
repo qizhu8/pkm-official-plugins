@@ -7,11 +7,11 @@ const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { windo
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
   review(items.map(i => i.action), intent, items.map(i => i.probe ?? null), focused, foreground);
 
-test("send, post and delete wait for a countdown when the intent says so", () => {
-  assert.deepEqual(pick(run([click("Send")], "Send the reply to Anna")), { level: "countdown", kind: "send" });
-  assert.deepEqual(pick(run([click("发送")], "发送回复给 Anna")), { level: "countdown", kind: "send" });
-  assert.deepEqual(pick(run([click("Post")], "Post the comment")), { level: "countdown", kind: "post" });
-  assert.deepEqual(pick(run([click("Delete")], "Delete the old draft")), { level: "countdown", kind: "delete" });
+test("send, post and delete wait for the user, also when the intent says so", () => {
+  assert.deepEqual(pick(run([click("Send")], "Send the reply to Anna")), { level: "approve", kind: "send" });
+  assert.deepEqual(pick(run([click("发送")], "发送回复给 Anna")), { level: "approve", kind: "send" });
+  assert.deepEqual(pick(run([click("Post")], "Post the comment")), { level: "approve", kind: "post" });
+  assert.deepEqual(pick(run([click("Delete")], "Delete the old draft")), { level: "approve", kind: "delete" });
   assert.equal(run([click("Reply")], "Start a reply").level, "ok", "opening a reply is not sending");
   assert.equal(run([click("Message body")], "Write the text").level, "ok");
 });
@@ -32,7 +32,7 @@ test("permanent deletes, payments, installs and unexplained sensitive clicks nee
 test("Enter in a message box of a chat or mail app is a send", () => {
   const enter = review([{ type: "keypress", keys: ["ENTER"] }], "Send the message to Lee", [null], { role: "edit", name: "Type a message" },
     { app: "ms-teams.exe", title: "Chat | Microsoft Teams" });
-  assert.deepEqual(pick(enter), { level: "countdown", kind: "send" });
+  assert.deepEqual(pick(enter), { level: "approve", kind: "send" });
   const notepad = review([{ type: "keypress", keys: ["ENTER"] }], "New line", [null], { role: "edit", name: "Text editor" }, { app: "notepad.exe", title: "Untitled" });
   assert.equal(notepad.level, "ok");
   const ctrlEnter = review([{ type: "keypress", keys: ["CTRL", "ENTER"] }], "Write", [null], { role: "edit", name: "Message body" }, { app: "OUTLOOK.EXE", title: "Re: Invoice" });
@@ -165,8 +165,8 @@ test("task list: phases, every step with its outcome, nothing cut, no action dat
   }
   // While the user does or answers something, that is the current step; a step handed to them is not over.
   const waits = request => panel({ ...record, state: "handoff", request, steps: [{ n: 1, intent: "Fill it in", status: "handoff" }] }, "looking", "en").steps;
-  assert.deepEqual(waits({ type: "do", kind: "password" }), [{ state: "now", text: "Your turn: type your password" }]);
-  assert.deepEqual(waits({ type: "answer", question: "Which account?" }), [{ state: "now", text: "Your turn: Which account?" }]);
+  assert.deepEqual(waits({ type: "do", kind: "password" }), [{ state: "waits", text: "Your turn: type your password" }]);
+  assert.deepEqual(waits({ type: "answer", question: "Which account?" }), [{ state: "waits", text: "Your turn: Which account?" }]);
   record.steps = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, intent: `Step ${i + 1}`, status: i === 4 ? "failed" : "completed", actions: ["password-secret"], ...(i === 4 ? { error: "the button was gone" } : {}) }));
   record.steps.push({ n: 7, intent: "Current\n" + "x".repeat(100), status: "running" });
   const content = panel({ ...record, next: "Save\nthe result" }, "choosing", "en");

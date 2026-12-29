@@ -29,7 +29,7 @@ const EN = {
   awayPaused: "PKM waits on screen {screen} · Press Esc twice to stop",
   awayHere: "PKM is working here · Press Esc twice to stop",
   awayHerePaused: "PKM waits · Press Esc twice to stop",
-  places: { left: "left", middle: "middle", right: "right", top: "top", bottom: "bottom" } as Record<string, string>,
+  pointer: { right: "Right-click", middle: "Middle click", double: "Double-click", triple: "Triple click" }, places: { left: "left", middle: "middle", right: "right", top: "top", bottom: "bottom" } as Record<string, string>,
 
   allow: "Allow", deny: "Don't allow", allowOnce: "Allow this time",
   /** A task: allowed until it ends. */
@@ -38,6 +38,7 @@ const EN = {
   grantApps: "Apps: any, except the ones you blocked",
   grantAppsOnly: "Apps: only {apps}. These may open others.",
   grantScreen: "Screen:", grantScreenAuto: "where you click Allow",
+  grantReader: "PKM reads what is in {apps}. Such a program may then think that a screen reader is running, until it is restarted.", grantReaderCode: " In VS Code the setting “editor.accessibilitySupport: off” prevents that.",
   grantModel: "The model {model} gets pictures and texts from the screen. PKM does not store the pictures.",
   grantEnds: "It ends when the task is done. After {minutes} minutes of work or {tokens} tokens, PKM asks you before it goes on.",
   grantNext: "Also allow the next tasks of {who} until {time}",
@@ -52,7 +53,6 @@ const EN = {
   soonTitle: "{who} stops using this computer at {time}",
   soonMore: "Until {time}", soonEnd: "Let it end",
 
-  countdownTitle: "{label} in {seconds} s",
   sendNow: "Do it now",
   approveTitle: "{label}?",
   openReview: "Open {what}?",
@@ -67,23 +67,29 @@ const EN = {
   yoursTitle: "Do you want to take over?", yoursText: "You are working in the window PKM uses. PKM waits. If you leave the computer alone for 10 seconds, it goes on.",
   yoursTake: "I take over", yoursGo: "PKM goes on",
   waiting: "PKM waits",
+  over: { done: "Finished", stopped: "Stopped", failed: "Not finished" }, close: "Close",
   wentBack: "Your windows are back where they were.",
   screenGone: "The screen PKM worked on is gone. PKM paused",
   /** A task for each item of a list (job.ts). */
   job: {
     of: "{done} of {all}", check: "{n} to check", failed: "{n} not done", comma: ", ", each: "[each item]", items: "{n} items, one after the other:", more: "and {n} more",
-    done: "{done} of {all} done.", toCheck: "Please check: {names}.", notDone: "Not done: {names}.", left: "{n} not begun.",
+    done: "{done} of {all} done.", toCheck: "Please check: {names}.", notDone: "Not done: {names}.", allListed: "All {n} are in the list, none twice.", notListed: "Not in the list: {names}.", listedTwice: "More than once in the list: {names}.", notVerified: "Sent, but not verified in a list: the page the job began at has none.", left: "{n} not begun.",
     ends: "It ends when all items are done. If one item needs more than {minutes} minutes or {tokens} tokens, PKM asks you before it goes on.",
     row: "Stopped: {n} items in a row did not work.",
   },
   /** Pages in Real Browser, and the same steps for a table (rows.ts). */
   web: {
-    where: "Web pages: in Real Browser “{browser}”, in a tab of its own, on {sites}", files: "Files it may upload: only from {folders}", rows: "{n} rows", earlier: "{n} of them were done in an earlier run and are left out.",
+    where: "Web pages: in Real Browser “{browser}”, in a page of its own, on {sites}.", whereOpen: "Works in your open tab “{title}”, in Real Browser “{browser}”, on {sites}.",
+    protects: "Your page “{title}” stays as it is: {why}.", whyKept: { unsaved: "there is unsaved input", download: "a file is being sent or saved", playing: "something is playing", yours: "you or another task use it", hidden: "you hide it from agents" },
+    pageIn: "Page:", inOpen: "in my open tab", inWindow: "in a new window", files: "Files it may upload: only from {folders}", rows: "{n} rows", earlier: "{n} of them were done in an earlier run and are left out.",
     noModel: "The same steps for each row. No model decides, no pictures are taken, and your mouse is not used. Where the page is different, PKM stops and asks you.",
     reviews: "Before it submits a row, PKM shows you what will be sent.", stop: "You can keep using the computer. To end the job click Stop in the task list or in PKM Chat; Esc does not stop it.",
     stopMixed: "While it works in Real Browser you can keep using the computer; then only Stop ends it, not Esc.", panelStop: "Only Stop ends this, not Esc",
     way: " · in Real Browser", waits: "Waiting for your OK",
     reviewTitle: "Is this right? “{button}”{item}", reviewFrom: "Read from the page just now: Real Browser “{browser}”, {site}. If something changes there, PKM asks again.",
+    right: "Before each submit: {right}", tools: { show: "Show the page", slower: "Slower", faster: "Faster", step: "Step by step", nextStep: "Next step", bySelf: "Go on by itself" }, stepWaits: "Next: {what}. Click “Next step”",
+    asks: "the page asks: “{text}”", pageAsks: "The page asks", notEntered: "Not done", colon: ": ", readBack: "Read what the page says", learns: "PKM's model does the first row and shows you what will be sent. The other rows are done in the same way, without a model; where a row is different, the model looks again.",
+    reviewFromApp: "Read from the window just now: {app}. If something changes there, PKM asks again.",
     ok: "OK, {button}", notThis: "Not this one", rest: "OK for the rest of this job",
     using: "You are using this tab. Click Resume when PKM may go on.", hidden: "You hid this tab. PKM goes on when you show it again.",
     handoff: { login: "Please sign in, in the job's tab of Real Browser “{browser}”. PKM goes on by itself.", mfa: "Please enter the code, in the job's tab of Real Browser “{browser}”. PKM goes on by itself.", captcha: "Please solve the captcha, in the job's tab of Real Browser “{browser}”. PKM goes on by itself.",
@@ -91,11 +97,11 @@ const EN = {
     gone: "the job's tab was closed", ended: "Real Browser ended the job's access",
     differs: "{row}: the page is different here.", unknown: "{row}: it was submitted, but PKM cannot see whether it worked. PKM will not submit it again.",
     skip: "Leave this one out", again: "Try again", next: "Go on with the next", stopJob: "Stop",
-    notOk: "you said: not this one", noAnswer: "nobody answered", noSee: "the page does not show {label}", isNot: "{label} is “{is}” and should be “{wanted}”",
-    none: "“{name}” is not there", several: "“{name}” is there {n} times", disabled: "“{name}” cannot be used now", took: "“{name}” shows “{is}” and not “{wanted}”", expected: "“{what}” is not there", expectedGone: "“{what}” is still there", isValue: "“{what}” shows “{is}” and not “{wanted}”",
+    notOk: "you said: not this one", noAnswer: "nobody answered", noSee: "the page does not show {label}", isNot: "{label}: {is}, expected {wanted}", was: "{label} (in the first row: “{was}”)",
+    listBefore: "Read the list before the first row", listAfter: "Look whether every row is in the list", notInList: "it is not in the list", twiceInList: "it is in the list {n} times", inList: "found in the list", notSent: "nothing was submitted for it", noList: "other rows went wrong, and there is no list to look in", unseen: "Nothing on the page says that this row was taken over", pressedAlready: "The submit of this row was pressed already", none: "“{name}” is not there", several: "“{name}” is there {n} times", disabled: "“{name}” cannot be used now", took: "{name}: {is}, expected {wanted}", expected: "“{what}” is not there", expectedGone: "“{what}” is still there", isValue: "{what}: {is}, expected {wanted}", look: "Stop here, I look", looks: "{row}: stopped for you. Take the time you need, then click Resume", yours: "{row}: did you do this row yourself?", yoursSeen: "In the page you clicked “{label}”", yoursYes: "Yes, next row", yoursNo: "No, go on", byUser: "done by you", wanted: "expected {wanted}", empty: "empty", waitsFor: "Waiting for “{what}: {wanted}” … now: {is}", waitsText: "Waiting for “{what}” …", isRight: "“{is}” is right, go on", planned: "{label} (planned: {wanted})", nobody: "{why}. Nobody answered; it comes again at the end", doAgain: "Do these again", leftOut: "Left out", result: "Result", why: "Why",
     site: "the page leads to {site}, which is not part of this job", changed: "the page changed three times while you were asked", refusedFile: "the page did not take the file ({why})",
     sends: "“{name}” sends something, and the step does not say so (do: submit)",
-    done: { open: "Open {what}", click: "Click “{name}”", fill: "Fill in “{name}”", choose: "Choose “{option}” in “{name}”", check: "Tick “{name}”", uncheck: "Untick “{name}”", upload: "Give the page {file}", press: "Press {key}", expect: "Check: “{what}”", submit: "Click “{name}”", at: "{step} ({in})" } as Record<string, string>,
+    done: { open: "Open {what}", start: "Open {what}", click: "Click “{name}”", fill: "Fill in “{name}”", choose: "Choose “{option}” in “{name}”", check: "Tick “{name}”", uncheck: "Untick “{name}”", upload: "Give the page {file}", press: "Press {key}", expect: "Check: “{what}”", submit: "Click “{name}”", at: "{step} ({in})" } as Record<string, string>,
   },
   /** What a task used (usage.ts). */
   used: {
@@ -169,7 +175,7 @@ const ZH: typeof EN = {
   awayPaused: "PKM 在屏幕 {screen} 上等你 · 连按两次 Esc 停止",
   awayHere: "PKM 正在这里操作 · 连按两次 Esc 停止",
   awayHerePaused: "PKM 在等你 · 连按两次 Esc 停止",
-  places: { left: "左", middle: "中", right: "右", top: "上", bottom: "下" },
+  pointer: { right: "右键单击", middle: "中键单击", double: "双击", triple: "三击" }, places: { left: "左", middle: "中", right: "右", top: "上", bottom: "下" },
 
   allow: "允许", deny: "不允许", allowOnce: "只允许这次",
   grantTitle: "让 PKM 在你的电脑上做这件事？",
@@ -177,6 +183,7 @@ const ZH: typeof EN = {
   grantApps: "应用：除了你屏蔽的，都可以用",
   grantAppsOnly: "应用：只用 {apps}。这些应用可能会打开别的应用。",
   grantScreen: "屏幕：", grantScreenAuto: "你点“允许”的那块",
+  grantReader: "PKM 会读取 {apps} 里的内容。这类程序可能会以为有屏幕阅读器在运行，重新启动它就恢复。", grantReaderCode: "在 VS Code 里，把“editor.accessibilitySupport”设为 off 就不会这样。",
   grantModel: "模型 {model} 会收到屏幕上的画面和文字。PKM 不保存画面。",
   grantEnds: "任务完成就结束。操作满 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
   grantNext: "{time} 之前，{who}的后续任务也允许",
@@ -189,7 +196,6 @@ const ZH: typeof EN = {
   soonTitle: "{who}到 {time} 就不再使用这台电脑",
   soonMore: "延长到 {time}", soonEnd: "到时结束",
 
-  countdownTitle: "{seconds} 秒后{label}",
   sendNow: "立即执行",
   approveTitle: "{label}？",
   openReview: "打开 {what}？",
@@ -202,21 +208,27 @@ const ZH: typeof EN = {
   yoursTitle: "你要自己来吗？", yoursText: "你正在操作 PKM 使用的窗口，PKM 先等着。你停下 10 秒，它就继续。",
   yoursTake: "我自己来", yoursGo: "让 PKM 继续",
   waiting: "PKM 在等",
+  over: { done: "已完成", stopped: "已停止", failed: "没有做完" }, close: "关闭",
   wentBack: "你的窗口已回到原来的位置。",
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
   job: {
     of: "{done} / {all}", check: "{n} 项待检查", failed: "{n} 项没有完成", comma: "，", each: "［每一项］", items: "共 {n} 项，逐一进行：", more: "还有 {n} 项",
-    done: "{all} 项中完成了 {done} 项。", toCheck: "请检查：{names}。", notDone: "没有完成：{names}。", left: "还有 {n} 项没有开始。",
+    done: "{all} 项中完成了 {done} 项。", toCheck: "请检查：{names}。", notDone: "没有完成：{names}。", allListed: "这 {n} 项都在列表里，没有重复。", notListed: "列表里没有：{names}。", listedTwice: "列表里不止一次：{names}。", notVerified: "已提交，但没有在列表中核对：任务开始的页面上没有列表。", left: "还有 {n} 项没有开始。",
     ends: "全部完成就结束。某一项操作超过 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
     row: "已停止：连续 {n} 项没有成功。",
   },
   web: {
-    where: "网页：在真实浏览器“{browser}”中自己的标签页里，网站 {sites}", files: "可以上传的文件：只有 {folders} 里的", rows: "共 {n} 行", earlier: "其中 {n} 行之前已经做过，这次不做。",
+    where: "网页：在真实浏览器“{browser}”中单独的页面里，网站 {sites}。", whereOpen: "在你已打开的标签页“{title}”里做（真实浏览器“{browser}”，网站 {sites}）。",
+    protects: "你的页面“{title}”保持不变：{why}。", whyKept: { unsaved: "里面有还没保存的内容", download: "正在上传或下载文件", playing: "正在播放", yours: "你或另一个任务正在用它", hidden: "你对智能体隐藏了它" },
+    pageIn: "页面：", inOpen: "用我已打开的标签页", inWindow: "用新窗口", files: "可以上传的文件：只有 {folders} 里的", rows: "共 {n} 行", earlier: "其中 {n} 行之前已经做过，这次不做。",
     noModel: "每一行做同样的步骤。不由模型决定，不截取画面，也不用你的鼠标。页面有不同时，PKM 停下来问你。",
     reviews: "提交每一行之前，PKM 都给你看将要发送的内容。", stop: "你可以照常使用电脑。要结束任务，请点任务列表或 PKM Chat 里的“停止”；按 Esc 不会停止它。",
     stopMixed: "它在真实浏览器中工作时，你可以照常使用电脑；这时只有“停止”能结束它，Esc 不能。", panelStop: "只有“停止”能结束，Esc 不能",
     way: " · 在真实浏览器中", waits: "等你确认",
     reviewTitle: "这样对吗？“{button}”{item}", reviewFrom: "刚从页面上读到：真实浏览器“{browser}”，{site}。如果那里有变化，PKM 会重新问你。",
+    right: "每次提交前要核对：{right}", tools: { show: "显示页面", slower: "慢一点", faster: "快一点", step: "一步一步来", nextStep: "下一步", bySelf: "自动继续" }, stepWaits: "接下来：{what}。点“下一步”",
+    asks: "页面在问：“{text}”", pageAsks: "页面还会问", notEntered: "没有做到", colon: "：", readBack: "读取页面的反馈", learns: "第一行由 PKM 的模型来做，并给你看将要提交的内容。其他行照同样的做法完成，不再用模型；哪一行不一样，模型再来看。",
+    reviewFromApp: "刚从窗口读取：{app}。如果那里有变化，PKM 会再问你。",
     ok: "确认，{button}", notThis: "这一个不要", rest: "本次任务剩下的都可以",
     using: "你正在使用这个标签页。可以继续时请点“继续”。", hidden: "你隐藏了这个标签页。重新显示后 PKM 会继续。",
     handoff: { login: "请在真实浏览器“{browser}”的任务标签页里登录，之后 PKM 自己继续。", mfa: "请在真实浏览器“{browser}”的任务标签页里输入验证码，之后 PKM 自己继续。", captcha: "请在真实浏览器“{browser}”的任务标签页里完成人机验证，之后 PKM 自己继续。",
@@ -224,11 +236,11 @@ const ZH: typeof EN = {
     gone: "任务的标签页被关闭了", ended: "真实浏览器结束了这个任务的权限",
     differs: "{row}：这里的页面不一样。", unknown: "{row}：已经提交，但 PKM 看不出是否成功。PKM 不会再提交一次。",
     skip: "跳过这一个", again: "再试一次", next: "继续下一个", stopJob: "停止",
-    notOk: "你选择了不要这一个", noAnswer: "没有人回答", noSee: "页面上没有显示 {label}", isNot: "{label} 是“{is}”，应该是“{wanted}”",
-    none: "没有找到“{name}”", several: "“{name}”有 {n} 个", disabled: "“{name}”现在不能用", took: "“{name}”显示的是“{is}”，不是“{wanted}”", expected: "没有出现“{what}”", expectedGone: "“{what}”还在", isValue: "“{what}”显示的是“{is}”，不是“{wanted}”",
+    notOk: "你选择了不要这一个", noAnswer: "没有人回答", noSee: "页面上没有显示 {label}", isNot: "{label}：{is}，应为 {wanted}", was: "{label}（第一行是“{was}”）",
+    listBefore: "第一行之前先读一遍列表", listAfter: "核对每一行是否都在列表里", notInList: "列表里没有它", twiceInList: "列表里有 {n} 次", inList: "在列表里找到了", notSent: "它没有提交", noList: "其他行出了问题，又没有列表可以核对", unseen: "页面上没有任何内容表明这一行已被接收", pressedAlready: "这一行已经提交过", none: "没有找到“{name}”", several: "“{name}”有 {n} 个", disabled: "“{name}”现在不能用", took: "“{name}”显示的是“{is}”，不是“{wanted}”", expected: "没有出现“{what}”", expectedGone: "“{what}”还在", isValue: "{what}：{is}，应为 {wanted}", look: "停在这里，我看看", looks: "{row}：已为你停下。慢慢看，看完点“继续”", yours: "{row}：这一行是你自己做的吗？", yoursSeen: "你在页面里点过“{label}”", yoursYes: "是，做下一行", yoursNo: "不是，继续", byUser: "由你完成", wanted: "应为 {wanted}", empty: "空", waitsFor: "正在等“{what}：{wanted}”……现在：{is}", waitsText: "正在等“{what}”……", isRight: "{is} 没错，继续", planned: "{label}（原计划：{wanted}）", nobody: "{why}。没有人回答，最后再处理", doAgain: "把这些再做一遍", leftOut: "跳过的", result: "结果", why: "原因",
     site: "页面要转到 {site}，它不属于这个任务", changed: "问你的时候页面变了三次", refusedFile: "页面没有接受这个文件（{why}）",
     sends: "“{name}”会发送内容，但这个步骤没有说明（do: submit）",
-    done: { open: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", at: "{step}（{in}）" } as Record<string, string>,
+    done: { open: "打开 {what}", start: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", at: "{step}（{in}）" } as Record<string, string>,
   },
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", tokens: "{about}{n} 个 token", comma: "，",
@@ -292,7 +304,7 @@ export function fill(template: string, vars: Record<string, string | number>): s
 /** Labels the helper shows on the task list and the other screens. */
 export function overlayLabels(lang: Lang) {
   const w = words(lang);
-  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, awayHere: w.awayHere, awayHerePaused: w.awayHerePaused, places: w.places };
+  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, close: w.close, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, awayHere: w.awayHere, awayHerePaused: w.awayHerePaused, places: w.places, pointer: w.pointer };
 }
 
 export const number = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "zh-CN");

@@ -7,9 +7,10 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm } from "../../../test-support/pkm.mjs";
 import { simHelper } from "./support/sim.mjs";
-import { uploads } from "./support/tool.mjs";
+import { uploads } from "./support/upload-tool.mjs";
 
 const real = process.env.PKM_REALBROWSER, here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), platform = `${process.platform}-${process.arch}`;
 const provides = real && JSON.parse(fs.readFileSync(path.join(real, "pkm-plugin.json"), "utf8")).provides.capabilities["pkm.realbrowser.job"];
@@ -19,24 +20,25 @@ const bin = needsPkm || !provides ? null : simHelper();
 const skip = needsPkm || !real && "needs Real Browser: set PKM_REALBROWSER to its built folder" || !provides && "this Real Browser has no pkm.realbrowser.job" || !engine.executable && engine.reason || !bin && "no cargo";
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-/** A kernel with both plugins and a browser "TOOL" whose own tab shows the page. */
+/** A kernel with both plugins and a browser "Office" whose own tab shows the page. */
 async function begin(t) {
   const { startKernel, firstParty, scratchDir } = await support("kernel"), h = await kernelHelpers();
   const scratch = fs.realpathSync(scratchDir("pkm-desktop-real-"));
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }));
-  const html = fs.readFileSync(path.join(here, "tests/support/tool.html"), "utf8").replace("window.sent.push({ id, file,", "navigator.sendBeacon(\"/sent\", JSON.stringify({ id, file, task: $(\"#task\").value, judges: $(\"#judges\").value })); window.sent.push({ id, file,");
-  const sent = [], server = http.createServer((q, r) => {
+  let server, k;
+  // First the kernel, which still writes, then its folder.
+  atEnd(t, async () => { await k?.stop().catch(() => undefined); server?.closeAllConnections(); server?.close(); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
+  const html = fs.readFileSync(path.join(here, "tests/support/upload-tool.html"), "utf8").replace("window.sent.push({ id, file,", "navigator.sendBeacon(\"/sent\", JSON.stringify({ id, file, task: $(\"#task\").value, readers: $(\"#readers\").value })); window.sent.push({ id, file,");
+  const sent = [];
+  server = http.createServer((q, r) => {
     if (q.url !== "/sent") { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(html); return; }
     let body = "";
     q.on("data", d => { body += d; }).on("end", () => { sent.push(JSON.parse(body)); r.end(); });
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
-  t.after(() => server.close());
-  const url = `http://127.0.0.1:${server.address().port}/groups`, folder = path.join(scratch, "First1k"), job = uploads(url, folder, path.posix);
+  const url = `http://127.0.0.1:${server.address().port}/groups`, folder = path.join(scratch, "Lists"), job = uploads(url, folder, path.posix);
   fs.mkdirSync(folder);
   for (const r of job.rows) fs.writeFileSync(r.file, "a\tb\n");
-  const k = await startKernel(path.join(scratch, "root"));
-  t.after(() => k.stop());
+  k = await startKernel(path.join(scratch, "root"));
   const install = await firstParty(k, scratch), dir = path.join(scratch, "desktop");
   await install(real);
   for (const part of ["dist", "bin", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
@@ -49,12 +51,12 @@ async function begin(t) {
   await k.call("plugins.install", { path: dir, bundled: true });
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 90_000 });
   const desktop = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.desktop", method, params, deadlineMs: 30_000 });
-  const identity = await rb("identities.create", { name: "TOOL", engine: "system", systemBrowser: engine.executable });
+  const identity = await rb("identities.create", { name: "Office", engine: "system", systemBrowser: engine.executable });
   const { windowId } = await rb("launch", { identity: identity.id, headless: true, url });
   const task = async id => (await desktop("tasks.get", { taskId: id })).task;
   const until = async (id, so, ms = 90_000) => { for (const end = Date.now() + ms; ; await wait(60)) { const x = await task(id); if (so(x)) return x; if (Date.now() > end) throw new Error(`timed out: ${JSON.stringify([x.state, x.reason, x.banner, x.steps.at(-1)])}`); } };
   const start = async rows => {
-    const r = await k.call("tools.call", { name: "pkm.desktop/desktop_task", actor: "mcp:external/copilot:s1", arguments: { goal: "Upload the files", web: job.web, job: { title: "TOOL uploads", rows, steps: job.steps } } });
+    const r = await k.call("tools.call", { name: "pkm.desktop/desktop_task", actor: "mcp:external/copilot:s1", arguments: { goal: "Upload the files", web: job.web, job: { title: "Office uploads", rows, steps: job.steps } } });
     const { taskId } = r.structuredContent ?? (r.content ? JSON.parse(r.content[0].text) : r);
     await desktop("user.grant", { taskId, decision: "allow" });
     return taskId;
@@ -66,12 +68,12 @@ test("43 uploads in the real Real Browser: one permission, one review, each once
   const env = await begin(t), before = await env.tabs(), from = Date.now();
   const id = await env.start(env.job.rows), first = await env.until(id, x => x.state === "confirm" && x.confirm || x.endedAt);
   assert.equal(first.state, "confirm", JSON.stringify([first.reason, first.steps.at(-1)]));
-  assert.deepEqual(first.confirm.lines.map(l => l.value), ["Textual Asset EN - Default (219747)", "Callout_English.tsv", "Callout_English-1k", "1000", "3"]);
+  assert.deepEqual(first.confirm.lines.map(l => l.value), ["Address List EN - Default (510747)", "North_English.tsv", "North_English-1k", "1000", "3"]);
   assert.deepEqual(env.sent, [], "nothing before the yes");
   await env.desktop("user.confirm", { taskId: id, confirmId: first.confirm.confirmId, decision: "rest" });
   const end = await env.until(id, x => x.endedAt || x.request, 150_000);
   assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.steps.at(-1)]));
-  assert.deepEqual(env.sent, env.job.rows.map(r => ({ id: r.group, file: `${r.name}.tsv`, task: `${r.name}-1k`, judges: String(r.judges) })));
+  assert.deepEqual(env.sent, env.job.rows.map(r => ({ id: r.group, file: `${r.name}.tsv`, task: `${r.name}-1k`, readers: String(r.readers) })));
   assert.equal(end.usage.calls, 0);
   const own = (await env.tabs()).find(x => x.active);
   assert.equal(own?.targetId ?? own?.tabId, before[0].targetId ?? before[0].tabId, "the tab in front is still his");
@@ -89,12 +91,12 @@ test("one yes is for one row: the next one is asked about, and â€œNot this oneâ€
   }
   const end = await env.until(id, x => x.endedAt);
   assert.deepEqual(end.job.items.map(i => i.state), ["done", "failed", "done"]);
-  assert.deepEqual(env.sent.map(s => s.file), ["Callout_English.tsv", "Headline_English.tsv"]);
+  assert.deepEqual(env.sent.map(s => s.file), ["North_English.tsv", "West_English.tsv"]);
 });
 
 test("the user hides the job's tab with his yes: nothing is pressed until he shows it again", { skip, timeout: 100_000 }, async t => {
   const env = await begin(t), before = (await env.tabs()).map(x => x.targetId ?? x.tabId), id = await env.start(env.job.rows.slice(0, 1));
-  const x = await env.until(id, x => x.state === "confirm" && x.confirm || x.endedAt), tab = (await env.tabs()).map(x => x.targetId ?? x.tabId).find(i => !before.includes(i));
+  const x = await env.until(id, x => x.state === "confirm" && x.confirm || x.endedAt), now = await env.tabs(), tab = (now.map(x => x.targetId ?? x.tabId).find(i => !before.includes(i))) ?? now[0].targetId ?? now[0].tabId;
   await env.rb("tab.hide", { window: env.windowId, tab, on: true });
   await env.desktop("user.confirm", { taskId: id, confirmId: x.confirm.confirmId, decision: "proceed" });
   const p = await env.until(id, x => x.state === "paused" || x.endedAt);

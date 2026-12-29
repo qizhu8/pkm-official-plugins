@@ -14,7 +14,7 @@ const reason = r => e => e.reason === r || assert.fail(`${e.reason ?? e.message}
 
 async function setup(t, script = []) {
   const links = [], desks = [];
-  const definition = createPlugin({ lang: "en", timing: { countdownMs: 50, recheckMs: 50 },
+  const definition = createPlugin({ lang: "en", timing: { recheckMs: 50 },
     link: async () => { const l = stdioLink(bin); desks.push(l); await l.ready; return l; },
     teams: async () => { const l = stdioLink(bin, ["--teams", "48:notes"]); links.push(l); await l.ready; return l; } });
   const host = await createTestHost([{ manifest, definition }, fakeModel(script).plugin,

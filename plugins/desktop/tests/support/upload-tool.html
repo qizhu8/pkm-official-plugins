@@ -3,13 +3,14 @@
      dialog that loads, a file that is read, fields the page fills in by itself, and a Submit that costs money. -->
 <style>body{font:14px sans-serif;margin:20px}td,th{padding:4px 12px;border-bottom:1px solid #ccc;text-align:left}[role=menu]{position:absolute;background:#fff;border:1px solid #999;padding:4px;margin-left:80px}[role=menu] button{display:block;width:160px;text-align:left}
 .box{border:1px solid #888;width:460px}.box label{display:block;margin:8px 0}#toast{position:fixed;top:8px;right:8px;background:#dfd;padding:8px}</style>
-<h1>Task groups</h1><table><thead><tr><th>TaskGroupID</th><th>Name</th><th>Market</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<h1>Task groups</h1><table><thead><tr><th>GroupID</th><th>Name</th><th>Market</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <div id="here"></div><div id="toast" hidden></div>
 <script>
-const GROUPS = [["219746", "EN - System task group", "en-us"], ["219747", "Textual Asset EN - Default", "en-us"], ["220729", "Textual Asset DE - Default", "de-de"], ["220730", "Textual Asset ES - Default", "es-es"], ["220731", "Textual Asset IT - Default", "it-it"],
-  ["220732", "Textual Asset NL - Default", "nl-nl"], ["220733", "Textual Asset PT - Default", "pt-pt"], ["220734", "Textual Asset JP - Default", "jp-jp"], ["220735", "Textual Asset ZH - Default", "zh-cn"], ["220764", "Textual Asset FR - Default", "fr-fr"]];
+const GROUPS = [["219746", "EN - System task group", "en-us"], ["510747", "Address List EN - Default", "en-us"], ["510729", "Address List DE - Default", "de-de"], ["510730", "Address List ES - Default", "es-es"], ["510731", "Address List IT - Default", "it-it"],
+  ["510732", "Address List NL - Default", "nl-nl"], ["510733", "Address List PT - Default", "pt-pt"], ["510734", "Address List JP - Default", "jp-jp"], ["510735", "Address List ZH - Default", "zh-cn"], ["510764", "Address List FR - Default", "fr-fr"]];
 // What the server got, and what a test makes different.
-window.sent = []; window.odd = {};
+window.sent = JSON.parse(sessionStorage.sent ?? "[]"); window.odd = {};
+window.sent.push = function (o) { this[this.length] = o; sessionStorage.sent = JSON.stringify([...this]); };
 const $ = s => document.querySelector(s), here = $("#here"), wait = (ms, f) => setTimeout(f, ms);
 $("#rows").innerHTML = GROUPS.map(([id, name, market]) => `<tr><td>${id}</td><td>${name}</td><td>${market}</td><td><button aria-haspopup="menu" data-id="${id}">Actions</button></td></tr>`).join("");
 document.addEventListener("click", e => {
@@ -32,17 +33,17 @@ function dialog(id, kind) {
   const [, name] = GROUPS.find(g => g[0] === id);
   const line = (head, cell) => `<tr><th>${head}</th><td>${cell}</td></tr>`;
   here.innerHTML = `<div role="dialog" aria-label="Upload ${kind} task" class="box"><button>close</button><form onsubmit="return false"><h3>Checklist</h3><table>${line("✖", "Guideline uploaded")}</table><table>
-    ${line("Task group:", `<div><select name="TaskGroupID"><option value="${id}">${name} (${id})</option></select></div>`)}${line("Task file:", '<input type="file" name="File">')}
+    ${line("Task group:", `<div><select name="GroupID"><option value="${id}">${name} (${id})</option></select></div>`)}${line("Task file:", '<input type="file" name="File">')}
     <tr hidden><th>Set name:</th><td><input name="SetName"></td></tr>${line("Task name:", '<input id="task" name="TaskName">')}${line("Records loaded:", '<span id="read"></span>')}</table><h3>Task options</h3><table>
     ${line("Priority:", '<input value="1000">')}${line("Exhaust:", '<input type="checkbox" checked>')}${line("Overlap type:", '<label><input type="radio" name="o" checked> Normal</label> <label><input type="radio" name="o"> Unbounded</label>')}
-    ${line("Percent of hits", '<input value="100"> %')}${line("How many judges", '<input id="judges" value="1">')}</table><p id="line">Every HIT will be judged by a single judge</p><button type="button" id="no">Cancel</button><button type="submit" id="go">Submit</button></form></div>`;
+    ${line("Percent of entries", '<input value="100"> %')}${line("How many readers", '<input id="readers" value="1">')}</table><p id="line">Every entry will be checked by a single reader</p><button type="button" id="no">Cancel</button><button type="submit" id="go">Submit</button></form></div>`;
   const d = $("[role=dialog]");
   d.querySelector("input[type=file]").onchange = e => { const f = e.target.files[0]; $("#read").textContent = "Reading the file…"; wait(40, () => { $("#read").textContent = window.odd[f.name] ?? "1000"; $("#task").value = f.name.replace(/\.tsv$/, ""); }); };
-  $("#judges").oninput = e => { $("#line").textContent = `Every HIT will be judged by ${e.target.value} judges`; };
+  $("#readers").oninput = e => { $("#line").textContent = `Every entry will be checked by ${e.target.value} readers`; };
   $("#no").onclick = () => { here.innerHTML = ""; };
   $("#go").onclick = () => {
     const file = d.querySelector("input[type=file]").files[0]?.name;
-    window.sent.push({ id, file, task: $("#task").value, judges: $("#judges").value });
+    window.sent.push({ id, file, task: $("#task").value, readers: $("#readers").value });
     here.innerHTML = "";
     if (window.odd[file] === "silent") return;
     $("#toast").hidden = false; $("#toast").textContent = `${file}: the task will be processed in the background`;

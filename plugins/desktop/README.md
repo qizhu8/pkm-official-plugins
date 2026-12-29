@@ -3,6 +3,13 @@
 PKM Chat uses your Windows computer's screens, mouse and keyboard to do a task while you watch, after you allowed this
 task. Optional; Windows 10/11 (64-bit). Design: Phase 1 of "Skydive for PKM" (2026-12-22).
 
+**You drive, PKM assists.** You see what it does and what comes next, you are called at once when it needs you, you take over at any
+time, and without your answer nothing is sent, paid or deleted.
+
+**A real job** (a person's own, in a web tool, 2026-12): 43 files uploaded, each with its own values, without an error; about 3 seconds
+a row; no model and no credits for the repeated rows; a row that was different stopped by itself and asked. Done step by step with
+the mouse, one of them had taken almost 2 minutes.
+
 ## What you see
 
 1. In PKM Chat you ask for something on your computer ("reply to Anna's invoice mail with the total"). The agent calls
@@ -16,10 +23,8 @@ task. Optional; Windows 10/11 (64-bit). Design: Phase 1 of "Skydive for PKM" (20
 3. **Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.** (See *When you use the computer*.) Pause on
    the task list or Ctrl+Alt+P pauses it until you click Resume. Locking the PC pauses it; so does 10 minutes without you
    touching the computer.
-4. **Reviews**: send / post / submit / delete (to the Recycle Bin) wait for a 5 s countdown with Stop and Do it now.
-   Permanent delete, payment, install/uninstall, security settings, starting a program that is not one of the ordinary
-   installed ones, and any sensitive click the agent's stated intent does not explain wait for *Allow this time* (never
-   continue by themselves; no answer in 2 minutes = not done).
+4. **Reviews**: send, post, submit, pay, delete, install, security settings, starting a program that is not one of the ordinary
+   installed ones, and any sensitive click the agent's stated intent does not explain wait for your click. No answer = not done.
 5. **Never**: password fields, Windows sign-in / UAC / credential prompts and the lock screen are yours: a card says what to
    do (see *When it needs you*). Admin windows and apps on your block list are left alone: PKM works in another window.
 6. When it ends, one line on the screen and the card in PKM Chat say what came of it. The card also shows the steps in words
@@ -54,7 +59,6 @@ covers more apps than the card named. After *Don't allow*, another machine canno
 - **A step you allowed (send, submit, delete …) is done at most once.** If you were in between before it ran, it is done after
   that look, without asking again; if the screen changed, you are asked again. If it may have been sent, PKM never repeats
   it; it looks whether it happened, and says so if it cannot tell.
-- A countdown stands still while you move the mouse, and then starts over: so you can go to its buttons.
 - If you keep interrupting (5 times in a minute, or a minute without a rest), PKM waits until you leave the computer alone for
   10 seconds, or click Resume. If you click or type in the window PKM uses, it asks once whether you want to take over.
 - Pause, a locked PC, Windows' secure screen, questions and *Your turn* wait for you as before.
@@ -85,22 +89,31 @@ covers more apps than the card named. After *Don't allow*, another machine canno
 
 ## Task list
 
-- It shows the task, every step so far (✓, or ✗ when it failed), the current one and the next, and *Press Esc twice to stop*, Pause
-  and Stop. Nothing is cut with "…": texts wrap, long lists scroll with the wheel. ⌄ shows less or more.
-- **With more than one screen it is on another screen than the one PKM works on**, so you follow the steps there and see the work
-  here. Drag it by its head to any edge of any screen; a frame shows where it will be. If it lies on the point PKM has to click,
-  it folds to a thin strip with the stop key for that moment.
-- **With one screen it floats, half transparent**: a small handle with the buttons, and under it the task and the current step,
-  which let every click through. It goes aside when PKM has to press something there or your mouse rests on it, and comes back.
-  Drag it by the handle; ◐ makes it more or less transparent.
-- Where you put it, open or closed and how transparent stays, for the next task too, separately for each arrangement of screens.
-  When a screen is plugged in or out during a task it changes over.
-- It never takes the focus, and lets clicks through beside its own parts.
-- It shows the agent's intents only: never what it types, action parameters or screen contents; what looks like a password
-  or code is hidden.
+- It is **open on some screen as long as PKM works**: the title and how far it is (*Parcel lists: 12 of 45*, with a bar), the rows around
+  the current one with ✓ / ● / ✗ and what came of each, the steps of the current row with their values, and what waits for you in
+  yellow. Nothing is cut with "…": texts wrap, long lists scroll with the wheel.
+- **Where**: beside the page of a job when there is room on that screen, else on another screen, else in a lower corner of it; never
+  over tabs and address. It leaves the place where PKM works in the page. In a task with the mouse it is on another screen than the
+  one PKM works on, or, with one screen, floats half transparent and lets every click through.
+- **Drag it from anywhere, make it larger at its lower right corner, fold it with ⌃**: each is kept, separately for each arrangement of
+  screens. Folded it says *12 of 45 · west* and the step; when something waits for you it opens by itself.
+- **When a job is over it stays with the result until you close it**: what was left out first, *Do these again*, *Copy* (a table with
+  what was sent for each row, as it was read back).
+- PKM's log has one line per job, *list shown on screen 2, 380x520 at x,y, open*, or why it cannot be seen; `desktop_task_status` says it, too.
+- It never takes the focus. Of a task it shows the agent's intents, never what it types; of a table's row your own values. What looks
+  like a password or code is hidden.
 - **Your own screenshots, screen sharing and recordings show it, and the cards.** They are left out only of PKM's own
   pictures, for the moment one is taken; where Windows cannot do that (before Windows 10 version 2004), they are hidden for it.
 - Cards can be dragged too. ⧉ copies a card's title and text; the clipboard is not used otherwise.
+
+## PKM's pointer
+
+A purple arrow with "PKM" glides to where PKM acts next, in Windows programs and over a page in Real Browser alike; the target is framed.
+What it does is marked at the place for a second: one ring for a click, two for a double click, a mouse with its right side filled and
+*Right-click*, a line for a drag, arrows for the wheel, the typed text beside the field (secrets as dots), keys as keys, a file by its
+name. It lets every click through, is not in the page and not in pictures for the model. In a page your real mouse stays yours. When the
+page is covered, the list shows it in small with the same marks. Without animations in Windows it does not glide. All sizes, colours and
+times: `helper/src/core/mark.rs`.
 
 ## Jobs: the same for a list
 
@@ -112,6 +125,12 @@ items so far, and the steps of the current one. PKM Chat and `desktop_task_statu
   the last item costs what the first did. The limits (minutes, tokens, steps) are for one item.
 - *Done*, *not done* or **to check**: it was sent, or may have been, and PKM cannot tell whether it worked. Such an item is never
   done again by itself; you look. After three in a row that were not done the job stops.
+- **Done needs proof.** After a submit the page has to say that it worked: in words that came after the click, about this very item (its
+  name, or a number of its own; *Saved* counts only on a page loaded for the row). That the click went through, or that a model says so, is
+  not enough. At the end PKM reads the tool's own list, if the page the job began at has one, and compares it with how it was before the
+  first row: what is missing or there twice is to check. Without a list the result says so.
+- **If you stop it in the middle of a row**, PKM's question goes, and so does the half filled dialog in the page: it is loaded anew. It
+  stays when the submit was pressed already, or when you have the tab yourself.
 - What sends, submits, pays or deletes is reviewed for each item, as in a single task.
 - An agent that rather starts one task for each item names the job and the item (`job.item`): you are asked for each, and still see
   the progress of the whole.
@@ -122,33 +141,52 @@ A task can work in a page of one of your **Real Browser** windows (optional plug
 rest, in one list of steps; steps in the page say *in Real Browser*. The agent names the page (`web`), or it is the address in the goal
 when such a window shows that site already. An ordinary Edge or Chrome window is worked in with the mouse, as before.
 
-- **In a tab of its own, in the background.** Your tabs, the tab in front and the focus stay. No mouse, no pictures: you can go on
-  using the computer, and moving the mouse pauses nothing then. **Esc twice does not stop it either**, since you press Esc for other
-  things meanwhile: Stop in the task list or in PKM Chat does, before the next call, and Pause holds it. The card and the list say so.
-  In steps on the screen Esc twice stops as always.
+- **In the page you have open already**, in place, when one of your windows shows it (Real Browser 0.9.2-beta.8): the card says *Works in your
+  open tab “…”*, and you can choose *in a new window* instead (kept for the site). A page with unsaved input, a running upload or a call is
+  not touched; the card says why, and PKM uses a window of its own. If it had to leave your address, it goes back there at the end.
+- No mouse, no pictures for a model: you can go on using the computer, and moving the mouse pauses nothing then. **Esc twice does not
+  stop it either**, since you press Esc for other things meanwhile: Stop in the task list or in PKM Chat does, before the next call, and
+  Pause holds it. The card and the list say so. In steps on the screen Esc twice stops as always.
+- *Show the page*, *Slower / Faster* and *Step by step* (each step waits for *Next step*) are in the list.
 - **You are asked once, on this task's card**: which browser, which sites, from which folders files may be uploaded. Real Browser is
   told who asked for the task, and asks nothing itself.
 - **If you click or type in the job's tab** it pauses at that step (*You are using this tab*) until Resume, and reads the page again.
-  If you hide the tab from agents, it waits until you show it. Sign-ins, codes and captchas are yours; it goes on by itself then.
-- **Before something is sent** you see it as short lines read back from the page (*Task group · File · Records · Judges*) beside the task
+  If you hide the tab from agents, it waits until you show it. Sign-ins, codes and checks for humans are yours: you are called at once, and it goes on by itself when they are done.
+- **Before something is sent** you see it as short lines read back from the page (*Task group · File · Records · Readers*) beside the task
   list and in Needs You: *OK, Submit*, *Not this one*, or *OK for the rest of this job*. If a value changes the question comes again;
   directly before the click Real Browser compares once more. Only you can answer it.
 - **Tabs you hide are hidden here, too**: while a window shows one it is black in every picture, not read, and gets no click and no
   key. If Real Browser is installed and does not say what is hidden, all of its windows count as hidden.
 
-### The same steps for a table
+### A table: one row shown, the rest by itself
 
-`job {title, rows, steps}` does the same steps for every row, **without a model**: open, click, fill, choose, check, upload, press,
-expect, submit, with `{column}` for what differs. Things are named as the page calls them, with what surrounds them (*Actions* in the row
-*219747*), never by place; one that is there twice, or not, stops the row. The card shows the whole table before you allow it.
+`job {title, rows, right?}`: a goal, a table and what must be right. **No exact steps are needed, and it is not made for certain pages**: it
+works in pages of Real Browser, in Windows programs (through their elements), and in jobs that use both.
 
-- PKM compares after each step. **The first difference stops the row before anything is sent**, and you choose: try again, leave it
-  out, stop.
+- **PKM's model does the first row**, slowly enough to follow. PKM keeps what it did as steps with `{column}` for what differs, and how
+  each element is recognised (name, role, what surrounds it), never a place on the screen.
+- **You look through the first row before it is sent**: short lines read back from the page. *OK for the rest of this job* covers the same
+  button, the same site and the same lines; anything else is asked again.
+- **The other rows need no model.** Before each submit PKM checks what must be right, afterwards that the page says it worked, and keeps
+  the page's own number for the row.
+- **A row that is different stops at once**, with both values (*Lines read: 190, expected 250*), framed in red in the page: *“190” is right, go
+  on · Stop here, I look · Leave this one out · Stop*. When the page itself is different, the model looks once more, and what it does takes
+  the place of that step from then on. Rows nobody answers about come again at the end; the others go on.
+- If you used the page yourself, it asks *Did you do this row yourself?*
 - **A submit is pressed at most once for a row.** That it will be pressed is written down first; if nobody can see whether it worked, the row
   is *to check* and is never submitted again, also when the job is started again after a restart: rows that were done are left out.
-- 43 modelled uploads (`tests/rows.test.mjs`): one permission, one review, no model call, no picture.
+- How it is done is kept under the job's name (`way`) on this computer, as a tree of purposes, each with what shows that it holds and the
+  ways it was done. The next table of the same kind needs no model at all. *Settings › Remember how a job was done*; deleted with
+  `ways.forget`.
+- Who knows every step can give them (`steps`): open, click, fill, choose, check, upload, press, expect, submit.
+- Tested with six made-up tools that have nothing in common (`tests/lesson.test.mjs`), a table in a program, a row that goes through a page, a
+  program and back, and with the real Real Browser (`tests/realbrowser-lesson.e2e.test.mjs`).
 
 ## When it needs you
+
+**You are called at once, once for each matter**: a notification of Windows with its short sound beside the card, and the list turns yellow. A
+click on it brings the page to the front. While you are answering anyway, the next card makes no sound unless it stays. Windows' quiet
+hours count. The status says how often a task asked, and how long it took from *known* to *said*.
 
 One request at a time, as a card on the screen and, at the same time, in PKM › Needs You (and from there on your phone, if
 Phone notifications are on: a count, no content). The first answer closes both.
@@ -213,6 +251,17 @@ global shortcut another program registered; the pointer passes over other window
 `focus_app` taps Alt once in the active window, which Windows needs to let another come to the front; the microseconds
 between the check and Windows delivering the input; letting go of a drag whose start and end are both covered by another
 window that came up meanwhile.
+
+## What other programs may notice
+
+To know the elements of a window PKM asks Windows' UI Automation, as screen readers do. Programs with a web engine in them (VS Code, Teams,
+Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* and play sounds, until it is started again. So:
+
+- Only windows of the task are asked: those it opened, brought to the front or works in, those of the apps it is limited to, and programs
+  that started meanwhile; before the task has a window, the one in front, unless it has a web engine. Of all others PKM takes title, place and program from Windows itself, and tells the model that it did not look.
+- Only while a task runs, and with no listener on the desktop. When the task ends UI Automation is let go, also while the result stays on
+  the screen. Pages in Real Browser do not need it.
+- A task that is about such a program has to ask it; the card says so when the task is limited to such an app. In VS Code `"editor.accessibilitySupport": "off"` prevents the rest.
 
 ## Privacy
 
@@ -323,7 +372,7 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 
 | Tool | |
 |---|---|
-| `desktop_task {goal, context?, apps?, web?, job?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. `web {url, browser?}`: a page in Real Browser. `job {title, items, item?}`: the same for a list; `job {title, rows, steps}` with `web`: the same steps for a table, without a model. |
+| `desktop_task {goal, context?, apps?, web?, job?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. `web {url, browser?}`: a page in Real Browser. `job {title, items, item?}`: the same for a list; `job {title, rows, right?, way?}`: a table; the model does the first row, the rest goes without it (`steps`: exact steps instead). |
 | `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, `job` (progress and the state of each item), result, `usage` (`text` in one line, `details`, steps, pictures, tokens, `copilotCredits`, `answeredBy`); waits up to 100 s for a change. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it also answers a question the task asked, when the status says `youMayAnswer`. |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
@@ -371,7 +420,7 @@ own chat** in Microsoft Teams. You allow it once, on PKM's approval card, until 
   (`helper/fixtures`, ids masked, texts only as lengths).
 
 `pkm.desktop` v1 (PKM's UI): `status`, `tasks.get|list`, `user.grant|control|confirm|answer` (only a click: a view call with
-`userAction`, a local user client, or pkm.chat relaying its view's click), `history.clear`. `pkm.computer` v2
+`userAction`, a local user client, or pkm.chat relaying its view's click), `history.clear`, `ways.list|forget`. `pkm.computer` v2
 (`@pkm/sdk/contracts/computer-v2`, environment `local-desktop`): `describe`, `session.open` (waits for the permission; with `goal`
 it is a task),
 `observe`, `ui.tree`, `act`, `control`, `confirm.decide`, `session.close` — for agents with their own loop.
@@ -379,7 +428,7 @@ it is a task),
 ## Settings
 
 Before PKM asks whether to keep going: working time (30 min), tokens (200,000), steps (60). Time for an agent without a task
-(30 min), countdown (5 s), continue by itself (on), pause after idle (10 min), end when a request waits for you (30 min), cursor speed (slow · normal · fast · instant),
+(30 min), continue by itself (on), pause after idle (10 min), end when a request waits for you (30 min), cursor speed (slow · normal · fast · instant), where a job works when its page is not open yet (window · tab), remember how a job was done (on),
 blocked apps (terminals, Registry Editor, Task Manager, Windows Security, Settings, VS Code, password managers,
 banking words; Windows security and sign-in windows are always blocked), allowed apps (exceptions you choose), model.
 
@@ -399,7 +448,7 @@ scripted vision model. What needs real Windows (capture, UI Automation, SendInpu
 Raw Input, the overlay) is in `files/desktop-520/acceptance.md` of the PKM design notes.
 
 **Run under Wine 9.22** (0.6.0, the shipped `win32-x64` program, white page, 100 %, by hand): the permission card, the task list as
-line and list, dragged to the left edge and scrolled, *Your turn*, the countdown, Copy, PKM's pointer, the frame, the line on
+line and list, dragged to the left edge and scrolled, *Your turn*, Copy, PKM's pointer, the frame, the line on
 a second screen, in English and Chinese; `open` with Notepad and a text file. Wine reports the place of a second monitor wrongly,
 so clicks on it were not tried.
 
@@ -428,10 +477,6 @@ screens with other rotation, a screen unplugged; a touchpad; leaving the overlay
 
 **To watch on the first real run**: Windows must keep PKM's mark on the agent's own input. If it does not, the agent
 pauses itself at its first step; the log then says "paused by … input without a device, … ms after its own input".
-
-## Next: show once, repeat
-
-A table job needs its steps from an agent. Taking them from a task that worked: [Show once, repeat](docs/show-once.md).
 
 ## Next: 0.7.0
 

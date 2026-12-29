@@ -81,7 +81,7 @@ const files = dir => !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { recursive:
 
 // Each has a kernel of its own, and mostly waits: they run side by side.
 describe("on a real kernel", { concurrency: true }, () => {
-test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted task sends after the countdown; frames stay in memory", { skip, timeout: 120_000 }, async t => {
+test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted task sends after the user's yes; frames stay in memory", { skip, timeout: 120_000 }, async t => {
   const h = await kernelHelpers();
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-desktop-e2e-")));
   atEnd(t, () => removeScratch(scratch));
@@ -103,12 +103,13 @@ test("the kernel runs the pinned helper unconfined for pkm.desktop; a granted ta
   let task;
   for (const end = Date.now() + 60_000; ; await new Promise(r => setTimeout(r, 100))) {
     task = (await call("tasks.get", { taskId })).task;
+    if (task.state === "confirm" && task.confirm) await call("user.confirm", { taskId, confirmId: task.confirm.confirmId, decision: "proceed" }).catch(() => undefined);
     if (["done", "failed", "stopped", "denied"].includes(task.state) || Date.now() > end) break;
   }
   assert.equal(task.state, "done", JSON.stringify({ state: task.state, reason: task.reason, steps: task.steps }));
   assert.equal(task.allowed.by, "user:local");
   const send = task.steps.find(s => s.intent === "Send the reply to Anna");
-  assert.deepEqual([send.status, send.review.level, send.review.decided], ["completed", "countdown", "proceed"]);
+  assert.deepEqual([send.status, send.review.level, send.review.decided], ["completed", "approve", "proceed"]);
   const seen = await k.call("capabilities.call", { capability: "pkm.fake-vision", method: "seen", params: {} });
   assert.ok(seen.images >= 2 && seen.notMemory === 0, JSON.stringify(seen));
   assert.deepEqual(files(path.join(root, ".pkm/kernel/blobs/data")), [], "no frame was written to the blob store");

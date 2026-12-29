@@ -1,8 +1,7 @@
 /**
  * Which batches need the user's review before they run, decided before anything is sent to the helper:
- *   - `countdown` (continues after N seconds unless the user stops it): send, post, submit, delete (to the Recycle Bin);
- *   - `approve` (never continues by itself): permanent delete, payment, install/uninstall, security settings, and any
- *     batch whose words look sensitive while its `intent` does not say so;
+ *   - `approve`: send, post, submit, pay, delete, install/uninstall, security settings, and any batch whose words look sensitive
+ *     while its `intent` does not say so. It waits for the user's click; no answer means that nothing is done;
  *   - `ok`: everything else.
  * Password fields, admin windows and blocked apps are refused by the helper itself (a handoff), not reviewed here.
  * Rules are word lists in English and Chinese plus a few app-specific chords (Enter / Ctrl+Enter in a message box).
@@ -27,7 +26,7 @@ const WORDS: Array<[SensitiveKind, RegExp]> = [
 ];
 
 const LEVEL: Record<SensitiveKind, ConfirmKind> = {
-  send: "countdown", post: "countdown", submit: "countdown", delete: "countdown",
+  send: "approve", post: "approve", submit: "approve", delete: "approve",
   "delete-permanent": "approve", payment: "approve", install: "approve", "security-settings": "approve", unknown: "approve",
 };
 const RANK: SensitiveKind[] = ["delete-permanent", "payment", "install", "security-settings", "send", "post", "submit", "delete", "unknown"];
