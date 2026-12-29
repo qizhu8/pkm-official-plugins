@@ -149,9 +149,10 @@ test("moving the mouse and Esc twice interrupt nothing; Pause and Stop hold befo
   assert.equal((await state(job)).overlay.where.edge, null, "no frame: the screen is the user's");
   await job.helper().request("sim.physical", { kind: "card", card: "status", button: "pause" });
   await job.until(id, x => x.state === "paused");
-  const n = job.browser.calls.filter(([m]) => m !== "renew").length;
-  await wait(150);
-  assert.equal(job.browser.calls.filter(([m]) => m !== "renew").length <= n + 4, true);
+  // It may still look; it does nothing any more.
+  const acts = () => job.browser.calls.filter(([m]) => ["open", "do", "upload"].includes(m)).length, n = acts();
+  await wait(300);
+  assert.equal(acts(), n);
   await job.helper().request("sim.physical", { kind: "card", card: "status", button: "stop" });
   const end = await job.over(id);
   assert.deepEqual([end.state, end.job.items.map(i => i.state)], ["stopped", ["open", "open"]]);

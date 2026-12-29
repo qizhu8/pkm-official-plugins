@@ -680,6 +680,7 @@ export class DesktopTask {
     if (this.record.state !== "paused" && this.record.state !== "handoff") return false;
     if (this.record.grant && Date.now() >= this.record.grant.expiresAt) return false;
     if (!by.startsWith("agent:")) this.outside = this.blocked = 0;
+    this.calls.over(!by.startsWith("agent:"));
     if (this.record.banner?.kind === "tab") await this.web?.resume().catch(() => undefined);
     await this.link.request("control", { action: "resume" }).catch(() => undefined);
     await this.link.request("card.hide", { card: "*" }).catch(() => undefined);
@@ -1007,6 +1008,7 @@ export class DesktopTask {
     await this.link.request("control", { action: "pause" }).catch(() => undefined);
     await this.link.request("card", { card: "idle", kind: "idle", caption: w.ask.feature, title: w.idleTitle, rows: [{ style: "text", text: fill(w.idleText, { minutes: this.settings.idleMinutes }) }], buttons: [{ id: "resume", label: w.resume, primary: true }] }).catch(() => undefined);
     this.setState("paused", { banner: { kind: "idle", text: w.idleTitle }, reason: "idle" });
+    this.calls.waits(`idle:${this.id}`, w.idleTitle);
   }
 
   // ---- act --------------------------------------------------------------------------------------------------------
