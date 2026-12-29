@@ -2,7 +2,7 @@
 // what the model is told and what that costs, where things are with two screens, how programs are opened, and the case of
 // the second test on the real PC. Real helper on the fake desktop, scripted model.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { act, fakeNeeds, setup, skip } from "./support/session.mjs";
 import { elementId } from "./support/sim.mjs";
 
@@ -25,6 +25,8 @@ async function begin(t, script, { goal = "Collect the invoices", scene, ...optio
   return { ...env, taskId, ended: ms => env.until(taskId, x => ["done", "failed", "stopped", "denied"].includes(x.state), ms), all: () => env.model.state.sent.map(p => JSON.stringify(p.messages)) };
 }
 
+// Each has a helper, a fake desktop and a host of its own, and mostly waits: sixteen run side by side.
+describe("a task to its end", { concurrency: 16 }, () => {
 // ---- the permission -------------------------------------------------------------------------------------------------
 
 test("the card of a task: the whole task, who asks, apps, model, limits; no minutes to choose; two plain buttons", { skip }, async t => {
@@ -89,11 +91,11 @@ test("the working time is used up: asked in Needs You too; nobody answers, so it
 });
 
 test("the time in which it waits for the user does not count as work", { skip }, async t => {
-  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 8, timing: { minuteMs: 100, waitMs: 5000 } });
+  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 5, timing: { minuteMs: 300, waitMs: 5000 } });
   const { request } = await env.until(env.taskId, x => x.request);
-  await wait(900);
+  await wait(1600);
   await env.click(request.id, "choice-0");
-  assert.equal((await env.ended()).state, "done", "900 ms of waiting are not 800 ms of work");
+  assert.equal((await env.ended()).state, "done", "1.6 s of waiting are not 1.5 s of work");
 });
 
 test("as many steps as allowed, then the same question", { skip }, async t => {
@@ -341,7 +343,7 @@ test("the test of 2026-12-28: the browser opens on the other screen; PKM brings 
 
 test("a window of the user's that the task needs comes over and goes back when the task is done; not when they moved it, or pressed Esc twice", { skip }, async t => {
   for (const how of ["done", "moved", "esc"]) {
-    const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), how === "esc" ? () => act("Wait", [{ type: "wait", ms: 9000 }]) : small("Think"), () => act("Wait", [{ type: "wait", ms: 300 }]), finish], { ...screens(TWO), timing: { noticeMs: 2000 } });
+    const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), ...(how === "esc" ? Array(30).fill(small("Think")) : [small("Think")]), () => act("Wait", [{ type: "wait", ms: 300 }]), finish], { ...screens(TWO), timing: { noticeMs: 2000 } });
     const { taskId } = await env.start("Write into Notepad");
     await card(env, "grant");
     await env.click("grant", "allow");
@@ -488,4 +490,5 @@ test("the next tasks of the same Chat are allowed only if the user said so on th
   r = await task("Five");
   assert.ok(r.asked, "the user said no to something: asked again");
   await env.click("grant", "deny");
+});
 });

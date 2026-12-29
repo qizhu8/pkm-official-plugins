@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel } from "./support/kernel.mjs";
 
@@ -17,7 +18,7 @@ test("one browser per identity; a killed kernel leaves no browser, and the next 
   const root = path.join(scratch, "root");
   const data = path.join(root, ".pkm/kernel/data/pkm.realbrowser");
   let k = await startKernel(root);
-  t.after(async () => { await k.stop().catch(() => undefined); fs.rmSync(scratch, { recursive: true, force: true }); });
+  atEnd(t, async () => { await k.stop().catch(() => undefined); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 90_000 });
   const system = { engine: "system", systemBrowser: engine.executable };

@@ -2,5 +2,5 @@ node_modules/
 dist/
 *.key
 .env
-tests/.build/
-tests/.scratch/
+.build/
+.scratch*/

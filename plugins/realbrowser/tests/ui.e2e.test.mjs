@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp, uiShell } from "./support/kernel.mjs";
 import { startSite } from "./support/site.mjs";
@@ -28,32 +29,28 @@ const until = async (fn, what, ms = 15_000) => {
     await new Promise(r => setTimeout(r, 100));
   }
 };
-// Only browsers of the test: this machine's own must not decide what the page offers.
-const PATH = process.env.PATH, DISPLAY = process.env.DISPLAY;
-
 /** A PKM on a computer with (`edge`) or without a desktop and an installed browser, and its My browser page. */
 async function start(t, { edge = false, chrome = false } = {}) {
   const scratch = scratchDir("pkm-rb-ui-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
-  t.after(() => site.close());
-  let spy = null;
+  atEnd(t, () => site.close());
+  // Only browsers of the test: this machine's own must not decide what the page offers.
+  let spy = null, env = { DISPLAY: undefined };
   if (edge) {
     spy = spyBrowser(scratch, engine.executable, { own: true });
     fs.mkdirSync(path.join(scratch, "bin"));
     fs.symlinkSync(spy.path, path.join(scratch, "bin", "microsoft-edge"));
     if (chrome) fs.symlinkSync(spy.path, path.join(scratch, "bin", "google-chrome"));
-    process.env.PATH = `${path.join(scratch, "bin")}:${PATH}`;
-    process.env.DISPLAY = ":99"; // the stand-in never opens it
-  } else delete process.env.DISPLAY;
-  t.after(() => { process.env.PATH = PATH; if (DISPLAY === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = DISPLAY; });
-  const root = path.join(scratch, "root"), k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell]);
-  t.after(() => k.stop());
+    env = { PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, DISPLAY: ":99" }; // the stand-in never opens it
+  }
+  const root = path.join(scratch, "root"), k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell], env);
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const web = await k.web();
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
   const browser = await chromium.launch({ executablePath: engine.executable });
-  t.after(() => browser.close());
+  atEnd(t, () => browser.close());
   const errors = [];
   const visit = async (token, url = web.url, { windows = false } = {}) => {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 820 } })).newPage();
@@ -86,6 +83,8 @@ const language = async (page, tag) => {
   await page.waitForFunction(l => document.documentElement.lang === l, tag);
 };
 
+// Each has a PKM, a site and a browser of its own: they run side by side.
+describe("the My browser page", { concurrency: true }, () => {
 test("a computer with Edge: a browser needs a name and one click, opens as its own window, and the page is its control panel", options, async t => {
   const { site, root, k, rb, spy, errors, visit, page, view, part, menu, inFrame, shot, show } = await start(t, { edge: true });
   // Nothing to set up, nothing about an engine, one thing to do.
@@ -148,7 +147,7 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await view.locator("#agentsNow", { hasText: "until" }).waitFor();
   assert.deepEqual((await rb("state")).grants.map(g => [g.kinds, g.sites]), [[["control"], "ask"]], "the least by default");
   const mcp = await startMcp(root);
-  t.after(() => mcp.stop());
+  atEnd(t, () => mcp.stop());
   const read = async () => { const r = await mcp.call("tools/call", { name: "pkm_realbrowser__read", arguments: { window: w.windowId, what: "text" } }); return JSON.parse(r.content[0].text); };
   assert.match((await read()).text, /languages/);
   await view.locator("#agentText", { hasText: "read text" }).waitFor();
@@ -354,7 +353,7 @@ test("which program opens a browser: seen and switched at Open and in the header
   assert.match(await view.locator("#agentsMean").textContent(), /every site this browser is signed in to, as you\. .*company's sites and data/);
   await shot("en-33-agents");
   const mcp = await startMcp(root);
-  t.after(() => mcp.stop());
+  atEnd(t, () => mcp.stop());
   await mcp.call("tools/call", { name: "pkm_realbrowser__read", arguments: { window: w.windowId, what: "text" } });
   await view.locator("#access", { hasText: /wants to use “Teams” for 30 minutes\..*as you\..*company's sites and data/ }).waitFor();
   await shot("en-34-asked");
@@ -422,4 +421,5 @@ test("which program opens a browser: seen and switched at Open and in the header
   await page.setViewportSize({ width: 1280, height: 820 });
   void [scratch, k, spy];
   assert.deepEqual(errors, []);
+});
 });

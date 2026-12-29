@@ -10,6 +10,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
 import { load } from "./support/load.mjs";
@@ -26,19 +27,19 @@ const pinTool = (() => {
 test("agent audio: tab capture of a tone, live microphone and text-to-speech, grant required, recordings listed", { skip: !engine.executable && engine.reason, timeout: 240_000 }, async t => {
   const audio = await load("audio");
   const scratch = scratchDir("pkm-rb-audio-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
-  t.after(() => site.close());
+  atEnd(t, () => site.close());
   const root = path.join(scratch, "root");
   const k = await startKernel(root);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 90_000 });
   const id = (await rb("identities.create", { name: "Audio", engine: "system", systemBrowser: engine.executable })).id;
   await rb("grants.grant", { identityId: id, kinds: ["control"], minutes: 10 });
 
   const mcp = await startMcp(root);
-  t.after(() => mcp.stop());
+  atEnd(t, () => mcp.stop());
   const call = (name, args) => mcp.call("tools/call", { name: `pkm_realbrowser__${name}`, arguments: args });
   const refused = await call("open_window", { identity: id, audio: true, headless: true });
   assert.equal(JSON.parse(refused.content[0].text).code, "ACCESS_REQUIRED", "audio needs its own grant");
@@ -56,20 +57,28 @@ test("agent audio: tab capture of a tone, live microphone and text-to-speech, gr
     }
   };
 
-  // Output: record the tab playing 440 Hz until a full second of the tone has been captured (a fresh browser's first
-  // audio output takes a moment to start flowing; that leading silence carries no energy and does not count).
+  // Output: record the tab playing 440 Hz until a full second of the tone has been captured. A fresh browser's first
+  // audio output takes a moment to start flowing, on a busy machine several seconds: begin a new recording then, since
+  // that leading silence would make it too long for one result (1 MB, about 8 s).
   await tool("navigate", { url: site.url("/tone.html") });
   assert.ok(json(await tool("wait", { text: "running", timeoutMs: 30_000 })).found, "the tone plays");
-  const started = json(await tool("audio_capture", { action: "start", format: "wav" }));
-  assert.equal((await rb("state")).windows[0].recording, true, "the window shows it is being recorded");
-  let toned = 0;
-  await until(async () => {
-    const chunk = await tool("audio_capture", { action: "read", captureId: started.captureId });
-    assert.ok(json(chunk).bytes >= 44);
-    const { data, sampleRate } = audio.parseWav(Buffer.from(chunk.content.find(c => c.type === "audio").data, "base64"));
-    if (data.length && audio.toneStrength(data, sampleRate, 440) > 0.25) toned += data.length / 2 / sampleRate;
-    return toned;
-  }, s => s >= 1);
+  let started, toned;
+  for (const end = Date.now() + 60_000; ;) {
+    started = json(await tool("audio_capture", { action: "start", format: "wav" }));
+    assert.equal((await rb("state")).windows[0].recording, true, "the window shows it is being recorded");
+    toned = 0;
+    for (const soon = Date.now() + 4000; toned < 1 && Date.now() < soon;) {
+      const chunk = await tool("audio_capture", { action: "read", captureId: started.captureId });
+      assert.ok(json(chunk).bytes >= 44);
+      const { data, sampleRate } = audio.parseWav(Buffer.from(chunk.content.find(c => c.type === "audio").data, "base64"));
+      if (data.length && audio.toneStrength(data, sampleRate, 440) > 0.25) toned += data.length / 2 / sampleRate;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    if (toned >= 1) break;
+    assert.ok(Date.now() < end, `no second of the tone in time; last: ${toned} s`);
+    const { recording } = json(await tool("audio_capture", { action: "stop", captureId: started.captureId }));
+    await rb("recordings.delete", { id: recording.id });
+  }
   const stopped = await tool("audio_capture", { action: "stop", captureId: started.captureId });
   const result = json(stopped);
   const wav = Buffer.from(stopped.content.find(c => c.type === "audio").data, "base64");

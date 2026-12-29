@@ -15,7 +15,8 @@ export function simHelper() {
   if (process.env.PKM_DESKTOP_SIM_HELPER) return process.env.PKM_DESKTOP_SIM_HELPER;
   const target = process.env.CARGO_TARGET_DIR ?? path.join(crate, "target");
   const bin = path.join(target, "debug", process.platform === "win32" ? "pkm-desktop-helper.exe" : "pkm-desktop-helper");
-  const cargo = spawnSync("cargo", ["build", "-q"], { cwd: crate, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: target } });
+  // Optimized a little (debug checks stay): most of what the tests compute is its pictures, three times faster this way.
+  const cargo = spawnSync("cargo", ["build", "-q"], { cwd: crate, stdio: "inherit", env: { CARGO_PROFILE_DEV_OPT_LEVEL: "1", ...process.env, CARGO_TARGET_DIR: target } });
   if (cargo.error || cargo.status !== 0) return fs.existsSync(bin) ? bin : null;
   return bin;
 }

@@ -13,10 +13,13 @@
 - Where PKM's small extension may not run (a policy, a browser without a window), a small label at the bottom of the page says it. You can drag it.
 - **One yes for a whole task** (PKM 5.1.44): what you allowed an agent there is not asked again here, has no 30 or 60 minutes, counts for
   that agent only, and stops at once when you pause or end it. *Stop agents* in My browser stops it for that browser.
-- **Desktop Control can work through web pages**, for one job you allowed, in a window of its own beside yours or in a tab behind it. It never takes
-  the focus. You see what comes next: a frame and PKM's pointer on it, and before something is sent, frames around every value. The page does not
+- **Desktop Control can work through web pages**, for one job you allowed, in the tab that shows the page already; else in a window of its own
+  beside yours, or in a tab behind it. It never takes the focus. You see what comes next: a frame and PKM's pointer on it, and before something is sent, frames around every value. The page does not
   see them. Your click or key there stops it.
-- A job uses one tab for everything, and the next job on that site goes on in it, unless you typed something there since.
+- **What is open already is used first**, by jobs and by agents, so tabs no longer pile up. Not touched: a tab with something typed and not sent, a
+  running download, a call, or one you hid. When a job had to open another address in your tab, yours comes back at its end.
+- A page that opened another one with `window.open` could hang, and the new one stayed empty.
+- The proxy no longer refuses its own browser now and then (Linux). A slow page is in the history once.
 - When something on a page is not as the job expected, a red frame shows where, with both values beside it.
 - What a page asks (*Are you sure?*) is answered No unless you said yes to it. Before a submit, each line you saw is compared with the page.
 - **An update of this plugin keeps your open browsers**, with their tabs and sign-ins (from this version on). A browser with a proxy or another

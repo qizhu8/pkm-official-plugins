@@ -19,6 +19,7 @@ import { jobPage, userWatch, type Aim, type Box } from "./jobpage.js";
 import { isEnter, navigable } from "./keys.js";
 import { who } from "./label.js";
 import { classifyElement, type Classification } from "./page.js";
+import { openPages, protectedBy, workIn, type OpenPage, type Why } from "./pages.js";
 import { checkUpload } from "./uploads.js";
 import type { BrowserWindow } from "./window.js";
 
@@ -43,7 +44,11 @@ interface Action { type: string; ref?: string; text?: string; option?: string; o
 interface Line { label: string; value: string; /** Entered on a page before this one. */ earlier?: boolean }
 interface Reviewed { id: string; approval?: string; by?: string; label: string; values: Array<{ ref: string; value: string }>; shown?: Line[] }
 interface JobTab { window: BrowserWindow; user: boolean; told: TabState; blocked: string | null; /** Until when the page may be doing what the job set off. */ ours: number; expected: Array<{ x?: number; y?: number; key?: string; until: number }>; context?: number; script?: string; off(): void;
-  /** In a window of its own. */ apart: boolean; marks: Highlight; /** Something is wrong there and the user is told: it stays while they look into it. */ noted: boolean; /** The user's own steps are told (`did`). */ watched: boolean;
+  /** In a window of its own. */ apart: boolean;
+  /** Clicks are made in the page: a real press could take the focus. */ soft: boolean;
+  /** A tab that was open already: where it was, to go back to. */ was?: string; taken: boolean;
+  since: number;
+  /** The page itself says that leaving it would lose something. */ leaving?: "asked" | "refused"; marks: Highlight; /** Something is wrong there and the user is told: it stays while they look into it. */ noted: boolean; /** The user's own steps are told (`did`). */ watched: boolean;
   /** What the user pressed himself while the tab was his: he may have done the row. */ pressed?: { label: string; kind: string };
   /** While an action runs: a question of the page or the file dialog it opened. */ doing: { accept?: string; asked?: string; chooser?: number } | null; said: string[] }
 interface Job {
@@ -74,7 +79,7 @@ export class Jobs {
   private readonly over = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
   /** Tabs that jobs left open, and what was filled in there then: the next job on that site goes on in it. */
-  private readonly left = new Map<string, { window: BrowserWindow; apart: boolean; filled: Array<[string, string]> }>();
+  private readonly left = new Map<string, { window: BrowserWindow; apart: boolean; filled: string[]; was?: string; taken: boolean }>();
   private blindSaid = "[]";
   constructor(private readonly ctx: () => PluginContext, private readonly host: JobHost) {
     control.onChange(() => { for (const job of this.jobs.values()) this.sync(job); this.noteBlind(); });
@@ -155,22 +160,38 @@ export class Jobs {
     for (const w of job.windows.values()) { control.release(w.id, this.by(job)); w.release("Page", this.by(job)); }
     this.audit(job, "job.end", "done", { why });
     await asPkm(() => Promise.all([...job.tabs].map(async ([tab, t]) => {
-      t.off();
       t.marks.dark();
       const session = t.window.tabs.get(tab)?.sessionId;
-      if (!session) return;
-      if (keepTabs) await Promise.all([this.clear(tab, t), t.marks.close()]);
-      if (keepTabs && !control.isHidden(t.window.id, tab)) {
-        const filled = t.user ? [] : await Promise.race([this.page<Array<[string, string]>>(this.host.driver(t.window, tab), tab, t, "unsaved()").catch(() => []), new Promise<[]>(r => setTimeout(() => r([]), 1000))]);
-        this.left.set(tab, { window: t.window, apart: t.apart, filled });
+      if (!session) { t.off(); return; }
+      const mine = !t.user && !control.isHidden(t.window.id, tab);
+      await Promise.all([this.clear(tab, t), t.marks.close()]);
+      if (!keepTabs && !t.taken) { t.off(); return t.window.closeTab(tab).catch(() => undefined); }
+      if (why === "done" && mine) {
+        await this.tidy(t, tab);
+        if (t.was && t.window.tabs.get(tab)!.url !== t.was) {
+          // The user's own page again. What the job left in its page goes with it.
+          t.doing = {};
+          await t.window.cdp.send("Page.navigate", { url: t.was }, session, 8000).catch(() => undefined);
+          t.was = undefined;
+          await new Promise(r => setTimeout(r, 100));
+        }
+      }
+      t.off();
+      if (!control.isHidden(t.window.id, tab)) {
+        this.left.delete(tab);
+        this.left.set(tab, { window: t.window, apart: t.apart, taken: t.taken, ...(t.was ? { was: t.was } : {}), filled: mine ? (await workIn(t.window, tab))?.filled ?? [] : [] });
         while (this.left.size > 20) this.left.delete(this.left.keys().next().value!);
       }
-      if (!keepTabs) return t.window.closeTab(tab).catch(() => undefined);
       const send = (m: string, p = {}) => t.window.cdp.send(m, p, session, 5000).catch(() => undefined);
       await Promise.all([send("Fetch.disable"), send("Emulation.setFocusEmulationEnabled", { enabled: false }), t.script ? send("Page.removeScriptToEvaluateOnNewDocument", { identifier: t.script }) : null]);
     })));
     for (const tab of job.tabs.keys()) this.tell(job, tab, "ended");
     this.host.changed();
+  }
+  /** Pages the job's page opened beside it: closed, unless the user looks at one. */
+  private async tidy(t: JobTab, tab: string) {
+    const fronts = [...t.window.label.frame?.fronts.values() ?? []];
+    for (const [id, x] of [...t.window.tabs]) if (x.openerId === tab && x.createdAt > t.since && !this.host.taken(t.window, id) && !fronts.includes(id) && t.window.activeTarget !== id && !await protectedBy(t.window, id)) await t.window.closeTab(id).catch(() => undefined);
   }
   /** The user stopped agents in this browser (`job:<id>`, as `shown` names it). */
   stop(id: string) { const job = this.jobs.get(id.replace(/^job:/, "")); if (job) void this.end(job, "the user stopped it"); }
@@ -238,7 +259,7 @@ export class Jobs {
   }
   private isUsers(job: Job, tab: string) { const t = job.tabs.get(tab); if (t && !t.user) { t.user = true; this.sync(job); if (t.context === undefined) void this.watching(tab, t).catch(() => undefined); } }
 
-  private async adopt(job: Job, w: BrowserWindow, tab: string, apart: boolean): Promise<JobTab> {
+  private async adopt(job: Job, w: BrowserWindow, tab: string, apart: boolean, taken = false): Promise<JobTab> {
     const session = w.sessionOf(tab).sessionId, send = <T = any>(m: string, p: Record<string, unknown> = {}) => w.cdp.send<T>(m, p, session, 5000);
     const listen = async () => {
       const { executionContextId } = await send("Page.createIsolatedWorld", { frameId: tab, worldName: WATCH });
@@ -253,7 +274,7 @@ export class Jobs {
       else if (e.method === "Page.fileChooserOpened" && t.doing) t.doing.chooser = e.params.backendNodeId;
       else if (e.method === "Fetch.requestPaused") void this.leads(job, tab, t, session, e.params);
     });
-    const t: JobTab = { window: w, user: false, told: "ok", blocked: null, ours: Date.now() + 5000, expected: [], off, apart, marks: new Highlight(w, tab), noted: false, watched: false, doing: null, said: [] };
+    const t: JobTab = { window: w, user: false, told: "ok", blocked: null, ours: Date.now() + 5000, expected: [], off, apart, soft: !w.options.headless && (apart || taken), taken, since: Date.now(), marks: new Highlight(w, tab), noted: false, watched: false, doing: null, said: [] };
     job.tabs.set(tab, t);
     w.hold("Page", this.by(job));
     const [script] = await Promise.all([send("Page.addScriptToEvaluateOnNewDocument", { source: `(${userWatch.toString()})()`, worldName: WATCH }), listen(), this.fence(w, session),
@@ -265,6 +286,11 @@ export class Jobs {
   /** A question of the page's own, set off by the job: a mere message is closed, anything else is answered No unless the user said yes to it. */
   private asked(job: Job, tab: string, t: JobTab, session: string, e: { type: string; message: string; defaultPrompt?: string }) {
     if (this.stateOf(tab, t) !== "ok" || !t.doing && Date.now() > t.ours) return;
+    if (e.type === "beforeunload" && t.leaving) {
+      t.leaving = "refused";
+      void asPkm(() => t.window.cdp.send("Page.handleJavaScriptDialog", { accept: false }, session, 5000)).catch(() => undefined);
+      return;
+    }
     const text = flat(e.message).slice(0, 2000), plain = e.type === "alert" || e.type === "beforeunload", accept = plain || !!t.doing?.accept && flat(t.doing.accept) === text;
     if (plain && text) t.said.push(text); else if (!accept && t.doing) t.doing.asked = text;
     void asPkm(() => t.window.cdp.send("Page.handleJavaScriptDialog", { accept, ...(accept && e.defaultPrompt ? { promptText: e.defaultPrompt } : {}) }, session, 5000)).catch(() => undefined);
@@ -349,13 +375,26 @@ export class Jobs {
     if (!host || !navigable(url)) throw fail("INVALID_ARGUMENT", "url must be http(s)");
     if (!this.live(job)) return { status: "ended", why: job.ended ?? "the user has not allowed it" };
     if (!job.sites.has(host)) return { status: "site", site: host };
-    let [tab] = [...job.tabs].find(([id, t]) => t.window === w && w.tabs.has(id)) ?? [], fresh = false;
-    const again = tab || p.reuse === false ? null : await this.leftOpen(job, w, host, p.where === "window" && !w.options.headless);
-    if (again) { tab = again; this.hold(job, w); }
+    let [tab] = [...job.tabs].find(([id, t]) => t.window === w && w.tabs.has(id)) ?? [], fresh = false, came: OpenPage | null = null, where: string | undefined = p.where, again: string | null = null;
+    if (!tab && where === "open") {
+      const found = await this.open_(job, w, url);
+      came = found.find(f => !f.why) ?? null;
+      if (!came && found.length) return { status: "protected", why: found[0].why, ...(found[0].why === "hidden" ? {} : { tab: found[0].tab, title: found[0].title }) };
+      if (came) {
+        const l = this.left.get(came.tab);
+        this.left.delete(came.tab);
+        const t = await asPkm(() => this.adopt(job, w, came!.tab, !!l?.apart, l ? l.taken : !w.byAgents.has(came!.tab)));
+        t.was = l?.was ?? (t.taken && came.match !== "same" ? came.url : undefined);
+        tab = came.tab;
+        this.hold(job, w);
+      } else where = p.else === "tab" ? "tab" : "window";
+    }
+    if (!tab && p.reuse !== false) { again = await this.leftOpen(job, w, host, where === "window" && !w.options.headless); if (again) { tab = again; this.hold(job, w); } }
     if (!tab) {
       fresh = true;
-      const apart = p.where === "window" && !w.options.headless ? this.place(p.place) ?? await asPkm(() => w.roomApart()) : undefined;
+      const apart = where === "window" && !w.options.headless ? this.place(p.place) ?? await asPkm(() => w.roomApart()) : undefined;
       tab = await asPkm(() => w.newTab(undefined, { background: true, ...(apart ? { apart } : {}) }));
+      w.byAgents.add(tab);
       await asPkm(() => this.adopt(job, w, tab!, !!apart));
       this.hold(job, w);
     }
@@ -363,13 +402,30 @@ export class Jobs {
       t.blocked = null;
       t.ours = Date.now() + 60_000;
       await this.fence(w, d.sessionId);
-      const info = await d.navigate(url).catch(error => { if (t.blocked) return null; throw error; });
+      const about = () => ({ ...(again || came && !t.taken ? { reused: true } : {}), ...(t.taken || p.where === "open" ? { title: w.tabs.get(id)?.title ?? "" } : {}) });
+      // Open already at this address: nothing is loaded, he sees his own page go on.
+      if (came?.match === "same") { t.ours = Date.now() + 1500; return { status: "ok" as const, tab: id, navigated: false, ...await d.info(), ...about(), ...await this.stands(t, id) }; }
+      if (came && t.taken) t.leaving = "asked";
+      const info = await d.navigate(url).catch(error => { if (t.blocked || t.leaving === "refused") return null; throw error; }), refused = (t.leaving as string | undefined) === "refused";
+      t.leaving = undefined;
+      if (refused) return { status: "protected" as const, why: "unsaved" as Why, tab: id, title: w.tabs.get(id)?.title ?? "" };
       t.ours = Date.now() + 1500;
-      return t.blocked || !info ? { status: "site" as const, site: t.blocked ?? host } : { status: "ok" as const, tab: id, ...info, ...(again ? { reused: true } : {}), ...await this.stands(t, id) };
+      return t.blocked || !info ? { status: "site" as const, site: t.blocked ?? host } : { status: "ok" as const, tab: id, navigated: true, ...info, ...about(), ...await this.stands(t, id) };
     }, { any: true });
     if (r.status === "site" && fresh) { job.tabs.get(id)?.off(); job.tabs.delete(id); await asPkm(() => w.closeTab(id)).catch(() => undefined); this.hold(job, w); }
+    if (came && (r.status === "protected" || r.status === "site")) { const t = job.tabs.get(id); t?.off(); job.tabs.delete(id); this.hold(job, w); }
     this.audit(job, "job.open", r.status, { site: host }, r.status === "ok" ? id : undefined);
     return r;
+  }
+
+  private open_(job: Job | null, w: BrowserWindow, url: string) {
+    return openPages(w, url, { left: this.left, taken: tab => this.host.taken(w, tab) || [...this.jobs.values()].some(j => j !== job && j.tabs.has(tab)) });
+  }
+  /** For the card, before anything is allowed: which open tabs show this page already. */
+  private async pages(url: unknown) {
+    if (typeof url !== "string" || !hostOf(url)) throw fail("INVALID_ARGUMENT", "url must be http(s)");
+    const all = await Promise.all(this.host.windows().filter(w => !this.host.owned(w)).map(async w => (await this.open_(null, w, url)).map(({ why, ...f }) => ({ window: w.id, browser: w.identity.name, ...(why === "hidden" ? { tab: f.tab, url: "", title: "" } : { tab: f.tab, url: f.url, title: f.title }), match: f.match, front: f.front, free: !why, ...(why ? { why } : {}) }))));
+    return { pages: all.flat().sort((a, b) => Number(b.free) - Number(a.free) || Number(b.match === "same") - Number(a.match === "same") || Number(b.front) - Number(a.front)) };
   }
 
   /** The page an ended or stopped job left on this site: used again, unless the user hides it or has typed something there since. */
@@ -377,15 +433,12 @@ export class Jobs {
     for (const [tab, l] of [...this.left].reverse()) {
       if (!w.alive || l.window !== w || l.apart !== apart || !w.tabs.has(tab)) { if (!l.window.alive || !l.window.tabs.has(tab)) this.left.delete(tab); continue; }
       if (control.isHidden(w.id, tab) || this.host.taken(w, tab) || hostOf(w.tabs.get(tab)!.url) !== host || [...this.jobs.values()].some(j => j.tabs.has(tab))) continue;
-      this.left.delete(tab);
       try {
-        return await asPkm(async () => {
-          const t = await this.adopt(job, w, tab, apart), now = await this.page<Array<[string, string]>>(this.host.driver(w, tab), tab, t, "unsaved()");
-          if (now.every(([ref, v]) => l.filled.some(f => f[0] === ref && f[1] === v))) return tab;
-          t.off();
-          job.tabs.delete(tab);
-          return null;
-        });
+        if (await protectedBy(w, tab, l.filled)) continue;
+        this.left.delete(tab);
+        const t = await asPkm(() => this.adopt(job, w, tab, apart, l.taken));
+        t.was = l.was;
+        return tab;
       } catch { job.tabs.get(tab)?.off(); job.tabs.delete(tab); }
     }
     return null;
@@ -399,9 +452,9 @@ export class Jobs {
     return { left, top, width, height };
   }
   private async stands(t: JobTab, tab: string) {
-    if (!t.apart) return { where: "tab" as const, window: t.window.id };
+    if (!t.soft) return { where: t.taken ? "open" as const : "tab" as const, window: t.window.id };
     const at = await asPkm(() => t.window.cdp.send("Browser.getWindowForTarget", { targetId: tab }, undefined, 5000)).catch(() => null);
-    return { where: "window" as const, window: t.window.id, pid: await asPkm(() => pidOf(t.window)), ...(at ? { bounds: { x: at.bounds.left, y: at.bounds.top, width: at.bounds.width, height: at.bounds.height }, minimized: at.bounds.windowState === "minimized" } : {}) };
+    return { where: t.taken ? "open" as const : "window" as const, window: t.window.id, pid: await asPkm(() => pidOf(t.window)), ...(at ? { bounds: { x: at.bounds.left, y: at.bounds.top, width: at.bounds.width, height: at.bounds.height }, minimized: at.bounds.windowState === "minimized" } : {}) };
   }
 
   /** In sight; in front only when it is the user who asked. */
@@ -436,18 +489,27 @@ export class Jobs {
         refs = [ref];
       }
       const look: Look = review ? "review" : differs ? "different" : p.kind === "submit" ? "submit" : "act";
-      const places = (come: boolean) => this.page<{ boxes: Array<Box | null>; view: { width: number; height: number } }>(d, tab, t, `places(${JSON.stringify(refs)}, ${come})`);
+      const places = (come: boolean) => this.page<{ boxes: Array<Box | null>; view: { width: number; height: number }; screen: object; still: boolean }>(d, tab, t, `places(${JSON.stringify(refs)}, ${come})`);
       let now = await places(true);
       // Once it holds still.
       for (let n = 0, last = ""; n < 25 && JSON.stringify(now.boxes) !== last; n++) { last = JSON.stringify(now.boxes); await new Promise(r => setTimeout(r, STEADY_MS)); now = await places(false); }
       if (!now.boxes.some(Boolean)) { await t.marks.clear(); return { status: "failed" as const, error: "it is not in the page, or not visible" }; }
-      t.noted = differs && note.length > 0;
+      t.noted = differs && note.length > 0 && p.draw !== false;
+      if (p.draw === false) { t.noted = false; await t.marks.clear(); }
       const noted = () => t.noted ? this.page(d, tab, t, `note(${JSON.stringify(refs[0])}, ${JSON.stringify(note)})`) : null;
       await noted();
-      await t.marks.show(now.boxes, look, !review && !differs, async () => { await noted(); return (await places(false)).boxes; });
+      if (p.draw !== false) await t.marks.show(now.boxes, look, !review && !differs, async () => { await noted(); return (await places(false)).boxes; }, now.still ? 0 : Math.min(400, Math.max(0, Number(p.glide ?? 320))));
       for (const end = Date.now() + Math.min(20_000, Math.max(0, Number(p.ms) || 0)); Date.now() < end && !this.stopped(job, tab); ) await new Promise(r => setTimeout(r, Math.min(50, end - Date.now())));
-      return this.stopped(job, tab) ?? { status: "ok" as const, ...(refs.length === 1 && !p.refs ? { ref: refs[0], rect: now.boxes[0] } : { rects: now.boxes }), view: now.view };
+      return this.stopped(job, tab) ?? { status: "ok" as const, ...(refs.length === 1 && !p.refs ? { ref: refs[0], rect: now.boxes[0] } : { rects: now.boxes }), view: now.view, screen: now.screen, still: now.still };
     }, { race: true });
+  }
+
+  /** Where they are now, for who draws over the page himself. Beside the job's steps, so also while one runs. */
+  private async places(job: Job, tab: string, refs: unknown) {
+    const no = this.stopped(job, tab), t = job.tabs.get(tab);
+    if (!t || no && no.status !== "user") return no;
+    const now = await asPkm(() => this.page<{ boxes: Array<Box | null>; view: object; screen: object; still: boolean }>(this.host.driver(t.window, tab), tab, t, `places(${JSON.stringify((Array.isArray(refs) ? refs : []).map(String).slice(0, 40))}, false)`));
+    return { status: "ok" as const, rects: now.boxes, view: now.view, screen: now.screen, still: now.still };
   }
 
   /** Beside the job's steps, not one of them: for the list on this computer's screen, and kept nowhere. */
@@ -520,7 +582,7 @@ export class Jobs {
     const send = async (work: () => Promise<unknown>) => { now(); step.sent = "unknown"; await work(); step.sent = "yes"; };
     const expect = (x: { x?: number; y?: number; key?: string }) => { t.expected.push({ ...x, until: Date.now() + 5000 }); };
     const click = async (at: Aim) => {
-      if (t.apart) {
+      if (t.soft) {
         // In a window of its own a real press would take the focus from the user. Never asked twice: another page may have come.
         let pressed: boolean;
         await send(async () => {
@@ -532,6 +594,7 @@ export class Jobs {
           pressed = r.result?.value === true;
         });
         if (!pressed!) { step.sent = "no"; throw cannot("covered", "it moved away under the click; nothing was pressed"); }
+        t.marks.pressed(at);
         return;
       }
       await page("arm", ref);
@@ -541,6 +604,7 @@ export class Jobs {
       await send(() => Promise.all([d.mouse("mouseMoved", at.x, at.y), d.send("Input.dispatchMouseEvent", { type: "mousePressed", buttons: 1, ...b }), d.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...b })]));
       // Another page may be there already: then it was not missed.
       if (await page<boolean>("missed").catch(() => false)) { step.sent = "no"; throw cannot("covered", "it moved away under the click; nothing was pressed"); }
+      t.marks.pressed(at);
     };
     /** Where it is once it holds still and nothing covers it. */
     const aim = async (settle = SETTLE_MS) => {
@@ -701,7 +765,7 @@ export class Jobs {
   }
 
   private async windows() {
-    return { windows: await Promise.all(this.host.windows().filter(w => !this.host.owned(w)).map(async w => {
+    return { features: ["window", "different", "value", "reuse", "draw", "places", "pages", "open"], windows: await Promise.all(this.host.windows().filter(w => !this.host.owned(w)).map(async w => {
       await w.sync();
       const tabs = w.listTabs(), front = tabs.find(t => t.active);
       return { window: w.id, browser: w.identity.name, title: front && !front.hidden ? front.title : "", pid: await pidOf(w), hiddenShown: !!front?.hidden,
@@ -726,6 +790,8 @@ export class Jobs {
       resume: m(p => { const job = this.find(p.job), t = job.tabs.get(String(p.tab)), pressed = t?.pressed; if (t) { t.pressed = undefined; t.user = false; this.host.handBack(t.window, String(p.tab)); this.sync(job); } return { state: t ? this.stateOf(String(p.tab), t) : "closed", ...(pressed ? { pressed } : {}) }; }),
       end: m(async p => { const job = this.jobs.get(String(p.job)); this.over.delete(String(p.job)); if (job) await this.end(job, "done", p.keepTabs !== false); return { ended: true }; }),
       see: mine((job, p) => { const tab = String(p.tab), limit = Math.min(5000, Math.max(1, Number(p.limit) || 1500)); return this.inTab(job, tab, "job.see", async (d, t) => ({ status: "ok", ...await this.page<object>(d, tab, t, `see(${limit})`) }), { race: true }); }),
+      pages: m(p => this.pages(p.url)),
+      places: mine((job, p) => this.places(job, String(p.tab), p.refs)),
       show: mine((job, p) => this.show(job, String(p.tab), p.by)),
       point: mine((job, p) => this.point(job, String(p.tab), p)),
       picture: mine((job, p) => this.picture(job, String(p.tab), p.maxEdge)),

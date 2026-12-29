@@ -42,7 +42,7 @@ export interface TabInfo {
   /** The user hides it from agents. */
   hidden: boolean;
 }
-interface Tab { /** The last address in the history. */ seen?: string; url: string; title: string; sessionId?: string; openerId?: string; loading?: boolean; favicon?: string | null; mediaAudible?: boolean; contexts?: Set<string>; createdAt: number }
+interface Tab { /** The last address in the history. */ seen?: string; url: string; title: string; sessionId?: string; openerId?: string; loading?: boolean; favicon?: string | null; mediaAudible?: boolean; contexts?: Set<string>; createdAt: number; /** When the user looked at it last, as far as it is known. */ usedAt?: number }
 
 /** Runs in an isolated world (the page cannot see it): tells PKM when a media element of the page plays sound. */
 const AUDIBLE_WORLD = "pkm-audible";
@@ -508,7 +508,9 @@ export class BrowserWindow {
     const title = own || (tab.url === t.url && tab.title !== "about:blank" ? tab.title : "") || t.url;
     const moved = t.url !== (tab.seen ?? "") && (t.url || tab.seen);
     const samePage = t.url.split("#")[0] === tab.seen?.split("#")[0];
-    if (moved) this.visit(t.targetId, t.url, samePage ? "same-document" : "navigate", samePage ? tab.title : "");
+    // With Page events `frameNavigated` records it when the page is there. The browser says the new address here as soon as it is asked for:
+    // a page that took a second to answer was in the history twice.
+    if (moved) { if (!this.held("Page")) this.visit(t.targetId, t.url, samePage ? "same-document" : "navigate", samePage ? tab.title : ""); }
     else if (own) this.activity?.title(t.targetId, t.url, own); // the visit may still have none, also when the last page had the same
     const titled = tab.title;
     Object.assign(tab, { url: t.url, title: moved ? (samePage && tab.title) || t.url : title, ...(t.openerId ? { openerId: t.openerId } : {}) });
@@ -594,7 +596,8 @@ export class BrowserWindow {
         if (this.muted) work.push(this.muteSession(sessionId, true));
         if (this.showing) this.listen(sessionId);
       }
-    } finally { if (waitingForDebugger) work.push(send("Runtime.runIfWaitingForDebugger")); }
+      // (Chrome holds a page that window.open opened, and the page that opened it, even when it says that it does not.)
+    } finally { if (waitingForDebugger || type === "page" && targetInfo.openerId) work.push(send("Runtime.runIfWaitingForDebugger")); }
     await Promise.all(work);
     if (type === "page") void this.label.changed();
   }
@@ -776,6 +779,7 @@ export class BrowserWindow {
     control.forget(this.id, targetId);
     this.unsure.delete(targetId);
     this.apart.delete(targetId);
+    this.byAgents.delete(targetId);
     this.label.gone(targetId);
     if (was) this.onHidden?.();
     this.onTabs?.();
@@ -848,11 +852,16 @@ export class BrowserWindow {
     if (!this.tabs.has(targetId)) throw new Error(`no tab ${targetId} in this window`);
     await this.cdp.send("Target.activateTarget", { targetId });
     this.activeTarget = targetId;
+    this.used(targetId);
     // A headless window has no real focus: bring the page to the front so it renders and its screencast runs.
     const sessionId = this.tabs.get(targetId)?.sessionId;
     if (sessionId) await this.cdp.send("Page.bringToFront", {}, sessionId, 5000).catch(() => undefined);
   }
 
+  /** Tabs an agent or a job opened. */
+  readonly byAgents = new Set<string>();
+  /** The user looks at this tab now: the most recent ones are the first to be used again. */
+  used(tab: string) { const t = this.tabs.get(tab); if (t) t.usedAt = Date.now(); }
   /** Tabs of jobs in windows of their own: in sight too, but not what the user works in. */
   private readonly apart = new Set<string>();
   /** Where a window for a job goes when nobody says it: on another screen, else beside the user's. */

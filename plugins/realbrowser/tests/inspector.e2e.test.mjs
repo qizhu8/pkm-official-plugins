@@ -15,7 +15,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp, uiShell } from "./support/kernel.mjs";
 import { startSite } from "./support/site.mjs";
@@ -34,14 +35,16 @@ const until = async (fn, what, ms = 20_000) => {
   }
 };
 
+// Each has a PKM, a site and browsers of its own: they run side by side.
+describe("My browser as an inspector", { concurrency: true }, () => {
 test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity inspector", { skip: !engine.executable && engine.reason, timeout: 300_000 }, async t => {
   const scratch = scratchDir("pkm-rb-insp-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
-  t.after(() => site.close());
+  atEnd(t, () => site.close());
   const root = path.join(scratch, "root");
   const k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell]);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const web = await k.web();
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
@@ -71,7 +74,7 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   await rb("grants.grant", { identityId: us.id, kinds: ["control", "cookies"], minutes: 30, sites: "any" });
 
   const browser = await chromium.launch({ executablePath: engine.executable });
-  t.after(() => browser.close());
+  atEnd(t, () => browser.close());
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -324,20 +327,20 @@ test("My browser: fitted page, tabs, bookmarks, agents' actions and the identity
   assert.deepEqual(errors, []);
 });
 
-/** The shell with the My browser view, for the two tests below. */
+/** The shell with the My browser view, for the tests below. */
 async function open(t, { own = false } = {}) {
   const scratch = scratchDir("pkm-rb-view-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
-  t.after(() => site.close());
-  if (own) process.env.DISPLAY ??= ":99"; // the stand-in never opens it
-  const root = path.join(scratch, "root"), k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell]);
-  t.after(() => k.stop());
+  atEnd(t, () => site.close());
+  const root = path.join(scratch, "root"), k = await startKernel(root, ["--http", "127.0.0.1:0", "--ui", uiShell],
+    own ? { DISPLAY: process.env.DISPLAY ?? ":99" } : {}); // the stand-in never opens it
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const web = await k.web();
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
   const browser = await chromium.launch({ executablePath: engine.executable });
-  t.after(() => browser.close());
+  atEnd(t, () => browser.close());
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -355,8 +358,9 @@ async function open(t, { own = false } = {}) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-test("the Inspector stays closed until opened, closes with every button, is remembered, and does not redraw while nothing happens", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
-  const { scratch, site, rb, page, view, live, inFrame, shot, errors } = await open(t);
+/** `open` with a hidden browser “Panel” on a page, and how its Inspector's panel looks. */
+async function openPanel(t) {
+  const env = await open(t), { scratch, site, rb, view } = env;
   const { id } = await rb("identities.create", { name: "Panel", engine: "system", systemBrowser: spyBrowser(scratch, engine.executable).path });
   const w = await rb("launch", { identity: id, headless: true, url: site.url("/store.html") });
   const panel = () => view.locator("#liveSplit").evaluate(s => {
@@ -367,6 +371,11 @@ test("the Inspector stays closed until opened, closes with every button, is reme
   const closed = async what => { const p = await panel(); assert.ok(!p.open && !p.divider && p.page === p.pane && p.pressed === "false", `${what}: closed, the page has the whole width ${JSON.stringify(p)}`); };
   const opened = async what => { const p = await panel(); assert.ok(p.open && p.pressed === "true" && p.arrow === ">", `${what}: open, the arrow points to its edge ${JSON.stringify(p)}`); return p; };
 
+  return { ...env, w, panel, closed, opened };
+}
+
+test("the Inspector stays closed until opened, and closes with every button", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
+  const { site, rb, page, view, live, inFrame, shot, errors, w, panel, closed, opened } = await openPanel(t);
   await live("Panel");
   await view.locator("#liveView canvas[data-frames]").waitFor();
   await closed("a first visit");
@@ -397,9 +406,18 @@ test("the Inspector stays closed until opened, closes with every button, is reme
   await page.keyboard.press("Enter");
   await closed("keyboard");
   assert.equal(await inFrame(() => document.activeElement.id), "inspectToggle");
+  await rb("close", { window: w.windowId });
+  assert.deepEqual(errors, []);
+});
+
+test("the Inspector's width and whether it is open are remembered; in a narrow pane it floats", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
+  const { rb, page, view, live, shot, errors, w, panel, closed, opened } = await openPanel(t);
+  await live("Panel");
+  await view.locator("#liveView canvas[data-frames]").waitFor();
 
   // The width: dragged, at most a third, remembered with the choice.
   await view.locator("#inspectToggle").click();
+  const first = await opened("toolbar");
   const drag = async to => { const b = await view.locator("#liveSplit > .pkm-divider").boundingBox(); await page.mouse.move(b.x + 7, b.y + 30); await page.mouse.down(); await page.mouse.move(b.x + 7 + to, b.y + 30, { steps: 5 }); await page.mouse.up(); };
   await drag(-400);
   assert.ok((await panel()).side <= first.pane / 3 + 1, "not wider than a third");
@@ -430,7 +448,15 @@ test("the Inspector stays closed until opened, closes with every button, is reme
     await close();
     await closed("narrow");
   }
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await rb("close", { window: w.windowId });
+  assert.deepEqual(errors, []);
+});
+
+test("the Inspector does not redraw while nothing happens; something new comes in place", { skip: !engine.executable && engine.reason, timeout: 180_000 }, async t => {
+  const { site, rb, view, live, inFrame, shot, errors, w } = await openPanel(t);
+  for (const what of ["first", "second", "third"]) await rb("view.navigate", { window: w.windowId, url: site.url(`/env.html?${what}`) });
+  await live("Panel");
+  await view.locator("#liveView canvas[data-frames]").waitFor();
 
   // Idle: not one change in the panel. (The page is still, nothing is opened.)
   await view.locator("#inspectToggle").click();
@@ -456,12 +482,13 @@ test("the Inspector stays closed until opened, closes with every button, is reme
   assert.deepEqual(errors, []);
 });
 
-test("the user's own window is not mirrored; a hidden window's pictures stop when nobody looks", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
-  const { scratch, site, rb, page, view, live, shot, errors } = await open(t, { own: true });
-  const own = spyBrowser(scratch, engine.executable, { own: true }), hidden = spyBrowser(scratch, engine.executable);
+test("the user's own window is not mirrored", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
+  const { scratch, site, rb, view, live, shot, errors } = await open(t, { own: true });
+  const own = spyBrowser(scratch, engine.executable, { own: true });
   const mine = await rb("identities.create", { name: "Mine", engine: "system", systemBrowser: own.path });
   const w = await rb("launch", { identity: mine.id, url: site.url("/env.html?account=ada%40example.com") });
   assert.equal(w.headless, false);
+  await until(async () => own.seen().includes("Page.disable"), "it has opened, and is let go"); // PKM follows its first page
   own.mark();
   await live("Mine");
   await view.locator("#ownWindow h3", { hasText: "Env" }).waitFor();
@@ -480,6 +507,12 @@ test("the user's own window is not mirrored; a hidden window's pictures stop whe
   assert.equal((await rb("view.fit", { window: w.windowId, width: 500, height: 400, dpr: 1 })).fit, null);
 
   assert.ok(await view.locator("#ownHere").isHidden(), "no picture offered where the window is");
+  await rb("close", { window: w.windowId });
+  assert.deepEqual(errors, []);
+});
+
+test("a hidden window's pictures stop when nobody looks", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
+  const { scratch, site, rb, page, view, live, errors } = await open(t, { own: true }), hidden = spyBrowser(scratch, engine.executable);
   const stopped = async (spy, what) => {
     await until(async () => spy.seen().filter(m => /ScreenCast$/i.test(m)).at(-1) === "Page.stopScreencast", what);
     await sleep(600);
@@ -487,8 +520,6 @@ test("the user's own window is not mirrored; a hidden window's pictures stop whe
     await sleep(4000);
     assert.deepEqual(spy.seen().filter(m => /^<?Page\.|Metrics/.test(m)), [], `${what}: no pictures, no page events`);
   };
-  await rb("close", { window: w.windowId });
-
   // A window without a screen is shown here, while somebody looks.
   const other = await rb("identities.create", { name: "Hidden", engine: "system", systemBrowser: hidden.path });
   const h = await rb("launch", { identity: other.id, headless: true, url: site.url("/env.html") });
@@ -512,4 +543,5 @@ test("the user's own window is not mirrored; a hidden window's pictures stop whe
   await stopped(hidden, "another page of PKM");
   await rb("close", { window: h.windowId });
   assert.deepEqual(errors, []);
+});
 });

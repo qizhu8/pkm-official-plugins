@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, corePluginDir, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
 import { startProxy } from "./support/proxy.mjs";
@@ -16,16 +17,18 @@ import { spyBrowser } from "./support/spy.mjs";
 const engine = available() && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build or not Linux" };
 const json = r => { assert.ok(!r.isError, r.content?.[0]?.text); return JSON.parse(r.content[0].text); };
 
+// Each has a kernel, a site and browsers of its own: they run side by side.
+describe("the real browser", { concurrency: true }, () => {
 test("identities with proxy and country emulation, cookie isolation, and an agent driving a granted window over MCP", { skip: !engine.executable && engine.reason, timeout: 240_000 }, async t => {
   const scratch = scratchDir("pkm-rb-e2e-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
-  t.after(() => site.close());
+  atEnd(t, () => site.close());
   const proxy = await startProxy({ hosts: { "site.test:80": { host: "127.0.0.1", port: site.port }, "ip.test:80": { host: "127.0.0.1", port: site.port }, "away.test:80": { host: "127.0.0.1", port: site.port } }, user: "ada", password: "s3cret" });
-  t.after(() => proxy.close());
+  atEnd(t, () => proxy.close());
   const root = path.join(scratch, "root");
   const k = await startKernel(root);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 90_000 });
   const system = { engine: "system", systemBrowser: engine.executable };
@@ -46,7 +49,7 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
 
   // Agents: nothing until the user grants; then the tools work on this window.
   const mcp = await startMcp(root);
-  t.after(() => mcp.stop());
+  atEnd(t, () => mcp.stop());
   const tool = (name, args) => mcp.call("tools/call", { name: `pkm_realbrowser__${name}`, arguments: { window: windowId, ...args } });
   const denied = await tool("navigate", { url: "http://site.test/env.html" });
   const refusal = JSON.parse(denied.content[0].text);
@@ -228,11 +231,11 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
 // and never let go: an app that waits for them (Teams) showed its loading picture for ever.
 test("an app that waits for its workers and a cross-site frame starts, and an unwatched window costs only the pipe", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
   const scratch = scratchDir("pkm-rb-app-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
-  t.after(() => site.close());
+  atEnd(t, () => site.close());
   const k = await startKernel(path.join(scratch, "root"));
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
   const spy = spyBrowser(scratch, engine.executable);
@@ -286,11 +289,11 @@ test("an app that waits for its workers and a cross-site frame starts, and an un
 // PKM does this itself with a hidden browser that grew over its limit (memory.ts); here it is asked to.
 test("a hidden browser restarted for its memory is the same one afterwards: window id, grants, pages, sign-ins", { skip: !engine.executable && engine.reason, timeout: 60_000 }, async t => {
   const scratch = scratchDir("pkm-rb-mem-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const site = await startSite();
-  t.after(() => site.close());
+  atEnd(t, () => site.close());
   const k = await startKernel(path.join(scratch, "root"));
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
   const { id } = await rb("identities.create", { name: "Hidden", engine: "system", systemBrowser: engine.executable });
@@ -302,7 +305,7 @@ test("a hidden browser restarted for its memory is the same one afterwards: wind
   await rb("tab.hide", { window: w.windowId, tab: (await rb("state")).windows[0].tabs[1].targetId });
   const again = await rb("window.restart", { window: w.windowId });
   assert.equal(again.windowId, w.windowId);
-  const urls = async () => (await rb("state")).windows[0].tabs.map(x => new URL(x.url).pathname);
+  const urls = async () => (await rb("state")).windows[0].tabs.map(x => URL.canParse(x.url) ? new URL(x.url).pathname : x.url); // just restarted: no address yet
   for (let i = 0; i < 50 && (await urls()).join() !== "/env.html,/upload.html"; i++) await new Promise(r => setTimeout(r, 100));
   assert.deepEqual(await urls(), ["/env.html", "/upload.html"]);
   assert.deepEqual((await rb("state")).windows[0].tabs.map(x => x.hidden), [false, true], "what the user hid stays hidden");
@@ -315,16 +318,15 @@ test("a hidden browser restarted for its memory is the same one afterwards: wind
 
 // Programs encrypt their cookies with keys of their own: Chrome opening a profile of Edge deletes Edge's sign-ins for good.
 test("every program has its own profile: switching leaves sign-ins where they are, also for browsers from before", { skip: !engine.executable && engine.reason, timeout: 120_000 }, async t => {
-  const scratch = scratchDir("pkm-rb-prog-"), before = process.env.PATH, bin = path.join(scratch, "bin");
-  t.after(() => { process.env.PATH = before; fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
+  const scratch = scratchDir("pkm-rb-prog-"), bin = path.join(scratch, "bin"), env = { PATH: `${bin}:${process.env.PATH}` };
+  atEnd(t, () => { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
   const site = await startSite();
-  t.after(() => site.close());
+  atEnd(t, () => site.close());
   fs.mkdirSync(bin);
   for (const name of ["microsoft-edge", "google-chrome"]) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${engine.executable}" "$@"\n`, { mode: 0o755 });
-  process.env.PATH = `${bin}:${before}`;
   const root = path.join(scratch, "root"), home = path.join(root, ".pkm/kernel/data/pkm.realbrowser/identities");
-  let k = await startKernel(root);
-  t.after(() => k.stop());
+  let k = await startKernel(root, [], env);
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
   const me = async id => (await rb("state")).identities.find(i => i.id === id);
@@ -361,9 +363,10 @@ test("every program has its own profile: switching leaves sign-ins where they ar
   fs.writeFileSync(file, JSON.stringify({ ...old, engine: "system", systemBrowser: path.join(bin, "google-chrome") }));
   fs.writeFileSync(path.join(home, id, "profile", "Last Version"), "159.0.4402.72");
   const untouched = print(path.join(home, id, "profile"));
-  k = await startKernel(root);
+  k = await startKernel(root, [], env);
   assert.equal(await cookie(id), null, "Chrome opened a profile of its own");
   assert.equal(print(path.join(home, id, "profile")), untouched, "the update and Chrome left Edge's profile as it was");
   await rb("identities.program", { id, program: "edge" });
   assert.equal(await cookie(id), "edge-sign-in".length);
+});
 });

@@ -6,16 +6,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel, startMcp } from "./support/kernel.mjs";
 
 const json = r => JSON.parse(r.content[0].text);
 
 test("installed on request only; no download or prompt until the user confirms; agents need a grant; uninstall cleanup", { skip: !available() && "no kernel build", timeout: 120_000 }, async t => {
   const scratch = scratchDir("pkm-rb-install-");
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  atEnd(t, () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const root = path.join(scratch, "root");
   const k = await startKernel(root);
-  t.after(() => k.stop());
+  atEnd(t, () => k.stop());
   assert.ok(!(await k.call("plugins.list")).plugins.some(p => p.id === "pkm.realbrowser"), "a fresh PKM does not have it");
 
   const install = await firstParty(k, scratch);
@@ -44,7 +45,7 @@ test("installed on request only; no download or prompt until the user confirms; 
 
   // Agents: the tools are there (MCP gateway), but without the user's grant they get nothing.
   const mcp = await startMcp(root);
-  t.after(() => mcp.stop());
+  atEnd(t, () => mcp.stop());
   const names = (await mcp.call("tools/list")).tools.map(x => x.name).filter(n => n.startsWith("pkm_realbrowser__"));
   for (const tool of ["identities", "windows", "open_window", "close_window", "tab", "navigate", "snapshot", "act", "wait", "read", "upload", "downloads",
     "cookies_get", "cookies_set", "audio_capture", "audio_inject"]) assert.ok(names.includes(`pkm_realbrowser__${tool}`), `missing MCP tool ${tool}`);

@@ -100,7 +100,7 @@ export class Frame {
     if (e.sessionId && e.sessionId === this.session) {
       if (e.method === "Runtime.bindingCalled" && e.params.name === "pkmSay") {
         let m: any; try { m = JSON.parse(e.params.payload); } catch { return true; }
-        if (typeof m.front === "number") { this.fronts.set(m.window, [...this.ids].find(([, n]) => n === m.front)?.[0] ?? null); this.w.onTabs?.(); }
+        if (typeof m.front === "number") { this.fronts.set(m.window, [...this.ids].find(([, n]) => n === m.front)?.[0] ?? null); const at = this.fronts.get(m.window); if (at) this.w.used(at); this.w.onTabs?.(); }
         else if (typeof m.click === "number") void this.click(m.click, m.want === "show" ? "show" : "hide");
         else this.w.label.moved();
       }

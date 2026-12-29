@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
-  "version": "0.9.2-beta.7",
+  "version": "0.9.2-beta.8",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -173,7 +173,7 @@
       },
       {
         "name": "open_window",
-        "description": "Open a window of an identity (needs the user's grant for that identity; audio: true needs the audio grant and gives the window agent audio capture and a microphone fed by audio_inject). Returns windowId and tabs.",
+        "description": "Open a window of an identity, or use the one that is open: a tab that already shows url is used, else a new tab in it (needs the user's grant for that identity; audio: true needs the audio grant and gives the window agent audio capture and a microphone fed by audio_inject). Look at windows first and go on in a page that is open already. Returns windowId and tabs.",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -219,7 +219,7 @@
       },
       {
         "name": "tab",
-        "description": "Tabs of a window: action list (each tab: tabId/targetId, url, title, index, active, loading, audible, agent driving it) | new (url) | activate | close | move (index). Name the tab with tabId.",
+        "description": "Tabs of a window: action list (each tab: tabId/targetId, url, title, index, active, loading, audible, agent driving it) | new (url: when a tab shows this address already, that one is used and reused: true comes back; another: true only when you really need the page twice) | activate | close | move (index). Name the tab with tabId.",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -257,13 +257,17 @@
             "index": {
               "type": "integer",
               "description": "move: the new place in the tab strip (0 = first)"
+            },
+            "another": {
+              "type": "boolean",
+              "description": "new: a second tab even when the page is open already"
             }
           }
         }
       },
       {
         "name": "navigate",
-        "description": "Navigate a tab to url, or action back | forward | reload. Login, MFA, captcha and payment pages hand the tab to the user (status handoff). Opening a site the window does not show yet asks the user first (approval-required with approvalId and blocked.site; resend with approval).",
+        "description": "Navigate a tab to url (without tabId: the tab that shows this address already, else the active tab, or a new one when the user has unfinished input there), or action back | forward | reload. Login, MFA, captcha and payment pages hand the tab to the user (status handoff). Opening a site the window does not show yet asks the user first (approval-required with approvalId and blocked.site; resend with approval).",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -825,7 +829,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "59d997660a6d8cc3711013ea17925790a6fe8334c2bc6e296effa47c3284ecc2",
+    "dist/index.js": "511eb6da4689cf7427942a1afb013b5919aba4309e8b3b710de20700f798d545",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
     "extension/eye48.png": "1a893bae3fc9263a9e4a9c875346c06755eaeacd236e269bab8134677d090ac7",

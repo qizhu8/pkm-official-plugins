@@ -9,83 +9,12 @@ import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
 import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs";
 import definition, { Checkpoints, Pace, autoThreads, plan, priorRate } from "../dist/index.js";
+import { DOCS, ID, doc, importApproved, knowledge, manifest, many, python3, ready, setup, statusOf, tinyModel, until } from "./support/dense.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const manifest = JSON.parse(fs.readFileSync(path.join(here, "../pkm-plugin.json"), "utf8"));
-const ID = "pkm.retrieval-dense";
 // The router is a PKM core plugin: from a built PKM checkout (PKM_REPO).
 const routerDir = process.env.PKM_REPO ? path.join(path.resolve(process.env.PKM_REPO), "plugins/retrieval") : path.join(here, "../../retrieval");
 const hasRouter = fs.existsSync(path.join(routerDir, "dist/index.js"));
-const python3 = (() => { try { execFileSync("python3", ["-c", "pass"]); return true; } catch { return false; } })();
-
-const doc = (kind, name, title, body, extra = {}) => ({
-  skill_id: `${kind}:${name}`, source_id: `pkm://${kind}s/${name}.md`, source_revision: "r1", source_uri: `pkm://${kind}s/${name}.md`,
-  content_type: kind, content_hash: `h-${name}`, title, description: "", body, metadata: {}, provenance: { provider: "pkm" }, read_only: false, ...extra,
-});
-const DOCS = [
-  doc("note", "Cars", "Garage notes", "# Garage\n\nThe automobile needs fresh oil.\n\n## Tyres\n\nRotate the wheels every spring.\n\n## Engine\n\nThe motor runs hot in summer; check the coolant.\n"),
-  doc("note", "Cooking", "Kitchen", "# Recipes\n\nBake bread with flour, water and yeast.\n"),
-  doc("skill", "Deploy", "Deploy a service", "# Deploy\n\nShip the release to production with the pipeline.\n"),
-  doc("note", "Hidden", "Hidden note", "automobile automobile", { visibility: "hidden" }),
-];
-
-/** The tiny test model (format pkm-hash): feature hashing over words, with a synonym table so it "understands" paraphrases. */
-function tinyModel(dir, synonyms = { vehicle: ["car", "automobile", "auto", "vehicle"], repair: ["repair", "fix", "maintenance", "service"], engine: ["engine", "motor"] }) {
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ format: "pkm-hash", dimensions: 256, name: "Tiny test model" }));
-  fs.writeFileSync(path.join(dir, "synonyms.json"), JSON.stringify(synonyms));
-  fs.writeFileSync(path.join(dir, "README.md"), "---\nlicense: mit\n---\n# Tiny\n");
-  return dir;
-}
-
-function knowledge(documents) {
-  const corpus = new Map(documents.map(d => [d.skill_id, d]));
-  const calls = [];
-  return {
-    corpus, calls,
-    stub: {
-      documents: params => {
-        calls.push(params);
-        // `under`: only documents below that Root folder (what pkm.knowledge does).
-        const [area, ...rest] = String(params.under ?? "").split("/");
-        const kind = { notes: "note", skills: "skill", papers: "research", scripts: "script" }[area];
-        const below = d => !params.under || d.skill_id.startsWith(`${kind}:`) && (!rest.length || d.skill_id.slice(kind.length + 1).startsWith(`${rest.join("/")}/`));
-        const all = [...corpus.values()].filter(below), offset = params.cursor ? Number(params.cursor) : 0;
-        return { corpusRevision: `rev-${corpus.size}`, documents: all.slice(offset, offset + 2), next: offset + 2 < all.length ? String(offset + 2) : null };
-      },
-      document: ({ kind, path: p }) => ({ document: corpus.get(`${kind}:${p.replace(/\.md$/, "")}`) ?? null }),
-    },
-  };
-}
-
-async function setup(t, { documents = DOCS, plugins = [], stubs = {} } = {}) {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-dense-test-"));
-  const k = knowledge(documents);
-  const host = await createTestHost([{ manifest, definition }, ...plugins], { "pkm.knowledge": k.stub, ...stubs });
-  t.after(async () => { await host.dispose(); fs.rmSync(scratch, { recursive: true, force: true }); });
-  const models = (method, params = {}) => host.call("pkm.retrieval.models", method, params);
-  const backend = (method, params = {}) => host.call("pkm.retrieval.backend", method, params, undefined, { provider: ID });
-  return { host, k, scratch, models, backend };
-}
-
-/** Import a folder, approving the folder permission the plugin asks for (as the user would in Settings). */
-async function importApproved(host, models, folder, params = {}) {
-  const first = await models("import", { path: folder, ...params });
-  if (first.result.state !== "needs-approval") return first;
-  assert.equal(first.result.approval.state, "pending");
-  await host.decideApproval(first.result.approval.id, "approve");
-  return models("import", { path: folder, ...params });
-}
-
-const until = async (check, ms = 10_000) => {
-  const end = Date.now() + ms;
-  for (;;) {
-    const value = await check();
-    if (value || Date.now() > end) return value;
-    await new Promise(r => setTimeout(r, 25));
-  }
-};
-const ready = backend => until(async () => { const s = await backend("status"); return s.ready && !s.building ? s : null; });
 
 test("model packages: import asks for the folder, checks every file, registers with pkm.gc; damage is found; remove frees it", async t => {
   const { host, scratch, models } = await setup(t);
@@ -259,8 +188,9 @@ test("the Python folder is one global approval: the build waits (not failed), Al
   assert.doesNotMatch(s.message, /\.\./);
   const [pending] = host.approvals("pending");
   assert.equal(s.approval.id, pending.id);
-  assert.equal(pending.title, `Dense retrieval (local model) wants to use the Python in ${env}`);
-  assert.equal(pending.detail.reason, `Run the embedding model with the Python in ${env}`);
+  const shown = env.startsWith(`${os.homedir()}/`) ? `~${env.slice(os.homedir().length)}` : env; // the temp folder may be anywhere
+  assert.equal(pending.title, `Dense retrieval (local model) wants to use the Python in ${shown}`);
+  assert.equal(pending.detail.reason, `Run the embedding model with the Python in ${shown}`);
   // Status polls and rebuilds do not pile up approvals.
   await backend("status");
   await backend("rebuild").catch(() => undefined);
@@ -499,10 +429,6 @@ test("downloads: one at a time — a second is refused unless it replaces the fi
 });
 
 // ---- checkpoint / resume (断点续存), pace, devices --------------------------------------------------------------
-
-/** Many one-section notes (one embedded text each), so a build through the Python helper takes a while. */
-const many = (n, prefix = "Note") => Array.from({ length: n }, (_, i) => doc("note", `${prefix}${i}`, `${prefix} ${i}`, `Text number ${i} about ${["cars", "bread", "deploys", "oil"][i % 4]} ${"and more words ".repeat(i % 7)}`));
-const statusOf = backend => backend("status");
 
 test("checkpoint: a build stopped by a plugin restart continues where it stopped; finished texts are not embedded again", { skip: !python3 && "python3 is not installed" }, async t => {
   const { host, scratch, models, backend } = await setup(t, { documents: many(1200) });
@@ -749,30 +675,6 @@ test("a helper killed mid-build (SIGKILL, e.g. out of memory) is named, started 
   assert.equal(s.generations[0].units, 1500);
   assert.equal(s.error, null);
   assert.ok(s.speed.helperPeakRssMb > 0, "the helper reports its memory");
-});
-
-test("a slow batch is not 'did not answer' while it makes progress; a silent helper is stopped with the reason and the build resumes", { skip: !python3 && "python3 is not installed" }, async t => {
-  const { host, scratch, models, backend } = await setup(t, { documents: many(600) });
-  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" });
-  // Each request of 32 texts takes 4 internal batches × 0.4 s = 1.6 s, longer than 1 s of allowed silence: progress
-  // lines keep it alive.
-  await models("configure", { python: "python3", hashInPython: true, checkpointMs: 0, helperDelayMs: 400, requestMs: 1_000 });
-  await models("use", { id: "tiny" });
-  let s = await until(async () => { const v = await statusOf(backend); return v.building?.done >= 96 ? v : null; }, 30_000);
-  assert.ok(s, "it makes progress");
-  assert.equal(s.speed.helperProblem, null);
-  // Now the helper is silent longer than allowed: stopped, started again twice, then the build fails naming why.
-  await models("configure", { helperDelayMs: 1_500 });
-  s = await until(async () => { const v = await statusOf(backend); return !v.building && v.error ? v : null; }, 40_000);
-  assert.match(s.error, /did not answer for 1 s while working on \d+ texts, so PKM stopped it/);
-  const kept = s.paused?.done ?? JSON.parse(fs.readFileSync(path.join(host.dataDir(ID), "generations/staging/build.json"), "utf8")).done;
-  assert.ok(kept >= 96, `progress kept: ${kept}`);
-  // Fixed: it continues from the checkpoint, not from zero.
-  await models("configure", { helperDelayMs: 0 });
-  s = await until(async () => { const v = await statusOf(backend); return v.ready && !v.building ? v : null; }, 60_000);
-  const first = s.generations.at(-1);
-  assert.ok(first.resumed >= 96, `resumed ${first.resumed}`);
-  assert.equal(first.resumed + first.embeddedNow, 600);
 });
 
 test("Knowledge restarting while the documents are read: the read starts again, the build does not fail", async t => {

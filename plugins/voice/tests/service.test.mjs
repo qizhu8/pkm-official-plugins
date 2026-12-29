@@ -29,7 +29,7 @@ async function world(t, { voice = computer(), options = {}, attention = [], chat
     stub("pkm.settings", { "pkm.attention": { list: () => ({ items: w.attention, mutes: w.mutes ?? [] }) }, "pkm.settings": { get: () => ({ value: "auto" }) } }),
     stub("pkm.chat", { "pkm.chat": { get: ({ chatId }) => w.chats[chatId], list: () => ({ chats: Object.entries(w.chats).map(([id, c]) => ({ id, title: c.chat.title })) }) } }),
     stub("pkm.portal-network", { "pkm.portal": { "plugin.call": p => w.portal(p) } })]);
-  t.after(() => host.close?.());
+  t.after(() => host.dispose());
   const call = (method, params = {}, caller, more) => host.call("pkm.voice", method, params, caller, more);
   return Object.assign(w, { host, call, said: voice?.said, quiet: async () => { await new Promise(r => setTimeout(r, 150)); return voice.said; } });
 }
