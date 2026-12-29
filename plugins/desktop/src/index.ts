@@ -53,6 +53,8 @@ export interface Options {
 
 const LEASE_MS = 60_000;
 const PLACES = "list-places";
+/** Whether a job works in the open tab of a site, or apart from it: what the user chose last. */
+const PAGE_IN = "page-in";
 /** What came of the rows of table jobs, by the job's title: a row that was submitted, or may have been, is never submitted
  *  again because the job is started again. */
 const ROWS = "job-rows:", WAY = "job-way:";
@@ -159,7 +161,11 @@ export function createPlugin(options: Options = {}) {
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
   async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>): Promise<DesktopTask> {
-    const { web: plan, ...rest } = asked, web = plan ? { browser: plan.browser, sites: plan.sites, folders: plan.folders } : undefined;
+    const { web: plan, ...rest } = asked;
+    const site = plan?.sites[0] ?? "", kept = plan?.open ? (await ctx.store.get<Record<string, "open" | "window">>(PAGE_IN).catch(() => null))?.value ?? {} : {};
+    if (plan?.open) plan.in = plan.open.why ? "window" : kept[site] ?? "open";
+    const keepPage = (where: "open" | "window") => { if (kept[site] !== where) void ctx.store.commit({ changes: [{ key: PAGE_IN, value: Object.fromEntries([...Object.entries(kept).filter(([k]) => k !== site), [site, where]].slice(-50)) }] }).catch(() => undefined); };
+    const web = plan ? { browser: plan.browser, sites: plan.sites, folders: plan.folders, ...(plan.open ? { open: plan.open, in: plan.in } : {}) } : undefined;
     const goal = { ...rest, apps: appLimit(asked.apps), ...(web ? { web } : {}) };
     // Now, while the agent's own call is served: the kernel says who asks.
     const consent = asked.kind === "session" ? null : await Consent.of(ctx);
@@ -176,7 +182,7 @@ export function createPlugin(options: Options = {}) {
       throw error;
     }
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
-    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
+    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, keepPage, again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
       allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
     task.consent = consent;
     if (plan) {

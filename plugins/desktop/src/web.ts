@@ -13,7 +13,15 @@ const RENEW_MS = 20_000, LEASE_MS = 90_000;
 
 export interface WebWindow { window: string; browser: string; title: string; pid?: number; tabs: Array<{ tab: string; url: string; title: string; active?: boolean; hidden?: boolean }> }
 /** What the job may do in Real Browser, as the card says it. */
-export interface WebPlan { window: string; browser: string; url: string; sites: string[]; folders: string[] }
+export interface WebPlan {
+  window: string; browser: string; url: string; sites: string[]; folders: string[];
+  /** The user has this page open: the job works there, in place. `why`: it is protected (`unsaved` input, …), then in a window of its own. */
+  open?: { title: string; why?: string };
+  /** Where it works then: in the user's open tab, or apart from it. */
+  in?: "open" | "window";
+  features?: string[];
+}
+interface OpenPage { window: string; browser: string; tab: string; title: string; url: string; free: boolean; why?: string }
 export type TabState = "ok" | "hidden" | "user" | "closed";
 export type Stop = { status: "hidden" } | { status: "user" } | { status: "handoff"; kind?: string } | { status: "gone" } | { status: "ended"; why?: string };
 export interface Result { status: "done" | "failed" | "skipped"; sent: "yes" | "no" | "unknown"; error?: string }
@@ -36,17 +44,21 @@ const folderOf = (file: string) => (/^[A-Za-z]:[\\/]|^\\\\/.test(file) ? path.wi
 export async function planWeb(ctx: PluginContext, asked: { url: string; browser?: string }, urls: string[], files: string[], shown = false): Promise<WebPlan> {
   const sites = [...new Set([asked.url, ...urls].map(siteOf))];
   if (sites.some(s => !s)) throw new Error("web.url and every open step need a whole address (https://…)");
-  let windows: WebWindow[];
-  try { ({ windows } = await ctx.call<{ windows: WebWindow[] }>(WEB, "windows", {}, { deadlineMs: 5000 })); } catch (error) {
+  let windows: WebWindow[], features: string[] | undefined;
+  try { ({ windows, features } = await ctx.call<{ windows: WebWindow[]; features?: string[] }>(WEB, "windows", {}, { deadlineMs: 5000 })); } catch (error) {
     throw new Error(noProvider(error) ? "web needs Real Browser 0.9.2-beta.4 or later (plugin pkm.realbrowser), which is not here; leave web out to work with the mouse" : `Real Browser does not answer: ${(error as Error).message}`);
   }
   const wanted = asked.browser?.trim().toLowerCase();
   const named = wanted ? windows.filter(w => w.window === asked.browser || w.browser.toLowerCase() === wanted) : windows;
   const there = named.filter(w => w.tabs.some(t => siteOf(t.url) === sites[0]));
   if (shown && !there.length) throw new Error("no window shows this site");
-  const w = there.length === 1 ? there[0] : named.length === 1 ? named[0] : there[0];
+  // The page the user has open already, in whichever of these windows.
+  const { pages } = features?.includes("pages") ? await ctx.call<{ pages: OpenPage[] }>(WEB, "pages", { url: asked.url }, { deadlineMs: 5000 }).catch(() => ({ pages: [] })) : { pages: [] as OpenPage[] };
+  const open = pages.find(p => named.some(w => w.window === p.window));
+  const w = open ? named.find(w => w.window === open.window)! : there.length === 1 ? there[0] : named.length === 1 ? named[0] : there[0];
   if (!w) throw new Error(windows.length ? `name the browser in web.browser: ${windows.map(x => `“${x.browser}” (${x.window})`).join(", ")}` : "no window of Real Browser is open; open one with pkm.realbrowser open_window first");
-  return { window: w.window, browser: w.browser, url: asked.url, sites, folders: [...new Set(files.map(folderOf))] };
+  return { window: w.window, browser: w.browser, url: asked.url, sites, folders: [...new Set(files.map(folderOf))], ...(features?.length ? { features } : {}),
+    ...(open ? { open: { title: open.title.slice(0, 120), ...(open.free ? {} : { why: open.why ?? "yours" }) } } : {}) };
 }
 
 export class Web {
@@ -90,32 +102,85 @@ export class Web {
   place: Place | null = null;
   /** The window it got: where it is and whose. */
   shown: { bounds?: { x: number; y: number; width: number; height: number }; pid?: number } | null = null;
+  /** In a window of its own, not in one of the user's. */
+  own = false;
+  /** The page was the user's and could not be taken after all: why. It works in a window of its own then. */
+  kept: string | null = null;
   async open(url: string): Promise<{ status: "ok" } | { status: "site"; site: string }> {
-    const r = await this.call<{ status: "ok"; tab: string; where?: string; bounds?: { x: number; y: number; width: number; height: number }; pid?: number } | { status: "site"; site: string } | Stop>("open", { window: this.plan.window, url, ...(this.place ? { where: "window", place: this.place } : {}) }, 30_000);
-    if (r.status === "ok") { this.tab = r.tab; this.stateNow = "ok"; this.shown = r.where === "window" ? { bounds: r.bounds, pid: r.pid } : null; return { status: "ok" }; }
+    type At = { x: number; y: number; width: number; height: number };
+    const apart = this.place ? "window" : "tab", can = this.can("open");
+    const ask = (where: string) => this.call<{ status: "ok"; tab: string; where?: string; bounds?: At; pid?: number; front?: boolean } | { status: "site"; site: string } | { status: "protected"; why: string } | Stop>("open",
+      { window: this.plan.window, url, where, ...(where === "open" ? { else: apart } : {}), ...(this.place ? { place: this.place } : {}) });
+    let r = await ask(can && this.plan.in !== "window" && !this.kept ? "open" : apart);
+    // Typed there since the card: his page stays as it is.
+    if (r.status === "protected") { this.kept = r.why; r = await ask(apart); }
+    if (r.status === "ok") {
+      const first = !this.tab;
+      this.tab = r.tab;
+      this.stateNow = "ok";
+      this.own = r.where === "window";
+      this.shown = r.pid || r.where === "window" ? { bounds: r.bounds, pid: r.pid } : null;
+      // In the user's own window it is the tab in front, right after their yes.
+      if (first && r.where === "open") await this.show("user:card").catch(() => undefined);
+      return { status: "ok" };
+    }
     if (r.status !== "site") throw new Error(`the job's page cannot be opened now (${r.status})`);
     return r;
   }
+  can(feature: string) { return this.plan.features?.includes(feature) === true; }
   allowSite(site: string, by: string) { return this.call("allowSite", { site, by, at: Date.now() }); }
   see() { return this.call<({ status: "ok" } & Page) | Stop>("see", { tab: this.tab, limit: 1500 }); }
   do(actions: WebAction[], reviewed?: Reviewed) { return this.call<Did | Stop>("do", { tab: this.tab, actions, ...(reviewed ? { reviewed } : {}) }, 30_000); }
   upload(ref: string, files: string[]) { return this.call<Uploaded | Stop>("upload", { tab: this.tab, ref, files }, 60_000); }
   wait(ms: number) { return this.call<{ status: "ok"; changed: boolean } | Stop>("wait", { tab: this.tab, ms }, ms + 5000); }
-  /** Frames what comes next, or what is about to be sent, for `ms`. Only for the eyes: when it cannot be done nothing is lost. */
+  /** The helper draws PKM's pointer over the page: `page.point`. Null: the user does not see that place, and why does not matter. */
+  hand: ((p: Record<string, unknown>) => Promise<{ shown: boolean; ms?: number }>) | null = null;
+  /** What was pointed at last, for the small picture of the page. */
+  last: { view: number[]; rect: number[]; origin: number[]; clicked?: boolean } | null = null;
+  private at: { view: number[]; rect: number[]; origin: number[] } | null = null;
+  private framed = false;
+  /** Shows what comes next, or what is about to be sent, for `ms`. Only for the eyes: when it cannot be done nothing is lost. */
   async point(refs: string | string[] | null, kind: Mark | "review" = "click", ms = 0) {
     if (!this.tab || !this.shown && refs !== null) return;
+    this.at = this.last = null;
+    if (typeof refs === "string" && this.hand && this.can("draw")) {
+      if (this.framed) await this.call("point", { tab: this.tab, ref: null }, 5000).catch(() => undefined);
+      this.framed = false;
+      const p = await this.call<{ status: string; rect?: { x: number; y: number; width: number; height: number }; view?: { width: number; height: number }; screen?: { x: number; y: number; scale: number }; front?: boolean }>("point", { tab: this.tab, ref: refs, kind, draw: false }, 8000).catch(() => null);
+      if (p?.status !== "ok" || !p.rect || !p.view) return;
+      const { rect: r, screen: o } = p;
+      this.at = this.last = { view: [p.view.width, p.view.height], rect: [r.x, r.y, r.width, r.height], origin: o ? [o.x * o.scale, o.y * o.scale, o.scale] : [0, 0, 0] };
+      const drawn = p.front === false ? null : await this.hand({ ...this.where, ...this.at, ms: Math.max(120, Math.min(400, ms || 400)) }).catch(() => null);
+      await new Promise(r => setTimeout(r, Math.max(ms, (drawn?.ms ?? 0) + (drawn?.shown ? 80 : 0))));
+      if (!drawn?.shown) this.at = null;
+      return;
+    }
+    if (refs === null) await this.hand?.({}).catch(() => undefined);
+    this.framed = refs !== null;
     await this.call("point", { tab: this.tab, ...(Array.isArray(refs) ? { refs, kind: "review" } : { ref: refs, ...(refs ? { kind, ms } : {}) }) }, ms + 5000).catch(() => undefined);
   }
+  /** It was done there: marked for a moment. `text`: what was typed or chosen, or the file's name. */
+  async did(kind: Mark, text = "") {
+    if (this.last) this.last.clicked = true;
+    if (!this.at || !this.hand) return;
+    const act = kind === "fill" || kind === "choose" ? { kind: "type", text } : kind === "upload" ? { kind: "file", text } : { kind: "click" };
+    await this.hand({ ...this.where, ...this.at, act }).catch(() => undefined);
+  }
+  private get where() { return { pid: this.shown?.pid ?? 0, ...(this.shown?.bounds ?? { x: 0, y: 0, width: 0, height: 0 }) }; }
   /** Where something is not as expected: brought into view and framed in red, with what is there and what was expected beside it. */
   async problem(where: { ref: string } | { text: string } | null, say: string[]) {
     if (!this.tab) return;
+    this.last = null;
+    this.framed = true;
+    await this.hand?.({}).catch(() => undefined);
     if (where) await this.call("point", { tab: this.tab, ...where, kind: "different", say: say.map(t => t.slice(0, 120)).slice(0, 3) }, 5000).catch(() => undefined);
     await this.inView("task:problem");
   }
   /** Into view without the focus: a browser would take it, so its window is raised by the helper (`raise`). */
   async inView(by: string) {
-    const r = await this.show(by).catch(() => null) as { minimized?: boolean; bounds?: { x: number; y: number; width: number; height: number }; pid?: number; front?: boolean } | null;
-    if (r?.pid && r.front === false) await this.raise?.({ pid: r.pid, ...(r.bounds ?? this.shown?.bounds ?? { x: 0, y: 0, width: 0, height: 0 }), minimized: r.minimized === true }).catch(() => undefined);
+    const r = await this.show(by).catch(() => null) as { minimized?: boolean; bounds?: { x: number; y: number; width: number; height: number }; pid?: number; front?: boolean; raised?: boolean } | null;
+    // `raised`: Real Browser did it itself; before beta.9 that was `front`.
+    if (r?.pid && (r.raised ?? r.front) === false) await this.raise?.({ pid: r.pid, ...(r.bounds ?? this.shown?.bounds ?? { x: 0, y: 0, width: 0, height: 0 }), minimized: r.minimized === true }).catch(() => undefined);
   }
   raise: ((at: Record<string, unknown>) => Promise<unknown>) | null = null;
   /** What he pressed in the tab while it was his: something that submits, sends or deletes. */

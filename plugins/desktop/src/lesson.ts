@@ -56,7 +56,7 @@ export class Lesson {
       await this.task.way("browser");
       const watch = this.task.watch, place = watch && this.task.showPage && !this.web.tab ? await watch.place() : null;
       const r = await this.web.open(this.web.plan.url);
-      if (watch) { watch.first = !this.seen; await watch.arrived(!!place && !place.other); }
+      if (watch) { watch.first = !this.seen; await watch.arrived(this.web.own && !!place && !place.other); }
       if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
     }
     return this.way ? this.repeat(0) : { note: this.table() };

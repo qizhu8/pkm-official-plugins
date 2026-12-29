@@ -77,7 +77,7 @@ export interface TaskRecord {
   /** It works in Real Browser now: the mouse and keyboard are the user's, and Esc twice does not stop it. */
   way?: "browser";
   /** The window of Real Browser this task may work in. */
-  web?: { browser: string; sites: string[]; folders: string[] };
+  web?: { browser: string; sites: string[]; folders: string[]; open?: { title: string; why?: string }; in?: "open" | "window" };
   context?: string;
   /** The app limit: programs (executable names), as shown on the card and enforced by the helper. */
   apps?: string[];
@@ -255,7 +255,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       text(fill(w.sessionFor, { goal: ask.goal })), { style: "choice", id: "minutes", text: w.sessionUntil, value: String(settings.grantMinutes), items: sessionTimes(settings.grantMinutes).map(m => ({ id: String(m), label: clock(now + m * minute, lang) })) },
       apps, ...screens, note(fill(w.grantModel, { model: ask.model })), note(w.sessionEnds), note(stopLine(ask.settings, w))] };
   }
-  const web = ask.web ? [text(fill(w.web.where, { browser: ask.web.browser, sites: ask.web.sites.join(", ") })), ...(ask.web.folders.length ? [text(fill(w.web.files, { folders: ask.web.folders.join("; ") }))] : [])] : [];
+  const web = ask.web ? [...webLines(ask.web, w).map(text), ...(ask.web.open && !ask.web.open.why ? [{ style: "choice", id: "page", text: w.web.pageIn, value: ask.web.in ?? "open", items: [{ id: "open", label: w.web.inOpen }, { id: "window", label: w.web.inWindow }] }] : [])] : [];
   if (ask.job?.steps || ask.job?.learn) {
     // The same steps for a table: all of it can be read, and no model looks at anything.
     const { items, steps, learn, right } = ask.job, columns = Object.keys(items[0]?.values ?? {}).filter(k => k !== "name"), before = items.filter(i => i.earlier).length;
@@ -269,10 +269,19 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
 
-interface Decision { allow: boolean; by: string; minutes?: number; screen?: number; next?: boolean }
+interface Decision { allow: boolean; by: string; minutes?: number; screen?: number; next?: boolean; page?: "open" | "window" }
+
+/** Where it works in Real Browser, and with which files. */
+function webLines(web: NonNullable<TaskRecord["web"]>, w: ReturnType<typeof words>): string[] {
+  const { browser, open } = web, sites = web.sites.join(", ");
+  return [open && !open.why ? fill(w.web.whereOpen, { browser, sites, title: open.title }) : `${fill(w.web.where, { browser, sites })}${open?.why && open.why !== "hidden" ? ` ${fill(w.web.protects, { title: open.title, why: w.web.whyKept[open.why as keyof typeof w.web.whyKept] ?? w.web.whyKept.yours })}` : ""}`,
+    ...(web.folders.length ? [fill(w.web.files, { folders: web.folders.join("; ") })] : [])];
+}
 
 /** What a task gets from outside itself. */
 export interface Around {
+  /** In their open tab or apart from it: kept for this site. */
+  keepPage?: (where: "open" | "window") => void;
   /** The user clicked "Do these again" on their screen: a new job for these rows. */
   again?: (names: string[]) => Promise<void> | void;
   displays?: Display[];
@@ -419,7 +428,9 @@ export class DesktopTask {
       return false;
     }
     if (this.web) await this.web.allow(d.by);
+    if (this.web && d.page) { this.web.plan.in = d.page; this.around.keepPage?.(d.page); }
     if (this.web && this.record.job) this.web.raise = at => this.link.request("page.seen", { ...at, above: true });
+    if (this.web && this.record.job) this.web.hand = p => this.link.request("page.point", p, 3000);
     if (this.web && this.record.job) this.watch = new Watch(this.link, this.web, () => this.changed(), this.timing.pace);
     const allowed = { at: Date.now(), by: d.by, ...(this.around.until ? { until: this.around.until } : {}) };
     let grant: TaskRecord["grant"];
@@ -507,7 +518,7 @@ export class DesktopTask {
     const until = (lang: Lang) => clock(Date.now() + minutes * this.minute, lang);
     const title = (w: typeof en, lang: Lang) => (task ? `${w.grantTitle} ${goal}` : fill(w.sessionTitle, { who: who ?? "PKM", time: until(lang) })).slice(0, 480);
     const lines = (w: typeof en, lang: Lang) => [...(who && task ? [fill(w.grantFrom, { who })] : []), ...(task ? [] : [fill(w.sessionFor, { goal })]), this.record.apps?.length ? fill(w.grantAppsOnly, { apps: this.record.apps.join(", ") }) : w.grantApps,
-      ...(this.record.web ? [fill(w.web.where, { browser: this.record.web.browser, sites: this.record.web.sites.join(", ") }), ...(this.record.web.folders.length ? [fill(w.web.files, { folders: this.record.web.folders.join("; ") })] : [])] : []),
+      ...(this.record.web ? webLines(this.record.web, w) : []),
       ...(this.record.job?.learn ? [w.web.learns, w.web.reviews] : this.record.job?.steps ? [w.web.noModel, w.web.reviews] : [fill(w.grantModel, { model: ask.model })]), task ? fill(w.grantEnds, { minutes: this.settings.workMinutes, tokens: number(this.settings.maxTokens, lang) }) : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
     const by = this.record.asker ? "plugin" : kind === "machine" ? "remote" : "agent", name = who ?? ask.model;
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
@@ -608,9 +619,9 @@ export class DesktopTask {
       case "card": {
         const card = String(e.card ?? ""), button = String(e.button ?? "");
         if (card === "grant") {
-          const o = (e.options ?? {}) as { screen?: string; minutes?: string; next?: boolean };
+          const o = (e.options ?? {}) as { screen?: string; minutes?: string; next?: boolean; page?: string };
           if (button === "deny") this.decideGrant(false, "user:screen");
-          else if (button === "allow") this.decideGrant(true, "user:screen", { minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true });
+          else if (button === "allow") this.decideGrant(true, "user:screen", { minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true, ...(o.page === "open" || o.page === "window" ? { page: o.page } : {}) });
         } else if (card === "soon") {
           if (button === "more") void this.extend("user:screen");
           else void this.link.request("card.hide", { card }).catch(() => undefined);

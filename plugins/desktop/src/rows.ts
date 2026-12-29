@@ -164,6 +164,8 @@ export class Row {
     if (!this.onScreen && this.web) await this.web.point(ref, kind, ms);
     if (step) await step();
   }
+  /** As it is done, at its place: a click may bring another page, and then there is no place any more. */
+  private async did(kind: Mark, text = "") { if (!this.onScreen) await this.web?.did(kind, text); }
   /** Shown first; and then it may be another element already (a page that draws itself anew). */
   private async shown(s: Step, e: Element, kind: Mark): Promise<string> {
     await this.shows(e.ref, kind);
@@ -332,7 +334,7 @@ export class Row {
         if (!(await this.task.myTurn())) throw new Over();
         // The same page again: in the tab the job has.
         const fresh = !this.web!.tab, r = await this.web!.open(s.url!);
-        if (fresh) await this.task.watch?.arrived(!!this.web!.place && this.task.oneScreen);
+        if (fresh) await this.task.watch?.arrived(this.web!.own && this.task.oneScreen);
         this.fresh = null;
         if (r.status === "site") throw new Different(fill(this.w.site, { site: r.site }));
         return;
@@ -373,6 +375,7 @@ export class Row {
         for (;;) {
           const { found } = await this.element(s);
           const ref = await this.shown(s, found, "upload");
+          await this.did("upload", s.file!.split(/[\\/]/).pop()!);
           const r = await this.by(web => web.upload(ref, [s.file!]));
           this.fresh = null;
           if (this.task.final) throw new Over();
@@ -393,6 +396,7 @@ export class Row {
           if (s.do === "fill" && s.had && !same(valueOf(found), s.had)) await this.until(SETTLE_S, p => { const e = this.look(p, s); return isElement(e) && same(valueOf(e), s.had!) ? true : null; }, STILL_MS);
           if (s.do === "fill" && this.learning && valueOf(found) && !same(valueOf(found), s.with!)) t.had = hole(valueOf(found), this.values);
           const ref = await this.shown(s, found, s.do as Mark);
+          await this.did(s.do as Mark, s.do === "fill" ? s.with : s.do === "choose" ? s.option : "");
           const done = await this.act(s.do === "fill" ? { type: "fill", ref, text: s.with! } : s.do === "choose" ? { type: "choose", ref, option: s.option! }
             : s.do === "check" ? { type: "check", ref, on: s.on !== false } : { type: "click", ref, ...(s.accept ? { accept: s.accept } : {}) }, t);
           // The user came in between, and nothing was done: look again.
@@ -510,6 +514,7 @@ export class Row {
       }
       if (!(await this.task.myTurn())) throw new Over();
       if (!this.onScreen && this.web) await this.web.point(found.ref, "submit", Math.min(this.pace.ms, 600));
+      await this.did("submit");
       this.task.sending(true, lines.lines);
       const text = page.text;
       let r: Awaited<ReturnType<Web["do"]>>;

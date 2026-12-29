@@ -60,7 +60,8 @@ export class Watch {
         await this.look();
         const p = this.web.tab && this.web.state !== "hidden" && (!this.web.shown || this.seen < ENOUGH) ? await this.web.picture(EDGE) : null;
         const data = p?.status === "ok" ? p.data ?? "" : "";
-        if (this.live && data !== this.shown) { this.shown = data; await this.link.request("panel.picture", data ? { data } : {}, 3000); }
+        const mark = data && this.web.last ? { mark: this.web.last } : {}, key = data + JSON.stringify(mark);
+        if (this.live && (data ? key : "") !== this.shown) { this.shown = data ? key : ""; await this.link.request("panel.picture", data ? { data, ...mark } : {}, 3000); }
       } catch { /* The picture is a help, no more. */ }
       again();
     };

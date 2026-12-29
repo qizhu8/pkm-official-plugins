@@ -29,7 +29,7 @@ const EN = {
   awayPaused: "PKM waits on screen {screen} · Press Esc twice to stop",
   awayHere: "PKM is working here · Press Esc twice to stop",
   awayHerePaused: "PKM waits · Press Esc twice to stop",
-  places: { left: "left", middle: "middle", right: "right", top: "top", bottom: "bottom" } as Record<string, string>,
+  pointer: { right: "Right-click", middle: "Middle click", double: "Double-click", triple: "Triple click" }, places: { left: "left", middle: "middle", right: "right", top: "top", bottom: "bottom" } as Record<string, string>,
 
   allow: "Allow", deny: "Don't allow", allowOnce: "Allow this time",
   /** A task: allowed until it ends. */
@@ -79,7 +79,9 @@ const EN = {
   },
   /** Pages in Real Browser, and the same steps for a table (rows.ts). */
   web: {
-    where: "Web pages: in Real Browser “{browser}”, in a tab of its own, on {sites}", files: "Files it may upload: only from {folders}", rows: "{n} rows", earlier: "{n} of them were done in an earlier run and are left out.",
+    where: "Web pages: in Real Browser “{browser}”, in a page of its own, on {sites}.", whereOpen: "Works in your open tab “{title}”, in Real Browser “{browser}”, on {sites}.",
+    protects: "Your page “{title}” stays as it is: {why}.", whyKept: { unsaved: "there is unsaved input", download: "a file is being sent or saved", playing: "something is playing", yours: "you or another task use it", hidden: "you hide it from agents" },
+    pageIn: "Page:", inOpen: "in my open tab", inWindow: "in a new window", files: "Files it may upload: only from {folders}", rows: "{n} rows", earlier: "{n} of them were done in an earlier run and are left out.",
     noModel: "The same steps for each row. No model decides, no pictures are taken, and your mouse is not used. Where the page is different, PKM stops and asks you.",
     reviews: "Before it submits a row, PKM shows you what will be sent.", stop: "You can keep using the computer. To end the job click Stop in the task list or in PKM Chat; Esc does not stop it.",
     stopMixed: "While it works in Real Browser you can keep using the computer; then only Stop ends it, not Esc.", panelStop: "Only Stop ends this, not Esc",
@@ -173,7 +175,7 @@ const ZH: typeof EN = {
   awayPaused: "PKM 在屏幕 {screen} 上等你 · 连按两次 Esc 停止",
   awayHere: "PKM 正在这里操作 · 连按两次 Esc 停止",
   awayHerePaused: "PKM 在等你 · 连按两次 Esc 停止",
-  places: { left: "左", middle: "中", right: "右", top: "上", bottom: "下" },
+  pointer: { right: "右键单击", middle: "中键单击", double: "双击", triple: "三击" }, places: { left: "左", middle: "中", right: "右", top: "上", bottom: "下" },
 
   allow: "允许", deny: "不允许", allowOnce: "只允许这次",
   grantTitle: "让 PKM 在你的电脑上做这件事？",
@@ -216,7 +218,9 @@ const ZH: typeof EN = {
     row: "已停止：连续 {n} 项没有成功。",
   },
   web: {
-    where: "网页：在真实浏览器“{browser}”中自己的标签页里，网站 {sites}", files: "可以上传的文件：只有 {folders} 里的", rows: "共 {n} 行", earlier: "其中 {n} 行之前已经做过，这次不做。",
+    where: "网页：在真实浏览器“{browser}”中单独的页面里，网站 {sites}。", whereOpen: "在你已打开的标签页“{title}”里做（真实浏览器“{browser}”，网站 {sites}）。",
+    protects: "你的页面“{title}”保持不变：{why}。", whyKept: { unsaved: "里面有还没保存的内容", download: "正在上传或下载文件", playing: "正在播放", yours: "你或另一个任务正在用它", hidden: "你对智能体隐藏了它" },
+    pageIn: "页面：", inOpen: "用我已打开的标签页", inWindow: "用新窗口", files: "可以上传的文件：只有 {folders} 里的", rows: "共 {n} 行", earlier: "其中 {n} 行之前已经做过，这次不做。",
     noModel: "每一行做同样的步骤。不由模型决定，不截取画面，也不用你的鼠标。页面有不同时，PKM 停下来问你。",
     reviews: "提交每一行之前，PKM 都给你看将要发送的内容。", stop: "你可以照常使用电脑。要结束任务，请点任务列表或 PKM Chat 里的“停止”；按 Esc 不会停止它。",
     stopMixed: "它在真实浏览器中工作时，你可以照常使用电脑；这时只有“停止”能结束它，Esc 不能。", panelStop: "只有“停止”能结束，Esc 不能",
@@ -300,7 +304,7 @@ export function fill(template: string, vars: Record<string, string | number>): s
 /** Labels the helper shows on the task list and the other screens. */
 export function overlayLabels(lang: Lang) {
   const w = words(lang);
-  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, close: w.close, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, awayHere: w.awayHere, awayHerePaused: w.awayHerePaused, places: w.places };
+  return { working: w.working, paused: w.paused, waiting: w.waiting, confirm: w.confirm, handoff: w.handoff, close: w.close, pause: w.pause, resume: w.resume, stop: w.stop, hint: w.hint, away: w.away, awayOpening: w.awayOpening, awayPaused: w.awayPaused, awayHere: w.awayHere, awayHerePaused: w.awayHerePaused, places: w.places, pointer: w.pointer };
 }
 
 export const number = (n: number, lang: Lang) => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "zh-CN");

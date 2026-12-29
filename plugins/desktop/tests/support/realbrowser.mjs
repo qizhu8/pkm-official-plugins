@@ -43,7 +43,8 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
   const calm = async f => { for (let i = 0; ; i++) try { return await f(); } catch (error) { if (i > 20 || !/context was destroyed|navigation/.test(error.message)) throw error; await new Promise(r => setTimeout(r, 25)); } };
   const read = values => Promise.all(values.map(async v => ({ ref: v.ref, value: await fake.page.evaluate(r => { const e = document.querySelector(`[data-ref="${r}"]`); return !e ? null : e.type === "checkbox" ? String(e.checked) : e.type === "file" ? [...e.files].map(f => f.name).join(", ") : e.tagName === "SELECT" ? e.selectedOptions[0]?.text ?? "" : e.value; }, v.ref) })));
   const api = {
-    windows: method("windows", () => ({ windows: [{ window: "w-tool", browser: "TOOL", title: "Task groups", pid: 41, tabs: [{ tab: "own", url: `https://${SITE}/`, title: "Task groups", active: true, hidden: false }] }] })),
+    pages: method("pages", () => ({ pages: fake.open ? [{ window: "w-tool", browser: "TOOL", tab: "own", title: "Task groups", url: `https://${SITE}/`, match: "same", front: true, free: !fake.open.why, ...fake.open }] : [] })),
+    windows: method("windows", () => ({ ...(fake.features ? { features: fake.features } : {}), windows: [{ window: "w-tool", browser: "TOOL", title: "Task groups", pid: 41, tabs: [{ tab: "own", url: `https://${SITE}/`, title: "Task groups", active: true, hidden: false }] }] })),
     begin: method("begin", (p, info) => { if (info.caller !== "pkm.desktop") fail("NOT_DESKTOP", "only Desktop Control"); jobs.set(p.job, { ...p, who: info.origin ?? info.actor }); return { who: { actor: info.origin ?? info.actor }, windows: [{ window: "w-tool", browser: "TOOL" }] }; }),
     allow: method("allow", (p, info) => { job(p, info).allowed = p.by; return { until: Date.now() + 9e4 }; }),
     renew: method("renew", (p, info) => { job(p, info); return { until: Date.now() + p.ms, tabs: fake.page ? [{ tab: "job-tab", window: "w-tool", state: fake.page.isClosed() ? "closed" : fake.state }] : [] }; }),
@@ -51,11 +52,14 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
     end: method("end", p => { jobs.delete(p.job); return { ended: true }; }),
     open: method("open", async (p, info) => {
       if (!job(p, info).sites.includes(new URL(p.url).host)) return { status: "site", site: new URL(p.url).host };
+      if (p.where === "open" && fake.open?.why) return { status: "protected", why: fake.open.why };
+      const mine = p.where === "open" && fake.open;
+      if (mine) fake.page = own;
       fake.page ??= await context.newPage();
-      await fake.page.goto(p.url);
-      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title(), ...(p.where === "window" ? { where: "window", window: "w-tool", pid: 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
+      if (!mine || fake.page.url() !== p.url) await fake.page.goto(p.url);
+      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title(), ...(mine ? { where: "open", pid: fake.pid ?? 77, bounds: { x: 0, y: 0, width: 1100, height: 840 } } : p.where === "window" || p.else === "window" ? { where: "window", window: "w-tool", pid: fake.pid ?? 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
     }),
-    point: method("point", async p => busy(p) ?? (await fake.page.waitForTimeout(Math.min(p.ms ?? 0, fake.most ?? 1e9)), { status: "ok" })),
+    point: method("point", async p => busy(p) ?? (p.draw === false ? { status: "ok", ref: p.ref, rect: await fake.page.locator(`[data-ref="${p.ref}"]`).boundingBox(), view: { width: 1100, height: 760 }, screen: { x: 0, y: 80, scale: 1 }, still: false } : null) ?? (await fake.page.waitForTimeout(Math.min(p.ms ?? 0, fake.most ?? 1e9)), { status: "ok" })),
     value: method("value", async p => busy(p) ?? { status: "ok", found: 1, ref: `at:${p.label}` }),
     show: method("show", p => busy(p) ?? { status: "ok", front: /^user:/.test(p.by) }),
     picture: method("picture", async p => busy(p) ?? { status: "ok", mime: "image/jpeg", width: 1100, height: 760, data: (await fake.page.screenshot({ type: "jpeg", quality: 40 })).toString("base64") }),

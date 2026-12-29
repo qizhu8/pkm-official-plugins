@@ -222,6 +222,10 @@ impl SimDesktop {
         self.windows.iter().position(|w| w.rect.contains(p))
     }
 
+    pub fn browser_page(&mut self, title: &str, rect: Rect) {
+        self.windows.insert(0, win("browser.exe", title, rect, [240, 240, 240], Vec::new()));
+    }
+
     fn info(w: &SimWindow) -> WindowInfo {
         WindowInfo { app: w.app.clone(), title: w.title.clone(), pid: 1000 + w.title.len() as u32, elevated: w.elevated, own: false,
             class: w.class.clone(), owner: w.owner.clone(), inner: None }
