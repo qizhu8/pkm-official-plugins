@@ -7,9 +7,9 @@ import { asPkm } from "./acting.js";
 import type { BrowserWindow } from "./window.js";
 
 export interface Box { x: number; y: number; width: number; height: number }
-export type Look = "act" | "submit" | "review";
+export type Look = "act" | "submit" | "review" | "different";
 export interface Picture { mime: string; data: string; width: number; height: number }
-const INK: Record<Look, { r: number; g: number; b: number }> = { act: { r: 230, g: 110, b: 0 }, submit: { r: 208, g: 31, b: 31 }, review: { r: 24, g: 104, b: 219 } };
+const INK: Record<Look, { r: number; g: number; b: number }> = { act: { r: 230, g: 110, b: 0 }, submit: { r: 208, g: 31, b: 31 }, review: { r: 24, g: 104, b: 219 }, different: { r: 208, g: 31, b: 31 } };
 const ARROW = [[0, 0], [7, 30], [12, 17], [27, 16]], FOLLOW_MS = 200, UNWATCHED_MS = 3000;
 
 /** Width and height out of a JPEG's own header. */

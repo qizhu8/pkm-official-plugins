@@ -19,6 +19,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Tasks</title><style>.m
   <ul class="menu" role="menu" hidden><li role="menuitem"><a href="#x">Training</a></li></ul>
   <form><p><label>Name <input id="n" name="taskName"></label></p><p>Judges <input name="ctl00$2837465"></p><p><button type="button" id="add">Add</button> <button>Submit</button></p></form>
   <p><button id="pick">Choose a file</button><input type="file" id="f" style="position:absolute;left:-999px"></p><div id="card">Next step</div><p><button id="ask">Close task</button> <input id="stiff" aria-label="Stiff" value="old"></p>
+  <table><tr><th>Records loaded:</th><td id="loaded"></td></tr></table><p>Batch size: 12</p><div><b>7</b><span>Judges now</span></div><p style="height:900px"></p><p id="low">Total <span>5</span></p>
   <script>window.sent = []; window.log = [];
     const menu = document.querySelector(".menu"); document.getElementById("open").onclick = () => { menu.hidden = false; };
     menu.onclick = e => { e.preventDefault(); menu.hidden = true; document.getElementById("open").textContent = "Training"; };
@@ -99,7 +100,7 @@ test("a job in a window of its own: in sight beside the user's, whose page keeps
   assert.equal((await press("3", "Ada", [{ label: "Batch", value: "77", earlier: true }, { label: "Title", value: "Tasks" }])).status, "ok");
   assert.equal(await p.page("sent.join()"), "Ada", "once");
   assert.equal(await p.focused(), p.kept, "nothing of it took the focus");
-  assert.deepEqual(await job("show", { tab: p.tab, by: "approval:1" }), { status: "ok", front: false });
+  assert.equal((await job("show", { tab: p.tab, by: "approval:1" })).front, false);
   assert.equal(await p.focused(), p.kept);
 });
 
@@ -135,4 +136,44 @@ test("the user sees where: frames and a pointer in pictures only; nothing of a h
   await job("resume", { tab });
   await p.rb("tab.hide", { window: p.w.windowId, tab });
   assert.deepEqual([await job("picture", { tab }), await job("point", { tab, ref: name.ref })], [{ status: "hidden" }, { status: "hidden" }]);
+});
+
+test("something is wrong on the page: the value that belongs to the words, a red frame, and beside it what was expected", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  const { job, tab } = p, value = (label, more = {}) => job("value", { tab, label, ...more }), brief = r => [r.found, r.value];
+  assert.deepEqual(brief(await value("Records loaded")), [1, ""], "the words are there, the value is not yet");
+  assert.deepEqual([brief(await value("Batch size:")), brief(await value("judges now")), brief(await value("Total")), brief(await value("Name")), brief(await value("Nothing"))], [[1, "12"], [1, "7"], [1, "5"], [1, ""], [0, null]]);
+  await p.page("loaded.textContent = '834'");
+  assert.deepEqual([(await value("Records loaded")).value, (await value("Records loaded")).still < 200], ["834", true]);
+  await new Promise(r => setTimeout(r, 300));
+  assert.ok((await value("Records loaded")).still >= 300, "it holds still");
+  const text = (await job("see", { tab })).text, at = await job("point", { tab, text: "Records loaded", kind: "different", note: "834, expected 1000" });
+  assert.equal(at.status, "ok", JSON.stringify(at));
+  assert.ok(at.rect.width > 100, "the words and the value");
+  assert.equal(await p.focused(), p.kept);
+  await p.shot("different");
+  if (shots) fs.writeFileSync(path.join(shots, "different.jpg"), Buffer.from((await job("picture", { tab, maxEdge: 700 })).data, "base64"));
+  const s = await job("see", { tab });
+  assert.equal(s.text, text, "nothing of it is read");
+  assert.equal((await job("wait", { tab, ms: 200 })).changed, false);
+  // The user looks into it, and clicks there: it stays until he has answered.
+  await p.eyes.press(tab, { x: 400, y: 20 });
+  await until(async () => (await job("renew", { ms: 60_000 })).tabs[0].state === "user", "the tab is his");
+  const cards = () => p.page("document.documentElement.children.length");
+  assert.equal(await cards(), 3);
+  await job("point", { tab, ref: null });
+  assert.equal(await cards(), 2);
+  await job("resume", { tab });
+  assert.equal((await job("point", { tab, text: "Total", kind: "different", note: "5" })).status, "ok");
+  assert.ok(await p.page("scrollY > 100"), "brought into view");
+  // Minimized: told, and left so: the browser would take the focus with it.
+  const { windowId } = await p.eyes.send("Browser.getWindowForTarget", { targetId: tab }), bounds = async b => p.eyes.send("Browser.setWindowBounds", { windowId, bounds: b });
+  await p.eyes.press(p.own, { x: 60, y: 200 });
+  await bounds({ windowState: "minimized" });
+  await p.eyes.press(p.own, { x: 60, y: 200 });
+  const shown = await job("show", { tab, by: "task:problem" });
+  assert.deepEqual([shown.front, shown.minimized], [false, !!process.env.PKM_TEST_WM], "(without a window manager nothing can be minimized)");
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal(await p.focused(), p.kept);
 });

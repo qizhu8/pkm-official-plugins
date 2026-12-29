@@ -13,7 +13,14 @@
 - Where PKM's small extension may not run (a policy, a browser without a window), a small label at the bottom of the page says it. You can drag it.
 - **One yes for a whole task** (PKM 5.1.44): what you allowed an agent there is not asked again here, has no 30 or 60 minutes, counts for
   that agent only, and stops at once when you pause or end it. *Stop agents* in My browser stops it for that browser.
-- **Desktop Control can work through web pages** in a tab of its own behind yours, for one job you allowed. Your click or key in that tab stops it.
+- **Desktop Control can work through web pages**, for one job you allowed, in a window of its own beside yours or in a tab behind it. It never takes
+  the focus. You see what comes next: a frame and PKM's pointer on it, and before something is sent, frames around every value. The page does not
+  see them. Your click or key there stops it.
+- When something on a page is not as the job expected, a red frame shows where, with both values beside it.
+- What a page asks (*Are you sure?*) is answered No unless you said yes to it. Before a submit, each line you saw is compared with the page.
+- **An update of this plugin keeps your open browsers**, with their tabs and sign-ins (from this version on). A browser with a proxy or another
+  country's settings is opened again instead: you may have to sign in again there.
+- What you allowed an agent here ends with its task in PKM, not after its minutes.
 - Enter or Space on a button is asked about like a click on it.
 - A job clicks only what holds still, so menus and dialogs that fade or slide in work; what moves away under a click does not pass it on to something else.
 - An agent cannot open one of your browsers through `pkm.computer` any more without your permission.

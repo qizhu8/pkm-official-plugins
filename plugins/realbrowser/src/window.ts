@@ -65,6 +65,12 @@ const eyeFile = (profileDir: string) => path.join(profileDir, "pkm-eye");
 /** The languages PKM wrote into a profile's preferences, so they can be taken out again. */
 export const languagesFile = (profileDir: string) => path.join(profileDir, "pkm-languages");
 
+/** What the next version of this plugin needs to go on with a running browser. */
+export interface HandedOver {
+  id: string; identity: string; process: string; execution: { id: string; epoch: number }; options: LaunchOptions; next: number;
+  hidden: string[]; order: string[]; active: string | null;
+}
+
 export class BrowserWindow {
   /** When somebody last looked at it or an agent used it. */
   lastUse = Date.now();
@@ -122,7 +128,7 @@ export class BrowserWindow {
   downloads = new Map<string, { guid: string; url: string; suggestedFilename: string; state: string; path?: string; receivedBytes?: number; totalBytes?: number; tab?: string; hidden?: boolean }>();
 
   private constructor(readonly ctx: PluginContext, public identity: Identity, readonly process: string, readonly cdp: Cdp,
-    readonly execution: { id: string; epoch: number } | null, readonly options: LaunchOptions, readonly bridge: Bridge | null,
+    private execution: { id: string; epoch: number } | null, readonly options: LaunchOptions, readonly bridge: Bridge | null,
     readonly dir: string, readonly id: string = randomUUID()) {
     this.muted = !!(options.mute ?? identity.audio.mute);
     this.label = new Label(this);
@@ -159,20 +165,76 @@ export class BrowserWindow {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
     }
-    // Detached: one write may carry messages of several requests, so it must not die with the first one's deadline.
-    const cdp = new Cdp(text => detached.runInAsyncScope(() => ctx.call("pkm.process", "write", { process: info.process, text }, { deadlineMs: 30_000 })));
+    const cdp = BrowserWindow.connection(ctx, info.process);
     const dir = path.join(ctx.dataDir, "windows", identity.id);
     fs.mkdirSync(dir, { recursive: true });
     const w = new BrowserWindow(ctx, identity, info.process, cdp, execution, options, bridge, dir, id);
     w.labelled = !!more.labelled;
     w.hiddenBefore = !!more.hiddenBefore;
+    await w.begin(!!keep);
+    return w;
+  }
+
+  // Detached: one write may carry messages of several requests, so it must not die with the first one's deadline.
+  private static connection(ctx: PluginContext, process: string) { return new Cdp(text => detached.runInAsyncScope(() => ctx.call("pkm.process", "write", { process, text }, { deadlineMs: 30_000 }))); }
+
+  /** A window that was open when this plugin was updated: the browser runs on, only who holds its pipe is new. */
+  static async adopt(ctx: PluginContext, identity: Identity, h: HandedOver): Promise<BrowserWindow> {
+    const cdp = BrowserWindow.connection(ctx, h.process), w = new BrowserWindow(ctx, identity, h.process, cdp, h.execution, h.options, null, path.join(ctx.dataDir, "windows", identity.id), h.id);
+    cdp.next = h.next;
+    // Its lease keeps this plugin running. It may have run out while no version ran.
+    await ctx.executions.heartbeat(h.execution.id, h.execution.epoch, { leaseMs: LEASE_MS }).catch(async () => {
+      const e = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!h.options.headless }, start: true, leaseMs: LEASE_MS });
+      w.execution = { id: e.execution.id, epoch: e.lease!.epoch };
+    });
+    fs.mkdirSync(w.dir, { recursive: true });
+    w.labelled = true;
+    // Its tabs are known: none of them is from a page now, and which ones the user hides is too.
+    w.creating++;
+    try {
+      // A tab with PKM's words around it is one of the user's, not a leftover.
+      await w.begin(true);
+      const { targetInfos } = await cdp.send<{ targetInfos: Array<{ targetId: string }> }>("Target.getTargets", { filter: [{ type: "page" }] });
+      for (const end = Date.now() + 5000; Date.now() < end && targetInfos.some(t => !w.gone.has(t.targetId) && !w.tabs.get(t.targetId)?.sessionId); ) await new Promise(r => setTimeout(r, 10));
+    } finally { w.creating--; }
+    for (const id of w.tabs.keys()) w.unsure.delete(id);
+    for (const id of h.hidden) w.hide(id, true);
+    w.order = [...h.order.filter(id => w.tabs.has(id)), ...w.order.filter(id => !h.order.includes(id))];
+    if (h.active && w.tabs.has(h.active)) w.activeTarget = h.active;
+    return w;
+  }
+
+  /**
+   * This plugin is stopped, perhaps for an update: everything it put into the browser goes, and the next version finds what it
+   * needs to go on. Null: this one cannot go on (its proxy runs in this process, or its pages would show who they are without
+   * the identity's settings for a moment). If nobody takes it, PKM closes it when it ends.
+   */
+  async letGo(): Promise<HandedOver | null> {
+    if (!this.alive || this.bridge || !this.execution || this.guardWorker || this.emulated || this.options.plain || this.options.tabCapture || this.options.fakeMicFile) return null;
+    const h = { hidden: control.hiddenTabs(this.id), order: this.listTabs().map(t => t.targetId), active: this.activeTarget };
+    const send = (m: string, p: Record<string, unknown>) => this.cdp.send(m, p, undefined, 1500);
+    await asPkm(() => Promise.all([this.label.frame?.letGo(), send("Target.setAutoAttach", { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }), send("Target.setDiscoverTargets", { discover: false }),
+      send("Browser.setDownloadBehavior", { behavior: "default", eventsEnabled: false })]));
+    this.reading.abort();
+    await Promise.race([Promise.all(this.readers), new Promise(r => setTimeout(r, 1000))]);
+    this.closed = true;
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    if (this.holdTimer) clearInterval(this.holdTimer);
+    for (const timer of this.syncTimers) clearTimeout(timer);
+    this.label.stop();
+    this.activity?.flush();
+    return { id: this.id, identity: this.identity.id, process: this.process, execution: this.execution, options: { ...this.options, mute: this.muted }, next: this.cdp.next + 1000, ...h };
+  }
+
+  private async begin(keep: boolean) {
+    const w = this, { ctx, cdp, options } = this, execution = this.execution!;
     detached.runInAsyncScope(() => w.pump());
     try {
       const version = await cdp.send<{ userAgent: string }>("Browser.getVersion", {}, undefined, 30_000);
       w.engineUserAgent = version.userAgent.replace("HeadlessChrome/", "Chrome/");
       cdp.on(e => w.onEvent(e));
       await cdp.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] });
-      if (options.eye) w.label.frame = new Frame(w, path.join(ctx.pluginDir, "extension"), !!keep);
+      if (options.eye) w.label.frame = new Frame(w, path.join(ctx.pluginDir, "extension"), keep);
       if (w.muted) w.hold("Page", "mute");
       if (options.tabCapture) w.hold("Page", "audio");
       await w.autoAttach();
@@ -189,7 +251,6 @@ export class BrowserWindow {
       void ctx.executions.heartbeat(execution.id, execution.epoch, { leaseMs: LEASE_MS }).catch(() => undefined);
     }, LEASE_MS / 3);
     w.heartbeat.unref?.();
-    return w;
   }
 
   /** Whether the identity changes what pages, frames and workers see: then each is set up before its first script. */
@@ -294,11 +355,14 @@ export class BrowserWindow {
     send("Page.addScriptToEvaluateOnNewDocument", { source: AUDIBLE_SCRIPT, worldName: AUDIBLE_WORLD, runImmediately: true });
   }
 
+  /** Aborted when the browser goes to the next version of this plugin: its output is not read here any more. */
+  private readonly reading = new AbortController();
+  private readers: Array<Promise<unknown>> = [];
   private pump() {
     const read = (stream: "stdout" | "stderr") => (async () => {
-      for (let failures = 0; failures < 3;) {
+      for (let failures = 0; failures < 10;) {
         try {
-          const chunks = this.ctx.callStream<{ eof?: boolean }>("pkm.process", "output", { process: this.process, stream });
+          const chunks = this.ctx.callStream<{ eof?: boolean }>("pkm.process", "output", { process: this.process, stream }, { signal: this.reading.signal });
           for await (const chunk of chunks) {
             failures = 0;
             if (stream === "stdout") this.cdp.feed(chunk);
@@ -309,15 +373,18 @@ export class BrowserWindow {
           }
           if ((await chunks.result).eof !== false) return;
           failures = 0;
-        } catch {
-          if (this.cdp.closed) return;
+        } catch (error) {
+          if (/no process/.test((error as Error).message)) return;
+          if (this.cdp.closed || this.reading.signal.aborted) return;
           failures++;
           await new Promise(r => setTimeout(r, 200));
         }
       }
     })();
-    const errDone = read("stderr");
-    void read("stdout").then(async () => {
+    const errDone = read("stderr"), outDone = read("stdout");
+    this.readers = [errDone, outDone];
+    void outDone.then(async () => {
+      if (this.reading.signal.aborted) return;
       await Promise.race([errDone, new Promise(r => setTimeout(r, 500))]);
       this.cdp.close(new Error(`the browser exited${this.tail() ? `: ${this.tail()}` : ""}`));
       await this.finish("succeeded");

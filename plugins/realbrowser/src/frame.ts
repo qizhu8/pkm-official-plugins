@@ -54,6 +54,9 @@ export class Frame {
   /** Runs, or will not. */
   get ready() { return this.starting; }
 
+  /** The connection goes to the next version of this plugin, which loads its own extension. */
+  async letGo() { const sessionId = this.session; this.session = null; if (sessionId) await this.send("Target.detachFromTarget", { sessionId }, undefined, 1500); }
+
   private send<T = any>(method: string, params: Record<string, unknown> = {}, session?: string, ms = WAIT_MS) { return this.w.cdp.send<T>(method, params, session, ms); }
 
   private async start(keep: boolean) {
@@ -68,7 +71,9 @@ export class Frame {
       const { targetInfos } = await this.send("Target.getTargets", { filter: [{ type: "service_worker" }] });
       const worker = targetInfos.find((t: any) => String(t.url).startsWith(`chrome-extension://${EXTENSION_ID}/`));
       if (worker) {
-        const { sessionId } = await this.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true });
+        // Loaded anew, the old worker may still be listed for a moment.
+        const { sessionId } = await this.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true }).catch(error => { if (Date.now() > end) throw error; return { sessionId: null }; });
+        if (!sessionId) { await sleep(50); continue; }
         await this.send("Runtime.addBinding", { name: "pkmSay" }, sessionId);
         // The worker can be reached before its script ran.
         while ((await this.send("Runtime.evaluate", { expression: "typeof pkmHello", returnByValue: true }, sessionId)).result?.value !== "function") {
