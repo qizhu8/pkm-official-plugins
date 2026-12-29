@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 52,
+  "sequence": 53,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1303,6 +1303,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "7dbdabb350efd1bc3d3ce6273d58d5b6b40b7e11efd66ad6d8085f8e660330cc",
+            "size": 239409,
+            "path": "artifacts/pkm.voice-0.3.0-beta.4.tgz"
+          },
+          "manifestSha256": "159fcda12ea6b7c7fc2834d05e65668ca432decf706c182ff506815b45352d4b",
+          "changelog": "- **Talk with a Chat that has Allow All**: PKM offers to ask you first, with one click, before the call opens. Until now the page opened and then refused.\n- A new call closes the tab of the one before, where the browser allows it.",
+          "publishedAt": "2026-12-29T04:06:30.917Z"
+        },
+        {
           "version": "0.3.0-beta.3",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1861,6 +1879,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.4",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.4"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.4"
+        },
+        {
           "version": "1.3.0-beta.3",
           "channel": "prerelease",
           "plugins": {
@@ -1908,5 +1934,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T03:33:39.645Z"
+  "generatedAt": "2026-12-29T04:06:30.917Z"
 }

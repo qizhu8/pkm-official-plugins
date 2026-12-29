@@ -16,7 +16,7 @@ import { plain } from "./core/text.js";
 import { Calls, lookOf } from "./calls.js";
 import type { CallTools } from "./call.js";
 import { Engine } from "./engine/client.js";
-import { ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
+import { actsUnasked, ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
 import { Here, type Machine, machines, OtherMachine, Windows } from "./outputs.js";
 import { bytesOf, catalog, install, installed, mb, type Model, modelOf, MODELS, partsOf, pathsFor, possible, remove, type Use } from "./parts.js";
 import { Sources } from "./sources.js";
@@ -210,6 +210,10 @@ export class Service {
     const target: Target = raw.kind === "room" ? { kind: "room", id, ...(str(raw.member, 200) ? { member: str(raw.member, 200) } : {}) } : { kind: "chat", ...(id ? { id } : {}) };
     const name = target.kind === "room" ? who.rooms.find(r => r.id === id)?.name : id ? who.chats!.find(c => c.id === id)?.title || (await this.ctx.call<any>("pkm.chat", "get", { chatId: id, light: true })).chat.title : zh ? `通话 ${at}` : `Call, ${at}`;
     if (!name) throw new PkmCallError("failed", "It is not there any more.", "gone");
+    if (target.kind === "chat" && id && await actsUnasked(this.ctx, id)) {
+      if (p.askFirst !== true) return { ask: "allow-all" as const, name: String(name) };
+      await this.ctx.call("pkm.chat", "configure", { chatId: id, permissionMode: "protective" });
+    }
     return this.calls.open(target, String(name), lookOf(p.look), str(p.locale, 20) || (zh ? "zh-hans" : "en"));
   }
   /** The page where the microphone is tried, without a call. */
