@@ -48,7 +48,7 @@ for (const [where, uses] of [["in PKM", true], ["in PKM", false], ["on the scree
   const k = h.startKernel(path.join(scratch, "root"), ["--test-mode"]);
   t.after(() => k.stop());
   const dir = path.join(scratch, "desktop"), browser = path.join(scratch, "browser");
-  for (const part of ["dist", "bin", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
+  for (const part of ["dist", "bin", "ui", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
   fs.mkdirSync(path.join(dir, "bin", platform), { recursive: true });
   fs.writeFileSync(path.join(dir, "bin", platform, "pkm-desktop-helper"), helper([where === "on the screen" ? "allow" : null, "proceed", "no", "rest"]), { mode: 0o755 });
   const m = JSON.parse(fs.readFileSync(path.join(dir, "pkm-plugin.json"), "utf8"));
@@ -56,7 +56,7 @@ for (const [where, uses] of [["in PKM", true], ["in PKM", false], ["on the scree
   // Declared with the PKM that knows it.
   m.privileges = [...new Set([...m.privileges, "approvals.screen"])];
   fs.writeFileSync(path.join(dir, "pkm-plugin.json"), JSON.stringify(m, null, 2));
-  execFileSync(process.execPath, [h.pin, "pin", dir, "dist", "bin"]);
+  execFileSync(process.execPath, [h.pin, "pin", dir, "dist", "bin", "ui"]);
   fs.mkdirSync(browser);
   fs.writeFileSync(path.join(browser, "index.mjs"), BROWSER(uses));
   fs.writeFileSync(path.join(browser, "pkm-plugin.json"), JSON.stringify({ schema: "pkm.plugin/v3", id: "pkm.realbrowser", name: "Real Browser", description: "stand-in", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.mjs", provides: { capabilities: { "pkm.realbrowser.job": 1, "pkm.test-sent": 1 } }, requires: { capabilities: { "pkm.permissions": 1, "pkm.authorize": 1 } }, files: {} }));

@@ -50,7 +50,7 @@ export default {
 
 function stage(scratch, h, script) {
   const dir = path.join(scratch, "desktop");
-  for (const part of ["dist", "bin", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
+  for (const part of ["dist", "bin", "ui", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
   fs.mkdirSync(path.join(dir, "bin", platform), { recursive: true });
   fs.copyFileSync(bin, path.join(dir, "bin", platform, "pkm-desktop-helper"));
   fs.chmodSync(path.join(dir, "bin", platform, "pkm-desktop-helper"), 0o755);
@@ -58,7 +58,7 @@ function stage(scratch, h, script) {
   const m = JSON.parse(fs.readFileSync(file, "utf8"));
   m.desktop.helpers[platform] = `bin/${platform}/pkm-desktop-helper`;
   fs.writeFileSync(file, JSON.stringify(m, null, 2));
-  execFileSync(process.execPath, [h.pin, "pin", dir, "dist", "bin"]);
+  execFileSync(process.execPath, [h.pin, "pin", dir, "dist", "bin", "ui"]);
   const model = path.join(scratch, "fake-vision");
   fs.mkdirSync(model, { recursive: true });
   fs.writeFileSync(path.join(model, "index.mjs"), fakeModel(script));

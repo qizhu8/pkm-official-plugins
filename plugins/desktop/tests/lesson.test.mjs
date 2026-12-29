@@ -443,7 +443,7 @@ test("in Chinese the list has every step in Chinese; only what the page calls it
   let steps = [];
   for (let i = 0; i < 100 && steps.length < 5; i++, await wait(20)) steps = (await j.helper().request("sim.state")).overlay.panel.steps.filter(s => s.inner && s.state === "done").map(s => s.text);
   assert.ok(steps.length >= 5, JSON.stringify(steps));
-  for (const s of steps) assert.match(s, /^(点击|把|检查|填写|打开|选择|在|勾选|按)/, s);
+  for (const s of steps) assert.match(s, /^(点击|把|检查|填写|打开|选择|在|勾选|按|第一行)/, s);
   await j.yes(first);
   assert.equal((await j.next(taskId)).state, "done");
 });

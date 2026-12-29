@@ -41,13 +41,13 @@ async function begin(t) {
   k = await startKernel(path.join(scratch, "root"));
   const install = await firstParty(k, scratch), dir = path.join(scratch, "desktop");
   await install(real);
-  for (const part of ["dist", "bin", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
+  for (const part of ["dist", "bin", "ui", "pkm-plugin.json", "package.json"]) fs.cpSync(path.join(here, part), path.join(dir, part), { recursive: true });
   fs.mkdirSync(path.join(dir, "bin", platform), { recursive: true });
   fs.copyFileSync(bin, path.join(dir, "bin", platform, "pkm-desktop-helper"));
   const m = JSON.parse(fs.readFileSync(path.join(dir, "pkm-plugin.json"), "utf8"));
   m.desktop.helpers[platform] = `bin/${platform}/pkm-desktop-helper`;
   fs.writeFileSync(path.join(dir, "pkm-plugin.json"), JSON.stringify(m, null, 2));
-  execFileSync(process.execPath, [h.pin, "pin", dir, "dist", "bin"]);
+  execFileSync(process.execPath, [h.pin, "pin", dir, "dist", "bin", "ui"]);
   await k.call("plugins.install", { path: dir, bundled: true });
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 90_000 });
   const desktop = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.desktop", method, params, deadlineMs: 30_000 });
