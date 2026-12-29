@@ -14,6 +14,7 @@ import { control, type By } from "./control.js";
 import { withDeadline } from "./deadline.js";
 import type { Driver } from "./driver.js";
 import { pidOf } from "./hidden.js";
+import { Fetching } from "./fetching.js";
 import { Highlight, type Look, type Picture } from "./highlight.js";
 import { jobPage, userWatch, type Aim, type Box } from "./jobpage.js";
 import { isEnter, navigable } from "./keys.js";
@@ -54,6 +55,8 @@ interface JobTab { window: BrowserWindow; user: boolean; told: TabState; blocked
 interface Job {
   id: string; title: string; actor: string; asker?: string; windows: Map<string, BrowserWindow>; sites: Set<string>; folders: Set<string>;
   allowed: boolean; until: number; ended: string | null; tabs: Map<string, JobTab>; used: Set<string>; turn: Promise<unknown>;
+  /** Folders the user chose to save into. */ saveTo: Set<string>;
+  /** Only looks: nothing is sent, given or saved, whatever anybody says. */ look: boolean;
 }
 
 /** How long an element may still move, fade in or be covered before a click on it is given up. Nothing is sent meanwhile. */
@@ -80,8 +83,13 @@ export class Jobs {
   private timer: NodeJS.Timeout | null = null;
   /** Tabs that jobs left open, and what was filled in there then: the next job on that site goes on in it. */
   private readonly left = new Map<string, { window: BrowserWindow; apart: boolean; filled: string[]; was?: string; taken: boolean }>();
+  readonly files: Fetching;
   private blindSaid = "[]";
   constructor(private readonly ctx: () => PluginContext, private readonly host: JobHost) {
+    this.files = new Fetching(ctx, (id, url) => {
+      const job = this.jobs.get(id), host = hostOf(url.replace(/^blob:/, ""));
+      return !job || !host || job.sites.has(host) ? null : host;
+    });
     control.onChange(() => { for (const job of this.jobs.values()) this.sync(job); this.noteBlind(); });
   }
 
@@ -107,7 +115,7 @@ export class Jobs {
     // Who asks: the agent whose call this is, as the kernel says.
     const actor = call.origin ?? call.actor ?? `plugin:${DESKTOP}`;
     const asker = await ctx.call<{ asker: string }>("pkm.permissions", "task.asker", {}, { deadlineMs: 5000 }).then(r => r.asker, () => undefined);
-    const job: Job = { id, title: flat(p.title).slice(0, 200), actor, ...(asker ? { asker } : {}), windows, sites: new Set(sites), folders: new Set(folders), allowed: false, until: Date.now() + WAITS_MS, ended: null, tabs: new Map(), used: new Set(), turn: Promise.resolve() };
+    const job: Job = { id, title: flat(p.title).slice(0, 200), actor, ...(asker ? { asker } : {}), windows, sites: new Set(sites), folders: new Set(folders), allowed: false, until: Date.now() + WAITS_MS, ended: null, tabs: new Map(), used: new Set(), turn: Promise.resolve(), saveTo: new Set(), look: p.look === true };
     this.jobs.set(id, job);
     this.over.delete(id);
     this.timer ??= setInterval(() => { for (const j of [...this.jobs.values()]) if (j.until <= Date.now()) void this.end(j, "it was not held any more"); }, 2000);
@@ -126,10 +134,14 @@ export class Jobs {
     return c.folder;
   }
 
-  private allow(job: Job, by: unknown) {
+  private async allow(job: Job, by: unknown, saveTo: unknown) {
     if (typeof by !== "string" || !by || by.length > 200) throw fail("INVALID_ARGUMENT", "by says who allowed it: user:screen, user:click or approval:<id>");
+    const folders = await Promise.all((Array.isArray(saveTo) ? saveTo : []).slice(0, 10).map((f: unknown) => this.files.folder(f)));
+    if (folders.length && job.look) throw fail("LOOK_ONLY", "this job only looks");
+    if (job.ended) return { until: 0, ended: job.ended };
+    for (const f of folders) job.saveTo.add(f);
     job.allowed = true;
-    this.audit(job, "job.allow", "done", { by });
+    this.audit(job, "job.allow", "done", { by, ...(folders.length ? { saveTo: folders } : {}) });
     const r = this.renew(job, FIRST_MS);
     this.host.changed();
     return r;
@@ -159,6 +171,7 @@ export class Jobs {
     if (!this.jobs.size && this.timer) { clearInterval(this.timer); this.timer = null; }
     for (const w of job.windows.values()) { control.release(w.id, this.by(job)); w.release("Page", this.by(job)); }
     this.audit(job, "job.end", "done", { why });
+    await this.files.dropAll(job.id);
     await asPkm(() => Promise.all([...job.tabs].map(async ([tab, t]) => {
       t.marks.dark();
       const session = t.window.tabs.get(tab)?.sessionId;
@@ -224,6 +237,7 @@ export class Jobs {
       if (now === t.told) continue;
       const before = t.told;
       t.told = now;
+      if (now === "hidden") void this.files.stop(job.id, tab);
       if (now !== "ok") { t.marks.dark(); if (now !== "closed" && !(now === "user" && t.noted)) void this.clear(tab, t); }
       this.tell(job, tab, now);
       // Shown again: the window is held again.
@@ -451,10 +465,12 @@ export class Jobs {
     if (![left, top, width, height].every(Number.isFinite) || width < 200 || height < 200) throw fail("INVALID_ARGUMENT", "place: x, y, width and height (at least 200) in pixels, and scale");
     return { left, top, width, height };
   }
+  /** The one in sight in its window. Not known (no eye, several windows): as far as this plugin was told. */
+  private isFront(t: JobTab, tab: string) { const fronts = [...t.window.label.frame?.fronts.values() ?? []]; return t.apart && !fronts.length || (fronts.length && !fronts.includes(null) ? fronts.includes(tab) : fronts.includes(tab) || t.window.activeTarget === tab); }
   private async stands(t: JobTab, tab: string) {
-    if (!t.soft) return { where: t.taken ? "open" as const : "tab" as const, window: t.window.id };
+    if (!t.soft) return { where: t.taken ? "open" as const : "tab" as const, window: t.window.id, front: this.isFront(t, tab) };
     const at = await asPkm(() => t.window.cdp.send("Browser.getWindowForTarget", { targetId: tab }, undefined, 5000)).catch(() => null);
-    return { where: t.taken ? "open" as const : "window" as const, window: t.window.id, pid: await asPkm(() => pidOf(t.window)), ...(at ? { bounds: { x: at.bounds.left, y: at.bounds.top, width: at.bounds.width, height: at.bounds.height }, minimized: at.bounds.windowState === "minimized" } : {}) };
+    return { where: t.taken ? "open" as const : "window" as const, window: t.window.id, front: this.isFront(t, tab), pid: await asPkm(() => pidOf(t.window)), ...(at ? { bounds: { x: at.bounds.left, y: at.bounds.top, width: at.bounds.width, height: at.bounds.height }, minimized: at.bounds.windowState === "minimized" } : {}) };
   }
 
   /** In sight; in front only when it is the user who asked. */
@@ -464,7 +480,7 @@ export class Jobs {
     const front = typeof by === "string" && by.startsWith("user:");
     if (front) await asPkm(() => t.window.front(tab));
     // Out of the task bar or above other windows without the focus: a browser cannot do that for itself, Desktop Control can (`minimized`, `bounds`, `pid`).
-    return { status: "ok" as const, front, ...await this.stands(t, tab) };
+    return { status: "ok" as const, ...await this.stands(t, tab), raised: front };
   }
 
   private async clear(tab: string, t: JobTab) {
@@ -500,7 +516,7 @@ export class Jobs {
       await noted();
       if (p.draw !== false) await t.marks.show(now.boxes, look, !review && !differs, async () => { await noted(); return (await places(false)).boxes; }, now.still ? 0 : Math.min(400, Math.max(0, Number(p.glide ?? 320))));
       for (const end = Date.now() + Math.min(20_000, Math.max(0, Number(p.ms) || 0)); Date.now() < end && !this.stopped(job, tab); ) await new Promise(r => setTimeout(r, Math.min(50, end - Date.now())));
-      return this.stopped(job, tab) ?? { status: "ok" as const, ...(refs.length === 1 && !p.refs ? { ref: refs[0], rect: now.boxes[0] } : { rects: now.boxes }), view: now.view, screen: now.screen, still: now.still };
+      return this.stopped(job, tab) ?? { status: "ok" as const, ...(refs.length === 1 && !p.refs ? { ref: refs[0], rect: now.boxes[0] } : { rects: now.boxes }), view: now.view, screen: now.screen, still: now.still, front: this.isFront(t, tab) };
     }, { race: true });
   }
 
@@ -509,15 +525,15 @@ export class Jobs {
     const no = this.stopped(job, tab), t = job.tabs.get(tab);
     if (!t || no && no.status !== "user") return no;
     const now = await asPkm(() => this.page<{ boxes: Array<Box | null>; view: object; screen: object; still: boolean }>(this.host.driver(t.window, tab), tab, t, `places(${JSON.stringify((Array.isArray(refs) ? refs : []).map(String).slice(0, 40))}, false)`));
-    return { status: "ok" as const, rects: now.boxes, view: now.view, screen: now.screen, still: now.still };
+    return { status: "ok" as const, rects: now.boxes, view: now.view, screen: now.screen, still: now.still, front: this.isFront(t, tab) };
   }
 
   /** Beside the job's steps, not one of them: for the list on this computer's screen, and kept nowhere. */
-  private async picture(job: Job, tab: string, edge: unknown): Promise<Stop | { status: "ok" | "failed"; error?: string } & Partial<Picture>> {
+  private async picture(job: Job, tab: string, edge: unknown): Promise<Stop | { status: "ok" | "failed"; error?: string; front?: boolean } & Partial<Picture>> {
     const no = this.stopped(job, tab);
     if (no) return no;
     const picture = await job.tabs.get(tab)!.marks.picture(Math.min(1200, Math.max(120, Number(edge) || 480)));
-    return this.stopped(job, tab) ?? (picture ? { status: "ok", ...picture } : { status: "failed", error: "the browser draws nothing now" });
+    return this.stopped(job, tab) ?? (picture ? { status: "ok", front: this.isFront(job.tabs.get(tab)!, tab), ...picture } : { status: "failed", error: "the browser draws nothing now" });
   }
 
   private async watch(job: Job, tab: string, on: boolean) {
@@ -531,6 +547,7 @@ export class Jobs {
   private do(job: Job, tab: string, actions: Action[], reviewed?: Reviewed) {
     if (!Array.isArray(actions) || !actions.length || actions.length > 50 || actions.some(a => !a || !["click", "fill", "choose", "check", "press", "scroll"].includes(a.type))) throw fail("INVALID_ARGUMENT", "actions: 1 to 50 of click, fill, choose, check, press, scroll");
     if (reviewed && (actions.length !== 1 || !reviewed.id || !Array.isArray(reviewed.values))) throw fail("INVALID_ARGUMENT", "reviewed is for one action, with id, label and values");
+    if (reviewed && job.look) throw fail("LOOK_ONLY", "this job only looks: nothing is sent");
     if (reviewed && job.used.has(String(reviewed.id))) throw fail("USED", "this yes was used already");
     return this.inTab(job, tab, "job.do", async (d, t) => {
       const results: Result[] = actions.map(() => ({ status: "skipped", sent: "no" }));
@@ -699,7 +716,33 @@ export class Jobs {
     return null;
   }
 
+  /** Before it is allowed only names and sizes, for the card. */
+  private async lookFor(job: Job, p: any) {
+    const names: string[] = Array.isArray(p.names) ? p.names.map(String) : [], folder = await this.files.folder(p.folder);
+    if (names.length > 2000) throw fail("INVALID_ARGUMENT", "names: at most 2000");
+    return { status: "ok" as const, files: await this.files.look(folder, names, p.lines === true && this.live(job) && job.saveTo.has(folder)) };
+  }
+  private async expect(job: Job, p: any) {
+    const tab = String(p.tab), no = this.stopped(job, tab), t = job.tabs.get(tab);
+    if (!t || no && no.status !== "user") return no;
+    if (job.look) throw fail("LOOK_ONLY", "this job only looks: nothing is saved");
+    const folder = await this.files.folder(p.folder);
+    if (![...job.saveTo].some(f => process.platform === "win32" ? f.toLowerCase() === folder.toLowerCase() : f === folder)) return { status: "folder" as const, folder };
+    const r = await this.files.expect(job.id, t.window, tab, folder, String(p.name ?? ""), p.overwrite === true);
+    this.audit(job, "job.expect", r.status, { name: String(p.name ?? "").slice(0, 200), folder, ...(p.overwrite === true ? { overwrite: true } : {}) }, tab);
+    return r;
+  }
+  private async got(job: Job, p: any) {
+    const a = this.files.find(job.id, p.expect), r = await this.files.got(a, Math.min(25_000, Math.max(0, Number(p.ms) || 0)), { ...(p.overwrite === true ? { overwrite: true } : {}), ...(typeof p.name === "string" ? { name: p.name } : {}) });
+    const over = !this.live(job) ? { status: "ended" as const, why: job.ended ?? "it was not held any more" } : control.isHidden(a.window.id, a.tab) ? { status: "hidden" as const } : null;
+    if (over) return over;
+    if (r.site) return { status: "site" as const, site: r.site, suggested: r.suggested };
+    if (r.state === "saved" && !a.said) { a.said = true; this.audit(job, "job.saved", "done", { name: r.name, folder: a.folder, size: r.size }, a.tab); }
+    return { status: "ok" as const, ...r };
+  }
+
   private async upload(job: Job, p: any) {
+    if (job.look) throw fail("LOOK_ONLY", "this job only looks: no file is given");
     const files: unknown[] = Array.isArray(p.files) ? p.files : [];
     if (!files.length || files.length > 100) throw fail("INVALID_ARGUMENT", "files: 1 to 100 paths");
     const good: string[] = [];
@@ -765,7 +808,7 @@ export class Jobs {
   }
 
   private async windows() {
-    return { features: ["window", "different", "value", "reuse", "draw", "places", "pages", "open"], windows: await Promise.all(this.host.windows().filter(w => !this.host.owned(w)).map(async w => {
+    return { features: ["window", "different", "value", "reuse", "draw", "places", "pages", "open", "download"], windows: await Promise.all(this.host.windows().filter(w => !this.host.owned(w)).map(async w => {
       await w.sync();
       const tabs = w.listTabs(), front = tabs.find(t => t.active);
       return { window: w.id, browser: w.identity.name, title: front && !front.hidden ? front.title : "", pid: await pidOf(w), hiddenShown: !!front?.hidden,
@@ -783,7 +826,7 @@ export class Jobs {
     return {
       windows: m(() => this.windows()),
       begin: m((p, ctx, call) => this.begin(p, ctx, call)),
-      allow: m(p => this.allow(this.find(p.job), p.by)),
+      allow: m(p => this.allow(this.find(p.job), p.by, p.saveTo)),
       allowSite: m(p => { const job = this.find(p.job), site = this.site(p.site); job.sites.add(site); this.audit(job, "job.site", "done", { site, by: p.by }); return {}; }),
       open: mine((job, p) => this.open(job, p)),
       renew: m(p => { const why = this.over.get(String(p.job)); if (why) return { until: 0, ended: why, tabs: [] }; const job = this.find(p.job), r = this.renew(job, p.ms); return { ...r, tabs: [...job.tabs].map(([tab, t]) => ({ tab, window: t.window.id, state: this.stateOf(tab, t), ...(t.pressed ? { pressed: t.pressed } : {}) })) }; }),
@@ -799,6 +842,10 @@ export class Jobs {
       value: mine((job, p) => { const tab = String(p.tab); return this.inTab(job, tab, "job.value", async (d, t) => this.page<{ status: string }>(d, tab, t, `value(${JSON.stringify(String(p.label ?? ""))}, ${JSON.stringify(p.in)})`), { race: true }); }),
       do: mine((job, p) => this.do(job, String(p.tab), p.actions, p.reviewed)),
       upload: mine((job, p) => this.upload(job, p)),
+      files: mine((job, p) => this.lookFor(job, p)),
+      expect: mine((job, p) => this.expect(job, p)),
+      got: mine((job, p) => this.got(job, p)),
+      drop: mine(async (job, p) => { await this.files.drop(this.files.find(job.id, p.expect).id); return { status: "ok" as const }; }),
       wait: mine((job, p) => this.wait(job, String(p.tab), Number(p.ms))),
       blind: m(() => ({ windows: this.blind() })),
     };

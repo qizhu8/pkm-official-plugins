@@ -171,6 +171,7 @@ test("a job's tab opens behind the user's, with the words around it; what is hid
   await shows(p, [["Agent Controlled", null], RED]);
   assert.deepEqual(await p.ask("chrome.tabs.query({}).then(l => l.map(t => t.active))"), [true, false]);
   assert.equal((await job("see", { tab })).title, "Env");
+  assert.equal((await job("places", { tab, refs: [] })).front, false, "another tab is in front there");
   const blind = async () => (await job("blind")).windows;
   const [w] = await blind();
   assert.deepEqual([w.title, w.hidden], ["Home", false]);
