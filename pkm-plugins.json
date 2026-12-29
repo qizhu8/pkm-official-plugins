@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 60,
+  "sequence": 61,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1044,6 +1044,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "47468e0a45daeec6c6386238cc7e8c4fe5e564904ca3805cf19130d33cd19d29",
+            "size": 912929,
+            "path": "artifacts/pkm.voice-0.4.0-beta.4.tgz"
+          },
+          "manifestSha256": "29c8f6aef21402e701192c81d128e2840a9948c44a7341bbb956ef8f047160d0",
+          "changelog": "- You talk with **PKM** itself: what was called \"PKM's Manager\" is now simply PKM, in Chinese \"PKM 管家\". It has the same small icon as in PKM.",
+          "publishedAt": "2026-12-29T10:17:13.954Z"
+        },
+        {
           "version": "0.4.0-beta.3",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1553,6 +1571,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.8",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.4"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.4"
+        },
+        {
           "version": "1.3.0-beta.7",
           "channel": "prerelease",
           "plugins": {
@@ -1632,5 +1658,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T09:26:48.974Z"
+  "generatedAt": "2026-12-29T10:17:13.954Z"
 }
