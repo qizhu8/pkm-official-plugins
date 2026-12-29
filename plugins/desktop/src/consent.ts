@@ -27,8 +27,9 @@ export class Consent {
   }
   private call<T>(method: string, params: Record<string, unknown>, options: CallOptions = { deadlineMs: 10_000 }) { return this.ctx.call<T>(API, method, { ...this.who, ...params }, options); }
 
-  async job(goal: string, lines: Line[]): Promise<Asked> {
-    const r = await this.call<Asked>("task.request", { goal: goal.slice(0, 500), lines, prefer: "task" });
+  /** `execution`: the permission ends with it. */
+  async job(goal: string, lines: Line[], execution?: string): Promise<Asked> {
+    const r = await this.call<Asked>("task.request", { goal: goal.slice(0, 500), lines, prefer: "task", ...(execution ? { execution } : {}) });
     return r.approval && !r.version ? { ...r, version: await this.version(r.approval) } : r;
   }
   private async version(id: string) { return (await this.ctx.call<{ version?: string }>("pkm.approvals", "get", { id }, { deadlineMs: 5000 })).version; }

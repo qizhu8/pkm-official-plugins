@@ -57,7 +57,8 @@ export class Lesson {
     this.row.watch = this.task.watch;
     if (!(await this.task.myTurn())) return "over";
     const { start } = this.task.record.job! as { start?: string };
-    if (this.web && !this.verify) {
+    // A job of PKM's Jobs looks in the tool's list itself and counts in the end: done is here what the page said for the row.
+    if (this.web && !this.verify && !this.task.ofJob) {
       this.verify = new Verify(this.task, this.web, this.lang, start ? null : this.web.plan.url);
       if (this.task.watch && this.task.showPage) await this.task.watch.place();
       await this.task.way("browser");

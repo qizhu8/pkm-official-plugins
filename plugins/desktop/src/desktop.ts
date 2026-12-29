@@ -179,6 +179,8 @@ export interface Timing {
   pace?: { follow: number; fast: number };
   /** How long (s) a page may take to say that a submit worked. */
   afterSubmitS?: number;
+  /** After so long without a question of the job how it goes, its rows are not gone on with. */
+  unheardMs?: number;
   /** How long the tool's list may take to have the last rows. */
   listS?: number;
   /** How long a row that is different waits for the user before the others go on. */
@@ -314,7 +316,7 @@ export interface Around {
   /** Whether what is written down before a submit is on the disk. */
   written?: () => Promise<boolean>;
   /** For a job of PKM's Jobs (doer.ts): the kernel's permission covers it, and what waits for the user is the job's own entry in Needs You. */
-  job?: { allowed: boolean };
+  job?: { allowed: boolean; /** A click on the card that leaves a row out counts there, too. Else only the job asks about that. */ vouched: boolean; /** What his "OK for the rest of this job" covers: it holds for all rounds of the job. */ rest: Set<string>; /** The row is over: whether the next one may begin. */ over(): Promise<boolean> };
 }
 
 interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
@@ -738,7 +740,7 @@ export class DesktopTask {
     const half = state === "stopped" && !!now?.values && now.state === "working" && !now.sending && !now.pressed;
     if (job && now?.state === "working") {
       // In the middle of an item: what was done of it nobody knows here.
-      Object.assign(now, { state: state === "done" ? "done" : job.steps ? now.sending ? "check" : "open" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
+      Object.assign(now, { state: state === "done" ? "done" : job.steps ? now.sending ? "check" : "open" : job.learn ? this.submitted ? "check" : "open" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
       if (job.only === undefined) summary = `${summary ?? reason} ${jobOutcome(job, this.lang)}`;
     }
     this.expiryTimers.forEach(clearTimeout);
@@ -769,7 +771,8 @@ export class DesktopTask {
     const items = r.job?.items.filter(i => i.values) ?? [], left = items.filter(i => i.state === "failed" || i.state === "open" && !!r.startedAt && (i.later || r.state !== "stopped"));
     const again = left.length && this.around.again ? this.around.again : undefined;
     const notice = this.timing.noticeMs ?? 8000, ms = notice;
-    if (!ms || !this.link.alive) return;
+    // Of a job of PKM's Jobs the result is there, with all of its rows.
+    if (!ms || !this.link.alive || this.around.job) return;
     if (items.length) {
       // The list stays with the result until the user closes it, or the next task has its own.
       await this.link.request("overlay", { state: "ended", text: r.state === "done" ? w.over.done : r.state === "stopped" ? w.over.stopped : w.over.failed }, 3000).catch(() => undefined);
@@ -841,7 +844,7 @@ export class DesktopTask {
   private callsBefore = 0;
   /** After the last row: whether they are all in the tool's list (verify.ts). */
   verify: (() => Promise<void>) | null = null;
-  private sayUnclear() { this.calls.tells(`check:${this.id}:${this.item}`, fill(words(this.lang).web.unknown, { row: this.current!.name })); }
+  private sayUnclear() { this.calls.tells(`check:${this.id}:${this.item}`, fill(words(this.lang).web[this.around.job ? "unclearJob" : "unknown"], { row: this.current!.name })); }
   /** Something was sent for this item, or may have been. */
   get submitted() { return !!this.current?.sending || !!this.current?.pressed || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))); }
   /** What came of the item. Whether the job goes on. */
@@ -857,6 +860,7 @@ export class DesktopTask {
     this.changed(true);
     // Asked about it they know already.
     if (state === "check" && this.askedOf !== this.item) this.sayUnclear();
+    if (this.around.job && !(await this.around.job.over())) return false;
     if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
     await this.verify?.().catch(error => this.ctx.log.warn(`looking in the tool's list: ${(error as Error).message}`));
     if (this.final) return false;
@@ -1590,7 +1594,8 @@ export class DesktopTask {
   private sendAsked: Asked | null = null;
   private lastYes: string | undefined;
   /** What one yes of the user covers until the job ends: this button, on this site, with these lines. */
-  private readonly rest = new Set<string>();
+  private get rest() { return this.around.job?.rest ?? this.own_; }
+  private readonly own_ = new Set<string>();
 
   /** `browser`: the next steps are in a page of Real Browser. The mouse is the user's: moving it pauses nothing. */
   async way(way: "browser" | "screen") {
@@ -1773,7 +1778,8 @@ export class DesktopTask {
     this.goOn(`answered by ${a.by}`);
     if (a.by === "later") return -1;
     // Said in the job (doer.ts), not on this card.
-    if (a.by === "job") return ANSWER[a.text ?? ""] ?? ANSWER.again;
+    this.jobSaid = a.by === "job";
+    if (this.jobSaid) return ANSWER[a.text ?? ""] ?? ANSWER.again;
     const i = choices.indexOf(a.text ?? "");
     return i < 0 ? choices.length - 1 : i;
   }
@@ -1805,9 +1811,9 @@ export class DesktopTask {
   /** The job's answer to a row that is different here. Whether it is still of use: the card may be open, about to open, or put aside. */
   answeredInJob(name: string, choice: string): boolean {
     const item = this.record.job?.items.find(i => i.name === name);
-    if (!item?.differs || !["right", "leave", "again"].includes(choice)) return false;
+    if (!item?.differs || item.state === "done" || !["right", "leave", "again"].includes(choice)) return false;
     if (this.current === item) {
-      if (this.open?.request.type === "answer") this.open.settle({ action: "text", text: choice, by: "job" }); else this.early = { name, choice };
+      if (this.open?.request.type === "answer") this.open.settle({ action: "text", text: choice, by: "job" }); else this.early = { name, choice, is: item.differs.is };
       return true;
     }
     if (!item.later || item.state !== "open") return false;
@@ -1817,12 +1823,17 @@ export class DesktopTask {
     this.changed(true);
     return true;
   }
-  private early: { name: string; choice: string } | null = null;
+  private early: { name: string; choice: string; is: string } | null = null;
+  /** The last answer about a row was given in the job, not here. */
+  jobSaid = false;
+  get ofJob() { return this.around.job; }
   /** Answered in the job before the card was there: as `askRow` says it. */
   answeredEarly(): number | null {
     const e = this.early;
     this.early = null;
-    return e && e.name === this.current?.name ? ANSWER[e.choice] : null;
+    this.jobSaid = true;
+    // Only about the difference he saw there.
+    return e && e.name === this.current?.name && e.is === this.current.differs?.is ? ANSWER[e.choice] : null;
   }
   /** What a step waits for, after a few seconds: in the list. */
   waitsFor(text: string | null) {

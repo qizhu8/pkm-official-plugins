@@ -221,7 +221,7 @@ export interface Review { button: string; ref: string; site: string; lines: Line
   /** Something else in the form is not as it was in the first row: a yes for the rest does not cover it. */
   other?: boolean; /** The program, when it is no page. */ app?: string; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
 /** What the user is shown before a submit, read from the page as it is now. A string: why it cannot be shown, or what differs. */
-export function review(step: Step, page: Page, button: Element, say: { right?: (is: string, wanted: string, what?: string) => boolean; planned?: (label: string, wanted: string) => string; missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string; was?: (label: string, was: string) => string }, row: Values = {}): Review | string {
+export function review(step: Step, page: Page, button: Element, say: { /** `names`: what the value is called here; a check before may have called it by another one of them. */ right?: (is: string, wanted: string, ...names: Array<string | undefined>) => boolean; planned?: (label: string, wanted: string) => string; missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string; was?: (label: string, was: string) => string }, row: Values = {}): Review | string {
   const lines: Line[] = [], values: Review["values"] = [];
   let other = false;
   if (!step.shows?.length) {
@@ -246,7 +246,7 @@ export function review(step: Step, page: Page, button: Element, say: { right?: (
     }
     if (value === undefined) return say.missing(s.label);
     if (s.is !== undefined && !same(value, s.is)) {
-      if (!say.right?.(value, s.is, s.label)) return say.differs(s.label, value, s.is);
+      if (!say.right?.(value, s.is, s.label, s.after, s.name)) return say.differs(s.label, value, s.is);
       // The user said that it is right all the same: they see it once more before it is sent.
       other = true;
       lines.push({ label: say.planned?.(s.label, s.is) ?? s.label, value: clean(value, 300) });

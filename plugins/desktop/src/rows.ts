@@ -85,14 +85,16 @@ const AGAIN = -2;
  * and this one comes again at the end (`later`). `right`: this value is right; `again`; `next`: the row is over; `over`: the job is.
  */
 export async function asks(task: DesktopTask, web: Web | null, w: ReturnType<typeof words>["web"], why: string, odd: Odd | undefined, later: boolean): Promise<"right" | "again" | "next" | "over"> {
-  const row = task.current!, fitting = odd ? [fill(w.isRight, { is: odd.is }), w.look, w.skip, w.stopJob] : [w.again, w.look, w.skip, w.stopJob];
+  const row = task.current!, all = [odd ? fill(w.isRight, { is: odd.is }) : w.again, w.look, w.skip, w.stopJob], fitting = task.ofJob?.vouched === false ? all.filter(c => c !== w.skip) : all;
   task.differs(odd ?? null, why);
   await web?.problem(odd ? odd.ref ? { ref: odd.ref } : { text: odd.what } : null, odd ? [`${odd.what}: ${odd.is}`, fill(w.wanted, { wanted: odd.wanted })] : [why]);
-  const say = task.answeredEarly() ?? await task.askRow(fill(w.differs, { row: row.name }), why, fitting, later && task.othersLeft ? task.timing.laterMs ?? 60_000 : undefined);
+  const said = task.answeredEarly() ?? await task.askRow(fill(w.differs, { row: row.name }), why, fitting, task.ofJob || later && task.othersLeft ? task.timing.laterMs ?? 60_000 : undefined), say = said !== null && said >= 0 && !task.jobSaid ? all.indexOf(fitting[said]) : said;
   await web?.point(null);
   if (say === null) return "over";
   task.answers(odd && say === 0 ? { choice: "right", is: odd.is } : say === 2 ? { choice: "leave", is: odd?.is ?? "" } : null);
   if (say === AGAIN) return "again";
+  // The job asks on, for days when it has to be; here the row makes room.
+  if (say === -1 && task.ofJob) return await task.itemEnds("failed", why) ? "next" : "over";
   if (say === -1) return task.postpone(fill(w.nobody, { why })) ? "next" : "over";
   if (say === 0) return odd ? "right" : "again";
   if (say === 3) { await task.end("stopped", "you stopped it"); return "over"; }
@@ -205,7 +207,7 @@ export class Row {
   private entered: Shown[] = [];
   /** Values the user said are right in this row, although others were expected. */
   right: Odd[] = [];
-  private readonly isRight = (is: string, wanted: string, what?: string) => this.right.some(r => same(r.is, is) && same(r.wanted, wanted)) || !!this.task.current?.right?.some(r => same(r.is, is) && (!what || same(r.what, what)));
+  private readonly isRight = (is: string, wanted: string, ...names: Array<string | undefined>) => this.right.some(r => same(r.is, is) && same(r.wanted, wanted)) || !!this.task.current?.right?.some(r => same(r.is, is) && names.some(n => n && same(r.what, n)));
   /** What it waits for, in words with what is there now. */
   private wants: (() => string) | null = null;
   /** Since when and how often an action is tried again that provably did nothing. */

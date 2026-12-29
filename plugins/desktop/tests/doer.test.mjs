@@ -42,7 +42,7 @@ test("only PKM's Jobs gives work; the first way is looked through, the rest goes
   const first = await env.until("j1.1", r => r.waits?.kind === "review" || env.over(r));
   assert.equal(first.state, "waiting", JSON.stringify(first));
   assert.deepEqual(env.browser.posted, [], "nothing before his yes");
-  assert.equal((await env.overlay()).panel.title, "Parcel lists: 0 of 3");
+  assert.equal((await env.overlay()).panel.title, "Parcel lists: 0 of 3 in this round");
   await yes(env, first);
   const end = await env.until("j1.1", env.over);
   assert.deepEqual([end.state, end.rows.map(r => [r.key, r.state, /^7\d{4}$/.test(r.values.order)])], ["done", [["r1", "done", true], ["r2", "done", true], ["r3", "done", true]]], JSON.stringify(end));
@@ -115,7 +115,7 @@ test("a run nobody knows is gone; a row whose submit was begun comes back as not
   await env.screen();
   await yes(env, await env.until("g.1", r => r.waits?.kind === "review"));
   await env.until("g.1", env.over);
-  assert.deepEqual(written.map(w => (w?.value ?? w)?.rows), [["r1"], ["r2"]], "each on the disk before its button is pressed");
+  assert.deepEqual(written.map(w => (w?.value ?? w).rows.map(r => [r.key, r.state])), [[["r1", "unsure"]], [["r1", "done"], ["r2", "unsure"]]], "each on the disk before its button is pressed");
 });
 
 test("the job's one permission: what the kernel is asked for, as counted lines; a way nobody looked through has no submit in it", async () => {

@@ -1,8 +1,9 @@
 /**
  * Desktop Control as a doer of PKM's Jobs (`pkm.job.doer` v1, called by pkm.workflows): the job owns the table and decides what is
  * next; here one Action is done for some of its rows, or only looked at, in the open list on the user's screen. The kernel's one
- * permission for the job covers it, so there is no card of its own. A submit is written down before the button is pressed: after a
- * restart such a row is `unsure`, never done a second time.
+ * permission for the job covers it, so there is no card of its own. One row at a time: what came of it is written down and the job
+ * has heard it before the next one begins. A submit is written down before the button is pressed: after a restart such a row is
+ * `unsure`, never done a second time.
  */
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -19,8 +20,10 @@ import type { Web, WebPlan } from "./web.js";
 
 export const DOER = "pkm.job.doer";
 const OWNER = "pkm.workflows", BEGUN = "doer-begun:";
-/** So many runs are remembered. */
-const KEEP = 20;
+/** So many runs are remembered; on the disk, for a job that asks after a restart, so many. */
+const KEEP = 20, KEEP_WRITTEN = 100;
+/** A job asks every few seconds. When it does not any more, nobody would hear of the next row. */
+const UNHEARD_MS = 60_000;
 /** A run goes on after the call that began it. */
 const outside = AsyncLocalStorage.snapshot();
 
@@ -99,15 +102,18 @@ export function rowIn(lines: string[], holds: Array<Record<string, unknown>>, va
 // ---- the runs ------------------------------------------------------------------------------------------------------------------
 
 export interface DoerHost {
+  say(what: "openBrowser" | "noDownload" | "cut", values?: Record<string, string>): string;
+  /** For tests. */
+  unheardMs?: number;
   /** The task that has the screen now. */
   busy(): DesktopTask | null;
   plan(url: string, files: string[]): Promise<WebPlan>;
-  begin(goal: { goal: string; job: Job; web: WebPlan }, more: { consent: Consent | null; allowed: boolean; looks: boolean; way: Way | null; keep: (way: Way) => void }): Promise<DesktopTask>;
+  begin(goal: { goal: string; job: Job; web: WebPlan }, more: { consent: Consent | null; allowed: boolean; looks: boolean; rest: Set<string>; way: Way | null; keep: (way: Way) => void }): Promise<DesktopTask>;
   /** The whole list on that page. */
   look(task: DesktopTask, web: Web, url: string): Promise<{ lines: string[]; whole: boolean }>;
   said(step: Step): string;
 }
-interface Run { p: Start; state: "waiting" | "working" | "done" | "stopped" | "failed"; task?: DesktopTask; error?: string; way?: { row: string; tree: Node }; seen: Map<string, Told>; learned: boolean; at: number }
+interface Run { /** The last thing the job heard, and when it asked. */ heard: string; asked: number; /** Only the user can go on: before there is a task. */ hand?: string; p: Start; state: "waiting" | "working" | "done" | "stopped" | "failed"; task?: DesktopTask; error?: string; way?: { row: string; tree: Node }; seen: Map<string, Told>; at: number; /** The steps of a row, as they were done in this job. */ steps?: Way; /** What his "OK for the rest of this job" covers. */ rest: Set<string> }
 
 export class Doer {
   private readonly runs = new Map<string, Run>();
@@ -120,7 +126,7 @@ export class Doer {
 
   /** Files a row brings along, by their whole path. */
   private filesOf(rows: Given[]) { return rows.flatMap(r => Object.values(r.values).filter(v => /^([A-Za-z]:[\\/]|\\\\|\/).*\.\w{1,8}$/.test(v))); }
-  async allow(p: { job: string; title?: string; actions?: Action[]; rows?: Given[]; approval?: string }, info: CallInfo): Promise<{ state: "allowed" | "asked" | "denied"; approval?: string }> {
+  async allow(p: { job: string; execution?: string; title?: string; actions?: Action[]; rows?: Given[]; approval?: string }, info: CallInfo): Promise<{ state: "allowed" | "asked" | "denied"; approval?: string }> {
     this.only(info);
     if (p.approval) {
       const a = await this.ctx.call<{ state: string }>("pkm.approvals", "get", { id: p.approval }, { deadlineMs: 5000 });
@@ -140,7 +146,7 @@ export class Doer {
     if (!lines.length) return { state: "allowed" };
     const consent = Consent.forJob(this.ctx, { id: p.job, name: str(p.title, 120) });
     try {
-      const r = await consent.job(str(p.title, 300) || "A job", lines);
+      const r = await consent.job(str(p.title, 300) || "A job", lines, p.execution);
       return { state: r.state, ...(r.approval ? { approval: r.approval } : {}) };
     } catch (error) {
       // An older kernel has no permission for a whole job: then the card on the screen asks, as for any task.
@@ -160,21 +166,52 @@ export class Doer {
     if (!/^[\w.-]{1,80}$/.test(String(p.run)) || !Array.isArray(p.rows) || !p.rows.length || !p.action?.id) throw new Error("INVALID_ARGUMENT: run, action and rows are required");
     // Known here before the restart: it is not begun again, and what was begun is not clear.
     if ((await this.begun(p.run)).known) return { state: "gone" };
-    const run: Run = { p, state: "waiting", seen: new Map(), learned: false, at: Date.now() };
+    const run: Run = { heard: "", asked: Date.now(), p, state: "waiting", seen: new Map(), rest: new Set(), at: Date.now() };
     this.runs.set(p.run, run);
     for (const [id, r] of this.runs) if (this.runs.size > KEEP && ["done", "stopped", "failed"].includes(r.state)) this.runs.delete(id);
-    await this.ctx.store.commit({ changes: [{ key: BEGUN + p.run, value: { job: p.job, rows: [], at: Date.now() } }] });
+    await this.write(run);
+    void this.prune();
     void outside(() => this.go(run)).catch(error => { run.state = "failed"; run.error = clean((error as Error).message, 300); }).finally(() => this.tell(p.run));
     return { state: "working" };
   }
 
-  private async begun(run: string): Promise<{ known: boolean; rows: string[] }> {
-    const v = (await this.ctx.store.get<{ rows: string[] }>(BEGUN + run).catch(() => null))?.value;
+  private async begun(run: string): Promise<{ known: boolean; rows: Told[] }> {
+    const v = (await this.ctx.store.get<{ rows: Told[] }>(BEGUN + run))?.value;
     return { known: !!v, rows: v?.rows ?? [] };
+  }
+  /** What a job is told when PKM ends now. A row that is just being sent is not clear, whatever comes next. */
+  private write(run: Run) {
+    const rows = this.rows(run), sending = (run.task?.record.job?.items ?? []).flatMap((i, n) => i.sending ? [run.p.rows[n].key] : []);
+    return this.ctx.store.commit({ changes: [{ key: BEGUN + run.p.run, value: { job: run.p.job, action: run.p.action.id, at: run.at, ...(run.p.mode === "do" && run.p.action.gives ? { gives: run.p.action.gives } : {}), ...(run.steps ? { way: run.steps } : {}), ...(run.rest.size ? { rest: [...run.rest] } : {}), rows: [...rows.filter(r => !sending.includes(r.key)), ...sending.map((key): Told => ({ key, state: "unsure", note: this.host.say("cut") }))] } }] });
+  }
+  /** From the rounds of this job before, also after a restart: how a row was done, and what he said yes to for the rest of the job. */
+  private async earlier(job: string, action: string): Promise<{ way: Way | null; rest: string[] }> {
+    const { entries } = await this.ctx.store.list<{ job?: string; action?: string; at?: number; way?: Way; rest?: string[] }>({ prefix: `${BEGUN}${job}.`, limit: 200 }), mine = entries.map(e => e.value).filter(v => v.job === job && v.action === action).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+    return { way: mine.find(v => v.way)?.way ?? null, rest: mine.flatMap(v => v.rest ?? []) };
+  }
+  private async prune() {
+    try {
+      const { entries } = await this.ctx.store.list<{ at?: number }>({ prefix: BEGUN, limit: 200 }), old = entries.filter(e => !this.runs.has(e.key.slice(BEGUN.length))).sort((a, b) => (b.value.at ?? 0) - (a.value.at ?? 0)).slice(KEEP_WRITTEN);
+      if (old.length) await this.ctx.store.commit({ changes: old.map(e => ({ key: e.key, value: null })) });
+    } catch (error) { this.ctx.log.warn(`old runs of jobs: ${(error as Error).message}`); }
+  }
+  /** A row is over, whatever came of it. Whether the next one may begin: only when it is on the disk and the job has heard it. */
+  async over(task: DesktopTask): Promise<boolean> {
+    const run = [...this.runs.values()].find(r => r.task === task);
+    if (!run) return true;
+    await this.write(run);
+    this.tell(run.p.run);
+    for (const from = Date.now(); !task.final && run.state !== "stopped"; await new Promise(r => setTimeout(r, 20))) {
+      if (run.heard === JSON.stringify(this.rows(run))) return true;
+      if (Date.now() - Math.max(from, run.asked) > (this.host.unheardMs ?? UNHEARD_MS)) { await task.end("stopped", "the job did not ask any more how it goes"); return false; }
+    }
+    return false;
   }
 
   private async go(run: Run): Promise<void> {
-    const { p } = run, a = p.action, looks = p.mode === "look" || a.kind !== "do", first = { ...p.rows[0].values };
+    const { p } = run;
+    if (p.mode === "do" && typeof p.answers?.folder === "string") throw new Error(this.host.say("noDownload"));
+    const a = p.action, looks = p.mode === "look" || a.kind !== "do", first = { ...p.rows[0].values };
     const template = looks ? a.list ?? a.start : a.start, url = template ? put(template, first) : a.site ? `https://${a.site}/` : "";
     if (!url) throw new Error("this Action does not say where it begins (start)");
     const holds = a.way?.holds ?? [];
@@ -184,28 +221,43 @@ export class Doer {
     if ((run.state as string) === "stopped") return;
     const steps = !looks && a.way ? stepsOf(a.way) : null, columns = Object.keys(first).filter(k => k !== "name");
     const items = p.rows.map((r): Item => ({ name: r.values.name || r.key, values: { ...r.values, name: r.values.name || r.key }, state: "open", ...(r.right?.length ? { right: r.right } : {}) }));
-    const job: Job = { title: str(p.title, 80) || a.name, items, learn: true, way: `${p.job}:${a.id}`, ...(a.right ? { right: clean(a.right, 1000) } : {}), ...(template && /\{/.test(template) ? { start: template } : {}) };
-    const consent = this.older ? null : Consent.forJob(this.ctx, { id: p.job, name: job.title });
-    const task = run.task = await this.host.begin({ goal: clean(a.goal || a.name, 2000), job, web: await this.host.plan(url, looks ? [] : this.filesOf(p.rows)) }, { consent, allowed: !this.older, looks,
-      way: steps ? { site: url, columns, steps } : null,
-      keep: way => { const i = items.findLastIndex(x => x.state === "working"); run.way = { row: p.rows[i < 0 ? 0 : i].key, tree: treeOfSteps(way.steps, a, s => this.host.said(s)) }; run.learned = true; } });
+    const job: Job = { title: str(p.title, 80) || a.name, items, learn: true, round: looks ? "look" : "do", way: `${p.job}:${a.id}`, ...(a.right ? { right: clean(a.right, 1000) } : {}), ...(template && /\{/.test(template) ? { start: template } : {}) };
+    const consent = this.older ? null : Consent.forJob(this.ctx, { id: p.job, name: job.title }), web = await this.browser(run, url, looks ? [] : this.filesOf(p.rows));
+    if (!web) return;
+    const before = looks ? { way: null, rest: [] } : await this.earlier(p.job, a.id);
+    for (const r of before.rest) run.rest.add(r);
+    if (before.way) run.steps = before.way;
+    const task = run.task = await this.host.begin({ goal: clean(a.goal || a.name, 2000), job, web }, { consent, allowed: !this.older, looks, rest: run.rest,
+      way: steps ? { site: url, columns, steps } : before.way,
+      keep: way => { run.steps = way; const i = items.findLastIndex(x => x.state === "working"); run.way = { row: p.rows[i < 0 ? 0 : i].key, tree: treeOfSteps(way.steps, a, s => this.host.said(s)) }; } });
     if ((run.state as string) === "stopped") { await task.end("stopped", "the job was stopped"); return; }
     run.state = "working";
     this.tell(p.run);
     if (looks) await this.looks(run, task).catch(async error => { if (!task.final) await task.end("failed", clean((error as Error).message, 300)); });
     while (!task.final) await task.waitChange(5000).then(() => this.tell(p.run));
-    run.state = task.state === "done" ? "done" : task.state === "stopped" ? "stopped" : task.state === "denied" ? "stopped" : this.rows(run).length ? "done" : "failed";
+    run.state = task.state === "done" ? "done" : task.state === "stopped" ? "stopped" : task.state === "denied" ? "stopped" : this.rows(run).length === p.rows.length ? "done" : "failed";
     if (run.state === "failed") run.error = clean(task.record.result?.summary ?? task.record.reason, 300);
-    // What is not clear stays written down until the job has heard it.
-    if (!this.rows(run).some(r => r.state === "unsure")) await this.ctx.store.commit({ changes: [{ key: BEGUN + p.run, value: null }] }).catch(() => undefined);
+    // It stays there: the job may hear of the end only after a restart.
+    await this.write(run);
+  }
+
+  /** The window of Real Browser. After a restart there may be none: only he can open it and sign in, and then it goes on by itself. */
+  private async browser(run: Run, url: string, files: string[]): Promise<WebPlan | null> {
+    for (;;) {
+      if (run.state === "stopped") return null;
+      try { const plan = await this.host.plan(url, files); delete run.hand; return plan; } catch (error) {
+        if (!/no window of Real Browser is open|name the browser/.test((error as Error).message)) throw error;
+        if (!run.hand) { run.hand = this.host.say("openBrowser", { site: host(url) }); this.tell(run.p.run); }
+      }
+      await new Promise(r => setTimeout(r, 1000));
+    }
   }
 
   /** Before a submit is pressed; the task waits for it. */
   async sending(task: DesktopTask): Promise<void> {
     const run = [...this.runs.values()].find(r => r.task === task);
     if (!run) return;
-    const rows = task.record.job!.items.flatMap((i, n) => i.sending || i.state === "check" ? [run.p.rows[n].key] : []);
-    await this.ctx.store.commit({ changes: [{ key: BEGUN + run.p.run, value: { job: run.p.job, rows, at: Date.now() } }] });
+    await this.write(run);
   }
 
   /** Only reads: the whole list first, then each row in it. */
@@ -213,8 +265,10 @@ export class Doer {
     const { p } = run, a = p.action, holds = a.way?.holds ?? [], { lines, whole } = await this.host.look(task, task.web!, task.web!.plan.url);
     if (task.final) return;
     const wanted = holds.find(h => typeof h.with === "string");
+    // A check does not say into which column the tool's number goes: into the one it went into when the rows were made.
+    const gives = a.gives?.[0] ?? (a.kind === "check" ? (await this.ctx.store.list<{ job?: string; gives?: string[] }>({ prefix: `${BEGUN}${p.job}.`, limit: 200 })).entries.find(e => e.value.job === p.job && e.value.gives)?.value.gives?.[0] : undefined);
     for (const r of p.rows) {
-      const values = { ...r.values, name: r.values.name || r.key }, seen = rowIn(lines, holds, values, a.kind === "look" ? undefined : a.gives?.[0]);
+      const values = { ...r.values, name: r.values.name || r.key }, seen = rowIn(lines, holds, values, a.kind === "look" ? undefined : gives);
       let told: Told;
       if (a.kind === "look") {
         const ready = seen.line && listedIn(seen.line, put(String(wanted!.with), values));
@@ -224,7 +278,7 @@ export class Doer {
       else told = whole ? { key: r.key, state: "none", times: 0 } : { key: r.key, state: "unsure", note: "the list could not be read to its end" };
       run.seen.set(r.key, told);
     }
-    for (const [n, i] of task.record.job!.items.entries()) { const t = run.seen.get(p.rows[n].key)!; Object.assign(i, { state: "done", got: t.values?.[a.gives?.[0] ?? ""] ?? "", note: t.note ?? "" }); }
+    for (const [n, i] of task.record.job!.items.entries()) { const t = run.seen.get(p.rows[n].key)!; Object.assign(i, { state: "done", got: t.values?.[gives ?? ""] ?? "", note: t.note ?? "" }); }
     await task.end("done", "looked at the list");
   }
 
@@ -243,8 +297,11 @@ export class Doer {
   async get(p: { run: string }, info: CallInfo): Promise<Reply> {
     this.only(info);
     const run = this.runs.get(p.run);
-    if (!run) { const { rows } = await this.begun(String(p.run)); return { state: "gone", rows: rows.map(key => ({ key, state: "unsure", note: "PKM ended in the moment it was sent" })) }; }
+    if (!run) { const { rows } = await this.begun(String(p.run)); return { state: "gone", rows }; }
+    run.asked = Date.now();
     const { task } = run, r = task?.record, rows = this.rows(run), over = ["done", "stopped", "failed"].includes(run.state), url = task?.web?.plan.url;
+    run.heard = JSON.stringify(rows);
+    if (run.state === "waiting" && run.hand) return { state: "paused", rows, takeover: { kind: "browser", what: run.hand } };
     if (run.state === "waiting") return { state: "waiting", rows, waits: { kind: "busy", what: this.host.busy()?.record.goal.slice(0, 120) ?? "" } };
     const job = r?.job, at = job?.items.findIndex(i => i.state === "working") ?? -1, step = r?.steps.findLast(s => s.status === "running" || s.item === at);
     const now = !over && at >= 0 && step ? { now: { row: run.p.rows[at].key, step: clean(step.intent, 160), ...(r!.next ? { next: clean(r!.next, 160) } : {}) } } : {};

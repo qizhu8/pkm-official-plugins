@@ -20,12 +20,12 @@ import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } 
 import { Doer, DOER } from "./doer.js";
 import { readList } from "./list.js";
 import { treeOf, type Concept } from "./concept.js";
-import { DEFAULTS, DesktopTask, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
+import { DEFAULTS, DesktopTask, FINAL, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
 import { answeredBy, clean, each, lineOf, NEEDS_PREFIX, stateOf } from "./request.js";
 import { helperPath, ProcessLink, type HelperLink } from "./link.js";
 import { chooseModel, modelSources, runTask, type ModelChoice } from "./runner.js";
 import { OWN_CHAT, PRIVILEGE as TEAMS, TeamsAccess } from "./teams.js";
-import { systemLang, words, type Lang } from "./text.js";
+import { fill, systemLang, words, type Lang } from "./text.js";
 import { Consent } from "./consent.js";
 import { progress, readJob, readTable, type ItemState, type Job } from "./job.js";
 import { forRow, rowKey } from "./routine.js";
@@ -96,7 +96,7 @@ export function createPlugin(options: Options = {}) {
       void ctx.store.commit({ changes: [{ key: `task:${task.id}`, value: task.view() }] }).catch(e => ctx.log.warn(`saving task ${task.id}: ${(e as Error).message}`));
     };
     clearTimeout(saveTimers.get(task.id));
-    if ((task.record.job?.steps || task.record.job?.learn) && durable) keepRows(task.record.job);
+    if ((task.record.job?.steps || task.record.job?.learn) && !task.ofJob && durable) keepRows(task.record.job);
     if (durable) write();
     else { const t = setTimeout(write, 400); t.unref?.(); saveTimers.set(task.id, t); }
     void ctx.publish("desktop.task.changed", { taskId: task.id, state: task.state, step: task.record.step }, { durable: false }).catch(() => undefined);
@@ -169,7 +169,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>, forJob?: { consent: Consent | null; allowed: boolean; looks: boolean }): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>, forJob?: { consent: Consent | null; allowed: boolean; looks: boolean; rest: Set<string> }): Promise<DesktopTask> {
     const { web: plan, ...rest } = asked;
     const site = plan?.sites[0] ?? "", kept = plan?.open ? (await ctx.store.get<Record<string, "open" | "window">>(PAGE_IN).catch(() => null))?.value ?? {} : {};
     if (plan?.open) plan.in = plan.open.why ? "window" : kept[site] ?? "open";
@@ -190,9 +190,11 @@ export function createPlugin(options: Options = {}) {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
     }
+    // The privilege `approvals.screen` is declared with the PKM that knows it.
+    const vouched = !!forJob && await ctx.call<{ plugins: Array<{ id: string; grantedPrivileges?: string[] }> }>("pkm.kernel", "plugins", {}, { deadlineMs: 5000 }).then(r => !!r.plugins.find(p => p.id === ctx.id)?.grantedPrivileges?.includes("approvals.screen"), () => false);
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
     const task: DesktopTask = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, keepPage, written: async (): Promise<boolean> => { if (forJob) return doer().sending(task).then(() => true, (error: Error) => { ctx.log.warn(`a row of a job: ${error.message}`); return false; }); await keeping; return rowsKept; },
-      ...(forJob ? { job: { allowed: forJob.allowed } } : {}), again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
+      ...(forJob ? { job: { allowed: forJob.allowed, vouched, rest: forJob.rest, over: () => doer().over(task) } } : {}), again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
       allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
     task.consent = consent;
     if (plan) {
@@ -280,9 +282,11 @@ export function createPlugin(options: Options = {}) {
     busy: () => current && !current.final ? current : null,
     plan: (url, files) => planWeb(ctx, { url }, [], files),
     said: step => stepWords(step, lang),
+    say: (what, values = {}) => fill(words(lang).web[what], values),
+    ...(options.timing?.unheardMs ? { unheardMs: options.timing.unheardMs } : {}),
     look: (task, web, url) => readList(task, web, url, words(lang).web.listLook),
-    begin: async (goal, { consent, allowed, looks, way, keep }) => {
-      const s = await settings(), who: Who = { name: "PKM Jobs", short: "Jobs", kind: "plugin" }, of = { consent, allowed, looks };
+    begin: async (goal, { consent, allowed, looks, rest, way, keep }) => {
+      const s = await settings(), who: Who = { name: "PKM Jobs", short: "Jobs", kind: "plugin" }, of = { consent, allowed, looks, rest };
       if (looks) {
         const task = await open(goal, s, "", who, false, undefined, of);
         if (await task.requestGrant("")) { await task.way("browser"); if (task.watch && task.showPage) await task.watch.place(); }
@@ -295,6 +299,16 @@ export function createPlugin(options: Options = {}) {
       return task;
     },
   });
+
+  /** Tasks PKM ended in the middle of: nobody waits for an answer to them any more, neither here nor in a request of the kernel. */
+  async function cutOff() {
+    const { entries } = await ctx.store.list<TaskRecord>({ prefix: "task:", limit: 200 }), open = entries.filter(e => !FINAL.includes(e.value.state) && !tasks.has(e.value.id));
+    for (const { key, value: r } of open) {
+      for (const id of [r.confirm?.approvalId, r.approvalId]) if (id) await ctx.call("pkm.approvals", "cancel", { id }, { deadlineMs: 5000 }).catch(() => undefined);
+      const items = r.job?.items.map(({ sending, ...i }) => i.state === "working" ? { ...i, state: sending || i.pressed ? "check" as const : "open" as const } : i);
+      await ctx.store.commit({ changes: [{ key, value: { ...r, state: "stopped", reason: "PKM ended", endedAt: Date.now(), confirm: null, banner: null, request: null, approvalId: null, ...(items ? { job: { ...r.job!, items } } : {}) } }] });
+    }
+  }
 
   const find = (taskId: unknown): DesktopTask => {
     const t = typeof taskId === "string" ? tasks.get(taskId) ?? sessions.get(taskId) : undefined;
@@ -396,6 +410,7 @@ export function createPlugin(options: Options = {}) {
       ctx = context;
       // Tasks do not survive a restart of PKM, so neither do their requests.
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
+      void cutOff().catch(error => ctx.log.warn(`tasks that ended with PKM: ${(error as Error).message}`));
     },
     async deactivate() {
       await teams.stop();

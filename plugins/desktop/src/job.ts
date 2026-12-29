@@ -40,6 +40,8 @@ export interface Job {
   title: string; items: Item[];
   /** Only this one now, by its place. */
   only?: number;
+  /** One round of a job of PKM's Jobs (doer.ts), which has the table, counts and asks: here are only the rows of this round. */
+  round?: "do" | "look";
   /** The page a row begins at, when it is not the same for all: with `{column}`. */
   start?: string;
   /** Whether the tool's own list has every row, once (verify.ts). `none`: there is no list to look in. */
@@ -98,8 +100,10 @@ const count = (job: Job, ...states: ItemState[]) => job.items.filter(i => states
 
 /** "5 of 43, 2 to check". */
 export function progress(job: Job, lang: Lang): string {
+  if (job.round === "look") return words(lang).web.listLook;
   const w = words(lang).job, check = count(job, "check"), failed = count(job, "failed");
-  return [fill(w.of, { done: count(job, "done", "check", "failed"), all: job.items.length }), ...(check ? [fill(w.check, { n: check })] : []), ...(failed ? [fill(w.failed, { n: failed })] : [])].join(w.comma);
+  const line = [fill(w.of, { done: count(job, "done", "check", "failed"), all: job.items.length }), ...(check ? [fill(w.check, { n: check })] : []), ...(failed ? [fill(w.failed, { n: failed })] : [])].join(w.comma);
+  return job.round ? fill(words(lang).web.round, { progress: line }) : line;
 }
 
 /** What came of it, with the names of those somebody has to look at. */
