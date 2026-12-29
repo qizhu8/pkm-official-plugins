@@ -32,7 +32,7 @@ test("the page switches it on; a PKM window speaks after one click, shows it, an
   assert.equal((await cap("state")).settings.on, false);
   // The parts as if they were downloaded.
   const data = path.join(root, ".pkm/kernel/data/pkm.voice");
-  for (const p of catalog()) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
+  for (const p of catalog()) if (["runtime", "vad", "asr", "tts"].includes(p.id)) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
 
   const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright"), { url, token } = await k.web();
   browser = await chromium.launch({ args: ["--mute-audio", "--autoplay-policy=user-gesture-required"] });

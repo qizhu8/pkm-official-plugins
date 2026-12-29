@@ -41,7 +41,8 @@ async function world(t) {
   const cap = (capability, method, params = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 60_000 });
   const script = responses => k.call("commands.invoke", { plugin: "example.model", command: "script", args: { responses } });
   const data = path.join(root, ".pkm/kernel/data/pkm.voice");
-  for (const p of catalog()) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
+  for (const p of catalog()) if (["runtime", "vad", "asr", "tts"].includes(p.id)) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
+  const native = (await cap("pkm.chat", "config.get")).spoken === true;
   const { chat } = await cap("pkm.chat", "create", { title: "Plans", model: { provider: "example.model", id: "fake-1" } });
   const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright");
   browser = await chromium.launch({ args: ["--disable-audio-output", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });

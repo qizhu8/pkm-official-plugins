@@ -1,11 +1,12 @@
 /** What happened in PKM, as things to say. Only names and results: no contents of approvals, no secrets, nothing stored. */
 import type { PkmEvent, PluginContext } from "@pkm/sdk";
-import { firstSentence, languageOf, type Item, type Lang } from "./core/brief.js";
+import { firstSentence, type Item } from "./core/brief.js";
+import { codeOf, type Lang, languageOf } from "./core/language.js";
 
 type Text = string | Record<string, string> | undefined;
-const say = (t: Text, lang: Lang): string => !t ? "" : typeof t === "string" ? t : (lang === "zh" ? t["zh-hans"] ?? t.zh : undefined) ?? t.en ?? Object.values(t)[0] ?? "";
+const say = (t: Text, lang: Lang): string => !t ? "" : typeof t === "string" ? t : (lang === "zh" ? t["zh-hans"] ?? t.zh : Object.entries(t).find(([k]) => codeOf(k) === lang)?.[1]) ?? t.en ?? Object.values(t)[0] ?? "";
 /** The language to say it in: PKM's own when it has a text in it, else that of the text. */
-const inLang = (t: Text, ui: Lang | null): { text: string; lang: Lang } => { const text = say(t, ui ?? "en"); return { text, lang: languageOf(text) }; };
+const inLang = (t: Text, ui: Lang | null): { text: string; lang: Lang } => { const text = say(t, ui ?? "en"); return { text, lang: languageOf(text, ui ?? "en") }; };
 
 interface Entry { key: string; owner?: string; ref?: string; openedAt?: string; severity?: string; reason?: Text; requiresAction?: boolean; waiting?: boolean; seen?: boolean; visible?: boolean; muted?: boolean; approvalId?: string; ask?: { kind?: string; title?: Text; from?: { name?: Text } } }
 /** A Chat's own long name is what the user calls it; without one: "A Chat". */

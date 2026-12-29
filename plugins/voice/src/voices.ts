@@ -1,33 +1,34 @@
 /**
- * The voices. The system's own (Windows, macOS) needs no download; the local one (Matcha, set up once) speaks Chinese,
- * English and both in one sentence. Both give plain sound; where it is played is another question (`outputs.ts`).
+ * The voices. The system's own (Windows, macOS) needs no download and speaks the languages installed there; the local ones
+ * are downloaded. All give plain sound; where it is played is another question (`outputs.ts`).
  *
- * One sentence has one voice. A sentence with any Chinese gets the Chinese voice, which reads English words well enough;
- * an English voice cannot read Chinese at all, and changing the voice inside a sentence sounds like two people.
+ * One sentence has one voice, chosen by its language (`core/language.ts`). A sentence with any Chinese gets the Chinese
+ * voice, which reads English words well enough; an English voice cannot read Chinese at all, and changing the voice inside
+ * a sentence sounds like two people.
  */
-import type { PluginContext } from "@pkm/sdk";
 import { runProcess, spawnProcess } from "@pkm/sdk/process";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Engine } from "./engine/client.js";
-import { pathsFor } from "./parts.js";
+import { codeOf, type Lang, languageName, speaksLanguage } from "./core/language.js";
+import type { Engine } from "./engine/client.js";
+import type { Model } from "./parts.js";
 import { fromWav, msOf, toWav, type Pcm } from "./wav.js";
 
 export interface VoiceInfo { id: string; name: string; langs: string[]; kind: "system" | "local" }
-export interface Voice { readonly kind: "system" | "local"; voices(): Promise<VoiceInfo[]>; speak(text: string, options: { speed: number; voice?: string }): Promise<Pcm>; stop(): void }
+export interface Voice { readonly kind: "system" | "local"; voices(): Promise<VoiceInfo[]>; speak(text: string, options: { speed: number; lang: Lang; voice?: string }): Promise<Pcm>; stop(): void | Promise<void> }
 /** Plays sound on this computer, without any window. */
 export interface Player { play(sound: Pcm, signal: AbortSignal): Promise<void>; /** Is a microphone in use? null: the system does not tell. */ micInUse(): Promise<boolean | null> }
 
-export const langFor = (text: string) => /[\u3400-\u9fff]/.test(text) ? "zh" : "en";
-const speaks = (v: VoiceInfo, lang: string) => v.langs.some(l => l.toLowerCase().startsWith(lang));
-export function pick(voices: VoiceInfo[], text: string, wanted?: string): VoiceInfo | null {
-  const lang = langFor(text), named = wanted ? voices.find(v => v.id === wanted) : undefined;
-  if (named && speaks(named, lang)) return named;
-  const fit = voices.filter(v => speaks(v, lang));
-  return fit.find(v => v.langs.some(l => /^(?:zh[-_]CN|zh[-_]Hans|en[-_]US)$/i.test(l))) ?? fit[0] ?? null;
+/** Which of these voices reads a sentence in this language. */
+export function pick(voices: VoiceInfo[], lang: Lang, wanted?: string): VoiceInfo | null {
+  const named = wanted ? voices.find(v => v.id === wanted) : undefined;
+  if (named && speaksLanguage(named.langs, lang)) return named;
+  const fit = (n: number) => voices.filter(v => speaksLanguage(v.langs, lang) === n), best = fit(2).length ? fit(2) : fit(1);
+  return best.find(v => v.langs.some(l => /^(?:zh[-_]CN|zh[-_]Hans.*|en[-_]US|fr[-_]FR|es[-_]ES|de[-_]DE|pt[-_]BR)$/i.test(l))) ?? best[0] ?? null;
 }
+export class NoVoice extends Error { constructor(readonly lang: Lang) { super(`There is no voice for ${languageName(lang)} here.`); } }
 
 /** Windows: one PowerShell for the voice, the player and the question about the microphone; it ends after a minute without use. */
 export class WindowsHost implements Voice, Player {
@@ -71,9 +72,9 @@ export class WindowsHost implements Voice, Player {
     });
   }
   async voices() { return this.list ??= ((await this.ask("voices")).voices as Array<{ id: string; name: string; lang: string }>).map(v => ({ id: v.id, name: v.name, langs: [v.lang], kind: "system" as const })); }
-  async speak(text: string, { speed, voice }: { speed: number; voice?: string }) {
-    const v = pick(await this.voices(), text, voice);
-    if (!v) throw new Error(`Windows has no voice for this language (${langFor(text)}).`);
+  async speak(text: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }) {
+    const v = pick(await this.voices(), lang, voice);
+    if (!v) throw new NoVoice(lang);
     return fromWav(Buffer.from((await this.ask("speak", { text, voice: v.id, rate: speed })).wav, "base64"));
   }
   async play(sound: Pcm, signal: AbortSignal) {
@@ -107,9 +108,9 @@ export class MacHost implements Voice, Player {
     const file = path.join(this.folder, `${randomUUID()}.wav`);
     try { return await work(file); } finally { fs.rmSync(file, { force: true }); }
   }
-  async speak(text: string, { speed, voice }: { speed: number; voice?: string }) {
-    const v = pick(await this.voices(), text, voice);
-    if (!v) throw new Error(`macOS has no voice for this language (${langFor(text)}).`);
+  async speak(text: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }) {
+    const v = pick(await this.voices(), lang, voice);
+    if (!v) throw new NoVoice(lang);
     return this.file(async file => {
       const r = await runProcess("/usr/bin/say", ["-v", v.id, "-r", String(Math.round(180 * speed)), "-o", file, "--file-format=WAVE", "--data-format=LEI16@22050", "--", text], { timeoutMs: 30_000 });
       if (r.code !== 0) throw new Error(`say: ${r.stderr.trim().slice(0, 200)}`);
@@ -124,19 +125,21 @@ export class MacHost implements Voice, Player {
   stop() { /* no process stays */ }
 }
 
+/** A downloaded voice in a process of its own. */
 export class LocalVoice implements Voice {
   readonly kind = "local" as const;
-  constructor(readonly engine: Engine) {}
-  async voices() { return [{ id: "local", name: "Matcha", langs: ["zh-CN", "en-US"], kind: "local" as const }]; }
+  constructor(readonly model: Model, readonly engine: Engine) {}
+  async voices() { return [{ id: this.model.id, name: this.model.id === "matcha" ? "Matcha" : "Supertonic", langs: this.model.languages, kind: "local" as const }]; }
+  /** The language it is told to read: a near one when it does not know this one. */
+  private lang(lang: Lang) { return this.model.languages.find(l => l === lang) ?? this.model.languages.find(l => speaksLanguage([l], lang)) ?? lang; }
   /** In parts, as they are made: the first is heard while the next is made. `hush(group)` stops it. */
-  stream(text: string, group: string, speed: number, on: (pcm: Buffer, rate: number) => void) { return this.engine.say(text, { group, speed, on: s => on(s.pcm, s.rate) }); }
-  async speak(text: string, { speed }: { speed: number }) {
+  stream(text: string, group: string, { speed, lang }: { speed: number; lang: Lang }, on: (pcm: Buffer, rate: number) => void) { return this.engine.say(text, { group, speed, lang: this.lang(lang), on: s => on(s.pcm, s.rate) }); }
+  async speak(text: string, { speed, lang }: { speed: number; lang: Lang }) {
     const parts: Buffer[] = [];
     let rate = 16_000;
-    await this.engine.say(text, { speed, on: s => { parts.push(s.pcm); rate = s.rate; } });
+    await this.engine.say(text, { speed, lang: this.lang(lang), on: s => { parts.push(s.pcm); rate = s.rate; } });
     return { pcm: Buffer.concat(parts), rate };
   }
-  stop() { this.engine.stop(); }
+  stop() { return this.engine.stop(); }
 }
-export const localPaths = (ctx: PluginContext) => pathsFor(ctx, "voice") as { runtime: string; tts: string } | null;
-export const earPaths = (ctx: PluginContext) => pathsFor(ctx, "listen") as { runtime: string; asr: string; vad: string } | null;
+export { codeOf };

@@ -12,11 +12,13 @@
 import type { PluginContext } from "@pkm/sdk";
 import type { Ended, Output, Speech } from "./core/announcer.js";
 import type { Player } from "./voices.js";
-import { langFor } from "./voices.js";
+import { codeOf, type Lang, voiceLanguage, weigh } from "./core/language.js";
+import { NoVoice } from "./voices.js";
 import { louder, msOf, type Pcm } from "./wav.js";
 
 type Control = Parameters<Output["play"]>[1];
-export interface Speaking { speak(text: string): Promise<Pcm>; volume(): number }
+/** `missing`: a sentence that no voice here can read; the page says so. */
+export interface Speaking { speak(text: string, lang: Lang): Promise<Pcm>; volume(): number; missing?(lang: Lang): void }
 
 export class Here implements Output {
   readonly id = "here";
@@ -24,11 +26,16 @@ export class Here implements Output {
   async play(speech: Speech, { signal, at, paused }: Control): Promise<Ended> {
     const began = performance.now(), sounds = new Map<number, Promise<Pcm>>();
     // The next sentence is made while this one is played.
-    const make = (i: number) => { let p = sounds.get(i); if (!p && i < speech.sentences.length) { p = this.voice.speak(speech.sentences[i]); p.catch(() => undefined); sounds.set(i, p); } return p; };
-    let heard = false;
+    const make = (i: number) => { let p = sounds.get(i); if (!p && i < speech.sentences.length) { p = this.voice.speak(speech.sentences[i], voiceLanguage(speech.sentences[i], speech.lang)); p.catch(() => undefined); sounds.set(i, p); } return p; };
+    let heard = false, left: NoVoice | null = null;
     for (let i = 0; i < speech.sentences.length; i++) {
       let sound: Pcm;
-      try { sound = (await make(i))!; } catch (error) { if (!heard) throw error; return "unknown"; }
+      try { sound = (await make(i))!; } catch (error) {
+        // Nobody here speaks this language: the page says so, the other sentences are still said.
+        if (error instanceof NoVoice) { this.voice.missing?.(error.lang); left = error; continue; }
+        if (!heard) throw error;
+        return "unknown";
+      }
       sounds.delete(i - 1);
       void make(i + 1);
       for (;;) {
@@ -52,26 +59,28 @@ export class Here implements Output {
         } finally { clearInterval(poll); signal.removeEventListener("abort", stop); }
       }
     }
+    if (!heard && left) throw left;
     return "done";
   }
 }
 
 /** What a window can do: `audio`: play sound (the user has clicked in it once); `langs`: the languages of its computer's own voices. */
-export interface WindowCan { audio: boolean; langs: string[] }
+/** `any`: its shell finds a voice of the computer for every language (newer PKM); before, only for Chinese and English. */
+export interface WindowCan { audio: boolean; langs: string[]; any?: boolean }
 export interface Piece { index: number; text: string; lang: string; speed: number; volume: number; wav?: string; last: boolean }
-interface Offer { speech: Speech; taken: string | null; can: WindowCan | null; refused: number; wake(): void; index: number; ended: Ended | null; heard: boolean; seen: number; paused: () => boolean; onAt(i: number): void }
+interface Offer { speech: Speech; taken: string | null; can: WindowCan | null; refused: number; wake(): void; index: number; ended: Ended | null; /** The sentences it can say, by their place in the speech. */ list: number[]; heard: boolean; seen: number; paused: () => boolean; onAt(i: number): void }
 
 export class Windows implements Output {
   readonly id = "window";
   private offer: Offer | null = null;
   /** The last time a window was there but could not speak: it needs one click. */
   needsClick = false;
-  constructor(private readonly publish: (topic: string, payload: object) => void, private readonly voice: { local(): boolean; wav(text: string): Promise<string>; speed(): number; volume(): number }, private readonly times = { take: 1500, start: 12_000, silent: 60_000 }, private readonly firstSound: (ms: number) => void = () => undefined) {}
+  constructor(private readonly publish: (topic: string, payload: object) => void, private readonly voice: { can(lang: Lang): boolean; wav(text: string, lang: Lang): Promise<string>; speed(): number; volume(): number; missing?(lang: Lang): void }, private readonly times = { take: 1500, start: 12_000, silent: 60_000 }, private readonly firstSound: (ms: number) => void = () => undefined) {}
 
   async play(speech: Speech, { signal, at, paused }: Control): Promise<Ended> {
     const began = performance.now();
     let wake = () => {};
-    const o: Offer = this.offer = { speech, taken: null, can: null, refused: 0, wake: () => wake(), index: -1, ended: null, heard: false, seen: performance.now(), paused: () => !!paused(), onAt: at };
+    const o: Offer = this.offer = { speech, taken: null, can: null, refused: 0, wake: () => wake(), index: -1, ended: null, list: [], heard: false, seen: performance.now(), paused: () => !!paused(), onAt: at };
     const until = (ms: number) => new Promise<void>(resolve => { const t = setTimeout(resolve, ms); wake = () => { clearTimeout(t); resolve(); }; });
     const stop = () => { this.publish("voice.window", { id: speech.id, op: "stop" }); o.ended ??= "stopped"; wake(); };
     signal.addEventListener("abort", stop, { once: true });
@@ -100,28 +109,33 @@ export class Windows implements Output {
   take(id: string, window: string, can: WindowCan): { taken: boolean; why?: "gone" | "click" | "no-voice" } {
     const o = this.offer;
     if (!o || o.speech.id !== id || o.ended || o.taken) return { taken: false, why: "gone" };
-    const lang = langFor(o.speech.sentences.join(" ")), own = can.langs.some(l => l.toLowerCase().startsWith(lang));
-    if (!(this.voice.local() && can.audio) && !own) {
-      if (this.voice.local() && !can.audio) { o.refused++; return { taken: false, why: "click" }; }
+    const langs = o.speech.sentences.map(s => voiceLanguage(s, o.speech.lang)), sayable = (l: Lang) => can.audio && this.voice.can(l) || this.own(can, l);
+    const list = langs.flatMap((l, i) => sayable(l) ? [i] : []);
+    if (!list.length) {
+      if (!can.audio && langs.some(l => this.voice.can(l))) { o.refused++; return { taken: false, why: "click" }; }
+      this.voice.missing?.(langs[0]);
       return { taken: false, why: "no-voice" };
     }
-    o.taken = window; o.can = can; o.seen = performance.now(); o.wake();
+    for (const l of new Set(langs)) if (!sayable(l)) this.voice.missing?.(l);
+    o.list = list; o.taken = window; o.can = can; o.seen = performance.now(); o.wake();
     return { taken: true };
   }
   async piece(id: string, window: string, index: number): Promise<Piece | null> {
     const o = this.offer;
-    if (!o || o.speech.id !== id || o.taken !== window || o.ended || !(index >= 0 && index < o.speech.sentences.length)) return null;
-    const text = o.speech.sentences[index], sound = this.voice.local() && o.can!.audio;
-    const wav = sound ? await this.voice.wav(text) : undefined;
-    return { index, text, lang: langFor(text), speed: this.voice.speed(), volume: this.voice.volume(), ...(wav ? { wav } : {}), last: index === o.speech.sentences.length - 1 };
+    if (!o || o.speech.id !== id || o.taken !== window || o.ended || !(index >= 0 && index < o.list.length)) return null;
+    const text = o.speech.sentences[o.list[index]], lang = voiceLanguage(text, o.speech.lang);
+    const wav = o.can!.audio && this.voice.can(lang) ? await this.voice.wav(text, lang) : undefined;
+    return { index, text, lang: lang === "yue" ? "zh" : lang, speed: this.voice.speed(), volume: this.voice.volume(), ...(wav ? { wav } : {}), last: index === o.list.length - 1 };
   }
+  /** The computer's own voices in that window. */
+  private own(can: WindowCan, lang: Lang) { return (can.any === true || /^(?:zh|en|yue)$/.test(lang)) && can.langs.some(l => codeOf(l) === lang || lang === "yue" && codeOf(l) === "zh"); }
   report(id: string, window: string, state: "started" | "done" | "failed", index: number): void {
     const o = this.offer;
     if (!o || o.speech.id !== id || o.taken !== window || o.ended) return;
     o.seen = performance.now();
-    if (state === "started") { o.heard = true; o.index = index; o.onAt(index); }
+    if (state === "started") { o.heard = true; o.index = index; o.onAt(o.list[index] ?? index); }
     else if (state === "failed") o.ended = o.heard ? "unknown" : "not-here";
-    else if (index >= o.speech.sentences.length - 1) o.ended = "done";
+    else if (index >= o.list.length - 1) o.ended = "done";
     o.wake();
   }
 }
@@ -153,7 +167,7 @@ export class OtherMachine implements Output {
     if (answer.state !== "taken") return "done";
     if (signal.aborted) { void this.call({ op: "stop", id: speech.id }).catch(() => undefined); return "stopped"; }
     // That machine has its own line; about as long as it speaks, Stop here reaches it.
-    const ms = speech.sentences.reduce((n, s) => n + 600 + (langFor(s) === "zh" ? s.length * 230 : s.length * 70), 0);
+    const ms = speech.sentences.reduce((n, s) => n + 600 + weigh(s) * 220, 0);
     return new Promise(resolve => {
       const end = (e: Ended) => { clearTimeout(t); signal.removeEventListener("abort", stop); resolve(e); };
       const stop = () => { void this.call({ op: "stop", id: speech.id }).catch(() => undefined); end("stopped"); };

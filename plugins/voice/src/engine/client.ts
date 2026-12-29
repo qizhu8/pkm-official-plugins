@@ -28,6 +28,7 @@ export class Engine {
   private last = "";
   constructor(private readonly script: string, private readonly paths: () => Paths | null, private readonly log: (line: string) => void = () => undefined, private readonly threads = threadsHere()) {}
 
+  get pid() { return this.child?.pid; }
   start(): Promise<void> {
     this.touch();
     return this.ready ??= outside.runInAsyncScope(() => this.boot());
@@ -97,19 +98,21 @@ export class Engine {
       speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), close: () => { this.ears.delete(id); this.send({ op: "close", id }); this.touch(); },
     };
   }
-  async say(text: string, options: { group?: string; speed?: number; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed }, undefined, options.on); }
+  async say(text: string, options: { group?: string; speed?: number; lang?: string; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang }, undefined, options.on); }
   hush(group: string) { this.send({ op: "hush", group }); }
   async read(pcm16: Uint8Array) { await this.start(); return this.ask({ op: "read" }, pcm16); }
   async memory(): Promise<number> { return (await this.ask({ op: "memory" })).rss; }
-  stop() {
+  /** Resolves when the process is gone: only then are its files free. */
+  stop(): Promise<void> {
     if (this.idle) clearTimeout(this.idle);
     const child = this.child;
-    if (!child) return;
+    if (!child) return Promise.resolve();
     this.state = "off";
     child.stdin?.end();
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
     timer.unref?.();
-    child.once("exit", () => clearTimeout(timer));
+    const over = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise<void>(resolve => child.once("exit", () => { clearTimeout(timer); resolve(); }));
     this.gone(child, "stopped");
+    return over;
   }
 }

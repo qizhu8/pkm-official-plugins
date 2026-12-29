@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- **More languages.** Listening: Japanese, Korean and Cantonese, or 25 languages of Europe. Speaking: 31 languages, among them Japanese, Korean,
+  French, Spanish, German and Russian. Chinese and English stay the default; what you have installed stays.
+- **Two lists in Settings › Voice and in Talk**: choose by language, see the size, get, use, remove. Also during a call.
+- **Each sentence gets a voice that speaks its language**, also from the voices of Windows and macOS. Before, Japanese was read by the Chinese
+  voice and French by the English one. Without such a voice PKM says so.
+- "Say something" speaks the language of the page.
+
 ## 0.2.0
 
 - **Talk**: a voice call with a Chat or a Chatroom room, on a page in your browser. Hold a button, or hands-free. PKM answers sentence by

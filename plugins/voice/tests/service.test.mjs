@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { PkmCallError } from "@pkm/sdk";
 import { createTestHost } from "@pkm/sdk/testing";
-import plugin, { catalog, fromWav, Here, install, partsFor, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
+import plugin, { catalog, fromWav, Here, install, modelOf, MODELS, partsOf, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
 import { loadPlugin } from "../../../test-support/pkm.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -82,7 +82,7 @@ test("other plugins and agents: the user's yes once, a limit a minute, no secret
   await w.call("set", on);
   await assert.rejects(w.call("announce", { text: "the password is hunter2hunter2" }), /key or a password/);
   assert.equal((await w.call("announce", { text: "I may." })).state, "queued", "the user needs no permission");
-  for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "test", "set", "stop", "silence", "take", "piece", "state", "call.partners", "call.open", "call.state", "call.end", "removeListening"])
+  for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "test", "set", "stop", "silence", "take", "piece", "state", "call.partners", "call.open", "call.state", "call.end", "models", "models.use", "models.remove"])
     await assert.rejects(w.call(method, { text: "x" }, undefined, { actor }), /Only you/, `${method} by ${actor}`);
   const agent = (text, key) => w.call("announce", { text, key }, undefined, { actor: "mcp:external/session-1" });
   const asked = await agent("The build is green.");
@@ -140,9 +140,10 @@ test("sound for other plugins: WAV, the sentences in order; the voice fits the l
   const w = await world(t);
   const r = await w.host.call("pkm.speech", "synthesize", { text: "你好。Hello there.", format: "wav" }), wav = fromWav(await w.host.readBlob(r.blob));
   assert.deepEqual([r.mime, wav.rate, wav.pcm.length, w.voice.made], ["audio/wav", 16_000, 640, 2]);
-  assert.deepEqual(await w.host.call("pkm.speech", "status"), { ready: true, languages: ["zh", "en"], local: false, transcribe: false });
-  assert.equal(pick([{ id: "a", langs: ["en-GB"] }, { id: "b", langs: ["en-US"] }, { id: "c", langs: ["zh-HK"] }], "看一下 README").id, "c");
-  assert.equal(pick([{ id: "a", langs: ["en-US"] }], "你好"), null);
+  assert.deepEqual(await w.host.call("pkm.speech", "status"), { ready: true, languages: ["zh", "en"], local: false, transcribe: false, listens: [] });
+  assert.equal(pick([{ id: "a", langs: ["en-GB"] }, { id: "b", langs: ["en-US"] }, { id: "c", langs: ["zh-HK"] }], "zh").id, "c");
+  assert.equal(pick([{ id: "a", langs: ["en-US"] }], "zh"), null);
+  assert.equal(pick([{ id: "a", langs: ["en-US"] }, { id: "f", langs: ["fr-CA"] }, { id: "j", langs: ["ja-JP"] }], "fr").id, "f");
   const poor = await world(t, { voice: computer({ langs: ["en-US"] }) });
   await assert.rejects(poor.host.call("pkm.speech", "synthesize", { text: "你好" }), /no voice for Chinese/);
 });
@@ -150,7 +151,7 @@ test("sound for other plugins: WAV, the sentences in order; the voice fits the l
 test("text from sound for other plugins, once or while it comes; nothing without the download", async t => {
   const heard = [], ears = { start: async () => {}, stop() {}, memory: async () => 1, read: async pcm => { heard.push(pcm.length); return { text: "Hello.", ms: 5 }; },
     listen: on => ({ push: pcm => { heard.push(pcm.length); if (pcm.length === 64_000) { on({ ev: "partial", text: "He" }); on({ ev: "final", text: "Hello there.", audioMs: 1, pauseMs: 1, asrMs: 1 }); } }, close() { heard.push("closed"); } }) };
-  const w = await world(t, { options: { ears } });
+  const w = await world(t, { options: { engines: { "x-asr": ears } } });
   assert.equal((await w.host.call("pkm.speech", "status")).transcribe, true);
   const wav = toWav({ pcm: Buffer.alloc(96_000), rate: 48_000 });
   const once = await w.host.call("pkm.speech", "transcribe", { base64: wav.toString("base64") });
@@ -174,7 +175,7 @@ test("whom to call: Chats and rooms with their members; only what is there can b
   const { url } = await w.call("call.open", { target: { kind: "chat" }, locale: "en" });
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/#c=[\w-]{32}$/);
   const state = await w.call("call.state");
-  assert.deepEqual([state.active, state.listen.installed], [null, false]);
+  assert.deepEqual([state.active, state.listens], [null, []]);
 });
 
 test("Pause stops in the sentence and starts it again; Stop is at once", async () => {
@@ -209,14 +210,14 @@ readline.createInterface({ input: process.stdin }).on("line", l => { log.push(l)
   const w = new WindowsHost("", [process.execPath, [file]]);
   t.after(() => w.stop());
   assert.deepEqual((await w.voices()).map(v => v.langs[0]), ["zh-CN", "en-US"]);
-  const sound = await w.speak("看一下 “README”。", { speed: 1.2 });
+  const sound = await w.speak("看一下 “README”。", { speed: 1.2, lang: "zh" });
   assert.deepEqual([sound.rate, sound.pcm.length], [16_000, 3200]);
   assert.equal(await w.micInUse(), true);
   const began = Date.now();
   await w.play(sound, new AbortController().signal);
   assert.ok(Date.now() - began >= 100, "it is busy as long as the sound lasts");
-  await assert.rejects(w.speak("die", { speed: 1 }), /stopped/);
-  assert.equal((await w.speak("again", { speed: 1 })).rate, 16_000, "a new one is started");
+  await assert.rejects(w.speak("die", { speed: 1, lang: "en" }), /stopped/);
+  assert.equal((await w.speak("again", { speed: 1, lang: "en" })).rate, 16_000, "a new one is started");
 });
 
 test("the download: exact files only, all or nothing, out of the package, removable", async t => {
@@ -232,11 +233,81 @@ test("the download: exact files only, all or nothing, out of the package, remova
   served["https://a/m"] = model;
   await install(ctx, parts, { signal: new AbortController().signal, report: (d, n) => seen.push([d, n]), fetch: get });
   assert.deepEqual([seen, fs.readdirSync(path.join(dir, "voice/runtime-1")).sort(), fs.readdirSync(path.join(dir, "voice")).sort()], [[[5, 5]], ["part.json", "sherpa-onnx.node"], ["runtime-1", "tts-1"]]);
-  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.deepEqual([partsFor("voice", p).length, partsFor("listen", p).length], p === "win32-x64" ? [1, 2] : [2, 3], p);
+  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.deepEqual(MODELS.map(m => partsOf(m, p).length), p === "win32-x64" ? [2, 2, 2, 1, 1] : [3, 3, 3, 2, 2], p);
   // Removing listening leaves the voice, and what both need.
   const put = () => { for (const p of catalog()) { const f = path.join(dir, "voice", `${p.id}-${p.version}`); fs.mkdirSync(f, { recursive: true }); fs.writeFileSync(path.join(f, "part.json"), JSON.stringify({ version: p.version })); } }, left = () => fs.readdirSync(path.join(dir, "voice")).filter(n => !n.endsWith("-1")).map(n => n.split("-")[0]).sort();
-  put(); await remove(ctx, "listen");
-  assert.deepEqual(left(), ["runtime", "tts"]);
-  await remove(ctx, "voice");
+  put(); await remove(ctx, modelOf("x-asr"));
+  assert.deepEqual(left(), ["parakeet", "runtime", "sensevoice", "supertonic", "tts", "vad"], "the others need the runtime and the detector");
+  for (const id of ["sense-voice", "parakeet"]) await remove(ctx, modelOf(id));
+  assert.deepEqual(left(), ["runtime", "supertonic", "tts"]);
+  for (const id of ["matcha", "supertonic"]) await remove(ctx, modelOf(id));
   assert.deepEqual(left(), []);
+});
+
+/** A pretend engine: what it was asked to say, and ears that the test speaks into. */
+function engine(name, log) {
+  const e = { said: [], state: "off", start: async () => { log.push(`${name} starts`); }, stop: async () => { log.push(`${name} ends`); }, hush() {}, memory: async () => 1, pid: 1,
+    say: async (text, o) => { e.said.push([text, o.lang]); o.on({ pcm: Buffer.alloc(320), rate: 16_000 }); return {}; }, listen: on => { e.on = on; return { push() {}, mode() {}, hold() {}, speaking() {}, drop() {}, close() { log.push(`${name} closes`); } }; } };
+  return e;
+}
+
+test("each sentence gets a voice that speaks its language: the chosen one, else another one here; without any the page is told", async t => {
+  const log = [], matcha = engine("matcha", log), supertonic = engine("supertonic", log), engines = { matcha, supertonic };
+  const w = await world(t, { voice: computer({ langs: ["zh-CN", "en-US", "fr-FR"] }), options: { engines } }), speak = (text, more) => w.host.call("pkm.speech", "synthesize", { text, ...more });
+  // Windows' own first: it has French. Japanese only the model has. The words reach it as they are, numbers too.
+  await speak("La réunion est à trois heures.");
+  assert.deepEqual([w.voice.last, supertonic.said], ["La réunion est à trois heures.", []]);
+  await speak("会議は15時からです。");
+  assert.deepEqual(supertonic.said, [["会議は15時からです。", "ja"]]);
+  assert.deepEqual((await w.host.call("pkm.speech", "status")).languages.filter(l => ["zh", "en", "fr", "ja", "ko"].includes(l)).sort(), ["en", "fr", "ja", "ko", "zh"]);
+  // Another one is chosen: it speaks what it can, and Chinese stays with a Chinese voice.
+  await w.call("models.use", { id: "supertonic" });
+  await speak("La réunion est à trois heures. 这个 plugin 的 test 已经跑完了。");
+  assert.deepEqual([supertonic.said.at(-1), w.voice.last], [["La réunion est à trois heures.", "fr"], "这个 plugin 的 test 已经跑完了。"]);
+  // A caller that knows the language says it.
+  await speak("東京都", { lang: "ja-JP" });
+  assert.deepEqual(supertonic.said.at(-1), ["東京都。", "ja"]);
+  // "Say something" speaks the language of the page.
+  await w.call("test", { locale: "fr" });
+  assert.match(supertonic.said.at(-1)[0] + w.voice.last, /quand quelque chose vous attend/);
+  await w.call("test", { locale: "zh-Hans" });
+  assert.match(w.voice.last, /我会这样告诉你/);
+  // Reading aloud: the sentence without a voice is left out, and the page says which language is missing.
+  const poor = await world(t, { options: { engines: {} } });
+  await poor.call("set", on);
+  await poor.call("read", { text: "Hello there. 회의는 오후 세 시입니다. Good bye." });
+  await until("the end", async () => poor.said.length === 2 && !(await poor.call("now")).now);
+  assert.deepEqual([poor.said.length, (await poor.call("state")).noVoice], [2, ["ko"]]);
+  await assert.rejects(poor.host.call("pkm.speech", "synthesize", { text: "회의는 오후 세 시입니다." }), /no voice for Korean/);
+});
+
+test("after an update from 0.2 what is installed and chosen stays; the list tells what is in use; a removed one is replaced", async t => {
+  const w = await world(t, { voice: null, options: { host: null } }), dir = w.ctx.dataDir;
+  for (const p of catalog()) if (["runtime", "vad", "asr", "tts"].includes(p.id)) { const f = path.join(dir, "voice", `${p.id}-${p.version}`); fs.mkdirSync(f, { recursive: true }); fs.writeFileSync(path.join(f, "part.json"), JSON.stringify({ version: p.version })); }
+  await w.ctx.store.commit({ changes: [{ key: "settings", value: { on: true, voice: "local", speed: 1.2 } }] });
+  await w.host.restartPlugin("pkm.voice");
+  assert.deepEqual([(await w.call("state")).settings.voice, (await w.call("state")).settings.speed], ["matcha", 1.2]);
+  const list = async () => (await w.call("models")).models.map(m => `${m.id}${m.installed ? " here" : ""}${m.inUse ? " in use" : ""}`);
+  assert.deepEqual(await list(), ["x-asr here in use", "sense-voice", "parakeet", "matcha here in use", "supertonic"]);
+  const rows = (await w.call("models")).models;
+  assert.deepEqual(rows.map(m => m.megabytes), [176, 240, 672, 137, 145], "what is there already is not fetched again");
+  assert.ok(rows.every(m => /^https:/.test(m.licenceUrl) && /^https:/.test(m.source) && m.licence && m.by), "licence and source");
+  await assert.rejects(w.call("models.use", { id: "parakeet" }), /not here/);
+  await w.call("models.remove", { id: "x-asr" });
+  assert.deepEqual(await list(), ["x-asr", "sense-voice", "parakeet", "matcha here in use", "supertonic"]);
+  assert.ok(!fs.existsSync(path.join(dir, "voice", "vad-silero-5")) && fs.existsSync(path.join(dir, "voice", "tts-matcha-zh-en-20251010")));
+});
+
+test("a download from the list: the size is confirmed, a broken one leaves nothing and says why", async t => {
+  const files = {}, w = await world(t, { voice: null, options: { host: null, fetch: async url => new Response(files[url] ?? "broken") } }), setup = (method, p) => w.host.call("pkm.setup", method, p, undefined, { provider: "pkm.voice" });
+  const step = async () => (await setup("status")).steps.find(s => s.id === "listen");
+  const m = (await w.call("models")).models.find(x => x.id === "sense-voice");
+  assert.equal((await step()).choices.find(c => c.id === "sense-voice").downloadBytes, m.bytes);
+  await assert.rejects(setup("run", { step: "listen", choice: "sense-voice", confirmBytes: m.bytes - 1 }), /confirm that size/);
+  await assert.rejects(setup("run", { step: "listen", choice: "supertonic", confirmBytes: m.bytes }), /choose one of/);
+  await setup("run", { step: "listen", choice: "sense-voice", confirmBytes: m.bytes });
+  const failed = await until("the failure", async () => { const s = await step(); return s.state === "failed" && s; });
+  assert.deepEqual([failed.choice, /not the published file/.test(failed.error.message)], ["sense-voice", true]);
+  assert.deepEqual(fs.readdirSync(path.join(w.ctx.dataDir, "voice")), []);
+  assert.equal((await w.call("models")).models.some(x => x.installed), false);
 });

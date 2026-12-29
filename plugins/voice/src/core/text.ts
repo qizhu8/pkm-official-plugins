@@ -31,14 +31,14 @@ function sentenceEnd(text: string, soon: boolean): number {
     if (c === "\n") return i + 1;
     if (c === "`") open = !open;
     if (open) continue;
-    if (/[。！？!?…]/.test(c)) {
+    if (/[。！？!?…؟۔।]/.test(c)) {
       let end = i + 1;
-      while (end < text.length && /[。！？!?…”"’')）】」*_]/.test(text[end])) end++;
+      while (end < text.length && /[。！？!?…؟۔।”"’')）】」*_]/.test(text[end])) end++;
       // "!=" and "?x=" are not ends.
-      if (/[。！？…]/.test(c) || end < text.length && /\s/.test(text[end]) || end < text.length && CJK.test(text[end])) return end;
+      if (/[。！？…؟۔।]/.test(c) || end < text.length && /\s/.test(text[end]) || end < text.length && CJK.test(text[end])) return end;
     }
     if (c === "." && i + 1 < text.length && /[\s”"’')]/.test(text[i + 1]) && !/(?:^|[\s(])(?:[A-Za-z]|\d{1,2}|e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr|Prof|No|Fig|St)$/.test(text.slice(0, i))) return /[”"’')]/.test(text[i + 1]) ? i + 2 : i + 1;
-    if (soon && (/[，；：]/.test(c) && i >= 9 || /[,;:]/.test(c) && i >= 28 && /\s/.test(text[i + 1] ?? ""))) return i + 1;
+    if (soon && (/[，；：、]/.test(c) && i >= 9 || /[,;:]/.test(c) && i >= 28 && /\s/.test(text[i + 1] ?? ""))) return i + 1;
   }
   return -1;
 }
@@ -93,9 +93,3 @@ export class Sentences {
     }
   }
 }
-
-/** The main language of a text. */
-export const languageOf = (text: string): "zh" | "en" => {
-  const zh = (text.match(/[\u4e00-\u9fff]/g) ?? []).length, en = (text.match(/[A-Za-z]+/g) ?? []).length;
-  return zh * 1.5 >= en && zh > 0 ? "zh" : "en";
-};

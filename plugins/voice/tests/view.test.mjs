@@ -7,11 +7,11 @@ import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../ui");
 const settings = { on: true, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 1, voice: "auto", where: "auto", chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }] };
-const listening = { active: null, last: null, listen: { installed: false, available: true, megabytes: 190 } };
+const listening = { active: null, last: null, listens: [] };
 const STATES = {
-  server: { settings, now: null, problem: null, needsClick: false, here: null, local: { installed: false, available: true, megabytes: 149 }, machines: [], sources: [{ id: "plugin:pkm.teams", label: "pkm.teams", state: "allowed" }, { id: "mcp:external", label: "external", state: "pending" }], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: null },
-  linked: { settings, now: { id: "v", text: "语气研究问：目标对吗？", kind: "announcement", index: 0, total: 1, paused: false, where: "machine:DESKTOP" }, problem: null, needsClick: false, here: null, local: { installed: true, available: true, megabytes: 149 }, machines: [{ hostId: "pc", alias: "DESKTOP", os: "win32", online: true }], sources: [], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: 300 },
-  windows: { settings: { ...settings, silent: true, chats: [] }, now: null, problem: null, needsClick: false, here: { voices: [{ name: "Huihui", langs: ["zh-CN"] }], problem: null }, local: { installed: false, available: true, megabytes: 146 }, machines: [], sources: [], call: listening, quietNow: false, microphone: "known", firstSoundMs: 700 },
+  server: { settings, now: null, problem: null, needsClick: false, here: null, noVoice: [], machines: [], sources: [{ id: "plugin:pkm.teams", label: "pkm.teams", state: "allowed" }, { id: "mcp:external", label: "external", state: "pending" }], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: null },
+  linked: { settings, now: { id: "v", text: "语气研究问：目标对吗？", kind: "announcement", index: 0, total: 1, paused: false, where: "machine:DESKTOP" }, problem: null, needsClick: false, here: null, noVoice: [], machines: [{ hostId: "pc", alias: "DESKTOP", os: "win32", online: true }], sources: [], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: 300 },
+  windows: { settings: { ...settings, silent: true, chats: [] }, now: null, problem: null, needsClick: false, here: { voices: [{ name: "Huihui", langs: ["zh-CN"] }], problem: null }, noVoice: [], machines: [], sources: [], call: listening, quietNow: false, microphone: "known", firstSoundMs: 700 },
 };
 async function shots(page, name, width, height = 1500) {
   if (!process.env.PKM_UI_SHOTS) return;

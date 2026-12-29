@@ -5,6 +5,7 @@
  * One model does the live text and the final text: it is fast enough (5 s of speech in 0.2 s) to read the sentence again
  * while it grows. The first look happens early in a pause, so when the pause is long enough the text is usually ready.
  */
+import { NO_SPACES } from "../core/language.js";
 import { TURN, TurnTaker, type TurnOptions } from "../core/turns.js";
 
 export const RATE = 16_000;
@@ -12,10 +13,12 @@ export const WINDOW = 512;
 const WINDOW_MS = WINDOW / RATE * 1000;
 const PREROLL = Math.ceil(400 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
 
-export interface Heard { text: string; /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
+/** What the recognizer read; some also tell the language. */
+export interface Read { text: string; lang?: string }
+export interface Heard extends Read { /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
 export interface ListenDeps {
   voice(window: Float32Array): boolean;
-  recognize(samples: Float32Array): Promise<string>;
+  recognize(samples: Float32Array): Promise<Read>;
   on(event: { ev: "start" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard)): void;
   now?(): number;
 }
@@ -26,7 +29,8 @@ export class Listener {
   private sound: Float32Array[] = [];
   /** Text of the parts already read for good (long speech). */
   private done = "";
-  private read = { windows: 0, text: "" };
+  private read: Read & { windows: number } = { windows: 0, text: "" };
+  private lang: string | undefined;
   private busy: Promise<void> | null = null;
   private sinceLive = 0;
   private spoke = false;
@@ -39,7 +43,7 @@ export class Listener {
 
   setMode(mode: "free" | "hold") { if (mode !== this.mode) { this.mode = mode; this.drop(); } }
   /** Forget what was heard so far (mute, mode change, hang up). */
-  drop() { this.turn++; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
+  drop() { this.turn++; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
 
   push(samples: Float32Array) {
     if (this.mode === "hold" && !this.held) return;
@@ -95,9 +99,9 @@ export class Listener {
     const turn = this.turn, before = this.busy ?? Promise.resolve();
     const work = before.then(async () => {
       if (turn !== this.turn) return;
-      const windows = this.sound.length, text = await this.deps.recognize(this.samples(windows));
+      const windows = this.sound.length, { text, lang } = await this.deps.recognize(this.samples(windows));
       if (turn !== this.turn || windows < this.read.windows) return;
-      this.read = { windows, text };
+      this.read = { windows, text, lang };
       this.taker.words = join(this.done, text);
       if (this.taker.words) this.deps.on({ ev: "partial", text: this.taker.words });
     }).catch(() => undefined).finally(() => { if (this.busy === work) this.busy = null; });
@@ -109,9 +113,9 @@ export class Listener {
     const turn = this.turn, sound = this.samples();
     this.sound = []; this.read = { windows: 0, text: "" }; this.sinceLive = 0;
     const work = (this.busy ?? Promise.resolve()).then(async () => {
-      const text = await this.deps.recognize(sound);
+      const { text, lang } = await this.deps.recognize(sound);
       if (turn !== this.turn) return;
-      this.done = join(this.done, text);
+      this.done = join(this.done, text); this.lang ??= lang;
       this.deps.on({ ev: "partial", text: this.done });
     }).catch(() => undefined).finally(() => { if (this.busy === work) this.busy = null; });
     this.busy = work;
@@ -125,16 +129,16 @@ export class Listener {
     await this.busy;
     if (turn !== this.turn) return;
     // Everything up to the pause was read during the pause: that is the text.
-    const text = quiet && this.read.windows >= windows - quiet ? this.read.text : await this.deps.recognize(sound).catch(() => this.read.text);
+    const { text, lang } = quiet && this.read.windows >= windows - quiet ? this.read : await this.deps.recognize(sound).catch(() => this.read);
     if (turn !== this.turn) return;
-    const words = join(this.done, text);
+    const words = join(this.done, text), language = this.lang ?? lang;
     this.turn++;
-    this.done = ""; this.read = { windows: 0, text: "" }; this.spoke = false; this.sinceLive = 0;
-    this.deps.on({ ev: "final", text: words, audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
+    this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = false; this.sinceLive = 0;
+    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
   }
   private now() { return this.deps.now?.() ?? performance.now(); }
 }
 
-const join = (a: string, b: string) => !a ? b.trim() : !b.trim() ? a : /[\u4e00-\u9fff，。！？]$/.test(a) ? a + b.trim() : `${a} ${b.trim()}`;
-/** The recognizer writes a space after Chinese punctuation. */
-export const tidy = (text: string) => text.replace(/([，。！？、；：])\s+/g, "$1").replace(/\s+([，。！？、；：])/g, "$1").replace(/\s{2,}/g, " ").trim();
+const join = (a: string, b: string) => !a ? b.trim() : !b.trim() ? a : NO_SPACES.test(a.slice(-1)) ? a + b.trim() : `${a} ${b.trim()}`;
+/** Some recognizers write a space after Chinese punctuation, or in the middle of a Japanese sentence. */
+export const tidy = (text: string) => text.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])/gu, "$1").replace(/([，。！？、；：])\s+/g, "$1").replace(/\s+([，。！？、；：])/g, "$1").replace(/\s{2,}/g, " ").trim();
