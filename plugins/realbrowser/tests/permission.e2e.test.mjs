@@ -60,4 +60,17 @@ test("a permission for a task: covered without a question, for that agent only, 
   assert.equal((await tool("read")).error, "ACCESS_ENDED");
   assert.deepEqual((await rb("state")).grants, []);
   await change("stop");
+
+  // A plain yes to this plugin's own question while the agent has a task: it ends with that task, not after its minutes.
+  const other = await rb("launch", { identity: (await rb("identities.create", { name: "Home", engine: "system", systemBrowser: engine.executable })).id, headless: true });
+  const look = () => tool("read", { window: other.windowId }), plain = await look();
+  assert.equal(plain.error, "ACCESS_REQUIRED", JSON.stringify(plain));
+  const next = await call("pkm.mcp-tools/permission_request", { goal: "Look", lines: [{ action: "tools.invoke", resource: "pkm.realbrowser/read" }] });
+  await k.call("approvals.decide", { id: next.approval, decision: "approve" });
+  await k.call("approvals.decide", { id: plain.needs.approvalId, decision: "approve" });
+  await until(async () => (await rb("state")).grants.some(g => !g.from), "the plugin's own grant");
+  assert.equal((await look()).url, "about:blank");
+  const running = (await k.call("allow.list", {})).permissions.find(x => x.state === "running");
+  await k.call("allow.change", { id: running.id, change: "stop" });
+  await until(async () => !(await rb("state")).grants.length, "nothing is left of it");
 });

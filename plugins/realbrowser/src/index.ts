@@ -558,10 +558,14 @@ async function siteAllowed(url: string): Promise<boolean> {
   return false;
 }
 /** After a yes to one question: whether the user gave a permission with it (then PKM keeps that), or only this. */
-async function gavePermission(ctx: PluginContext, approval: string | undefined): Promise<boolean> {
-  if (!approval || !await permissions.available()) return false;
-  const a = await ctx.call<{ choice?: { grant?: string } | null; decidedBy?: string }>("pkm.approvals", "get", { id: approval }, { deadlineMs: 5000 }).catch(() => null);
-  return !!a?.choice?.grant || ["permission", "allow-all"].includes(a?.decidedBy ?? "");
+async function gavePermission(ctx: PluginContext, approval: string | undefined): Promise<boolean> { return (await answered(ctx, approval)).permission; }
+/** `asker`: the agent the user said yes to. */
+async function answered(ctx: PluginContext, approval: string | undefined): Promise<{ permission: boolean; asker?: string }> {
+  if (!approval || !await permissions.available()) return { permission: false };
+  try {
+    const a = await ctx.call<{ choice?: { grant?: string } | null; decidedBy?: string; asker?: { key?: string } }>("pkm.approvals", "get", { id: approval }, { deadlineMs: 5000 });
+    return { permission: !!a.choice?.grant || ["permission", "allow-all"].includes(a.decidedBy ?? ""), ...(a.asker?.key ? { asker: a.asker.key } : {}) };
+  } catch { return { permission: false }; }
 }
 
 /** Ask the decision point whether an agent may open `site` (approval bound to the site, not the path). */
@@ -573,7 +577,13 @@ async function authorizeSite(ctx: PluginContext, w: BrowserWindow, call: CallInf
     details: { windowId: w.id, actor: actorOf(call) },
   });
   // Kept here only when the user said yes to this question; what PKM allows this one agent stays with PKM.
-  if (decision.decision === "allow" && (onlyThis(decision) && !await gavePermission(ctx, approval) || !await permissions.available())) siteApprovals.approve(w.identity.id, site);
+  if (decision.decision === "allow" && !siteApprovals.has(w.identity.id, site)) {
+    const a = await answered(ctx, approval);
+    if (onlyThis(decision) && !a.permission || !await permissions.available()) {
+      siteApprovals.approve(w.identity.id, site);
+      permissions.keeps(a.asker, () => siteApprovals.remove(w.identity.id, site));
+    }
+  }
   audit.append({ actor: actorOf(call), op: "site", identity: w.identity.id, window: w.id, outcome: decision.decision === "allow" ? "approved" : decision.decision === "deny" ? "denied" : "approval-required", detail: { site } });
   return decision;
 }
@@ -678,8 +688,10 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
     const { url } = await d.info();
     const host = (() => { try { return new URL(url).host || url; } catch { return url; } })();
     const preview = risky.map(r => ({ kind: r.c.kind, label: r.c.label, url: r.c.url, form: r.c.form }));
+    // What the page itself says is in the fields now. A yes to other values is none for this: PKM compares them.
+    const values = risky.flatMap(r => r.c.form?.fields ?? []).filter(f => f.type !== "password").map(f => ({ label: f.name, value: f.value }));
     const decision = await ctx.call<AuthorizeResult>("pkm.authorize", "check", {
-      action: "realbrowser.submit", resource: host, readOnly: false, arguments: { url, actions: preview }, ...(p.approval ? { approval: p.approval } : {}),
+      action: "realbrowser.submit", resource: host, readOnly: false, arguments: { url, actions: preview, ...(values.length ? { values } : {}) }, ...(p.approval ? { approval: p.approval } : {}),
       request: { title: `${risky[0].c.kind} on ${host}: "${risky[0].c.label ?? ""}"`, detail: { windowId: w.id, identity: w.identity.name, actor: actorOf(call), url, actions: preview } },
       details: { windowId: w.id, actor: actorOf(call) },
     });
@@ -826,11 +838,13 @@ async function accessDecided(ctx: PluginContext, approval: { id?: string; state?
   if (!entry || !approval.state || approval.state === "pending") return;
   const [key, ask] = entry;
   // "For this task" or "for a time" on the card: PKM keeps that, for this one agent.
-  if (approval.state === "approved" && await gavePermission(ctx, approval.id)) accessAsks.delete(key);
+  const said = approval.state === "approved" ? await answered(ctx, approval.id) : null;
+  if (said?.permission) accessAsks.delete(key);
   else if (approval.state === "approved") {
     accessAsks.delete(key);
     const settings = await settingsOf(ctx);
     const g = grants.grant({ identityId: ask.identityId, windowId: ask.windowId, kinds: [ask.kind], minutes: ask.minutes, sites: "ask" }, approval.decidedBy ?? "user:local", settings.maxGrantMinutes);
+    permissions.keeps(said?.asker, () => { stopAgents({ id: g.id }); void refreshAccess(); });
     audit.append({ actor: approval.decidedBy ?? "user:local", op: "grant", identity: ask.identityId, window: g.windowId ?? undefined, outcome: "done",
       detail: { kinds: g.kinds, expiresAt: g.expiresAt, approval: approval.id } });
     await refreshAccess();
@@ -863,7 +877,11 @@ async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo
     if (decision.decision !== "allow") return { status: decision.decision === "deny" ? "denied" : "approval-required", code: decision.decision === "deny" ? "UPLOAD_DENIED" : "APPROVAL_REQUIRED",
       reason: decision.decision === "deny" ? "the user does not let agents upload from this folder" : "uploading from this folder needs the user's approval", ...(decision.approval ? { approvalId: decision.approval.id } : {}),
       hint: decision.decision === "deny" ? "do not ask again" : "once the user approved, call upload again with approval: <approvalId>" };
-    if (onlyThis(decision) && !await gavePermission(ctx, approval) || !await permissions.available()) uploadFolders.allow(w.identity.id, site, folder, UPLOAD_MINUTES);
+    const a = await answered(ctx, approval);
+    if (onlyThis(decision) && !a.permission || !await permissions.available()) {
+      uploadFolders.allow(w.identity.id, site, folder, UPLOAD_MINUTES);
+      permissions.keeps(a.asker, () => uploadFolders.end(w.identity.id, site, folder));
+    }
   }
   await d.setFiles(selector, good.map(c => c.file));
   const got = await d.filesOf(selector);
@@ -2004,7 +2022,7 @@ export default definePlugin({
     tender.unref?.();
   },
   events: {
-    "pkm.permission.changed": async (event: PkmEvent<{ id?: string; state?: string }>) => {
+    "pkm.permission.changed": async (event: PkmEvent<{ id?: string; state?: string; asker?: string }>) => {
       const by = permissions.changed(event.payload ?? {});
       if (by) permissionOver(by);
     },
