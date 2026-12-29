@@ -16,6 +16,7 @@
 - **Desktop Control can work through web pages**, for one job you allowed, in a window of its own beside yours or in a tab behind it. It never takes
   the focus. You see what comes next: a frame and PKM's pointer on it, and before something is sent, frames around every value. The page does not
   see them. Your click or key there stops it.
+- When something on a page is not as the job expected, a red frame shows where, with both values beside it.
 - What a page asks (*Are you sure?*) is answered No unless you said yes to it. Before a submit, each line you saw is compared with the page.
 - **An update of this plugin keeps your open browsers**, with their tabs and sign-ins (from this version on). A browser with a proxy or another
   country's settings is opened again instead: you may have to sign in again there.

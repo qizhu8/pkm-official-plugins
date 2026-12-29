@@ -43,7 +43,7 @@ interface Action { type: string; ref?: string; text?: string; option?: string; o
 interface Line { label: string; value: string; /** Entered on a page before this one. */ earlier?: boolean }
 interface Reviewed { id: string; approval?: string; by?: string; label: string; values: Array<{ ref: string; value: string }>; shown?: Line[] }
 interface JobTab { window: BrowserWindow; user: boolean; told: TabState; blocked: string | null; /** Until when the page may be doing what the job set off. */ ours: number; expected: Array<{ x?: number; y?: number; key?: string; until: number }>; context?: number; script?: string; off(): void;
-  /** In a window of its own. */ apart: boolean; marks: Highlight; /** The user's own steps are told (`did`). */ watched: boolean;
+  /** In a window of its own. */ apart: boolean; marks: Highlight; /** Something is wrong there and the user is told: it stays while they look into it. */ noted: boolean; /** The user's own steps are told (`did`). */ watched: boolean;
   /** While an action runs: a question of the page or the file dialog it opened. */ doing: { accept?: string; asked?: string; chooser?: number } | null; said: string[] }
 interface Job {
   id: string; title: string; actor: string; asker?: string; windows: Map<string, BrowserWindow>; sites: Set<string>; folders: Set<string>;
@@ -156,7 +156,7 @@ export class Jobs {
       t.marks.dark();
       const session = t.window.tabs.get(tab)?.sessionId;
       if (!session) return;
-      if (keepTabs) await t.marks.close();
+      if (keepTabs) await Promise.all([this.clear(tab, t), t.marks.close()]);
       if (!keepTabs) return t.window.closeTab(tab).catch(() => undefined);
       const send = (m: string, p = {}) => t.window.cdp.send(m, p, session, 5000).catch(() => undefined);
       await Promise.all([send("Fetch.disable"), send("Emulation.setFocusEmulationEnabled", { enabled: false }), t.script ? send("Page.removeScriptToEvaluateOnNewDocument", { identifier: t.script }) : null]);
@@ -195,7 +195,7 @@ export class Jobs {
       if (now === t.told) continue;
       const before = t.told;
       t.told = now;
-      if (now !== "ok") { t.marks.dark(); if (now !== "closed") void t.marks.clear(); }
+      if (now !== "ok") { t.marks.dark(); if (now !== "closed" && !(now === "user" && t.noted)) void this.clear(tab, t); }
       this.tell(job, tab, now);
       // Shown again: the window is held again.
       if (before === "hidden" && this.live(job)) queueMicrotask(() => { if (this.live(job)) this.hold(job, t.window); });
@@ -241,7 +241,7 @@ export class Jobs {
       else if (e.method === "Page.fileChooserOpened" && t.doing) t.doing.chooser = e.params.backendNodeId;
       else if (e.method === "Fetch.requestPaused") void this.leads(job, tab, t, session, e.params);
     });
-    const t: JobTab = { window: w, user: false, told: "ok", blocked: null, ours: Date.now() + 5000, expected: [], off, apart, marks: new Highlight(w, tab), watched: false, doing: null, said: [] };
+    const t: JobTab = { window: w, user: false, told: "ok", blocked: null, ours: Date.now() + 5000, expected: [], off, apart, marks: new Highlight(w, tab), noted: false, watched: false, doing: null, said: [] };
     job.tabs.set(tab, t);
     w.hold("Page", this.by(job));
     const [script] = await Promise.all([send("Page.addScriptToEvaluateOnNewDocument", { source: `(${userWatch.toString()})()`, worldName: WATCH }), listen(), this.fence(w, session),
@@ -368,7 +368,7 @@ export class Jobs {
   private async stands(t: JobTab, tab: string) {
     if (!t.apart) return { where: "tab" as const, window: t.window.id };
     const at = await asPkm(() => t.window.cdp.send("Browser.getWindowForTarget", { targetId: tab }, undefined, 5000)).catch(() => null);
-    return { where: "window" as const, window: t.window.id, pid: await asPkm(() => pidOf(t.window)), ...(at ? { bounds: { x: at.bounds.left, y: at.bounds.top, width: at.bounds.width, height: at.bounds.height } } : {}) };
+    return { where: "window" as const, window: t.window.id, pid: await asPkm(() => pidOf(t.window)), ...(at ? { bounds: { x: at.bounds.left, y: at.bounds.top, width: at.bounds.width, height: at.bounds.height }, minimized: at.bounds.windowState === "minimized" } : {}) };
   }
 
   /** In sight; in front only when it is the user who asked. */
@@ -377,23 +377,43 @@ export class Jobs {
     if (!t || no && no.status !== "user") return no;
     const front = typeof by === "string" && by.startsWith("user:");
     if (front) await asPkm(() => t.window.front(tab));
-    return { status: "ok" as const, front };
+    // Out of the task bar or above other windows without the focus: a browser cannot do that for itself, Desktop Control can (`minimized`, `bounds`, `pid`).
+    return { status: "ok" as const, front, ...await this.stands(t, tab) };
   }
 
+  private async clear(tab: string, t: JobTab) {
+    const was = t.noted;
+    t.noted = false;
+    await Promise.all([t.marks.clear(), was ? asPkm(() => this.page(this.host.driver(t.window, tab), tab, t, "note(null, [])")).catch(() => undefined) : null]);
+  }
   /** The frame and PKM's pointer on what comes next, or frames around what is about to be sent, until the next call. */
-  private point(job: Job, tab: string, p: any) {
-    const review = p.kind === "review", refs: string[] = (Array.isArray(p.refs) ? p.refs : p.ref ? [p.ref] : []).map(String).slice(0, 40);
+  private point(job: Job, tab: string, p: any): Promise<object> {
+    const review = p.kind === "review", differs = p.kind === "different" || p.kind === "problem", note = (Array.isArray(p.say) ? p.say : p.note ? [p.note] : []).map((l: unknown) => flat(l).slice(0, 200)).filter(Boolean).slice(0, 3);
+    if (!p.ref && !p.text && !p.refs?.length) return asPkm(async () => {
+      const t = job.tabs.get(tab);
+      if (t && t.window.tabs.has(tab)) await this.clear(tab, t);
+      return this.stopped(job, tab) ?? { status: "ok" as const };
+    });
+    let refs: string[] = (Array.isArray(p.refs) ? p.refs : p.ref ? [p.ref] : []).map(String).slice(0, 40);
     return this.inTab(job, tab, "job.point", async (d, t) => {
-      if (!refs.length) { await t.marks.clear(); return { status: "ok" as const }; }
-      const look: Look = review ? "review" : p.kind === "submit" ? "submit" : "act";
+      if (t.noted) await this.clear(tab, t);
+      if (typeof p.text === "string" && !refs.length) {
+        const ref = await this.page<string | null>(d, tab, t, `around(${JSON.stringify(p.text)}, ${JSON.stringify(p.in)})`);
+        if (!ref) { await this.clear(tab, t); return { status: "failed" as const, error: "these words are not in the page" }; }
+        refs = [ref];
+      }
+      const look: Look = review ? "review" : differs ? "different" : p.kind === "submit" ? "submit" : "act";
       const places = (come: boolean) => this.page<{ boxes: Array<Box | null>; view: { width: number; height: number } }>(d, tab, t, `places(${JSON.stringify(refs)}, ${come})`);
       let now = await places(true);
       // Once it holds still.
       for (let n = 0, last = ""; n < 25 && JSON.stringify(now.boxes) !== last; n++) { last = JSON.stringify(now.boxes); await new Promise(r => setTimeout(r, STEADY_MS)); now = await places(false); }
       if (!now.boxes.some(Boolean)) { await t.marks.clear(); return { status: "failed" as const, error: "it is not in the page, or not visible" }; }
-      await t.marks.show(now.boxes, look, !review, async () => (await places(false)).boxes);
+      t.noted = differs && note.length > 0;
+      const noted = () => t.noted ? this.page(d, tab, t, `note(${JSON.stringify(refs[0])}, ${JSON.stringify(note)})`) : null;
+      await noted();
+      await t.marks.show(now.boxes, look, !review && !differs, async () => { await noted(); return (await places(false)).boxes; });
       for (const end = Date.now() + Math.min(20_000, Math.max(0, Number(p.ms) || 0)); Date.now() < end && !this.stopped(job, tab); ) await new Promise(r => setTimeout(r, Math.min(50, end - Date.now())));
-      return this.stopped(job, tab) ?? { status: "ok" as const, ...(refs.length === 1 && !p.refs ? { rect: now.boxes[0] } : { rects: now.boxes }), view: now.view };
+      return this.stopped(job, tab) ?? { status: "ok" as const, ...(refs.length === 1 && !p.refs ? { ref: refs[0], rect: now.boxes[0] } : { rects: now.boxes }), view: now.view };
     }, { race: true });
   }
 
@@ -677,6 +697,7 @@ export class Jobs {
       point: mine((job, p) => this.point(job, String(p.tab), p)),
       picture: mine((job, p) => this.picture(job, String(p.tab), p.maxEdge)),
       watch: mine((job, p) => this.watch(job, String(p.tab), p.on !== false)),
+      value: mine((job, p) => { const tab = String(p.tab); return this.inTab(job, tab, "job.value", async (d, t) => this.page<{ status: string }>(d, tab, t, `value(${JSON.stringify(String(p.label ?? ""))}, ${JSON.stringify(p.in)})`), { race: true }); }),
       do: mine((job, p) => this.do(job, String(p.tab), p.actions, p.reviewed)),
       upload: mine((job, p) => this.upload(job, p)),
       wait: mine((job, p) => this.wait(job, String(p.tab), Number(p.ms))),

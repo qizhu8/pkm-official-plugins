@@ -143,7 +143,7 @@ export function jobPage(classify: typeof classifyElement) {
     if (type === "pointerdown") armed.missed = !e.composedPath().some(x => armed!.of.includes(x as Element)) && !armed.of.some(x => { for (let q: Element | null = e.target as Element; q; q = up(q)) if (q === x) return true; return false; });
     if (armed.missed) { e.stopImmediatePropagation(); e.preventDefault(); }
   }, true);
-  new MutationObserver(() => { changes++; woken?.(); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  new MutationObserver(l => { if (l.every(m => m.target === card || m.type === "childList" && [...m.addedNodes, ...m.removedNodes].every(n => n === lastCard))) return; changes++; woken?.(); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   /** What one element is, as `see` tells it. */
   const describe = (e: Element, aid: Element | null = null): JobElement => {
     const f = e as HTMLInputElement, role = roleOf(e), around = surroundings(e), value = valueOf(e), box = f.type === "checkbox" || f.type === "radio" || e.hasAttribute("aria-checked");
@@ -157,7 +157,99 @@ export function jobPage(classify: typeof classifyElement) {
   /** What is clicked for it, and where: a box that is drawn by its label is clicked there. */
   const target = (e: Element): Element | null => shown(e) ? e : [...(e as HTMLInputElement).labels ?? []].find(shown) ?? null;
   const spot = (e: Element) => { const r = [...e.getClientRects()].find(r => r.width > 0 && r.height > 0) ?? e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const bare = (t: string) => flat(t).replace(/\s*[:：=]$/, "").toLowerCase();
+  const words = (e: Element) => flat((e as HTMLElement).innerText ?? e.textContent);
+  /** The smallest elements that hold these words; those in the dialog in front first, or in what `within` names. */
+  const holding = (text: string, within?: string): Element[] => {
+    const want = bare(text), out: Element[] = [];
+    const visit = (root: Document | ShadowRoot | Element) => {
+      for (const e of root.children) {
+        if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD)$/.test(e.tagName)) continue;
+        const n = out.length;
+        if (e.shadowRoot) visit(e.shadowRoot);
+        const has = flat(e.textContent).toLowerCase().includes(want);
+        if (has || e.querySelector("*")) visit(e);
+        if (out.length === n && has && shown(e) && words(e).toLowerCase().includes(want)) out.push(e);
+      }
+    };
+    if (want) visit(document);
+    const inside = (e: Element) => surroundings(e), fits = within ? out.filter(e => inside(e).some(a => flat(`${a.role} ${a.name}`).toLowerCase().includes(flat(within).toLowerCase()))) : out.filter(e => inside(e).some(a => a.role === "dialog"));
+    return within || fits.length ? fits : out;
+  };
+  /** What belongs to a label: the rest of its own text, what stands after it, below its column, or above it. */
+  const beside = (e: Element, label: string): { e: Element; value: string } | null => {
+    const text = words(e), start = text.toLowerCase().indexOf(bare(label)), rest = text.slice(start + bare(label).length);
+    if (start > 0 && /[\p{L}\p{N}]$/u.test(text.slice(0, start)) || /^\p{L}/u.test(rest)) return null;
+    const own = flat(rest.replace(/^\s*[:：=]?/, ""));
+    if (own) return { e, value: own };
+    const of = (x: Element | null | undefined): { e: Element; value: string } | null => {
+      if (!x || !shown(x)) return null;
+      const f = x.matches("input, select, textarea, [contenteditable]") ? x : x.querySelector("input:not([type=hidden]), select, textarea");
+      return { e: f ?? x, value: f ? flat(valueOf(f)) : words(x) };
+    };
+    const tied = e.tagName === "LABEL" ? (e as HTMLLabelElement).control : null;
+    if (tied) return of(tied);
+    for (let p: Element | null = e, n = 0; p && n < 4 && p !== document.body; p = p.parentElement, n++) {
+      let s = p.nextSibling;
+      while (s && !(s.nodeType === 3 ? flat((s as Text).data) : s.nodeType === 1 && shown(s as Element))) s = s.nextSibling;
+      if (s) return s.nodeType === 3 ? { e: p.parentElement!, value: flat((s as Text).data).replace(/^[:：=]\s*/, "") } : p.tagName === "TH" && (s as Element).tagName === "TH" ? below(p as HTMLTableCellElement) : of(s as Element);
+      if (p.tagName === "TH") return below(p as HTMLTableCellElement);
+      if (p.previousElementSibling && shown(p.previousElementSibling)) return of(p.previousElementSibling);
+      if (/^(DIALOG|FORM|TR|TABLE)$/.test(p.tagName) || p.getAttribute("role") === "dialog") return null;
+    }
+    return null;
+  };
+  /** Of a heading of a column: only when there is one row, else nobody knows which is meant. */
+  const below = (h: HTMLTableCellElement) => { const rows = [...h.closest("table")?.tBodies ?? []].flatMap(b => [...b.rows]).filter(r => shown(r) && r !== h.parentElement), c = rows.length === 1 ? rows[0].cells[h.cellIndex] : null; return c ? { e: c as Element, value: words(c) } : null; };
+  const kept = new Map<string, { value: string; since: number }>();
+  /** Two or three lines beside what is wrong. In a closed shadow root over everything: the page's text does not have it. */
+  let card: HTMLElement | null = null, lastCard: Node | null = null;
+  const place = (r: DOMRect) => {
+    if (!card) return;
+    const w = card.offsetWidth, h = card.offsetHeight, right = r.right + 14 + w <= innerWidth, x = right ? r.right + 14 : Math.min(Math.max(6, r.left), innerWidth - w - 6), y = right ? r.top + r.height / 2 - h / 2 : r.bottom + 12 + h <= innerHeight ? r.bottom + 12 : r.top - h - 12;
+    card.style.setProperty("left", `${Math.round(x)}px`, "important");
+    card.style.setProperty("top", `${Math.round(Math.min(Math.max(6, y), innerHeight - h - 6))}px`, "important");
+  };
   return g.__pkmJob = {
+    /** The value that belongs to the words of a label, and for how long it has been the same. */
+    value(label: string, within?: string) {
+      const found: Array<{ e: Element; value: string }> = [], add = (x: { e: Element; value: string } | null) => { if (x && !found.some(f => f.e === x.e)) found.push(x); };
+      const named = [...document.querySelectorAll("input:not([type=hidden]):not([type=password]), select, textarea")].filter(e => shown(e) && bare(nameOf(e)) === bare(label) && (!within || surroundings(e).some(a => flat(`${a.role} ${a.name}`).toLowerCase().includes(flat(within).toLowerCase()))));
+      const front = named.filter(e => surroundings(e).some(a => a.role === "dialog"));
+      for (const e of front.length ? front : named) add({ e, value: flat(valueOf(e)) });
+      if (!found.length) for (const e of holding(label, within)) add(beside(e, label));
+      const values = [...new Set(found.map(f => f.value))], key = `${label}\n${within ?? ""}`, value = found.length ? found[0].value : null, now = Date.now(), old = kept.get(key);
+      if (values.length > 1) return { status: "several", found: found.length, values: values.slice(0, 10) };
+      if (value === null || !old || old.value !== value) kept.set(key, { value: value ?? "\0", since: now });
+      return { status: "ok", found: found.length, value: value?.slice(0, 2000) ?? null, ...(found.length ? { ref: refOf(found[0].e) } : {}), still: value === null ? 0 : now - kept.get(key)!.since };
+    },
+    /** For words without an element of their own: the row, or the smallest element, with them and the value beside them. */
+    around(text: string, within?: string): string | null {
+      const e = holding(text, within)[0];
+      if (!e) return null;
+      const v = beside(e, text)?.e ?? e;
+      let p: Element = e;
+      while (!p.contains(v) && up(p)) p = up(p)!;
+      const row = e.closest("tr");
+      return refOf(row?.contains(p) ? row : p);
+    },
+    note(ref: string | null, lines: string[]) {
+      if (!ref) { card?.remove(); card = null; return; }
+      const e = at(ref), t = e && (target(e) ?? helper(e));
+      if (!t) return;
+      if (!card) {
+        const make = () => document.createElementNS("http://www.w3.org/1999/xhtml", "div") as HTMLElement, box = make();
+        lastCard = card = make();
+        card.style.cssText = "all: initial !important; position: fixed !important; inset: auto !important; z-index: 2147483647 !important; pointer-events: none !important; margin: 0 !important; border: 0 !important; padding: 0 !important; background: none !important; overflow: visible !important";
+        box.style.cssText = "background: #fff; color: #1b1b1b; border: 2px solid rgb(208, 31, 31); border-radius: 8px; padding: 7px 11px; font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 3px 14px rgba(0, 0, 0, .3); max-width: 320px; overflow-wrap: anywhere; white-space: normal";
+        for (const [n, l] of lines.entries()) { const d = make(); d.textContent = l; if (!n) d.style.cssText = "font-weight: 600; color: rgb(180, 20, 20)"; box.append(d); }
+        card.attachShadow({ mode: "closed" }).append(box);
+        document.documentElement.append(card);
+        // Over an open dialog too.
+        try { card.popover = "manual"; card.showPopover(); } catch { /* an old browser */ }
+      }
+      place(t.getBoundingClientRect());
+    },
     see(limit: number) {
       seen = changes;
       const elements: JobElement[] = [], listed = new Map<Element, JobElement>(), counts = new Map<Element, Record<string, number>>();
