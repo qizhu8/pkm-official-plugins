@@ -35,7 +35,9 @@ export function jobPage(classify: typeof classifyElement) {
     const f = e as HTMLInputElement, press = /^(submit|button|reset)$/.test(f.type ?? "") && e.tagName === "INPUT";
     const inside = /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) || f.isContentEditable ? "" : flat(f.innerText);
     return (flat(e.getAttribute("aria-label")) || textOf(e.getAttribute("aria-labelledby"), rootOf(e)) || labelOf(e) || (press ? flat(f.value) || "Submit" : "") || inside
-      || flat(e.getAttribute("placeholder")) || flat(e.getAttribute("alt")) || flat(e.querySelector("img[alt], svg title")?.getAttribute("alt") ?? e.querySelector("svg title")?.textContent) || flat(e.getAttribute("title"))).slice(0, 200);
+      || flat(e.getAttribute("placeholder")) || flat(e.getAttribute("alt")) || flat(e.querySelector("img[alt], svg title")?.getAttribute("alt") ?? e.querySelector("svg title")?.textContent) || flat(e.getAttribute("title"))
+      // Its words stand beside it, and nothing says that they belong to it: what the page itself calls the field.
+      || (inside || !/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) ? "" : flat(e.getAttribute("name")))).slice(0, 200);
   };
   const AROUND: Record<string, Around["role"]> = { TR: "row", DIALOG: "dialog", FORM: "form", FIELDSET: "group" };
   const kindOf = (e: Element): Around["role"] | null => { const r = flat(e.getAttribute("role")); return r === "alertdialog" ? "dialog" : ["dialog", "row", "menu", "form", "group"].includes(r) ? r as Around["role"] : r ? null : AROUND[e.tagName] ?? null; };
