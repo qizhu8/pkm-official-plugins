@@ -1,5 +1,5 @@
 /**
- * Reading the web as Actions (manifest `contributes.automations`, PKM 5.1.53): one search, or one page, as a step of a Recipe. The same
+ * Reading the web as Actions (manifest `contributes.automations`, PKM 5.1.56): one search, or one page, as a step of a Recipe. The same
  * permission as `web_search` and `read_pages`: the user is asked once, sees the browser, and answers checks for people himself.
  */
 import { PkmCallError } from "@pkm/sdk";

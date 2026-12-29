@@ -2,7 +2,7 @@
 
 ## Next
 
-- **The web as steps of a Recipe** (PKM 5.1.54 and later, page Automation): *Search the web* and *Read a web page*. The same question to you, once, and the same
+- **The web as steps of a Recipe** (PKM 5.1.56 and later, page Automation): *Search the web* and *Read a web page*. The same question to you, once, and the same
   limits as for agents.
 
 ## 0.10.0

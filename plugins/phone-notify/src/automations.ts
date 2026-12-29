@@ -1,4 +1,4 @@
-/** A push to the user's own phone as an Action (manifest `contributes.automations`, PKM 5.1.53). Never to other people; the source is allowed once, as for every plugin. */
+/** A push to the user's own phone as an Action (manifest `contributes.automations`, PKM 5.1.56). Never to other people; the source is allowed once, as for every plugin. */
 import { PkmCallError } from "@pkm/sdk";
 import type { Receipt } from "./model.js";
 

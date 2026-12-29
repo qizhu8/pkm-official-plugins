@@ -1,5 +1,5 @@
 /**
- * Voice as Actions (manifest `contributes.automations`, PKM 5.1.53): a step of a Recipe writes down a sound file, or makes one from a text. Files
+ * Voice as Actions (manifest `contributes.automations`, PKM 5.1.56): a step of a Recipe writes down a sound file, or makes one from a text. Files
  * are files of the PKM folder; a sound that is made goes to `automations/.files/`, which is not synchronized.
  */
 import { createHash } from "node:crypto";

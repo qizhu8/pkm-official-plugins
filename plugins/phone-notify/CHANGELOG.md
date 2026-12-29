@@ -2,7 +2,7 @@
 
 ## Next
 
-- **A push as a step of a Recipe** (PKM 5.1.54 and later, page Automation): *Notify my phone*. Only ever to your own phone.
+- **A push as a step of a Recipe** (PKM 5.1.56 and later, page Automation): *Notify my phone*. Only ever to your own phone.
 
 ## 0.4.2
 
