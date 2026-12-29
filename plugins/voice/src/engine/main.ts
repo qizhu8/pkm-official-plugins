@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Decoder, encode } from "./frames.js";
 import { Front } from "./front.js";
-import { weigh } from "../core/language.js";
+import { clauses } from "../core/text.js";
 import { TURN } from "../core/turns.js";
 import { Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 
@@ -113,15 +113,6 @@ async function synthesize(text: string, speed: number, lang: string, on?: (pcm: 
   for (const part of parts(tokens)) { const { pcm, rate } = await matcha(part, speed); if (on && !on(pcm, rate)) break; }
   return { unknown };
 }
-/** A long sentence in parts, at its commas: the first is heard while the next is made. */
-export function clauses(text: string, max = 40, first = 16): string[] {
-  const out: string[] = [];
-  let now = "";
-  for (const c of text.split(/(?<=[,;:]\s)|(?<=[、，；：،])/)) { if (now && weigh(now + c) > (out.length ? max : first)) { out.push(now.trim()); now = ""; } now += c; }
-  if (now.trim()) out.push(now.trim());
-  return out;
-}
-
 const listeners = new Map<string, Listener>();
 let saying: Promise<unknown> = Promise.resolve();
 const hushed = new Set<string>();

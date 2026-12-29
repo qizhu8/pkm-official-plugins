@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// Stands in for pkm-natural in tests: the same messages, a tone instead of a voice, no graphics card. The text decides what
+// happens: LATE (slower than one can listen), STALL (stops in the middle), ENDLESS (does not stop by itself), CRASH.
+import fs from "node:fs";
+let rest = Buffer.alloc(0);
+const hushed = new Set(), queue = []; let busy = false;
+const send = (m, bytes = Buffer.alloc(0)) => { const j = Buffer.from(JSON.stringify(m)), h = Buffer.alloc(8); h.writeUInt32LE(4 + j.length + bytes.length, 0); h.writeUInt32LE(j.length, 4); process.stdout.write(Buffer.concat([h, j, bytes])); };
+const log = m => { if (process.env.PKM_FAKE_LOG) fs.appendFileSync(process.env.PKM_FAKE_LOG, `${JSON.stringify(m)}\n`); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const tone = ms => { const pcm = Buffer.alloc(24 * ms * 2); for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(Math.round(Math.sin(i / 8) * 4000), i * 2); return pcm; };
+async function say(m) {
+  if (/CRASH/.test(m.text)) { console.error("the driver is gone"); process.exit(3); }
+  const parts = /ENDLESS/.test(m.text) ? 1e9 : 10, pause = /LATE/.test(m.text) ? 260 : 5;
+  let made = 0, cut = false;
+  for (let i = 0; i < parts; i++) {
+    if (hushed.has(m.n)) break;
+    if (/STALL/.test(m.text) && i === 6) await wait(1500);
+    await wait(pause);
+    send({ ev: "sound", n: m.n, seq: i, rate: 24_000 }, tone(200)); made += 200;
+    if (m.mostMs && made > m.mostMs) { cut = true; break; }
+  }
+  send({ ev: "said", n: m.n, parts, stopped: hushed.has(m.n), cut });
+}
+async function next() { if (busy) return; busy = true; for (let m; (m = queue.shift());) await say(m); busy = false; }
+process.stdin.on("data", chunk => {
+  rest = Buffer.concat([rest, chunk]);
+  while (rest.length >= 4 && rest.length >= 4 + rest.readUInt32LE(0)) {
+    const total = rest.readUInt32LE(0), j = rest.readUInt32LE(4), m = JSON.parse(rest.subarray(8, 8 + j).toString());
+    rest = rest.subarray(4 + total); log(m);
+    if (m.op === "devices") send({ ev: "devices", list: [{ index: 0, name: "Slow part of the processor", id: "0000:00:02.0", own: false, freeMb: 9000, totalMb: 9000 }, { index: 1, name: "Card", id: "0000:41:00.0", own: true, freeMb: 7000, totalMb: 8000 }] });
+    else if (m.op === "load") send({ ev: "ready", ms: 1 });
+    else if (m.op === "say") { queue.push(m); void next(); }
+    else if (m.op === "hush") hushed.add(m.n);
+  }
+});
+process.stdin.on("end", () => { log({ op: "end" }); process.exit(0); });

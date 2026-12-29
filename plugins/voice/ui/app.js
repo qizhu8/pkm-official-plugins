@@ -27,7 +27,7 @@
     for (const k of SWITCHES) $(k).checked = set[k];
     $("where").textContent = t(`vo.is.${where.kind}`, { name: where.name });
     $("better").hidden = !(where.kind === "window" && !s.here);
-    const trouble = s.noVoice?.length ? t("vo.noVoice", { names: s.noVoice.map(VoiceModels.name).join(t("vm.comma")) }) : s.here?.problem ? t("vo.problem") : s.needsClick ? t("vo.click") : s.problem === "nowhere" ? t("vo.nowhere") : "";
+    const trouble = s.noVoice?.length ? t("vo.noVoice", { names: s.noVoice.map(VoiceModels.name).join(t("vm.comma")) }) : s.here?.problem ? t("vo.problem") : s.needsClick ? t("vo.click") : s.problem === "nowhere" ? t("vo.nowhere") : s.fallback ? t("vo.fallback", { why: t(`vm.why.${s.fallback}`) }) : "";
     $("trouble").hidden = !trouble;
     $("trouble").textContent = trouble;
     $("silence").hidden = !set.on;

@@ -213,7 +213,7 @@
     if (m.t === "sound") sound(m.id, m.rate, new Uint8Array(data.slice(8 + json)));
   }
   const language = code => { try { return new Intl.DisplayNames([PKM.i18n.locale], { type: "language" }).of(code) ?? code; } catch { return code; } };
-  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor" };
+  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor", "other-voice": "ca.otherVoice" };
   const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "" }) : t("ca.failed");
   function hear(m) {
     switch (m.t) {

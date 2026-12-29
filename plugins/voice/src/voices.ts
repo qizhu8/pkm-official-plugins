@@ -23,7 +23,7 @@ export interface Voice { readonly kind: "system" | "local"; voices(): Promise<Vo
 export interface Player { play(sound: Pcm, signal: AbortSignal): Promise<void>; /** Is a microphone in use? null: the system does not tell. */ micInUse(): Promise<boolean | null> }
 
 /** What each voice gives is brought to the same loudness here, so everything behind it (loudspeaker, PKM window, call page, other plugins) has it. */
-const leveler = new Leveler();
+export const leveler = new Leveler();
 /** Which of these voices reads a sentence in this language. */
 export function pick(voices: VoiceInfo[], lang: Lang, wanted?: string): VoiceInfo | null {
   const named = wanted ? voices.find(v => v.id === wanted) : undefined;
@@ -132,7 +132,7 @@ export class MacHost implements Voice, Player {
 export class LocalVoice implements Voice {
   readonly kind = "local" as const;
   constructor(readonly model: Model, readonly engine: Engine) {}
-  async voices() { return [{ id: this.model.id, name: this.model.id === "matcha" ? "Matcha" : "Supertonic", langs: this.model.languages, kind: "local" as const }]; }
+  async voices(): Promise<VoiceInfo[]> { return [{ id: this.model.id, name: this.model.id === "matcha" ? "Matcha" : "Supertonic", langs: this.model.languages, kind: "local" as const }]; }
   /** The language it is told to read: a near one when it does not know this one. */
   private lang(lang: Lang) { return this.model.languages.find(l => l === lang) ?? this.model.languages.find(l => speaksLanguage([l], lang)) ?? lang; }
   /** In parts, as they are made: the first is heard while the next is made. `hush(group)` stops it. */

@@ -1,0 +1,11 @@
+# pkm-natural: audio.cpp with two models (Qwen3-TTS, VoxCPM2) and Vulkan, as one program that talks over stdin and stdout.
+cmake_minimum_required(VERSION 3.24)
+project(pkm_natural LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_subdirectory(${AUDIOCPP} audiocpp EXCLUDE_FROM_ALL)
+add_executable(pkm-natural main.cpp loader.cpp ${AUDIOCPP}/src/capi/audiocpp.cpp)
+target_include_directories(pkm-natural PRIVATE ${AUDIOCPP}/include ${CMAKE_BINARY_DIR}/audiocpp/generated)
+target_compile_definitions(pkm-natural PRIVATE AUDIOCPP_VERSION_STRING="${AUDIOCPP_VERSION}")
+target_include_directories(pkm-natural PRIVATE ${Vulkan_INCLUDE_DIR})
+target_link_libraries(pkm-natural PRIVATE engine_runtime ggml)

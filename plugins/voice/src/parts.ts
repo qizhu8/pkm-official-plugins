@@ -12,7 +12,7 @@ import type { Lang } from "./core/language.js";
 import type { Paths } from "./engine/main.js";
 
 export interface PartFile { name: string; url: string; bytes: number; sha256: string; /** A package (.tgz): these files are taken out of it, the package itself is not kept. */ unpack?: RegExp }
-export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "tts" | "supertonic"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
+export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "tts" | "supertonic" | "natural" | "qwen3tts" | "voxcpm2"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
 
 const hf = (repo: string, revision: string) => (name: string, bytes: number, sha256: string, from = name): PartFile => ({ name, bytes, sha256, url: `https://huggingface.co/${repo}/resolve/${revision}/${from}` });
 const RUNTIME = "2.0.4";
@@ -24,6 +24,12 @@ const RUNTIMES: Record<string, [bytes: number, sha256: string]> = {
   "darwin-arm64": [10_822_267, "a282cf279c5e437dc66646508952131da7f98c791bdd7c73f7031dcc406c1be0"],
   "darwin-x64": [12_045_255, "59357df99ecbb1ce6a665fd6e848ef8c73336e7c934e8b0078b64dbe2f5df05f"],
 };
+/** Our own build of audio.cpp for the graphics card (`native/`), from this repository. */
+const NATURAL: Record<string, [bytes: number, sha256: string]> = {
+  "linux-x64": [13_878_353, "29e8e553f052b24e791a4066a52f24721f2c80655229673860c1200c0dcda914"],
+  "win-x64": [13_894_758, "0a70cbe15458f39214a7bfc9175803bcb48385025a1814c3bc0209f722a58231"],
+};
+export const NATURAL_VERSION = "1";
 const asr = hf("csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", "ce812cc05d858539a68dd42e86f4fd7a9ce1acf0");
 const sensevoice = hf("csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", "2365baeacb507f821a0c8120fcee3d484dba7a07");
 const parakeet = hf("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "1b9656b62082e659d631466eedad15e7fa75b2e0");
@@ -31,11 +37,12 @@ const supertonic = hf("csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
 const silero = hf("onnx-community/silero-vad", "e71cae966052b992a7eca6b17738916ce0eca4ec");
 const matcha = hf("csukuangfj/matcha-icefall-zh-en", "fbe59d77057428c32111d5f3ea4ed67a7d440c61");
 const vocoder = hf("csukuangfj/sherpa-onnx-vocoders", "ba83e216a24b2b756cccd01291cbd9953ba46079");
+const gguf = hf("audio-cpp/audio.cpp-gguf", "b0cc520b36ebcf0434a97184224a670677379895");
 const words = hf("csukuangfj/kokoro-multi-lang-v1_1", "ab6064781289267ddf04cba00aeb701911449da0");
 
 export const platformOf = (platform = process.platform, arch = process.arch) => `${platform === "win32" ? "win" : platform}-${arch}`;
 export function catalog(platform = platformOf()): Part[] {
-  const runtime = RUNTIMES[platform];
+  const runtime = RUNTIMES[platform], natural = NATURAL[platform];
   return [
     ...(runtime ? [{ id: "runtime" as const, version: `${RUNTIME}-${platform}`, name: `sherpa-onnx ${RUNTIME}`, licence: "Apache-2.0", source: "https://github.com/k2-fsa/sherpa-onnx",
       files: [{ name: "runtime.tgz", url: `https://registry.npmjs.org/sherpa-onnx-${platform}/-/sherpa-onnx-${platform}-${RUNTIME}.tgz`, bytes: runtime[0], sha256: runtime[1], unpack: /\.(?:node|dll|so|dylib)$/ }] }] : []),
@@ -66,6 +73,13 @@ export function catalog(platform = platformOf()): Part[] {
       supertonic("tts.json", 8_253, "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"),
       supertonic("unicode_indexer.bin", 262_144, "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"),
       supertonic("voice.bin", 517_168, "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8")] },
+    ...(natural ? [{ id: "natural" as const, version: `${NATURAL_VERSION}-${platform}`, name: "audio.cpp 0.9.9, built by PKM", licence: "Apache-2.0", source: "https://github.com/0xShug0/audio.cpp",
+      files: [{ name: "natural.tgz", url: `https://raw.githubusercontent.com/qizhu8/pkm-official-plugins/main/binaries/pkm-natural-${NATURAL_VERSION}-${platform}.tgz`, bytes: natural[0], sha256: natural[1], unpack: /pkm-natural(?:\.exe)?$|LICENSE/ }] },
+    // Never the 4-bit file of this model: it did not stop at the end of a sentence (35 s for 7 s).
+    { id: "qwen3tts" as const, version: "1.7b-q8-2026-12-24", name: "Qwen3-TTS 1.7B CustomVoice (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", files: [
+      gguf("model.gguf", 2_817_055_200, "c8ac3f94b6e73f137c0e7ecc9270bc8faec7a476ff799b87e48844d1d0987ac3", "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf")] },
+    { id: "voxcpm2" as const, version: "q8-2026-12-24", name: "VoxCPM2 (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/openbmb/VoxCPM2", files: [
+      gguf("model.gguf", 2_955_007_488, "8df1faf274e1bdeedef1fd9ddd6aba6632536f66f2e080991d2352af35ceef72", "VoxCPM2-GGUF/voxcpm2-q8_0.gguf")] }] : []),
     { id: "vad", version: "silero-5", name: "Silero VAD", licence: "MIT", source: "https://github.com/snakers4/silero-vad", files: [
       silero("model.onnx", 2_243_022, "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808", "onnx/model.onnx")] },
   ];
@@ -73,12 +87,14 @@ export function catalog(platform = platformOf()): Part[] {
 export type Use = "voice" | "listen";
 /** A model the user can choose. The first of each use is the default. */
 export interface Model {
-  id: "x-asr" | "sense-voice" | "parakeet" | "matcha" | "supertonic"; use: Use;
+  id: "x-asr" | "sense-voice" | "parakeet" | "matcha" | "supertonic" | "qwen3-tts" | "voxcpm2"; use: Use;
   /** What it understands or speaks, the most asked for first. */
   languages: Lang[];
   part: Part["id"]; by: string; licenceUrl: string;
   /** The licence limits what it may be used for, and whoever passes it on has to say so: shown before the download. */
   limits?: boolean;
+  /** Runs on a graphics card, in our program: what it needs there, and its fixed settings. */
+  card?: { family: string; /** Memory of the card, measured. */ needMb: number; options: Record<string, string>; session?: Record<string, string> };
 }
 export const MODELS: readonly Model[] = [
   { id: "x-asr", use: "listen", part: "asr", languages: ["zh", "en"], by: "X-ASR", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
@@ -88,17 +104,31 @@ export const MODELS: readonly Model[] = [
   { id: "matcha", use: "voice", part: "tts", languages: ["zh", "en"], by: "dengcunqin", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
   { id: "supertonic", use: "voice", part: "supertonic", by: "Supertone", licenceUrl: "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE", limits: true,
     languages: ["ja", "ko", "fr", "es", "de", "en", "it", "pt", "ru", "ar", "hi", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "tr", "vi", "id"] },
+  { id: "qwen3-tts", use: "voice", part: "qwen3tts", by: "Qwen, Alibaba Group", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"],
+    card: { family: "qwen3_tts", needMb: 2600, options: {} } },
+  { id: "voxcpm2", use: "voice", part: "voxcpm2", by: "OpenBMB", licenceUrl: "https://huggingface.co/openbmb/VoxCPM2#limitations", limits: true, languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"],
+    card: { family: "voxcpm2", needMb: 4000, options: { retry_badcase: "false" } } },
 ];
+/** The models there are for this kind of computer. */
+export const offered = (platform = platformOf()) => { const parts = catalog(platform); return MODELS.filter(m => parts.some(p => p.id === m.part)); };
 export const modelOf = (id: unknown) => MODELS.find(m => m.id === id);
-export const partsOf = (m: Model, platform = platformOf()) => catalog(platform).filter(p => p.id === "runtime" || p.id === m.part || m.use === "listen" && p.id === "vad");
+export const partsOf = (m: Model, platform = platformOf()) => catalog(platform).filter(p => m.card ? p.id === "natural" || p.id === m.part : p.id === "runtime" || p.id === m.part || m.use === "listen" && p.id === "vad");
 /** Whether there is a runtime for this kind of computer at all. */
 export const possible = (platform = platformOf()) => catalog(platform).some(p => p.id === "runtime");
 /** Where the parts are, when all are there. */
 export function pathsFor(ctx: PluginContext, m: Model): Paths | null {
   const parts = partsOf(m), at = (id: Part["id"]) => folderOf(ctx, parts.find(p => p.id === id)!);
-  if (!possible() || !parts.every(p => installed(ctx, p))) return null;
+  if (m.card || !possible() || !parts.every(p => installed(ctx, p))) return null;
   return m.use === "voice" ? { runtime: at("runtime"), tts: { kind: m.id as "matcha", dir: at(m.part) } } : { runtime: at("runtime"), vad: at("vad"), asr: { kind: m.id as "x-asr", dir: at(m.part) } };
 }
+/** The program and the weights of a voice for the graphics card, when both are there. */
+export function naturalFor(ctx: PluginContext, m: Model): { program: string; model: string } | null {
+  const parts = partsOf(m), own = parts.find(p => p.id === m.part), program = parts.find(p => p.id === "natural");
+  return m.card && own && program && installed(ctx, own) && installed(ctx, program) ? { program: programIn(ctx, program), model: path.join(folderOf(ctx, own), "model.gguf") } : null;
+}
+export const programIn = (ctx: PluginContext, program: Part) => path.join(folderOf(ctx, program), process.platform === "win32" ? "pkm-natural.exe" : "pkm-natural");
+/** Whether everything of this model is there. */
+export const complete = (ctx: PluginContext, m: Model) => m.card ? !!naturalFor(ctx, m) : !!pathsFor(ctx, m);
 export const bytesOf = (parts: Part[]) => parts.reduce((n, p) => n + p.files.reduce((m, f) => m + f.bytes, 0), 0);
 export const mb = (bytes: number) => Math.round(bytes / 1e6);
 
@@ -145,19 +175,29 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
     fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
     try {
       for (const file of part.files) {
-        const response = await get(file.url, { signal, redirect: "follow" });
-        // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
-        if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
-        if (!response.ok || !response.body) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
         const to = path.join(stage, file.name), out = fs.openSync(to, "w", 0o600), hash = createHash("sha256");
         let size = 0;
         try {
-          for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-            signal.throwIfAborted();
-            size += chunk.byteLength; done += chunk.byteLength;
-            if (size > file.bytes) break;
-            hash.update(chunk); fs.writeSync(out, chunk);
-            report(done, total);
+          // A file of some GB: when the connection breaks, it goes on from there instead of from the beginning.
+          for (let tries = 0; ;) {
+            try {
+              const response = await get(file.url, { signal, redirect: "follow", ...(size ? { headers: { Range: `bytes=${size}-` } } : {}) });
+              // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
+              if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
+              if (!response.ok || !response.body || size && response.status !== 206) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
+              for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+                signal.throwIfAborted();
+                size += chunk.byteLength; done += chunk.byteLength; tries = 0;
+                if (size > file.bytes) break;
+                hash.update(chunk); fs.writeSync(out, chunk);
+                report(done, total);
+              }
+              break;
+            } catch (error) {
+              const code = (error as { code?: string }).code ?? "";
+              if (signal.aborted || !size || size >= file.bytes || ["BLOCKED", "HTTP", "ENOSPC"].includes(code) || ++tries > 5) throw error;
+              await new Promise(r => setTimeout(r, 1000 * tries));
+            }
           }
         } finally { fs.closeSync(out); }
         if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw Object.assign(new Error(`${file.name} is not the published file. It was thrown away.`), { code: "DAMAGED" });
@@ -181,7 +221,7 @@ function sweep(ctx: PluginContext, parts: Part[]) {
 }
 /** Removes what only this model needs. */
 export async function remove(ctx: PluginContext, m: Model): Promise<void> {
-  const others = MODELS.filter(x => x !== m && pathsFor(ctx, x)).flatMap(x => partsOf(x).map(p => p.id));
+  const others = MODELS.filter(x => x !== m && complete(ctx, x)).flatMap(x => partsOf(x).map(p => p.id));
   for (const part of partsOf(m)) {
     if (others.includes(part.id)) continue;
     const folder = folderOf(ctx, part);

@@ -2,6 +2,8 @@
  * What is read aloud: the public prose of an answer, sentence by sentence while it is written. Never code, tables,
  * addresses or markup. `Sentences` takes the text as it streams in and gives back complete sentences.
  */
+import { weigh } from "./language.js";
+
 export interface Spoken { text: string; /** Something here is only in the written text. */ skipped: boolean; /** What was left out as a whole. */ what?: "code" | "table" | "formula" }
 
 const CJK = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/;
@@ -92,4 +94,13 @@ export class Sentences {
       out.push(spoken);
     }
   }
+}
+
+/** A long sentence in parts, at its commas: the first is heard while the next is made. */
+export function clauses(text: string, max = 40, first = 16): string[] {
+  const out: string[] = [];
+  let now = "";
+  for (const c of text.split(/(?<=[,;:]\s)|(?<=[、，；：،])/)) { if (now && weigh(now + c) > (out.length ? max : first)) { out.push(now.trim()); now = ""; } now += c; }
+  if (now.trim()) out.push(now.trim());
+  return out;
 }

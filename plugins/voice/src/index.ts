@@ -7,6 +7,7 @@
  * `pkm.voice` v1: `announce` for other plugins (after the user's yes, once for each), the rest for the user only.
  */
 import { definePlugin, isLocalUser, PkmCallError, SetupError, setupProvider, type CallInfo, type Localized, type PkmEvent, type PluginContext } from "@pkm/sdk";
+import fs from "node:fs";
 import path from "node:path";
 import { Announcer, type Output, type Speech, within } from "./core/announcer.js";
 import { cut, type Item, type Kind, secret, toRead } from "./core/brief.js";
@@ -18,9 +19,12 @@ import type { CallTools } from "./call.js";
 import { Engine } from "./engine/client.js";
 import { actsUnasked, ChatCallee, nameOf, RoomCallee, type Member, type Target } from "./minds.js";
 import { Here, type Machine, machines, OtherMachine, Windows } from "./outputs.js";
-import { bytesOf, catalog, install, installed, mb, type Model, modelOf, MODELS, partsOf, pathsFor, possible, remove, type Use } from "./parts.js";
+import { ask, permitted, type Verdict } from "./natural/card.js";
+import { fromAdpcm } from "./natural/shape.js";
+import { type Left, NaturalVoice, type Times, type Why } from "./natural/voice.js";
+import { bytesOf, catalog, complete, install, installed, mb, type Model, modelOf, MODELS, naturalFor, offered, type Part, partsOf, pathsFor, possible, programIn, remove, type Use } from "./parts.js";
 import { Sources } from "./sources.js";
-import { LocalVoice, MacHost, NoVoice, type Player, type Voice, type VoiceInfo, WindowsHost } from "./voices.js";
+import { leveler, LocalVoice, MacHost, NoVoice, type Player, type Voice, type VoiceInfo, WindowsHost } from "./voices.js";
 import { fromWav, louder, msOf, resample, toWav, type Pcm } from "./wav.js";
 
 export interface Settings {
@@ -32,12 +36,14 @@ export interface Settings {
   offered?: boolean;
   /** Since 0.3.0-beta.2 all voices are equally loud and 60 % is where one begins. */
   leveled: boolean;
+  /** The person who speaks, of the natural voices that have several. */
+  speakers?: Partial<Record<Model["id"], string>>;
 }
 const DEFAULTS: Settings = { on: false, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, leveled: true, voice: "auto", listen: "x-asr", where: "auto", chats: [] };
 interface Source { id: string; label: string; state: "pending" | "allowed" | "blocked"; approval?: string }
 const PER_MINUTE = 6;
 
-export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; /** Pretend engines, by model: these count as installed. */ engines?: Partial<Record<Model["id"], Engine>>; takeBackMs?: number; holdMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
+export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) | null; /** Pretend engines, by model: these count as installed. */ engines?: Partial<Record<Model["id"], Engine>>; /** A pretend program for the graphics card, and shorter times. */ natural?: { models: Array<Model["id"]>; program: string; assets?: string; times?: Partial<Times>; idle?: { idle: number; watch: number } }; takeBackMs?: number; holdMs?: number; fetch?: typeof fetch; machines?: () => Promise<Machine[]>; joinMs?: number; windowTimes?: { take: number; start: number; silent: number } }
 let options: Options = {};
 /** For tests. */
 export const useOptions = (o: Options) => { options = o; };
@@ -56,6 +62,10 @@ export { pauseFor, TURN, TurnTaker } from "./core/turns.js";
 export { Listener, tidy, WINDOW } from "./engine/listen.js";
 export { ChatCallee, RoomCallee } from "./minds.js";
 export { Here, OtherMachine, Windows } from "./outputs.js";
+export { judge, parseSmi, together } from "./natural/card.js";
+export { about, fromAdpcm, longest, Stretch, toAdpcm, Trim } from "./natural/shape.js";
+export { SPEAKERS } from "./natural/speakers.js";
+export { NaturalVoice, rest } from "./natural/voice.js";
 export { bytesOf, catalog, install, modelOf, MODELS, partsOf, remove, untar } from "./parts.js";
 export { LocalVoice, MacHost, NoVoice, pick, WindowsHost } from "./voices.js";
 export { Leveler, limit, loudness, TARGET } from "./level.js";
@@ -67,12 +77,13 @@ export class Service {
   private readonly recent = new Map<string, number[]>();
   readonly host: (Voice & Player) | null;
   /** The voices that can be downloaded. */
-  readonly locals: LocalVoice[];
+  readonly locals: Array<LocalVoice | NaturalVoice>;
   /** The recognizers, each in a process of its own, only during a call or a `transcribe`. */
   private readonly ears = new Map<Model["id"], Engine>();
   /** Languages of the last thing said that nobody here speaks. */
   private missing: Lang[] = [];
   readonly calls: Calls;
+  private get assets() { return options.natural?.assets ?? path.join(this.ctx.pluginDir, "assets"); }
   readonly windows: Windows;
   readonly announcer: Announcer;
   readonly events: Sources;
@@ -86,12 +97,14 @@ export class Service {
     const platform = options.platform ?? process.platform, dist = path.join(ctx.pluginDir, "dist");
     this.host = options.host !== undefined ? options.host : platform === "win32" ? new WindowsHost(path.join(dist, "voice.ps1")) : platform === "darwin" ? new MacHost(path.join(ctx.dataDir, "now")) : null;
     const engine = (m: Model) => options.engines?.[m.id] ?? new Engine(path.join(dist, "engine.js"), () => pathsFor(ctx, m), line => ctx.log.warn(line));
-    this.locals = MODELS.filter(m => m.use === "voice").map(m => new LocalVoice(m, engine(m)));
+    this.locals = offered().filter(m => m.use === "voice").map(m => m.card
+      ? new NaturalVoice(m, ctx, () => options.natural ? { program: options.natural.program, model: "model.gguf" } : naturalFor(ctx, m), this.assets, leveler, () => this.settings.speakers?.[m.id], options.natural?.times, options.natural?.idle)
+      : new LocalVoice(m, engine(m)));
     for (const m of MODELS) if (m.use === "listen") this.ears.set(m.id, engine(m));
     this.calls = new Calls(ctx, { tools: () => this.callTools(), voiceReady: () => this.canSpeak(), hear: pcm => this.hear(pcm), warm: () => this.warm(), takeBackMs: options.takeBackMs, holdMs: options.holdMs });
     const first = (ms: number) => { this.firstSoundMs = Math.round(ms); };
     this.windows = new Windows((topic, payload) => void ctx.publish(topic, payload, { durable: false }).catch(() => undefined),
-      { can: lang => !!this.localFor(lang), wav: async (text, lang) => toWav(await this.localFor(lang)!.speak(text, { speed: this.settings.speed, lang })).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
+      { can: lang => !!this.preview || !!this.localFor(lang), wav: async (text, lang) => toWav(this.preview?.text === text ? await this.preview.make() : await this.whole(this.localFor(lang)!, text, lang, this.settings.speed)).toString("base64"), missing: lang => this.lacks(lang), speed: () => this.settings.speed, volume: () => this.settings.volume }, options.windowTimes, first);
     this.announcer = new Announcer({
       manners: () => this.settings, outputs: s => this.outputs(s, first), inCall: async () => this.calls.active ? true : this.host ? this.host.micInUse() : null, joinMs: options.joinMs,
       changed: () => void ctx.publish("voice.state", {}, { durable: false }).catch(() => undefined),
@@ -126,7 +139,26 @@ export class Service {
   }
 
   // ---- models -------------------------------------------------------------------------------------------------------
-  has(m: Model) { return options.engines ? !!options.engines[m.id] : !!pathsFor(this.ctx, m); }
+  has(m: Model) { return m.card && options.natural ? options.natural.models.includes(m.id) : options.engines ? !!options.engines[m.id] : complete(this.ctx, m); }
+  natural(id: unknown): NaturalVoice | null { const v = this.locals.find(x => x.model.id === id); return v instanceof NaturalVoice ? v : null; }
+  /** What has to be there for this model. A voice for the graphics card needs one that can take its place at any moment. */
+  partsFor(m: Model): Part[] {
+    const spare = m.card && !this.host && !this.locals.some(v => v instanceof LocalVoice && this.has(v.model));
+    return spare ? [...partsOf(m), ...partsOf(modelOf("matcha")!)] : partsOf(m);
+  }
+  /** Is there a graphics card for this voice? `click`: the user just asked for it, which is his yes to use the card. */
+  async card(m: Model, click = false): Promise<Verdict> {
+    if (click && !(await permitted(this.ctx)).granted) await ask(this.ctx);
+    // The other natural voice may be sitting on the card.
+    for (const v of this.locals) if (v instanceof NaturalVoice && v.model !== m) await v.stop();
+    const program = options.natural?.program ?? catalog().filter(p => p.id === "natural" && installed(this.ctx, p)).map(p => programIn(this.ctx, p))[0];
+    return this.natural(m.id)!.engine.look(m.card!.needMb, program);
+  }
+  private cardThere: { at: number; there: boolean } | null = null;
+  private async anyCard() {
+    if (!this.cardThere || Date.now() - this.cardThere.at > 60_000) this.cardThere = { at: Date.now(), there: (await permitted(this.ctx)).available };
+    return this.cardThere.there;
+  }
   /** The recognizer in use: the chosen one, else one that is there. */
   private listening(): Model | null { const all = MODELS.filter(m => m.use === "listen" && this.has(m) && m !== this.leaving); return all.find(m => m.id === this.settings.listen) ?? all[0] ?? null; }
   ear(): Engine | null { const m = this.listening(); return m && this.ears.get(m.id)!; }
@@ -137,17 +169,21 @@ export class Service {
   private speaking(): string | null { const all = this.voicesHere(); return all[0] && (all[0].model.id === this.settings.voice || !this.host) ? all[0].model.id : this.host ? "system" : null; }
   /** Both lists for the page: what can be chosen, what is there, what is in use. */
   async models() {
-    const listening = this.listening()?.id, speaking = this.speaking(), parts = catalog();
-    const row = (m: Model) => { const own = parts.find(p => p.id === m.part)!, needed = partsOf(m), missing = needed.filter(p => !installed(this.ctx, p)), have = this.has(m);
-      return { id: m.id, use: m.use, languages: m.languages, installed: have, inUse: m.id === (m.use === "listen" ? listening : speaking), bytes: bytesOf(missing), megabytes: mb(bytesOf(have ? [own] : missing)), name: own.name, by: m.by, licence: own.licence, licenceUrl: m.licenceUrl, source: own.source, limits: m.limits === true }; };
+    const listening = this.listening()?.id, speaking = this.speaking(), parts = catalog(), cards = await this.anyCard();
+    const row = (m: Model) => { const own = parts.find(p => p.id === m.part)!, needed = this.partsFor(m), missing = needed.filter(p => !installed(this.ctx, p)), have = this.has(m);
+      return { id: m.id, use: m.use, languages: m.languages, installed: have, inUse: m.id === (m.use === "listen" ? listening : speaking), bytes: bytesOf(missing), megabytes: mb(bytesOf(have ? [own] : missing)), name: own.name, by: m.by, licence: own.licence, licenceUrl: m.licenceUrl, source: own.source, limits: m.limits === true,
+        ...(m.card ? { card: { there: cards, needGb: gb(m.card.needMb) }, speakers: this.natural(m.id)!.speakers.map(({ id, name, sounds }) => ({ id, name, sounds })), speaker: this.natural(m.id)!.chosen().id } : {}) }; };
     const host = this.host && await this.host.voices().catch(error => { this.hostFails(error); return []; });
-    return { possible: possible(), offer: !this.settings.on && !this.settings.offered && !!speaking && (speaking !== "system" || !!host?.length), system: host ? { languages: [...new Set(host.flatMap(v => v.langs.map(codeOf)))], inUse: speaking === "system", problem: this.hostProblem } : null, models: MODELS.map(row) };
+    return { possible: possible(), offer: !this.settings.on && !this.settings.offered && !!speaking && (speaking !== "system" || !!host?.length), system: host ? { languages: [...new Set(host.flatMap(v => v.langs.map(codeOf)))], inUse: speaking === "system", problem: this.hostProblem } : null, models: offered().map(row) };
   }
   /** Use this model from now on, also in a running call. */
   async choose(id: Model["id"] | "system") {
     const m = modelOf(id);
     if (id !== "system" && (!m || !this.has(m))) throw new PkmCallError("failed", "This model is not here.", "not-installed");
-    const before = this.listening();
+    const before = this.listening(), voice = this.natural(id);
+    voice?.again(); this.fallback = null;
+    // Only one natural voice may be on the card.
+    for (const v of this.locals) if (m?.use !== "listen" && v instanceof NaturalVoice && v !== voice) void v.stop();
     this.settings = m?.use === "listen" ? { ...this.settings, listen: m.id } : { ...this.settings, voice: id };
     await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] });
     // A voice changes with the next sentence by itself; a page that had none is told.
@@ -163,6 +199,7 @@ export class Service {
       await this.calls.active?.renew();
       await (m.use === "listen" ? this.ears.get(m.id)! : this.locals.find(v => v.model === m)!.engine).stop();
       await remove(this.ctx, m);
+      if (m.card) for (const f of fs.readdirSync(path.join(this.ctx.dataDir, "voice"))) if (f.startsWith(`compiled-${m.card.family}-`)) fs.rmSync(path.join(this.ctx.dataDir, "voice", f), { force: true });
       this.leaving = null;
       this.changed();
     } catch (error) { this.leaving = null; await this.renew(); throw error; }
@@ -183,8 +220,31 @@ export class Service {
   /** The same voices as for announcements; the sound goes to the call page, where the user talks. */
   private callTools(): CallTools {
     return { ear: () => this.ear(), voice: {
-      speak: async (text, lang, group, on) => { const v = await this.voiceFor(lang), speed = this.settings.speed, out = (s: Pcm) => on(louder(s, this.settings.volume).pcm, s.rate); if (v instanceof LocalVoice) return v.stream(text, group, { speed, lang }, (pcm, rate) => out({ pcm, rate })); out(await v.speak(text, { speed, lang })); },
-      hush: group => { for (const v of this.locals) v.engine.hush(group); }, ready: () => this.canSpeak() } };
+      speak: async (text, lang, group, on) => {
+        let v = await this.voiceFor(lang);
+        const speed = this.settings.speed, out = (s: Pcm) => on(louder(s, this.settings.volume).pcm, s.rate);
+        if (v instanceof NaturalVoice) {
+          const left = await v.stream(text, group, { speed, lang }, (pcm, rate) => out({ pcm, rate }));
+          if (!left) return void (this.fallback = null);
+          v = await this.instead(left, lang); text = left.text;
+        }
+        if (v instanceof LocalVoice) return v.stream(text, group, { speed, lang }, (pcm, rate) => out({ pcm, rate })); out(await v.speak(text, { speed, lang }));
+      },
+      hush: group => { for (const v of this.locals) v.engine.hush(group); }, ready: () => this.canSpeak(), warm: () => { const v = this.speaking() !== "system" ? this.voicesHere()[0] : null; if (v instanceof NaturalVoice && !v.off) void v.engine.start().catch(() => undefined); } } };
+  }
+  /** Why another voice speaks than the chosen one: shown in Settings and, once, in the call. */
+  private fallback: Why | null = null;
+  /** The voice from before, for what the natural one could not say in time. */
+  private async instead(left: Left, lang: Lang): Promise<Voice> {
+    if (left.why !== "cold" && this.fallback !== left.why) { this.fallback = left.why; this.ctx.log.info?.(`the natural voice cannot speak now (${left.why}): the other one does`); this.calls.active?.otherVoice(); this.changed(); }
+    return this.voiceFor(lang, true);
+  }
+  /** One sentence with this voice, or with the one from before. */
+  private async whole(v: Voice, text: string, lang: Lang, speed: number, voice?: string): Promise<Pcm> {
+    if (!(v instanceof NaturalVoice)) return v.speak(text, { speed, lang, voice });
+    const r = await v.whole(text, { speed, lang, speaker: voice?.split("/")[1] });
+    if (!("why" in r)) { this.fallback = null; return r; }
+    return (await this.instead(r, lang)).speak(text, { speed, lang });
   }
   private async canSpeak() { return (await this.voices()).length > 0; }
   /** The user opened the page: the models take two seconds to load. */
@@ -234,10 +294,10 @@ export class Service {
 
   // ---- the voice ---------------------------------------------------------------------------------------------------
   /** The voice for a language here: the one that is asked first, else another that speaks it, else one that speaks a language much like it. */
-  private async voiceFor(lang: Lang): Promise<Voice> {
-    const here = this.voicesHere(), all: Array<{ voice: Voice; langs: string[] }> = here.map(v => ({ voice: v, langs: v.model.languages }));
+  private async voiceFor(lang: Lang, plain = false): Promise<Voice> {
+    const here = this.voicesHere().filter(v => !plain || v instanceof LocalVoice), all: Array<{ voice: Voice; langs: string[] }> = here.map(v => ({ voice: v, langs: v.model.languages }));
     if (this.host) {
-      try { const own = { voice: this.host as Voice, langs: (await this.host.voices()).flatMap(v => v.langs) }; all.splice(this.speaking() === "system" ? 0 : 1, 0, own); this.hostProblem = null; } catch (error) { this.hostFails(error); }
+      try { const own = { voice: this.host as Voice, langs: (await this.host.voices()).flatMap(v => v.langs) }; all.splice(this.speaking() === "system" || here[0]?.model.id !== this.settings.voice ? 0 : 1, 0, own); this.hostProblem = null; } catch (error) { this.hostFails(error); }
     }
     if (!all.length) throw new PkmCallError("failed", "No voice is set up on this computer. Get one in Settings › Voice.", "needs-setup");
     const fit = (n: number) => all.find(v => speaksLanguage(v.langs, lang) === n)?.voice, voice = fit(2) ?? fit(1);
@@ -245,9 +305,10 @@ export class Service {
     return voice;
   }
   async synth(text: string, lang: Lang, speed = this.settings.speed, voice?: string): Promise<Pcm> {
-    const named = this.voicesHere().find(v => v.model.id === voice || voice === "local" && v.model.id === "matcha");
-    if (named && speaksLanguage(named.model.languages, lang)) return named.speak(text, { speed, lang });
-    return (await this.voiceFor(lang)).speak(text, { speed, lang, voice });
+    if (this.preview?.text === text) return this.preview.make();
+    const named = this.voicesHere().find(v => v.model.id === voice?.split("/")[0] || voice === "local" && v.model.id === "matcha");
+    if (named && speaksLanguage(named.model.languages, lang)) return this.whole(named, text, lang, speed, voice);
+    return this.whole(await this.voiceFor(lang), text, lang, speed, voice);
   }
   async voices(): Promise<VoiceInfo[]> { return [...this.host ? await this.host.voices().catch(() => []) : [], ...(await Promise.all(this.voicesHere().map(v => v.voices()))).flat()]; }
 
@@ -259,6 +320,8 @@ export class Service {
   private async outputs(speech: Speech, first: (ms: number) => void): Promise<Output[]> {
     this.missing = [];
     const here = this.host ? [new Here(this.host, { speak: (t, lang) => this.synth(t, lang), volume: () => this.settings.volume, missing: lang => this.lacks(lang) }, first)] : [], where = this.settings.where;
+    // How a voice of this PKM sounds: the voice of another computer would be no answer.
+    if (speech.own) return speech.window ? [this.windows, ...here] : [...here, this.windows];
     // The button was pressed in a window: the user is there.
     if (speech.window) return [this.windows, ...here];
     if (where === "here") return here;
@@ -377,8 +440,36 @@ export class Service {
     const ended = await this.announcer.read([phrase("loud", lang)], lang, window ? { window } : {});
     return { ended, where: this.announcer.lastWhere };
   }
+  /** While this sentence is said, its sound comes from here. */
+  private preview: { text: string; make(): Promise<Pcm> } | null = null;
+  /** "Hear it": a speaker of a natural voice; before the download, a recording the model made. */
+  async hearVoice(p: Record<string, unknown>) {
+    const m = modelOf(p.id), v = m && this.natural(m.id);
+    if (!v) throw new PkmCallError("failed", "There is no such voice.", "invalid");
+    if (this.calls.active || await this.host?.micInUse()) return { hint: "call" };
+    const there = this.has(m), ui = this.uiLang() ?? "en", lang = there ? speaksLanguage(m.languages, ui) ? ui : "en" : ui === "zh" ? "zh" : "en", text = there ? phrase("hello", lang) : SAMPLE[lang];
+    let sound: Promise<Pcm> | null = null, why: Why | null = null;
+    const make = async (): Promise<Pcm> => {
+      if (!there) return { pcm: fromAdpcm(fs.readFileSync(path.join(this.assets, `sample-${m.id}-${lang}.adpcm`))), rate: 24_000 };
+      v.again();
+      const r = await v.whole(text, { speed: this.settings.speed, lang, speaker: str(p.speaker, 40) });
+      if ("why" in r) { why = r.why; throw new Error(r.why); }
+      return r;
+    }, mine = { text, make: () => sound ??= make() };
+    this.announcer.stop();
+    this.preview = mine;
+    try { const ended = await this.announcer.read([text], lang, { own: true, ...(str(p.window, 60) ? { window: str(p.window, 60) } : {}) }); return { ended, ...(why ? { why } : {}) }; } finally { if (this.preview === mine) this.preview = null; }
+  }
+  async chooseSpeaker(p: Record<string, unknown>) {
+    const v = this.natural(p.id);
+    if (!v?.speakers.some(s => s.id === p.speaker)) throw new PkmCallError("failed", "There is no such voice.", "invalid");
+    this.settings = { ...this.settings, speakers: { ...this.settings.speakers, [v.model.id]: String(p.speaker) } };
+    await this.ctx.store.commit({ changes: [{ key: "settings", value: this.settings }] });
+    this.changed();
+  }
   async state() {
     return {
+      fallback: this.fallback,
       settings: this.settings, now: this.announcer.now, problem: this.announcer.problem, needsClick: this.windows.needsClick,
       ...await this.models(), here: this.host ? { problem: this.hostProblem } : null, noVoice: this.missing,
       call: this.callState(), machines: await this.machines(), sources: this.sources.map(({ id, label, state }) => ({ id, label, state })),
@@ -392,6 +483,19 @@ export class Service {
   async dispose() { this.announcer.silence(); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values()].map(e => e.stop())]); }
 }
 
+const gb = (mb: number) => Math.ceil((mb + 400) / 1024);
+/** What the recordings in `assets/` say. */
+export const SAMPLE: Record<string, string> = { zh: "你好，我是 PKM。今天想聊点什么？", en: "Hi, this is PKM. What shall we talk about?" };
+/** Why a natural voice cannot be used here, in one sentence. */
+export function cardWords(why: Why, v?: Verdict): [en: string, zh: string] {
+  const need = Math.ceil((v?.needMb ?? 0) / 1024), have = Math.floor((v?.haveMb ?? 0) / 1024);
+  return why === "none" ? [`This voice needs a graphics card with at least ${need} GB of memory of its own. This computer has none that PKM can use.`, `这个声音需要一块至少有 ${need} GB 显存的独立显卡。这台电脑上没有 PKM 能用的显卡。`]
+    : why === "small" ? [`This voice needs a graphics card with at least ${need} GB of memory. The one here has ${have} GB.`, `这个声音需要显存至少 ${need} GB 的显卡，这台电脑的显卡只有 ${have} GB。`]
+    : why === "full" ? [`The memory of the graphics card is in use: ${need} GB are needed, ${have} GB are free. Close the program that uses it, then try again.`, `显存被占用了：需要 ${need} GB，现在只剩 ${have} GB。请关闭占用显卡的程序再试。`]
+    : why === "busy" ? ["Another program is using the graphics card. Try again when it is finished.", "显卡正被别的程序使用，等它用完再试。"]
+    : why === "slow" ? ["This graphics card is too slow for this voice: it would stutter. PKM keeps the voice you have.", "这块显卡跑不动这个声音，说话会卡顿。PKM 继续用你原来的声音。"]
+    : ["This voice does not run on this graphics card. PKM keeps the voice you have. A newer driver for the card may help.", "这个声音在这块显卡上运行不了。PKM 继续用你原来的声音。更新显卡驱动也许有用。"];
+}
 const services = new Map<string, Service>();
 export async function serviceOf(ctx: PluginContext): Promise<Service> {
   let s = services.get(ctx.dataDir);
@@ -427,27 +531,41 @@ const bytesIn = async (stream: AsyncIterable<Uint8Array>) => { const parts: Uint
 const fetches = new Map<string, { choice: Model["id"]; failed?: Localized }>(), fetchKey = (ctx: PluginContext, use: string) => `${ctx.dataDir}|${use}`;
 /** One step of Set up: a model of the list. What was fetched is used at once. */
 const step = (use: Use, have: Localized): Parameters<typeof setupProvider>[0][string] => {
-  const missing = (ctx: PluginContext, id: unknown) => { const m = modelOf(id); return m?.use === use ? partsOf(m).filter(p => !installed(ctx, p)) : []; };
+  const missing = async (ctx: PluginContext, id: unknown) => { const m = offered().find(x => x.id === id); return m?.use === use ? (await serviceOf(ctx)).partsFor(m).filter(p => !installed(ctx, p)) : []; };
+  const refuse = (why: Why, v?: Verdict) => { const [en, zh] = cardWords(why, v); return Object.assign(new SetupError(en, undefined, "card", L(en, zh)), { words: [en, zh] as [string, string] }); };
   return {
     async check(ctx) {
       if (!possible()) return { done: false, problem: { message: L("There is none for this kind of computer.", "这种电脑没有可用的版本。") } };
-      const s = await serviceOf(ctx), now = (await s.models()).models.filter(m => m.use === use), declared = ctx.manifest.setup?.steps?.find(x => x.id === use)?.choices ?? [];
-      return { done: now.some(m => m.installed), ...(now.some(m => m.installed) ? { detail: have } : {}), choice: now.find(m => m.inUse)?.id ?? null, choices: declared.map(c => ({ ...c, downloadBytes: bytesOf(missing(ctx, c.id)) })) };
+      const s = await serviceOf(ctx), all = (await s.models()).models, now = all.filter(m => m.use === use), declared = (ctx.manifest.setup?.steps?.find(x => x.id === use)?.choices ?? []).filter(c => all.some(m => m.id === c.id));
+      return { done: now.some(m => m.installed), ...(now.some(m => m.installed) ? { detail: have } : {}), choice: now.find(m => m.inUse)?.id ?? null, choices: await Promise.all(declared.map(async c => ({ ...c, downloadBytes: bytesOf(await missing(ctx, c.id)), ...(now.find(m => m.id === c.id)?.card?.there === false ? { unavailable: L("No graphics card for it was found here.", "这台电脑上没有找到合适的显卡。") } : {}) }))) };
     },
-    downloadBytes: async (choice, ctx) => bytesOf(missing(ctx, choice)),
+    downloadBytes: async (choice, ctx) => bytesOf(await missing(ctx, choice)),
+    // The click on a natural voice is the yes to use the graphics card, and nothing is fetched for a card that cannot do it.
+    async prepare({ choice, context }) {
+      const m = modelOf(choice);
+      if (!m?.card) return;
+      const v = await (await serviceOf(context)).card(m, true);
+      if (v.problem) throw refuse(v.problem, v);
+    },
     async run({ choice, context, signal, report }) {
       const m = modelOf(choice)!;
       fetches.set(fetchKey(context, use), { choice: m.id });
-      try { await install(context, partsOf(m), { signal, report: (done, total) => report(done, total, L(`${mb(done)} of ${mb(total)} MB`, `${mb(done)} / ${mb(total)} MB`)), fetch: options.fetch }); } catch (error) {
+      const s = await serviceOf(context), parts = s.partsFor(m), fetchThem = (some: Part[]) => install(context, some, { signal, report: (done, total) => report(done, total, L(`${mb(done)} of ${mb(total)} MB`, `${mb(done)} / ${mb(total)} MB`)), fetch: options.fetch });
+      try {
+        // First the small program: it can look at every card, before some GB are fetched.
+        if (m.card) { await fetchThem(parts.filter(p => p.id === "natural")); const v = await s.card(m); if (!v.card) throw refuse(v.problem ?? "none", v); }
+        await fetchThem(parts);
+        if (m.card) { report(0.99, undefined, L("Trying it out…", "正在试用…")); const why = await s.natural(m.id)!.trial(); if (why && why !== "cold") throw refuse(why, await s.card(m).catch(() => undefined)); }
+      } catch (error) {
         fetches.delete(fetchKey(context, use));
         if (signal.aborted) throw error;
         context.log.warn(`the download of ${m.id}: ${(error as Error).message}`);
-        const why = told(error);
+        const why = error instanceof SetupError && "words" in error ? { error, words: error.words as [string, string] } : told(error);
         fetches.set(fetchKey(context, use), { choice: m.id, failed: L(...why.words) });
         throw why.error;
       }
       fetches.delete(fetchKey(context, use));
-      await (await serviceOf(context)).choose(m.id);
+      await s.choose(m.id);
     },
   };
 };
@@ -468,7 +586,7 @@ const setUp: ReturnType<typeof setupProvider> = (() => {
   return { ...named, async run(params, ctx, call) {
     // The user may have agreed to another number: PKM's Set up shows the manifest's (Linux) as long as it has no answer from
     // here, and a page can be older than what is there. Less, or hardly more, than what was shown needs no new question.
-    const p = (params ?? {}) as Params, m = modelOf(p.choice), agreed = Number(p.confirmBytes), bytes = m ? bytesOf(partsOf(m).filter(x => !installed(ctx, x))) : 0;
+    const p = (params ?? {}) as Params, m = modelOf(p.choice), agreed = Number(p.confirmBytes), bytes = m ? bytesOf((await serviceOf(ctx)).partsFor(m).filter(x => !installed(ctx, x))) : 0;
     return run(agreed > 0 && bytes <= agreed * 1.05 ? { ...p, confirmBytes: bytes } : p, ctx, call);
   } };
 })();
@@ -534,6 +652,9 @@ export default definePlugin({
       chats: user(async s => ({ chats: ((await s.ctx.call<any>("pkm.chat", "list", {})).chats as any[]).filter(c => !c.trashedAt).slice(0, 60).map(c => ({ id: c.id, title: String(c.title ?? "") })) })),
       models: user(s => s.models()),
       sample: user(async (s, p) => { await s.seen(p.locale); return s.sample(str(p.window, 60) || undefined); }),
+      "card": user(async (s, p) => { const m = modelOf(p.id); if (!m?.card) throw new PkmCallError("failed", "There is no such voice.", "invalid"); const v = await s.card(m, true), [en, zh] = v.problem ? cardWords(v.problem, v) : ["", ""]; return { ok: !v.problem, ...(v.problem ? { problem: v.problem, text: L(en, zh) } : {}) }; }),
+      hear: user(async (s, p) => { await s.seen(p.locale); return s.hearVoice(p); }),
+      speaker: user(async (s, p) => { await s.chooseSpeaker(p); return s.models(); }),
       "models.use": user(async (s, p) => { await s.choose(str(p.id, 40) as Model["id"]); return s.models(); }),
       "models.remove": user(async (s, p) => { await s.removeModel(p.id); return s.models(); }),
       "call.partners": user(s => s.partners()),

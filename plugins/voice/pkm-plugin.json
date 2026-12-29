@@ -24,6 +24,14 @@
     "capabilities": {
       "pkm.kernel": 1,
       "pkm.approvals": 1,
+      "pkm.process": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.permissions": {
+        "major": 1,
+        "optional": true
+      },
       "pkm.gc": {
         "major": 1,
         "optional": true
@@ -48,7 +56,8 @@
     }
   },
   "privileges": [
-    "approvals"
+    "approvals",
+    "process"
   ],
   "permissions": {
     "process": {
@@ -59,7 +68,8 @@
         "registry.npmjs.org",
         "huggingface.co",
         "*.huggingface.co",
-        "*.hf.co"
+        "*.hf.co",
+        "raw.githubusercontent.com"
       ],
       "listen": [
         "47880-47884",
@@ -133,8 +143,8 @@
           "zh-hans": "声音（可选）"
         },
         "description": {
-          "en": "Windows and macOS have voices of their own; get one where there is none for your language, or if you like it better. From huggingface.co and registry.npmjs.org, checked against fixed checksums.",
-          "zh-hans": "Windows 和 macOS 自带声音；没有你的语言，或者你更喜欢下载的声音时才需要。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。"
+          "en": "Windows and macOS have voices of their own; get one where there is none for your language, or if you like it better. From huggingface.co, registry.npmjs.org and PKM's own plugin repository on GitHub, checked against fixed checksums.",
+          "zh-hans": "Windows 和 macOS 自带声音；没有你的语言，或者你更喜欢下载的声音时才需要。来自 huggingface.co、registry.npmjs.org 和 PKM 在 GitHub 上的插件仓库，并按固定的校验和检查。"
         },
         "seconds": 60,
         "cpu": "low",
@@ -166,6 +176,36 @@
             "description": {
               "en": "Supertonic 3 by Supertone, licence OpenRAIL-M. Its rules forbid, among others, to break the law, to deceive or harm people and to imitate somebody without consent. By getting it you agree to them: huggingface.co/Supertone/supertonic-3",
               "zh-hans": "Supertone 的 Supertonic 3，OpenRAIL-M 许可。规则禁止违法、欺骗或伤害他人、未经同意模仿他人等用途。安装即表示同意：huggingface.co/Supertone/supertonic-3"
+            }
+          },
+          {
+            "id": "qwen3-tts",
+            "title": {
+              "en": "A natural voice, Qwen3-TTS (needs a graphics card)",
+              "zh-hans": "更自然的声音 Qwen3-TTS（需要显卡）"
+            },
+            "downloadBytes": 2830933553,
+            "diskBytes": 2870000000,
+            "seconds": 300,
+            "more": true,
+            "description": {
+              "en": "By Qwen (Alibaba Group), Apache-2.0. 10 languages, 5 speakers. Needs 3 GB of free memory on the graphics card. Your click lets the voice use the card.",
+              "zh-hans": "Qwen（阿里巴巴集团）发布，Apache-2.0。10 种语言，5 位说话人。需要 3 GB 空闲显存。点击即允许这个声音使用显卡。"
+            }
+          },
+          {
+            "id": "voxcpm2",
+            "title": {
+              "en": "A natural voice, VoxCPM2 (needs a graphics card)",
+              "zh-hans": "更自然的声音 VoxCPM2（需要显卡）"
+            },
+            "downloadBytes": 2968885841,
+            "diskBytes": 3010000000,
+            "seconds": 300,
+            "more": true,
+            "description": {
+              "en": "By OpenBMB, Apache-2.0. Its rules strictly forbid impersonation, fraud and disinformation, and ask to label what it says as made by a machine. By getting it you agree to them: huggingface.co/openbmb/VoxCPM2. Needs 5 GB of free memory on the graphics card. Your click lets the voice use the card.",
+              "zh-hans": "OpenBMB 发布，Apache-2.0。严禁用于冒充他人、欺诈或虚假信息，并要求注明由机器生成。安装即表示同意：huggingface.co/openbmb/VoxCPM2。需要 5 GB 空闲显存。点击即允许这个声音使用显卡。"
             }
           }
         ]
@@ -340,23 +380,29 @@
     ]
   },
   "files": {
-    "dist/engine.js": "0b1f76df20556764356ef9ef3f86d2de36ab76f26d9961bc9eb585d02f642e48",
-    "dist/index.js": "ea73bd34471bd7294b6ad7d9c33d2198288eefc53dc8e2172590352db3327716",
+    "assets/sample-qwen3-tts-en.adpcm": "d73e06a58eb4544c5e9882dfada3a91c010fd3bd68804c4b17433ba2784bea68",
+    "assets/sample-qwen3-tts-zh.adpcm": "5894b1b7bccb2ae0681f1c52abc248b7de24656accf17a810b0dbd8834b20be5",
+    "assets/sample-voxcpm2-en.adpcm": "11452ac535a73bdd9fc5fb4fb67ccc0a3e6538edc6146d213df1d5764b617105",
+    "assets/sample-voxcpm2-zh.adpcm": "44b455f487b9a9b7eb64fb01ad800dc6d67f09f3bb97224100167b4828893d47",
+    "assets/vox-f1.wav": "3b163c1bb9d9bfd3a2e4eb2cd891036badb59ace2da8c345a2deb1c486301a03",
+    "assets/vox-m1.wav": "d3e7eb4af2a08e129dd6c8f80b45e72093b91e7fc15399c5632e096b7c0cedbb",
+    "dist/engine.js": "ba6d721bbd8f44b53ce9f508bf214cd17b92602432805604455b4eac39c45ede",
+    "dist/index.js": "b68d4217d4fa21621cca51ae000571f6df49cd3b2393119fdfb12d9e1a10de8d",
     "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
-    "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
+    "ui/app.js": "645429c00400b2ca24cd6efeb34052e9f1a79e6ffc1aea62222fe82a58fca0cc",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
     "ui/call.html": "b4da55588be8ebd198ab6790b4a52fbbd4ec70ab7f386c2830231f587a3b88b7",
-    "ui/call.js": "574698a0988a2c284a23b8bb7578a7a0e86e143d43bdaaddea004329690058ee",
-    "ui/index.html": "70145e20847944f5ede78b7570ff476c1d115600226393d6b9fc3895cc743024",
-    "ui/locales/en.js": "e08a80864409a9b2966d4ef6189945783cca49cb4c2b321458a8acab625d4f95",
-    "ui/locales/zh-hans.js": "4ac44f0eae911af776de4243fb803c3d66f836a7bd1bfd8848d96b9ce9fe5563",
-    "ui/models.js": "a640f378d520fa59f8ac269822d234422eb5a2cb311de242499606c457f28c04",
+    "ui/call.js": "1ff1a485cd51f49bdce5c046a78aadc09afc32da51538db57f6b96c91033df6a",
+    "ui/index.html": "608993c13ab5c2a7df2835d9ab1e35e990d3360a2c95617d03263f32a52f7ba7",
+    "ui/locales/en.js": "b842ee2361765c765fcc4a1be1c6ed4197401b020e8e87b87425e0b878e40935",
+    "ui/locales/zh-hans.js": "204ab06747bca4d70d29c9424b4561df8d85945c89cc32c4db3a674c3f0e1ae3",
+    "ui/models.js": "6120c0bbee5b06c08f9b7befc9cf37aab9777dad82e837672f9633cdb22c7979",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/talk.html": "139daf0b33ce1c8e3261dec7c215cf9dd9cf6e0c9c811821d38d2c4ee4d1e005",
+    "ui/talk.html": "8b860d86eccff16bc5d279c5d1bd015db1893317fbef467c272ebd0faf09cb44",
     "ui/talk.js": "71e29b7259986c59b4694d315c71ad3b88ffa8b916674650b246d3386bbbe2f0"
   }
 }
