@@ -23,13 +23,13 @@ let n = 0;
 const call = (name, args) => ({ toolCalls: [{ id: name + ++n, name, arguments: JSON.stringify(args) }] });
 function think(messages, signal) {
   const last = messages.at(-1), said = text(last.content);
-  if (last.role === "tool") return /PKM asks the user first/.test(said) ? { content: "" } : /"now":/.test(said) ? { content: "三月上传正在进行，其他都做完了。" } : { content: "OK." };
+  if (last.role === "tool") return /PKM asks the user first/.test(said) ? { content: "" } : /"now":/.test(said) ? { content: "幻灯片正在进行，其他都做完了。" } : { content: "OK." };
   if (/^work on/.test(said)) return new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("cancelled"))));
   if (/Background task results/.test(said)) return { content: "The cheapest bread knife costs 24 dollars." };
   if (/^Find|^find/.test(said) && !messages.some(m => /manager in PKM/.test(text(m.content)))) return new Promise(r => setTimeout(() => r({ content: "It costs 24 dollars." }), 4000));
-  let m = /告诉\\s*(.{1,8}?)[，,。 ]*(跳过.*)$/.exec(said) ?? /[Tt]ell the (\\w+) to (.*)$/.exec(said);
+  let m = /告诉\\s*(.{1,8}?)[，,。 ]*((?:先停|跳过).*)$/.exec(said) ?? /[Tt]ell the (\\w+) to (.*)$/.exec(said);
   if (m) return call("tell_chat", { called: m[1], words: m[2] });
-  m = /tell (?:it|them|him) (?:to )?(.*)$/i.exec(said);
+  m = /tell (?:it|at|them|him) (?:to )?(.*)$/i.exec(said);
   if (m) return call("tell_chat", { called: "upload", words: m[1] });
   if (/^find/i.test(said)) return call("delegate_task", { goal: said, title: "Bread knife" });
   if (/进展|在跑|running/.test(said)) return call("look_at_chats", {});
@@ -63,7 +63,7 @@ try {
   await k.call("plugins.install", { path: here, bundled: true });
   await k.call("plugins.install", { path: brain, allowUnsigned: true });
   const model = { provider: "example.brain", id: "brain" }, make = async title => { const { chat: c } = await chat("create", { title, model, taskProfile: null }); await chat("send", { chatId: c.id, text: "work on it" }); return c.id; };
-  const uploads = { "三月上传": await make("三月上传"), Upload: await make("Upload April") };
+  const uploads = { "三月上传": await make("幻灯片"), Upload: await make("Upload April") };
   const { chatId } = await chat("manager.open");
   await chat("configure", { chatId, model });
   const queued = async id => ((await chat("get", { chatId: id })).chat.queuedInputs ?? []).map(q => q.text);
@@ -99,7 +99,7 @@ try {
 
   await step("zh, 1.6 s of silence in the middle: one message, read back, a spoken yes", async () => {
     const n = heard().length;
-    await say("告诉三月上传。"); await wait(1600); await picture("2-collecting"); const end = await say("跳过第十二行。");
+    await say("告诉幻灯片。"); await wait(1600); await picture("2-collecting"); const end = await say("先停下来，等我看完再继续。");
     await until("the question", open, 60_000); await picture("3-read-back");
     check(heard().length === n + 1, `messages: ${heard().slice(n).join(" | ")}`);
     check(!(await queued(uploads["三月上传"])).length, "sent before the yes");

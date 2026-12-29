@@ -210,6 +210,7 @@ export class Service {
         .filter(m => m.participantId !== c.participantId && nameOf(m) !== c.user && m.present !== false).map(m => ({ name: nameOf(m), agent: m.kind === "agent" })) }))), () => []), hasManager(this.ctx)]);
     return { chats, rooms, manager };
   }
+  managed() { return hasManager(this.ctx); }
   async openCall(p: Record<string, unknown>) {
     await this.seen(p.locale);
     const raw = (p.target ?? {}) as { kind?: unknown; id?: unknown; member?: unknown }, id = str(raw.id, 200), zh = (this.uiLang() ?? (String(p.locale ?? "").startsWith("zh") ? "zh" : "en")) === "zh";
@@ -582,6 +583,8 @@ export default definePlugin({
       "dictate.language": user((s, p) => s.speaks(expectOf(p.lang))),
       "dictate.close": user(async (s, p) => ({ words: await s.dictationOf(p.id).close() })),
       "call.partners": user(s => s.partners()),
+      /** Whether there is a manager to talk to (the button in PKM Chat). */
+      "call.manager": user(async s => ({ there: await s.managed() })),
       "call.open": user((s, p) => s.openCall(p)),
       "call.test": user((s, p) => s.openMicTest(p)),
       "call.state": user(s => s.callState()),
