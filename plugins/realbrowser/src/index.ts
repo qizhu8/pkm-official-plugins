@@ -628,7 +628,7 @@ const attend = new Attend({
     return asPkm(async () => {
       const d = new Driver(w.cdp, session);
       if (!await d.evaluate(() => document.readyState === "complete" && !!document.body?.innerText.trim())) return "unknown";
-      const stop = await d.evaluate(stopsHere), page = stop ? null : await d.detect();
+      const stop = await d.evaluateRead(stopsHere), page = stop ? null : await d.detect();
       return stop ? needOf(stop.kind === "blocked" ? "check" : stop.kind) : page ? needOf(page.kind) : null;
     });
   },
@@ -852,6 +852,12 @@ async function act(ctx: PluginContext, w: BrowserWindow, call: CallInfo, p: { ta
   return { ...siteReply(decision, first.site, first.url, r.results), ...(r.status !== "completed" ? { batch: r.status } : {}) };
 }
 
+/** Downloads of a hidden tab, or not known of which while one is hidden, and those of jobs: not for agents. */
+function notForAgents(w: BrowserWindow, d: { tab?: string; hidden?: boolean; job?: string; aside?: boolean }) {
+  const hidden = control.hiddenTabs(w.id);
+  return !!d.hidden || !!d.job || !!d.aside || (d.tab ? hidden.includes(d.tab) : hidden.length > 0);
+}
+
 async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, p: { tab?: string; actions?: AgentAction[]; approval?: string }) {
   const actions = p.actions;
   if (!Array.isArray(actions) || !actions.length || actions.length > 50) throw fail("actions must be a list of 1-50 actions");
@@ -873,7 +879,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
     }
     if (c?.risky && c.kind) risky.push({ index, c });
   }
-  if (risky.length) {
+  const refusedStep = async (risky: Array<{ index: number; c: Classification }>) => {
     const { url } = await d.info();
     const host = (() => { try { return new URL(url).host || url; } catch { return url; } })();
     const preview = risky.map(r => ({ kind: r.c.kind, label: r.c.label, url: r.c.url, form: r.c.form }));
@@ -888,10 +894,17 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
       audit.append({ actor: actorOf(call), op: "act", identity: w.identity.id, window: w.id, tab: targetId, outcome: decision.decision === "deny" ? "denied" : "approval-required", detail: preview });
       return { status: decision.decision === "deny" ? "denied" : "approval-required", reason: decision.reasons?.join("; "), ...(decision.approval ? { approvalId: decision.approval.id } : {}), results };
     }
-  }
+    return null;
+  };
+  const no = risky.length ? await refusedStep(risky) : null;
+  if (no) return no;
+  const before = new Set(w.downloads.keys());
+  /** Files that began meanwhile, of this tab or one it opened. */
+  const files = () => { const l = [...w.downloads.values()].filter(x => !before.has(x.guid) && !notForAgents(w, x) && (!x.tab || x.tab === targetId)); return l.length ? { downloads: l.map(x => ({ guid: x.guid, name: x.suggestedFilename, state: x.state })) } : {}; };
   for (const [index, a] of actions.entries()) {
     try {
-      const pageChanging = /^(click|double_click|keypress|navigate)$/.test(a.type) || (a.type === "type" && String(a.text ?? "").includes("\n"));
+      let instead: Awaited<ReturnType<typeof refusedStep>> = null;
+      const pageChanging = /^(click|double_click|keypress|navigate|choose)$/.test(a.type) || (a.type === "type" && String(a.text ?? "").includes("\n"));
       const step = async () => {
         switch (a.type) {
           case "click": case "double_click": case "right_click": {
@@ -917,6 +930,26 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
             await d.typeText(a.text);
             break;
           }
+          case "choose": {
+            const selector = a.ref !== undefined ? refSelector(a.ref) : a.selector, words = String(a.option ?? "");
+            if (typeof selector !== "string" || !words.trim()) throw fail("choose needs the menu or list (ref or selector) and option: the entry's words");
+            let o = await d.option(selector, words);
+            if (!o) {
+              const pt = await targetPoint(d, a);
+              await d.click(pt.x, pt.y);
+              for (const end = Date.now() + 3000; !o && Date.now() < end; o = await d.option(selector, words)) await new Promise(r => setTimeout(r, 60));
+            }
+            if (!o) throw fail(`the menu shows no entry "${words}"; read the page to see what it offers`);
+            if ("options" in o) throw fail(`no option "${words}"; there are: ${o.options.join(" | ")}`);
+            if ("several" in o) throw fail(`${o.several} entries are called "${words}": click the right one by its ref`);
+            if ("chosen" in o) break;
+            // Only now it is known what the entry is.
+            const c = await d.classify({ selector: o.selector });
+            if (c.risky && c.kind && (instead = await refusedStep([{ index, c }]))) break;
+            const pt = await d.locate(o.selector);
+            await d.click(pt.x, pt.y);
+            break;
+          }
           case "keypress": if (!Array.isArray(a.keys)) throw fail("keypress needs keys, e.g. [\"CTRL\", \"L\"]"); await d.press(a.keys); break;
           case "credential_fill": await credentialFill(ctx, w, call, d, a); break;
           case "wait": await new Promise(r => setTimeout(r, Math.min(Number(a.ms) || 0, 30_000))); break;
@@ -925,6 +958,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
         }
       };
       if (pageChanging && a.type !== "navigate") await d.withNavigation(step); else await step();
+      if (instead) return instead;
       results[index].status = "done";
       if (pageChanging) {
         const found = await d.detect();
@@ -949,7 +983,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
     }
   }
   audit.append({ actor: actorOf(call), op: "act", identity: w.identity.id, window: w.id, tab: targetId, outcome: "completed", detail: redact({ actions }) });
-  return { status: "completed", results, ...(await d.info()) };
+  return { status: "completed", results, ...files(), ...(await d.info()) };
 }
 
 /**
@@ -1242,7 +1276,7 @@ function agentTools() {
       const page = await d.read(p.what ?? "snapshot", 50_000);
       const extra: Array<Record<string, unknown>> = [];
       let screenshot: unknown;
-      if (p.screenshot !== false) {
+      if (p.screenshot === true) {
         const shot = await screenshotBlob(ctx, d);
         screenshot = shot.blob;
         extra.push({ type: "image", data: shot.png.toString("base64"), mimeType: "image/png" });
@@ -1296,16 +1330,16 @@ function agentTools() {
     downloads: tool("downloads", async (p, ctx) => {
       const w = windowOf(p.window);
       await need(w, "control");
-      // Of a hidden tab, or not known of which while one is hidden: not for agents.
-      const hidden = control.hiddenTabs(w.id), kept = (d: { tab?: string; hidden?: boolean; job?: string; aside?: boolean }) => d.hidden || !!d.job || d.aside || (d.tab ? hidden.includes(d.tab) : hidden.length > 0);
-      if (!p.guid) return { downloads: [...w.downloads.values()].filter(d => !kept(d)).map(({ path: _p, hidden: _h, aside: _a, ...d }) => d) };
+      if (!p.guid) return { downloads: [...w.downloads.values()].filter(d => !notForAgents(w, d)).map(({ path: _p, hidden: _h, aside: _a, ...d }) => d) };
       const d = w.downloads.get(p.guid);
-      if (d && kept(d)) throw tabHidden();
+      if (d && notForAgents(w, d)) throw tabHidden();
       if (!d) throw fail(`no download ${p.guid}`);
       if (d.state !== "completed") return { ...d, path: undefined };
       const file = path.join(w.dir, "downloads", d.guid);
       if (!fs.existsSync(file)) throw fail("this download went to the user's own folder (it started before access was granted)");
-      return { ...d, path: undefined, blob: await ctx.blobs.create(fs.readFileSync(file)) };
+      // As a value of its own: a file named only inside a text is not handed over.
+      const { path: _p, hidden: _h, aside: _a, ...told } = d, file1 = { ...told, blob: await ctx.blobs.create(fs.readFileSync(file)) };
+      return { ...text(file1), structuredContent: file1 };
     }),
     cookies_get: tool("cookies_get", async (p, ctx) => {
       const w = windowOf(p.window);

@@ -33,6 +33,13 @@ const PAGES = {
     ${["anna", "bert"].map(n => `<div class="g"><div><div><a href="https://www.google.com/url?q=${encodeURIComponent(shop(n, p, "vac"))}&sa=U"><h3>R7 — ${n}</h3><div><cite>${n}.localhost</cite></div></a></div><div><div><span>R7 at ${n}, everything about it in one place, with tests.</span></div></div></div></div>`).join("")}</div>`,
   // Built in a new way: no headings at all.
   strange: p => `<div>${["anna", "bert", "cleo", "dora"].map(n => `<section><a href="${shop(n, p, "vac")}">R7 vacuum cleaner at ${n}</a><p>Words around the link of ${n}, long enough to be of use.</p></section>`).join("")}</div>`,
+  // As one engine builds it today: an answer with buttons and sources, headings that are drawn only in sight, goods that lead to the
+  // engine's own pages, prices in pieces; the last result comes later.
+  today: p => { const ck = u => `https://www.bing.com/ck/a?p=1&u=${b64(u)}`; return `<div id="b_topw"><div class="answer_container"><button>Like</button><p>The R7 costs <b>about 299 €</b> .</p><div role="listitem"><a href="${ck(shop("anna", p, "vac"))}">Source: Anna's vacuum shop</a></div></div></div>
+    <style>h2 { content-visibility: auto; contain-intrinsic-size: auto 30px }</style><ul>${[["alink", "219"], ["own", "350"]].map(([k, n]) => `<li><a href="${k === "own" ? ck("/shop/productdetails?id=5") : ck(`https://bing.com/alink/link?url=${encodeURIComponent(shop("bert", p, "vac"))}`)}">R7 good ${n}</a><div>$ ${n} . 99</div></li>`).join("")}</ul>
+    <h2><a href="${ck("/shop/topics?q=r7")}">See R7 prices</a></h2><p>All the prices of the engine itself, not a result.</p>
+    <ol id="o"><li><h2><a href="${ck(shop("anna", p, "vac"))}">R7 at Anna</a></h2><p>11. Dez. 2026 · Everything about the R7 at Anna.</p></li><li style="margin-top:4000px"><h2><a href="${ck(shop("bert", p, "vac"))}">R7 at Bert</a></h2><p>Everything about the R7 at Bert.</p></li></ol>
+    <script>setTimeout(() => o.insertAdjacentHTML("beforeend", ${JSON.stringify(`<li><h2><a href="${ck(shop("cleo", p, "vac"))}">R7 at Cleo</a></h2><p>Everything about the R7 at Cleo.</p></li>`)}), 900)</script>`; },
   nothing: () => `<p>There are no results for this.</p>`, empty: () => `<p>Loading…</p>`,
   check: () => `<h1>One last step</h1><p>Please solve the challenge below to continue. Are you a human?</p>`,
 };
@@ -95,6 +102,10 @@ test("one yes for searching; results of every kind of page; ads marked; pages re
   state.page = "strange";
   const odd = (await tool("web_search", { query: "four" })).searches[0];
   assert.deepEqual([odd.read, odd.results.length, /incomplete/.test(odd.note)], ["links", 4, true]);
+  state.page = "today";
+  const today = (await tool("web_search", { query: "today" })).searches[0];
+  assert.deepEqual([p.brief(today), today.results[0].snippet, today.results.map(r => r.price).filter(Boolean), today.results[1].date], [[["answer", "", "http://anna.localhost/vac"], ["result", "R7 at Anna", "http://anna.localhost/vac"], ["result", "R7 at Bert", "http://bert.localhost/vac"], ["result", "R7 at Cleo", "http://cleo.localhost/vac"], ["shop", "R7 good 219", "http://bert.localhost/vac"], ["shop", "R7 good 350", "https://www.bing.com/shop/productdetails?id=5"]],
+    "The R7 costs about 299 €.", ["$219.99", "$350.99"], "2026-12-11"]);
   // Nothing found is said by the engine; a page nobody can read is an error, never an empty list.
   state.page = "nothing";
   assert.match((await tool("web_search", { query: "five" })).searches[0].note, /found nothing/);
@@ -102,7 +113,8 @@ test("one yes for searching; results of every kind of page; ads marked; pages re
   assert.equal((await tool("web_search", { query: "six" })).searches[0].code, "RESULTS_NOT_READABLE");
   assert.equal((await p.tabs()).length, 1, "one search tab");
 
-  const urls = ["anna", "bert", "cleo"].map(n => shop(n, port, "vac")), { pages } = await tool("read_pages", { urls: [...urls, `http://127.0.0.1:${port}/file`, "http://192.168.0.1/"] });
+  const started = Date.now(), urls = ["anna", "bert", "cleo"].map(n => shop(n, port, "vac")), { pages } = await tool("read_pages", { urls: [...urls, `http://127.0.0.1:${port}/file`, "http://192.168.0.1/"] });
+  assert.ok(Date.now() - started < 10_000, "neither a file nor a cookie question holds it up");
   assert.deepEqual(pages.map(x => x.status), ["ok", "ok", "consent", "failed", "failed"], JSON.stringify(pages).slice(0, 1500));
   assert.deepEqual([pages[0].products[0].price, pages[0].products[0].currency, pages[0].products[0].availability, pages[0].products[0].seller, pages[0].prices.map(x => [x.text, !!x.old])], ["349.00", "EUR", "in stock", "Anna", [["349,00 €", false], ["399,00 €", true]]], "not the 299 of the search");
   assert.deepEqual([pages[1].products[0].price, pages[1].products[0].availability], ["279.00", "sold out"]);

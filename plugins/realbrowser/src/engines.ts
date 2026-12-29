@@ -39,18 +39,25 @@ export function realAddress(href: string): { url: string | null; ad: boolean } {
   let u: URL;
   try { u = new URL(href); } catch { return { url: null, ad: false }; }
   const host = u.hostname.replace(/^www\./, ""), http = (s: string | null | undefined) => { try { return s && /^https?:$/.test(new URL(s).protocol) ? new URL(s).href : null; } catch { return null; } };
-  const coded = (s: string | null) => { if (!s) return null; try { const t = Buffer.from(s.replace(/^a1/, "").replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"); return http(t) ?? http(decodeURIComponent(t)); } catch { return null; } };
+  const coded = (s: string | null) => { if (!s) return null; try { const t = Buffer.from(s.replace(/^a1/, "").replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"); return http(/^\/\w/.test(t) ? new URL(t, u).href : t) ?? http(decodeURIComponent(t)); } catch { return null; } };
   const ad = /(^|\.)(googleadservices|doubleclick)\./.test(host) || /^\/(aclk|aclick)\b/.test(u.pathname) || u.pathname === "/y.js" || u.searchParams.has("ad_domain");
   const engine = /(^|\.)(bing|duckduckgo|google)\.[a-z.]+$/.test(host) || ad;
   if (engine) {
-    const inner = http(u.searchParams.get("uddg")) ?? http(u.searchParams.get("adurl")) ?? (u.pathname === "/url" ? http(u.searchParams.get("q")) ?? http(u.searchParams.get("url")) : null) ?? (/^\/(ck\/a|aclk|aclick)/.test(u.pathname) ? http(u.searchParams.get("u")) ?? coded(u.searchParams.get("u")) : null);
+    const inner = http(u.searchParams.get("uddg")) ?? http(u.searchParams.get("adurl")) ?? (/^\/(url|alink\/link)$/.test(u.pathname) ? http(u.searchParams.get("q")) ?? http(u.searchParams.get("url")) : null) ?? (/^\/(ck\/a|aclk|aclick)/.test(u.pathname) ? http(u.searchParams.get("u")) ?? coded(u.searchParams.get("u")) : null);
     if (inner) { const deeper = realAddress(inner); return { url: deeper.url, ad: ad || deeper.ad }; }
-    if (ad || /^\/(url|ck\/a|l\/)/.test(u.pathname)) return { url: null, ad };
+    if (ad || /^\/(url|alink|ck\/a|l\/)/.test(u.pathname)) return { url: null, ad };
   }
   return { url: http(href), ad: false };
 }
 
+/** A page of the engine itself (its goods, pictures, maps, another search): no result of its own. */
+export function enginePage(url: string): boolean {
+  try { const u = new URL(url); return /(^|\.)(bing|duckduckgo|google)\.[a-z.]+$/.test(u.hostname) && /^\/(shop|shopping|search|images|videos|maps|news|travel)\b/.test(u.pathname); } catch { return false; }
+}
+
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+/** The same in other languages, by how they begin. */
+const MONTH = [/^(jan|ene|gen)/, /^(feb|fév|fev)/, /^(mar|mär|mrz|maa)/, /^(apr|avr|abr)/, /^(may|mai|maj|mei|mag)/, /^(jun|juin|giu)/, /^(jul|juil|lug)/, /^(aug|aoû|aou|ago)/, /^(sep|set)/, /^(oct|okt|ott|out)/, /^nov/, /^(dec|dez|déc|dic)/];
 /** The date a result begins with ("Mar 3, 2026 — …", "3 days ago · …"), and the rest. */
 export function dateOf(text: string, now = Date.now()): { date?: string; rest: string } {
   const day = (t: number) => new Date(t).toISOString().slice(0, 10), rest = (n: number) => text.slice(n).replace(/^\s*[·•—–|:\-—…]+\s*/, "").trim();
@@ -63,6 +70,9 @@ export function dateOf(text: string, now = Date.now()): { date?: string; rest: s
   if (m && MONTHS.includes(m[1].toLowerCase())) return { date: `${m[3]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, "0")}-${m[2].padStart(2, "0")}`, rest: rest(m[0].length) };
   m = /^\s*(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})日?/.exec(text);
   if (m) return { date: `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`, rest: rest(m[0].length) };
+  m = /^\s*(\d{1,2})\.?\s+(?:de\s+)?(\p{L}{3,})\.?\s+(?:de\s+)?(\d{4})(?!\d)/u.exec(text);
+  const month = m ? MONTH.findIndex(x => x.test(m![2].toLowerCase())) + 1 : 0;
+  if (m && month) return { date: `${m[3]}-${String(month).padStart(2, "0")}-${m[1].padStart(2, "0")}`, rest: rest(m[0].length) };
   m = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\b/.exec(text);
   if (m) return { date: `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`, rest: rest(m[0].length) };
   return { rest: text };

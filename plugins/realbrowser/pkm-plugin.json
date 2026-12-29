@@ -319,7 +319,7 @@
       },
       {
         "name": "tab",
-        "description": "Tabs of a window: action list (each tab: tabId/targetId, url, title, index, active, loading, audible, agent driving it) | new (url: when a tab shows this address already, that one is used and reused: true comes back; another: true only when you really need the page twice) | activate | close | move (index). Name the tab with tabId.",
+        "description": "Tabs of a window: action list (each tab: tabId/targetId, url, title, index, active, loading, audible, agent driving it) | new (only when no tab shows the site; url: when a tab shows this address already, that one is used and reused: true comes back; another: true only when you really need the page twice) | activate | close | move (index). Name the tab with tabId.",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -367,7 +367,7 @@
       },
       {
         "name": "navigate",
-        "description": "Navigate a tab to url (without tabId: the tab that shows this address already, else the active tab, or a new one when the user has unfinished input there), or action back | forward | reload. Login, MFA, captcha and payment pages hand the tab to the user (status handoff). Opening a site the window does not show yet asks the user first (approval-required with approvalId and blocked.site; resend with approval).",
+        "description": "Navigate a tab to url (without tabId: the tab that shows this address already, else the active tab, or a new one when the user has unfinished input there), or action back | forward | reload. Reload a page that was open before you changed something. Login, MFA, captcha and payment pages hand the tab to the user (status handoff). Opening a site the window does not show yet asks the user first (approval-required with approvalId and blocked.site; resend with approval).",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -406,7 +406,7 @@
       },
       {
         "name": "snapshot",
-        "description": "Read a tab: what = snapshot (interactive elements with refs usable in act/upload), accessibility (tree), text; plus a PNG screenshot (screenshot: false to skip). Password values are never returned.",
+        "description": "Read a tab: what = snapshot (interactive elements with refs usable in act/upload), accessibility (tree), text. screenshot: true adds a picture (PNG): leave the screenshot out unless the picture matters. Password values are never returned.",
         "readOnly": true,
         "inputSchema": {
           "type": "object",
@@ -430,7 +430,8 @@
               ]
             },
             "screenshot": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "default false"
             },
             "tabId": {
               "type": "string",
@@ -441,7 +442,7 @@
       },
       {
         "name": "act",
-        "description": "Simulated mouse and keyboard (CDP Input): actions = [{type: click|double_click|right_click|move (x,y | ref | selector, modifiers?), drag (path | from/to), scroll|wheel (dx, dy at x,y/ref), type (text, ref?/selector?, clear?), keypress (keys, e.g. [\"CTRL\",\"L\"]), wait (ms), navigate (url), credential_fill (ref/selector, credentialRef \"<credential id>[#field]\": a saved credential typed in by the Credentials plugin, never shown)}]. Submit/send/purchase/delete-like actions return approval-required until the user confirms (pass approval). A link, redirect or form leading to a site the window does not show yet is stopped and asks the user (approval-required, blocked.url): navigate there with approval once approved. Status handoff: the user has the tab.",
+        "description": "Simulated mouse and keyboard (CDP Input): actions = [{type: click|double_click|right_click|move (x,y | ref | selector, modifiers?), drag (path | from/to), scroll|wheel (dx, dy at x,y/ref), type (text, ref?/selector?, clear?), keypress (keys, e.g. [\"CTRL\",\"L\"]), choose (ref/selector of a menu, its button or a list; option: the words of the entry: opens it and picks that one), wait (ms), navigate (url), credential_fill (ref/selector, credentialRef \"<credential id>[#field]\": a saved credential typed in by the Credentials plugin, never shown)}]. Submit/send/purchase/delete-like actions return approval-required until the user confirms (pass approval). A link, redirect or form leading to a site the window does not show yet is stopped and asks the user (approval-required, blocked.url): navigate there with approval once approved. completed means it was pressed, not that the site accepted it: read the page afterwards. A click that starts a download returns downloads (see the downloads tool). Status handoff: the user has the tab.",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -600,7 +601,7 @@
       },
       {
         "name": "downloads",
-        "description": "Downloads of a window since agents got access; with guid, the finished file as a blob.",
+        "description": "Downloads of a window since agents got access; with guid, the finished file as a blob. Give the blob to save_download to put it in a folder.",
         "readOnly": false,
         "inputSchema": {
           "type": "object",
@@ -978,7 +979,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "fa74ae3ba82ca5e3495bf5ab96a5d0d2607d467abe6619c00dcce1318fd04d5d",
+    "dist/index.js": "ff18876a8e92a25cb866d741b111bc8723b9b42b5f4ca9c4c708774e92dae832",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",

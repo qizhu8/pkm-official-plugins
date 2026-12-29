@@ -20,7 +20,8 @@ const PAGE = `<!doctype html><title>Results</title><a href="/file/result.csv">Ge
 async function open(t, env = {}, headless = true) {
   const scratch = scratchDir("pkm-rb-down-"), open = new Set(), server = http.createServer((q, r) => {
     const name = /^\/file\/(.*)/.exec(q.url)?.[1];
-    r.setHeader("content-type", name ? "application/octet-stream" : "text/html");
+    r.setHeader("content-type", name ? "application/octet-stream" : "text/html; charset=utf-8");
+    if (q.url.startsWith("/tasks")) return r.end(TASKS);
     if (!name) return r.end(PAGE.replace("PORT", server.address().port));
     r.setHeader("content-disposition", `attachment; filename="${name}"`);
     if (name === "slow.csv") { r.setHeader("content-length", "2000000"); r.write("x".repeat(1000)); open.add(r); return; }
@@ -89,6 +90,45 @@ test("each row's file is saved under its name, checked, and never over another; 
   assert.equal((await job("got", { expect: e.expect, ms: 1000 })).status, "hidden");
   for (const r of p.open) r.destroy();
   assert.equal(there().length, 5);
+});
+
+const TASKS = `<!doctype html><title>Tasks</title><a href="/file/result.csv">Get</a>
+  <form action="/tasks"><label>Search tasks <input name="q"></label><button>Search</button></form>
+  <form action="/tasks" id="other"><input name="note"><button>Go on</button></form>
+  <select id="boat"><option>Choose…</option><option>Ferry</option></select>
+  <button id="more" aria-haspopup="menu" onclick="m.hidden = !m.hidden">Actions</button>
+  <div role="menu" id="m" hidden><button role="menuitem">Rename</button><button role="menuitem">Delete task</button></div><p id="out"></p>
+  <div style="height:3000px"></div><section style="content-visibility:auto"><p>Far below</p><form id="far"><input name="x"><button type="button" onclick="document.title='SENT'">Send it</button></form></section>
+  <script>boat.onchange = () => out.textContent = "boat " + boat.value; for (const b of m.children) b.onclick = () => { out.textContent = b.textContent; m.hidden = true; };</script>`;
+test("an agent's click that becomes a file goes on at once and gives the file; a search is not sent; a menu's entry by its words", options, async t => {
+  const p = await open(t), call = async (name, args) => { const r = await p.k.call("tools.call", { name: `pkm.realbrowser/${name}`, actor: "mcp:external/copilot:1a2b", arguments: { window: p.w.windowId, ...args }, deadlineMs: 30_000 }); return { ...JSON.parse(r.content[0].text), whole: r }; };
+  await p.rb("grants.grant", { identityId: p.id, kinds: ["control"], minutes: 5, sites: "any" });
+  await call("navigate", { url: `${p.url}tasks` });
+  const act = (...actions) => call("act", { actions }), out = async () => (await call("read", { what: "text", selector: "#out" })).text;
+  const at = Date.now(), got = await act({ type: "click", selector: "a" });
+  assert.ok(Date.now() - at < 5000, `${Date.now() - at} ms`);
+  assert.deepEqual([got.status, got.downloads?.map(d => d.name)], ["completed", ["result.csv"]], JSON.stringify(got));
+  const guid = got.downloads[0].guid, file = await until(async () => { const f = await call("downloads", { guid }); return f.state === "completed" && f; }, "the file");
+  assert.equal(file.whole.structuredContent.blob.size, CSV.length, "a value of its own, not only a text");
+  assert.deepEqual((r => [r.url, r.downloads?.length])(await call("navigate", { url: `${p.url}file/result.csv` })), [`${p.url}tasks`, 1], "an address that is a file");
+
+  assert.equal((await act({ type: "type", selector: "[name=q]", text: "a" }, { type: "click", selector: "form button" })).url, `${p.url}tasks?q=a`);
+  assert.equal((await act({ type: "type", selector: "[name=q]", text: "b\n" })).url, `${p.url}tasks?q=b`);
+  assert.equal((await act({ type: "click", selector: "#other button" })).status, "approval-required", "any other form is asked about");
+  assert.equal((await act({ type: "click", selector: "#far button" })).status, "approval-required", "also one that is not drawn yet");
+  assert.match((await call("read", { what: "text" })).text, /Far below/);
+
+  await act({ type: "choose", selector: "#boat", option: "ferry" });
+  assert.equal(await out(), "boat Ferry");
+  assert.match((await act({ type: "choose", selector: "#boat", option: "Canoe" })).results[0].error, /there are: Choose… \| Ferry/);
+  await act({ type: "choose", selector: "#more", option: "Rename" });
+  assert.equal(await out(), "Rename");
+  // What the entry does is known only when the menu is open: asked then, and not pressed.
+  const ask = await act({ type: "choose", selector: "#more", option: "Delete task" });
+  assert.deepEqual([ask.status, await out()], ["approval-required", "Rename"]);
+  await p.k.call("approvals.decide", { id: ask.approvalId, decision: "approve" });
+  assert.equal((await call("act", { actions: [{ type: "choose", selector: "#more", option: "Delete task" }], approval: ask.approvalId })).status, "completed");
+  assert.equal(await out(), "Delete task");
 });
 
 test("a job that only looks gives, sends and saves nothing", options, async t => {

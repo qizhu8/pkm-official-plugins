@@ -248,4 +248,8 @@ test("in the user's open tab on the screen: in place, and clicked without the mo
   assert.equal((await job("do", { job: "j2", tab: own, actions: [{ type: "click", ref: s.elements.find(e => e.name === "Go").ref }] })).status, "ok");
   assert.deepEqual([await mine("[window.mine, window.log].join()"), await p.focused()], ["1,false", p.kept]);
   await p.shot("open-tab");
+  // Replaced while it is pressed: not told as clicked.
+  await mine(`(() => { const b = document.createElement("button"); b.textContent = "Fleeting"; b.onmousedown = () => b.replaceWith(b.cloneNode(true)); document.body.prepend(b); })()`);
+  const f = (await job("see", { job: "j2", tab: own })).elements.find(e => e.name === "Fleeting").ref, once = async () => (await job("do", { job: "j2", tab: own, actions: [{ type: "click", ref: f }] })).results[0];
+  assert.deepEqual([(await once()).sent, (await once()).sent], ["unknown", "no"], "and nothing is pressed once it is gone");
 });

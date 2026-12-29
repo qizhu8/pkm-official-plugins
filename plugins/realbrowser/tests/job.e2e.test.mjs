@@ -155,4 +155,18 @@ test("a click only on what holds still, and never on what moved under it", optio
   // It jumps away as the pointer comes: what lies under it does not get the click.
   const r = await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Flee")).ref }] });
   assert.deepEqual([r.results[0].status, r.results[0].sent, await p.eyes.evaluate(tab, "got")], ["failed", "no", ["slide"]], JSON.stringify(r));
+  // Replaced between the press and the click: nobody can say that it was clicked.
+  await p.eyes.evaluate(tab, `(() => { document.body.insertAdjacentHTML("beforeend", '<div id="host" style="position:fixed;left:0;top:300px"></div>'); window.n = 0;
+    window.draw = () => { host.innerHTML = '<button>Redrawn</button>'; host.firstChild.onclick = () => n++; }; draw(); host.onmousedown = draw; })()`);
+  const press = async () => (await job("do", { tab, actions: [{ type: "click", ref: (await p.find(tab, "Redrawn")).ref }] })).results[0], half = await press();
+  assert.deepEqual([half.status, half.sent, await p.eyes.evaluate(tab, "n")], ["done", "unknown", 0], JSON.stringify(half));
+  // A page that draws itself anew all the time: "yes" is a click it got, "no" is none.
+  await p.eyes.evaluate(tab, `host.onmousedown = null; setInterval(draw, 60)`);
+  const seen = new Set();
+  for (let i = 0; i < 25; i++) {
+    const before = await p.eyes.evaluate(tab, "n"), x = await press(), more = await p.eyes.evaluate(tab, "n") - before;
+    seen.add(x.sent);
+    if (x.sent !== "unknown") assert.equal(more, x.sent === "yes" ? 1 : 0, JSON.stringify(x));
+  }
+  assert.ok(seen.has("no"), [...seen].join());
 });

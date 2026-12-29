@@ -5,7 +5,7 @@
  */
 export type Kind = "result" | "ad" | "shop" | "video" | "answer";
 export interface Found { title: string; href: string; shown: string; snippet: string; kind: Kind; price?: string }
-export interface Results { found: Found[]; how: "structure" | "links"; nothing: boolean }
+export interface Results { found: Found[]; how: "structure" | "links"; nothing: boolean; arriving: boolean }
 
 export function readResults(max: number): Results {
   const flat = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim(), shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
@@ -13,6 +13,8 @@ export function readResults(max: number): Results {
   const outer = (a: HTMLAnchorElement) => { if (!/^https?:$/.test(a.protocol)) return false; return a.hostname !== location.hostname || /^\/(url|aclk|aclick|ck\/a|l\/|y\.js)/.test(a.pathname); };
   const AD = /^(ad|ads|advert(isement)?|sponsored|promoted|anzeigen?|gesponsert|werbung|annonces?|sponsoris[ée]e?s?|commandit[ée]|patrocinad[oa]s?|anuncios?|sponsorizzat[oi]|annunci?o?|реклама|広告|スポンサー|광고|스폰서|广告|廣告|赞助|贊助|推广|إعلان|إعلانات|ممول)( ?[·:•])?$/i;
   const PRICE = /(?:[$€£¥￥₩₹]|US\$|CN¥|EUR|USD|GBP|CHF)\s?\d[\d.,' ]*|\d[\d.,' ]*\s?(?:€|£|¥|元|円|원|EUR|USD|GBP|CHF|kr|zł)/;
+  /** "$ 219 . 99", as some pages put it together from pieces. */
+  const price = (t: string) => flat(t).replace(/^([$€£¥￥₩₹]) /, "$1").replace(/(\d) ?([.,]) ?(?=\d)/g, "$1$2");
   const small = (e: Element) => [...e.querySelectorAll("span, div, b, em, label, strong, p, h1, h2, h3")].some(x => { const t = x.childElementCount > 2 ? "" : flat(x.textContent); return t.length > 1 && t.length < 24 && AD.test(t); });
   const isAd = (block: Element, a: HTMLAnchorElement) => /^\/(aclk|aclick|y\.js)/.test(a.pathname) || /googleadservices|doubleclick/.test(a.hostname) || !!block.closest("[data-text-ad], [data-testid=ad], [data-layout=ad], #tads, #tadsb, #bottomads, .b_ad, .b_adTop, .b_adBottom") || small(block)
     || (() => { for (let p = block.parentElement, n = 0; p && p !== document.body && n < 5; p = p.parentElement, n++) { if (AD.test(flat(p.getAttribute("aria-label")).slice(0, 23)) || /^(ads|sponsored|gesponserte|werbe)/i.test(flat(p.getAttribute("aria-label")))) return true; const h = p.querySelector(":scope > h1, :scope > h2, :scope > h3, :scope > :first-child > h2"); if (h && AD.test(flat(h.textContent))) return true; } return false; })();
@@ -31,7 +33,7 @@ export function readResults(max: number): Results {
     return best.slice(0, 600);
   };
   const addressOf = (b: Element) => flat(b.querySelector("cite")?.textContent) || [...b.querySelectorAll("span, div, a")].map(e => e.childElementCount > 1 ? "" : flat(e.textContent)).find(t => /^(https?:\/\/)?([\w-]+\.)+[a-z]{2,}(\s*[›»/].*)?$/i.test(t)) || "";
-  const found: Found[] = [], seen = new Set<string>();
+  const arriving = document.readyState === "loading", found: Found[] = [], seen = new Set<string>();
   // Ads have a number of their own: a row of them never takes the place of the results.
   const full = (kind: Kind) => found.filter(f => (f.kind === "ad") === (kind === "ad")).length >= (kind === "ad" ? 8 : max * 2);
   for (const h of heads) {
@@ -39,26 +41,27 @@ export function readResults(max: number): Results {
     if (seen.has(key)) continue;
     seen.add(key);
     const shownAddress = addressOf(b), ad = isAd(b, a), video = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|bilibili\.com|tiktok\.com)$/.test(a.hostname) || [...b.querySelectorAll("span, div")].some(e => !e.childElementCount && /^\d{1,2}:\d{2}(:\d{2})?$/.test(flat(e.textContent)));
-    const kind = ad ? "ad" : video ? "video" : "result", price = ad ? PRICE.exec(words(b).replace(title, ""))?.[0] : undefined;
-    if (!full(kind)) found.push({ title, href: a.href, shown: shownAddress, snippet: snippetOf(b, title, shownAddress), kind, ...(price ? { price: flat(price) } : {}) });
+    const kind = ad ? "ad" : video ? "video" : "result", cost = ad ? PRICE.exec(words(b).replace(title, ""))?.[0] : undefined;
+    if (!full(kind)) found.push({ title, href: a.href, shown: shownAddress, snippet: snippetOf(b, title, shownAddress), kind, ...(cost ? { price: price(cost) } : {}) });
   }
+  const own = [...document.querySelectorAll('#b_topw .answer_container, .b_ans .b_focusTextLarge, .b_ans .b_focusTextMedium, .b_ans.b_top .rwrl, [data-testid="zci"], [data-testid="about"], .module--about, .zci, .xpdopen, .kno-rdesc, [data-attrid="wa:/description"], [data-answer]')].find(e => shown(e) && words(e).length > 1 && !(e.matches(".answer_container") && heads.some(h => e.contains(h))));
   // Goods: cards with a price and one link, several beside each other.
-  const cards = [...document.querySelectorAll("a[href]")].filter(x => { const a = x as HTMLAnchorElement; return outer(a) && shown(a) && !a.closest(OUT) && !heads.some(h => h.contains(a) || a.contains(h) || a.closest("li, article")?.contains(h)); }).flatMap(x => {
+  const cards = [...document.querySelectorAll("a[href]")].filter(x => { const a = x as HTMLAnchorElement; return outer(a) && shown(a) && !a.closest(OUT) && !own?.contains(a) && !heads.some(h => h.contains(a) || a.contains(h) || a.closest("li, article")?.contains(h)); }).flatMap(x => {
     let c: Element = x;
     for (let p = x.parentElement, n = 0; p && n < 6 && !PRICE.test(words(c)); p = p.parentElement, n++) c = p;
-    const price = PRICE.exec(words(c))?.[0], links = new Set([...c.querySelectorAll("a[href]")].map(a => (a as HTMLAnchorElement).href));
-    return price && links.size <= 2 && words(c).length < 400 && !heads.some(h => c.contains(h)) ? [{ a: x as HTMLAnchorElement, c, price: flat(price) }] : [];
+    const cost = PRICE.exec(words(c))?.[0], links = new Set([...c.querySelectorAll("a[href]")].map(a => (a as HTMLAnchorElement).href));
+    return cost && links.size <= 2 && words(c).length < 400 && !heads.some(h => c.contains(h)) ? [{ a: x as HTMLAnchorElement, c, cost }] : [];
   }).filter((x, i, l) => l.findIndex(y => y.c === x.c || y.a.href === x.a.href) === i);
-  if (cards.length >= 2) for (const { a, c, price } of cards.slice(0, max)) {
-    const title = flat(a.getAttribute("aria-label")) || flat(a.getAttribute("title")) || words(a).replace(price, "").trim() || flat(c.querySelector("img[alt]")?.getAttribute("alt"));
+  if (cards.length >= 2) for (const { a, c, cost } of cards.slice(0, max)) {
+    const title = flat(a.getAttribute("aria-label")) || flat(a.getAttribute("title")) || words(a).replace(cost, "").trim() || flat(c.querySelector("img[alt]")?.getAttribute("alt"));
     const ad = isAd(c, a);
-    if (title && !full(ad ? "ad" : "shop") && !seen.has(`${a.href} ${title}`)) { seen.add(`${a.href} ${title}`); found.push({ title: title.slice(0, 200), href: a.href, shown: addressOf(c), snippet: words(c).slice(0, 300), kind: ad ? "ad" : "shop", price }); }
+    if (title && !full(ad ? "ad" : "shop") && !seen.has(`${a.href} ${title}`)) { seen.add(`${a.href} ${title}`); found.push({ title: title.slice(0, 200), href: a.href, shown: addressOf(c), snippet: words(c).slice(0, 300), kind: ad ? "ad" : "shop", price: price(cost) }); }
   }
-  // What the engine answers itself.
-  const own = [...document.querySelectorAll('.b_ans .b_focusTextLarge, .b_ans .b_focusTextMedium, .b_ans.b_top .rwrl, [data-testid="zci"], [data-testid="about"], .module--about, .zci, .xpdopen, .kno-rdesc, [data-attrid="wa:/description"], [data-answer]')].find(e => shown(e) && words(e).length > 1);
-  if (own) { const a = [...own.querySelectorAll("a[href]")].find(x => outer(x as HTMLAnchorElement)) as HTMLAnchorElement | undefined; found.unshift({ title: "", href: a?.href ?? "", shown: "", snippet: words(own).slice(0, 800), kind: "answer" }); }
+  // What the engine answers itself, without its buttons and the list of its sources.
+  const said = (e: Element) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), t: string[] = []; for (let n = w.nextNode(); n; n = w.nextNode()) { const p = n.parentElement!; if (shown(p) && !p.closest("button, [role=button], [role=group], [role=listitem], [role=list], script, style")) t.push(n.nodeValue!); } return flat(t.join(" ")).replace(/ ([.,;:!?)])/g, "$1") || words(e); };
+  if (own) { const a = [...own.querySelectorAll("a[href]")].find(x => outer(x as HTMLAnchorElement)) as HTMLAnchorElement | undefined; found.unshift({ title: "", href: a?.href ?? "", shown: "", snippet: said(own).slice(0, 800), kind: "answer" }); }
   const nothing = /no results (found )?for|did not match any|there are no results|no results found|keine ergebnisse|keine treffer|aucun r[ée]sultat|no se han encontrado resultados|nessun risultato|nenhum resultado|没有找到|未找到|一致する情報は|見つかりません|검색결과가 없습니다|ничего не найдено/i.test(words(document.body).slice(0, 4000));
-  if (found.some(f => f.kind !== "answer") || nothing) return { found, how: "structure", nothing: nothing && !found.length };
+  if (found.some(f => f.kind !== "answer") || nothing) return { found, how: "structure", nothing: nothing && !found.length, arriving };
   // The page is built in another way: its links out, and the words around them.
   const plain = [...document.querySelectorAll("a[href]")].filter(x => outer(x as HTMLAnchorElement) && shown(x) && !x.closest(OUT) && words(x).length >= 12) as HTMLAnchorElement[];
   for (const a of plain) {
@@ -70,7 +73,7 @@ export function readResults(max: number): Results {
     const title = words(a).slice(0, 200);
     found.push({ title, href: a.href, shown: addressOf(b), snippet: words(b).replace(title, "").trim().slice(0, 400), kind: isAd(b, a) ? "ad" : "result" });
   }
-  return { found, how: "links", nothing: false };
+  return { found, how: "links", nothing: false, arriving };
 }
 
 /** Where to type the query. */

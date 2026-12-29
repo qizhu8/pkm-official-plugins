@@ -6,7 +6,7 @@
 import { orElse } from "./acting.js";
 import { budget } from "./deadline.js";
 import type { Cdp } from "./cdp.js";
-import { armNavigation, classifyElement, detectPage, focusField, locate, present, probeNavigation, snapshot, type Classification } from "./page.js";
+import { armNavigation, classifyElement, detectPage, focusField, locate, menuOption, present, probeNavigation, reading, snapshot, type Classification } from "./page.js";
 import { parseKeys } from "./keys.js";
 
 /** Tracks main-frame navigation from the moment it is created, so a fast navigation is never missed. */
@@ -14,9 +14,15 @@ class NavigationWatch {
   started = false;
   finished = false;
   private off: () => void;
+  private readonly frames = new Set<string>();
+  private readonly files = new Set<string>();
   constructor(private readonly cdp: Cdp, sessionId: string) {
     this.off = cdp.on(e => {
-      if (e.sessionId !== sessionId) return;
+      // It became a file: no page comes.
+      if (e.method === "Browser.downloadWillBegin") this.files.add(e.params.frameId);
+      else if (e.sessionId !== sessionId) return;
+      else if (/^Page\.frame(StartedNavigating|RequestedNavigation|StartedLoading)$/.test(e.method)) this.frames.add(e.params.frameId);
+      if ([...this.files].some(f => this.frames.has(f))) this.started = this.finished = true;
       if (/^Page\.(frameStartedNavigating|frameRequestedNavigation|frameStartedLoading)$/.test(e.method) && !e.params?.frame?.parentId && !e.params?.parentId) this.started = true;
       if ((e.method === "Page.loadEventFired" || e.method === "Page.frameStoppedLoading") && this.started) this.finished = true;
     });
@@ -32,6 +38,8 @@ class NavigationWatch {
     if (this.started) await this.loaded(loadMs); else this.off();
     return this.started;
   }
+  /** Until the browser has told which file it is. */
+  async file(ms: number) { for (const end = Date.now() + ms; !this.files.size && Date.now() < end && !this.cdp.closed; ) await new Promise(r => setTimeout(r, 10)); this.off(); }
   dispose() { this.off(); }
 }
 
@@ -43,8 +51,11 @@ export class Driver {
     return this.cdp.send<T>(method, params, this.sessionId, timeoutMs ?? budget());
   }
 
-  async evaluate<T>(fn: (...args: any[]) => T, ...args: unknown[]): Promise<T> {
-    const r = await this.send("Runtime.evaluate", { expression: `(${fn.toString()})(...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true });
+  evaluate<T>(fn: (...args: any[]) => T, ...args: unknown[]): Promise<T> { return this.run<T>(`(${fn.toString()})(...${JSON.stringify(args)})`); }
+  /** The same for what reads the page's words. */
+  evaluateRead<T>(fn: (...args: any[]) => T, ...args: unknown[]): Promise<T> { return this.run<T>(reading(fn, ...args)); }
+  private async run<T>(expression: string): Promise<T> {
+    const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? r.exceptionDetails.text ?? "page script failed");
     return r.result?.value as T;
   }
@@ -55,9 +66,11 @@ export class Driver {
     return { url: entry.url ?? "about:blank", title: entry.title ?? "" };
   }
 
-  async navigate(url: string) {
+  /** `download`: the address is a file; the page stayed. */
+  async navigate(url: string): Promise<{ url: string; title: string; download?: true }> {
     const watch = new NavigationWatch(this.cdp, this.sessionId);
     const r = await this.send("Page.navigate", { url });
+    if (r.isDownload) { await watch.file(1000); return { ...await this.info(), download: true }; }
     if (r.errorText) { watch.dispose(); throw new Error(r.errorText); }
     await watch.settle(1000);
     return this.info();
@@ -106,6 +119,9 @@ export class Driver {
     if (!point) throw new Error(`no element matches ${selector}`);
     return point;
   }
+
+  /** One of a menu's or list's entries by its words: in a `select` it is chosen; else where to click it. Null: not there (yet). */
+  option(selector: string, words: string) { return this.evaluateRead(menuOption, selector, words); }
 
   async focus(target: { selector?: string; x?: number; y?: number }, clear: boolean) {
     if (!await this.evaluate(focusField, target, clear)) throw new Error("the target is not a focusable field");
@@ -158,7 +174,7 @@ export class Driver {
   async waitFor(selector: string | null, text: string | null, timeoutMs: number): Promise<boolean> {
     const end = Date.now() + timeoutMs;
     for (;;) {
-      if (await this.evaluate(present, selector, text).catch(orElse(false))) return true;
+      if (await this.evaluate(present, selector, text).catch(orElse(false)) || text && await this.evaluateRead(present, selector, text).catch(orElse(false))) return true;
       if (Date.now() >= end || this.cdp.closed) return false;
       await new Promise(r => setTimeout(r, 100));
     }
@@ -204,14 +220,14 @@ export class Driver {
     const info = await this.info();
     switch (what) {
       case "text": {
-        const text = await this.evaluate((s: string | null) => ((s ? document.querySelector(s) as HTMLElement | null : document.body)?.innerText ?? ""), selector ?? null);
+        const text = await this.evaluateRead((s: string | null) => ((s ? document.querySelector(s) as HTMLElement | null : document.body)?.innerText ?? ""), selector ?? null);
         return { ...info, text: text.slice(0, maxChars), truncated: text.length > maxChars };
       }
       case "links": {
-        const links = await this.evaluate(() => [...document.querySelectorAll("a[href]")].slice(0, 500).map(a => ({ text: ((a as HTMLElement).innerText || a.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 120), href: (a as HTMLAnchorElement).href })));
+        const links = await this.evaluateRead(() => [...document.querySelectorAll("a[href]")].slice(0, 500).map(a => ({ text: ((a as HTMLElement).innerText || a.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 120), href: (a as HTMLAnchorElement).href })));
         return { ...info, links };
       }
-      case "snapshot": return { ...info, ...(await this.evaluate(snapshot, 400)) };
+      case "snapshot": return { ...info, ...(await this.evaluateRead(snapshot, 400)) };
       case "accessibility": {
         const { nodes } = await this.send("Accessibility.getFullAXTree", { depth: 50 });
         const out = (nodes as any[]).filter(n => !n.ignored && n.role?.value && n.role.value !== "none" && n.role.value !== "generic" && (n.name?.value || n.role.value !== "StaticText"))

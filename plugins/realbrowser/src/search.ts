@@ -9,9 +9,10 @@ import { asPkm } from "./acting.js";
 import type { Need, Takeover } from "./attend.js";
 import type { Permit } from "./control.js";
 import type { Driver } from "./driver.js";
-import { dateOf, ENGINES, newerThan, ownEngine, privateHost, realAddress, type Engine, type EngineId, type Options } from "./engines.js";
+import { dateOf, ENGINES, enginePage, newerThan, ownEngine, privateHost, realAddress, type Engine, type EngineId, type Options } from "./engines.js";
 import { Highlight } from "./highlight.js";
 import type { Identity } from "./model.js";
+import { reading } from "./page.js";
 import { protectedBy } from "./pages.js";
 import { readPage, readResults, searchBox, stopsHere, type Found, type Kind, type PageRead } from "./resultspage.js";
 import { Touch } from "./touch.js";
@@ -142,7 +143,7 @@ export class Search {
     for (let n = 0; ; n++) {
       try {
         const { executionContextId } = await d.send("Page.createIsolatedWorld", { frameId: tab, worldName: WORLD });
-        const r = await d.send("Runtime.evaluate", { contextId: executionContextId, expression: `(${fn.toString()})(...${JSON.stringify(args)})`, returnByValue: true });
+        const r = await d.send("Runtime.evaluate", { contextId: executionContextId, expression: reading(fn, ...args), returnByValue: true });
         if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "the page could not be read");
         return r.result?.value as T;
       } catch (error) { if (n > 2 || !/context|navigated|frame/i.test((error as Error).message)) throw error; await wait(100); }
@@ -183,23 +184,24 @@ export class Search {
     // The box only looked like one and nothing was asked: by its address. Never the same query twice.
     if (!page && box && !extra && (await d.info()).url.split("#")[0] === from) { await go(address); page = await this.results(d, tab, count, his, stop); }
     if (!page) throw fail("RESULTS_NOT_READABLE", `PKM could not read the results of ${engine.name}: its page is built in a new way, or it is empty. This is not "nothing found". The page is open for the user`);
-    const now = Date.now(), hits = page.found.map(f => this.hit(f, now)).filter(h => h.title || h.kind === "answer"), ads = hits.filter(h => h.kind === "ad"), good = hits.filter(h => h.kind !== "ad");
+    const now = Date.now(), hits = page.found.map(f => this.hit(f, now)).filter(h => h.kind === "answer" || h.title && (h.kind === "shop" || !h.url || !enginePage(h.url))), ads = hits.filter(h => h.kind === "ad"), good = hits.filter(h => h.kind !== "ad");
     const sites = this.found.get(actor) ?? new Set<string>();
-    for (const h of good) if (h.url) sites.add(hostOf(h.url));
+    for (const h of good) if (h.url) sites.add(enginePage(h.url) ? h.url : hostOf(h.url));
     this.found.set(actor, sites);
     return { query, engine: engine.name, time: new Date(now).toISOString(), results: [...good.filter(h => h.kind === "answer"), ...good.filter(h => h.kind !== "answer").slice(0, count), ...ads.slice(0, 5)], read: page.how,
       ...(page.nothing ? { note: `${engine.name} says that it found nothing` } : page.how === "links" ? { note: "read from the links of the page: titles and texts may be incomplete" } : {}) };
   }
   private async results(d: Driver, tab: string, count: number, his: () => void, stop: () => Promise<void>) {
-    let best = null as ReturnType<typeof readResults> | null, before = -1;
+    let best = null as ReturnType<typeof readResults> | null, before = -1, same = 0;
     for (const end = Date.now() + RESULTS_MS; Date.now() < end; await wait(250)) {
       await stop();
       const r = await this.page(d, tab, readResults, count);
-      if (r.nothing) return r;
+      if (r.nothing && !r.arriving) return r;
       const n = r.found.filter(f => f.kind !== "answer" && f.kind !== "ad").length;
-      // Twice the same: it is all there.
-      if (n && r.how === "structure" && n === before) return r;
-      before = r.how === "structure" ? n : -1;
+      same = r.how === "structure" && n && n === before && !r.arriving ? same + 1 : 0;
+      // It has arrived and holds still. With fewer than asked for, more may come: a second longer.
+      if (same >= (n >= count ? 1 : 4)) return r;
+      before = n;
       if (r.found.length) best = r;
     }
     his();
@@ -223,7 +225,7 @@ export class Search {
       const host = hostOf(url);
       if (local(host)) return { url, status: "failed", error: "an address of this computer or its network; web search does not go there" };
       // Found by a search: covered by the one yes. Another site: asked, so that nothing can be carried out to it in an address.
-      if (!known.has(host) && !known.has(host.replace(/^www\./, "")) && !known.has(`www.${host}`)) { const ask = await this.host.site(w, call, url, p.approval); if (ask) return { url, ...ask }; }
+      if (!known.has(url) && !known.has(host) && !known.has(host.replace(/^www\./, "")) && !known.has(`www.${host}`)) { const ask = await this.host.site(w, call, url, p.approval); if (ask) return { url, ...ask }; }
       return this.readOne(w, url, max, local).catch(error => { if (["ACCESS_ENDED", "TAB_HIDDEN", "NO_WINDOW"].includes(error.code)) throw error; return { url, status: "failed", error: String(error.message).slice(0, 300) }; });
     }));
     return { pages, untrusted: UNTRUSTED };
@@ -232,7 +234,7 @@ export class Search {
   private async readOne(w: BrowserWindow, url: string, max: number, local: (host: string, address?: string) => boolean): Promise<object> {
     const tab = await asPkm(() => w.newTab(undefined, { background: true })), session = w.sessionOf(tab).sessionId;
     w.byAgents.add(tab);
-    let address = "", file = "", status = 0;
+    let address = "", file = "", status = 0, isFile = false;
     const off = w.cdp.on(e => {
       if (e.method === "Browser.downloadWillBegin" && e.params.frameId === tab) { file = e.params.suggestedFilename; void asPkm(() => w.cdp.send("Browser.cancelDownload", { guid: e.params.guid }, undefined, 3000)).catch(() => undefined); }
       if (e.sessionId !== session) return;
@@ -244,13 +246,13 @@ export class Search {
     try {
       await asPkm(() => w.cdp.send("Network.enable", {}, session, 5000));
       const d = this.host.driver(w, tab), end = Date.now() + PAGE_MS;
-      const opened = await Promise.race([d.navigate(url).then(() => "", error => String(error.message)), wait(PAGE_MS).then(() => "")]);
-      if (file) return { url, status: "failed", error: `this address is a file (${file}), not a page` };
+      const opened = await Promise.race([d.navigate(url).then(r => { isFile = !!r.download; return ""; }, error => String(error.message)), wait(PAGE_MS).then(() => "")]);
+      if (file || isFile) return { url, status: "failed", error: `this address is a file${file ? ` (${file})` : ""}, not a page` };
       if (opened) return { url, status: "failed", error: opened };
       if (local(hostOf((await d.info()).url), address)) return { url, status: "failed", error: "it leads to this computer or its network; web search does not go there" };
-      // Until its words no longer change.
+      // Until its words no longer change, or something stands in front of them.
       let page = null as PageRead | null;
-      const read = async () => { for (let size = -1; Date.now() < end; await wait(300)) { page = await this.page(d, tab, readPage, max); if (page.ready && page.text.length === size && size > 0) break; size = page.text.length; if (Date.now() > end - PAGE_MS + 6000 && size > 200) break; } };
+      const read = async () => { for (let size = -1; Date.now() < end; await wait(300)) { page = await this.page(d, tab, readPage, max); if (page.ready && page.text.length === size && (size > 0 || await this.page(d, tab, stopsHere))) break; size = page.text.length; if (Date.now() > end - PAGE_MS + 6000 && size > 200) break; } };
       await read();
       let s = await this.page(d, tab, stopsHere);
       // Some sites look at a browser for a few seconds and then let it in by themselves. More than waiting is the user's.
