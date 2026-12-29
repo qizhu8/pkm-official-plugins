@@ -1,4 +1,4 @@
-// The Actions a plugin declares (manifest `contributes.automations`): every card is checked by the check of PKM itself (PKM_REPO, SDK 1.114),
+// The Actions a plugin declares (manifest `contributes.automations`): every card is checked by the check of PKM itself (PKM_REPO, SDK 1.115),
 // every Action has its method, and what a function answers fits its card.
 import assert from "node:assert/strict";
 import fs from "node:fs";
