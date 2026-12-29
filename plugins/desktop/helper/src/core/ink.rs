@@ -155,7 +155,8 @@ impl Canvas {
                     }
                 }
                 if n > 0 {
-                    self.put(r.x + x, r.y + y, sum.map(|s| (s / n) as f32), 1.0);
+                    // The canvas is blue first.
+                    self.put(r.x + x, r.y + y, [2, 1, 0].map(|c| (sum[c] / n) as f32), 1.0);
                 }
             }
         }

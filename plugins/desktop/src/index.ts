@@ -589,11 +589,12 @@ export function createPlugin(options: Options = {}) {
 
 export default createPlugin();
 
-export { panel, PanelSender } from "./panel.js";
+export { panel, result, PanelSender } from "./panel.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { add, callUsage, estimateInput, pictureTokens, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
+export { overlayLabels } from "./text.js";
 export { NextTasks, Refused } from "./who.js";

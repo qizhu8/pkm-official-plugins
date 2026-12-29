@@ -14,6 +14,8 @@ export interface PanelContent {
   /** Buttons for how it goes in a page (watch.ts). */
   tools?: Array<{ id: string; label: string }>;
   steps: Array<{ state: "done" | "failed" | "now" | "next" | "row" | "waits"; text: string; /** A step of the row above it. */ inner?: boolean }>;
+  /** How much of a job is done, 0 to 1. */
+  part?: number;
   /** For the folded list: how far it is, and the row. */
   short?: string;
   /** What Copy gives when it is over. */
@@ -53,7 +55,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next), ...inner });
   // The rows that come next.
   if (job && job.only === undefined) steps.push(...job.items.slice(at + 1).filter(i => i.state === "open" && !i.later).slice(0, 4).map(i => ({ state: "next" as const, text: line(i.name) })));
-  return { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
+  return { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
 }
 
 /** A job that is over: what came of each row, those that were left out first; it stays until the user closes it. */

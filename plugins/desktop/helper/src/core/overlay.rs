@@ -779,7 +779,11 @@ impl View {
                     ops.push(Op::Move(Win::Pointer, Point { x: r.x, y: r.y }));
                 }
             }
-            Cmd::Target(r) => ops.extend(frame(Win::Target, r.map(|r| rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6)), 3)),
+            Cmd::Target(r) => {
+                ops.extend(frame(Win::Target, r.map(|r| rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6)), 3));
+                // The pointer stays above its frame.
+                ops.extend(self.arrow.at.filter(|_| r.is_some()).map(|_| Op::Layer(Win::Pointer)));
+            }
             Cmd::Annotate(shape, at, text, ttl) => {
                 ops.extend(frame(Win::Note, (shape != "text").then(|| rect(at.x - 28, at.y - 20, 56, 40)), 3));
                 self.label = text.chars().take(60).collect();
@@ -856,7 +860,7 @@ impl View {
                     return ops;
                 }
                 if was != Some(tip) {
-                    ops.push(Op::Timer(Win::Pointer, 100));
+                    ops.extend([Op::Layer(Win::Pointer), Op::Timer(Win::Pointer, 100)]);
                 }
                 match self.arrow.alpha(now) {
                     a if a >= 1.0 => {}
@@ -901,7 +905,7 @@ impl View {
         }
         let width = panel::SIDE_WIDTH - 32;
         let task = self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
-        let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false, pic: None, tools: false }).collect::<Vec<_>>();
+        let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false, pic: None, bar: None }).collect::<Vec<_>>();
         let mut out = rows(&panel::short_paths(task), 2, DIM);
         out.extend(rows(&self.now_text(), 3, self.accents().0));
         out
@@ -1215,12 +1219,20 @@ impl View {
         let mut out = Vec::new();
         let mut add = |icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now| {
             for (i, line) in wrap(text, width - x - 40, ALL).into_iter().enumerate() {
-                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, pic: None, tools: false });
+                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, pic: None, bar: None });
             }
         };
         add(None, 16, &self.text, true, accent, false);
         add(None, 16, self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title), false, WHITE, false);
         add(None, 16, self.panel.as_ref().map_or("", |p| p.usage.as_str()), false, DIM, false);
+        if let Some(part) = self.panel.as_ref().and_then(|p| p.part) {
+            out.push(Row { icon: None, x: 16, text: String::new(), bold: false, color: accent, now: false, pic: None, bar: Some(part) });
+        }
+        let mut add = |icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now| {
+            for (i, line) in wrap(text, width - x - 40, ALL).into_iter().enumerate() {
+                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, pic: None, bar: None });
+            }
+        };
         for panel::Entry { mark, text, inner } in self.panel.iter().flat_map(|p| &p.steps) {
             let (icon, icon_color, color) = match mark {
                 Mark::Row => (Icon::Dot, accent, WHITE),
@@ -1233,18 +1245,14 @@ impl View {
             let now = matches!(mark, Mark::Now | Mark::Waits);
             add(Some((icon, icon_color)), if *inner { 58 } else { 38 }, text, now || *mark == Mark::Row, color, now);
         }
-        // Under the step it does: the page, small, and the buttons for how it goes.
+        // Under the step it does: the page, small.
         let mut under = Vec::new();
-        let row = |pic, tools| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, tools };
+        let row = |pic| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, bar: None };
         // Not in the floating list: that one is over the program itself.
         if let Some(p) = self.picture.as_ref().filter(|_| !self.floats()) {
             // On a low screen the steps come first.
             let most = (screen.units(screen.work.height) / 5).min(240);
-            under.extend((0..(p.high(width - 50).min(most) + ROW - 1) / ROW).map(|i| row(Some(i * ROW), false)));
-        }
-        if !self.floats() && self.state != "ended" && self.panel.as_ref().is_some_and(|p| !p.tools.is_empty()) {
-            let high = self.tool_boxes(width - 52).last().map_or(0, |b| b.rect.y + BUTTON + 8);
-            under.extend((0..(high + ROW - 1) / ROW).map(|_| row(None, true)));
+            under.extend((0..(p.high(width - 50).min(most) + ROW - 1) / ROW).map(|i| row(Some(i * ROW))));
         }
         let at = out.iter().rposition(|r| r.now).map_or(out.len(), |i| i + 1);
         out.splice(at..at, under);
@@ -1300,6 +1308,10 @@ impl View {
         self.place.extra = 0;
         if self.floats() && self.state != "ended" {
             self.place.extra = self.tool_boxes(panel::SIDE_WIDTH - 14).last().map_or(0, |b| b.rect.y + BUTTON + 4);
+        } else if self.open() && self.state != "ended" {
+            // The buttons for how it goes stand above Pause and Stop.
+            let width = self.place.width(&self.list_on().screen, Look::List);
+            self.place.extra = self.tool_boxes(width - 24).last().map_or(0, |b| b.rect.y + BUTTON + 4);
         }
         if self.floats() && self.held.is_some_and(|h| h.win == Win::Panel) {
             return vec![Op::Layer(Win::Strip), Op::Layer(Win::Panel)];
@@ -1455,14 +1467,12 @@ impl View {
         // Beside the stop key; in a side list below everything it says.
         let (mut x, y) = if float { (width - 6 - total, (HANDLE - BUTTON) / 2) } else {
             let lines = if look == Look::List { self.shown_rows() } else { self.now_lines(look).len().clamp(1, 3) as i32 };
-            (12, HEAD + lines * ROW + (BUTTONS - BUTTON) / 2 + 2)
+            (12, HEAD + lines * ROW + if look == Look::List { self.place.extra } else { 0 } + (BUTTONS - BUTTON) / 2 + 2)
         };
         let mut out: Vec<ButtonBox> = row.into_iter().map(|(id, label, primary, w)| { let b = ButtonBox { id, label, primary, rect: rect(x, y, w, BUTTON) }; x += w + APART; b }).collect();
-        let rows = self.shown_rows();
-        let top = if float { Some(HANDLE - 2) } else if look == Look::List { self.body().iter().skip(self.first_row() as usize).take(rows as usize).position(|r| r.tools).map(|i| HEAD + ROW * i as i32 + 4) } else { None };
-        if let Some(top) = top {
-            let (left, end) = if float { (8, i32::MAX) } else { (16, HEAD + rows * ROW) };
-            out.extend(self.tool_boxes(width - left - if float { 6 } else { 36 }).into_iter().map(|b| ButtonBox { rect: rect(b.rect.x + left, b.rect.y + top, b.rect.width, b.rect.height), ..b }).filter(|b| b.rect.y + b.rect.height <= end));
+        if float || look == Look::List {
+            let (left, top) = if float { (8, HANDLE - 2) } else { (12, HEAD + self.shown_rows() * ROW + (BUTTONS - BUTTON) / 2 + 2) };
+            out.extend(self.tool_boxes(width - left - if float { 6 } else { 12 }).into_iter().map(|b| ButtonBox { rect: rect(b.rect.x + left, b.rect.y + top, b.rect.width, b.rect.height), ..b }));
         }
         if look == Look::List && self.body().len() as i32 > self.shown_rows() {
             let end = HEAD + self.shown_rows() * ROW;
@@ -1503,6 +1513,12 @@ impl View {
                 let y = HEAD + ROW * i as i32;
                 if let (Some(from), Some(p)) = (r.pic, &self.picture) {
                     out.push(Ink::Picture { picture: p.clone(), rect: rect(16, y, width - 50, ROW), from });
+                    continue;
+                }
+                if let Some(part) = r.bar {
+                    let whole = rect(16, y + 8, width - 50, 6);
+                    out.push(Ink::Round { rect: whole, radius: 3, color: PLAIN, alpha: 1.0 });
+                    out.push(Ink::Round { rect: Rect { width: ((whole.width as f64 * part) as i32).max(6), ..whole }, radius: 3, color: r.color, alpha: 1.0 });
                     continue;
                 }
                 out.extend(r.icon.map(|(icon, color)| Ink::Icon { icon, rect: rect(r.x - 22, y + 3, 14, 14), color }));
@@ -1663,9 +1679,9 @@ struct Row {
     bold: bool,
     color: Color,
     now: bool,
-    /// Not words: a part of the picture (how far down it begins), or room for buttons.
+    /// Not words: a part of the picture (how far down it begins), or how much is done.
     pic: Option<i32>,
-    tools: bool,
+    bar: Option<f64>,
 }
 
 /// Which screens there are, as a key: the same desk again finds the list where the user had it.
@@ -2473,7 +2489,7 @@ mod tests {
 
     #[test]
     fn the_list_has_the_page_in_small_and_buttons_for_how_it_goes() {
-        let picture = std::sync::Arc::new(ink::Picture { width: 400, height: 250, rgb: [0, 200, 0].repeat(400 * 250) });
+        let picture = std::sync::Arc::new(ink::Picture { width: 400, height: 250, rgb: [200, 60, 0].repeat(400 * 250) });
         let steps = json!({ "stop": "Only Stop ends this", "title": "Parcels: 2 of 5", "steps": [{ "state": "done", "text": "north" }, { "state": "now", "text": "Fill in “Drivers”: 3" }, { "state": "next", "text": "Click “Submit”" }],
             "tools": [{ "id": "show", "label": "Show the page" }, { "id": "slower", "label": "Slower" }, { "id": "step", "label": "Step by step" }] });
         for (name, scene) in [("docked", two(1.0)), ("docked, large", two(2.0)), ("beside a page on the only screen", screen(1.0).into()), ("beside it, large", screen(1.5).into())] {
@@ -2500,7 +2516,7 @@ mod tests {
             let high = picture.high(list.units(all.width) - 50).min((list.units(list.work.height) / 5).min(240));
             assert_eq!(slices as i32, (high + ROW - 1) / ROW, "{name}: all of it");
             let canvas = ink::compose(at.width, at.height, scale, &ink, &mut ink::tests::Bars).unwrap();
-            let green = canvas.px.chunks_exact(4).filter(|p| p[1] > 150 && p[0] < 60 && p[2] < 60).count() as f64;
+            let green = canvas.px.chunks_exact(4).filter(|p| p[2] > 150 && p[1] < 90 && p[0] < 60).count() as f64;
             let expected = (v.list_on().screen.units(all.width) - 50) as f64 * (slices as i32 * ROW).min(picture.high(v.list_on().screen.units(all.width) - 50)) as f64 * scale * scale;
             assert!((green / expected - 1.0).abs() < 0.1, "{name}: {green} of {expected}");
             // Without it the list is as small as before.

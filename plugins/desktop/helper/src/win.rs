@@ -445,6 +445,14 @@ pub fn monitors() -> Vec<Monitor> {
         });
         BOOL(1)
     }
+    #[cfg(feature = "pretend-screens")]
+    if let Some(all) = std::env::var("PKM_SCREENS").ok().and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok()) {
+        return screens::numbered(all.iter().enumerate().map(|(i, m)| {
+            let n = |k: &str| m[k].as_i64().unwrap_or(0) as i32;
+            let bounds = Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") };
+            Monitor { name: format!("pretend{i}"), number: 0, bounds, work: Rect { height: bounds.height - 40, ..bounds }, scale: m["scale"].as_f64().unwrap_or(1.0), primary: i == 0 }
+        }).collect());
+    }
     let mut found: Vec<Monitor> = Vec::new();
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut found as *mut Vec<Monitor> as isize));

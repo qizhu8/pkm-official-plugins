@@ -91,6 +91,8 @@ pub struct Content {
     pub short: String,
     /// What it cost so far.
     pub usage: String,
+    /// How much of a job is done, 0 to 1.
+    pub part: Option<f64>,
     pub steps: Vec<Entry>,
     /// What its *Copy* gives: the result as a table.
     pub copy: String,
@@ -112,7 +114,7 @@ impl Content {
             Some(Entry { mark, text: one_line(&s["text"], 600), inner: s["inner"] == true }).filter(|e| !e.text.is_empty())
         }).take(400).collect();
         let tools = v["tools"].as_array().into_iter().flatten().filter_map(|t| Some((if t["id"] == "copy" { "copy".into() } else { format!("tool:{}", one_line(&t["id"], 20)) }, one_line(&t["label"], 24)))).filter(|(id, label)| !matches!(id.as_str(), "" | "tool:") && !label.is_empty()).take(3).collect();
-        Content { tools, copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), steps }
+        Content { tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), steps }
     }
     pub fn now(&self) -> Option<&str> {
         self.steps.iter().rev().find(|e| matches!(e.mark, Mark::Now | Mark::Waits)).map(|e| e.text.as_str())
@@ -267,7 +269,7 @@ impl Place {
     pub fn rows(&self, screen: &Screen, rows: i32) -> i32 {
         let most = screen.units(screen.work.height) - 2 * GAP;
         let high = self.size.map_or(LIST.1, |s| s.1.max(LEAST.1)).min(most);
-        let fit = ((high - HEAD - FOOT - BUTTONS) / ROW).max(3);
+        let fit = ((high - HEAD - FOOT - BUTTONS - self.extra) / ROW).max(3);
         if self.size.is_some() { fit } else { rows.min(fit).max(3) }
     }
 
@@ -280,7 +282,7 @@ impl Place {
         let high = match look {
             Look::Strip => STRIP.1,
             Look::Line => HEAD + rows.clamp(1, 3) * ROW + BUTTONS + FOOT,
-            _ => HEAD + self.rows(screen, rows) * ROW + FOOT + BUTTONS,
+            _ => HEAD + self.rows(screen, rows) * ROW + FOOT + BUTTONS + self.extra,
         };
         let (width, height) = (screen.px(self.width(screen, look)), screen.px(high).min(w.height - 2 * gap));
         let along = |start: i32, room: i32, part: f64| start + gap + ((room - 2 * gap).max(0) as f64 * part).round() as i32;

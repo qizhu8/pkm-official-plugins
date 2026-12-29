@@ -6,6 +6,10 @@ description = "PKM Desktop Control helper: screen frames, UI Automation, input a
 license = "MIT"
 publish = false
 
+[features]
+# For pictures of the overlay under Wine: the screens come from PKM_SCREENS (JSON). Never in what is shipped.
+pretend-screens = []
+
 [[bin]]
 name = "pkm-desktop-helper"
 path = "src/main.rs"

@@ -1070,8 +1070,8 @@ fn page_point(shared: &Shared, p: &Value) -> Result<Value, String> {
         Some(_) => Act::Click { button: crate::core::Button::Left, count: 1 },
     };
     let ms = if matches!(act, Act::Type { .. }) { 250 } else { 0 };
-    overlay.act(act, ms);
     overlay.target(None);
+    overlay.act(act, ms);
     Ok(json!({ "shown": true }))
 }
 
@@ -1133,7 +1133,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"], "tools": p["tools"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
