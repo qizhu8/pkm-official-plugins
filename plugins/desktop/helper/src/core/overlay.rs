@@ -1169,7 +1169,9 @@ impl View {
         let mut under = Vec::new();
         let row = |pic, tools| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, tools };
         if let Some(p) = &self.picture {
-            under.extend((0..(p.high(width - 50).min(240) + ROW - 1) / ROW).map(|i| row(Some(i * ROW), false)));
+            // On a low screen the steps come first.
+            let most = (screen.units(screen.work.height) / 5).min(240);
+            under.extend((0..(p.high(width - 50).min(most) + ROW - 1) / ROW).map(|i| row(Some(i * ROW), false)));
         }
         if !self.floats() && self.panel.as_ref().is_some_and(|p| !p.tools.is_empty()) {
             under.extend([row(None, true), row(None, true)]);
@@ -2334,7 +2336,8 @@ mod tests {
             }
             let (at, ink, scale) = v.ink(if float { Win::Strip } else { Win::Panel }).unwrap();
             let slices = ink.iter().filter(|i| matches!(i, Ink::Picture { .. })).count();
-            let high = picture.high(v.list_on().screen.units(all.width) - 50).min(240);
+            let list = v.list_on().screen;
+            let high = picture.high(list.units(all.width) - 50).min((list.units(list.work.height) / 5).min(240));
             assert_eq!(slices as i32, (high + ROW - 1) / ROW, "{name}: all of it");
             let canvas = ink::compose(at.width, at.height, scale, &ink, &mut ink::tests::Bars).unwrap();
             let green = canvas.px.chunks_exact(4).filter(|p| p[1] > 150 && p[0] < 60 && p[2] < 60).count() as f64;

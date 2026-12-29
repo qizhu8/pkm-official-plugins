@@ -72,7 +72,7 @@ test("the first difference stops the row before anything is sent; the user leave
   await job.click(r.card, "proceed");
   const q = await job.card("answer");
   assert.match(q.title, /^Description_English: the page is different here\.$/);
-  assert.match(texts(q), /“Records loaded: 1000” is not there/);
+  assert.match(texts(q), /Records loaded: 998, expected 1000/);
   assert.ok(!(await job.browser.sent()).length);
   await job.click(q.card, "choice-1");
   r = await job.review(r.card);

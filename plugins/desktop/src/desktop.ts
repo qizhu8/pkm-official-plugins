@@ -105,6 +105,8 @@ export interface TaskRecord {
   /** The global approval of the grant (Activity › Approvals, the VS Code notice, PKM.approvalBanner) while it is asked. */
   approvalId?: string | null;
   next?: string;
+  /** What the current step waits for, with what is there now. */
+  waiting?: string;
   /** What the task waits for the user to do or to answer. */
   request?: UserRequest | null;
   step: number;
@@ -168,6 +170,10 @@ export interface Timing {
   pace?: { follow: number; fast: number };
   /** How long (s) a page may take to say that a submit worked. */
   afterSubmitS?: number;
+  /** How long a row that is different waits for the user before the others go on. */
+  laterMs?: number;
+  /** How long the end of a job with rows that were left out stays on the screen. */
+  leftMs?: number;
 }
 
 /** So many actions refused by the app limit since the user last let the task go on: it is their turn. */
@@ -265,6 +271,8 @@ interface Decision { allow: boolean; by: string; minutes?: number; screen?: numb
 
 /** What a task gets from outside itself. */
 export interface Around {
+  /** The user clicked "Do these again" on their screen: a new job for these rows. */
+  again?: (names: string[]) => Promise<void> | void;
   displays?: Display[];
   /** Where the user had the task list, by screen layout; and to keep it. */
   places?: Record<string, unknown>;
@@ -706,11 +714,17 @@ export class DesktopTask {
   private async sayResult() {
     const r = this.record, w = words(this.lang), text = clean(r.result?.summary ?? r.reason, 400);
     const line = fill(r.state === "done" ? w.endDone : r.state === "failed" ? w.endFailed : w.endStopped, { text });
-    const ms = this.timing.noticeMs ?? 8000;
+    const items = r.job?.items.filter(i => i.values) ?? [], left = items.filter(i => i.state === "failed" || i.state === "open" && !!r.startedAt && (i.later || r.state !== "stopped"));
+    // What came of each row: those that were left out first, with why.
+    const table = items.length ? [{ style: "table", columns: [fill(w.web.rows, { n: items.length }), r.job!.result ?? w.web.result],
+      rows: [...left, ...items.filter(i => !left.includes(i))].map(i => [i.name, i.state === "done" ? i.got ?? i.note ?? "✓" : i.state === "check" ? `${w.panelCheck}${i.note ? `: ${i.note}` : ""}` : i.note ?? w.panelNotDone]) }] : [];
+    const again = left.length && this.around.again ? this.around.again : undefined;
+    // A list is read, and there is something to click.
+    const notice = this.timing.noticeMs ?? 8000, ms = notice && (again ? this.timing.leftMs ?? 10 * 60_000 : table.length ? Math.max(notice, 60_000) : notice);
     if (!ms || !this.link.alive) return;
-    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : [])].map(text => ({ style: "note", text })),
-      buttons: [{ id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
-    if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
+    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...table, ...[...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : [])].map(text => ({ style: "note", text }))],
+      buttons: [...(again ? [{ id: "again", label: w.web.doAgain, primary: true }] : []), { id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
+    if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { if (e.button === "again") void again?.(left.map(i => i.name)); clearTimeout(t); off(); done(); } }); });
     await this.link.request("card.hide", { card: "*" }, 2000).catch(() => undefined);
   }
   /** Resolves when the screen has said the result: the helper may end then. */
@@ -728,12 +742,13 @@ export class DesktopTask {
   nextItem(): { goal: string; note: string } | null {
     const job = this.record.job;
     if (!job) return null;
-    const i = job.only !== undefined ? this.item < 0 ? job.only : -1 : job.items.findIndex(x => x.state === "open");
+    const i = job.only !== undefined ? this.item < 0 ? job.only : -1 : [job.items.findIndex(x => x.state === "open" && !x.later), job.items.findIndex(x => x.state === "open")].find(n => n >= 0) ?? -1;
     if (i < 0) return null;
     // How it went the last time it worked, in the words the user sees.
     const last = job.items.findLastIndex((x, k) => x.state === "done" && k !== i), steps = this.record.steps.filter(s => s.item === last && s.status === "completed").map(s => clean(s.intent, 120)).slice(-15);
     this.item = i;
-    job.items[i].state = "working";
+    Object.assign(job.items[i], { state: "working" });
+    delete job.items[i].note;
     // The limits are for one item.
     this.tokensBefore = total(this.record.usage);
     this.limits = { tokens: this.tokensBefore + this.settings.maxTokens, ms: this.workedMs + this.settings.workMinutes * this.minute, steps: this.record.step + this.settings.maxSteps };
@@ -1608,15 +1623,38 @@ export class DesktopTask {
   }
 
   /** A question of the job itself (not of a model), only for the user; the index of the answer, or null when the task ended. */
-  async askRow(question: string, seen: string | undefined, choices: string[]): Promise<number | null> {
+  async askRow(question: string, seen: string | undefined, choices: string[], laterMs?: number): Promise<number | null> {
     const spec: AnswerSpec = { type: "answer", question: clean(question, 300), ...(seen ? { seen: clean(seen, 200) } : {}), choices, userOnly: true, own: true };
+    // -1: nobody answered in that time, and there is other work.
+    const t = laterMs === undefined ? undefined : setTimeout(() => this.open?.settle({ action: "none", by: "later" }), laterMs);
+    t?.unref?.();
     const a = await this.ask(spec, 1);
+    clearTimeout(t);
     if (a.action !== "text" && a.action !== "none") { await this.ended(a, spec); return null; }
     await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
     if (this.final) return null;
     this.goOn(`answered by ${a.by}`);
+    if (a.by === "later") return -1;
     const i = choices.indexOf(a.text ?? "");
     return i < 0 ? choices.length - 1 : i;
+  }
+
+  /** Other items that can go on while this one waits for the user. */
+  get othersLeft(): boolean { return !!this.record.job?.items.some((i, k) => k !== this.item && i.state === "open" && !i.later); }
+  /** This one comes again after the others. */
+  postpone(why: string): boolean {
+    const item = this.current;
+    if (!item) return false;
+    Object.assign(item, { state: "open", later: true, note: clean(why, 200) });
+    delete item.sending;
+    this.changed(true);
+    return true;
+  }
+  /** What a step waits for, after a few seconds: in the list. */
+  waitsFor(text: string | null) {
+    if ((this.record.waiting ?? null) === text) return;
+    if (text) this.record.waiting = text; else delete this.record.waiting;
+    this.changed();
   }
 
   /** The item it works on now, and that its submit is about to be pressed. */

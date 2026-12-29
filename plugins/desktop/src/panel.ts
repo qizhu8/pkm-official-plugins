@@ -28,7 +28,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   // A step handed to the user is not over: it is what waits now.
   // Of a job: what came of the items so far, then the steps of the one it works on.
   const { job } = record, at = job?.items.findIndex(i => i.state === "working") ?? -1;
-  const over: PanelContent["steps"] = (job?.items ?? []).flatMap((i): PanelContent["steps"] => i.state === "done" ? [{ state: "done" as const, text: line(i.name + (i.got ? ` · ${job!.result ? `${job!.result} ` : ""}${i.got}` : "")) }] : i.state === "check" || i.state === "failed" ? [{ state: "failed" as const, text: line(`${i.name}${w.panelResult}${i.state === "check" ? w.panelCheck : i.note ?? w.panelNotDone}`) }] : []);
+  const over: PanelContent["steps"] = (job?.items ?? []).flatMap((i): PanelContent["steps"] => i.state === "done" ? [{ state: "done" as const, text: line(i.name + (i.got ? ` · ${job!.result ? `${job!.result} ` : ""}${i.got}` : "")) }] : i.state === "check" || i.state === "failed" || i.later && i.state === "open" ? [{ state: "failed" as const, text: line(`${i.name}${w.panelResult}${i.state === "check" ? w.panelCheck : i.note ?? w.panelNotDone}`) }] : []);
   const steps: PanelContent["steps"] = record.steps.filter(s => !job || s.item === at).filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
     state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""),
   }));
@@ -39,6 +39,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
     // They said it is done: PKM looks whether it is.
     : record.state === "handoff" ? w.panelLooking
     : record.state === "running" && watch?.waiting && running ? fill(w.web.stepWaits, { what: running.intent })
+    : record.state === "running" && record.waiting ? record.waiting
     : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
     : w.panelYourTurn;
   steps.push({ state: "now", text: line(now) || w.panelChoosing });

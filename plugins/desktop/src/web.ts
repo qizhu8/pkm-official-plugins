@@ -102,8 +102,15 @@ export class Web {
   wait(ms: number) { return this.call<{ status: "ok"; changed: boolean } | Stop>("wait", { tab: this.tab, ms }, ms + 5000); }
   /** Frames what comes next, or what is about to be sent, for `ms`. Only for the eyes: when it cannot be done nothing is lost. */
   async point(refs: string | string[] | null, kind: Mark | "review" = "click", ms = 0) {
-    if (!this.shown && refs !== null) return;
+    if (!this.tab || !this.shown && refs !== null) return;
     await this.call("point", { tab: this.tab, ...(Array.isArray(refs) ? { refs, kind: "review" } : { ref: refs, ...(refs ? { kind, ms } : {}) }) }, ms + 5000).catch(() => undefined);
+  }
+  /** Where something is not as expected: brought into view and framed in red, with what is there and what was expected beside it. */
+  async problem(where: { ref: string } | { text: string } | null, say: string[]) {
+    if (!this.tab) return;
+    const ref = !where ? undefined : "ref" in where ? where.ref : (await this.call<{ ref?: string }>("value", { tab: this.tab, label: where.text }, 5000).catch(() => null))?.ref;
+    if (ref) await this.call("point", { tab: this.tab, ref, kind: "problem", say: say.map(t => t.slice(0, 120)).slice(0, 3) }, 5000).catch(() => undefined);
+    await this.show("job:problem").catch(() => undefined);
   }
   /** A small picture of the page with the frame, for the list on this computer. Never kept. */
   picture(maxEdge: number) { return this.call<{ status: string; mime?: string; data?: string; width?: number; height?: number }>("picture", { tab: this.tab, maxEdge, highlight: true }, 5000); }

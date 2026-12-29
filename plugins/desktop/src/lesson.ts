@@ -9,8 +9,8 @@
 import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
 import { readSteps, type Element, type Page, type Step, type Values } from "./routine.js";
-import { Different, Over, Row } from "./rows.js";
-import { fresh, proofOf, proofs } from "./signs.js";
+import { asks, Different, Over, Row } from "./rows.js";
+import { fresh, plain, proofOf, proofs, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import type { Raw } from "./plan.js";
 import { elementOf, stepsOf, type Node } from "./screen.js";
@@ -41,12 +41,12 @@ export class Lesson {
     if (way && host(way.site) !== host(web?.plan.url ?? "app://")) this.way = null;
   }
 
-  get columns() { return Object.keys(this.values); }
+  get columns() { return Object.keys(this.values).filter(plain); }
   get right() { return this.task.record.job?.right; }
 
   /** A row begins: by the recorded steps when there are any. */
   async begin(): Promise<Went> {
-    this.values = this.task.current!.values!;
+    this.values = withParts(this.task.current!.values!);
     [this.stuck, this.repairs, this.wrong] = [-1, 0, 0];
     this.row = new Row(this.task, this.web, this.lang, this.values, true);
     this.row.watch = this.task.watch;
@@ -64,7 +64,7 @@ export class Lesson {
   /** For the model: the row, and how its values are written. */
   private table(): string {
     const right = this.right ? `\nBefore anything is submitted this must be right (name each as a line in shows, with is): ${this.right}` : "";
-    return `This row of the table:\n${Object.entries(this.values).map(([k, v]) => `{${k}} = ${v}`).join("\n")}\nPKM repeats what you do here for the other rows, so write a value of the table as its column: with: "{${this.columns.find(c => c !== "name") ?? "name"}}", also inside a text. Name an element by its id. Do only what is needed.${right}\nAfter the submit look what the page says, and call done with proof: the words of the page that say it worked, best with the number it gave.`;
+    return `This row of the table:\n${this.columns.map(k => `{${k}} = ${this.values[k]}`).join("\n")}\nPKM repeats what you do here for the other rows, so write a value of the table as its column: with: "{${this.columns.find(c => c !== "name") ?? "name"}}", also inside a text. Name an element by its id. Do only what is needed.${right}\nAfter the submit look what the page says, and call done with proof: the words of the page that say it worked, best with the number it gave.`;
   }
 
   /** The recorded steps from `from` on. */
@@ -81,6 +81,14 @@ export class Lesson {
       if (!(error instanceof Different)) throw error;
       if (error.refused) return await task.itemEnds("failed", error.message) ? "done" : "over";
       this.stuck = from + row.done;
+      // A value that is there and is another one: no question of how the page is to be used. The user says whether it is right.
+      if (error.value && !row.sent) {
+        const say = await asks(task, this.web, this.w, clean(error.message, 300), error.value, true);
+        if (say === "over") return "over";
+        if (say === "next") return "done";
+        this.row.right = [...this.row.right, error.value];
+        return this.repeat(this.stuck);
+      }
       return this.different(error.message);
     }
   }
@@ -89,10 +97,9 @@ export class Lesson {
     const { task } = this, sent = this.row.sent || !!task.current?.sending;
     if (++this.repairs > REPAIRS) {
       if (sent) return await task.itemEnds("check", why) ? "done" : "over";
-      const say = await task.askRow(fill(this.w.differs, { row: task.current!.name }), why, [this.w.again, this.w.skip, this.w.stopJob]);
-      if (say === null) return "over";
-      if (say === 1) return await task.itemEnds("failed", why) ? "done" : "over";
-      if (say === 2) { await task.end("stopped", "you stopped it"); return "over"; }
+      const say = await asks(task, this.web, this.w, why, undefined, true);
+      if (say === "over") return "over";
+      if (say === "next") return "done";
       this.repairs = 1;
     }
     const list = this.way!.steps.map((s, i) => `${i + 1}. ${this.row.said(s)}${s.do === "submit" ? " (submit)" : ""}${i < this.stuck ? " — done" : i === this.stuck ? ` — DID NOT WORK: ${why}` : ""}`).join("\n");

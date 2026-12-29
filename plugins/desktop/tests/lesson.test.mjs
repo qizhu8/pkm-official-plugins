@@ -220,3 +220,81 @@ test("one row in both: a page, then a window of Windows, then the page again; re
   assert.equal(j.model.state.calls, 7);
   assert.deepEqual([...new Set(end.steps.filter(s => s.item === 1).map(s => s.way ?? "screen"))], ["browser", "screen"]);
 });
+
+/** The first row of the parcel lists, as a model does it. */
+const PARCEL = [
+  () => web("Open the list", [{ do: "click", name: "Options", in: "{depot}" }, { do: "click", name: "New list" }, { do: "upload", name: "List", file: "{file}" }, { do: "expect", text: "Lines read: 250" }, { do: "fill", name: "Drivers", with: "{drivers}" }]),
+  m => web("Submit", [{ do: "submit", id: id(m, "Submit"), shows: [{ label: "Lines", after: "Lines read", is: "250" }] }]),
+  m => done(/The parcel list was taken over\. Order number: \d+/.exec(said(m))[0]),
+];
+const parcels = (...names) => names.map((name, i) => ({ name, file: `${FOLDER}\\${name}.csv`, depot: ["D-114", "D-115", "D-116"][i % 3], drivers: 2 + i }));
+
+test("another value than expected is said at once with both values and shown in the page; the user says it is right, for this row, and sees it again before it is sent", { skip, timeout: 60_000 }, async t => {
+  const j = await job(t, PARCELS, parcels("a", "bad-b", "c"), PARCEL), taskId = await j.start();
+  await j.yes(await j.next(taskId));
+  const from = Date.now(), q = await j.next(taskId);
+  assert.equal(q.request?.seen, "Lines read: 190, expected 250", JSON.stringify([q.state, q.request, q.steps.at(-1)]));
+  assert.ok(Date.now() - from < 5000, "not after the whole time it might wait");
+  assert.deepEqual(q.request.choices, ["“190” is right, go on", "Leave this one out", "Stop"]);
+  const point = j.browser.calls.filter(([m]) => m === "point").at(-1)[1];
+  assert.deepEqual([point.kind, point.say], ["problem", ["Lines read: 190", "expected 250"]]);
+  assert.ok(j.browser.calls.some(([m, p]) => m === "show" && p.by === "job:problem"));
+  const s = (await j.helper().request("sim.state")).overlay;
+  assert.ok(s.panel.steps.some(l => l.state === "failed" && /Lines read: 190, expected 250/.test(l.text)), JSON.stringify(s.panel.steps));
+  await j.click(q.request.id, "choice-0");
+  const again = await j.next(taskId);
+  assert.deepEqual(j.lines(again)[0], ["Lines (planned: 250)", "190"], "OK for the rest does not cover it");
+  await j.yes(again, "proceed");
+  const end = await j.next(taskId);
+  assert.deepEqual(end.job.items.map(i => i.state), ["done", "done", "done"], JSON.stringify([end.reason, end.request, end.confirm]));
+  assert.deepEqual(end.job.items[1].sent[0], { label: "Lines (planned: 250)", value: "190" });
+  assert.equal(j.model.state.calls, 3);
+});
+
+test("a row nobody answers about does not hold up the others: it comes again at the end; what was left out is listed, and done again with one click", { skip, timeout: 60_000 }, async t => {
+  const j = await job(t, PARCELS, parcels("a", "bad-b", "c", "d"), PARCEL, { timing: { laterMs: 300, noticeMs: 50, leftMs: 5000 } }), taskId = await j.start();
+  await j.yes(await j.next(taskId));
+  const x = await j.until(taskId, y => y.job.items.filter(i => i.state === "done").length === 3 && y.request, 20_000);
+  assert.match(x.request.question, /^bad-b:/);
+  assert.deepEqual(j.browser.posted.map(p => p.file), ["a.csv", "c.csv", "d.csv"]);
+  await j.click(x.request.id, "choice-1");
+  const end = await j.until(taskId, y => y.endedAt);
+  assert.equal(end.job.items[1].note, "Lines read: 190, expected 250");
+  let card;
+  for (let i = 0; i < 200 && card?.card !== "ended"; i++, await wait(10)) card = (await j.helper().request("sim.state")).overlay.card;
+  const table = card.rows.find(r => r.style === "table");
+  assert.deepEqual([table.columns, table.rows[0], table.rows.length], [["4 rows", "Order number"], ["bad-b", "Lines read: 190, expected 250"], 4]);
+  assert.deepEqual(card.buttons.map(b => b.label), ["Do these again", "OK"]);
+  await j.click("ended", "again");
+  for (let i = 0; i < 300; i++, await wait(20)) { const { tasks } = await j.host.call("pkm.desktop", "tasks.list", {}); if (tasks.length > 1) { card = tasks.find(x => x.id !== taskId); break; } }
+  assert.deepEqual(card.job.items.map(i => i.state), ["done", "open", "done", "done"]);
+  assert.equal(card.state, "needs-grant", "asked on the screen first");
+});
+
+test("a job can be watched: its page in a window of its own, each step shown before it is done, slower, step by step, and a small picture when it is covered", { skip, timeout: 60_000 }, async t => {
+  const j = await job(t, PARCELS, parcels("a", "b", "c", "d"), PARCEL, { timing: { pace: { follow: 120, fast: 5 } } }), taskId = await j.start();
+  const first = await j.next(taskId), calls = n => j.browser.calls.filter(([m]) => m === n).map(([, p]) => p);
+  assert.equal(calls("open")[0].where, "window");
+  assert.ok(calls("open")[0].place.width > 500);
+  assert.deepEqual([...new Set(calls("point").filter(p => p.ms).map(p => p.ms))], [120], "the first row can be followed");
+  assert.equal(calls("point").at(-1).kind, "review", "what is about to be sent is framed");
+  assert.ok(calls("show").some(p => p.by === "task:review"));
+  const list = async () => (await j.helper().request("sim.state")).overlay;
+  // The fake desktop knows no such window: it is not in sight, so the list has the picture.
+  for (let i = 0; i < 200 && !(await list()).picture; i++) await wait(20);
+  assert.deepEqual((await list()).picture, [1100, 760]);
+  assert.deepEqual((await list()).panel.tools.map(x => x.label), ["Show the page", "Faster", "Step by step"]);
+  await j.click("status", "tool:step");
+  await j.yes(first);
+  const waits = async () => { for (let i = 0; i < 300; i++, await wait(10)) { const p = (await list()).panel, now = p.steps.find(x => x.state === "now"); if (/^Next: /.test(now?.text ?? "")) return [now.text, p.tools.map(x => x.label)]; } throw new Error("it does not wait"); };
+  assert.deepEqual(await waits(), ["Next: Click “Options”. Click “Next step”", ["Show the page", "Next step", "Go on by itself"]]);
+  await wait(200);
+  assert.equal((await j.task(taskId)).steps.at(-1).intent, "Click “Options”", "nothing is done before the click");
+  await j.click("status", "tool:next");
+  for (let i = 0; i < 200 && !/New list/.test((await waits())[0]); i++) await wait(10);
+  await j.click("status", "tool:show");
+  await j.click("status", "tool:auto");
+  assert.equal((await j.next(taskId)).state, "done");
+  assert.ok(calls("show").some(p => p.by === "user:screen"));
+  assert.ok(calls("point").some(p => p.ms === 5), "the others go fast");
+});

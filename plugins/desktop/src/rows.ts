@@ -6,8 +6,8 @@
  */
 import type { DesktopTask, Sent, StepRecord } from "./desktop.js";
 import { clean } from "./request.js";
-import { forRow, holds, isElement, locate, nameOf, review, same, took, textAfter, valueOf, within, type Element, type Miss, type Page, type Shown, type Step, type Values } from "./routine.js";
-import { columnsIn, find, fresh, hasHole, hole, proofs, signsOf } from "./signs.js";
+import { forRow, holds, isElement, locate, nameOf, review, same, took, labelled, textAfter, valueOf, within, type Element, type Miss, type Page, type Shown, type Step, type Values } from "./routine.js";
+import { columnsIn, find, fresh, hasHole, hole, proofs, signsOf, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import { Screen } from "./screen.js";
 import { stopped, type Mark, type Stop, type Web, type WebAction } from "./web.js";
@@ -16,7 +16,11 @@ import { stopped, type Mark, type Stop, type Web, type WebAction } from "./web.j
 const WAIT_S = 10, AFTER_SUBMIT_S = 45;
 
 /** The row stops here. `sent`: its submit was pressed, or may have been. */
-export class Different extends Error { constructor(why: string, readonly sent = false, readonly refused = false) { super(why); } }
+export class Different extends Error {
+  constructor(why: string, readonly sent = false, readonly refused = false, /** A value that is there, and another one was expected. */ readonly value?: Odd) { super(why); }
+}
+/** `at`: the words beside it, or its element. */
+export interface Odd { what: string; is: string; wanted: string; ref?: string }
 /** The task is over. */
 export class Over extends Error {}
 
@@ -27,10 +31,10 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
     if (task.watch && task.showPage) await task.watch.place();
     let rows = 0;
     while (!task.final && task.nextItem()) {
-      const row = task.current!;
+      const row = task.current!, begins = task.record.job!.steps![0].do === "open";
+      let work = new Row(task, web, lang, row.values!);
       for (;;) {
         try {
-          const work = new Row(task, web, lang, row.values!);
           work.watch = task.watch;
           await work.run(task.record.job!.steps!);
           if (task.watch && !rows++) task.watch.first = false;
@@ -38,9 +42,9 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
           break;
         } catch (error) {
           if (task.final || error instanceof Over) return;
-          const sent = row.sending || error instanceof Different && error.sent, why = clean((error as Error).message, 300);
+          const e = error as Error, sent = row.sending || e instanceof Different && e.sent, why = clean(e.message, 300);
           // The user's own no is an answer already.
-          if (error instanceof Different && error.refused) { if (!(await task.itemEnds("failed", why))) return; break; }
+          if (e instanceof Different && e.refused) { if (!(await task.itemEnds("failed", why))) return; break; }
           if (sent) {
             const last = !task.record.job!.items.some(i => i.state === "open");
             const go = last ? 0 : await task.askRow(fill(w.unknown, { row: row.name }), why, [w.next, w.stopJob]);
@@ -48,18 +52,35 @@ export async function runRows(task: DesktopTask, web: Web, lang: Lang): Promise<
             if (go === 1) { await task.end("stopped", "you stopped it"); return; }
             break;
           }
-          const say = await task.askRow(fill(w.differs, { row: row.name }), why, [w.again, w.skip, w.stopJob]);
-          if (say === null) return;
-          if (say === 0) continue;
-          if (say === 2) { await task.end("stopped", "you stopped it"); return; }
-          if (!(await task.itemEnds("failed", why))) return;
-          break;
+          const say = await asks(task, web, w, why, e instanceof Different ? e.value : undefined, begins);
+          if (say === "over") return;
+          if (say === "next") break;
+          // From the beginning of the row, with what the user said is right.
+          const right = say === "right" ? [...work.right, (e as Different).value!] : work.right;
+          work = new Row(task, web, lang, row.values!);
+          work.right = right;
         }
       }
     }
   } catch (error) {
     if (!task.final) await task.end("failed", (error as Error).message.slice(0, 500));
   }
+}
+
+/**
+ * A row that is different: the place is shown in the page, and the user decides. When they do not answer, the other rows go on
+ * and this one comes again at the end (`later`). `right`: this value is right; `again`; `next`: the row is over; `over`: the job is.
+ */
+export async function asks(task: DesktopTask, web: Web | null, w: ReturnType<typeof words>["web"], why: string, odd: Odd | undefined, later: boolean): Promise<"right" | "again" | "next" | "over"> {
+  const row = task.current!, fitting = odd ? [fill(w.isRight, { is: odd.is }), w.skip, w.stopJob] : [w.again, w.skip, w.stopJob];
+  await web?.problem(odd ? odd.ref ? { ref: odd.ref } : { text: odd.what } : null, odd ? [`${odd.what}: ${odd.is}`, fill(w.wanted, { wanted: odd.wanted })] : [why]);
+  const say = await task.askRow(fill(w.differs, { row: row.name }), why, fitting, later && task.othersLeft ? task.timing.laterMs ?? 60_000 : undefined);
+  await web?.point(null);
+  if (say === null) return "over";
+  if (say === -1) return task.postpone(fill(w.nobody, { why })) ? "next" : "over";
+  if (say === 0) return odd ? "right" : "again";
+  if (say === 2) { await task.end("stopped", "you stopped it"); return "over"; }
+  return await task.itemEnds("failed", why) ? "next" : "over";
 }
 
 /** The steps a model chose, in the job's tab. What came of them, for the model. */
@@ -81,6 +102,8 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** How long it is waited for what the first row had, before it counts as different. */
 const SETTLE_S = 8;
+/** After so long the list says what is waited for. A value that is another one and stays so is told at once. */
+const SAY_MS = 3000, HOLDS_MS = 1500;
 /** Nothing changes any more: what is not there now does not come. */
 const STILL_MS = 2500;
 /** What an element is called, for the user and in the list. */
@@ -122,10 +145,16 @@ export class Row {
     return isElement(now) ? now.ref : e.ref;
   }
 
+  private readonly values: Values;
   /** What was done, for any row. */
   kept: Step[] = [];
   /** What was put into fields in this row, for the review. */
   private entered: Shown[] = [];
+  /** Values the user said are right in this row, although others were expected. */
+  right: Odd[] = [];
+  private readonly isRight = (is: string, wanted: string) => this.right.some(r => same(r.is, is) && same(r.wanted, wanted));
+  /** What it waits for, in words with what is there now. */
+  private wants: (() => string) | null = null;
   private tries = 0;
   /** The element of the step. */
   private hit: Element | null = null;
@@ -143,7 +172,8 @@ export class Row {
   done = 0;
   /** The line in which the page says that the submit worked: often with a number of its own. */
   answer = "";
-  constructor(private readonly task: DesktopTask, private readonly web: Web | null, private readonly lang: Lang, private readonly values: Values = {}, private readonly learning = false) { this.w = words(lang).web; this.screen = new Screen(task, () => this.record); }
+  constructor(private readonly task: DesktopTask, private readonly web: Web | null, private readonly lang: Lang, values: Values = {}, private readonly learning = false) {
+    this.values = withParts(values); this.w = words(lang).web; this.screen = new Screen(task, () => this.record); }
 
   /** `done`: how many of these steps are done when it stops. */
   async run(steps: Step[]) {
@@ -214,6 +244,8 @@ export class Row {
   /** Looks until `so` gives something; null after `seconds`. The time in which the user has the tab does not count. */
   private async until<T>(seconds: number, so: (page: Page) => T | null, still = Infinity): Promise<{ page: Page; found: T } | null> {
     let left = seconds * 1000, quiet = 0;
+    const began = Date.now();
+    try {
     for (let page = this.fresh ?? await this.page(); ; page = await this.page()) {
       this.fresh = page;
       const found = so(page);
@@ -222,7 +254,9 @@ export class Row {
       const from = Date.now(), r = await this.by(web => web.wait(Math.min(1000, Math.max(50, left))));
       if (this.task.final) throw new Over();
       if (r) { left -= Date.now() - from; quiet = r.changed === false ? quiet + Date.now() - from : 0; }
+      if (this.wants && Date.now() - began >= SAY_MS) this.task.waitsFor(this.wants());
     }
+    } finally { this.task.waitsFor(null); }
   }
 
   /** The element of a step in this page: by the model's id, by the signs it was recorded with, or by its name. */
@@ -277,10 +311,20 @@ export class Row {
       }
       case "expect": {
         if (s.proof) return this.proof(t);
-        let last: { is?: string } = {};
-        const what = s.text ?? s.name ?? s.after!;
-        if (await this.until(s.seconds ?? WAIT_S, p => { const h = holds(s, p); if (h.ok) return true; last = h; return null; })) return;
-        throw new Different(last.is !== undefined && s.value !== undefined ? fill(this.w.isValue, { what, is: last.is, wanted: s.value }) : fill(s.gone ? this.w.expectedGone : this.w.expected, { what }));
+        const l = s.text ? labelled(s.text) : null, what = s.name ?? s.after ?? l?.label ?? s.text!, wanted = s.value ?? l?.value;
+        let is: string | undefined, since = Date.now();
+        this.wants = () => wanted !== undefined && !s.gone ? fill(this.w.waitsFor, { what, wanted, is: is || this.w.empty }) : fill(this.w.waitsText, { what });
+        const r = await this.until(s.seconds ?? WAIT_S, p => {
+          const h = holds(s, p);
+          if (h.ok || h.is && wanted !== undefined && this.isRight(h.is, wanted)) return "as expected";
+          if (h.is !== is) [is, since] = [h.is, Date.now()];
+          // It is there, it is another one, and it stays: no use to wait for the rest of the time.
+          return is && !s.gone && Date.now() - since >= HOLDS_MS ? "different" : null;
+        }).finally(() => { this.wants = null; });
+        if (r?.found === "as expected") return;
+        if (wanted === undefined || is === undefined || s.gone) throw new Different(fill(s.gone ? this.w.expectedGone : this.w.expected, { what: s.text ?? what }));
+        const e = s.name && r ? this.look(r.page, { ...s, do: "expect" } as Step) : null;
+        throw new Different(fill(this.w.isValue, { what, is: is || this.w.empty, wanted }), false, false, is ? { what, is, wanted, ...(e && isElement(e) ? { ref: e.ref } : {}) } : undefined);
       }
       case "press": while (!(await this.act({ type: "press", keys: s.keys! }))) await this.page(); return;
       case "start": {
@@ -387,7 +431,7 @@ export class Row {
   private behind(page: Page, words: string) { return textAfter(page.text, words) ?? ""; }
 
   /** Goes on where another one stopped in this row. */
-  after(row: Row | undefined) { if (row) [this.entered, this.before, this.pressed] = [row.entered, row.before, row.pressed]; }
+  after(row: Row | undefined) { if (row) [this.entered, this.before, this.pressed, this.right] = [row.entered, row.before, row.pressed, row.right]; }
 
   /** The user's word on exactly what the page shows; then one click, and what came of it. */
   private async submit(s: Step, record: StepRecord, t: Step = s): Promise<void> {
@@ -397,8 +441,9 @@ export class Row {
       [s, t] = [forRow(learned, this.values), learned];
     }
     const scope = t.signs ? JSON.stringify((t.shows ?? []).map(x => [x.label, x.after, x.is])) : undefined;
-    const say = { missing: (label: string) => fill(this.w.noSee, { label }), differs: (label: string, is: string, wanted: string) => fill(this.w.isNot, { label, is, wanted }), was: (label: string, was: string) => fill(this.w.was, { label, was }) };
-    const read = (page: Page, button: Element) => { const r = review(s, page, button, say, this.values); if (typeof r === "string") throw new Different(r); return r; };
+    const say = { missing: (label: string) => fill(this.w.noSee, { label }), differs: (label: string, is: string, wanted: string) => { odd = { what: label, is, wanted }; return fill(this.w.isNot, { label, is: is || this.w.empty, wanted }); }, was: (label: string, was: string) => fill(this.w.was, { label, was }), right: this.isRight, planned: (label: string, wanted: string) => fill(this.w.planned, { label, wanted }) };
+    let odd: Odd | undefined;
+    const read = (page: Page, button: Element) => { const r = review(s, page, button, say, this.values); if (typeof r === "string") throw new Different(r, false, false, odd?.is ? odd : undefined); return r; };
     /** A yes that was not used because the tab was the user's in that moment: it still counts for exactly the same lines. */
     let kept: { lines: string; d: Sent; at: number } | null = null;
     let asks = false;

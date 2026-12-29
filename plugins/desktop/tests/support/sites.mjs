@@ -33,7 +33,7 @@ export const PARCELS = page("Parcels", `<h1>Depots</h1><p id="said"></p><table i
     if (d.d) { $("[role=menu]")?.remove(); $("#here").innerHTML = "<div role='menu'><div role='menuitem'>Delete depot</div><div role='menuitem' data-new='" + d.d + "'>New list</div></div>"; }
     else if (d.new) later(60, () => { const l = (w, f) => "<tr><td>" + w + ":</td><td>" + f + "</td></tr>";
       $("#here").innerHTML = "<div role='dialog' aria-label='New list'><form><table>" + l("Depot", "<input name='dep' readonly value='" + d.new + "'>") + l("List", "<input type='file' name='f'>") + l("Title", "<input name='ti'>") + l("Lines read", "<b id='ln'></b>") + l("Drivers", "<input name='dr' value='1'>") + l("Speed", "<input name='sp' value='50'>") + "</table><button>Submit</button></form></div>";
-      const f = $("form"); f.f.onchange = () => later(120, () => { $("#ln").textContent = "250"; f.ti.value = f.f.files[0].name.replace(/\\\\.csv$/, ""); });
+      const f = $("form"); f.f.onchange = () => later(120, () => { $("#ln").textContent = /bad/.test(f.f.files[0].name) ? "190" : "250"; f.ti.value = f.f.files[0].name.replace(/\\\\.csv$/, ""); });
       f.onsubmit = async e => { e.preventDefault(); await send({ depot: f.dep.value, file: f.f.files[0]?.name, title: f.ti.value, drivers: f.dr.value, speed: f.sp.value }); location.search = "n=" + (70000 + Math.floor(performance.now())); }; }); });`);
 
 /** 2. Labels, a list, a date, a tick; the answer comes into the same page, and the form is empty again. */

@@ -18,6 +18,8 @@ export interface Item {
   values?: Values;
   /** Its submit is being pressed: written down before it is, so that it is never pressed again when PKM ends in between. */
   sending?: boolean;
+  /** Nobody answered about it: it comes again after the others. */
+  later?: boolean;
   /** It was done in an earlier run of this job. */
   earlier?: boolean;
   /** The number or code the page gave it. */

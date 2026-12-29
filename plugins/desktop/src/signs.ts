@@ -14,9 +14,16 @@ export interface Signs {
   at?: number;
 }
 
-const HOLE = /\{([\p{L}\p{N}_ -]{1,40})\}/gu;
+const HOLE = /\{([\p{L}\p{N}_ #-]{1,46})\}/gu;
 export const hasHole = (t: string | undefined) => !!t && new RegExp(HOLE.source, "u").test(t);
 export const put = (t: string, v: Values) => t.replace(HOLE, (all, k: string) => v[k] ?? all);
+
+/** A page shows of a file only its name, often without the end: these are the row's values, too. */
+export function withParts(values: Values): Values {
+  const more = Object.entries(values).filter(([k, v]) => !k.includes("#") && /[\\/][^\\/]+\.\w{1,8}$/.test(v)).flatMap(([k, v]) => { const name = v.split(/[\\/]/).pop()!; return [[`${k}#name`, name], [`${k}#stem`, name.replace(/\.\w{1,8}$/, "")]]; });
+  return { ...values, ...Object.fromEntries(more) };
+}
+export const plain = (column: string) => !column.includes("#");
 
 const LEAST = 3;
 /** `{column}` where a value of the row stands: the longest first, as words of their own. Short values only when they are all of it. */
@@ -41,7 +48,7 @@ function replaced(t: string, cells: Array<[string, string]>, exact: boolean): st
   return out;
 }
 /** The columns whose value is exactly this, or stands in it. */
-export const columnsIn = (t: string, values: Values): string[] => { const h = hole(t, values); return Object.entries(values).filter(([k, v]) => h.includes(`{${k}}`) || flat(v) === flat(t)).map(([k]) => k); };
+export const columnsIn = (t: string, values: Values): string[] => { const h = hole(t, values); return Object.entries(values).filter(([k]) => plain(k)).filter(([k, v]) => h.includes(`{${k}}`) || flat(v) === flat(t)).map(([k]) => k); };
 
 /** The signs of an element of this row, for any row. */
 export function signsOf(e: Element, values: Values): Signs {

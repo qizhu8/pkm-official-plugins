@@ -156,7 +156,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>): Promise<DesktopTask> {
     const { web: plan, ...rest } = asked, web = plan ? { browser: plan.browser, sites: plan.sites, folders: plan.folders } : undefined;
     const goal = { ...rest, apps: appLimit(asked.apps), ...(web ? { web } : {}) };
     // Now, while the agent's own call is served: the kernel says who asks.
@@ -172,7 +172,7 @@ export function createPlugin(options: Options = {}) {
       throw error;
     }
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
-    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
+    const task = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
       allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
     task.consent = consent;
     if (plan) {
@@ -227,20 +227,20 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
     if (goal.job?.steps) {
       // No model decides anything here.
-      const task = await open(goal, s, "", who, fromChat);
+      const task = await open(goal, s, "", who, fromChat, again);
       void (async () => {
         try { if (await task.requestGrant("")) await runRows(task, task.web!, lang); } catch (error) { await task.end("failed", (error as Error).message); }
       })();
       return task;
     }
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
-    const task = await open(goal, s, choice.label, who, fromChat);
+    const task = await open(goal, s, choice.label, who, fromChat, again);
     void (async () => {
       try {
         if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
@@ -391,8 +391,16 @@ export function createPlugin(options: Options = {}) {
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
         const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
-        const task = await startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) },
-          isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), who);
+        const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) }, chat, by, table ? again : undefined);
+        // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
+        const again = async (names: string[]) => {
+          const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));
+          for (const i of rows.items) if (!names.includes(i.name)) Object.assign(i, { state: "done", earlier: true });
+          for (let n = 0; n < 100 && current; n++) await new Promise(r => setTimeout(r, 100));
+          await start(rows, who).catch(error => ctx.log.warn(`doing the rest of a job again: ${(error as Error).message}`));
+        };
+        const task = await start(job, who);
         // An agent that starts the items one by one sees the whole progress, too.
         if (task.record.job && !table) { jobs.delete(key); jobs.set(key, task.record.job); if (jobs.size > 20) jobs.delete(jobs.keys().next().value!); }
         return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };

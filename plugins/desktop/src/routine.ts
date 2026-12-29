@@ -54,7 +54,7 @@ export type Values = Record<string, string>;
 const DOING: Doing[] = ["open", "click", "fill", "choose", "check", "upload", "press", "expect", "submit"];
 const MOST_STEPS = 40;
 const KEYS = /^(Enter|Escape|Tab|Space|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
-const HOLE = /\{([\p{L}\p{N}_ -]{1,40})\}/gu;
+const HOLE = /\{([\p{L}\p{N}_ #-]{1,46})\}/gu;
 
 const text = (v: unknown, most: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, most) : undefined;
 
@@ -170,10 +170,21 @@ export function textAfter(all: string, words: string): string | undefined {
   return rest || (lines.slice(i + 1).find(Boolean) ?? "");
 }
 
+/** Words with a value in them, as "Records loaded: 1000": what stands before the value, and the value. */
+export function labelled(text: string): { label: string; value: string } | null {
+  const m = /^(.*?\p{L}.*?)[\s:：=#(]*(-?\d[\d.,']*)/u.exec(text.trim());
+  return m && m[1].trim().length >= 3 ? { label: m[1].trim(), value: m[2] } : null;
+}
+
 /** Whether a page is as the step expects it; else what is there instead, for the user. */
 export function holds(step: Step, page: Page): { ok: true } | { ok: false; is?: string } {
   let is: string | undefined, ok = true;
-  if (step.text) ok = within(page.text, step.text);
+  if (step.text) {
+    ok = within(page.text, step.text);
+    // The words are there with another value: that is what is different.
+    const l = ok ? null : labelled(step.text), there = l && textAfter(page.text, l.label);
+    if (there !== undefined && there !== null) is = /^-?\d[\d.,']*/.exec(there)?.[0] ?? (there.length > 40 ? "" : there);
+  }
   if (ok && step.after) {
     is = textAfter(page.text, step.after);
     ok = is !== undefined && same(is, step.value ?? "");
@@ -204,7 +215,7 @@ export interface Review { button: string; ref: string; site: string; lines: Line
   /** Something else in the form is not as it was in the first row: a yes for the rest does not cover it. */
   other?: boolean; /** The program, when it is no page. */ app?: string; /** What the lines must be, before a row's values are put in: a yes for the rest is for these. */ scope?: string }
 /** What the user is shown before a submit, read from the page as it is now. A string: why it cannot be shown, or what differs. */
-export function review(step: Step, page: Page, button: Element, say: { missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string; was?: (label: string, was: string) => string }, row: Values = {}): Review | string {
+export function review(step: Step, page: Page, button: Element, say: { right?: (is: string, wanted: string) => boolean; planned?: (label: string, wanted: string) => string; missing: (label: string) => string; differs: (label: string, is: string, wanted: string) => string; was?: (label: string, was: string) => string }, row: Values = {}): Review | string {
   const lines: Line[] = [], values: Review["values"] = [];
   let other = false;
   if (!step.shows?.length) {
@@ -228,7 +239,13 @@ export function review(step: Step, page: Page, button: Element, say: { missing: 
       value = textAfter(page.text, s.after!);
     }
     if (value === undefined) return say.missing(s.label);
-    if (s.is !== undefined && !same(value, s.is)) return say.differs(s.label, value, s.is);
+    if (s.is !== undefined && !same(value, s.is)) {
+      if (!say.right?.(value, s.is)) return say.differs(s.label, value, s.is);
+      // The user said that it is right all the same: they see it once more before it is sent.
+      other = true;
+      lines.push({ label: say.planned?.(s.label, s.is) ?? s.label, value: clean(value, 300) });
+      continue;
+    }
     const changed = s.is === undefined && s.was !== undefined && !same(value, s.was);
     other ||= changed;
     lines.push({ ...(s.entered && !values.some(v => v.value === value) && s.signs && !isElement(find(page.elements, s.signs, row, "expect")) ? { earlier: true } : {}), label: changed ? say.was?.(s.label, s.was!) ?? s.label : s.label, value: clean(value, 300) });

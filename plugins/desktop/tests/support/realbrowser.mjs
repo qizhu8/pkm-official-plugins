@@ -56,6 +56,7 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
       return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title(), ...(p.where === "window" ? { where: "window", window: "w-tool", pid: 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
     }),
     point: method("point", async p => busy(p) ?? (await fake.page.waitForTimeout(Math.min(p.ms ?? 0, fake.most ?? 1e9)), { status: "ok" })),
+    value: method("value", async p => busy(p) ?? { status: "ok", found: 1, ref: `at:${p.label}` }),
     show: method("show", p => busy(p) ?? { status: "ok", front: /^user:/.test(p.by) }),
     picture: method("picture", async p => busy(p) ?? { status: "ok", mime: "image/jpeg", width: 1100, height: 760, data: (await fake.page.screenshot({ type: "jpeg", quality: 40 })).toString("base64") }),
     see: method("see", async p => busy(p) ?? { status: "ok", ...await calm(() => fake.page.evaluate(look, p.limit)) }),
