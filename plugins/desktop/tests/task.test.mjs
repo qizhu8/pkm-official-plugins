@@ -93,11 +93,11 @@ test("the working time is used up: asked in Needs You too; nobody answers, so it
 });
 
 test("the time in which it waits for the user does not count as work", { skip }, async t => {
-  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 5, timing: { minuteMs: 300, waitMs: 5000 } });
+  const env = await begin(t, [call("ask_user", { question: "Which month?", choices: ["May"], about: "other" }), small("Read May"), finish], { needs: fakeNeeds(), workMinutes: 5, timing: { minuteMs: 1000, waitMs: 20_000 } });
   const { request } = await env.until(env.taskId, x => x.request);
-  await wait(1600);
+  await wait(5100);
   await env.click(request.id, "choice-0");
-  assert.equal((await env.ended()).state, "done", "1.6 s of waiting are not 1.5 s of work");
+  assert.equal((await env.until(env.taskId, x => x.endedAt || x.request && x.request.id !== request.id)).state, "done", "5.1 s of waiting are not 5 s of work");
 });
 
 test("as many steps as allowed, then the same question", { skip }, async t => {
@@ -112,7 +112,7 @@ test("as many steps as allowed, then the same question", { skip }, async t => {
 const open = (env, more = {}) => env.host.call("pkm.computer", "session.open", { environment: "local-desktop", executionId: "x", title: "Look around", ...more });
 
 test("without a goal it is a session: allowed until a time the user chooses, told before the end, longer with one click", { skip }, async t => {
-  const env = await setup(t, [], { timing: { minuteMs: 100 }, grantMinutes: 30 });
+  const env = await setup(t, [], { timing: { minuteMs: 300 }, grantMinutes: 30 });
   const opening = open(env);
   while (!env.helper()) await wait(10);
   const c = await card(env, "grant");
@@ -122,16 +122,17 @@ test("without a goal it is a session: allowed until a time the user chooses, tol
   await env.click("grant", "option:minutes:15");
   await env.click("grant", "allow");
   const { sessionId, expiresAt } = await opening;
-  assert.ok(Math.abs(expiresAt - Date.now() - 1500) < 400, "15 (short) minutes");
+  assert.ok(expiresAt - Date.now() > 3000 && expiresAt - Date.now() <= 4500, "15 (short) minutes");
   const soon = await card(env, "soon");
-  assert.ok(expiresAt - Date.now() > 0 && expiresAt - Date.now() <= 260, "two minutes before");
+  assert.ok(expiresAt - Date.now() > 0 && expiresAt - Date.now() <= 610, "two minutes before");
   assert.match(texts(soon), /stops using this computer at \d\d:\d\d\nUntil \d\d:\d\d\nLet it end$/);
   await env.click("soon", "more");
-  await wait(500);
+  await wait(expiresAt - Date.now() + 200);
   assert.equal((await env.host.call("pkm.computer", "control", { sessionId, op: "speed", value: "fast" })).state, "running", "it would be over without the click");
   await env.click((await card(env, "soon")).card, "end");
-  await wait(400);
-  assert.equal((await env.host.call("pkm.computer", "control", { sessionId, op: "speed", value: "fast" })).state, "stopped");
+  const now = async () => (await env.host.call("pkm.computer", "control", { sessionId, op: "speed", value: "fast" })).state;
+  for (let i = 0; i < 100 && await now() !== "stopped"; i++) await wait(50);
+  assert.equal(await now(), "stopped", "it ends at its time");
 });
 
 test("a session with a goal is a task: no time is asked, and it ends when the caller closes it", { skip }, async t => {

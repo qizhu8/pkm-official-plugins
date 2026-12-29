@@ -15,6 +15,8 @@
   the end the tool's own list is compared, and what is missing or there twice is said. Lists of items without steps need proof now, too.
 - **VS Code no longer takes PKM for a screen reader** (*Screen Reader Optimized*, sounds): only windows the task works in are asked for their
   elements, only while it runs. The card says so when a task is limited to such an app.
+- **No row waits for ever.** After a submit PKM looks 45 seconds (or as long as the step says) whether it worked, at most twice as long when the
+  page is slow or does not answer. Then the row is *to check*, a notification says so, and the job goes on with the next.
 - A stopped job leaves neither its question nor a half filled dialog in the page.
 - **You drive, PKM assists.** A send, post, submit or delete now waits for your click: **the countdown that went on by itself is gone**, and so is
   its setting. When PKM needs you, Windows tells you at once, and a click leads there; sign-ins and checks for humans in a page, too.

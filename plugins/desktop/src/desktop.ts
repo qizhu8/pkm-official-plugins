@@ -316,6 +316,9 @@ export interface Sent { answer: "once" | "rest" | "no" | "denied" | "timeout" | 
 /** A review of a step the model decided without a picture: it has to look first, then say it again. */
 export const NEEDS_PICTURE = "needs-picture";
 
+/** The job's tab is closed, or Real Browser ended the job: looking again brings nothing. */
+export class Gone extends Error {}
+
 export class DesktopTask {
   readonly record: TaskRecord;
   private frame: Frame | null = null;
@@ -731,6 +734,8 @@ export class DesktopTask {
     }
     this.expiryTimers.forEach(clearTimeout);
     this.calls.over();
+    // Not when they stopped it: then they are there.
+    if (state === "failed" && now?.state === "check" && this.askedOf !== this.item) this.sayUnclear();
     this.confirmDecision?.({ decision: "stop", by: "end" });
     this.sendDecision?.({ answer: "end", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
@@ -799,6 +804,8 @@ export class DesktopTask {
   /** The steps of the item it works on; all of them without a job. */
   get stepsNow(): StepRecord[] { return this.item < 0 ? this.record.steps : this.record.steps.filter(s => s.item === this.item); }
   private inARow = 0;
+  /** The item the user was asked about last. */
+  private askedOf = -1;
 
   /** The next item, with what the model is told about it; null when there is none (any more). */
   nextItem(): { goal: string; note: string } | null {
@@ -825,6 +832,7 @@ export class DesktopTask {
   private callsBefore = 0;
   /** After the last row: whether they are all in the tool's list (verify.ts). */
   verify: (() => Promise<void>) | null = null;
+  private sayUnclear() { this.calls.tells(`check:${this.id}:${this.item}`, fill(words(this.lang).web.unknown, { row: this.current!.name })); }
   /** Something was sent for this item, or may have been. */
   get submitted() { return !!this.current?.sending || !!this.current?.pressed || this.record.steps.some(s => s.item === this.item && s.review?.decided === "proceed" && (s.status === "completed" || /MAY HAVE BEEN SENT/.test(s.error ?? ""))); }
   /** What came of the item. Whether the job goes on. */
@@ -837,9 +845,12 @@ export class DesktopTask {
     delete job.items[this.item].sending;
     this.inARow = state === "failed" ? this.inARow + 1 : 0;
     this.changed(true);
+    // Asked about it they know already.
+    if (state === "check" && this.askedOf !== this.item) this.sayUnclear();
     if (this.inARow < IN_A_ROW && job.items.some(i => i.state === "open")) return true;
     await this.verify?.().catch(error => this.ctx.log.warn(`looking in the tool's list: ${(error as Error).message}`));
     if (this.final) return false;
+    if (job.checked?.how === "list" && job.checked.missing.length) this.calls.tells(`list:${this.id}`, fill(words(this.lang).job.notListed, { names: job.checked.missing.join("; ") }));
     const stopped = this.inARow >= IN_A_ROW ? `${fill(words(this.lang).job.row, { n: IN_A_ROW })} ` : "";
     await this.end(stopped ? "failed" : "done", stopped ? "several items in a row did not work" : "done", `${stopped}${jobOutcome(job, this.lang)}`);
     return false;
@@ -896,7 +907,8 @@ export class DesktopTask {
     }
   }
 
-  private get workedMs() { return this.worked + (this.working === null ? 0 : Date.now() - this.working); }
+  /** Without the time in which it waited for the user. */
+  get workedMs() { return this.worked + (this.working === null ? 0 : Date.now() - this.working); }
 
   /** The first limit that is reached, with what was done and what is left. */
   reached(): MoreSpec | null {
@@ -1586,7 +1598,7 @@ export class DesktopTask {
     if (!(await this.myTurn())) return null;
     const r = await call(this.web!);
     if (!stopped(r)) return r;
-    if (r.status === "gone" || r.status === "ended") throw new Error(r.status === "gone" ? words("en").web.gone : `${words("en").web.ended}${r.why ? ` (${r.why})` : ""}`);
+    if (r.status === "gone" || r.status === "ended") throw new Gone(r.status === "gone" ? words("en").web.gone : `${words("en").web.ended}${r.why ? ` (${r.why})` : ""}`);
     await this.tabWaits(r);
     return null;
   }
@@ -1738,6 +1750,7 @@ export class DesktopTask {
 
   /** A question of the job itself (not of a model), only for the user; the index of the answer, or null when the task ended. */
   async askRow(question: string, seen: string | undefined, choices: string[], laterMs?: number): Promise<number | null> {
+    this.askedOf = this.item;
     const spec: AnswerSpec = { type: "answer", question: clean(question, 300), ...(seen ? { seen: clean(seen, 200) } : {}), choices, userOnly: true, own: true };
     // -1: nobody answered in that time, and there is other work.
     const t = laterMs === undefined ? undefined : setTimeout(() => this.open?.settle({ action: "none", by: "later" }), laterMs);
