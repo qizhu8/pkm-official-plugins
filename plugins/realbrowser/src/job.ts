@@ -16,10 +16,10 @@ import type { Driver } from "./driver.js";
 import { pidOf } from "./hidden.js";
 import { Fetching } from "./fetching.js";
 import { Highlight, type Look, type Picture } from "./highlight.js";
-import { jobPage, userWatch, type Aim, type Box } from "./jobpage.js";
+import { jobPage, userWatch, type Aim, type Box, type Click } from "./jobpage.js";
 import { isEnter, navigable } from "./keys.js";
 import { who } from "./label.js";
-import { classifyElement, type Classification } from "./page.js";
+import { classifyElement, drawn, type Classification } from "./page.js";
 import { openPages, protectedBy, workIn, type OpenPage, type Why } from "./pages.js";
 import { checkUpload } from "./uploads.js";
 import type { BrowserWindow } from "./window.js";
@@ -32,8 +32,6 @@ export interface JobHost {
   /** The user took this tab over in My browser. */
   taken(w: BrowserWindow, tab: string): boolean;
   handBack(w: BrowserWindow, tab: string): void;
-  /** Kinds of pages that are the user's (sign-in and the like). */
-  takeover(): Promise<string[]>;
   audit(entry: { actor: string; op: string; identity?: string; window?: string; tab?: string; outcome: string; detail?: unknown }): void;
   changed(): void;
 }
@@ -48,10 +46,10 @@ interface JobTab { window: BrowserWindow; user: boolean; told: TabState; blocked
   /** In a window of its own. */ apart: boolean;
   /** Clicks are made in the page: a real press could take the focus. */ soft: boolean;
   /** A tab that was open already: where it was, to go back to. */ was?: string; taken: boolean;
-  since: number;
+  since: number; needs?: NodeJS.Timeout;
   /** The page itself says that leaving it would lose something. */ leaving?: "asked" | "refused"; marks: Highlight; /** Something is wrong there and the user is told: it stays while they look into it. */ noted: boolean; /** The user's own steps are told (`did`). */ watched: boolean;
   /** What the user pressed himself while the tab was his: he may have done the row. */ pressed?: { label: string; kind: string };
-  /** While an action runs: a question of the page or the file dialog it opened. */ doing: { accept?: string; asked?: string; chooser?: number } | null; said: string[] }
+  /** While an action runs: a question of the page or the file dialog it opened. */ doing: { accept?: string; asked?: string; chooser?: number } | null; said: string[]; /** The click that is on its way, as the page reports it. */ click: { id: number; state: "" | Click } }
 interface Job {
   id: string; title: string; actor: string; asker?: string; windows: Map<string, BrowserWindow>; sites: Set<string>; folders: Set<string>;
   allowed: boolean; until: number; ended: string | null; tabs: Map<string, JobTab>; used: Set<string>; turn: Promise<unknown>;
@@ -74,7 +72,7 @@ export function says(line: string, value: string) {
   if (!end && !want.includes("••••")) return want === is;
   return new RegExp(`^${(end ? want.slice(0, -1) : want).split("••••").map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+?")}${end ? "" : "$"}`).test(is);
 }
-const SOURCE = `(${jobPage.toString()})(${classifyElement.toString()})`;
+const SOURCE = `(${jobPage.toString()})(${classifyElement.toString()}, ${drawn.toString()})`;
 
 export class Jobs {
   private readonly jobs = new Map<string, Job>();
@@ -256,9 +254,10 @@ export class Jobs {
   /** The user's own click or key in the tab: told from the job's by what it sent. */
   private heard(job: Job, tab: string, payload: string) {
     const t = job.tabs.get(tab);
-    let e: { x?: number; y?: number; key?: string; frame?: boolean; did?: object; pressed?: { label: string; kind: string } };
+    let e: { x?: number; y?: number; key?: string; frame?: boolean; did?: object; click?: { id: number; state: Click }; pressed?: { label: string; kind: string } };
     try { e = JSON.parse(payload); } catch { return; }
     if (!t) return;
+    if (e.click) { if (e.click.id === t.click.id) t.click.state = e.click.state; return; }
     if (e.did) { if (t.watched && this.live(job) && this.stateOf(tab, t) === "user") void this.ctx().publish("realbrowser.job.changed", { job: job.id, tab, state: "user", did: e.did }, { durable: false }).catch(() => undefined); return; }
     if (e.pressed) {
       if (this.live(job) && this.stateOf(tab, t) === "user") { t.pressed = e.pressed; void this.ctx().publish("realbrowser.job.changed", { job: job.id, tab, state: "user", pressed: e.pressed }, { durable: false }).catch(() => undefined); }
@@ -288,7 +287,7 @@ export class Jobs {
       else if (e.method === "Page.fileChooserOpened" && t.doing) t.doing.chooser = e.params.backendNodeId;
       else if (e.method === "Fetch.requestPaused") void this.leads(job, tab, t, session, e.params);
     });
-    const t: JobTab = { window: w, user: false, told: "ok", blocked: null, ours: Date.now() + 5000, expected: [], off, apart, soft: !w.options.headless && (apart || taken), taken, since: Date.now(), marks: new Highlight(w, tab), noted: false, watched: false, doing: null, said: [] };
+    const t: JobTab = { window: w, user: false, told: "ok", blocked: null, ours: Date.now() + 5000, expected: [], off, apart, soft: !w.options.headless && (apart || taken), taken, since: Date.now(), marks: new Highlight(w, tab), noted: false, watched: false, doing: null, said: [], click: { id: 0, state: "" } };
     job.tabs.set(tab, t);
     w.hold("Page", this.by(job));
     const [script] = await Promise.all([send("Page.addScriptToEvaluateOnNewDocument", { source: `(${userWatch.toString()})()`, worldName: WATCH }), listen(), this.fence(w, session),
@@ -343,7 +342,7 @@ export class Jobs {
             const host = hostOf((await d.info()).url);
             if (host && !job.sites.has(host)) return { status: "site" as const, site: host };
             const found = await d.detect();
-            if (found && (await this.host.takeover()).includes(found.kind)) return { status: "handoff" as const, kind: found.kind };
+            if (found) { this.untilDone(job, tab, t, found.kind); return { status: "handoff" as const, kind: found.kind }; }
           }
           return fn(d, t);
         });
@@ -359,6 +358,24 @@ export class Jobs {
     const next = job.turn.then(work, work);
     job.turn = next.catch(() => undefined);
     return next;
+  }
+
+  /** Only the user can go on there, and Desktop Control tells him. When it is done it hears so at once, without asking again and again. */
+  private untilDone(job: Job, tab: string, t: JobTab, kind: string) {
+    if (t.needs) return;
+    t.needs = setInterval(() => void (async () => {
+      const over = !this.live(job) || !t.window.alive || !t.window.tabs.has(tab);
+      const now = over ? null : await asPkm(async () => { const d = this.host.driver(t.window, tab); return await d.evaluate(() => document.readyState === "complete" && !!document.body?.innerText.trim()) ? await d.detect() : { kind }; }).catch(() => ({ kind }));
+      if (now || !t.needs) return;
+      clearInterval(t.needs);
+      t.needs = undefined;
+      if (over) return;
+      // What he did there was his part, not a take-over.
+      t.user = false;
+      t.told = this.stateOf(tab, t);
+      void this.ctx().publish("realbrowser.job.changed", { job: job.id, tab, state: t.told, done: kind }, { durable: false }).catch(() => undefined);
+    })(), 1000);
+    t.needs.unref?.();
   }
 
   /** Something of jobpage.ts in the tab's page. */
@@ -571,7 +588,7 @@ export class Jobs {
           if (no2) { if (no2.status !== "review") results[index] = { status: "failed", sent: "no" }; return answer(no2.status, no2); }
           if (doing.asked !== undefined) { step.sent = "no"; throw cannot("page-dialog", "the page asked a question, answered with No", { text: doing.asked }); }
           if (doing.chooser) { step.sent = "no"; throw cannot("file-dialog", "it opens the file dialog: use upload", await this.refOf(d, t, doing.chooser)); }
-          results[index] = { status: "done", sent: step.sent };
+          results[index] = { status: "done", sent: step.sent, ...(step.sent === "unknown" ? { note: "it was pressed, but changed before the click was complete: look whether it worked" } : {}) };
         } catch (error) {
           // A yes that was not used still counts for the same values.
           if (step.sent === "no" && reviewed) job.used.delete(reviewed.id);
@@ -598,30 +615,37 @@ export class Jobs {
     const now = () => { const no = this.stopped(job, tab); if (no) throw fail("STOPPED", no.status); };
     const send = async (work: () => Promise<unknown>) => { now(); step.sent = "unknown"; await work(); step.sent = "yes"; };
     const expect = (x: { x?: number; y?: number; key?: string }) => { t.expected.push({ ...x, until: Date.now() + 5000 }); };
+    /** "yes" only when the element itself got the click. */
+    const came = (at: Aim) => {
+      const { state } = t.click;
+      if (state === "no") { step.sent = "no"; throw cannot("covered", "it moved away under the click; nothing was pressed"); }
+      if (state !== "yes") step.sent = "unknown";
+      if (!state) throw cannot("not-seen", "the page did not show that it got the click; look before you press again");
+      t.marks.pressed(at);
+    };
     const click = async (at: Aim) => {
+      const { id } = t.click = { id: t.click.id + 1, state: "" };
       if (t.soft) {
         // In a window of its own a real press would take the focus from the user. Never asked twice: another page may have come.
-        let pressed: boolean;
         await send(async () => {
-          const r = await d.send("Runtime.evaluate", { contextId: t.context, expression: `__pkmJob.tap(${JSON.stringify(ref)})`, returnByValue: true, userGesture: true }).catch(error => {
-            if (/cannot find context/i.test(words(error))) return { result: { value: false } };
-            if (/context|navigated|closed/i.test(words(error))) return { result: { value: true } };
+          const r = await d.send("Runtime.evaluate", { contextId: t.context, expression: `__pkmJob.tap(${JSON.stringify(ref)}, ${id})`, returnByValue: true, userGesture: true }).catch(error => {
+            if (/cannot find context/i.test(words(error))) return { result: { value: "no" } };
+            // Gone in the middle: what it reported until then counts.
+            if (/context|navigated|closed/i.test(words(error))) return null;
             throw error;
           });
-          pressed = r.result?.value === true;
+          if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "the click failed");
+          if (r) t.click.state = r.result.value;
         });
-        if (!pressed!) { step.sent = "no"; throw cannot("covered", "it moved away under the click; nothing was pressed"); }
-        t.marks.pressed(at);
-        return;
+        return came(at);
       }
-      await page("arm", ref);
+      if (!await page<boolean>("arm", ref, id)) throw new Error("it is not in the page any more; nothing was pressed");
       expect(at);
       const b = { x: at.x, y: at.y, button: "left", clickCount: 1 };
       // All at once: a press is never left without its release, and in the background a move by itself is answered only after a second.
       await send(() => Promise.all([d.mouse("mouseMoved", at.x, at.y), d.send("Input.dispatchMouseEvent", { type: "mousePressed", buttons: 1, ...b }), d.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...b })]));
-      // Another page may be there already: then it was not missed.
-      if (await page<boolean>("missed").catch(() => false)) { step.sent = "no"; throw cannot("covered", "it moved away under the click; nothing was pressed"); }
-      t.marks.pressed(at);
+      for (const end = Date.now() + 500; !/yes|no/.test(t.click.state) && !t.doing?.asked && Date.now() < end; ) await new Promise(r => setTimeout(r, 10));
+      return came(at);
     };
     /** Where it is once it holds still and nothing covers it. */
     const aim = async (settle = SETTLE_MS) => {
@@ -656,7 +680,7 @@ export class Jobs {
         if (await is() === String(a.on !== false)) { step.sent = "yes"; return null; }
         const at = await aim();
         await d.withNavigation(() => click(at));
-        if (!t.doing?.asked && await is() !== String(a.on !== false)) throw cannot("not-accepted", "the box did not change");
+        if (!t.doing?.asked && await is() === String(a.on !== false)) step.sent = "yes"; else if (!t.doing?.asked) throw cannot("not-accepted", "the box did not change");
         return null;
       }
       case "press": {

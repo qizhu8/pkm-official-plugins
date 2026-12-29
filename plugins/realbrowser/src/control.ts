@@ -21,7 +21,7 @@ const fail = (message: string, code: string, extra: Record<string, unknown> = {}
 export const tabHidden = () => fail("the user hides this tab; do not ask or work around it; use another tab or wait", "TAB_HIDDEN");
 export const accessEnded = () => fail("the user ended the access to this window", "ACCESS_ENDED");
 
-export type By = "grant" | "plugin" | "rule" | `permission:${string}` | `job:${string}`;
+export type By = "grant" | "plugin" | "rule" | `search:${string}` | `permission:${string}` | `job:${string}`;
 /** By what a call may use the window, and whether that still holds. */
 export interface Permit { by: By; holds(): boolean }
 const GRANT: Permit = { by: "grant", holds: () => true };

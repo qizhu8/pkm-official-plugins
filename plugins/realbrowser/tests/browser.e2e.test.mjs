@@ -102,7 +102,7 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
 
   // The agent flow: snapshot with refs and a screenshot; type and click by ref; shortcuts; right click; upload.
   await tool("navigate", { url: "http://site.test/" });
-  const snap = await tool("snapshot", {});
+  const snap = await tool("snapshot", { screenshot: true });
   const page = json(snap);
   assert.equal(snap.content[1].type, "image");
   assert.equal(Buffer.from(snap.content[1].data, "base64").subarray(1, 4).toString(), "PNG");

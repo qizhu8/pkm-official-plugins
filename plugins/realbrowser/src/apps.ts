@@ -171,7 +171,7 @@ export class PluginApps {
 
   /** Hidden pages go nowhere but to the app and its sign-in; a page they open in a new tab is closed. */
   private async guard(w: BrowserWindow, site: Site) {
-    const marks = [...site.readMarks, ...site.sends].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks, ...leanPatterns()], workers = [...marks, ...leanPatterns()];
+    const marks = [...site.readMarks, ...site.sends].map(urlPattern => ({ urlPattern, requestStage: "Request" })), patterns = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...marks, ...leanPatterns()], workers = [...marks, { urlPattern: "*", requestStage: "Request" }];
     const like = (list: string[]) => list.map(p => new RegExp(p.split("*").map(x => x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, ".")).join(".*"), "i")), isMark = like(site.readMarks), isSend = like(site.sends);
     const send = (method: string, params: Record<string, unknown>, session?: string) => w.cdp.send(method, params, session, 10_000).catch(() => undefined);
     w.cdp.on((e: CdpEvent) => {
@@ -187,7 +187,7 @@ export class PluginApps {
           return;
         }
         if (isSend.some(r => r.test(String(request?.url ?? "")))) { void this.sending(w, e, answer); return; }
-        const skip = skipOf(String(e.params.resourceType ?? ""), String(request?.url ?? ""));
+        const skip = skipOf(String(e.params.resourceType ?? ""), String(request?.url ?? ""), String(request?.headers?.Accept ?? request?.headers?.accept ?? ""));
         if (skip) {
           if (this.full.has(w.identity.id)) return void send("Fetch.continueRequest", { requestId }, e.sessionId);
           this.count(w, "skipped");

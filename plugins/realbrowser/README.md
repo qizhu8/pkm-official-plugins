@@ -167,12 +167,12 @@ access** in the view: per identity or per window, 1–240 min (`maxGrantMinutes`
 | `close_window` | `window` | |
 | `tab` | `window, action: list\|new\|activate\|close\|move, tabId?, url?, index?` | the tab an agent drives shows in the user's tab strip |
 | `navigate` | `window, tabId?, url \| action: back\|forward\|reload` | takeover check after loading |
-| `snapshot` | `window, tabId?, what: snapshot\|accessibility\|text, screenshot?` | elements with `ref`s; PNG as MCP image + blob |
-| `act` | `window, tabId?, actions[], approval?` | `click`, `double_click`, `right_click`, `move` (x,y \| ref \| selector, `modifiers`), `drag` (path \| from/to), `scroll`/`wheel` (dx, dy), `type` (text, ref/selector, clear), `keypress` (keys, e.g. `["CTRL","L"]`), `wait` (ms), `navigate` (url) — CDP `Input.dispatchMouseEvent` / `dispatchKeyEvent` |
+| `snapshot` | `window, tabId?, what: snapshot\|accessibility\|text, screenshot?` | elements with `ref`s; `screenshot: true`: PNG as MCP image + blob |
+| `act` | `window, tabId?, actions[], approval?` | `click`, `double_click`, `right_click`, `move` (x,y \| ref \| selector, `modifiers`), `drag` (path \| from/to), `scroll`/`wheel` (dx, dy), `type` (text, ref/selector, clear), `choose` (ref/selector of a menu, its button or a list; option: the words of the entry), `keypress` (keys, e.g. `["CTRL","L"]`), `wait` (ms), `navigate` (url) — CDP `Input.dispatchMouseEvent` / `dispatchKeyEvent` |
 | `wait` | `window, tabId?, selector? \| text? \| navigation? \| networkIdle?, timeoutMs` | |
 | `read` | `window, tabId?, what: text\|links, selector?` | |
 | `upload` | `window, tabId?, ref\|selector, files: [{path}]` or `[{name, base64 \| blob}]`, `approval?` | `DOM.setFileInputFiles`; `path`: a file of the user's, its folder allowed for that site for an hour (`uploads.ts`) |
-| `downloads` | `window, guid?` | while granted, downloads land in the window folder; `guid` → blob |
+| `downloads` | `window, guid?` | while granted, downloads land in the window folder; `guid` → the file as a blob, also in `structuredContent` (for `save_download`) |
 | `cookies_get` | `window, url?\|domain?, includeValues?` | values only with the `cookies` grant |
 | `cookies_set` | `window, cookies[]` | `cookies` grant |
 | `audio_capture` | `window, tabId?, action: start\|read\|stop, format: wav\|webm, captureId` | `audio` grant + window opened with audio; `read` = chunk since last read; `stop` = recording (blob + MCP audio) |
@@ -190,6 +190,17 @@ user ends it. Tabs opened from it start hidden. Pages of the browser itself (`ch
 **Permissions of PKM's** (kernel 0.4.0, `src/permission.ts`): every call asks the kernel (`pkm.authorize`) for `realbrowser.access` {kind} on the
 browser's name, `realbrowser.navigate` on the host or site, `realbrowser.upload` {folder}, `realbrowser.submit`. Nothing of a permission is
 kept here; `pkm.permission.changed` stops running calls. `ACCESS_REQUIRED` names the missing `line`. With an older PKM only the grants here count.
+**Web search** (`web_search`, `read_pages`; `src/search.ts`, `src/engines.ts`, `src/resultspage.ts`): a visible browser, one tab, a person's pace, a limit
+per hour. The engine is the user's choice (DuckDuckGo, Bing, Google, or an own address with `{query}`). **Some engines do not want automatic queries in their
+terms: the user decides whether to use them.** Nothing hides what the browser is. A check for people, a consent page or a sign-in ends the search and is
+the user's (`src/attend.ts`); no other engine is tried unless he says so. (Tried by hand in December 2026, from a server: DuckDuckGo and Bing answered; Google showed its check at the first query.) Results are read by structure (a linked heading, an address, some words), then by links with the
+words around them; a page that cannot be read is the error `RESULTS_NOT_READABLE`, never an empty list. The one yes is `realbrowser.search` on `web`: any query,
+and pages on hosts a search found. Another host asks (an address can carry something out); addresses of this computer and its network are refused.
+Queries are not in PKM's audit; answers are kept 10 minutes in memory for the same agent.
+
+**The user drives** (framework/CONTRACTS.md): `Attend` raises one `pkm.attention` item per matter within a second, notices by itself when it is done, and publishes
+`realbrowser.takeover` {id, state, kind, what, window, tab, knownAt, notifiedAt}. In a job of Desktop Control the job tells the user; it gets `handoff` and, when done, `done`.
+
 **Jobs of Desktop Control** (`pkm.realbrowser.job` v1, `src/job.ts`, `src/jobpage.ts`): tabs the job opened itself, on the sites and with
 the folders it named; no other access. `blind` answers from memory which browser windows show a hidden tab.
 `open` with `where: "open"` goes on in a tab that shows the page (`src/pages.ts`: same address, else same page with another query; the one in
@@ -198,6 +209,8 @@ into its fields' attributes cannot be told from what the page came with. In a ta
 it uses the real mouse. `point` draws frames and PKM's pointer in DevTools' overlay (`src/highlight.ts`), so neither the page nor `see` has them.
 `picture` is a small JPEG for this computer's screen, kept nowhere. A review's lines are compared with the page before the click.
 
+`sent` of a click is proof, not hope: `yes` only when the element itself got its click, `no` when it was gone or the click fell elsewhere (that one is
+stopped), `unknown` when it was pressed but replaced before the click, or the page showed nothing: look before pressing again.
 Downloads (`src/fetching.ts`): `expect {tab, folder, name}` before the click, `got {expect}` until it is saved. The file belongs to the job when its
 tab, a frame in it or a tab it opened started it; it is written into this plugin's folder and moved by `src/saver.ts` (a `pkm.process` child).
 Folders come only with `allow {saveTo}`, the user's choice. `begin {look: true}`: a job that can only look.
@@ -230,9 +243,9 @@ identity's activity timeline.
 Errors are tool results with `isError` and `{error, code, needs? | hint?}`: `ACCESS_REQUIRED`, `NO_WINDOW`,
 `INVALID_ARGUMENT`, `AUDIO_NOT_ENABLED`, `NO_SPEECH_PROVIDER`, `NO_ELEMENT`, `NOT_AVAILABLE`, `NO_DISPLAY`, `FAILED`.
 
-Rules (as `pkm.browser`): submit/send/purchase/delete-like actions (`confirm` setting) return
+Rules (as `pkm.browser`): submit/send/purchase/delete-like actions (always; no setting switches it off) return
 `approval-required` until the user approves through the kernel decision point (`pkm.authorize`, action
-`realbrowser.submit`, bound to the preview); login, MFA, captcha and payment pages (`takeover` setting) put the tab in
+`realbrowser.submit`, bound to the preview); login, MFA, captcha and payment pages (always) put the tab in
 `handoff` until the user resumes it in the view. Agents never get saved passwords: only `http(s)`/`about:blank` are
 navigable (no `chrome://`), snapshots mask password fields, there is no script evaluation tool.
 
@@ -272,8 +285,8 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 
 ## Settings
 
-`ipEcho`, `engineMirror` (machine; the pinned SHA-256 still decides), `recordingRetentionDays` (7), `confirm`,
-`takeover`, `maxGrantMinutes` (240).
+`ipEcho`, `engineMirror` (machine; the pinned SHA-256 still decides), `recordingRetentionDays` (7),
+`maxGrantMinutes` (240), and for web search `searchEngine`, `searchAddress`, `searchBrowser`, `searchesPerHour` (60).
 
 ## Data
 
