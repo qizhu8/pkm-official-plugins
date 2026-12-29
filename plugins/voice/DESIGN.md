@@ -497,7 +497,7 @@ there is a microphone, also without a Manager. There Settings › Voice shows th
   page has played its last sample, `manager.read` starts his 20 s. What he says then goes to `manager.answer`, which compares it with a fixed list.
 - **Not PKM's own voice.** While PKM speaks and 0.5 s after, a sound 12 dB quieter than he usually is does not count as his (`core/echo-gate.ts`). "Send it" is also
   what PKM says: from him it counts only when PKM had been silent for 0.7 s. The browser cancels echo besides.
-- **In between.** Results of tasks (`pkm.chat.reply.end`) and failures (`chat.manager.say`) wait until nobody talks and no question is open; failures come first.
+- **In between.** Results of tasks (`pkm.chat.reply.end`), reports on what he passed on (`chat.manager.say` with `report`, PKM 5.1.51) and failures (`chat.manager.say`) wait until nobody talks and no question is open; failures come first.
 
 **Measured** (`bench/manager.mjs`): real kernel, PKM Chat, recognizer, voice and page; a scripted model; his voice is another synthetic one, and once two human
 recordings. Nine steps: no, yes-but, silence, a click, a failure, a new task and its result, how things stand, pauses of 1.5 s.

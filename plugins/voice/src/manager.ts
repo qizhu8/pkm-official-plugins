@@ -70,9 +70,9 @@ export class ManagerCallee implements Callee, Asks {
   /** Something for him that no question of his brought: a result (`report`), or that something was not sent. */
   onTell(on: (text: string, report: boolean) => void) { this.tellHim = on; }
   static event(event: PkmEvent) {
-    const p = event.payload as { chatId?: string; replyId?: string; outcome?: string; say?: string } | undefined;
+    const p = event.payload as { chatId?: string; replyId?: string; outcome?: string; say?: string; report?: boolean } | undefined;
     for (const m of ManagerCallee.here) {
-      if (event.topic === "chat.manager.say" && typeof p?.say === "string") m.tellHim(p.say, false);
+      if (event.topic === "chat.manager.say" && typeof p?.say === "string") m.tellHim(p.say, p.report === true);
       else if (event.topic === "pkm.chat.reply.end" && p?.chatId === m.id && p.replyId) void m.report(p.replyId).catch(() => undefined);
     }
   }

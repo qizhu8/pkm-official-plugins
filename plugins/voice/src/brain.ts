@@ -66,13 +66,14 @@ export class Brain {
     return what;
   }
   /** The Chat's own choice; before there is a Chat, what the new one will get. */
-  private async now(): Promise<{ model: Key | null; context?: number; used: number | null; about?: boolean }> {
+  private async now(): Promise<{ model: Key | null; /** What Auto is in this Chat, where PKM Chat says it: PKM itself takes a small, quick one. */ auto?: Key; context?: number; used: number | null; about?: boolean }> {
     const id = await this.chat();
     if (!id) return { ...await this.forNew(), used: null };
     const [{ chat }, spent] = await Promise.all([this.ctx.call<any>("pkm.chat", "get", { chatId: id, light: true }), this.ctx.call<any>("pkm.chat", "performance", { chatId: id }).catch(() => null)]);
     // An answer with tools asks the model several times: the last time says how full it is.
     const last = (spent?.replies as any[] | undefined)?.findLast(r => r.rounds?.length)?.rounds.at(-1), real = last?.inputTokens;
-    return { model: chat.model?.provider && chat.model.id ? { provider: chat.model.provider, id: chat.model.id, ...(chat.model.effort ? { effort: String(chat.model.effort) } : {}) } : null, ...(positive(chat.contextWindow) ? { context: chat.contextWindow } : {}),
+    if (chat.autoModel) chat.model = null;
+    return { ...(chat.autoModel ? { auto: { provider: chat.autoModel.provider, id: chat.autoModel.id } } : {}), model: chat.model?.provider && chat.model.id ? { provider: chat.model.provider, id: chat.model.id, ...(chat.model.effort ? { effort: String(chat.model.effort) } : {}) } : null, ...(positive(chat.contextWindow) ? { context: chat.contextWindow } : {}),
       ...(positive(real) ? { used: real } : positive(last?.estimatedInputTokens) ? { used: last.estimatedInputTokens, about: true } : { used: null }) };
   }
   /** What a new Chat of a call begins with: the last choice here, else the last one in PKM Chat. */
@@ -83,21 +84,20 @@ export class Brain {
     return { model: k.preferred && k.list.some(m => same(m.key, k.preferred)) ? k.preferred : null };
   }
   async setup(): Promise<Setup> {
-    const [now, k] = await Promise.all([this.now(), this.models()]), key = now.model ?? k.auto, found = k.list.find(m => same(m.key, key)), info = found?.info, most = positive(info?.contextWindow) ? info.contextWindow : null;
+    const [now, k] = await Promise.all([this.now(), this.models()]), key = now.model ?? now.auto ?? k.auto, found = k.list.find(m => same(m.key, key)), info = found?.info, most = positive(info?.contextWindow) ? info.contextWindow : null;
     const effort = now.model?.effort && offers(info, now.model.effort) ? now.model.effort : info?.effort?.default ?? info?.capabilities?.reasoning?.default;
     return { model: now.model, label: info?.label ?? key?.id ?? "", ...(found ? { source: found.source } : {}), ...(found?.here ? { here: true } : {}), ...(effort ? { effort } : {}), ...(now.model && info?.effort?.levels.length ? { efforts: [...(info.effort.default ? [] : [{ id: "", more: false }]), ...info.effort.levels.map(l => ({ id: l.id, more: l.moreCredits === true }))] } : {}),
       context: now.context ?? most, most, used: now.used, ...(now.about ? { about: true } : {}) };
   }
   async choices(): Promise<{ models: Choice[]; sizes: number[]; setup: Setup }> {
-    const [setup, k] = await Promise.all([this.setup(), this.models()]), costNow = k.list.find(m => same(m.key, setup.model ?? k.auto)), before = costNow && costOf(costNow.info);
+    const [setup, k, { auto: own }] = await Promise.all([this.setup(), this.models(), this.now()]), auto = k.list.find(m => same(m.key, own ?? k.auto)), costNow = setup.model ? k.list.find(m => same(m.key, setup.model)) : auto, before = costNow && costOf(costNow.info);
     const row = (key: Key | null, label: string, { source, info, here }: Known["list"][number]): Choice => { const cost = costOf(info); return { key, label, source, ...(here ? { here } : {}), context: info.contextWindow ?? null, ...(cost ? { cost } : {}), ...(dearer(cost, before) ? { more: true } : {}), inUse: key ? same(key, setup.model) : !setup.model }; };
-    const auto = k.list.find(m => same(m.key, k.auto));
     return { setup, models: [...(auto ? [row(null, auto.info.label ?? auto.key.id, auto)] : []), ...k.list.map(m => row(m.key, m.info.label ?? m.key.id, m))],
       sizes: setup.most ? [...SIZES.filter(n => n < setup.most! * 0.95), setup.most] : [] };
   }
   /** The user's click. It counts from the next answer. */
   async choose(p: { model?: unknown; effort?: unknown; context?: unknown }): Promise<void> {
-    const k = await this.models(), now = await this.now(), windowOf = (key: Key | null) => k.list.find(m => same(m.key, key ?? k.auto))?.info.contextWindow ?? null, before = windowOf(now.model), change: { model?: Key | null; contextWindow?: number } = {};
+    const k = await this.models(), now = await this.now(), windowOf = (key: Key | null) => k.list.find(m => same(m.key, key ?? now.auto ?? k.auto))?.info.contextWindow ?? null, before = windowOf(now.model), change: { model?: Key | null; contextWindow?: number } = {};
     if (p.model !== undefined) {
       const raw = p.model as Partial<Key> | null, model = raw === null ? null : k.list.find(m => m.key.provider === raw.provider && m.key.id === raw.id)?.key;
       if (model === undefined) throw new Error("This model is not there any more.");
