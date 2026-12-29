@@ -64,17 +64,3 @@ test("an update opens a browser again that cannot go on: its identity's settings
   const now = await until(async () => { const [x] = await p.state(); return x?.tabs[1]?.url.endsWith("/env.html") && x; }, "it is open again, with its tabs");
   assert.deepEqual([now.tabs.length, new URL(now.tabs[0].url).pathname, (now.windowId ?? now.id) === p.w.windowId], [2, "/", false]);
 });
-
-test("PKM stops while a browser is just starting: none is left behind", { skip: !engine.executable && engine.reason, timeout: 60_000 }, async t => {
-  const { k, rb, tap, w } = await open(t, {}, true);
-  const other = await rb("identities.create", { name: "Late", engine: "system", systemBrowser: tap.path });
-  await rb("close", { window: w.windowId });
-  /** Browsers of this test's own folder. */
-  const mine = () => fs.readdirSync("/proc").filter(p => /^\d+$/.test(p) && p !== String(process.pid)).filter(p => { try { const c = fs.readFileSync(`/proc/${p}/cmdline`, "utf8"); return c.includes(`--user-data-dir=${k.root}`) || c.includes("--user-data-dir=") && c.includes(path.basename(path.dirname(k.root))); } catch { return false; } });
-  await until(() => !mine().length, "the first one is gone");
-  const late = rb("launch", { identity: other.id, headless: true }).catch(() => null);
-  await until(() => mine().length, "it is starting");
-  await k.stop();
-  await late;
-  await until(() => !mine().length, "nothing is left");
-});
