@@ -1,0 +1,138 @@
+// A job the user can watch (`pkm.realbrowser.job` with where: "window"): a real window beside the user's on a screen without a
+// monitor (Xvfb). The user's page keeps the focus; the frames and the pointer are only in pictures, never in the page.
+// PKM_FRAME_BROWSER tries another browser, PKM_SCREENSHOTS saves pictures of the screen, PKM_TEST_WM starts a window manager.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { test } from "node:test";
+import { cachedEngine } from "./support/engine.mjs";
+import { available, firstParty, fixture, pluginDir, scratchDir, startKernel } from "./support/kernel.mjs";
+import { photo, screen, tapBrowser, until } from "./support/tap.mjs";
+
+const engine = available() && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build or not Linux" };
+const executable = process.env.PKM_FRAME_BROWSER ?? engine.executable, shots = process.env.PKM_SCREENSHOTS;
+const options = { skip: !engine.executable && engine.reason, timeout: 60_000 };
+const PAGE = `<!doctype html><meta charset="utf-8"><title>Tasks</title><style>.menu{position:absolute;left:300px;top:60px;border:1px solid #999;padding:4px;background:#fff}#card{cursor:pointer;width:150px;border:1px solid #999;padding:6px}</style>
+  <h1>Tasks</h1><div id="open" role="combobox" aria-expanded="false" aria-label="Kind" tabindex="0">Normal</div>
+  <ul class="menu" role="menu" hidden><li role="menuitem"><a href="#x">Training</a></li></ul>
+  <form><p><label>Name <input id="n" name="taskName"></label></p><p>Judges <input name="ctl00$2837465"></p><p><button type="button" id="add">Add</button> <button>Submit</button></p></form>
+  <p><button id="pick">Choose a file</button><input type="file" id="f" style="position:absolute;left:-999px"></p><div id="card">Next step</div><p><button id="ask">Close task</button> <input id="stiff" aria-label="Stiff" value="old"></p>
+  <script>window.sent = []; window.log = [];
+    const menu = document.querySelector(".menu"); document.getElementById("open").onclick = () => { menu.hidden = false; };
+    menu.onclick = e => { e.preventDefault(); menu.hidden = true; document.getElementById("open").textContent = "Training"; };
+    document.querySelector("form").onsubmit = e => { e.preventDefault(); sent.push(n.value); };
+    pick.onclick = () => f.click(); card.addEventListener("click", () => log.push("card")); ask.onclick = () => log.push(confirm("Close this task?")); add.onclick = () => alert("Added");
+    stiff.addEventListener("input", () => { stiff.value = "old"; });</script>`;
+
+async function open(t) {
+  const display = await screen(t);
+  if (!display) { t.skip("no Xvfb"); return null; }
+  process.env.DISPLAY = display;
+  if (process.env.PKM_TEST_WM) { const wm = spawn(process.env.PKM_TEST_WM, { shell: true, detached: true, stdio: "ignore" }); t.after(() => { try { process.kill(-wm.pid); } catch { /* gone */ } }); await new Promise(r => setTimeout(r, 400)); }
+  const scratch = scratchDir("pkm-rb-visible-"), server = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(q.url === "/mine" ? "<title>Mine</title><input autofocus>" : PAGE); });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  const k = await startKernel(path.join(scratch, "root"));
+  t.after(async () => { await k.stop(); server.closeAllConnections(); server.close(); await until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"); });
+  await (await firstParty(k, scratch))(pluginDir);
+  await fixture(k, scratch, "desktop");
+  const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 30_000 });
+  const desktop = (method, params) => k.call("capabilities.call", { capability: "pkm.desktop", method, params, deadlineMs: 30_000 });
+  const tap = tapBrowser(scratch, executable), { id } = await rb("identities.create", { name: "Work", engine: "system", systemBrowser: tap.path }), site = `127.0.0.1:${server.address().port}`;
+  const w = await rb("launch", { identity: id, url: `http://${site}/mine`, windowSize: { width: 600, height: 500 }, extraArgs: ["--window-position=0,0"] }), eyes = await tap.connect(), own = (await rb("state")).windows[0].tabs[0].targetId;
+  await eyes.press(own, { x: 60, y: 200 });
+  const job = (method, params = {}) => desktop("job", { method, params: { job: "j", ...params } });
+  await k.call("tools.call", { name: "pkm.desktop/begin", arguments: { job: "j", title: "Upload", windows: [w.windowId], sites: [site], folders: [] } });
+  await job("allow", { by: "user:click" });
+  const focus = await eyes.evaluate(own, "document.hasFocus()"), opened = await job("open", { window: w.windowId, url: `http://${site}/`, where: "window", place: { x: 620, y: 0, width: 640, height: 700, scale: 1 } });
+  assert.equal(opened.status, "ok", JSON.stringify(opened));
+  const { tab } = opened, before = focus, el = async name => { const s = await job("see", { tab }); assert.equal(s.status, "ok", JSON.stringify(s)); return s.elements.find(e => e.name === name) ?? assert.fail(`${name}: ${JSON.stringify(s.elements)}`); };
+  const act = async (name, a) => job("do", { tab, actions: [{ type: "click", ...a, ref: (await el(name)).ref }] });
+  const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await new Promise(r => setTimeout(r, 300)); photo(display, path.join(shots, `${name}.png`)); } };
+  return { rb, job, w, own, tab, opened, eyes, el, act, shot, heard: async () => (await desktop("heard", {})).heard.map(h => h[1]), page: e => eyes.evaluate(tab, e), kept: before && await eyes.evaluate(own, "document.hasFocus()"), focused: () => eyes.evaluate(own, "document.hasFocus()") };
+}
+
+test("a job in a window of its own: in sight beside the user's, whose page keeps the focus; what the page tries to open is said", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  const { job, act, el } = p;
+  assert.deepEqual([p.opened.where, p.opened.window, p.opened.bounds.x, p.opened.bounds.width], ["window", p.w.windowId, 620, 640]);
+  assert.ok(p.opened.pid > 0);
+  assert.equal(p.kept, true);
+  assert.deepEqual((await p.rb("state")).windows[0].tabs.map(x => x.active), [true, false], "the user's tab is still theirs");
+
+  // How things are named.
+  const s = (await job("see", { tab: p.tab })).elements, by = name => s.find(e => e.name === name);
+  assert.deepEqual([by("Kind").role, by("Kind").value, by("Kind").open], ["combobox", "Normal", false]);
+  assert.equal(by("Name").field, "taskName");
+  assert.deepEqual([s.find(e => e.near === "Judges").name, s.find(e => e.near === "Judges").field], ["", undefined], "a made up name is no sign");
+  assert.deepEqual([by("Add").at, by("Submit").at], [1, 2]);
+  assert.equal(by("Next step").role, "clickable");
+
+  assert.equal((await act("Kind")).status, "ok");
+  const menu = (await job("see", { tab: p.tab })).elements.filter(e => e.name === "Training");
+  assert.deepEqual(menu.map(e => [e.role, e.inside]), [["menuitem", undefined], ["link", menu[0].ref]], "one entry, not two");
+  assert.equal((await act("Training")).status, "ok");
+  assert.equal((await el("Kind")).value, "Training");
+  assert.equal((await act("Name", { type: "fill", text: "Ada" })).status, "ok");
+  assert.equal((await act("Next step")).status, "ok");
+  assert.deepEqual([await p.page("n.value"), await p.page("log.join()")], ["Ada", "card"]);
+  assert.deepEqual((await act("Add")).said, ["Added"]);
+  const stiff = await act("Stiff", { type: "fill", text: "new" });
+  assert.deepEqual([stiff.status, stiff.kind, stiff.results[0].value], ["failed", "not-accepted", "old"]);
+
+  const pick = await act("Choose a file");
+  assert.deepEqual([pick.status, pick.kind, pick.results[0].sent], ["failed", "file-dialog", "no"]);
+  assert.equal(pick.ref, (await job("see", { tab: p.tab })).elements.find(e => e.role === "file").ref);
+  const asked = await act("Close task");
+  assert.deepEqual([asked.status, asked.kind, asked.text, asked.results[0].sent], ["failed", "page-dialog", "Close this task?", "no"]);
+  assert.equal((await act("Close task", { accept: "Something else?" })).kind, "page-dialog");
+  assert.equal((await act("Close task", { accept: "Close this task?" })).status, "ok");
+  assert.equal(await p.page("log.join()"), "card,false,false,true");
+
+  const send = await act("Submit");
+  assert.deepEqual([send.status, send.kind], ["review", "submit"]);
+  const name = await el("Name"), button = await el("Submit"), press = (id, value, more = []) => job("do", { tab: p.tab, actions: [{ type: "click", ref: button.ref }], reviewed: { id, by: "user:click", label: "Submit", values: [{ ref: name.ref, value: "Ada" }], shown: [{ label: "Name", value }, ...more] } });
+  assert.equal((await press("1", "Bob")).status, "changed", "the user saw something else");
+  assert.deepEqual((await press("2", "Ada", [{ label: "Batch", value: "77" }])).missing, ["Batch"]);
+  assert.equal((await press("3", "Ada", [{ label: "Batch", value: "77", earlier: true }, { label: "Title", value: "Tasks" }])).status, "ok");
+  assert.equal(await p.page("sent.join()"), "Ada", "once");
+  assert.equal(await p.focused(), p.kept, "nothing of it took the focus");
+  assert.deepEqual(await job("show", { tab: p.tab, by: "approval:1" }), { status: "ok", front: false });
+  assert.equal(await p.focused(), p.kept);
+});
+
+test("the user sees where: frames and a pointer in pictures only; nothing of a hidden tab; the user's own steps are told", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  const { job, tab } = p, name = await p.el("Name"), html = await p.page("document.documentElement.outerHTML"), size = async () => { const r = await job("picture", { tab, maxEdge: 400 }); return r.data ?? r; };
+  const bare = await job("picture", { tab, maxEdge: 400 });
+  assert.deepEqual([bare.status, bare.mime, Math.max(bare.width, bare.height) <= 400, bare.width > 100], ["ok", "image/jpeg", true, true], JSON.stringify({ ...bare, data: 0 }));
+  const began = Date.now(), at = await job("point", { tab, ref: name.ref, kind: "fill", ms: 300 });
+  assert.equal(at.status, "ok", JSON.stringify(at));
+  assert.ok(Date.now() - began >= 300 && at.rect.width > 50 && at.view.width > 300);
+  assert.equal(await p.page("document.documentElement.outerHTML"), html, "the page has nothing of it");
+  await until(async () => await size() !== bare.data, "the frame is in the picture");
+  await p.shot("point");
+  const submit = await p.el("Submit"), all = await job("point", { tab, refs: [name.ref, submit.ref], kind: "review" });
+  assert.equal(all.rects.length, 2);
+  await p.shot("review");
+  if (shots) fs.writeFileSync(path.join(shots, "picture.jpg"), Buffer.from(await size(), "base64"));
+  assert.equal((await p.act("Name", { type: "fill", text: "Ada" })).status, "ok", "a click and a key go through");
+  await job("point", { tab, ref: null });
+  await until(async () => (await size()).length < 100_000 && !(await job("point", { tab, ref: null })).error, "taken away");
+
+  // The user does a step: told, but never what is in a password field.
+  assert.equal((await job("watch", { tab, on: true })).status, "ok");
+  const box = await p.page("(r => ({ x: r.x + 5, y: r.y + 5 }))(card.getBoundingClientRect())");
+  await p.eyes.press(tab, box);
+  await until(async () => (await p.heard()).some(h => h.did?.type === "click" && h.did.element.name === "Next step"), "what the user did");
+  await p.page("n.focus()");
+  await p.eyes.send("Input.insertText", { text: "B" }, await p.eyes.session(tab));
+  await p.page("n.blur()");
+  await until(async () => (await p.heard()).some(h => h.did?.type === "fill" && h.did.element.name === "Name" && h.did.value.includes("B")), "what the user wrote");
+  await job("resume", { tab });
+  await p.rb("tab.hide", { window: p.w.windowId, tab });
+  assert.deepEqual([await job("picture", { tab }), await job("point", { tab, ref: name.ref })], [{ status: "hidden" }, { status: "hidden" }]);
+});

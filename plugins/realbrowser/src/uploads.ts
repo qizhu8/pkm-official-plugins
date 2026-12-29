@@ -32,5 +32,6 @@ export class UploadFolders {
   private key = (identity: string, site: string, folder: string) => [identity, site, folder.toLowerCase()].join("\n");
   has(identity: string, site: string, folder: string) { return (this.until.get(this.key(identity, site, folder)) ?? 0) > this.now(); }
   allow(identity: string, site: string, folder: string, minutes: number) { this.until.set(this.key(identity, site, folder), this.now() + minutes * 60_000); }
+  end(identity: string, site: string, folder: string) { this.until.delete(this.key(identity, site, folder)); }
   forget(identity: string) { for (const k of this.until.keys()) if (k.startsWith(`${identity}\n`)) this.until.delete(k); }
 }
