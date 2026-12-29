@@ -14,16 +14,9 @@
     .tk-stack p { margin: 0; overflow-wrap: anywhere; }
     .tk-row { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
     .tk-grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
-    .tk-link { user-select: all; overflow-wrap: anywhere; }
-    .vm-list { display: grid; gap: var(--pkm-gap-m); margin: 0; padding: 0; list-style: none; min-width: 0; }
-    .vm-list > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--pkm-gap-s); min-width: 0; }
     .vm-text { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
-    .vm-text p { margin: 4px 0 0; }
     .vm-do { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; }
-    .vm-more > summary { cursor: pointer; width: fit-content; }
     .tk-rules { margin: 0; padding-inline-start: 1.3em; }
-    summary { cursor: pointer; overflow-wrap: anywhere; }
-    details[open] > .vm-list { margin-top: var(--pkm-gap-m); }
     .vm-offer { display: flex; align-items: center; gap: var(--pkm-gap-m); flex-wrap: wrap; }
     [hidden] { display: none !important; }
   </style>
@@ -36,16 +29,8 @@
         <p data-i18n="tk.what"></p>
         <div id="offer" class="pkm-card vm-offer" hidden></div>
         <div id="now" class="pkm-card tk-row" hidden><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span id="nowText" class="tk-grow"></span><button id="end" class="pkm-btn danger" data-i18n="ca.end"></button></div>
-        <div class="pkm-card tk-stack">
-          <div class="pkm-form-row">
-            <label><span data-i18n="tk.who"></span><select id="who" class="pkm-select"></select></label>
-            <label id="memberRow" hidden><span data-i18n="tk.member"></span><select id="member" class="pkm-select"></select></label>
-          </div>
-          <div class="tk-row"><button id="open" class="pkm-btn primary"><span class="codicon codicon-call-outgoing" aria-hidden="true"></span><span data-i18n="tk.open"></span></button><span id="opened" class="pkm-muted" role="status"></span></div>
-          <div id="linkRow" class="tk-row" hidden><span id="link" class="tk-link tk-grow pkm-muted"></span><button id="copy" class="pkm-btn" data-i18n="tk.copy"></button></div>
-        </div>
-        <details id="hearing" class="pkm-card"><summary id="hearingText"></summary><ul id="listens"></ul></details>
-        <details id="speaking" class="pkm-card"><summary id="speakingText"></summary><ul id="voices"></ul></details>
+        <div id="card" class="pkm-card tk-stack"></div>
+        <div class="pkm-card tk-row"><span class="tk-grow"><span id="hearingText"></span><br><span id="speakingText"></span></span><button id="set" class="pkm-btn"></button></div>
         <ul class="tk-rules pkm-muted">
           <li data-i18n="tk.rule.mic"></li>
           <li data-i18n="tk.rule.click"></li>
@@ -56,6 +41,7 @@
     </div>
   </div>
   <script src="models.js"></script>
+  <script src="talk-card.js"></script>
   <script src="talk.js"></script>
 </body>
 </html>

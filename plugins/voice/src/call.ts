@@ -18,7 +18,7 @@ export interface CallPage { send(message: object, bytes?: Uint8Array): void }
 /** How the call listens and speaks. `ear` gives the recognizer in use now, null when none is set up (then the user types). */
 export interface CallTools {
   ear(): { start(): Promise<void>; listen(on: (event: EarEvent) => void, mode: Mode): Ear } | null;
-  voice: { speak(text: string, lang: Lang, group: string, on: (pcm: Buffer, rate: number) => void): Promise<unknown>; hush(group: string): void; ready(): Promise<boolean> };
+  voice: { speak(text: string, lang: Lang, group: string, on: (pcm: Buffer, rate: number) => void): Promise<unknown>; hush(group: string): void; ready(): Promise<boolean>; /** The user begins to talk: a voice that sleeps wakes up now. */ warm?(): void };
 }
 /** One answer, in ms from the end of the user's speech. Parts: `pause` (until PKM is sure that it was the end), `read` (recognizer), `model` (Chat and model, first words), `sentence` (the first sentence is complete), `voice` (its sound is made), `play` (it is heard). */
 export interface Timing { pause: number; read: number; model?: number; sentence?: number; voice?: number; play?: number; total?: number; /** The holding sentence was heard before. */ held?: boolean; typed?: boolean }
@@ -110,7 +110,7 @@ export class Call {
   setMode(mode: Mode) { if (mode === this.mode) return; this.takeBack(); this.mode = mode; this.hearing = false; this.ear?.mode(mode); this.state(); }
   setMuted(on: boolean) { this.muted = on; if (on) { this.ear?.drop(); if (this.hearing) { this.hearing = false; this.talk.heard(""); } } this.state(); }
   hold(down: boolean) { if (!this.muted) this.ear?.hold(down); }
-  typed(text: string) { const words = text.trim().slice(0, 8000); if (!words) return; this.takeBack(); this.back?.close(); this.timing = { from: performance.now(), pause: 0, read: 0, typed: true }; this.talk.listenUp(); this.talk.heard(words, false); this.state(); }
+  typed(text: string) { const words = text.trim().slice(0, 8000); if (!words) return; this.takeBack(); this.back?.close(); this.with_.voice.warm?.(); this.timing = { from: performance.now(), pause: 0, read: 0, typed: true }; this.talk.listenUp(); this.talk.heard(words, false); this.state(); }
   /** The first sound of this sentence is heard in `inMs`. */
   playing(id: string, inMs: number) {
     const t = this.timing;
@@ -139,13 +139,15 @@ export class Call {
     if (e.ev === "gone") return void this.again();
     if (e.ev === "start") {
       this.hearing = true;
+      this.with_.voice.warm?.();
       if (!this.pending) this.back?.started(this.talk.speaking ? 0 : Date.now() - this.quietAt);
       if (this.pending) { clearTimeout(this.pending.timer); if (!this.pending.quietly) this.send({ t: "pending", text: this.pending.text }); }
       this.talk.listenUp(); this.state();
     } else if (e.ev === "flushed") return;
-    else if (e.ev === "partial") this.send({ t: "partial", text: join(this.pending?.text, e.text) });
+    else if (e.ev === "partial") { this.with_.voice.warm?.(); this.send({ t: "partial", text: join(this.pending?.text, e.text) }); }
     else {
       this.hearing = false;
+      this.with_.voice.warm?.();
       this.send({ t: "partial", text: "" });
       const from = performance.now() - e.asrMs - e.pauseMs;
       if (e.text.trim() || !this.pending) this.timing = { from, pause: e.pauseMs, read: e.asrMs };
@@ -239,6 +241,9 @@ export class Call {
       this.state();
     }
   }
+  private toldVoice = false;
+  /** The chosen voice cannot speak now and the other one does: said once in a call. */
+  otherVoice() { if (this.toldVoice) return; this.toldVoice = true; this.send({ t: "problem", reason: "other-voice" }); }
   /** The page has a sentence for each `reason`; what exactly went wrong is for the log. */
   private problem(text: string, reason: string, lang?: Lang) { this.options.log?.(`${reason}: ${text.slice(0, 400)}`); this.send({ t: "problem", reason, ...(lang ? { lang } : {}) }); }
   get now(): CallState { return this.hearing ? "hearing" : this.talk.speaking ? "speaking" : this.busy ? "thinking" : "listening"; }

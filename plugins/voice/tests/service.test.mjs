@@ -6,10 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { PkmCallError } from "@pkm/sdk";
 import { createTestHost } from "@pkm/sdk/testing";
-import plugin, { catalog, fromWav, Leveler, loudness, Here, install, modelOf, MODELS, partsOf, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
+import plugin, { catalog, change, fromWav, Leveler, loudness, Here, install, modelOf, MODELS, partsOf, pick, remove, toWav, untar, useOptions, WindowsHost } from "../dist/index.js";
 import { loadPlugin } from "../../../test-support/pkm.mjs";
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -233,21 +233,35 @@ test("the download: exact files only, all or nothing, out of the package, remova
   served["https://a/m"] = model;
   await install(ctx, parts, { signal: new AbortController().signal, report: (d, n) => seen.push([d, n]), fetch: get });
   assert.deepEqual([seen, fs.readdirSync(path.join(dir, "voice/runtime-1")).sort(), fs.readdirSync(path.join(dir, "voice")).sort()], [[[5, 5]], ["part.json", "sherpa-onnx.node"], ["runtime-1", "tts-1"]]);
-  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.deepEqual(MODELS.map(m => partsOf(m, p).length), p === "win32-x64" ? [2, 2, 2, 2, 1, 1] : [3, 3, 3, 3, 2, 2], p);
+  for (const p of ["win32-x64", "win-x64", "linux-x64", "darwin-arm64"]) assert.deepEqual(MODELS.map(m => partsOf(m, p).length), p === "win32-x64" ? [2, 2, 2, 2, 1, 1, 0, 0] : [3, 3, 3, 3, 2, 2, ...(p === "darwin-arm64" ? [0, 0] : [2, 2])], p);
   // Removing listening leaves the voice, and what both need.
   const put = () => { for (const p of catalog()) { const f = path.join(dir, "voice", `${p.id}-${p.version}`); fs.mkdirSync(f, { recursive: true }); fs.writeFileSync(path.join(f, "part.json"), JSON.stringify({ version: p.version })); } }, left = () => fs.readdirSync(path.join(dir, "voice")).filter(n => !n.endsWith("-1")).map(n => n.split("-")[0]).sort();
+  // What needs a graphics card has its own program and shares nothing with the rest.
+  const own = catalog().some(p => p.id === "natural") ? ["natural", "qwen3tts", "voxcpm2"] : [];
   put(); await remove(ctx, modelOf("x-asr"));
-  assert.deepEqual(left(), ["nemotron", "parakeet", "runtime", "sensevoice", "supertonic", "tts", "vad"], "the others need the runtime and the detector");
+  assert.deepEqual(left(), [...own, "nemotron", "parakeet", "runtime", "sensevoice", "supertonic", "tts", "vad"].sort(), "the others need the runtime and the detector");
   for (const id of ["sense-voice", "parakeet", "nemotron"]) await remove(ctx, modelOf(id));
-  assert.deepEqual(left(), ["runtime", "supertonic", "tts"]);
+  assert.deepEqual(left(), [...own, "runtime", "supertonic", "tts"].sort());
   for (const id of ["matcha", "supertonic"]) await remove(ctx, modelOf(id));
+  assert.deepEqual(left(), own);
+  await remove(ctx, modelOf("qwen3-tts"));
+  assert.deepEqual(left(), own.filter(x => x !== "qwen3tts"));
+  await remove(ctx, modelOf("voxcpm2"));
   assert.deepEqual(left(), []);
+});
+
+test("our own programs for the graphics card: what lies in this repository is what is fetched", () => {
+  for (const [platform, program] of [["linux-x64", "pkm-natural"], ["win-x64", "pkm-natural.exe"]]) {
+    const [file] = catalog(platform).find(p => p.id === "natural").files, name = decodeURIComponent(new URL(file.url).pathname).split("/main/")[1], data = fs.readFileSync(path.join(here, "../..", name));
+    assert.deepEqual([data.length, createHash("sha256").update(data).digest("hex")], [file.bytes, file.sha256], name);
+    assert.deepEqual([...untar(gunzipSync(data))].filter(e => file.unpack.test(e.name)).map(e => path.basename(e.name)).sort(), ["LICENSES.txt", program]);
+  }
 });
 
 /** A pretend engine: what it was asked to say, and ears that the test speaks into. */
 function engine(name, log) {
   const e = { said: [], state: "off", start: async () => { log.push(`${name} starts`); }, stop: async () => { log.push(`${name} ends`); }, hush() {}, memory: async () => 1, pid: 1,
-    say: async (text, o) => { e.said.push([text, o.lang]); o.on({ pcm: Buffer.alloc(320), rate: 16_000 }); return {}; }, listen: on => { e.on = on; return { push() {}, mode() {}, hold() {}, speaking() {}, drop() {}, close() { log.push(`${name} closes`); } }; } };
+    say: async (text, o) => { e.said.push([text, o.lang]); e.who = o.who; o.on({ pcm: Buffer.alloc(320), rate: 16_000 }); return {}; }, listen: on => { e.on = on; return { push() {}, mode() {}, hold() {}, speaking() {}, drop() {}, close() { log.push(`${name} closes`); } }; } };
   return e;
 }
 
@@ -281,15 +295,52 @@ test("each sentence gets a voice that speaks its language: the chosen one, else 
   await assert.rejects(poor.host.call("pkm.speech", "synthesize", { text: "회의는 오후 세 시입니다." }), /no voice for Korean/);
 });
 
+test("everybody who can speak: fixed ids with a few words, the named one speaks, the answer says who it was", async t => {
+  const log = [], matcha = engine("matcha", log), supertonic = engine("supertonic", log), w = await world(t, { voice: null, options: { host: null, engines: { matcha, supertonic } } }), say = async (text, more) => (await w.host.call("pkm.speech", "synthesize", { text, ...more })).voice;
+  const { voices } = await w.host.call("pkm.speech", "voices");
+  assert.deepEqual(voices.map(v => v.id), ["matcha/mei", "matcha/lan", "matcha/bo", "matcha/xi", "supertonic/ada", "supertonic/eva", "supertonic/leo", "supertonic/max"], "an id is for ever: never change this list, only add to it");
+  assert.ok(voices.every(v => v.name && v.languages.length && v.sounds.en && v.sounds["zh-hans"]));
+  assert.ok(new Set(voices.filter(v => v.languages.includes("zh") && v.languages.includes("en")).map(v => v.sounds.en)).size >= 4);
+  // From sentence to sentence somebody else, by the same process.
+  for (const id of ["matcha/bo", "matcha/lan", "matcha/bo"]) { assert.equal(await say("会议改到三点。", { voice: id }), id); assert.equal(`matcha/${matcha.who.id}`, id); }
+  assert.deepEqual(matcha.who.timbre, { pitch: 0.48, formants: 0.84, warm: 2 }, "always the same numbers");
+  assert.deepEqual([await say("Bonjour à tous.", { voice: "supertonic/max" }), supertonic.who.sid], ["supertonic/max", 9]);
+  // Who does not speak the language, or is not there, is replaced, and the answer says so. The ids from before still work.
+  assert.equal(await say("会議は15時からです。", { voice: "matcha/bo" }), "supertonic/ada");
+  assert.deepEqual([await say("你好。", { voice: "qwen3-tts/ryan" }), await say("你好。", { voice: "matcha" }), await say("你好。", { voice: "local" }), await say("你好。")], Array(4).fill("matcha/mei"));
+  // The user's choice is who speaks when nobody is named.
+  await w.call("speaker", { id: "matcha", speaker: "lan" });
+  assert.deepEqual([await say("你好。"), await say("你好。", { voice: "matcha/mei" })], ["matcha/lan", "matcha/mei"]);
+  assert.deepEqual(log.filter(l => /ends/.test(l)), []);
+});
+
+test("another person out of the same voice: pitch and the size of the speaker change apart from each other, always alike", () => {
+  // A voice in miniature: 200 pulses a second through one resonance at 1000 Hz.
+  const rate = 16_000, x = new Float32Array(rate), w = 2 * Math.PI * 1000 / rate, r = 0.97;
+  for (let i = 0, a = 0, b = 0; i < x.length; i++) { const y = (i % 80 === 0 ? 1 : 0) + 2 * r * Math.cos(w) * a - r * r * b; b = a; a = y; x[i] = y; }
+  const pcm = Buffer.alloc(x.length * 2); x.forEach((v, i) => pcm.writeInt16LE(Math.round(v * 4000), i * 2));
+  const at = (s, hz) => { let c = 0, d = 0; const n = s.pcm.length / 2; for (let i = 0; i < n; i++) { const v = s.pcm.readInt16LE(i * 2), p = 2 * Math.PI * hz * i / s.rate, h = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); c += v * h * Math.cos(p); d += v * h * Math.sin(p); } return Math.hypot(c, d); };
+  const top = s => { let best = 0, hz = 0; for (let h = 300; h < 1500; h += 2) { const v = at(s, h); if (v > best) { best = v; hz = h; } } return hz; };
+  const pitch = s => { let best = 0, lag = 0; const n = 4000; for (let l = 30; l < 260; l++) { let d = 0; for (let i = 4000; i < 4000 + n; i++) d += s.pcm.readInt16LE(i * 2) * s.pcm.readInt16LE((i + l) * 2); if (d > best * 1.05) { best = d; lag = l; } } return s.rate / lag; };
+  const same = { pcm, rate };
+  assert.equal(change(same, { pitch: 1, formants: 1 }).pcm, pcm);
+  for (const [t, f0, peak] of [[{ pitch: 0.5, formants: 1 }, 100, 1000], [{ pitch: 0.5, formants: 0.84 }, 100, 840], [{ pitch: 1, formants: 1.16 }, 200, 1160]]) {
+    const y = change(same, t);
+    assert.ok(Math.abs(pitch(y) - f0) < f0 * 0.04 && Math.abs(top(y) - peak) <= 105, `${JSON.stringify(t)}: ${pitch(y)} Hz, resonance ${top(y)} Hz`);
+    assert.ok(Math.abs(y.pcm.length / pcm.length - 1 / t.formants) < 0.01);
+    assert.ok(y.pcm.equals(change(same, t).pcm));
+  }
+});
+
 test("after an update from 0.2 what is installed and chosen stays; the list tells what is in use; a removed one is replaced", async t => {
   const w = await world(t, { voice: null, options: { host: null } }), dir = w.ctx.dataDir;
   for (const p of catalog()) if (["runtime", "vad", "asr", "tts"].includes(p.id)) { const f = path.join(dir, "voice", `${p.id}-${p.version}`); fs.mkdirSync(f, { recursive: true }); fs.writeFileSync(path.join(f, "part.json"), JSON.stringify({ version: p.version })); }
   await w.ctx.store.commit({ changes: [{ key: "settings", value: { on: true, voice: "local", speed: 1.2 } }] });
   await w.host.restartPlugin("pkm.voice");
   assert.deepEqual([(await w.call("state")).settings.voice, (await w.call("state")).settings.speed], ["matcha", 1.2]);
-  const list = async () => (await w.call("models")).models.map(m => `${m.id}${m.installed ? " here" : ""}${m.inUse ? " in use" : ""}`);
+  const list = async () => (await w.call("models")).models.filter(m => !m.card).map(m => `${m.id}${m.installed ? " here" : ""}${m.inUse ? " in use" : ""}`);
   assert.deepEqual(await list(), ["x-asr here in use", "sense-voice", "parakeet", "nemotron", "matcha here in use", "supertonic"]);
-  const rows = (await w.call("models")).models;
+  const rows = (await w.call("models")).models.filter(m => !m.card);
   assert.deepEqual(rows.map(m => m.megabytes), [176, 240, 672, 682, 137, 145], "what is there already is not fetched again");
   assert.ok(rows.every(m => /^https:/.test(m.licenceUrl) && /^https:/.test(m.source) && m.licence && m.by), "licence and source");
   await assert.rejects(w.call("models.use", { id: "parakeet" }), /not here/);
@@ -333,6 +384,19 @@ test("a second model: progress and failure belong to the one being fetched, not 
   await until("the request", () => answer);
   await setup("cancel", { step: "listen" });
   assert.deepEqual([(await step()).state, (await step()).choice], ["done", "x-asr"]);
+});
+
+test("a download that breaks off goes on where it stopped; a server that cannot do that is not trusted", async t => {
+  const dir = fs.mkdtempSync(path.join(here, "tests/.scratch-")), all = Buffer.from("0123456789".repeat(50)), asked = [];
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const broken = (from, n) => new ReadableStream({ start(c) { c.enqueue(all.subarray(from, from + n)); }, pull(c) { c.error(new TypeError("terminated")); } });
+  const get = range => async (_url, how) => { const from = Number(/bytes=(\d+)-/.exec(how.headers?.Range ?? "bytes=0-")[1]); asked.push(from); return asked.length < 3 ? new Response(broken(from, 100), { status: from && range ? 206 : 200 }) : new Response(all.subarray(range ? from : 0), { status: from && range ? 206 : 200 }); };
+  const parts = [{ id: "tts", version: "1", name: "v", licence: "x", source: "y", files: [{ name: "model", url: "https://a/m", bytes: all.length, sha256: createHash("sha256").update(all).digest("hex") }] }], ctx = { dataDir: dir, call: async () => ({}) };
+  await install(ctx, parts, { signal: new AbortController().signal, report() {}, fetch: get(true) });
+  assert.deepEqual([asked, fs.readFileSync(path.join(dir, "voice/tts-1/model")).equals(all)], [[0, 100, 200], true]);
+  fs.rmSync(path.join(dir, "voice"), { recursive: true }); asked.length = 0;
+  await assert.rejects(install(ctx, parts, { signal: new AbortController().signal, report() {}, fetch: get(false) }), /Download failed/);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "voice")), []);
 });
 
 test("a company's network that does not let the file through is named as such", async t => {

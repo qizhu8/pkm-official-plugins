@@ -31,6 +31,14 @@ uses the model at once. With an older PKM they are in Talk too.
 | Chinese, English, both in one sentence | 137 MB | Matcha |
 | Japanese, Korean, French, Spanish, German, English, Italian, Portuguese, Russian and 22 more; **no Chinese** | 145 MB | Supertonic 3; it has [rules for its use](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) |
 
+| Chinese, English, Japanese, Korean, French, German, Spanish, Italian, Portuguese, Russian: **natural voices** | 2.8 to 3 GB | Qwen3-TTS or VoxCPM2. Need a graphics card with 3 or 5 GB of free memory; VoxCPM2 has [rules for its use](https://huggingface.co/openbmb/VoxCPM2) |
+
+**Who speaks.** Each of these has a few persons (Mei, Lan, Bo and Xi for Chinese and English); press the play button to hear one, and choose. A name always
+sounds the same. The persons of Matcha are one voice changed by fixed filters, the others are different voices.
+
+**Natural voices** can be heard before the download. PKM looks at the graphics card first and downloads nothing if it is missing, too small or in use. While
+it is busy or too slow, the voice from before speaks. The memory of the card is free again 90 seconds after the last sentence.
+
 | Understands | Download | Memory in a call |
 | --- | --- | --- |
 | Chinese, English, both in one sentence | 176 MB | 0.6 GB | 
@@ -136,10 +144,15 @@ that button). Code, tables and formulas are named, not read. Links and markup ar
 
 ## For developers
 
-`pkm.speech` v1, for any plugin: `synthesize { text, lang?, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms }`, `transcribe { blob | base64 }`
+`pkm.speech` v1, for any plugin: `synthesize { text, lang?, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms, voice }`, `transcribe { blob | base64 }`
 (WAV, 16 bit) → `{ text, lang?, ms, tookMs }`, or as a duplex call: 16 kHz mono sound in, lines `{ ev: "start" | "partial" | "final", text? }` out;
-`voices`, and `status` → `{ ready, languages, local, transcribe, listens }`
+`voices` → `{ voices: [{ id, name, languages, sounds?: { en, "zh-hans" }, kind }] }`, and `status` → `{ ready, languages, local, transcribe, listens }`
 (`languages` can be spoken, `listens` can be understood; codes like `fr`).
+
+Several speakers in one conversation: take ids from `voices` and give one as `voice` with each text. The list is fixed: an id is the same person in every
+sentence, after every start and update, on every computer. Changing between persons of one model loads nothing. The answer's `voice` says who really
+spoke: another one while the graphics card is busy (each person of a natural voice has a fixed stand-in among Matcha's), or when that person does not
+speak the language.
 
 `pkm.voice` v1 `announce { text, kind?: "needs" | "failed" | "done" | "say", key? }` → `{ state }`: `queued`, `waiting-for-you` (the user is
 asked, once), `blocked`, `off`, `silent`, `quiet`, `limited`, or `known` (the same `key` within ten minutes). Everything else in
@@ -150,7 +163,10 @@ What is downloaded, by whom, and its licence (also in **Details** of each row): 
 Nemotron 3.5 ASR Streaming 0.6B by NVIDIA ([OpenMDW-1.1](https://openmdw.ai/license/1-1/)), converted for sherpa-onnx by csukuangfj;
 Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
+Natural voices: Qwen3-TTS 1.7B CustomVoice by Qwen, Alibaba Group (Apache-2.0) and VoxCPM2 by OpenBMB (Apache-2.0; no impersonation, fraud or
+disinformation, and what it says for others is to be labelled as made by a machine), both as 8-bit files of the audio.cpp project. The program that runs them,
+`pkm-natural`, is audio.cpp 0.9.9 (Apache-2.0) built by us from source with [native/](native/build.sh); it lies in this repository under `binaries/`.
 `bench/manager.mjs` a call with the Manager, `bench/sure.mjs` how certain a yes must be, `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
 `bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
-`bench/microphone.mjs` how loud a speaker must be.
+`bench/microphone.mjs` how loud a speaker must be, `bench/natural.mjs` the natural voices, `bench/persons.py` how alike the persons are.
 [DESIGN.md](DESIGN.md) has the decisions.

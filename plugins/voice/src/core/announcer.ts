@@ -7,7 +7,7 @@ import { joined, type Item, type Lang } from "./brief.js";
 export interface Quiet { from: string; to: string }
 export interface Manners { on: boolean; silent: boolean; quiet: Quiet | null }
 /** One thing being said. `sentences` are said in order. */
-export interface Speech { id: string; sentences: string[]; lang: Lang; title?: string; kind: "announcement" | "reading"; /** The window where the user pressed the button. */ window?: string; keys: string[] }
+export interface Speech { id: string; sentences: string[]; lang: Lang; title?: string; kind: "announcement" | "reading"; /** The window where the user pressed the button. */ window?: string; /** Only a voice of this PKM may say it, not another computer's. */ own?: true; keys: string[] }
 /** How it ended. `not-here`: nothing was heard, another output may try. `unknown`: it may have been heard, so nobody repeats it. */
 export type Ended = "done" | "stopped" | "not-here" | "unknown";
 export interface Output {
@@ -98,7 +98,7 @@ export class Announcer {
   private id() { return `v${++this.count}-${Math.random().toString(36).slice(2, 8)}`; }
 
   /** The user asked for this: at once, over everything else, also in quiet hours. Resolves when it ended. */
-  async read(sentences: string[], lang: Lang, options: { title?: string; window?: string } = {}): Promise<Ended | "nowhere"> {
+  async read(sentences: string[], lang: Lang, options: { title?: string; window?: string; own?: true } = {}): Promise<Ended | "nowhere"> {
     if (!sentences.length) return "done";
     this.stop();
     return this.speak({ id: this.id(), sentences, lang, kind: "reading", keys: [], ...options });
