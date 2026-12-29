@@ -7,6 +7,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, fixture, pluginDir, scratchDir, startKernel } from "./support/kernel.mjs";
 import { photo, screen, tapBrowser, until } from "./support/tap.mjs";
@@ -30,12 +31,13 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Tasks</title><style>.m
 async function open(t) {
   const display = await screen(t);
   if (!display) { t.skip("no Xvfb"); return null; }
-  process.env.DISPLAY = display;
-  if (process.env.PKM_TEST_WM) { const wm = spawn(process.env.PKM_TEST_WM, { shell: true, detached: true, stdio: "ignore" }); t.after(() => { try { process.kill(-wm.pid); } catch { /* gone */ } }); await new Promise(r => setTimeout(r, 400)); }
-  const scratch = scratchDir("pkm-rb-visible-"), server = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(q.url === "/mine" ? "<title>Mine</title><input autofocus>" : PAGE); });
+  if (process.env.PKM_TEST_WM) { const wm = spawn(process.env.PKM_TEST_WM, { shell: true, detached: true, stdio: "ignore", env: { ...process.env, DISPLAY: display } }); atEnd(t, () => { try { process.kill(-wm.pid); } catch { /* gone */ } }); await new Promise(r => setTimeout(r, 400)); }
+  const scratch = scratchDir("pkm-rb-visible-"), server = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(q.url === "/mine" ? "<title>Mine</title><input autofocus><p><button onclick='window.log = event.isTrusted'>Go</button>" : PAGE); });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
-  const k = await startKernel(path.join(scratch, "root"));
-  t.after(async () => { await k.stop(); server.closeAllConnections(); server.close(); await until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"); });
+  atEnd(t, () => until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"));
+  atEnd(t, () => { server.closeAllConnections(); server.close(); });
+  const k = await startKernel(path.join(scratch, "root"), [], { DISPLAY: display });
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   await fixture(k, scratch, "desktop");
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 30_000 });
@@ -56,7 +58,7 @@ async function open(t) {
   const { tab } = opened, before = focus, el = async name => { const s = await job("see", { tab }); assert.equal(s.status, "ok", JSON.stringify(s)); return s.elements.find(e => e.name === name) ?? assert.fail(`${name}: ${JSON.stringify(s.elements)}`); };
   const act = async (name, a) => job("do", { tab, actions: [{ type: "click", ...a, ref: (await el(name)).ref }] });
   const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await new Promise(r => setTimeout(r, 300)); photo(display, path.join(shots, `${name}.png`)); } };
-  return { rb, job, start, w, own, tab, opened, eyes, el, act, shot, heard: async () => (await desktop("heard", {})).heard.map(h => h[1]), page: e => eyes.evaluate(tab, e), kept: before && await eyes.evaluate(own, "document.hasFocus()"), focused: () => eyes.evaluate(own, "document.hasFocus()") };
+  return { display, rb, job, start, w, own, tab, opened, eyes, el, act, shot, heard: async () => (await desktop("heard", {})).heard.map(h => h[1]), page: e => eyes.evaluate(tab, e), kept: before && await eyes.evaluate(own, "document.hasFocus()"), focused: () => eyes.evaluate(own, "document.hasFocus()") };
 }
 
 test("a job in a window of its own: in sight beside the user's, whose page keeps the focus; what the page tries to open is said", options, async t => {
@@ -208,4 +210,41 @@ test("one tab for a job and the next one on that site; what the user does himsel
   const other = await p.start("j3");
   assert.deepEqual([other.status, other.tab !== tab, other.reused, await count()], ["ok", true, undefined, 3]);
   assert.equal(await p.page("n.value"), "mine");
+});
+
+test("what is shown before and after a click: the pointer comes from its last place, a mark stays for a moment; or only the places, for who draws himself", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  const { job, tab } = p, name = await p.el("Name"), add = await p.el("Add"), look = async () => (await job("picture", { tab, maxEdge: 700 })).data, bare = await look();
+  const mine = await job("point", { tab, ref: name.ref, kind: "fill", draw: false });
+  assert.deepEqual([mine.status, Object.keys(mine.screen).join(), mine.still], ["ok", "x,y,scale", false]);
+  assert.ok(mine.screen.x >= 620 && mine.screen.y > 40, JSON.stringify(mine.screen));
+  assert.deepEqual((await job("places", { tab, refs: [name.ref, "gone"] })).rects, [mine.rect, null]);
+  assert.equal(await look(), bare, "nothing is drawn");
+  await job("point", { tab, ref: name.ref, kind: "fill", ms: 50 });
+  let n = 0;
+  const timer = setInterval(() => { if (shots && n < 5) photo(p.display, path.join(shots, `glide-${n++}.png`)); }, 60);
+  const began = Date.now();
+  await job("point", { tab, ref: add.ref, kind: "click", ms: 0 });
+  assert.ok(Date.now() - began >= 320, "it glides");
+  clearInterval(timer);
+  await p.act("Next step", {});
+  await p.shot("clicked");
+  const marked = await look();
+  await until(async () => await look() !== marked, "the mark goes by itself", 3000);
+  assert.equal(await p.page("log.join()"), "card");
+});
+
+test("in the user's open tab on the screen: in place, and clicked without the mouse, so that the focus stays where it is", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  const { job, own } = p, mine = e => p.eyes.evaluate(own, e);
+  await job("end");
+  await mine("window.mine = 1");
+  const r = await p.start("j2", { where: "open", url: await mine("location.href") });
+  assert.deepEqual([r.status, r.tab, r.where, r.navigated, r.title, r.window], ["ok", own, "open", false, "Mine", p.w.windowId]);
+  const s = await job("see", { job: "j2", tab: own });
+  assert.equal((await job("do", { job: "j2", tab: own, actions: [{ type: "click", ref: s.elements.find(e => e.name === "Go").ref }] })).status, "ok");
+  assert.deepEqual([await mine("[window.mine, window.log].join()"), await p.focused()], ["1,false", p.kept]);
+  await p.shot("open-tab");
 });

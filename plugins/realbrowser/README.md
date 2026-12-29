@@ -192,7 +192,9 @@ browser's name, `realbrowser.navigate` on the host or site, `realbrowser.upload`
 kept here; `pkm.permission.changed` stops running calls. `ACCESS_REQUIRED` names the missing `line`. With an older PKM only the grants here count.
 **Jobs of Desktop Control** (`pkm.realbrowser.job` v1, `src/job.ts`, `src/jobpage.ts`): tabs the job opened itself, on the sites and with
 the folders it named; no other access. `blind` answers from memory which browser windows show a hidden tab.
-In a window of its own (`open` with `where: "window"`) a job clicks inside the page, because a real mouse press would take the focus; in a tab
+`open` with `where: "open"` goes on in a tab that shows the page (`src/pages.ts`: same address, else same page with another query; the one in
+front, the one of the last job, the latest). A tab with the user's own work in it is `protected`; text that a page's own framework writes back
+into its fields' attributes cannot be told from what the page came with. In a tab or window on the screen a job clicks inside the page, because a real mouse press would take the focus; in a tab of its own behind his
 it uses the real mouse. `point` draws frames and PKM's pointer in DevTools' overlay (`src/highlight.ts`), so neither the page nor `see` has them.
 `picture` is a small JPEG for this computer's screen, kept nowhere. A review's lines are compared with the page before the click.
 

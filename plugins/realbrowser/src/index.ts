@@ -30,9 +30,10 @@ import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
 import { browserSetup, engineFor } from "./setup.js";
 import { checkUpload, UploadFolders } from "./uploads.js";
 import { appApi, PluginApps, type Host } from "./apps.js";
-import { asAgent, asPkm, currentCall, orElse, refused, type Call } from "./acting.js";
+import { asAgent, asPkm, currentCall, newTabPage, orElse, refused, type Call } from "./acting.js";
 import { control, tabHidden, WORDS, type By, type Permit } from "./control.js";
 import { Jobs, type JobHost } from "./job.js";
+import { openPages as openTabs, protectedBy } from "./pages.js";
 import { onlyThis, Permissions } from "./permission.js";
 import { hiddenWindows, pidOf, type HiddenHost } from "./hidden.js";
 import type { Place } from "./badge.js";
@@ -946,6 +947,16 @@ async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo
 }
 
 /** Tools that concern the window, not one tab. */
+/** For agents: the open tab at this address, brought to the front of its window; `empty`: the tab in front shows nothing yet. Another query of the same page only in a tab an agent opened: the user's own stays where it is. */
+async function tabFor(w: BrowserWindow, url: string): Promise<{ tab?: string; empty?: boolean }> {
+  const found = (await asPkm(() => openTabs(w, url, { taken: tab => handoffs.has(`${w.id}:${tab}`) }))).find(f => (f.match === "same" ? !["hidden", "yours"].includes(f.why ?? "") : !f.why && w.byAgents.has(f.tab)));
+  if (!found) { const at = w.tabs.get(w.activeTarget ?? ""); return { empty: !!at && (!at.url || at.url === "about:blank" || newTabPage(at.url)) && !control.isHidden(w.id, w.activeTarget!) }; }
+  if (w.activeTarget !== found.tab) await w.activate(found.tab);
+  if (found.match !== "same") await driverOf(w, found.tab).driver.navigate(url);
+  return { tab: found.tab };
+}
+async function newTab(w: BrowserWindow, url?: string) { const tab = await w.newTab(url); w.byAgents.add(tab); return tab; }
+
 const OF_WINDOW = new Set(["open_window", "close_window", "downloads", "cookies_get", "cookies_set"]);
 
 /**
@@ -1033,11 +1044,15 @@ function agentTools() {
         throw new AccessError(`the user has not let agents open windows of identity "${identity.name}"${p.audio ? " with audio" : ""}; PKM asks them`,
           { identityId: identity.id, windowId: null, kind: p.audio ? "audio" : "control", line: lineOf(identity, p.audio ? "audio" : "control") });
       if (p.url !== undefined && (typeof p.url !== "string" || !navigable(p.url))) throw fail("url must be http(s) or about:blank", "INVALID_ARGUMENT");
+      const was = [...windows.values()].some(x => x.identity.id === identity.id && x.alive);
       const w = await asPkm(() => launch(ctx, { identity: identity.id, headless: p.headless === true, agentAudio: p.audio === true, ...(isUser(call) ? { extraArgs: p.extraArgs } : {}) }, actorOf(call)));
       begin(w, currentCall()!, permit);
       // The first page goes through the same rules as any navigation (a new site asks the user).
-      const first = p.url && p.url !== "about:blank" ? await act(ctx, w, call, { actions: [{ type: "navigate", url: p.url }], approval: p.approval }) : null;
-      return { ...windowSummary(w, true), ...(first ? { navigation: first } : {}) };
+      const there = p.url && p.url !== "about:blank" ? was ? await tabFor(w, p.url) : {} : null;
+      // The browser was open: the tab the user is in stays as it is.
+      const ask = there && was && !there.tab ? await siteCheck(ctx, w, call, p.url, p.approval) : null;
+      const first = ask ?? (!there ? null : there.tab ? { status: "completed", reused: true } : was && !there.empty ? (await newTab(w, p.url), { status: "completed" }) : await act(ctx, w, call, { actions: [{ type: "navigate", url: p.url }], approval: p.approval }));
+      return { ...windowSummary(w, true), ...(there?.tab ? { tab: there.tab } : {}), ...(first ? { navigation: first } : {}) };
     }),
     close_window: tool("close_window", async p => { const w = windowOf(p.window); await need(w, "control"); if (control.hiddenTabs(w.id).length) throw tabHidden(); await w.close(); return { closed: true }; }),
     tab: tool("tab", async (p, ctx, call) => {
@@ -1047,9 +1062,11 @@ function agentTools() {
         case "list": return { tabs: tabsFor(w, true) };
         case "new": {
           if (p.url !== undefined && !navigable(p.url)) throw fail("url must be http(s) or about:blank", "INVALID_ARGUMENT");
+          const there = p.url && p.another !== true ? await tabFor(w, p.url) : {};
+          if (there.tab) return { targetId: there.tab, reused: true, tabs: tabsFor(w, true) };
           const ask = p.url ? await siteCheck(ctx, w, call, p.url, p.approval) : null;
           if (ask) return ask;
-          return { targetId: await w.newTab(p.url), tabs: tabsFor(w, true) };
+          return { targetId: await newTab(w, p.url), tabs: tabsFor(w, true) };
         }
         case "activate": await w.activate(p.targetId); return { tabs: tabsFor(w, true) };
         case "close": await w.closeTab(p.targetId); return { closed: true, tabs: tabsFor(w, true) };
@@ -1065,6 +1082,18 @@ function agentTools() {
       if (p.action === "back" || p.action === "forward") return d.history(p.action);
       if (p.action === "reload") return d.reload();
       if (typeof p.url !== "string" || !navigable(p.url)) throw fail("url must be http(s) or about:blank (or action back, forward, reload)", "INVALID_ARGUMENT");
+      if (!p.tab && !isUser(call)) {
+        const front = w.activeTarget, why = front && !w.byAgents.has(front) ? await protectedBy(w, front) : null, there = await tabFor(w, p.url);
+        // The one in front is loaded again, as asked, when nothing of the user's is lost by that.
+        if (there.tab && (there.tab !== front || why)) return { status: "completed", tab: there.tab, reused: true, results: [], ...await driverOf(w, there.tab).driver.info() };
+        // What the user has not sent yet in the tab in front stays there.
+        if (!there.tab && why && why !== "hidden") {
+          const ask = await siteCheck(ctx, w, call, p.url, p.approval);
+          if (ask) return ask;
+          const tab = await newTab(w);
+          return { ...await act(ctx, w, call, { tab, actions: [{ type: "navigate", url: p.url }], approval: p.approval }), tab, note: "in a new tab: the user has something unfinished in the other one" };
+        }
+      }
       return act(ctx, w, call, { tab: p.tab, actions: [{ type: "navigate", url: p.url }], approval: p.approval });
     }),
     snapshot: tool("snapshot", async (p, ctx) => {

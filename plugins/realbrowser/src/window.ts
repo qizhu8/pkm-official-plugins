@@ -596,7 +596,8 @@ export class BrowserWindow {
         if (this.muted) work.push(this.muteSession(sessionId, true));
         if (this.showing) this.listen(sessionId);
       }
-    } finally { if (waitingForDebugger) work.push(send("Runtime.runIfWaitingForDebugger")); }
+      // (Chrome holds a page that window.open opened, and the page that opened it, even when it says that it does not.)
+    } finally { if (waitingForDebugger || type === "page" && targetInfo.openerId) work.push(send("Runtime.runIfWaitingForDebugger")); }
     await Promise.all(work);
     if (type === "page") void this.label.changed();
   }

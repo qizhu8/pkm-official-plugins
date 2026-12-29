@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel } from "./support/kernel.mjs";
 import { startSite } from "./support/site.mjs";
@@ -11,9 +12,12 @@ import { screen, tapBrowser, until } from "./support/tap.mjs";
 const engine = available() && process.platform === "linux" ? await cachedEngine() : { executable: null, reason: "no kernel build or not Linux" };
 const executable = process.env.PKM_FRAME_BROWSER ?? engine.executable;
 
-async function open(t, identity, headless) {
-  const scratch = scratchDir("pkm-rb-update-"), site = await startSite(), k = await startKernel(path.join(scratch, "root"));
-  t.after(async () => { await k.stop(); await site.close(); await until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"); });
+async function open(t, identity, headless, env = {}) {
+  const scratch = scratchDir("pkm-rb-update-"), site = await startSite();
+  atEnd(t, () => until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"));
+  atEnd(t, () => site.close());
+  const k = await startKernel(path.join(scratch, "root"), [], env);
+  atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 30_000 });
   const tap = tapBrowser(scratch, executable), { id } = await rb("identities.create", { name: "Mine", engine: "system", systemBrowser: tap.path, ...identity });
@@ -27,8 +31,9 @@ async function open(t, identity, headless) {
 }
 
 for (const shown of [false, true]) test(`an update keeps an open browser (${shown ? "on the screen" : "inside PKM"})`, { skip: !engine.executable && engine.reason, timeout: 60_000 }, async t => {
-  if (shown) { const display = await screen(t); if (!display) return t.skip("no Xvfb"); process.env.DISPLAY = display; }
-  const { k, rb, tap, id, w, site, state, update } = await open(t, {}, !shown), eyes = await tap.connect();
+  const display = shown ? await screen(t) : null;
+  if (shown && !display) return t.skip("no Xvfb");
+  const { k, rb, tap, id, w, site, state, update } = await open(t, {}, !shown, display ? { DISPLAY: display } : {}), eyes = await tap.connect();
   await rb("view.tab", { window: w.windowId, action: "new", url: site.url("/env.html") });
   const tabs = (await state())[0].tabs.map(x => x.targetId);
   await eyes.evaluate(tabs[0], "document.cookie = 'session=1', window.kept = 'as it was'");
@@ -53,8 +58,7 @@ for (const shown of [false, true]) test(`an update keeps an open browser (${show
 test("an update opens a browser again that cannot go on: its identity's settings would be gone for a moment", { skip: !engine.executable && engine.reason, timeout: 60_000 }, async t => {
   const display = await screen(t);
   if (!display) return t.skip("no Xvfb");
-  process.env.DISPLAY = display;
-  const p = await open(t, { emulation: { timezone: "Asia/Tokyo" } }, false);
+  const p = await open(t, { emulation: { timezone: "Asia/Tokyo" } }, false, { DISPLAY: display });
   await p.rb("view.tab", { window: p.w.windowId, action: "new", url: p.site.url("/env.html") });
   await p.update();
   const now = await until(async () => { const [x] = await p.state(); return x?.tabs[1]?.url.endsWith("/env.html") && x; }, "it is open again, with its tabs");
