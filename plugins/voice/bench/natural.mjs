@@ -56,7 +56,7 @@ if (mode === "say") for (const model of [...new Set(list.map(s => s.model))]) {
     const dir = path.join(out, `${model}-${s.id}`), rows = []; fs.mkdirSync(dir, { recursive: true });
     for (const t of JSON.parse(fs.readFileSync(texts, "utf8"))) {
       v.again(); const parts = []; let rate = 0, first = 0; const at = performance.now();
-      const left = await v.stream(t.text, "bench", { speed: 1, lang: t.lang, speaker: s.id }, (pcm, r) => { first ||= performance.now() - at; rate = r; parts.push(pcm); });
+      const left = await v.stream(t.text, "bench", { speed: 1, lang: t.lang, voice: `${model}/${s.id}` }, (pcm, r) => { first ||= performance.now() - at; rate = r; parts.push(pcm); });
       const pcm = Buffer.concat(parts), ms = performance.now() - at, sound = pcm.length / 2 / (rate || 1) * 1000; peak = Math.max(peak, used() - before);
       rows.push({ first, share: ms / sound }); if (!parts.length) rows.pop(); if (left) console.log(`  ${s.id}/${t.id}: left (${left.why})`);
       fs.writeFileSync(path.join(dir, `${t.id}.wav`), toWav({ pcm, rate: rate || 24_000 }));

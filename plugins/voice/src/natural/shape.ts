@@ -7,7 +7,7 @@ import { weigh } from "../core/language.js";
 /** About how long a text takes to say, slowly. Digits are words: "2026" is one word to `weigh`, but four to six syllables. */
 export const about = (text: string) => 500 + weigh(text) * 230 + (text.match(/\d/g)?.length ?? 0) * 260 + (text.match(/[A-Z]{2,}/g)?.join("").length ?? 0) * 200;
 /** Longer than this is no reading of the text any more. */
-export const longest = (text: string) => Math.round(about(text) * 1.6 + 1200);
+export const longest = (text: string) => Math.round(about(text) * 1.9 + 1200);
 /** So long nobody pauses inside a sentence. */
 const STUCK_MS = 2000;
 const LOUD = 0.008 * 32768;
