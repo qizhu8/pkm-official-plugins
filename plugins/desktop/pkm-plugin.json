@@ -643,8 +643,8 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "21eca6c5a2992eb68bcf3a6798f62083376ef853382469b72f2c66497d6e1cd6",
-    "dist/index.js": "e2194f10642fd18d6be733ebcfedf5665bb9709914d9a26010e07e9d10499e60",
+    "bin/win32-x64/pkm-desktop-helper.exe": "997c9a1464121265b80c9d000bacff2219137782c733fb1047a0240a6a72e780",
+    "dist/index.js": "6169796929bdb1373e91b3122a730c7864bfd44fbd5d2d0b67d20b11f0c189ad",
     "ui/app.js": "0c7a75f12ca4574fdd6882156d6d1b7aed804b61bda0b37d53f36180b6ebaf60",
     "ui/index.html": "7de4aaddf8aa6ffd24e2171b048c75b8748b5b24ecf36cd9b08e7720301e205c",
     "ui/locales/en.js": "5ad2a0cd85d3be639cb55ec24b2acd61ef80f8ca963099ccb5928315e79f307e",

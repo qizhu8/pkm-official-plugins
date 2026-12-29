@@ -185,6 +185,23 @@ works in pages of Real Browser, in Windows programs (through their elements), an
 - Tested with six made-up tools that have nothing in common (`tests/lesson.test.mjs`), a table in a program, a row that goes through a page, a
   program and back, and with the real Real Browser (`tests/realbrowser-lesson.e2e.test.mjs`).
 
+### Saving a file for each row
+
+A list of finished tasks, each with a menu entry like *Download results - Advanced*, a dialog with options, and a file: `job.save`, with the
+step `download` on what gives the file (or no steps: the model does the first row). It needs Real Browser 0.10.
+
+1. **Where and how named**: asked every time before the first row, on the screen and in Needs You. The choices are suggestions (the agent's, a
+   folder in *Downloads*, the folder of files in the table); a whole path or another pattern can be written in Needs You. `{column}` and
+   `{date}` are filled in, what Windows does not take becomes `_`, and the first three names are shown. Without an ending each file keeps
+   its own; a file whose type is another than you wrote keeps its own ending, too, and the row says so.
+2. **The options, once**: all fields of the dialog with their values, the file's name and the folder. Your OK is for every row with the same
+   options; where one is different you are asked again.
+3. **Done** is a row when the whole file is there under its name, with size and lines (`after`: the words before the number of lines in the
+   page; a header line may be counted or not). *To check* and *not done*: see the changelog. Nothing is overwritten.
+4. **Nothing in the tool is changed.** PKM does not press what marks as completed, disables, archives or deletes, and does not go on when such
+   an option is ticked in the dialog. It knows them by their words, in English and Chinese: another language or an unusual word is not
+   recognised, so look at the options and at the first row.
+
 ## When it needs you
 
 **You are called at once, once for each matter**: a notification of Windows with its short sound beside the card, and the list turns yellow. A
@@ -271,7 +288,9 @@ call it). The job has the table, asks and counts; here are its rows of this roun
 - **Your yes belongs to the job**: *OK for the rest of this job* and the way the first row was done also count in its later rounds and after a restart.
 - Pause, taking over the tab and Stop work as in any job. If no window of Real Browser is open, the job asks you to open one, and goes on by itself then.
 - Leaving a row out is offered on the card only where the kernel lets Desktop Control pass on your click (privilege `approvals.screen`); else in the job.
-- Not yet: saving files into a folder.
+- A Job that saves files asks for the folder and the names itself; the options of the dialog are shown to you at the first row (see *Saving a
+  file for each row*). When PKM ends in the middle, a file that is complete in the folder is taken, not fetched again. A row whose file is
+  much smaller than the others can only be told when there are three: until then the Job does not hear that a row is done.
 
 ## What other programs may notice
 

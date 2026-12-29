@@ -14,7 +14,7 @@ import { columnsIn, find, hasHole, hole, signsOf, withParts } from "./signs.js";
 import { fill, words, type Lang } from "./text.js";
 import { Screen } from "./screen.js";
 import { mayBe } from "./saving.js";
-import { stopped, type Got, type Mark, type Stop, type Web, type WebAction } from "./web.js";
+import { stopped, type Did, type Got, type Mark, type Stop, type Web, type WebAction } from "./web.js";
 
 /** How long something may take to appear, unless the step says otherwise: a menu is there at once, a page takes longer. */
 const WAIT_S = 10, AFTER_SUBMIT_S = 45;
@@ -596,7 +596,9 @@ export class Row {
       try {
         await web.point(found.ref, "click", Math.min(this.pace.ms, 600));
         await this.did("click");
-        const said = this.saidLines(s, page.text), at = page.url.split("#")[0], did = await this.inWeb(w => w.do([{ type: "click", ref: r.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${task.id}:${record.n}:${round}:${n}:${tries.n}`, by: "user:job", at: Date.now(), label: r.button, values: r.values, shown: r.lines }));
+        // While the tool prepares the file, the page may not answer at all: whether it was pressed is seen by what comes.
+        const late = (error: Error): Did => { if (/deadline/i.test(error.message)) return { status: "ok" }; throw error; };
+        const said = this.saidLines(s, page.text), at = page.url.split("#")[0], did = await this.inWeb(w => w.do([{ type: "click", ref: r.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${task.id}:${record.n}:${round}:${n}:${tries.n}`, by: "user:job", at: Date.now(), label: r.button, values: r.values, shown: r.lines }).catch(late));
         if (!did) continue;
         if (did.kind === "page-dialog") throw new Different(this.learning ? `the page asks: “${clean(did.text, 300)}” and was answered no. If yes is right, do the download again with accept: "${clean(did.text, 300)}"` : fill(this.w.asks, { text: clean(did.text, 200) }));
         if (did.status === "changed") { round++; continue; }
@@ -656,7 +658,6 @@ export class Row {
         task.waitsFor(fill(this.w.loading, { name, got: sizeOf(g.received ?? 0), all: g.total ? ` / ${sizeOf(g.total)}` : "" }));
       } else {
         task.waitsFor(fill(this.w.preparing, { name }));
-        // While the tool prepares the file, the page may not answer at all; that is no fault.
         const p = await this.inWeb(w => w.see().catch(error => { if (/deadline/i.test((error as Error).message)) return { status: "ok" as const, url: at }; throw error; }));
         // The page went to the file itself: the browser shows it, and nothing is saved.
         if (p && p.url.split("#")[0] !== at && ++elsewhere > 2) throw no(fill(this.w.inPage, { url: clean(p.url, 120) }), false, true);

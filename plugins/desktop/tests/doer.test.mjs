@@ -133,9 +133,9 @@ test("without the kernel's privilege the card does not offer what the job would 
   assert.deepEqual([request.choices.length, request.choices.some(c => /Leave/.test(c))], [3, false]);
   const end = await env.until("u.1", env.over);
   assert.deepEqual([end.state, end.rows.map(r => r.state), end.rows[1].differs], ["done", ["done", "differs", "done"], { what: "Lines read", is: "190", wanted: "250" }]);
-  // A step that saves files is not begun: that is not possible yet, and it says so.
+  // With a Real Browser that is too old a step that saves files is not begun, and it says so.
   await env.call("start", { job: "u", run: "u.2", title: "Lists", action: { ...UPLOAD, id: "download" }, rows: rows("north"), answers: { folder: "C:\\Out" }, mode: "do" });
-  assert.match((await env.until("u.2", env.over)).error, /cannot save files into a folder yet/);
+  assert.match((await env.until("u.2", env.over)).error, /Real Browser cannot save files for a job yet/);
 });
 
 test("a look reads the tool's own list to its end: what is there with its number and how often, what is not, and never a guess", { skip, timeout: 60_000 }, async t => {

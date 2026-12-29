@@ -10,7 +10,16 @@
   A task that ended with PKM no longer looks as if it still waited for you.
 - A job you stop in a row that was not sent says that the row is open, not *to check*.
 - What Desktop Control remembers of jobs has a page with a delete button. The helper no longer contains paths of the computer it was built on.
-- Not yet: saving files into a folder. Such a step says so.
+- **Saves one file for each row** (with Real Browser 0.10), as a table job and as a Job: *a menu entry, a dialog with options, a file*.
+  - Before it begins it asks you **every time** for the folder and the file names: a pattern such as `{name}_{date}.tsv`, with the first three
+    names as they will be. A Job asks this itself.
+  - The options of the dialog are shown to you at the first row; your OK is for all rows with the same options. Others are asked about.
+  - **Nothing is overwritten**: what is there stays, the new one gets *(2)*, and the row says so. Files that are there can be left out.
+  - A row is done only when its file is complete at its place, with its size and number of lines. *To check*: an empty file, a web page
+    instead of it, one much smaller than the others, with other content than the number of lines the page tells, or the same as another row's.
+    A download that breaks off is begun again, twice at most. In the end it is looked whether all files are still there.
+  - **Nothing in the tool is changed**: *Mark as completed*, *Disable*, *Delete* and the like are not pressed in such a job, whoever asks for it.
+  - `desktop_task`: `job.save {folder, names}` (suggestions only), step `download`.
 
 ## 0.6.0-beta.7
 
