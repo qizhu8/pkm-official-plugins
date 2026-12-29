@@ -22,7 +22,7 @@ const freePort = () => new Promise(resolve => { const s = net.createServer().lis
 const shot = (page, name) => process.env.PKM_UI_SHOTS && page.screenshot({ path: path.join(process.env.PKM_UI_SHOTS, `${name}.png`) });
 
 /** A PKM with a Chat, the browser (with its fake microphone) and an empty page. */
-async function world(t) {
+async function world(t, said) {
   const base = path.join(here, "tests/.scratch");
   fs.mkdirSync(base, { recursive: true });
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(base, "c-"))), root = path.join(scratch, "root"), copy = path.join(scratch, "voice"), model = path.join(scratch, "model"), tools = path.join(scratch, "tools");
@@ -46,6 +46,8 @@ async function world(t) {
   const script = responses => k.call("commands.invoke", { plugin: "example.model", command: "script", args: { responses } });
   const data = path.join(root, ".pkm/kernel/data/pkm.voice");
   for (const p of catalog()) if (["runtime", "vad", "asr", "tts"].includes(p.id)) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
+  const hear = (...texts) => fs.writeFileSync(path.join(data, "voice/said.json"), JSON.stringify(texts));
+  if (said) hear();
   const native = (await cap("pkm.chat", "config.get")).spoken === true;
   const { chat } = await cap("pkm.chat", "create", { title: "Plans", model: { provider: "example.model", id: "fake-1" } });
   const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright");
@@ -54,7 +56,7 @@ async function world(t) {
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   if (process.env.PKM_DEBUG) page.on("websocket", ws => { ws.on("framereceived", f => console.log("<", String(f.payload).slice(0, 200))); ws.on("framesent", f => console.log(">", String(f.payload).slice(0, 100))); ws.on("close", () => console.log("closed")); });
-  return { k, cap, script, chat, context, page, errors };
+  return { k, cap, script, chat, context, page, errors, hear };
 }
 
 /** Tries the microphone on the page that is open. */
@@ -70,6 +72,55 @@ async function tryMic(page) {
 }
 // Each has a kernel and a browser of its own: they run side by side.
 describe("calls", { concurrency: true }, () => {
+test("the call with PKM's manager: phrases are one message, read back, his yes sends it, a click drops it", { skip, timeout: 240_000 }, async t => {
+  const { cap, script, chat, page, errors, hear } = await world(t, true), { there } = await cap("pkm.voice", "call.manager");
+  assert.equal(there, await cap("pkm.chat", "manager.get").then(() => true, () => false));
+  if (!there) {
+    t.diagnostic("this PKM has no manager yet");
+    await assert.rejects(cap("pkm.voice", "call.open", { target: { kind: "manager" } }));
+    return;
+  }
+  const { chatId } = await cap("pkm.chat", "manager.open");
+  await cap("pkm.chat", "configure", { chatId, model: { provider: "example.model", id: "fake-1" } });
+  const tell = words => ({ content: "", toolCalls: [{ id: words, name: "tell_chat", arguments: JSON.stringify({ called: "Plans", words }) }] }), asks = { match: "PKM asks the user first", content: "" };
+  await script([{ match: "Make the plan", gate: "never", content: "x" }, { ...tell("leave out Friday"), match: "leave out Friday." }, asks, { ...tell("begin at nine"), match: "begin at nine" }, { ...asks }]);
+  await cap("pkm.chat", "send", { chatId: chat.id, text: "Make the plan" });
+
+  await page.goto((await cap("pkm.voice", "call.open", { target: { kind: "manager" }, locale: "en" })).url);
+  await page.getByRole("button", { name: "Start talking" }).click();
+  await page.locator("#state", { hasText: "Listening" }).waitFor();
+  assert.ok(await page.locator("#free").isChecked(), "nothing to press");
+  // The manager has a model of its own: seen and changed here like any Chat's.
+  await page.locator("#setup", { hasText: "Fake model" }).waitFor();
+  hear("Tell the plans", "to leave out Friday.");
+  await page.locator("#pendingText", { hasText: "Tell the plans to leave out Friday." }).waitFor();
+  assert.match(await page.locator("#pendingIn").innerText(), /^[123]$/);
+  await page.getByRole("button", { name: "That is all" }).click();
+  await page.locator(".pkm-message.user", { hasText: "Tell the plans to leave out Friday." }).waitFor();
+  await page.locator("#askItems", { hasText: "leave out Friday" }).waitFor();
+  await page.locator("#askIn", { hasText: /\d+ s/ }).waitFor();
+  await shot(page, "manager-asks");
+  assert.equal((await cap("pkm.chat", "manager.get")).forwards[0].state, "held", "nothing goes before his yes");
+  await page.waitForTimeout(300);
+  hear("Yes please.");
+  await until("sent", async () => (await cap("pkm.chat", "manager.get")).forwards[0].state === "waiting");
+  await page.locator(".pkm-message", { hasText: "Sent to “Plans”." }).waitFor();
+  assert.ok(await page.locator("#ask").isHidden());
+
+  // By click, on a narrow page.
+  hear("Tell the plans to begin at nine, that is all.");
+  await page.locator("#askItems", { hasText: "begin at nine" }).waitFor();
+  await page.setViewportSize({ width: 340, height: 640 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "nothing is cut off on a narrow page");
+  assert.ok(await page.locator("#askSend").isVisible() && await page.locator("#end").isVisible());
+  await shot(page, "manager-asks-narrow");
+  await page.locator("#askDrop").click();
+  await until("not sent", async () => (await cap("pkm.chat", "manager.get")).forwards[0].state === "not-sent");
+  await page.locator(".pkm-message", { hasText: "Nothing was sent." }).waitFor();
+  await page.getByRole("button", { name: "Hang up" }).click();
+  assert.deepEqual(errors, []);
+});
+
 test("a call with a Chat and with a room, in the browser's own page", { skip, timeout: 240_000 }, async t => {
   const { k, cap, script, chat, context, page, errors } = await world(t), native = (await cap("pkm.chat", "config.get")).spoken === true;
 
@@ -140,22 +191,32 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   assert.equal((await cap("pkm.voice", "call.state")).active, null);
   await until("free microphone", () => page.locator("#live").isHidden());
 
-  // Allow All: what is heard would act at once. A newer PKM asks for whatever was said aloud, then nothing stands in the way.
-  const asksAnyway = (await cap("pkm.chat", "config.get")).spokenAsks === true;
+  // Allow All. A newer PKM asks by itself for what follows from spoken words; with an older one it would act at once.
   await cap("pkm.chat", "configure", { chatId: chat.id, permissionMode: "allow-all" });
-  await page.getByRole("button", { name: "Call again" }).click();
-  await (asksAnyway ? page.getByText("Hold the button and talk") : page.getByText("may act without asking you")).waitFor();
-  // From PKM: asked before any page opens; with the yes this Chat asks first from now on, and the call can begin.
-  const mode = async () => (await cap("pkm.chat", "get", { chatId: chat.id, light: true })).chat.permissionMode;
-  if (!asksAnyway) assert.deepEqual(await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id } }), { ask: "allow-all", name: chat.title });
-  assert.equal(await mode(), "allow-all", "nothing changes without the yes");
-  const third = await context.newPage(), closed = page.getByText("goes on in another tab").waitFor().catch(() => page.isClosed());
-  await third.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, askFirst: true })).url);
-  assert.equal(await mode(), asksAnyway ? "allow-all" : "protective");
-  await third.getByRole("button", { name: "Start talking" }).click();
-  await third.locator("#hold").waitFor();
-  assert.notEqual(await closed, false, "the older call page is closed, or says that it can be");
-  await third.close();
+  if ((await cap("pkm.chat", "config.get")).spokenAsks) {
+    await script([{ content: "", toolCalls: [{ id: "c2", name: "example_tools__append", arguments: JSON.stringify({ text: "again" }) }] }, { content: "Left." }]);
+    await page.getByRole("button", { name: "Call again" }).click();
+    await page.getByText("Hold the button and talk").waitFor();
+    await talk();
+    await until("the question", async () => (await pending()).length);
+    await k.call("approvals.decide", { id: (await pending())[0].id, decision: "deny" });
+    await page.locator(".pkm-message", { hasText: "Left." }).waitFor();
+    await page.getByRole("button", { name: "Hang up" }).click();
+  } else {
+    await page.getByRole("button", { name: "Call again" }).click();
+    await page.getByText("may act without asking you").waitFor();
+    // From PKM: asked before any page opens; with the yes this Chat asks first from now on, and the call can begin.
+    const mode = async () => (await cap("pkm.chat", "get", { chatId: chat.id, light: true })).chat.permissionMode;
+    assert.deepEqual(await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id } }), { ask: "allow-all", name: chat.title });
+    assert.equal(await mode(), "allow-all", "nothing changes without the yes");
+    const third = await context.newPage(), closed = page.getByText("goes on in another tab").waitFor().catch(() => page.isClosed());
+    await third.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, askFirst: true })).url);
+    assert.equal(await mode(), "protective");
+    await third.getByRole("button", { name: "Start talking" }).click();
+    await third.locator("#hold").waitFor();
+    assert.notEqual(await closed, false, "the older call page is closed, or says that it can be");
+    await third.close();
+  }
 
   // A room, hands-free.
   await cap("pkm.chatroom", "rooms.create", { name: "Design", user: "Me", secret: "not-a-real-secret-1", host: "127.0.0.1", port: await freePort() });

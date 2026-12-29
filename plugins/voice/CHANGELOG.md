@@ -1,13 +1,33 @@
 # Changelog
 
-## 0.4.0-beta.2
+## 0.4.0-beta.3
 
-- **Dictate**: click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor while you speak, grey until final. Enter,
-  Esc or another click stops; nothing is sent by it. Needs a PKM that has this microphone (after 5.1.44).
+**Speak instead of type**
+- Click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor while you speak, grey until final. Enter, Esc or another
+  click stops; nothing is sent by it. Needs PKM 5.1.45.
 - **Auto · 中 · EN** beside the microphone, also in the middle of a sentence. It is remembered.
-- With such a PKM the page **Talk** is gone. An older PKM keeps Talk and the call page.
-- In a call the model's effort can be chosen too, where PKM Chat offers it.
 - No sentence is lost when the model is slow or still loading. A quiet microphone is made louder.
+
+**Talk with PKM's Manager** (PKM 5.1.46)
+- One click, no choice of Chats. What you say in one go is one message, also with pauses. PKM reads back to whom and what it would send, and only your
+  clear yes, or a click, sends it. Failures are said at once, results in between.
+- With a PKM that has no Manager you call a Chat or a room as before. Where such a PKM does not list the page Talk, the same is in Settings › Voice.
+- The model's effort can be chosen in a call too, where PKM Chat offers it.
+- When the call page is loaded again or the connection changes in the middle of an answer, the call no longer stays at "Speaking".
+- PKM no longer takes its own voice from the loudspeaker for you. A single short word that was read as nothing is read once more.
+
+**Choose who speaks**
+- Every voice has a few persons with fixed names, each with a play button: Mei, Lan, Bo and Xi for Chinese and English, Ada, Eva, Leo and Max for the
+  other languages. A name always sounds the same. Nothing new has to be fetched for it.
+- **Natural voices, if the computer has a graphics card**: Qwen3-TTS or VoxCPM2 (3 GB each), each with five persons and ten languages, free, on your own
+  computer. They are only offered. You can hear a sample first. If the card is missing, too small or busy, PKM says so and downloads nothing.
+- When the card is busy or too slow while PKM speaks, the voice from before goes on without a gap. The card's memory is free again 90 seconds after the
+  last sentence, or a few seconds after another program begins to use it.
+- A download that breaks off goes on where it stopped. One that gets no answer is asked for again after 30 seconds; before, it could wait for minutes.
+- **Settings › Voice is shorter**: what you have, the rest behind More voices, More languages and More settings.
+- **For other plugins**: `pkm.speech voices` lists everybody with name, languages and how they sound, and `synthesize` takes a `voice`.
+- **PKM asks for one more permission with this update**: to start programs through PKM's own process service. The graphics card is only visible to
+  such a program, and only after your click on a natural voice.
 
 ## 0.3.0-beta.5
 

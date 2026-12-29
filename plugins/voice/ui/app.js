@@ -27,7 +27,7 @@
     for (const k of SWITCHES) $(k).checked = set[k];
     $("where").textContent = t(`vo.is.${where.kind}`, { name: where.name });
     $("better").hidden = !(where.kind === "window" && !s.here);
-    const trouble = s.noVoice?.length ? t("vo.noVoice", { names: s.noVoice.map(VoiceModels.name).join(t("vm.comma")) }) : s.here?.problem ? t("vo.problem") : s.needsClick ? t("vo.click") : s.problem === "nowhere" ? t("vo.nowhere") : "";
+    const trouble = s.noVoice?.length ? t("vo.noVoice", { names: s.noVoice.map(VoiceModels.name).join(t("vm.comma")) }) : s.here?.problem ? t("vo.problem") : s.needsClick ? t("vo.click") : s.problem === "nowhere" ? t("vo.nowhere") : s.fallback ? t("vo.fallback", { why: t(`vm.why.${s.fallback}`) }) : "";
     $("trouble").hidden = !trouble;
     $("trouble").textContent = trouble;
     $("silence").hidden = !set.on;
@@ -42,6 +42,8 @@
     $("chats").replaceChildren(...set.chats.map(c => el("li", {}, el("span", { className: "vo-grow", textContent: c.title || c.id }), button(t("vo.remove"), () => save({ chat: { id: c.id, on: false } })))));
     $("addChat").replaceChildren(option("", t("vo.chats.add")), ...(chats ?? []).filter(c => !set.chats.some(x => x.id === c.id)).map(c => option(c.id, c.title || c.id)));
     $("sourceCard").hidden = !s.sources.length;
+    // Who asks now is seen at once; who was answered is with the rest.
+    if (s.sources.some(x => x.state === "pending")) $("more").before($("sourceCard")); else $("howCard").before($("sourceCard"));
     $("sources").replaceChildren(...s.sources.map(x => el("li", {}, el("span", { className: "vo-grow", textContent: x.label }), el("span", { className: "pkm-muted", textContent: t(`vo.source.${x.state}`) }),
       ...(x.state === "pending" ? [] : [button(t(x.state === "allowed" ? "vo.source.block" : "vo.source.allow"), () => source(x.id, x.state === "allowed" ? "blocked" : "allowed"))]))));
     $("place").replaceChildren(option("auto", t("vo.where.auto")), ...(s.here ? [option("here", t("vo.where.here"))] : []), option("window", t("vo.where.window")),
@@ -92,7 +94,6 @@
     } catch (error) { fail(error); } finally { restore(); await refresh(); void VoiceModels.load(); }
   };
   addEventListener("pkm:locale", () => { render(); void refresh(); });
-  VoiceModels.offer($("offer"));
   VoiceModels.mount($("voices"), "voice");
   VoiceModels.mount($("listens"), "listen");
   PKM.events(["voice.*"], () => { void refresh(); void VoiceModels.load(); });
@@ -100,4 +101,10 @@
   void refresh();
   void loadChats();
   void VoiceModels.load();
+  // Where PKM lists the page Talk or has a Manager, one talks from there; else from here.
+  let alone = false;
+  const card = TalkCard($("card"), list => { $("talkCard").hidden = !alone || !!list?.manager; });
+  const lookForTalk = () => PKM.call("speak", "", undefined, { probe: true }).then(r => { alone = r?.available === true && r.talk === false; if (alone) void card.load(); }, () => {});
+  PKM.onShow(() => { void lookForTalk(); });
+  void lookForTalk();
 })();

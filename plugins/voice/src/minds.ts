@@ -3,7 +3,7 @@ import { type PkmEvent, type PluginContext } from "@pkm/sdk";
 import type { Wanted } from "./brain.js";
 import type { Mind, MindEvent } from "./core/conversation.js";
 
-export type Target = { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
+export type Target = /** The one Chat that is always there (`manager.ts`). */ { kind: "manager" } | { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
 /** Tokens and Copilot credits as PKM Chat counts them. `about`: some of the tokens are PKM's estimate. Credits are null when nobody reported them. */
 export interface Used { input: number; output: number; cached: number; credits: number | null; about: boolean }
 export interface Usage { call: Used; chat: Used }

@@ -1,8 +1,8 @@
 # Voice (`pkm.voice`, Preview)
 
 PKM speaks. In one short sentence it tells you that something needs you, or that a long Chat or a job finished or failed. It also
-reads a reply or a note aloud. And you can **dictate**: click the microphone, and your words appear in the input. With an older PKM, which has no
-microphone there, you can **call** a Chat or a Chatroom room and talk, as on the phone.
+reads a reply or a note aloud. You can **dictate**: click the microphone, and your words appear in the input. And you can **talk** with PKM's
+Manager, a Chat or a room, as on the phone.
 
 There is no cloud: speaking and listening run on your own machines and cost nothing. The microphone opens only when you click it, and you
 see that it is open.
@@ -22,14 +22,21 @@ A sentence is never said by two computers.
 
 ## Languages
 
-Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. Choose by language; **Get it** shows the size and
-uses the model at once. With an older PKM they are in Talk too.
+Settings › Voice has two short lists, **What PKM speaks** and **What PKM understands**. They show what you have; **More voices** and **More
+languages** open the rest. **Get it** shows the size and uses the model at once. When PKM speaks, how loud, where and the quiet hours are under **More settings**.
 
 | Speaks | Download | |
 | --- | --- | --- |
 | the languages of your computer's own voices (Windows, macOS) | none | more languages: add a voice in the system's settings |
 | Chinese, English, both in one sentence | 137 MB | Matcha |
 | Japanese, Korean, French, Spanish, German, English, Italian, Portuguese, Russian and 22 more; **no Chinese** | 145 MB | Supertonic 3; it has [rules for its use](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) |
+| Chinese, English, Japanese, Korean, French, German, Spanish, Italian, Portuguese, Russian: **natural voices** | 2.8 to 3 GB | Qwen3-TTS or VoxCPM2. Need a graphics card with 3 or 5 GB of free memory; VoxCPM2 has [rules for its use](https://huggingface.co/openbmb/VoxCPM2) |
+
+**Who speaks.** Each of these has a few persons (Mei, Lan, Bo and Xi for Chinese and English); press the play button to hear one, and choose. A name always
+sounds the same. The persons of Matcha are one voice changed by fixed filters, the others are different voices.
+
+**Natural voices** can be heard before the download. PKM looks at the graphics card first and downloads nothing if it is missing, too small or in use. While
+it is busy or too slow, the voice from before speaks. The memory of the card is free again 90 seconds after the last sentence.
 
 | Understands | Download | Memory in a call |
 | --- | --- | --- |
@@ -67,18 +74,34 @@ Needs a PKM that has the microphone in its inputs (after 5.1.44), and a model of
 - With the model for many languages (Nemotron) the words come every half second. With the others the sentence is read again while it grows.
 - **Test the microphone** in Settings › Voice uses your browser's microphone.
 
-## Talk: a call (older PKM)
+## Talk with the Manager
 
-A PKM without the microphone in its inputs (5.1.44 and older) shows the page Talk.
+The **Manager** is the first row of PKM Chat. Needs a PKM that has it. Click **Talk** there: a page opens in your browser, because
+only that may use the microphone. Click **Start talking**, then there is nothing more to press.
 
-1. **Talk** (or the microphone button in a Chat or a room, with a PKM version that has it). Choose a new Chat, a Chat or a room.
+- **Say everything in one go.** Pauses do not matter: it is one message. It goes three seconds after your last word (you see them count), or at once when
+  you say "that is all" or click the button.
+- **PKM reads back what it would send**: *To "Upload": "skip row 12". Send it?* Only a clear "yes" or "send it" sends it. "Yes, but …", another topic, words
+  it did not hear clearly, or 20 seconds of silence: nothing is sent, and it says so. The page has **Send** and **Do not send** too.
+- What cannot be sent is said at once. A result is told between two sentences.
+- **Your voice decides nothing else.** To allow, submit, pay, delete or sign in, you click.
+
+## Talk with a Chat or a room
+
+| Your PKM | Where Talk is |
+| --- | --- |
+| has the Manager (from 5.1.46) | only at the Manager, the first row of PKM Chat. In other Chats and rooms you dictate |
+| 5.1.45 | the card **Talk** in Settings › Voice |
+| 5.1.44 and older | the page **Talk**, and the microphone button in a Chat or a room if your PKM has one |
+
+1. **Talk**. Choose a new Chat, a Chat or a room.
 2. **Talk** opens a page in your normal browser. VS Code gives no microphone to its own pages. With PKM on a server, VS Code forwards
    the page to your computer.
 3. **Start talking.** The browser asks for the microphone once.
 4. Hold the button (or the space bar) and talk. Or switch on **Hands-free**: then PKM notices when you have finished.
 5. PKM answers aloud, in two or three sentences. The rest is on the screen. Talk over it and it stops at once.
 
-- **To be heard**, PKM needs a speech model: *Get it* in Talk (176 MB or more, by language). Without it you type and hear the answers. PKM on a
+- **To be heard**, PKM needs a speech model: *Get it* in Settings › Voice (176 MB or more, by language). Without it you type and hear the answers. PKM on a
   server also needs a downloaded voice.
 - **Test the microphone** (before the call, or in Settings › Voice): choose it, see whether you are loud enough, say one sentence, and read what PKM
   understood. You can play your sentence once; it is not stored. If nothing arrives, the page says what to do. In a call a small bar shows your level.
@@ -122,10 +145,15 @@ that button). Code, tables and formulas are named, not read. Links and markup ar
 
 ## For developers
 
-`pkm.speech` v1, for any plugin: `synthesize { text, lang?, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms }`, `transcribe { blob | base64 }`
+`pkm.speech` v1, for any plugin: `synthesize { text, lang?, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms, voice }`, `transcribe { blob | base64 }`
 (WAV, 16 bit) → `{ text, lang?, ms, tookMs }`, or as a duplex call: 16 kHz mono sound in, lines `{ ev: "start" | "partial" | "final", text? }` out;
-`voices`, and `status` → `{ ready, languages, local, transcribe, listens }`
+`voices` → `{ voices: [{ id, name, languages, sounds?: { en, "zh-hans" }, kind }] }`, and `status` → `{ ready, languages, local, transcribe, listens }`
 (`languages` can be spoken, `listens` can be understood; codes like `fr`).
+
+Several speakers in one conversation: take ids from `voices` and give one as `voice` with each text. The list is fixed: an id is the same person in every
+sentence, after every start and update, on every computer. Changing between persons of one model loads nothing. The answer's `voice` says who really
+spoke: another one while the graphics card is busy (each person of a natural voice has a fixed stand-in among Matcha's), or when that person does not
+speak the language.
 
 `pkm.voice` v1 `announce { text, kind?: "needs" | "failed" | "done" | "say", key? }` → `{ state }`: `queued`, `waiting-for-you` (the user is
 asked, once), `blocked`, `off`, `silent`, `quiet`, `limited`, or `known` (the same `key` within ten minutes). Everything else in
@@ -136,7 +164,10 @@ What is downloaded, by whom, and its licence (also in **Details** of each row): 
 Nemotron 3.5 ASR Streaming 0.6B by NVIDIA ([OpenMDW-1.1](https://openmdw.ai/license/1-1/)), converted for sherpa-onnx by csukuangfj;
 Silero VAD (MIT); Matcha-TTS zh-en by dengcunqin and its vocoder (Apache-2.0); the English word list of Kokoro (Apache-2.0); Supertonic 3 by
 Supertone (OpenRAIL-M). PKM ships none of these files; they come from their publishers' pages on your click.
-`node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
+Natural voices: Qwen3-TTS 1.7B CustomVoice by Qwen, Alibaba Group (Apache-2.0) and VoxCPM2 by OpenBMB (Apache-2.0; no impersonation, fraud or
+disinformation, and what it says for others is to be labelled as made by a machine), both as 8-bit files of the audio.cpp project. The program that runs them,
+`pkm-natural`, is audio.cpp 0.9.9 (Apache-2.0) built by us from source with [native/](native/build.sh); it lies in this repository under `binaries/`.
+`bench/manager.mjs` a call with the Manager, `bench/sure.mjs` how certain a yes must be, `node bench/measure.mjs <folder>` measures announcements, `bench/call.mjs` a call,
 `bench/models.mjs` the models, `bench/walk.mjs` the pages, `bench/loudness.mjs` how loud the voices are,
-`bench/microphone.mjs` how loud a speaker must be.
+`bench/microphone.mjs` how loud a speaker must be, `bench/natural.mjs` the natural voices, `bench/persons.py` how alike the persons are.
 [DESIGN.md](DESIGN.md) has the decisions.

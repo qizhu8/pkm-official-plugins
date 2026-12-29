@@ -302,6 +302,143 @@ its own: it shows and changes the Chat's.
   conversation can cost more.
 - **Credits** are shown only when the provider reports them. Tokens that nobody counted are PKM Chat's estimate and are called "about".
 
+## Natural voices on a graphics card (0.3.0-beta.6)
+
+"Let the user choose." Two models were good enough and may be offered: **Qwen3-TTS 1.7B** with its own speakers and **VoxCPM2** with voices designed once by
+us. Not offered: CosyVoice 3 and LongCat (it is not clear whether the people in their sample recordings agreed), and the 4-bit file of Qwen3 (it did not
+stop: 35 s for a sentence of 7 s).
+
+### One program for both, built by us
+
+| | audio.cpp 0.9.9 | speech.cpp 0.20.3 |
+| --- | --- | --- |
+| speaks | Qwen3-TTS **and** VoxCPM2 | Qwen3-TTS only |
+| licence | Apache-2.0 | MIT |
+| kept up by | about ten people regularly, a release every one to two weeks | one person |
+| ready-made for Linux | needs glibc 2.38 (Ubuntu 24.04) | needs glibc 2.34 (22.04) |
+| how one talks to it | an HTTP server, a C library, or one process a sentence | lines on stdin and stdout |
+| signed or attested releases | no | no |
+
+audio.cpp, because one program is enough for both. Not its ready-made files: they have no proof of where they come from, the Linux ones do not start on many
+servers, the server would open a port without a password, and it brings some 200 models. `native/` builds **`pkm-natural`** instead: the two models, Vulkan,
+and 200 lines of our own that take messages on stdin. 45 MB, 14 MB to download, for Linux (glibc 2.28) and Windows.
+
+**How far it can be trusted.** The source is one commit of audio.cpp (488cdc6). We did not read all of it. The finished programs import no
+function for the network (checked in both files). Compiler (Zig 0.17.1), container and Ubuntu packages are fixed by checksum or date. Two builds in different folders gave the same
+bytes, so anybody can check the files in `binaries/`. What remains is trust in audio.cpp's source itself and in the files of the models: GGUF is data,
+but a flaw in reading it would be a way in. So the program runs where it can do little: see below. The weights are the 8-bit files that the audio.cpp
+project publishes, fixed by revision, size and SHA-256; Qwen and OpenBMB publish no GGUF themselves.
+
+**Vulkan, not CUDA.** Vulkan comes with every graphics driver, for NVIDIA, AMD and Intel. CUDA would be a third faster here (0.15 against 0.21 of the length of
+the sound) but brings 600 to 790 MB. The program opens the driver at run time: a computer without one gives an empty list. The driver compiles small
+programs for the card, about 10 s the first time; `loader.cpp` keeps the result in one file of 1.4 MB, whatever the driver does by itself.
+
+### In PKM's sandbox
+
+PKM's kernel already has what is needed (since 5.1.24): the right to use the graphics card, given only by the user's click, and only to processes that the
+kernel itself starts for the plugin (`pkm.process`), never to the plugin. **No change of PKM is needed**, on kernel 0.3 and 0.4. On Linux such a process sees the
+plugin's own data, the system's libraries and the card's devices, and it has no network. `pkm.process` is a privilege, so this update asks for it once.
+The click on *Get it* is the click for the card. On Windows the process is in an AppContainer like all of PKM's; the kernel hides no card there.
+
+### When it is offered, and when it steps back
+
+- **Before the download**: NVIDIA's own tool says what is free and how busy the card is. A card needs the memory of the model and 0.4 GB more, and less than 40 %
+  of work by others. If not: one sentence, no download. For other cards the small program is fetched first (14 MB) and looks itself; the large file
+  comes only after that. AMD's and Intel's cards do not tell how busy they are.
+- **After the download** it speaks two sentences. Slower than 0.85 of real time: it is not chosen.
+- **While it speaks**, the first sound leaves when 0.24 s of it are there: by then its speed is known. If it is too slow, does not come within 1.7 s, or stops,
+  the voice from before says the sentence, or its rest from the comma before. After a failure it is left alone for a minute. In a call and in Settings that is said once.
+- **It leaves the card** after 90 s without a sentence; while it rests, it looks every 15 s and leaves when somebody else works on the card.
+- Without another voice on the computer, Matcha is fetched with it, so there is always one that can take over.
+
+**Running away.** A sentence may last 1.9 times as long as expected from its text, and 1.2 s more. Longer, or two seconds of silence: it is stopped. An
+announcement that ran away is made once more with another seed before anybody hears it. In 1,000 sentences
+(400 different ones in ten languages, 20 by ten persons, three times) nothing ran away; the slowest, by Ryan, took 1.9 times what is expected.
+
+**What the text needs.** Both models read digits, dates and abbreviations themselves, so nothing of Matcha's rules is used, only "800 000" is joined. VoxCPM2
+takes brackets at the beginning as a wish how to speak: they become commas. The speed of Settings is made by us (WSOLA, the pitch stays). Loudness goes through the
+same leveler.
+
+### Measured
+
+NVIDIA RTX A6000, driver 580, Vulkan, on a shared server. The first 20 sentences of each FLEURS test set, written down by the recognizers used above
+(SenseVoice for zh, ja, ko; Parakeet for the rest), whose own mistakes are in the numbers.
+
+| errors | Qwen3-TTS (Serena) | VoxCPM2 (Lin) | the voices without a card |
+| --- | --- | --- | --- |
+| zh / en | 2.4 / 4.3 % | 2.7 / 2.5 % | Matcha 6.4 / 7.3 % |
+| ja / ko | 5.0 / 4.1 % | 6.2 / 9.5 % | Supertonic 4.6 / 4.2 % |
+| fr / es / de | 6.1 / 1.9 / 5.3 % | 4.4 / 0.8 / 4.0 % | Supertonic 7.3 / 2.5 / 5.1 % |
+| it / pt / ru | 2.7 / 5.1 / 5.9 % | 2.9 / 2.6 / 7.5 % | Supertonic 3.3 / 3.7 / 8.0 % |
+
+| | Qwen3-TTS | VoxCPM2 |
+| --- | --- | --- |
+| time to make, against its length | 0.21 | 0.38 |
+| first sound, sentences one after another, p50 / p90 | 179 / 183 ms | 444 / 448 ms |
+| the same after 7 s of rest | 411 / 503 ms | 654 / 742 ms |
+| memory of the card while speaking | 2.4 GB | 2.9 GB, 3.5 GB with long sentences |
+| awake after a rest / for the first time ever | 4 s / 12 to 17 s | 5 s / 13 to 17 s |
+| memory of the card 1 s after the end | none | none |
+
+A card with nothing to do for two or three seconds slows down. So while somebody talks in a call, and for ten seconds after, it gets a task of 40 ms every 1.3 s.
+
+**A whole call** (`VOICE=qwen3-tts bench/call.mjs`): real kernel in its sandbox, the weights fetched through PKM by a click (85 s), 12 recorded sentences, a scripted
+chat model that answers at once. Our program was put there by hand, because it is not published yet.
+
+| ms, p50 / p90 | Matcha (measured for 0.2) | Qwen3-TTS | VoxCPM2 |
+| --- | --- | --- | --- |
+| voice, first sentence | 128 / 151 | 413 / 478 | 441 / 569 |
+| **end of speech → first sound** | **878 / 917** | **1164 / 1264** | **1223 / 1384** |
+
+So a natural voice begins about 0.3 s later than Matcha. When the machine was very busy (load over 70 on 48 threads), a few sentences went to the other voice.
+
+**Not known:** how they sound to a person; other cards; Windows. Under Wine 10 the Windows program ran on this card, with a Chinese folder name (that found a real
+mistake: it hung there). Whether an AppContainer lets it reach Vulkan and NVIDIA's tool can only be tried on a Windows PC. If not, PKM says that there is no card.
+
+## Persons: a fixed list (0.3.0-beta.6)
+
+In a conversation with several agents each needs a voice of its own, and it must stay the same. So `speakers.ts` is **a fixed list with fixed ids**: a preset of a model,
+a recording in `assets/`, or fixed numbers of a filter. No descriptions, no random choice at run time, one seed. The recordings for VoxCPM2 were made
+once with its own voice design (`bench/natural.mjs design`; no real person is behind them), chosen among four of each description.
+
+| | without a graphics card | with one |
+| --- | --- | --- |
+| Chinese and English | Matcha: Mei, Lan, Bo, Xi | Qwen3: Serena, Vivian, Uncle Fu, Ryan, Aiden · VoxCPM2: Lin, Hua, Chen, Yu, Qin |
+| other languages, no Chinese | Supertonic's own: Ada, Eva, Leo, Max | the same ten |
+
+**Four persons out of one voice.** Matcha has one. `timbre.ts` makes the others: pitch (single periods laid closer or further apart, TD-PSOLA) and formants (the size of the
+speaker) change separately, then a little more or less of the low tones. Own code, no download.
+
+| | pitch | formants | errors zh / en / mixed | quality, guessed (DNSMOS) |
+| --- | --- | --- | --- | --- |
+| Mei, Matcha as it is | 1 | 1 | 4.6 / 14 / 11 % | 3.5 |
+| Lan | 0.68 | 0.94 | 4.6 / 12 / 14 % | 3.3 |
+| Bo | 0.48 | 0.84 | 7.5 / 16 / 11 % | 3.5 |
+| Xi | 1.05 | 1.16 | 5.2 / 13 / 12 % | 3.2 |
+| Kokoro v1.1-zh, four speakers | | | 6.4 / 11 / 20 % | 3.5 to 4.0 |
+
+28 sentences, SenseVoice. Matcha varies from run to run by 2 to 3 points. The filter takes 12 to 15 ms for each second of sound. Further away (formants 0.80)
+Chinese gets 10 to 11 % errors.
+
+**Why not Kokoro.** Its speakers are really different persons and the guess about quality is higher. But a sentence takes 1.3 s instead of 0.2 s, on 4 threads of a fast server,
+mixed sentences have twice the errors, and it needs 385 MB and twice the memory. For a conversation that is too slow on a normal PC.
+
+**How different, how constant.** Cosine of speaker embeddings (3D-Speaker CAM++, zh and en), 1 is the same. For each person 20 sentences, Chinese, English and mixed, after each of
+three starts:
+
+| | the same person | another person |
+| --- | --- | --- |
+| Matcha's four | 0.78 to 0.81 | 0.24 to 0.49 |
+| Supertonic's four | 0.78 to 0.86 | 0.11 to 0.26 |
+| Qwen3's five | 0.59 to 0.72 | 0.13 to 0.38 |
+| VoxCPM2's five | 0.63 to 0.74 | 0.03 to 0.34 |
+
+Every one of the 936 sentences is nearest to its own person, so nobody was dropped. With a graphics card the three starts gave the same bytes for all 200 sentences.
+Another card may round differently; the recording and the seed stay. Matcha and Qwen3 vary most between Chinese and English. Closest are Mei and Lan (0.48), and Lan and Bo (0.49).
+
+The computer's own voices are in the list too (Windows tells whether they are male or female). While the card is not free, each natural person has a fixed
+stand-in among Matcha's. If Matcha is not there, a voice of the computer takes over, and then two persons can sound alike.
+
 ## Loudness, both ways (0.3.0-beta.2)
 
 **PKM's voices.** "Too loud" was the first thing the user said. Every sound is brought to -20 LUFS where the voice makes it (`level.ts`), so
@@ -341,6 +478,50 @@ a call, and keeps nothing. The page gives the way out for each refusal: the site
 **No raw errors.** The call page gets a reason, never a text; Settings and Talk know a sentence for what is known and one for the rest. The exact
 error is in the plugin's log and the browser's console. *Get it* reads the size again before it starts, because the page can be older than what is
 there (both models share the runtime); it asks only when the size grew by more than 20 MB and a tenth.
+
+## The call with the manager
+
+PKM's Manager (PKM Chat, `docs/manager.md`) is who he talks to. It is a Chat, so the call stays as it is; `src/manager.ts`, `src/core/readback.ts` and
+`ui/call-ask.js` add what only it does. With a PKM without a manager nothing changes.
+
+**Where Talk is.** PKM's shell hides the page Talk when `call.manager` answers `there: true`: then the Manager's row has the button. PKM 5.1.45 hides it wherever
+there is a microphone, also without a Manager. There Settings › Voice shows the same card (`ui/talk-card.js`). It asks the shell, not the version number.
+
+- **One message.** Phrases are joined until 3 s after his last word, with a countdown on the page; "that is all" or a click ends it at once. An answer to a
+  question is joined for 1 s: "yes" and then "but row 13" is no yes. A room's 1.5 s to take words back use the same code (`gather`), dictation the same `join`.
+- **Read back.** PKM Chat (code, no model) writes the question from what would be sent. It is cut off the answer and said whole, as a sentence of its own. When the
+  page has played its last sample, `manager.read` starts his 20 s. What he says then goes to `manager.answer`, which compares it with a fixed list.
+- **Not PKM's own voice.** While PKM speaks and 0.5 s after, a sound 12 dB quieter than he usually is does not count as his (`core/echo-gate.ts`). "Send it" is also
+  what PKM says: from him it counts only when PKM had been silent for 0.7 s. The browser cancels echo besides.
+- **In between.** Results of tasks (`pkm.chat.reply.end`) and failures (`chat.manager.say`) wait until nobody talks and no question is open; failures come first.
+
+**Measured** (`bench/manager.mjs`): real kernel, PKM Chat, recognizer, voice and page; a scripted model; his voice is another synthetic one, and once two human
+recordings. Nine steps: no, yes-but, silence, a click, a failure, a new task and its result, how things stand, pauses of 1.5 s.
+
+| | Steps right | |
+| --- | --- | --- |
+| kernel 0.4, two runs · 0.3, two runs | 8, 8 · 8, 9 of 9 | first sound 2 s after his yes (1 s waits for a "but"), 3.0 s after his last word |
+| PKM's voice in the microphone, 20 dB quieter, nothing cancels it | 9 of 9 | without the gate 3 of 9: PKM answered itself, but never sent anything |
+
+The three misses were the recognizer's, with the synthetic voice: "发送" read as nothing, "发送" read rightly but doubted (both are read twice since), and "Tell the
+upload" heard as "The upload". Each time nothing was sent.
+
+**How certain a yes must be** (`bench/sure.mjs`; the certainty of the least certain word, X-ASR). "Yes" and "no" in 69 forms by four voices, and 5,760 pieces
+(0.3 to 1.5 s) of 480 recorded sentences of people in twelve languages:
+
+| at least | 0 | 0.3 | **0.5** | 0.7 | 0.9 |
+| --- | --- | --- | --- | --- | --- |
+| clean yes that counts, of 144 | 133 | 133 | **130** | 75 | 35 |
+| noise 5 dB below him, of 144 | 107 | 105 | **96** | 52 | 24 |
+| other people's talk taken for a yes, of 5,760 | 39 | 32 | **17** | 10 | 5 |
+
+No "no" was taken for a yes, in any noise (660 tries). What was missed was misheard ("发吧" as "爸爸"), not doubted. Certainty changes with the silence
+around a short word, so a doubtful answer is read twice, with other silence around it, and the higher one counts only if both readings are the same: still 17 of
+5,760. The yes rows above are from one reading. A recognizer that tells no certainty is taken as not sure. Nemotron tells one for each word piece; its yes was not measured.
+
+**Without a page** (not built). Dictation's sound source could carry the call in VS Code. Missing: a call that lives in PKM's shell instead of the page (sound in pieces up,
+PKM's voice and messages down), a small bar with the countdown, the pending message and Hang up, an end when the window goes, and tests in the browser and real
+VS Code. The echo gate is ready for it: nothing cancels echo there. Size: L, about as much as dictation was.
 
 ## Dictation: where the sound comes from
 
@@ -435,8 +616,7 @@ the 2.3 s have to be looked at on a real one. Chrome's Memory Saver may discard 
 - **The language** reaches SenseVoice in 0.1 ms, without loading. With English chosen it reads Chinese badly: it follows the user, not a guess.
 - One source for the call too: 16 kHz, 16 bit, mono, with start, stop and level. Open there: PKM's own voice in the microphone. The browser removes
   it; Windows does for "communications" where the device can. Else hands-free needs headphones.
-- **Hands-free joins phrases** (not built): a pause neither sends nor processes. Handed over once, when he is done, or after about 3 s of silence with a
-  visible countdown that ends when he speaks.
+- **Hands-free joins phrases** with the Manager (above). In a call with a Chat or a room a pause still ends the sentence.
 
 **Tried in a real VS Code 1.143 connected to its real server, on one very busy Linux machine**, with the real recognizer (PKM:
 `framework/tests/real-vscode/microphone.mjs`): from "Get it" to the question 1.3 to 5.9 s, a later click listens after about 1 s, a broken connection closes
@@ -460,6 +640,8 @@ the microphone after 4.4 s. Capture on Windows: the shipped files in the real `C
 - The member of a room answers with a message for others, so by PKM's rules each answer waits for a click until the user allows it for good.
 
 ## Step 3: a secretary
+
+*2026-12-29: it became PKM's Manager, see "The call with the manager". What is still open below: the morning report, and the tools for Teams.*
 
 **A secretary is a Chat with instructions and tools. The call stays as it is.** What is said is its message, so everything a Chat can do works by
 voice, with the same approvals.

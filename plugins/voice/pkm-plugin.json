@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.4.0-beta.2",
+  "version": "0.4.0-beta.3",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -24,6 +24,14 @@
     "capabilities": {
       "pkm.kernel": 1,
       "pkm.approvals": 1,
+      "pkm.process": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.permissions": {
+        "major": 1,
+        "optional": true
+      },
       "pkm.gc": {
         "major": 1,
         "optional": true
@@ -48,7 +56,8 @@
     }
   },
   "privileges": [
-    "approvals"
+    "approvals",
+    "process"
   ],
   "permissions": {
     "process": {
@@ -59,7 +68,8 @@
         "registry.npmjs.org",
         "huggingface.co",
         "*.huggingface.co",
-        "*.hf.co"
+        "*.hf.co",
+        "raw.githubusercontent.com"
       ],
       "listen": [
         "47880-47884",
@@ -97,6 +107,12 @@
       },
       {
         "topic": "pkm.chatroom.message"
+      },
+      {
+        "topic": "pkm.chat.reply.end"
+      },
+      {
+        "topic": "chat.manager.say"
       }
     ]
   },
@@ -133,8 +149,8 @@
           "zh-hans": "声音（可选）"
         },
         "description": {
-          "en": "Windows and macOS have voices of their own; get one where there is none for your language, or if you like it better. From huggingface.co and registry.npmjs.org, checked against fixed checksums.",
-          "zh-hans": "Windows 和 macOS 自带声音；没有你的语言，或者你更喜欢下载的声音时才需要。来自 huggingface.co 和 registry.npmjs.org，并按固定的校验和检查。"
+          "en": "Windows and macOS have voices of their own; get one where there is none for your language, or if you like it better. From huggingface.co, registry.npmjs.org and PKM's own plugin repository on GitHub, checked against fixed checksums.",
+          "zh-hans": "Windows 和 macOS 自带声音；没有你的语言，或者你更喜欢下载的声音时才需要。来自 huggingface.co、registry.npmjs.org 和 PKM 在 GitHub 上的插件仓库，并按固定的校验和检查。"
         },
         "seconds": 60,
         "cpu": "low",
@@ -166,6 +182,36 @@
             "description": {
               "en": "Supertonic 3 by Supertone, licence OpenRAIL-M. Its rules forbid, among others, to break the law, to deceive or harm people and to imitate somebody without consent. By getting it you agree to them: huggingface.co/Supertone/supertonic-3",
               "zh-hans": "Supertone 的 Supertonic 3，OpenRAIL-M 许可。规则禁止违法、欺骗或伤害他人、未经同意模仿他人等用途。安装即表示同意：huggingface.co/Supertone/supertonic-3"
+            }
+          },
+          {
+            "id": "qwen3-tts",
+            "title": {
+              "en": "A natural voice, Qwen3-TTS (needs a graphics card)",
+              "zh-hans": "更自然的声音 Qwen3-TTS（需要显卡）"
+            },
+            "downloadBytes": 2830941699,
+            "diskBytes": 2870000000,
+            "seconds": 300,
+            "more": true,
+            "description": {
+              "en": "By Qwen (Alibaba Group), Apache-2.0. 10 languages, 5 speakers. Needs 3 GB of free memory on the graphics card. Your click lets the voice use the card.",
+              "zh-hans": "Qwen（阿里巴巴集团）发布，Apache-2.0。10 种语言，5 位说话人。需要 3 GB 空闲显存。点击即允许这个声音使用显卡。"
+            }
+          },
+          {
+            "id": "voxcpm2",
+            "title": {
+              "en": "A natural voice, VoxCPM2 (needs a graphics card)",
+              "zh-hans": "更自然的声音 VoxCPM2（需要显卡）"
+            },
+            "downloadBytes": 2968893987,
+            "diskBytes": 3010000000,
+            "seconds": 300,
+            "more": true,
+            "description": {
+              "en": "By OpenBMB, Apache-2.0. Its rules strictly forbid impersonation, fraud and disinformation, and ask to label what it says as made by a machine. By getting it you agree to them: huggingface.co/openbmb/VoxCPM2. Needs 5 GB of free memory on the graphics card. Your click lets the voice use the card.",
+              "zh-hans": "OpenBMB 发布，Apache-2.0。严禁用于冒充他人、欺诈或虚假信息，并要求注明由机器生成。安装即表示同意：huggingface.co/openbmb/VoxCPM2。需要 5 GB 空闲显存。点击即允许这个声音使用显卡。"
             }
           }
         ]
@@ -354,23 +400,34 @@
     ]
   },
   "files": {
-    "dist/engine.js": "30662235fd64881ba7583e4be860a2c35d9c34a92e69eaf5c23c69a29cb21d68",
-    "dist/index.js": "4326afa841264a1edcd22ea8f472621912a36d285d6f4df60904136bd54d08d7",
-    "dist/voice.ps1": "5a4589d427a407e69a70784fe03008d947cb3bfa3efca641e05c7c87161e4bad",
-    "ui/app.js": "b69d924d8a262eeabeb31189ab17e1800af2a2e8f095ddf6cd24b92dbc1f6a00",
+    "assets/sample-qwen3-tts-en.adpcm": "401f53857370e36252f61ffc6554e456b80e940a5a1b0ae1d8ee347a67d432d5",
+    "assets/sample-qwen3-tts-zh.adpcm": "9a12c2bc8a6147a031209aaac3d585698e8015e0876dd5a0ea0309564f153be8",
+    "assets/sample-voxcpm2-en.adpcm": "39cf0c8ddb3770f537e1809fcbfe6df06c5a6bba5862da9b61ed4c150095acc7",
+    "assets/sample-voxcpm2-zh.adpcm": "bac74da3db8f80cfc63c16a77a1994a50263eb5dd54c9e86c138670dc83633b1",
+    "assets/vox-f1.wav": "52efe21d41200523ebbf6690bb740a0982ff1a3dad01722eca431a4918311626",
+    "assets/vox-f2.wav": "7b1505fa0ce2209e7a60ac5af08f3b5304b5f64b13b9b5f0f2f1147900ef6e3f",
+    "assets/vox-m1.wav": "7eaa842fa15e7fba5833c18de6e2993efc16b80e3ca8b02fd5a6d9c4456e1b5a",
+    "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
+    "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
+    "dist/engine.js": "37e579c6b0337cbbdaad5ecca3804f89340df58365f71c025c786a470b47074f",
+    "dist/index.js": "a4c7f9f5351f9eba41f4323c6e086074ec165785d8398c9a179a3c3c7b8c2f4d",
+    "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
+    "ui/app.js": "b70b6b392ce291747d5faf9d19a1b1e37ac3f078bdbccbc3e34f7e566b4f6c98",
+    "ui/call-ask.js": "286f0082fff38a3ff6fea55452f30b7949d9e3527f8f490eda9a83034c59f666",
     "ui/call-level.js": "ca10abd32eafd4efe09f6828b21c83eb8d1ac6f0604e518496cd3457d9355e06",
     "ui/call-mic.js": "c3859d365bbfaa156bbf8d02b03ccb508b2fffacbdb21c7c6c2aa9f77ec955ff",
-    "ui/call.html": "68fcd4082bb5f565b89fd453cf2eee9d54bc77ba0a23c1daf3380f1980ecf468",
-    "ui/call.js": "5d4e89845713143bd3f6cef4d86737522be84c84c6635f2c60eb3e6f1d921419",
-    "ui/index.html": "70145e20847944f5ede78b7570ff476c1d115600226393d6b9fc3895cc743024",
-    "ui/locales/en.js": "2ac7acb99d3f1e57e49fd6d677464dcbee85a30a27b31aa7340ae761eae99cb5",
-    "ui/locales/zh-hans.js": "e339e96d12f3b4b7b50963f564629d0cd96a147ef8849d2bbab1061406b55b3c",
-    "ui/models.js": "924041241a46fcffe471b4fcea71d09771c71a164fa2f525e11d382dd926198c",
+    "ui/call.html": "23051a122756025f63788a388e85e732608c6ca83d5e30e0cf0f8f1022b47b69",
+    "ui/call.js": "702c85f7134f730e1aae0b91a246097eade69124be071334d45a7efeef06beeb",
+    "ui/index.html": "d7625bb884f9e14d4f23cb8392d8cbc2e785f6e62236f1368aa9d6bef29b99a0",
+    "ui/locales/en.js": "d91a25a4fa92d2d218f2e7c0329e70b947c6e67ebfef4e48a5d0709aeaca3a42",
+    "ui/locales/zh-hans.js": "389b4b9ded95841b7aaa51f4df0324201759f0a8f1d2deb0f8a28d55e4dfdabf",
+    "ui/models.js": "6fbef8ccc7484ee9cea7ecab766e6a4295de1e9c1990d5a45123438e2ba88a0c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/talk.html": "139daf0b33ce1c8e3261dec7c215cf9dd9cf6e0c9c811821d38d2c4ee4d1e005",
-    "ui/talk.js": "deb4079e12a70cb1d3baf896134ed677a614208b99a6ef6eb4d386871e0fa6d6"
+    "ui/talk-card.js": "8fa165983595079a1c9e2b14cda45a854fb20cb6749d0979fb8ca89f30bee521",
+    "ui/talk.html": "13c44ea3ed7b07a44c2ea7ebf76ede1af95c8e6923375ed753260b02bb623862",
+    "ui/talk.js": "989e4a17b35da4986b83879ec87946625677b754286247b0d1301574a1088822"
   }
 }

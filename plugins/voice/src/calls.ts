@@ -16,13 +16,14 @@ import { Call, delays, type CallPage, type CallTools, type Mode } from "./call.j
 import type { Ear } from "./engine/client.js";
 import { encode } from "./engine/frames.js";
 import { KeepAlive } from "./keepalive.js";
+import { ManagerCallee } from "./manager.js";
 import { CallError, ChatCallee, RoomCallee, type Callee, type Target, type Usage } from "./minds.js";
 import { acceptWebSockets, serveIngress, type WsConnection } from "./ws.js";
 
 /** Always the same port when it is free: a browser remembers the microphone's permission for one address. */
 export const PORTS = [47_880, 47_881, 47_882, 47_883, 47_884];
 const TICKET_MS = 2 * 60_000, AWAY_MS = 20_000, REST_MS = 60_000, LONGEST_MS = 2 * 3600_000, LONGEST_TRY = 15 * 32_000;
-const FILES: Record<string, string> = { "/": "call.html", "/call.js": "call.js", "/call-mic.js": "call-mic.js", "/call-level.js": "call-level.js", "/pkm-ui/pkm-ui.css": "pkm-ui/pkm-ui.css", "/pkm-ui/codicon.css": "pkm-ui/codicon.css", "/pkm-ui/codicon.ttf": "pkm-ui/codicon.ttf",
+const FILES: Record<string, string> = { "/": "call.html", "/call.js": "call.js", "/call-mic.js": "call-mic.js", "/call-level.js": "call-level.js", "/call-ask.js": "call-ask.js", "/pkm-ui/pkm-ui.css": "pkm-ui/pkm-ui.css", "/pkm-ui/codicon.css": "pkm-ui/codicon.css", "/pkm-ui/codicon.ttf": "pkm-ui/codicon.ttf",
   "/pkm-ui/pkm-ui.js": "pkm-ui/pkm-ui.js", "/locales/en.js": "locales/en.js", "/locales/zh-hans.js": "locales/zh-hans.js" };
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", ttf: "font/ttf" };
 const LOCAL = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
@@ -35,7 +36,7 @@ export function lookOf(raw: unknown): Look {
   return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
 }
 interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean; /** The model behind it; a room has none of its own. */ brain?: Brain }
-export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number }
+export interface CallsDeps { tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number; joinMs?: number }
 
 /** One sentence to try the microphone with: its words go back to the page while it is spoken, as in a call, and nothing is kept. */
 class Try {
@@ -88,6 +89,8 @@ export class Calls {
     const { port } = await this.listen();
     const code = randomBytes(24).toString("base64url");
     const t: Ticket = this.ticket = { code, session: randomBytes(24).toString("base64url"), target, name, look, locale, until: Date.now() + TICKET_MS, used: false };
+    // The manager has its own model: what is chosen here is not for other new Chats.
+    if (target?.kind === "manager") t.brain = new Brain(this.ctx, async () => { const c = this.active?.callee, id = c instanceof ManagerCallee ? c.id : (await this.ctx.call<{ chatId?: string | null }>("pkm.chat", "manager.get", {})).chatId; if (!id) throw new Error("the manager was not opened yet"); return id; }, { get: () => undefined, set: async () => undefined });
     if (target?.kind === "chat") t.brain = new Brain(this.ctx, () => t.target?.kind === "chat" ? t.target.id : undefined, this.deps.wanted);
     this.restSoon(TICKET_MS + REST_MS);
     return { url: `http://127.0.0.1:${port}/#c=${code}` };
@@ -165,7 +168,7 @@ export class Calls {
     // The user calls somebody else: the call before is over.
     if (this.active && this.session !== t.session) await this.hangUp();
     this.deps.warm();
-    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
+    page.send({ t: "hello", session: t.session, name: t.name, kind: t.target?.kind ?? "test", free: t.target?.kind === "manager", on: !!this.active && !this.active.ended, look: t.look, locale: t.locale, ear: !!this.deps.tools().ear(), voice: await this.deps.voiceReady() });
     this.page = page;
     void this.tellSetup(t);
     if (this.active && !this.active.ended) this.active.attach(page);
@@ -188,6 +191,8 @@ export class Calls {
       case "played": return call?.played(String(m.id));
       case "stop": return call?.hush();
       case "take-back": return call?.takeBack();
+      case "done": return call?.done();
+      case "decide": return call?.decide(m.send === true);
       case "choices": return void page.send({ t: "choices", ...(t.brain ? await t.brain.choices().catch(() => ({ models: [], sizes: [] })) : { models: [], sizes: [] }) });
       // Only this message changes the model: the page has the user's session, and no word that is heard comes here.
       case "choose":
@@ -202,8 +207,8 @@ export class Calls {
     this.starting = true;
     try {
       await this.active?.end();
-      const callee: Callee = t.target.kind === "chat" ? await ChatCallee.open(this.ctx, t.target.id, t.name, () => t.brain!.forNew()) : await RoomCallee.open(this.ctx, t.target);
-      const call: Call = this.active = new Call(callee, this.deps.tools(), { takeBackMs: this.deps.takeBackMs, holdMs: this.deps.holdMs, log: line => this.ctx.log.warn(`a call: ${line}`), onAnswer: () => void this.tellSetup(t), onEnd: () => {
+      const callee: Callee = t.target.kind === "manager" ? await ManagerCallee.open(this.ctx, t.name) : t.target.kind === "chat" ? await ChatCallee.open(this.ctx, t.target.id, t.name, () => t.brain!.forNew()) : await RoomCallee.open(this.ctx, t.target);
+      const call: Call = this.active = new Call(callee, this.deps.tools(), { takeBackMs: this.deps.takeBackMs, joinMs: this.deps.joinMs, holdMs: this.deps.holdMs, log: line => this.ctx.log.warn(`a call: ${line}`), onAnswer: () => void this.tellSetup(t), onEnd: () => {
         clearTimeout(longest);
         if (this.active === call) this.active = null;
         this.last = { name: callee.name, seconds: call.seconds, usage: call.usage, delays: delays(call.timings) };

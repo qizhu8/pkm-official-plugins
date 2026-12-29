@@ -15,15 +15,16 @@ import { codeOf, type Lang, languageName, speaksLanguage } from "./core/language
 import type { Engine } from "./engine/client.js";
 import type { Model } from "./parts.js";
 import { Leveler } from "./level.js";
+import { idOf, type Speaker, speakerOf, speakersOf } from "./speakers.js";
 import { fromWav, msOf, toWav, type Pcm } from "./wav.js";
 
-export interface VoiceInfo { id: string; name: string; langs: string[]; kind: "system" | "local" }
+export interface VoiceInfo { id: string; name: string; langs: string[]; kind: "system" | "local"; /** What it sounds like, in a few words; not known for every voice of a computer. */ sounds?: { en: string; "zh-hans": string } }
 export interface Voice { readonly kind: "system" | "local"; voices(): Promise<VoiceInfo[]>; speak(text: string, options: { speed: number; lang: Lang; voice?: string }): Promise<Pcm>; stop(): void | Promise<void> }
 /** Plays sound on this computer, without any window. */
 export interface Player { play(sound: Pcm, signal: AbortSignal): Promise<void>; /** Is a microphone in use? null: the system does not tell. */ micInUse(): Promise<boolean | null> }
 
 /** What each voice gives is brought to the same loudness here, so everything behind it (loudspeaker, PKM window, call page, other plugins) has it. */
-const leveler = new Leveler();
+export const leveler = new Leveler();
 /** Which of these voices reads a sentence in this language. */
 export function pick(voices: VoiceInfo[], lang: Lang, wanted?: string): VoiceInfo | null {
   const named = wanted ? voices.find(v => v.id === wanted) : undefined;
@@ -74,11 +75,11 @@ export class WindowsHost implements Voice, Player {
       child.stdin!.write(`${JSON.stringify({ n, op, ...more }).replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}\n`);
     });
   }
-  async voices() { return this.list ??= ((await this.ask("voices")).voices as Array<{ id: string; name: string; lang: string }>).map(v => ({ id: v.id, name: v.name, langs: [v.lang], kind: "system" as const })); }
+  async voices() { return this.list ??= ((await this.ask("voices")).voices as Array<{ id: string; name: string; lang: string; gender?: string }>).map((v): VoiceInfo => ({ id: v.id, name: v.name, langs: [v.lang], kind: "system", ...(/^male$/i.test(v.gender ?? "") ? { sounds: { en: "male", "zh-hans": "男声" } } : /^female$/i.test(v.gender ?? "") ? { sounds: { en: "female", "zh-hans": "女声" } } : {}) })); }
   async speak(text: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }) {
     const v = pick(await this.voices(), lang, voice);
     if (!v) throw new NoVoice(lang);
-    return leveler.level(v.id, fromWav(Buffer.from((await this.ask("speak", { text, voice: v.id, rate: speed })).wav, "base64")));
+    return { ...leveler.level(v.id, fromWav(Buffer.from((await this.ask("speak", { text, voice: v.id, rate: speed })).wav, "base64"))), voice: v.id };
   }
   async play(sound: Pcm, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -117,7 +118,7 @@ export class MacHost implements Voice, Player {
     return this.file(async file => {
       const r = await runProcess("/usr/bin/say", ["-v", v.id, "-r", String(Math.round(180 * speed)), "-o", file, "--file-format=WAVE", "--data-format=LEI16@22050", "--", text], { timeoutMs: 30_000 });
       if (r.code !== 0) throw new Error(`say: ${r.stderr.trim().slice(0, 200)}`);
-      return leveler.level(v.id, fromWav(fs.readFileSync(file)));
+      return { ...leveler.level(v.id, fromWav(fs.readFileSync(file))), voice: v.id };
     });
   }
   async play(sound: Pcm, signal: AbortSignal) {
@@ -131,18 +132,21 @@ export class MacHost implements Voice, Player {
 /** A downloaded voice in a process of its own. */
 export class LocalVoice implements Voice {
   readonly kind = "local" as const;
-  constructor(readonly model: Model, readonly engine: Engine) {}
-  async voices() { return [{ id: this.model.id, name: this.model.id === "matcha" ? "Matcha" : "Supertonic", langs: this.model.languages, kind: "local" as const }]; }
+  readonly speakers: readonly Speaker[];
+  constructor(readonly model: Model, readonly engine: Engine, private readonly speaker: () => string | undefined = () => undefined) { this.speakers = speakersOf(model.id); }
+  /** The named one, else the one the user chose. */
+  chosen(id?: string): Speaker { return this.speakers.find(s => s.id === id) ?? this.speakers.find(s => s.id === this.speaker()) ?? this.speakers[0]; }
+  async voices() { return this.speakers.map((s): VoiceInfo => ({ id: idOf(s), name: s.name, langs: this.model.languages, kind: "local", sounds: s.sounds })); }
   /** The language it is told to read: a near one when it does not know this one. */
   private lang(lang: Lang) { return this.model.languages.find(l => l === lang) ?? this.model.languages.find(l => speaksLanguage([l], lang)) ?? lang; }
   /** In parts, as they are made: the first is heard while the next is made. `hush(group)` stops it. */
-  stream(text: string, group: string, { speed, lang }: { speed: number; lang: Lang }, on: (pcm: Buffer, rate: number) => void) { return this.engine.say(text, { group, speed, lang: this.lang(lang), on: s => on(this.level(s, lang).pcm, s.rate) }); }
-  private level(sound: Pcm, lang: Lang) { return leveler.level(`${this.model.id} ${this.lang(lang)}`, sound); }
-  async speak(text: string, { speed, lang }: { speed: number; lang: Lang }) {
-    const parts: Buffer[] = [];
+  stream(text: string, group: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }, on: (pcm: Buffer, rate: number) => void) { const who = this.chosen(speakerOf(voice)?.id); return this.engine.say(text, { group, speed, lang: this.lang(lang), who, on: s => on(this.level(s, lang, who).pcm, s.rate) }); }
+  private level(sound: Pcm, lang: Lang, who: Speaker) { return leveler.level(`${idOf(who)} ${this.lang(lang)}`, sound); }
+  async speak(text: string, { speed, lang, voice }: { speed: number; lang: Lang; voice?: string }) {
+    const who = this.chosen(speakerOf(voice)?.id), parts: Buffer[] = [];
     let rate = 16_000;
-    await this.engine.say(text, { speed, lang: this.lang(lang), on: s => { parts.push(this.level(s, lang).pcm); rate = s.rate; } });
-    return { pcm: Buffer.concat(parts), rate };
+    await this.engine.say(text, { speed, lang: this.lang(lang), who, on: s => { parts.push(this.level(s, lang, who).pcm); rate = s.rate; } });
+    return { pcm: Buffer.concat(parts), rate, voice: idOf(who) };
   }
   stop() { return this.engine.stop(); }
 }

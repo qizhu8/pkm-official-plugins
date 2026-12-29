@@ -8,8 +8,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { Decoder, encode } from "./frames.js";
 import { Front } from "./front.js";
-import { weigh } from "../core/language.js";
+import { clauses } from "../core/text.js";
 import { TURN } from "../core/turns.js";
+import { leastSure, SHORT_S } from "./sure.js";
+import { change, lasts } from "../timbre.js";
+import type { Speaker } from "../speakers.js";
 import { type Along, Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 
 /** `asr` and `tts`: a folder and how the model in it is loaded. */
@@ -68,10 +71,14 @@ class Stream implements Along {
   private readonly stream = addon.createOnlineStream(recognizer);
   private seconds = 0;
   private text = "";
+  private raw: { text?: unknown; tokens?: unknown; ys_probs?: unknown } = {};
+  /** The first seconds, to read a short answer twice. */
+  private short: Float32Array[] = [];
   private busy: Promise<void> | null = null;
   private closed = false;
   constructor(private readonly on: (text: string) => void = () => undefined) { addon.onlineStreamSetOption(this.stream, "language", "auto"); }
-  feed(samples: Float32Array) {
+  feed(samples: Float32Array) { if (this.seconds < SHORT_S) this.short.push(samples); this.put(samples); }
+  private put(samples: Float32Array) {
     addon.acceptWaveformOnline(this.stream, { samples, sampleRate: RATE });
     this.seconds += samples.length / RATE;
     void this.read();
@@ -80,7 +87,8 @@ class Stream implements Along {
     return this.busy ??= (async () => {
       while (!this.closed && addon.isOnlineStreamReady(recognizer, this.stream)) {
         addon.decodeOnlineStream(recognizer, this.stream);
-        const text = tidy(String(JSON.parse(addon.getOnlineStreamResultAsJson(recognizer, this.stream)).text ?? ""));
+        this.raw = JSON.parse(addon.getOnlineStreamResultAsJson(recognizer, this.stream));
+        const text = tidy(String(this.raw.text ?? ""));
         if (text !== this.text) this.on(this.text = text);
         // A step blocks this process: sound and "stop" come in between two of them.
         await new Promise(resolve => setImmediate(resolve));
@@ -88,10 +96,15 @@ class Stream implements Along {
     })().finally(() => { this.busy = null; });
   }
   async settle(): Promise<Read> {
+    const seconds = this.seconds, first = await this.whole();
+    const sure = await leastSure(first, seconds, async () => { const s = new Stream(); s.put(new Float32Array(RATE * 0.15)); for (const x of this.short) s.put(x); return s.whole(); });
+    return { text: this.text, ...(sure !== undefined ? { sure } : {}) };
+  }
+  private async whole() {
     const missing = Math.ceil((this.seconds + AFTER) / STEP) * STEP + MORE - this.seconds;
-    this.feed(new Float32Array(Math.ceil(missing * RATE)));
+    this.put(new Float32Array(Math.ceil(missing * RATE)));
     await this.busy;
-    return { text: this.text };
+    return { ...this.raw, ys_log_probs: this.raw.ys_probs };
   }
   close() { this.closed = true; }
 }
@@ -102,10 +115,18 @@ function recognize(samples: Float32Array): Promise<Read> {
   // Too short for the model's first layers ("yes", a click): silence around it.
   if (samples.length < RATE * 0.6) { const longer = new Float32Array(samples.length + RATE / 2); longer.set(samples, RATE / 4); samples = longer; }
   const work = reading.then(async () => {
-    const stream = addon.createOfflineStream(recognizer);
-    addon.acceptWaveformOffline(stream, { samples, sampleRate: RATE });
-    const r = JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, stream)), lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1];
-    return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}) };
+    const read = async (around: number) => {
+      const s = addon.createOfflineStream(recognizer), sound = around ? new Float32Array(samples.length + RATE * around * 2) : samples;
+      if (around) sound.set(samples, RATE * around);
+      addon.acceptWaveformOffline(s, { samples: sound, sampleRate: RATE });
+      return JSON.parse(await addon.decodeOfflineStreamAsync(recognizer, s));
+    };
+    let r = await read(0);
+    // One short word is sometimes read as nothing; with other silence around it the model finds it.
+    if (!String(r.text ?? "").trim() && samples.length < RATE * 2) r = await read(0.2);
+    const lang = /^<\|([a-z]{2,3})\|>$/.exec(String(r.lang ?? ""))?.[1], again = () => read(0.15);
+    const sure = await leastSure(r, samples.length / RATE, again);
+    return { text: tidy(String(r.text ?? "")), ...(lang ? { lang } : {}), ...(sure !== undefined ? { sure } : {}) };
   });
   reading = work.catch(() => undefined);
   return work;
@@ -135,7 +156,7 @@ function parts(tokens: string[], max = 70): string[][] {
 }
 const matcha = (tokens: string[], speed: number) => trimmed({ text: "", generationConfig: { sid: 0, speed, silenceScale: 0.2, tokens: [tokens], extra: { min_words_in_sentence: 100_000 } } }, speed, /[.!?]/.test(tokens[tokens.length - 1]));
 /** It reads text as it is, numbers too, but must be told the language. A fixed seed: the same sentence always sounds the same. */
-const supertonic = (text: string, speed: number, lang: string) => trimmed({ text, generationConfig: { sid: 0, speed: speed * 1.05, numSteps: STEPS, extra: { lang, seed: 7 } } }, speed, true);
+const supertonic = (text: string, speed: number, lang: string, sid = 0) => trimmed({ text, generationConfig: { sid, speed: speed * 1.05, numSteps: STEPS, extra: { lang, seed: 7 } } }, speed, true);
 async function trimmed(request: object, speed: number, whole: boolean): Promise<{ pcm: Buffer; rate: number }> {
   const r = await addon.offlineTtsGenerateAsyncWithConfig(voice, { ...request, enableExternalBuffer: false });
   const s: Float32Array = r.samples;
@@ -150,26 +171,17 @@ async function trimmed(request: object, speed: number, whole: boolean): Promise<
   for (let i = from; i < to; i++) pcm.writeInt16LE(Math.max(-1, Math.min(1, s[i])) * 32767 | 0, (i - from) * 2);
   return { pcm, rate: r.sampleRate };
 }
-async function synthesize(text: string, speed: number, lang: string, on?: (pcm: Buffer, rate: number) => boolean) {
+async function synthesize(text: string, speed: number, lang: string, who?: Speaker, on?: (pcm: Buffer, rate: number) => boolean) {
   if (!front) {
     // "800 000" is one number.
-    for (const part of clauses(text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/g, m => m.replace(/\D/g, "")))) { const { pcm, rate } = await supertonic(part, speed, lang); if (on && !on(pcm, rate)) break; }
+    for (const part of clauses(text.replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/g, m => m.replace(/\D/g, "")))) { const { pcm, rate } = await supertonic(part, speed, lang, who?.sid); if (on && !on(pcm, rate)) break; }
     return { unknown: [] as string[] };
   }
   const { tokens, unknown } = front.tokens(text);
   if (!tokens.length) return { unknown };
-  for (const part of parts(tokens)) { const { pcm, rate } = await matcha(part, speed); if (on && !on(pcm, rate)) break; }
+  for (const part of parts(tokens)) { const t = who?.timbre, made = await matcha(part, t ? speed * lasts(t) : speed), { pcm, rate } = t ? change(made, t) : made; if (on && !on(pcm, rate)) break; }
   return { unknown };
 }
-/** A long sentence in parts, at its commas: the first is heard while the next is made. */
-export function clauses(text: string, max = 40, first = 16): string[] {
-  const out: string[] = [];
-  let now = "";
-  for (const c of text.split(/(?<=[,;:]\s)|(?<=[、，；：،])/)) { if (now && weigh(now + c) > (out.length ? max : first)) { out.push(now.trim()); now = ""; } now += c; }
-  if (now.trim()) out.push(now.trim());
-  return out;
-}
-
 const listeners = new Map<string, Listener>();
 let saying: Promise<unknown> = Promise.resolve();
 const hushed = new Set<string>();
@@ -202,7 +214,7 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
         const began = performance.now();
         let seq = 0, unknown: string[] = [];
         try {
-          if (!hushed.has(group)) ({ unknown } = await synthesize(String(m.text), m.speed ?? 1, String(m.lang ?? "en"), (pcm, rate) => { if (hushed.has(group)) return false; send({ ev: "sound", n, seq: seq++, rate, ms: Math.round(pcm.length / 2 / rate * 1000), madeMs: Math.round(performance.now() - began) }, pcm); return true; }));
+          if (!hushed.has(group)) ({ unknown } = await synthesize(String(m.text), m.speed ?? 1, String(m.lang ?? "en"), m.who, (pcm, rate) => { if (hushed.has(group)) return false; send({ ev: "sound", n, seq: seq++, rate, ms: Math.round(pcm.length / 2 / rate * 1000), madeMs: Math.round(performance.now() - began) }, pcm); return true; }));
           send({ ev: "said", n, parts: seq, stopped: hushed.has(group), ...(unknown.length ? { unknown: [...new Set(unknown)].join("").slice(0, 40) } : {}) });
         } catch (error) { send({ ev: "error", n, message: String((error as Error).message ?? error) }); }
         const left = says.get(group)! - 1;

@@ -15,8 +15,8 @@ try {
 if ($null -eq $new) { Add-Type -AssemblyName System.Speech; $old = New-Object System.Speech.Synthesis.SpeechSynthesizer }
 
 function Get-Voices {
-  if ($new) { foreach ($v in [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices) { @{ id = $v.Id; name = $v.DisplayName; lang = $v.Language } } }
-  else { foreach ($v in $old.GetInstalledVoices()) { if ($v.Enabled) { @{ id = $v.VoiceInfo.Name; name = $v.VoiceInfo.Name; lang = $v.VoiceInfo.Culture.Name } } } }
+  if ($new) { foreach ($v in [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices) { @{ id = $v.Id; name = $v.DisplayName; lang = $v.Language; gender = "$($v.Gender)" } } }
+  else { foreach ($v in $old.GetInstalledVoices()) { if ($v.Enabled) { @{ id = $v.VoiceInfo.Name; name = $v.VoiceInfo.Name; lang = $v.VoiceInfo.Culture.Name; gender = "$($v.VoiceInfo.Gender)" } } } }
 }
 function Get-Speech($m) {
   $memory = New-Object System.IO.MemoryStream
