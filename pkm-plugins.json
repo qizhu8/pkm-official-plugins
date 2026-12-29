@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 51,
+  "sequence": 52,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1303,6 +1303,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.3.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f7a82d6ccf423de9c815bdae6d327d61f09592e95e0d40cf3635d3c690996ff5",
+            "size": 238797,
+            "path": "artifacts/pkm.voice-0.3.0-beta.3.tgz"
+          },
+          "manifestSha256": "2b9dcfd1fced2c037ca5376e7de18748b8f0c8140668b3536c44cdcb57e2c782",
+          "changelog": "- The progress of a download is in the row of the language you get, not in the one in use. A second one that fails says so.\n- The sentences on the pages are plainer.",
+          "publishedAt": "2026-12-29T03:33:39.645Z"
+        },
+        {
           "version": "0.3.0-beta.2",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1843,6 +1861,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.3",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.3.0-beta.3"
+          },
+          "changelog": "pkm.voice 0.3.0-beta.3"
+        },
+        {
           "version": "1.3.0-beta.2",
           "channel": "prerelease",
           "plugins": {
@@ -1882,5 +1908,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T03:28:11.017Z"
+  "generatedAt": "2026-12-29T03:33:39.645Z"
 }
