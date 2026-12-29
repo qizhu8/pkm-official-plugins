@@ -2,7 +2,7 @@
 // the screen, the same request in Needs You, nothing looked at while the user works, the check afterwards, who may answer,
 // and the end when nobody comes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "../dist/index.js";
 import { act, fakeNeeds, setup, skip } from "./support/session.mjs";
 import { elementId } from "./support/sim.mjs";
@@ -34,6 +34,8 @@ async function begin(t, script, { scene, ...options } = {}) {
   return { ...env, needs, taskId, state, open, needsYou, done: () => env.until(taskId, x => ["done", "failed", "stopped"].includes(x.state)) };
 }
 
+// Each has a helper, a fake desktop and a host of its own, and mostly waits: sixteen run side by side.
+describe("what only the user can do", { concurrency: 16 }, () => {
 test("a password field: the user types, nobody looks, and it goes on when the field is gone", { skip }, async t => {
   const env = await begin(t, [fillPassword, finish], { scene: "password" });
   const { request, card, item } = await env.open();
@@ -259,4 +261,5 @@ test("both kinds in both languages: every text is there and fits what Needs You 
     for (const v of [ask.title, item.reason]) for (const s of Object.values(v)) assert.ok([...s].length <= 200, s);
     assert.ok(ask.actions.length <= 6 && ask.actions.every(a => Object.values(typeof a.label === "string" ? [a.label] : a.label).every(s => s.length <= 80)));
   }
+});
 });

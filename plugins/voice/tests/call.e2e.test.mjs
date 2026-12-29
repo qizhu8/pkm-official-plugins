@@ -6,7 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { needsPkm, pkmRepo, removeScratch } from "../../../test-support/pkm.mjs";
 import { needsBrowser } from "../../../test-support/view.mjs";
@@ -21,7 +21,8 @@ const pin = dir => execFileSync(process.execPath, [path.join(here, "../../node_m
 const freePort = () => new Promise(resolve => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 const shot = (page, name) => process.env.PKM_UI_SHOTS && page.screenshot({ path: path.join(process.env.PKM_UI_SHOTS, `${name}.png`) });
 
-test("a call with a Chat and with a room, in the browser's own page", { skip, timeout: 240_000 }, async t => {
+/** A PKM with a Chat, the browser (with its fake microphone) and an empty page. */
+async function world(t) {
   const base = path.join(here, "tests/.scratch");
   fs.mkdirSync(base, { recursive: true });
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(base, "c-"))), root = path.join(scratch, "root"), copy = path.join(scratch, "voice"), model = path.join(scratch, "model"), tools = path.join(scratch, "tools");
@@ -41,8 +42,19 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   const script = responses => k.call("commands.invoke", { plugin: "example.model", command: "script", args: { responses } });
   const data = path.join(root, ".pkm/kernel/data/pkm.voice");
   for (const p of catalog()) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
-  const native = (await cap("pkm.chat", "config.get")).spoken === true;
   const { chat } = await cap("pkm.chat", "create", { title: "Plans", model: { provider: "example.model", id: "fake-1" } });
+  const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright");
+  browser = await chromium.launch({ args: ["--disable-audio-output", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+  const context = await browser.newContext({ viewport: { width: 900, height: 760 } }), page = await context.newPage();
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+  return { k, cap, script, chat, context, page, errors };
+}
+
+// Each has a kernel and a browser of its own: they run side by side.
+describe("calls", { concurrency: true }, () => {
+test("a call with a Chat and with a room, in the browser's own page", { skip, timeout: 240_000 }, async t => {
+  const { k, cap, script, chat, context, page, errors } = await world(t), native = (await cap("pkm.chat", "config.get")).spoken === true;
 
   // The page is nobody's without the user's click: no other name for this address, no other page, the secret only once.
   const { url } = await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, look: { kind: "vscode-dark", vars: {} }, locale: "en" });
@@ -55,11 +67,6 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
   assert.equal((await get("/call", { ...up, origin: "http://evil.example" })).statusCode, 403);
   assert.equal((await get("/call", up)).statusCode, 403);
 
-  const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright");
-  browser = await chromium.launch({ args: ["--disable-audio-output", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
-  const context = await browser.newContext({ viewport: { width: 900, height: 760 } }), page = await context.newPage();
-  page.on("pageerror", e => errors.push(e.message));
-  page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   await page.goto(url);
   await page.getByRole("button", { name: "Start talking" }).waitFor();
   assert.equal(new URL(page.url()).hash, "", "the secret is not left in the address");
@@ -164,6 +171,17 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
     assert.equal(await count(), before + 1);
     await third.close(); await fourth.close();
   } else await second.close();
+  assert.deepEqual(errors, []);
+});
+
+test("a call without a page ends by itself", { skip, timeout: 120_000 }, async t => {
+  const { cap, chat, page, errors } = await world(t);
+  await page.goto((await cap("pkm.voice", "call.open", { target: { kind: "chat", id: chat.id }, locale: "en" })).url);
+  await page.getByRole("button", { name: "Start talking" }).click();
+  await page.getByText("Hold the button and talk").waitFor();
+  assert.ok((await cap("pkm.voice", "call.state")).active);
+  await page.close();
   await until("the end of a call without a page", async () => !(await cap("pkm.voice", "call.state")).active, 40_000);
   assert.deepEqual(errors, []);
+});
 });

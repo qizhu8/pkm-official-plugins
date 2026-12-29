@@ -49,11 +49,14 @@ export function rpc(readable, writable) {
   return { call: (method, params) => start(method, params).promise, start, notifications, notify: (method, params) => writable.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n") };
 }
 
-/** Start a kernel on `root` that runs first-party plugins unconfined (as the VS Code host does). */
-export async function startKernel(root, extra = []) {
+/**
+ * Start a kernel on `root` that runs first-party plugins unconfined (as the VS Code host does). `env`: its own variables
+ * (undefined: without that one); tests that run side by side must not change process.env for it.
+ */
+export async function startKernel(root, extra = [], env = {}) {
   fs.mkdirSync(root, { recursive: true });
   const child = spawn(kernelBin, ["--root", root, "--plugin-host", pluginHost, "--node", process.execPath, "--test-mode", ...extra],
-    { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, PKM_SECRETS_BACKEND: "file" } });
+    { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, PKM_SECRETS_BACKEND: "file", ...env } });
   let stderr = "";
   child.stderr.on("data", d => { stderr += d; if (stderr.length > 200_000) stderr = stderr.slice(-100_000); });
   let exit = null;

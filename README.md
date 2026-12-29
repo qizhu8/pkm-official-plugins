@@ -68,14 +68,17 @@ See the PKM design note "plugin repositories" for the split between the PKM core
 
 ```sh
 npm ci && npm run build          # every plugin: typecheck, bundle, pin
-npm test                         # unit tests on the SDK test host (@pkm/sdk/testing); needs nothing else
+npm test                         # every plugin's test files side by side: unit tests on the SDK test host (@pkm/sdk/testing); needs nothing else
+npm test -- teams voice          # these plugins, or one file (voice/tests/talk); `-- --changed`: what the changes since origin/main can break
 PKM_REPO=/path/to/pkm npm test   # + the tests that need a real kernel or PKM's core plugins (skipped without PKM_REPO)
 node /path/to/pkm/framework/tests/official.mjs realbrowser   # before publishing: check + every test incl. UI, a skipped test fails (PKM 5.1.30)
 PKM_REPO=/path/to/pkm npm run check   # pkm-plugin check for every plugin in a throwaway kernel (scripts/check.mjs)
 ```
 
 `PKM_REPO` is a built PKM checkout (`npm run build:framework` there): it supplies the kernel, the plugin host, PKM's
-core plugins and its kernel test helpers (`test-support/pkm.mjs`). PKM's own
+core plugins and its kernel test helpers (`test-support/pkm.mjs`). `npm test` (`scripts/test.mjs`, options at its top) gives every
+file a private copy of that kernel (or of `PKM_KERNEL_BIN` / `PKM_KERNEL`), a temp folder of its own and at most 10 minutes. How tests
+are written and run: `AGENTS.md`. PKM's own
 integration and UI tests install these suites from a built checkout of this repository (`PKM_OFFICIAL_PLUGINS`).
 
 The SDK is vendored (`vendor/pkm-sdk.tgz`, built with `npm pack` in PKM's `framework/sdk`; it carries the UI kit for

@@ -5,13 +5,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
 import { createPlugin } from "../dist/index.js";
 import { act, bin, manifest, setup, skip } from "./support/session.mjs";
 import { elementId, fakeModel, stdioLink } from "./support/sim.mjs";
 
+// Each has a helper, a fake desktop and a host of its own, and mostly waits: sixteen run side by side.
+describe("a task on the fake desktop", { concurrency: 16 }, () => {
 test("a granted task replies by mail; the send waits for the countdown; frames are memory-only and records are text", { skip }, async t => {
   const env = await setup(t, [
     () => act("Open Outlook", [{ type: "focus_app", app: "outlook" }]),
@@ -408,4 +410,5 @@ for (const refuses of [false, true]) test(`panel session: ${refuses ? "older hel
   const count = panels.length;
   await new Promise(r => setTimeout(r, 250));
   assert.equal(panels.length, count);
+});
 });

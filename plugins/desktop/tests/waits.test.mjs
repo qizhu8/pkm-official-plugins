@@ -1,7 +1,7 @@
 // The user uses the computer while PKM works on it: PKM waits and goes on by itself, looks again before it does, and does
 // an allowed step at most once. Real helper on the fake desktop, scripted model.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { act, setup, skip } from "./support/session.mjs";
 import { elementId } from "./support/sim.mjs";
 
@@ -28,6 +28,8 @@ async function works(t, script, options = {}) {
 const busy = x => x.state === "paused" && x.banner?.auto === true;
 const forever = Array(200).fill(wastes);
 
+// Each has a helper, a fake desktop and a host of its own, and mostly waits: sixteen run side by side.
+describe("the user uses the computer meanwhile", { concurrency: 16 }, () => {
 test("the card says it in one line; PKM waits while the mouse moves and goes on by itself", { skip }, async t => {
   const env = await works(t, forever);
   assert.ok(env.grant.rows.some(r => r.text === "Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops."));
@@ -170,4 +172,5 @@ test("\"Continue by itself\" off: it goes on only after Resume", { skip }, async
   await env.control("resume");
   assert.equal((await env.now()).state, "running");
   await env.control("stop");
+});
 });

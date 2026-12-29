@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm test --workspaces --if-present",
+    "test": "node scripts/test.mjs",
     "catalog": "pkm-plugin catalog build . && pkm-plugin catalog verify .",
     "check": "node scripts/check.mjs"
   },
