@@ -48,10 +48,15 @@ async function open(t) {
   await job("allow", { by: "user:click" });
   const focus = await eyes.evaluate(own, "document.hasFocus()"), opened = await job("open", { window: w.windowId, url: `http://${site}/`, where: "window", place: { x: 620, y: 0, width: 640, height: 700, scale: 1 } });
   assert.equal(opened.status, "ok", JSON.stringify(opened));
+  const start = async (id, more = {}) => {
+    await k.call("tools.call", { name: "pkm.desktop/begin", arguments: { job: id, title: "Upload", windows: [w.windowId], sites: [site], folders: [] } });
+    await desktop("job", { method: "allow", params: { job: id, by: "user:click" } });
+    return desktop("job", { method: "open", params: { job: id, window: w.windowId, url: `http://${site}/`, where: "window", ...more } });
+  };
   const { tab } = opened, before = focus, el = async name => { const s = await job("see", { tab }); assert.equal(s.status, "ok", JSON.stringify(s)); return s.elements.find(e => e.name === name) ?? assert.fail(`${name}: ${JSON.stringify(s.elements)}`); };
   const act = async (name, a) => job("do", { tab, actions: [{ type: "click", ...a, ref: (await el(name)).ref }] });
   const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await new Promise(r => setTimeout(r, 300)); photo(display, path.join(shots, `${name}.png`)); } };
-  return { rb, job, w, own, tab, opened, eyes, el, act, shot, heard: async () => (await desktop("heard", {})).heard.map(h => h[1]), page: e => eyes.evaluate(tab, e), kept: before && await eyes.evaluate(own, "document.hasFocus()"), focused: () => eyes.evaluate(own, "document.hasFocus()") };
+  return { rb, job, start, w, own, tab, opened, eyes, el, act, shot, heard: async () => (await desktop("heard", {})).heard.map(h => h[1]), page: e => eyes.evaluate(tab, e), kept: before && await eyes.evaluate(own, "document.hasFocus()"), focused: () => eyes.evaluate(own, "document.hasFocus()") };
 }
 
 test("a job in a window of its own: in sight beside the user's, whose page keeps the focus; what the page tries to open is said", options, async t => {
@@ -176,4 +181,31 @@ test("something is wrong on the page: the value that belongs to the words, a red
   assert.deepEqual([shown.front, shown.minimized], [false, !!process.env.PKM_TEST_WM], "(without a window manager nothing can be minimized)");
   await new Promise(r => setTimeout(r, 200));
   assert.equal(await p.focused(), p.kept);
+});
+
+test("one tab for a job and the next one on that site; what the user does himself there is told", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  const { job, tab } = p, count = async () => (await p.rb("state")).windows[0].tabs.length;
+  assert.equal((await job("open", { window: p.w.windowId, url: `${await p.page("location.origin")}/?row=2`, where: "window" })).tab, tab, "every row");
+  // The user presses Submit himself.
+  await p.act("Name", { type: "fill", text: "Ada" });
+  await p.eyes.press(tab, await p.page("(b => ({ x: b.x + 9, y: b.y + 9 }))(document.querySelectorAll('form button')[1].getBoundingClientRect())"));
+  await until(async () => (await p.heard()).some(h => h.pressed?.label === "Submit" && h.pressed.kind === "submit"), "he pressed it");
+  assert.equal((await job("renew", { ms: 60_000 })).tabs[0].pressed.label, "Submit");
+  assert.equal((await job("resume", { tab })).pressed.label, "Submit");
+  assert.equal((await job("resume", { tab })).pressed, undefined);
+  // Stopped with something filled in by the job: the next one goes on in that tab.
+  await p.act("Name", { type: "fill", text: "Half" });
+  await job("end", { keepTabs: true });
+  const next = await p.start("j2");
+  assert.deepEqual([next.tab, next.reused, await count()], [tab, true, 2]);
+  assert.equal(await p.page("n.value"), "");
+  await p.job("end", { job: "j2" });
+  // The user wrote something there since: it is his.
+  await p.page("n.focus()");
+  await p.eyes.send("Input.insertText", { text: "mine" }, await p.eyes.session(tab));
+  const other = await p.start("j3");
+  assert.deepEqual([other.status, other.tab !== tab, other.reused, await count()], ["ok", true, undefined, 3]);
+  assert.equal(await p.page("n.value"), "mine");
 });

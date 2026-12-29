@@ -121,7 +121,7 @@ test("whose the tab is: the user's click or key, a hidden tab, a sign-in page, a
   assert.deepEqual([await slow, await job("see", { tab })], [{ status: "hidden" }, { status: "hidden" }]);
   await p.rb("tab.hide", { window: p.w.windowId, tab, on: false });
   assert.equal((await job("see", { tab })).status, "ok");
-  assert.deepEqual((await p.heard("job")).map(h => h.state), ["user", "ok", "user", "ok", "hidden", "ok"]);
+  assert.deepEqual((await p.heard("job")).filter(h => !h.pressed).map(h => h.state), ["user", "ok", "user", "ok", "hidden", "ok"]);
 
   await job("open", { window: p.w.windowId, url: p.url("/login") });
   assert.deepEqual(await job("see", { tab }), { status: "handoff", kind: "login" });
