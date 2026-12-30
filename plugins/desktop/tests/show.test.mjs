@@ -79,7 +79,9 @@ test("nothing outside of the window, nothing secret, nothing before the start or
   assert.deepEqual(await e.says(id), ["Click “Sign in…” → “Sign in” opens", "Type “anna” into “User” in “Sign in”", "Enter “Password” in “Sign in” yourself", "Click “Sign in” in “Sign in” → “Sign in” closes, “Signed in as anna” appears", "Turn “Show price” on"]);
   const all = [kept(e.folder(id)), JSON.stringify(e.host.published), JSON.stringify(voice.state.asked), JSON.stringify(e.host.logs), JSON.stringify(e.told.filter(x => x.event?.startsWith("show.")))];
   for (const text of all) assert.doesNotMatch(text, /OUTSIDE|HUNTER22|Coffee|Pantry|stock\.exe/);
-  assert.doesNotMatch(all[0], /PAUSED|SPOKEN/); assert.doesNotMatch(all[4], /PAUSED(?!.*show\.look)/);
+  assert.doesNotMatch(all[0], /PAUSED|SPOKEN/); const from = e.told.findIndex(x => x.event === "show.button" && x.do === "pause"), to = e.told.findIndex(x => x.event === "show.button" && x.do === "resume");
+  assert.deepEqual([to > from, e.told.slice(from + 1, to).filter(x => x.event?.startsWith("show."))], [true, []], "in a pause the helper says nothing at all");
+  for (const text of all.slice(1, 4)) assert.doesNotMatch(text, /PAUSED|SPOKEN|BEFORE/);
   assert.equal(r.steps.some(s => /BEFORE/.test(JSON.stringify(s.do))), false);
   assert.equal((fs.statSync(e.folder(id)).mode & 0o777).toString(8), "700"); assert.equal((fs.statSync(path.join(e.folder(id), "recording.json")).mode & 0o777).toString(8), "600");
   assert.deepEqual(fs.readdirSync(e.folder(id)), ["recording.json"], "no picture where everything has a name");

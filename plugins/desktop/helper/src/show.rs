@@ -22,6 +22,8 @@ pub trait Stage: Send {
 #[derive(Default)]
 pub struct Stand {
     pub on: AtomicBool,
+    /// He paused or stopped: nothing that comes from now on is taken, whatever is being read at this moment.
+    still: AtomicBool,
     to: Mutex<Option<mpsc::Sender<(u64, Got)>>>,
     rec: Mutex<Option<Show>>,
     bar: Mutex<Value>,
@@ -33,7 +35,7 @@ pub trait Mic: Send {}
 
 /// From the thread that watches the user's mouse and keyboard. It never waits.
 pub fn input(shared: &Shared, got: Got) {
-    if shared.show.on.load(Ordering::SeqCst) {
+    if shared.show.on.load(Ordering::SeqCst) && !shared.show.still.load(Ordering::SeqCst) {
         if let Some(to) = lock(&shared.show.to).as_ref() {
             let _ = to.send((now_ms(), got));
         }
@@ -43,9 +45,11 @@ pub fn input(shared: &Shared, got: Got) {
 /// A button of the bar, or F8. What stops something does so here, at once; the plugin hears of it.
 pub fn button(shared: &Shared, what: &str) {
     if !shared.show.on.load(Ordering::SeqCst) { return; }
-    let paused = lock(&shared.show.rec).as_ref().is_some_and(|s| s.paused);
-    let what = if what == "pause" && paused { "resume" } else { what };
-    if what == "pause" || what == "stop" { *lock(&shared.show.mic) = None; }
+    let what = if what == "pause" && shared.show.still.load(Ordering::SeqCst) { "resume" } else { what };
+    if what == "pause" || what == "stop" {
+        shared.show.still.store(true, Ordering::SeqCst);
+        *lock(&shared.show.mic) = None;
+    }
     if what == "pause" || what == "resume" { pause(shared, what == "pause"); }
     shared.emit(json!({ "event": "show.button", "do": what }));
 }
@@ -53,6 +57,7 @@ pub fn button(shared: &Shared, what: &str) {
 fn pause(shared: &Shared, on: bool) {
     // What he did until now is still recorded.
     with(shared, |s, d, out| s.pause(d, on, now_ms(), out));
+    shared.show.still.store(on, Ordering::SeqCst);
 }
 
 fn with(shared: &Shared, f: impl FnOnce(&mut Show, &mut dyn Desktop, &mut Vec<Value>)) {
@@ -145,6 +150,8 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
             if lock(&shared.show.rec).is_some() { return Err("busy: something is recorded already".into()); }
             if let Some(why) = &shared.unwatched { return Err(format!("unwatched: {why}")); }
             let window = p["window"].as_i64().ok_or("which window?")? as isize;
+            // In front first: only then PKM's own windows come.
+            if p["raise"] != false && lock(&shared.desktop).front().is_none_or(|f| f.id != window) { let _ = lock(&shared.desktop).raise(window); }
             let mut stage = stage(shared)?;
             *lock(&shared.show.bar) = p["bar"].clone();
             let (at, about, said) = {
@@ -152,7 +159,6 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
                 let at = d.pieces().iter().find(|x| x.id == window).map(|x| x.rect);
                 // He sees it before anything is recorded.
                 stage.show(at, true, &p["bar"])?;
-                if p["raise"] != false { let _ = d.raise(window); }
                 let (mut s, said) = Show::begin(d.as_mut(), window, now_ms())?;
                 s.own = stage.areas();
                 let about = said["pid"].as_u64().and_then(|pid| d.about(pid as u32));
@@ -161,6 +167,7 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
             };
             let (tx, rx) = mpsc::channel();
             *lock(&shared.show.to) = Some(tx);
+            shared.show.still.store(false, Ordering::SeqCst);
             shared.show.on.store(true, Ordering::SeqCst);
             let me = shared.clone();
             std::thread::spawn(move || {
@@ -172,7 +179,7 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
             Ok(json!({ "app": said["app"], "title": said["title"], "about": about, "at": at, "look": said["look"] }))
         }
         "bar" => { *lock(&shared.show.bar) = p["bar"].clone(); Ok(json!({})) }
-        "pause" => { if p["on"] != false { *lock(&shared.show.mic) = None; } pause(shared, p["on"] != false); Ok(json!({})) }
+        "pause" => { if p["on"] != false { shared.show.still.store(true, Ordering::SeqCst); *lock(&shared.show.mic) = None; } pause(shared, p["on"] != false); Ok(json!({})) }
         "mic" => {
             // Off before a new one is on.
             *lock(&shared.show.mic) = None;

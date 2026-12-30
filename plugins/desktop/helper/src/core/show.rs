@@ -275,6 +275,8 @@ impl Show {
             }
             Got::Key { vk, ctrl, alt, shift, win } => {
                 if matches!(vk, VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | 0x5C | VK_CAPITAL | 0xA0..=0xA5) { return; }
+                // F8 is his Pause.
+                if vk == VK_F1 + 7 && !ctrl && !alt && !shift && !win { return; }
                 if !d.front().is_some_and(|f| self.here(d, f.id)) { return self.elsewhere(out); }
                 // AltGr is Ctrl and Alt together, and writes.
                 let short = win || ctrl != alt;
