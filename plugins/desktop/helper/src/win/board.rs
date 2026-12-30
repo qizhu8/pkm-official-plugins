@@ -5,7 +5,7 @@ use super::pick::{self, blit, Picked};
 use super::target::{font_for, inside, write, HEAD};
 use crate::core::art::{self, Pic};
 use crate::core::easel::{Easel, Ink, Tool};
-use crate::core::{picture, report, Point, Rect};
+use crate::core::{photo, picture, report, Point, Rect};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use windows::core::{w, PCWSTR};
@@ -46,6 +46,8 @@ struct Easels {
     chose: bool,
 }
 static EASELS: Mutex<Option<Easels>> = Mutex::new(None);
+/// The photo of the self-test and what was drawn of it, for its result.
+static KEPT: Mutex<Option<(Pic, Pic)>> = Mutex::new(None);
 
 pub fn active() -> bool {
     report::lock(&EASELS).is_some()
@@ -95,6 +97,23 @@ pub fn answer(hwnd: HWND, ask: &Value) -> Option<Value> {
                 json!({ "state": "there", "black": black, "size": size })
             }
         },
+        "photo" => {
+            match (photo::photo(n("seed") as u64), report::lock(&EASELS).as_mut()) {
+                (Ok(pic), Some(e)) => e.whole = Some(pic),
+                (Err(e), _) => return Some(json!({ "error": e })),
+                _ => return None,
+            }
+            json!({})
+        }
+        "keep" => {
+            let e = report::lock(&EASELS).take();
+            *report::lock(&KEPT) = e.and_then(|mut e| {
+                let b = e.boards.first_mut()?.0.take()?;
+                Some((e.shown?, Pic::new(b.board.width as usize, b.board.height as usize, b.paper)))
+            });
+            again();
+            json!({})
+        }
         "cells" => {
             let mut all = report::lock(&EASELS);
             let e = all.as_mut()?;
@@ -310,6 +329,20 @@ fn palette(hwnd: HWND, dc: HDC, e: &Easels) {
                 fill(Rect { x: c.x + s, y: c.y, width: (s / 3).max(2), height: s + s / 2 }, COLORREF(0x00c0_5a10));
             }
         }
+    }
+}
+
+/// The photo and its drawing beside each other, both as large as there is room for in `at`.
+pub fn paint_kept(dc: HDC, at: Rect) {
+    let kept = report::lock(&KEPT);
+    let Some((photo, drawn)) = kept.as_ref() else { return };
+    let gap = at.width / 60;
+    let by = (((at.width - gap) / 2) as f64 / photo.w as f64).min(at.height as f64 / photo.h as f64);
+    let (w, h) = (((photo.w as f64 * by) as i32).max(1), ((photo.h as f64 * by) as i32).max(1));
+    for (i, p) in [photo, drawn].into_iter().enumerate() {
+        let small = p.scaled(w as usize, h as usize);
+        let r = Rect { x: at.x + i as i32 * (w + gap), y: at.y + (at.height - h) / 2, width: w, height: h };
+        show(dc, r, whole(r), &|k| small.px[k]);
     }
 }
 

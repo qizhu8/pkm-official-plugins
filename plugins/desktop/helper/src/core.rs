@@ -29,6 +29,7 @@ pub mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod panel;
 pub mod paper;
+pub mod photo;
 pub mod picture;
 pub mod pieces;
 pub mod placement;
