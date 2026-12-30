@@ -34,7 +34,7 @@ import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
 import { Loop } from "./loop.js";
 import { copyOf, Explorer, modes, type Mode } from "./explore.js";
-import { forget as forgetLearned, functionText, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
+import { forget as forgetLearned, functionText, groups, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods, type Hands } from "./show/index.js";
 import { filled, type Node, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
@@ -1003,7 +1003,7 @@ export function createPlugin(options: Options = {}) {
           pageOnly(info);
           const s = learning?.session;
           return { possible: possibleHere(), modes: modes(), session: s ? { ...s, log: undefined, limit: s.limit / 1e9, spent: s.spent / 1e9 } : null,
-            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
+            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
         },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
         "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },

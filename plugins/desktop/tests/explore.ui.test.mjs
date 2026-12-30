@@ -27,7 +27,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await e.fits();
   await view.locator("#learn-stop").click();
   assert.equal((await e.calls("learn\\.stop", 1)).length, 1);
-  await page.evaluate(m => { Object.assign(learn.session, { state: "done" }); learn.manuals = [m]; event("desktop.learn.changed"); }, { app: "mspaint", name: "Paint", version: "11.2", about: "A program to draw.", at: 1, cautions: [], functions: [FN("draw/line", "Draw a free line", "画自由线条", "Draw", "proven"), FN("draw/crop", "Crop", "裁剪", "Draw", "absent")] });
+  await page.evaluate(m => { Object.assign(learn.session, { state: "done" }); learn.manuals = [m]; event("desktop.learn.changed"); }, { app: "mspaint", name: "Paint", version: "11.2", about: "A program to draw.", places: [{ name: "Tools", menu: false, names: ["Pencil", "Eraser", "Fill"] }, { name: "File", menu: true, names: ["New", "Open"] }], at: 1, cautions: [], functions: [FN("draw/line", "Draw a free line", "画自由线条", "Draw", "proven"), FN("draw/crop", "Crop", "裁剪", "Draw", "absent")] });
   await view.locator("#learn-copy").click();
   await page.waitForFunction(() => copied.includes("all of it"));
   const book = view.locator("#learn-manuals details").first();
