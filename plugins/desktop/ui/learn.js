@@ -14,7 +14,7 @@
   }
   async function refresh() { try { state = await call("learn.get"); } catch { state = null; } render(); }
   Chooser.mount($("learn-app"));
-  // "With me" is show.js.
+  // "I'll show it" is show.js.
   $("learn-form").onsubmit = async event => {
     event.preventDefault();
     if (!$("learn-limit").reportValidity()) return;

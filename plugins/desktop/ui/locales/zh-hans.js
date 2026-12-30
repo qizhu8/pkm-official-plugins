@@ -342,6 +342,7 @@ PKM.i18n.register("zh-hans", {
   "dc.show.lesson.unclear": "还没明白",
   "dc.show.lesson.skipped": "跳过了",
   "dc.show.lesson.nobody": "还没人会：PKM 去别处找",
+  "dc.tree.unit": "credits 以内",
   "dc.state.needs-grant": "等你允许",
   "dc.state.running": "正在做",
   "dc.state.waits": "你在用电脑，PKM 先等着",

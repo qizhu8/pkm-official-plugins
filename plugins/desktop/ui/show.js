@@ -1,4 +1,4 @@
-// "With me": he shows PKM how something is done in a program and talks. While he does it, the steps as PKM understood them; afterwards the same to
+// "I'll show it": he shows PKM how something is done in a program and talks. While he does it, the steps as PKM understood them; afterwards the same to
 // read through, and what of it goes into the user manual. The plugin records and keeps all of it (`pkm.desktop.record`).
 (() => {
   const t = (key, vars) => PKM.t(key, vars), rec = (method, args = {}) => PKM.capability("pkm.desktop.record", method, { lang: document.documentElement.lang || "en", ...args });
@@ -55,7 +55,7 @@
     return el("section", { className: "dc-lines" }, el("p", { textContent: t("dc.show.which") }), rows.length ? el("ul", { className: "dc-list" }, ...rows) : el("p", { className: "pkm-muted", textContent: t("dc.show.none") }),
       small("close", "dc.show.cancel", () => { windows = null; wants = null; }));
   }
-  /** From "With me": the window of his program; with several he picks one. */
+  /** From "I'll show it": the window of his program; with several he picks one. */
   async function withMe() {
     const p = await host.program();
     if (!p) return;
@@ -197,7 +197,7 @@
   let soon = null;
   PKM.events(["desktop.show.changed", "desktop.learn.changed"], () => { soon ??= setTimeout(() => { soon = null; if (host) void refresh(); }, 250); });
   addEventListener("pkm:locale", () => void (host && refresh()));
-  /** `button`: "With me"; `program()`: which one he wrote; `changed(possible)`: whether it can be done on this computer; `busy(on)`: he is at it; `opens(id)`: this one is open now, or none. */
+  /** `button`: "I'll show it"; `program()`: which one he wrote; `changed(possible)`: whether it can be done on this computer; `busy(on)`: he is at it; `opens(id)`: this one is open now, or none. */
   window.WithMe = { mount(at, options) { host = { at, ...options }; host.button.onclick = () => during(host.button, withMe); void refresh(); }, refresh: () => host && refresh(),
     /** For the list at the side: what he showed, and the one that is open. */
     items: () => state?.possible === true ? list.slice(0, 30).map(r => ({ key: `rec:${r.id}`, icon: r.kept ? "pass" : "record", cls: r.kept ? "dc-ok" : "", title: r.title || r.program, meta: `${t("dc.show.steps", { n: r.steps })} · ${day(r.startedAt)}` })) : [],
