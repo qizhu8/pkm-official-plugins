@@ -252,6 +252,8 @@ export interface GrantAsk {
   apps?: string[];
   who?: string;
   model: string;
+  /** Copilot goes through VS Code, and could be used directly. */
+  direct?: boolean;
   /** Whoever asks does it itself. */
   hands?: boolean;
   settings: Pick<Settings, "grantMinutes" | "workMinutes" | "maxTokens" | "continueByItself"> & Partial<Pick<Settings, "maxCredits" | "maxPictures">>;
@@ -299,10 +301,10 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
     const { items, steps, learn, right } = ask.job, columns = Object.keys(items[0]?.values ?? {}).filter(k => k !== "name"), before = items.filter(i => i.earlier).length;
     return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [text(ask.goal.slice(0, 600)),
       { style: "table", columns: [fill(w.web.rows, { n: items.length }), ...columns], rows: items.map(i => [i.name, ...columns.map(c => i.values![c])]) }, ...(before ? [note(fill(w.web.earlier, { n: before }))] : []),
-      ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model }))] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
+      ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : [])] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
-    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })),
+    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
     note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, credits: settings.maxCredits ?? DEFAULTS.maxCredits, pictures: settings.maxPictures ?? DEFAULTS.maxPictures, tokens: number(settings.maxTokens, lang) })), ...mostLine(ask.most, lang).map(note)]),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
@@ -469,7 +471,7 @@ export class DesktopTask {
   private get who(): string | undefined { return this.record.asker ? shownName(this.record.asker) : this.around.who?.name; }
 
   /** Show the permission card on the screen and wait for the user's decision: the only question before it works. */
-  async requestGrant(model: string, source?: Source): Promise<boolean> {
+  async requestGrant(model: string, source?: Source, direct?: boolean): Promise<boolean> {
     const limit = this.record.apps ?? [], task = this.record.kind === "task";
     this.record.model = model;
     if (source) this.record.source = source;
@@ -477,7 +479,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps, ...this.shownLimits() };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, most: this.record.most, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, most: this.record.most, direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");

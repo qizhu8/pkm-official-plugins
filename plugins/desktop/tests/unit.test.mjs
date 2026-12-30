@@ -224,19 +224,23 @@ test("the head of the list: what it cost of how much, the real model, the pictur
   assert.match(head({ usage: { ...usage, creditCalls: 0, copilotNanoAiu: undefined }, limits, source: { copilot: false, name: "Azure", model: "GPT-5", routed: false } }, 0, "en"), /^90,900 of 200,000 tokens · GPT-5/);
 });
 
-test("by default a model with a name is used, not one that picks another for each call; without a price nobody guesses", () => {
-  const m = (id, more = {}) => ({ id, label: id, capabilities: { vision: true, tools: true }, ...more }), auto = m("auto", { routed: true });
-  assert.equal(bestModel([auto, m("good", { pricing: { tier: "metered", inputPerMillion: 2 } })]).id, "good");
-  assert.equal(bestModel([auto, m("dear-perhaps")]).id, "auto");
+test("by default a small model with a name is used, from Copilot directly; Auto only when the user chose it", () => {
+  const m = (id, more = {}) => ({ id, label: id, capabilities: { vision: true, tools: true }, ...more }), auto = m("auto", { routed: true }), price = n => ({ pricing: { tier: "metered", inputPerMillion: n } });
+  assert.equal(bestModel([auto, m("cheap", price(0.1)), m("claude-haiku-5.5", price(1)), m("gpt-6-luna", price(0.7))]).id, "gpt-6-luna");
   assert.equal(bestModel([auto, m("dear-perhaps"), m("some-mini")]).id, "some-mini", "VS Code tells no prices");
-  assert.equal(bestModel([auto]).id, "auto");
+  assert.equal(bestModel([auto, m("dear-perhaps")]).id, "dear-perhaps");
+  assert.equal(bestModel([auto]), null);
+  const source = (provider, models, reason = null) => ({ provider, label: provider, model: reason ? null : bestModel(models), reason, models });
+  const code = source("pkm.model-vscode-lm", [m("vscode:copilot:claude-haiku-5.5")]);
+  assert.deepEqual([chooseModel([source("pkm.model-copilot", [m("gpt-6-luna")]), code], "").direct, chooseModel([source("pkm.model-copilot", [], "you are not signed in there"), code], "").direct], [undefined, true]);
+  assert.equal(chooseModel([source("pkm.model-copilot", [auto], "only Auto")], "pkm.model-copilot/auto").model, "auto", "chosen by the user");
 });
 
 test("the model that answered is named only when the source says it", () => {
   const model = (id, label, more = {}) => ({ id, label, contextWindow: 1, maxOutputTokens: 1, status: "active", capabilities: { tools: true, vision: true, reasoning: null }, pricing: { tier: "unknown" }, ...more });
   const source = (provider, models) => ({ provider, label: "VS Code models", model: models[0], reason: null, models });
-  const code = chooseModel([source("pkm.model-vscode-lm", [model("vscode:copilot:auto", "Auto · copilot", { routed: true })])], "");
-  assert.deepEqual([code.label, code.source], ["Auto · copilot (VS Code models)", { copilot: true, name: "GitHub Copilot", model: "Auto", routed: true }]);
+  const code = chooseModel([source("pkm.model-vscode-lm", [model("vscode:copilot:auto", "Auto · copilot", { routed: true })])], "pkm.model-vscode-lm/vscode:copilot:auto");
+  assert.deepEqual([code.label, code.source], ["Auto · copilot", { copilot: true, name: "GitHub Copilot", model: "Auto", routed: true }]);
   assert.equal(answeredBy(code, "vscode:copilot:auto"), undefined, "VS Code gives back what was asked for");
   const direct = chooseModel([source("pkm.model-copilot", [model("auto", "Auto", { routed: true }), model("gpt-6.1-terra", "GPT-6.1 Terra")])], "");
   assert.deepEqual([answeredBy(direct, "gpt-6.1-terra"), answeredBy(direct, "new-one"), answeredBy(direct, "auto"), answeredBy(direct, undefined)], ["GPT-6.1 Terra", "new-one", undefined, undefined]);

@@ -321,7 +321,7 @@ Each step is one call of the model. The task list, the last card and PKM Chat's 
 GitHub Copilot reported for the calls, and the model (*1.24 credits · GitHub Copilot, Auto*). Calls, pictures, tokens and the share of
 the task's limit are in the details of PKM Chat's card and in `desktop_task_status`. Nothing is guessed: if Copilot reports credits for only
 some calls it says *at least*, for none *Credits not reported*. Models that are not billed through Copilot show their tokens. With *Auto*
-the model is named only if Copilot says which one answered; through VS Code it does not, so a model with a name is taken where its price is known or it is a small one. The limit is 200,000 tokens per task; the
+the model is named only if Copilot says which one answered; through VS Code it does not. The limit is 200,000 tokens per task; the
 model is told at 80 %. Tasks replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
 width × height / 750; `tests/cost.test.mjs`; the windows are modelled after real ones):
 
@@ -352,7 +352,8 @@ A call takes a few seconds, so fewer calls are what makes it faster:
 `desktop_task_status` says where the time went (`usage.seconds`: model, look, act).
 
 What is repeated comes first and unchanged, so most providers charge less for it. Without a choice in Settings the plugin
-takes the cheapest good model of your source that can see pictures. PKM's own usage figures count only PKM Chat's messages;
+takes a small model with a name that can see pictures (Claude Haiku or GPT Luna where offered, else the cheapest good one), from Copilot directly when you are
+signed in there, else through VS Code; the card then says so. Auto is used only when you choose it. PKM's own usage figures count only PKM Chat's messages;
 there is no place for a plugin's in them yet.
 
 ## How it works

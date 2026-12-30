@@ -982,9 +982,9 @@
       },
       {
         "key": "model",
-        "title": "Model for desktop tasks (provider/model id); empty: the cheapest good one that can see images, from Copilot through VS Code if it is there",
+        "title": "Model for desktop tasks (provider/model id); empty: a small one with a name that can see images, from Copilot directly if you are signed in there",
         "titles": {
-          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：选能看图且最便宜的合适模型，优先通过 VS Code 使用 Copilot"
+          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：选一个能看图、有明确名称的小模型；已登录 Copilot 时直接使用 Copilot"
         },
         "type": "string",
         "default": "",
@@ -1233,7 +1233,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "7dda50b56e843d0cb686261b296007d7a00227f33ab70894d3c4bd7f6e45747d",
-    "dist/index.js": "61d9e07426c95529519bf73ab21fdea7b670e01ca571144f961f7696d2a762be",
+    "dist/index.js": "c304d7e6bdd7044f1beb7b8867a0741d31281830c6bc171b4352493644425c94",
     "ui/app.js": "dcddc9a3ce3965d5b913c72bfb01b1ac5d88c83326020b19a0fb1fc5bcb2268d",
     "ui/index.html": "839435c7a308964273201e82e5b1fb8df3870b6166f38a3cc1f933519b2c70f5",
     "ui/locales/en.js": "c36cea854e3159d0954acebac7a7f9c1cc546744a60e375b8f042c86305bd5ac",

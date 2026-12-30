@@ -275,7 +275,7 @@ export function createPlugin(options: Options = {}) {
     const task = await open(goal, s, choice.label, who, fromChat, again);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
+        if (await task.requestGrant(choice.label, choice.source, choice.direct)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -421,7 +421,7 @@ export function createPlugin(options: Options = {}) {
       }
       const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), task = await open(goal, s, choice.label, who, false, undefined, of);
       void (async () => {
-        try { if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, { way, keep }); } catch (error) { await task.end("failed", (error as Error).message); }
+        try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await runTask(ctx, task, choice, lang, { way, keep }); } catch (error) { await task.end("failed", (error as Error).message); }
       })();
       return task;
     },

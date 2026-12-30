@@ -32,9 +32,9 @@ import { TreeView, type Line } from "./tree.js";
 import { callUsage, estimateInput, type Source } from "./usage.js";
 
 /** `source`: for the user, what is billed and who picks the model; `names`: the source's models by id. */
-export interface ModelChoice { provider: string; model: string; label: string; source?: Source; names?: Record<string, string> }
+export interface ModelChoice { provider: string; model: string; label: string; source?: Source; names?: Record<string, string>; /** Copilot could be used directly, once the user signs in there. */ direct?: boolean }
 
-const KIND_ORDER = ["vscode-lm", "copilot", "openai-compatible", "azure-openai", "other"];
+const KIND_ORDER = ["copilot", "vscode-lm", "openai-compatible", "azure-openai", "other"];
 
 /** A model source, and why desktop tasks cannot use it (null: they can, with `model`). */
 export interface ModelSource { provider: string; label: string; model: ModelInfo | null; reason: string | null; models: ModelInfo[] }
@@ -52,14 +52,17 @@ function price(m: ModelInfo): number {
 const tiny = (m: ModelInfo) => /nano|lite|tiny/i.test(`${m.id} ${m.label}`);
 /** Named as a small one: of models without a price these are taken first (VS Code tells no prices). */
 const small = (m: ModelInfo) => !tiny(m) && /mini|flash|haiku|small/i.test(`${m.id} ${m.label}`);
-/** One that picks another for each call does not say which: a model with a name and a known price comes first. */
+/** One that picks another for each call does not say which: it is used only when the user chose it. */
 const routes = (m: ModelInfo) => m.routed === true || /(^|:)auto$/i.test(m.id);
-const auto = (m: ModelInfo, all: ModelInfo[]) => Number(routes(m) && all.some(x => sees(x) && !routes(x) && !tiny(x) && (price(x) < Infinity || small(x))));
-/** The cheapest one that is good enough; without prices the source's own order. */
-export const bestModel = (models: ModelInfo[]) => models.filter(sees).map((m, i) => ({ m, i })).sort((a, b) => auto(a.m, models) - auto(b.m, models) || Number(tiny(a.m)) - Number(tiny(b.m)) || (price(a.m) === price(b.m) ? price(a.m) === Infinity ? Number(small(b.m)) - Number(small(a.m)) : 0 : price(a.m) - price(b.m)) || a.i - b.i)[0]?.m ?? null;
+/** Read 15 of 15 pictures right at about 2 s and 0.01 credits each (2026-12-30); then their families; then the others. */
+const rank = (m: ModelInfo) => /claude-haiku-5\.5$|gpt-6-luna$/i.test(m.id) ? 0 : /haiku|luna/i.test(m.id) ? 1 : tiny(m) ? 3 : 2;
+/** The cheapest one that is good enough; without prices a small one, then the source's own order. */
+export const bestModel = (models: ModelInfo[]) => models.filter(m => sees(m) && !routes(m)).map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m)
+  || (price(a.m) === price(b.m) ? price(a.m) === Infinity ? Number(small(b.m)) - Number(small(a.m)) : 0 : price(a.m) - price(b.m)) || a.i - b.i)[0]?.m ?? null;
 
 /** Copilot's models come through its own source or through VS Code (`vscode:copilot:…`, whose names end with the vendor). */
-const viaCopilot = (provider: string, id: string) => provider === "pkm.model-copilot" || /^vscode:copilot:/i.test(id);
+const DIRECT = "pkm.model-copilot";
+const viaCopilot = (provider: string, id: string) => provider === DIRECT || /^vscode:copilot:/i.test(id);
 const nameOf = (m: ModelInfo) => (m.label || m.id).replace(/ · copilot$/i, "");
 function chosen(s: ModelSource, m: ModelInfo, label: string): ModelChoice {
   const copilot = viaCopilot(s.provider, m.id);
@@ -90,7 +93,8 @@ export async function modelSources(ctx: PluginContext): Promise<ModelSource[]> {
       : about?.auth === "missing" ? "you are not signed in there, or its key is not set"
       : !list?.ok ? `its models cannot be listed: ${short(list?.error ?? "no answer")}`
       : !models.length ? `offers no models${about?.configured ? "" : " (not set up)"}`
-      : models.some(sees) ? null
+      : models.some(m => sees(m) && !routes(m)) ? null
+      : models.some(sees) ? "it offers only Auto, which does not say which model answers; choose it in Settings if you want it"
       : models.some(m => m.capabilities?.vision) ? "its models that see images cannot use tools"
       : models.length === 1 ? "its only model cannot see images" : `none of its ${models.length} models can see images`;
     return { kind: order(about?.kind ?? "other"), source: { provider: d.provider, label: about?.label || d.provider, model: reason ? null : bestModel(models), reason, models } };
@@ -98,8 +102,8 @@ export async function modelSources(ctx: PluginContext): Promise<ModelSource[]> {
 }
 
 /**
- * The model for desktop tasks: the setting (`provider/model`) when it is offered and sees images; else Copilot through
- * VS Code (decision of 2026-12-22), then Copilot, then any other source with a model that sees images. Within a source the
+ * The model for desktop tasks: the setting (`provider/model`) when it is offered and sees images; else Copilot directly
+ * (decision of 2026-12-30), then through VS Code, then any other source with a model that sees images. Within a source the
  * cheapest one that is good enough, as far as it tells prices.
  */
 export function chooseModel(sources: ModelSource[], preferred: string): ModelChoice {
@@ -113,13 +117,13 @@ export function chooseModel(sources: ModelSource[], preferred: string): ModelCho
       throw new Error(`the model ${preferred} chosen for desktop tasks is not available (${why}); choose another in Settings › General › Desktop Control`);
     }
     if (!sees(model)) throw new Error(`the model ${preferred} cannot see images; desktop tasks need one that can`);
-    if (source.reason) throw new Error(`the model ${preferred} chosen for desktop tasks cannot be used: ${source.reason}`);
+    if (source.reason && !routes(model)) throw new Error(`the model ${preferred} chosen for desktop tasks cannot be used: ${source.reason}`);
     return chosen(source, model, model.label || id);
   }
   const first = sources.find(s => s.model);
-  if (first?.model) return chosen(first, first.model, `${first.model.label || first.model.id} (${first.label})`);
+  if (first?.model) return { ...chosen(first, first.model, `${first.model.label || first.model.id} (${first.label})`), ...(first.provider !== DIRECT && viaCopilot(first.provider, first.model.id) ? { direct: true } : {}) };
   throw new Error(`no model that can see images is available. ${sources.length ? sources.map(s => `${s.label}: ${s.reason}`).join("; ") : "No model source is installed or enabled"}. `
-    + "Open PKM in VS Code with GitHub Copilot, or add a model account that supports images");
+    + "Sign in to GitHub Copilot in Settings › Accounts, open PKM in VS Code with it, or add a model account that supports images");
 }
 
 export const SYSTEM = `You are PKM Desktop Control. You use the user's Windows computer with mouse and keyboard while they watch; they can take over at any time.

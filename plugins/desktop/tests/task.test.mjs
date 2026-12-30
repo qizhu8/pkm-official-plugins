@@ -277,6 +277,8 @@ test("only windows of the task are asked what is in them: other programs notice 
   assert.equal(code((await state(other)).asked).length, 1);
   assert.match(other.all()[1], /Terminal/);
   const said = apps => JSON.stringify(grantCard("en", { goal: "Look", model: "m", settings: { grantMinutes: 30, workMinutes: 30, maxTokens: 200_000 }, apps }).rows);
+  const via = direct => JSON.stringify(grantCard("en", { goal: "Look", model: "m", direct, settings: { grantMinutes: 30, workMinutes: 30, maxTokens: 200_000 } }).rows);
+  assert.ok(/through VS Code here.*Settings › Accounts/.test(via(true)) && !/VS Code/.test(via(undefined)));
   assert.match(said(["Code.exe"]), /reads what is in Code\.exe[^"]*screen reader[^"]*editor\.accessibilitySupport/);
   assert.doesNotMatch(said(["notepad.exe"]), /screen reader/);
 });

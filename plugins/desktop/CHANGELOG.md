@@ -18,8 +18,9 @@
 - Pictures an agent took are files on this computer; they are deleted after 3 days. Windows the task may not use are black in them.
 - **The list on your screen always shows what it costs**: at the top, however many steps come, stand the credits with their limit, the real name of
   the model, the pictures sent and the time. The task is one line (… shows all of it), old steps take one line, the buttons stay at the bottom.
-- **A named model by default.** Automatic choice does not say which model answered. Where a model with a known price, or a small one, is there,
-  Desktop Control takes that; else the list says that nobody told the model.
+- **A named, small model by default**, never Auto, which does not say which model answered: Claude Haiku or GPT Luna, about 2 seconds and 0.01
+  credits for a look in a test of 15 pictures each, all read right. From Copilot directly when you are signed in there (PKM 5.1.58, *Settings ›
+  Accounts*); through VS Code otherwise, and the card says so. A model you chose stays.
 - **It sees only the program's window.** What lies over the window is black in the picture, and without a window there is no picture. The whole
   screen only when the task cannot be done without it: then PKM asks you once, with the reason.
 - **Limits that hold**: after 20 credits or 40 pictures PKM asks you (*Settings*). A caller can give lower ones; these are never raised, the task
