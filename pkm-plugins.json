@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 65,
+  "sequence": 66,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.5",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "420de75b0fc4a1aca111f14d42c1ef6881c7b32638e4d0f6cf4bd950d797de3d",
+            "size": 409212,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.5.tgz"
+          },
+          "manifestSha256": "3d75b810c77cdb757595f1f04e90579e1c49206199bb11abf6cc36d4f86aab63",
+          "changelog": "- **The web as steps of a Recipe** (PKM 5.1.56 and later, page Automation): *Search the web* and *Read a web page*. The same question to you, once, and the same\n  limits as for agents.",
+          "publishedAt": "2026-12-30T01:55:23.562Z"
+        },
         {
           "version": "0.10.0-beta.4",
           "channel": "prerelease",
@@ -363,6 +381,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.2.2",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.90.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "b98256c0da26d87d2ede72ba7077bcdcac5690d48c1cb9ab1a855c1ec35eb179",
+            "size": 135436,
+            "path": "artifacts/pkm.research-map-1.2.2.tgz"
+          },
+          "manifestSha256": "4f0e3c133cb28f5127d02c460c1e8e6c90065e3d87f0b1a11224cf90091df366",
+          "changelog": "- The UI kit of this repository's SDK (1.103); no change in behaviour.",
+          "publishedAt": "2026-12-30T01:55:23.562Z"
+        },
+        {
           "version": "1.2.1",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -472,6 +507,23 @@
       "description": "Learns on this computer which retrieval results you use (opens, reads, citations, thumbs, judgments) and re-ranks L1 results (Exact + BM25, grep, dense) with a small residual model. New models are evaluated in shadow first; promotion and rollback in Settings › Retrieval learning. Data stays local; private folders are never learned from.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.1.5",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.54.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "ab529e73556c691bd6e67d778dfa872e298a2138da7cd9a47ff4035c2d6c1aeb",
+            "size": 133255,
+            "path": "artifacts/pkm.retrieval-adaptive-1.1.5.tgz"
+          },
+          "manifestSha256": "634bde5ece8e21eb3799973eae45e41051c888cba9a122c821464801f7ae35d5",
+          "changelog": "- The UI kit of this repository's SDK (1.103); no change in behaviour.",
+          "publishedAt": "2026-12-30T01:55:23.562Z"
+        },
         {
           "version": "1.1.4",
           "minKernel": "0.1.0",
@@ -583,6 +635,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.3.4",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "4f95249ed50f611a147563673a2f09eb66070834951d67bb27585cf8cd41d193",
+            "size": 189488,
+            "path": "artifacts/pkm.retrieval-dense-1.3.4.tgz"
+          },
+          "manifestSha256": "b620dc026731da3786445d5c0cfaa86c8412059d9da7f18c4f862fe87c1ac0d9",
+          "changelog": "- The UI kit of this repository's SDK (1.103); no change in behaviour.",
+          "publishedAt": "2026-12-30T01:55:23.562Z"
+        },
+        {
           "version": "1.3.3",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -624,6 +693,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.1",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "b077faba622e8a8ec9d7b22d8fae577aebbc9ab65f6b30f19df0c99094568709",
+            "size": 1191815,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.1.tgz"
+          },
+          "manifestSha256": "f8a595205951e9ab260b1648ce889be2980ce686b12e5058bc06cdb6d0dc9c73",
+          "changelog": "- **Does the rows of PKM's Jobs** (with the PKM that has them). A Job gives a table and, when it was learned already, the way; Desktop Control does\n  one row at a time in Real Browser, with the same proof as before: *done* only when the page says so for this very row, else the job asks you.\n- **PKM may end in the middle, also twice**: what was done is written down before the next row begins, what was just being sent is looked up in\n  the tool's own list. No row is done twice, and neither the first row nor your *OK for the rest of this job* is asked for again.\n- **One place asks**: the job. The card beside the page asks the same question only while the page shows it, and goes when you answered there.\n  A task that ended with PKM no longer looks as if it still waited for you.\n- A job you stop in a row that was not sent says that the row is open, not *to check*.\n- What Desktop Control remembers of jobs has a page with a delete button. The helper no longer contains paths of the computer it was built on.\n- **Saves one file for each row** (with Real Browser 0.10), as a table job and as a Job: *a menu entry, a dialog with options, a file*.\n  - Before it begins it asks you **every time** for the folder and the file names: a pattern such as `{name}_{date}.tsv`, with the first three\n    names as they will be. A Job asks this itself.\n  - The options of the dialog are shown to you at the first row; your OK is for all rows with the same options. Others are asked about.\n  - **Nothing is overwritten**: what is there stays, the new one gets *(2)*, and the row says so. Files that are there can be left out.\n  - A row is done only when its file is complete at its place, with its size and number of lines. *To check*: an empty file, a web page\n    instead of it, one much smaller than the others, with other content than the number of lines the page tells, or the same as another row's.\n    A download that breaks off is begun again, twice at most. In the end it is looked whether all files are still there.\n  - **Nothing in the tool is changed**: *Mark as completed*, *Disable*, *Delete* and the like are not pressed in such a job, whoever asks for it.\n  - `desktop_task`: `job.save {folder, names}` (suggestions only), step `download`.",
+          "publishedAt": "2026-12-30T01:55:23.562Z"
+        },
         {
           "version": "0.6.0-beta.8",
           "channel": "prerelease",
@@ -667,6 +754,23 @@
       "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.4.3",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.84.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "3aaf4689c80140471e9e851ea76c33b08f9eaf828d3df10341ab2af07c968045",
+            "size": 183146,
+            "path": "artifacts/pkm.phone-notify-0.4.3.tgz"
+          },
+          "manifestSha256": "a9368907736f15cf099de014851b0a2af5faf4913d615ea8da279815481abb8e",
+          "changelog": "- **A push as a step of a Recipe** (PKM 5.1.56 and later, page Automation): *Notify my phone*. Only ever to your own phone.",
+          "publishedAt": "2026-12-30T01:55:23.562Z"
+        },
         {
           "version": "0.4.2",
           "minKernel": "0.1.0",
@@ -1319,6 +1423,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.7",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.5"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.5"
+        },
+        {
           "version": "1.13.0-beta.6",
           "channel": "prerelease",
           "plugins": {
@@ -1465,6 +1577,13 @@
       "description": "Research tools for Knowledge › Research: the Research Map (papers as a 3D map by topic and citations).",
       "versions": [
         {
+          "version": "1.6.0",
+          "plugins": {
+            "pkm.research-map": "1.2.2"
+          },
+          "changelog": "pkm.research-map 1.2.2"
+        },
+        {
           "version": "1.5.0",
           "plugins": {
             "pkm.research-map": "1.2.1"
@@ -1514,6 +1633,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.2.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.3.4",
+            "pkm.retrieval-adaptive": "1.1.5"
+          },
+          "changelog": "pkm.retrieval-dense 1.3.4, pkm.retrieval-adaptive 1.1.5"
+        },
+        {
           "version": "1.1.0",
           "plugins": {
             "pkm.retrieval-dense": "1.3.3",
@@ -1537,6 +1664,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.2",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.1"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.1"
+        },
+        {
           "version": "1.1.0-beta.1",
           "channel": "prerelease",
           "plugins": {
@@ -1558,6 +1693,13 @@
       "name": "Phone notifications (Preview)",
       "description": "What needs you reaches your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Agents, programs and your other machines notify you — or people you invite — with phone_notify, without seeing the app, servers or keys.",
       "versions": [
+        {
+          "version": "1.14.0",
+          "plugins": {
+            "pkm.phone-notify": "0.4.3"
+          },
+          "changelog": "pkm.phone-notify 0.4.3"
+        },
         {
           "version": "1.13.0",
           "plugins": {
@@ -1762,5 +1904,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T19:33:59.712Z"
+  "generatedAt": "2026-12-30T01:55:23.562Z"
 }
