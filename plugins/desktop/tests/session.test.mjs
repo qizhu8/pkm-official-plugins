@@ -374,7 +374,7 @@ test("the helper: an internal error is the answer to its request, not the end; e
   const link = stdioLink(bin);
   t.after(() => link.kill());
   await link.ready;
-  await assert.rejects(link.request("sim.fault", { kind: "panic" }), /internal error in the desktop helper: a test asked for this at src\/main\.rs:\d+/);
+  await assert.rejects(link.request("sim.fault", { kind: "panic" }), /internal error in the desktop helper: a test asked for this at src\/fake\.rs:\d+/);
   await link.request("session.begin", {});
   await link.request("act", { actions: [{ type: "focus_app", app: "notepad" }, { type: "key_down", key: "SHIFT" }] });
   const pressed = async () => (await link.request("sim.state")).log.includes("keys SHIFT");

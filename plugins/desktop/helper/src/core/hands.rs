@@ -11,6 +11,10 @@ use super::{now_ms, tongues, Desktop, Point, Rect};
 use serde_json::{json, Value};
 use std::cell::Cell;
 
+/// The program of the test window on the fake desktop.
+pub const TEST_APP: &str = "test-window.exe";
+/// In `Got::flags`: PKM did not send this. It came from the user, another program or Windows itself.
+pub const FOREIGN: u32 = 128;
 /// Something that reached the window; `merged`: a movement Windows did not hand on, because the window was still busy with the one before. `flags`: what was held then: 1 left, 2 right, 4 Shift, 8 Ctrl, 16 middle, 32 Alt, 64 Space.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Got {
@@ -488,13 +492,25 @@ impl Test<'_> {
         let (of, mut bad, mut arrived, mut taken) = (turns.len(), Vec::new(), json!({}), Vec::new());
         // With an input method for Chinese or Japanese a letter would become a word: the engine turns it off for such a key.
         let composes = self.desktop.composes();
+        let mut disturbed = Vec::new();
         for (name, actions, right) in turns {
-            self.fresh()?;
-            self.does(&actions, pace)?;
-            let got = self.got()?;
-            if !right(&got) {
-                bad.push(name.to_string());
+            // A key or button that somebody else pressed or let go in the middle spoils it, and says nothing about PKM: once more then.
+            for left in (0..3).rev() {
+                self.fresh()?;
+                self.does(&actions, pace)?;
+                let got = self.got()?;
+                if right(&got) {
+                    break;
+                }
                 arrived[name] = json!(got.iter().filter(|g| g.kind != "move").take(20).map(|g| format!("{} {}", g.kind, g.flags)).collect::<Vec<_>>());
+                if left > 0 && got.iter().any(|g| g.flags & FOREIGN != 0 && !g.kind.starts_with("move") && g.kind != "merged") {
+                    disturbed.push(name.to_string());
+                    // Else it would be a double click, however slow he set them.
+                    (self.sleep)(950);
+                    continue;
+                }
+                bad.push(name.to_string());
+                break;
             }
         }
         // A shortcut that another program owns never comes here, and that is no fault of the keyboard: then another one is tried.
@@ -526,7 +542,7 @@ impl Test<'_> {
         if self.text()? != "after" {
             bad.push("select and replace in a field".to_string());
         }
-        Ok(json!({ "of": of + 2, "wrong": bad, "taken": taken, "inputMethod": composes, "arrived": arrived }))
+        Ok(json!({ "of": of + 2, "wrong": bad, "taken": taken, "disturbed": disturbed, "inputMethod": composes, "arrived": arrived }))
     }
 
     /// Stopped in the middle of a path with Shift held: when the last movement arrived after it, and what is down then. `by`: the user
@@ -818,8 +834,10 @@ impl Test<'_> {
 }
 
 /// The window of the test on the scripted fake desktop: what was shown there, and what he clicks there one after the other.
+#[cfg(any(test, feature = "fake"))]
 #[derive(Default)]
 pub struct SimTarget(pub Vec<Value>, pub std::collections::VecDeque<String>);
+#[cfg(any(test, feature = "fake"))]
 impl Target for SimTarget {
     fn place(&mut self, desktop: &mut dyn Desktop, at: Rect) -> Result<Place, String> {
         desktop.as_sim().map(|s| s.test_window(at)).ok_or("not the fake desktop".into())
@@ -950,6 +968,20 @@ mod tests {
         let k = test(&mut d, &json!({}))["kinds"].clone();
         assert_eq!((&k["wrong"], &k["taken"], &k["inputMethod"]), (&json!([]), &json!(["CTRL+SHIFT+F9"]), &json!(true)), "{k}");
         assert!(d.composes(), "it is on again");
+    }
+
+    #[test]
+    fn a_key_that_somebody_else_lets_go_spoils_no_result_and_one_that_gets_lost_does() {
+        let mut d = SimDesktop::scene();
+        d.lets_go = (2, true);
+        let k = test(&mut d, &json!({}))["kinds"].clone();
+        assert_eq!((&k["wrong"], k["disturbed"].as_array().map(Vec::len)), (&json!([]), Some(2)), "{k}");
+        d.lets_go = (1, false);
+        let k = test(&mut d, &json!({}))["kinds"].clone();
+        assert_eq!((k["wrong"].as_array().map(Vec::len), &k["disturbed"]), (Some(1), &json!([])), "{k}");
+        // Three times one after the other is no accident any more.
+        d.lets_go = (3, true);
+        assert_eq!(test(&mut d, &json!({}))["kinds"]["wrong"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]

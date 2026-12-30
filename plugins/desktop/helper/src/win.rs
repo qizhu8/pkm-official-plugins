@@ -20,6 +20,7 @@ use crate::core::placement::Placed;
 use crate::core::report::{self, lock};
 use crate::core::screens::{self, Monitor};
 use crate::core::unseen::{self, Curtain};
+use crate::core::ways::Sent;
 use crate::core::{now_ms, Button, Desktop, Element, Front, Node, Owner, Point, Rect, WindowInfo};
 use crate::{Overlay, Shared};
 use serde_json::{json, Value};
@@ -410,6 +411,43 @@ fn browser_parts(uia: &IUIAutomation, hwnd: HWND) -> Option<(Vec<IUIAutomationEl
 }
 
 // ---- input ------------------------------------------------------------------------------------------------------------
+
+/// Presses what is there, or writes into it, by UI Automation. What stands there then.
+fn named(p: Point, text: Option<&str>) -> Result<Option<String>, String> {
+    let uia = uia().ok_or("Windows has no UI Automation")?;
+    let said = |e: windows::core::Error| e.message();
+    unsafe {
+        // The text on a button is an element of its own: what takes the press is around it.
+        let mut e = uia.ElementFromPoint(POINT { x: p.x, y: p.y }).map_err(said)?;
+        let up = uia.ControlViewWalker().map_err(said)?;
+        for _ in 0..4 {
+            if let Some(text) = text {
+                if let Ok(v) = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                    if v.CurrentIsReadOnly().is_ok_and(|r| r.as_bool()) {
+                        return Err("this field takes no text".into());
+                    }
+                    v.SetValue(&windows::core::BSTR::from(text)).map_err(said)?;
+                    return Ok(v.CurrentValue().ok().map(|v| v.to_string()));
+                }
+            } else if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                return i.Invoke().map(|()| None).map_err(said);
+            } else if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+                return i.Select().map(|()| None).map_err(said);
+            } else if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) {
+                return i.Toggle().map(|()| None).map_err(said);
+            } else if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) {
+                return i.Expand().map(|()| None).map_err(said);
+            }
+            e = up.GetParentElement(&e).map_err(|_| "Windows knows no way to use it by its name")?;
+        }
+    }
+    Err("Windows knows no way to use it by its name".into())
+}
+
+/// Whether something of this kind may be sent in this task; it is counted then (core/ways.rs).
+fn may(what: Sent, n: usize) -> bool {
+    SHARED.get().is_none_or(|s| s.ways.sends(what, n))
+}
 
 fn send(inputs: &[INPUT]) {
     if let Some(shared) = SHARED.get() {
@@ -1128,6 +1166,14 @@ impl Desktop for WinDesktop {
         }).collect()
     }
 
+    fn by_name(&mut self, p: Point, text: Option<&str>) -> Result<Option<String>, String> {
+        if !may(Sent::Name, 0) {
+            return Err("not by its name in this task".into());
+        }
+        // It counts when it worked.
+        named(p, text).inspect(|_| drop(may(Sent::Name, 1)))
+    }
+
     fn quietly(&mut self, way: &str, window: isize, points: &[Point], at: Rect) -> Result<(), String> {
         let middle = POINT { x: at.x + at.width / 2, y: at.y + at.height / 2 };
         let element = || unsafe { uia().ok_or("Windows has no UI Automation")?.ElementFromPoint(middle).map_err(|e| e.message()) };
@@ -1159,6 +1205,9 @@ impl Desktop for WinDesktop {
     }
 
     fn move_to(&mut self, p: Point) {
+        if !may(Sent::Move, 1) {
+            return;
+        }
         let metric = |i| unsafe { GetSystemMetrics(i) };
         let desk = Rect { x: metric(SM_XVIRTUALSCREEN), y: metric(SM_YVIRTUALSCREEN), width: metric(SM_CXVIRTUALSCREEN), height: metric(SM_CYVIRTUALSCREEN) };
         let (x, y) = screens::absolute(p, desk);
@@ -1166,6 +1215,9 @@ impl Desktop for WinDesktop {
     }
 
     fn dash(&mut self, from: Point, to: Option<Point>) {
+        if !may(Sent::Press, 1) || !may(Sent::Move, 1 + to.is_some() as usize) {
+            return;
+        }
         let metric = |i| unsafe { GetSystemMetrics(i) };
         let desk = Rect { x: metric(SM_XVIRTUALSCREEN), y: metric(SM_YVIRTUALSCREEN), width: metric(SM_CXVIRTUALSCREEN), height: metric(SM_CYVIRTUALSCREEN) };
         let go = |p: Point| { let (x, y) = screens::absolute(p, desk); mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, x, y, 0) };
@@ -1175,11 +1227,18 @@ impl Desktop for WinDesktop {
     }
 
     fn button(&mut self, b: Button, down: bool) {
+        // Letting go is always right.
+        if down && !may(Sent::Press, 1) {
+            return;
+        }
         held::note(Held::Button(b), down);
         send(&[button_event(b, down)]);
     }
 
     fn wheel(&mut self, dx: i32, dy: i32) {
+        if !may(Sent::Wheel, 1) {
+            return;
+        }
         if dy != 0 {
             send(&[mouse(MOUSEEVENTF_WHEEL, 0, 0, dy)]);
         }
@@ -1189,12 +1248,18 @@ impl Desktop for WinDesktop {
     }
 
     fn key(&mut self, k: Key, down: bool) -> Result<(), String> {
+        if down && !may(Sent::Key, 1) {
+            return Err("no keys in this task".into());
+        }
         held::note(Held::Key(k), down);
         key_event(k, down);
         Ok(())
     }
 
     fn text(&mut self, text: &str) {
+        if !may(Sent::Character, text.chars().count()) {
+            return;
+        }
         let mut inputs = Vec::new();
         for c in text.chars() {
             match c {
@@ -1349,6 +1414,7 @@ impl Desktop for WinDesktop {
             }
             // Windows lets the process that sent the last input bring a window to the front: send a harmless ALT tap. With
             // a key inside that means nothing: a lone ALT opens the menu bar, and what is typed next goes there.
+            // It does nothing in any program, so it is no key of a task whose way is given.
             const NO_KEY: u16 = 0xE8;
             let (down, up) = (KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP);
             send(&[keyboard(keys::VK_MENU, 0, down), keyboard(NO_KEY, 0, down), keyboard(NO_KEY, 0, up), keyboard(keys::VK_MENU, 0, up)]);

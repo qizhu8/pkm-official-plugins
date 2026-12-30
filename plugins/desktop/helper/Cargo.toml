@@ -1,12 +1,15 @@
 [package]
 name = "pkm-desktop-helper"
-version = "0.6.14"
+version = "0.6.15"
 edition = "2021"
 description = "PKM Desktop Control helper: screen frames, UI Automation, input and the overlay for pkm.desktop (one JSON message per line on stdio)"
 license = "MIT"
 publish = false
 
 [features]
+default = ["fake"]
+# The scripted fake desktop and its Teams, for the tests. What is shipped is built without it (scripts/build-helper.mjs).
+fake = []
 # Under Wine: the screens come from PKM_SCREENS (JSON), and PKM_TARGET_ENDS is the exit code of a test window that does not come up. Never in
 # what is shipped.
 pretend-screens = []

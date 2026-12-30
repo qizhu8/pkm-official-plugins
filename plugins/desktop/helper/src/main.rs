@@ -12,6 +12,8 @@
 //! It never ends silently: a panic becomes the error of the request (or an `error` event), a native crash one stderr line.
 
 mod core;
+#[cfg(any(test, feature = "fake"))]
+mod fake;
 mod own;
 mod change;
 mod tries;
@@ -22,18 +24,17 @@ mod win;
 
 use crate::core::engine::{self, Mapping};
 use crate::core::frame;
-use crate::core::hands::{SimTarget, Target, Test};
-use crate::core::sim::TEST_APP;
+use crate::core::hands::{Target, Test, TEST_APP};
 use crate::core::guard::{EscEsc, InputFrom, Interrupt, Stop};
 use crate::core::held::{self, Held};
 use crate::core::mark::{self, Act};
 use crate::core::motion::Speed;
-use crate::core::open::{self, Shell, Verdict};
-use crate::core::overlay::{Cmd, Scene, View, Win};
+use crate::core::open::{self, Verdict};
 use crate::core::placement::{self, Placed};
 use crate::core::report::{self, lock};
 use crate::core::screens::{self, Ahead, Monitor, Step, Workplace};
 use crate::core::user::{Change, User};
+use crate::core::ways::Ways;
 use crate::core::{now_ms, policy, Desktop, Point, Rect, WindowInfo};
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -112,160 +113,6 @@ pub fn listed(all: &Value) -> Value {
     if at.is_null() { json!({ "shown": false, "why": "there is no list now" }) } else { json!({ "shown": all["look"] != "Strip", "screen": all["screen"], "at": at, "look": all["look"].as_str().unwrap_or("").to_lowercase() }) }
 }
 
-/// The fake desktop's overlay: the same state as the real one, drawn nowhere, and what it was told in plain words.
-#[derive(Default)]
-struct Recorded {
-    state: Mutex<Value>,
-    view: Mutex<(View, Scene)>,
-}
-
-impl Recorded {
-    fn apply(&self, cmd: Cmd) {
-        let mut v = lock(&self.view);
-        let scene = v.1.clone();
-        v.0.apply(cmd, scene, now_ms());
-    }
-}
-
-impl Overlay for Recorded {
-    fn status(&self, state: &str, text: &str, title: &str, labels: &Value) {
-        self.apply(Cmd::Status(state.into(), text.into(), title.into(), labels.clone()));
-        let mut s = lock(&self.state);
-        s["status"] = json!({ "state": state, "text": if title.is_empty() { text.to_string() } else { format!("{text} · {title}") } });
-        if state == "off" {
-            s["panel"] = Value::Null;
-        }
-    }
-    fn panel(&self, content: &Value) -> Result<(), String> {
-        self.apply(Cmd::Panel(content.clone()));
-        lock(&self.state)["panel"] = content.clone();
-        Ok(())
-    }
-    fn picture(&self, picture: Option<crate::core::ink::Picture>) -> Result<(), String> {
-        lock(&self.state)["picture"] = picture.as_ref().map(|p| json!([p.width, p.height])).unwrap_or(Value::Null);
-        self.apply(Cmd::Picture(picture.map(Arc::new)));
-        Ok(())
-    }
-    fn page(&self, at: Option<Rect>) {
-        self.apply(Cmd::Page(at));
-    }
-    fn listed(&self) -> Value {
-        listed(&lock(&self.view).0.whereabouts())
-    }
-    fn make_way(&self, targets: &[Point]) {
-        let mut v = lock(&self.view);
-        let scene = v.1.clone();
-        v.0.make_way(targets, scene, now_ms());
-    }
-    fn back(&self) {
-        self.apply(Cmd::Back);
-    }
-    fn opening(&self, on: bool) {
-        self.apply(Cmd::Opening(on));
-    }
-    fn quiet(&self, on: bool) {
-        self.apply(Cmd::Quiet(on));
-    }
-    fn held(&self) -> bool {
-        lock(&self.view).0.is_held()
-    }
-    fn places(&self, kept: &Value) {
-        self.apply(Cmd::Places(kept.clone()));
-    }
-    fn card(&self, card: &Value) -> Result<(), String> {
-        self.apply(Cmd::Card(card.clone()));
-        lock(&self.state)["card"] = card.clone();
-        Ok(())
-    }
-    fn check(&self, _card: &Value) -> Result<(), String> {
-        Ok(())
-    }
-    fn deadline(&self, id: &str, at: Option<u64>) {
-        self.apply(Cmd::Deadline(id.into(), at));
-        lock(&self.state)["card"]["deadline"] = json!(at);
-    }
-    fn hide_card(&self, id: &str) {
-        self.apply(Cmd::HideCard(id.into()));
-        let mut s = lock(&self.state);
-        if id == "*" || s["card"]["card"] == id {
-            s["card"] = Value::Null;
-        }
-    }
-    fn screens(&self, monitors: &[Monitor], agent: &str, pointer: Point) {
-        lock(&self.view).1 = Scene::of(monitors, agent, Some(pointer));
-        self.apply(Cmd::Screen);
-    }
-    fn point(&self, p: Option<Point>, most: Option<u64>) -> u64 {
-        match p {
-            Some(p) => {
-                let mut v = lock(&self.view);
-                let scene = v.1.clone();
-                v.0.point(p, most, false, scene, now_ms());
-            }
-            None => self.apply(Cmd::NoPointer),
-        }
-        0
-    }
-    fn act(&self, act: Act, ms: u64) {
-        let mut s = lock(&self.state);
-        let mut all = s["acts"].as_array().cloned().unwrap_or_default();
-        all.push(match &act { Act::Type { text, .. } => json!([act.name(), text]), Act::File(name) => json!([act.name(), name]), Act::Keys(k) => json!([act.name(), k.join("+")]), _ => json!([act.name()]) });
-        s["acts"] = json!(all[all.len().saturating_sub(40)..]);
-        drop(s);
-        self.apply(Cmd::Act(act, ms));
-    }
-    fn drag(&self, p: Point) {
-        self.apply(Cmd::Drag(p));
-    }
-    fn target(&self, r: Option<Rect>) {
-        lock(&self.state)["target"] = r.map_or(Value::Null, |r| json!([r.x, r.y, r.width, r.height]));
-        self.apply(Cmd::Target(r));
-    }
-    fn notify(&self, note: Option<(&str, &str, &str)>) -> Result<(), String> {
-        let mut s = lock(&self.state);
-        if let Some((id, title, text)) = note {
-            let mut all = s["notes"].as_array().cloned().unwrap_or_default();
-            all.push(json!({ "note": id, "title": title, "text": text }));
-            s["notes"] = json!(all);
-        }
-        s["note"] = note.map_or(Value::Null, |n| json!(n.0));
-        Ok(())
-    }
-    fn annotate(&self, shape: &str, at: Point, text: &str, _ttl: u64) {
-        lock(&self.state)["annotation"] = json!({ "shape": shape, "x": at.x, "y": at.y, "text": text });
-    }
-    fn hit(&self, _p: Point) -> bool {
-        false
-    }
-    fn pick(&self, id: &str) {
-        if id == "fold" {
-            return self.apply(Cmd::Fold);
-        }
-        if id == "copy" {
-            lock(&self.state)["clipboard"] = json!(lock(&self.view).0.copy_text());
-            return self.apply(Cmd::Copied);
-        }
-        self.apply(Cmd::Pick(id.into()));
-    }
-    fn options(&self) -> Value {
-        lock(&self.view).0.options()
-    }
-    fn drag_to(&self, what: &str, at: Point) -> Value {
-        let (list, card) = { let w = lock(&self.view).0.whereabouts(); (w["panel"].clone(), w["card"].clone()) };
-        let r = if what == "list" { list } else { card };
-        let from = Point { x: r[0].as_i64().unwrap_or(0) as i32 + 40, y: r[1].as_i64().unwrap_or(0) as i32 + 10 };
-        self.apply(Cmd::Grab(if what == "list" { Win::Panel } else { Win::Card }, from));
-        self.apply(Cmd::DragTo(at));
-        self.apply(Cmd::Drop(at));
-        lock(&self.view).0.place_value()
-    }
-    fn snapshot(&self) -> Value {
-        let mut s = lock(&self.state).clone();
-        s["where"] = lock(&self.view).0.whereabouts();
-        s
-    }
-}
-
 #[derive(Default)]
 struct Session {
     active: bool,
@@ -300,6 +147,8 @@ struct Looked {
 }
 
 pub struct Shared {
+    /// The way that is given for this task, and what was sent.
+    pub ways: Arc<Ways>,
     out: Mutex<std::io::Stdout>,
     pub interrupt: Arc<Interrupt>,
     session: Mutex<Session>,
@@ -1132,6 +981,13 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 return json!({ "status": "interrupted", "reason": "takeover", "results": [] });
             }
             let actions: Vec<Value> = p["actions"].as_array().cloned().unwrap_or_default();
+            if let Some(why) = shared.ways.refuses(&actions) {
+                return json!({ "status": "other-way", "reason": why, "results": [] });
+            }
+            // The user is asked about this step only when it could be done.
+            if p["dry"] == true {
+                return json!({ "status": "completed", "results": [] });
+            }
             let speed = p["speed"].as_str().and_then(Speed::parse).unwrap_or_else(|| shared.speed());
             let map = *lock(&shared.mapping);
             // Waiting and opening bring nothing to the front that was not asked for.
@@ -1157,6 +1013,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 let mut desktop = lock(&shared.desktop);
                 engine::run(desktop.as_mut(), &actions, &ctx)
             };
+            shared.ways.opened(&actions, &outcome.results);
             json!({ "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
                 "handoff": outcome.handoff.map(|(kind, reason, w)| json!({ "kind": kind, "reason": reason, "window": w.map(|w| json!({ "app": w.app, "title": w.title })) })) })
         });
@@ -1176,22 +1033,11 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
 
 type Tries<'a> = dyn FnMut(&mut dyn Target) -> Value + 'a;
 
-/// `pretend`: a program that stands for a test window that does not work.
-fn on_sim(test: &mut Tries, pretend: &Value) -> Value {
-    // What he would click there.
-    if pretend.is_array() {
-        return test(&mut SimTarget(Vec::new(), strings(pretend).into()));
-    }
-    let Some(script) = pretend.as_str() else { return test(&mut SimTarget::default()) };
-    let mut sh = std::process::Command::new("sh");
-    sh.args(["-c", script]);
-    let failure = match crate::core::apart::Apart::start(sh, std::time::Duration::from_millis(500)) {
-        Ok(mut a) => a.ask(&json!({ "op": "place" })).err().and(a.failure.clone()),
-        Err(f) => Some(f),
-    };
-    let mut r = test(&mut SimTarget::default());
-    r["apart"] = json!(failure);
-    r
+#[cfg(any(test, feature = "fake"))]
+use fake::test_on as on_fake;
+#[cfg(not(any(test, feature = "fake")))]
+fn on_fake(_test: &mut Tries, _pretend: &Value) -> Value {
+    Value::Null
 }
 
 #[cfg(not(windows))]
@@ -1272,7 +1118,7 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms,
                 pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, everything: p["everything"] == true, only: strings(&p["only"]), pictures: Vec::new() }.does_all(p["picture"] == true);
             // Why the window of its own did not work, if it did not: then the test runs in one of the helper.
-            let (mut result, window) = if sim { (on_sim(&mut test, &p["pretend"]), None) } else { in_a_window(&mut test) };
+            let (mut result, window) = if sim { (on_fake(&mut test, &p["pretend"]), None) } else { in_a_window(&mut test) };
             drop(desktop);
             // The easel is closed when he has seen enough; the result of the test stays.
             *lock(&stays) = window.filter(|_| p["picture"] != true);
@@ -1451,7 +1297,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             shared.status_text("working");
             shared.begins(true);
             // The plugin checks that the whole limit arrived: a helper that would not enforce it must not run the task.
-            Ok(json!({ "active": true, "only": limit }))
+            Ok(json!({ "active": true, "only": limit, "ways": shared.ways.begin(&strings(&p["ways"])) }))
         }
         "overlay" => {
             let state = p["state"].as_str().unwrap_or("working");
@@ -1611,6 +1457,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             hands(shared.clone(), id.clone(), p.clone());
             return None;
         }
+        "ways" => Ok(shared.ways.told()),
         "act" => {
             act(shared.clone(), id.clone(), p.clone());
             return None;
@@ -1683,80 +1530,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let back = if back { shared.put_back() } else { 0 };
             Ok(json!({ "ended": true, "putBack": back }))
         }
-        "sim.physical" if shared.backend == "sim" => {
-            use crate::core::keys::{VK_ESCAPE, VK_SPACE};
-            let from = InputFrom::raw(p["device"] != false, false, Default::default());
-            match p["kind"].as_str().unwrap_or("mouse") {
-                "mouse" => {
-                    // `own`: it goes to one of PKM's windows, and stays there.
-                    shared.over.store(p["own"] == true, Ordering::SeqCst);
-                    shared.physical_move(p["dx"].as_i64().unwrap_or(40) as i32, 0, p["own"] == true, from);
-                }
-                "esc" => {
-                    shared.physical_key(VK_ESCAPE, false, false, None, from);
-                    shared.physical_key(VK_ESCAPE, false, false, None, from);
-                }
-                "shortcut" => shared.physical_key(VK_SPACE, true, true, None, from),
-                "resume" => shared.physical_key(crate::core::keys::VK_P, true, true, None, from),
-                "notify" => shared.emit(json!({ "event": "notify", "note": p["note"] })),
-                "card" => match p["button"].as_str().unwrap_or("") {
-                    "fold" => shared.overlay.pick("fold"),
-                    choice if choice == "copy" || choice.starts_with("option:") || choice.starts_with("scroll:") => shared.overlay.pick(choice),
-                    button => {
-                        // A click by hand.
-                        shared.physical_press(None, true, from);
-                        shared.physical_release();
-                        shared.overlay_click(p["card"].as_str().unwrap_or(""), button, shared.overlay.options());
-                    }
-                },
-                "press" | "key" => {
-                    // `in`: the program whose window gets it.
-                    let app = p["in"].as_str().unwrap_or("");
-                    let window = lock(&shared.desktop).windows().into_iter().find(|(_, w, _)| w.app.eq_ignore_ascii_case(app)).map(|(id, ..)| id);
-                    if p["kind"] == "key" { shared.physical_key(b'A' as u16, false, false, window, from) } else {
-                        shared.physical_press(window, false, from);
-                        shared.physical_release();
-                    }
-                }
-                "drag" => {
-                    let (what, at) = (p["what"].as_str().unwrap_or("list"), Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 });
-                    let place = shared.overlay.drag_to(what, at);
-                    if what == "list" { shared.list_placed(place); }
-                    shared.list_touched();
-                }
-                // The user drags a window by its title.
-                "window" => {
-                    let app = p["app"].as_str().unwrap_or("");
-                    shared.physical_move(40, 0, false, from);
-                    shared.physical_press(None, false, from);
-                    if let Some(sim) = lock(&shared.desktop).as_sim() {
-                        sim.place(app, p["x"].as_i64().unwrap_or(0) as i32, p["y"].as_i64().unwrap_or(0) as i32);
-                    }
-                    shared.physical_move(400, 0, false, from);
-                    shared.physical_release();
-                }
-                "lock" => shared.session_event("lock"),
-                other => return Some(Err(format!("unknown physical input {other}"))),
-            }
-            Ok(json!({ "ok": true }))
-        }
-        "sim.scene" if shared.backend == "sim" => {
-            let mut desktop = lock(&shared.desktop);
-            sim_scene(desktop.as_mut(), p)
-        }
-        "sim.state" if shared.backend == "sim" => {
-            let mut desktop = lock(&shared.desktop);
-            let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
-            let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.tabs.clone()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
-        }
-        "sim.fault" if shared.backend == "sim" => match p["kind"].as_str().unwrap_or("") {
-            "exit" => {
-                report::stderr(p["stderr"].as_str().unwrap_or(""));
-                std::process::exit(p["code"].as_i64().unwrap_or(1) as i32);
-            }
-            _ => panic!("a test asked for this"),
-        },
+        #[cfg(any(test, feature = "fake"))]
+        op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
         "exit" => {
             shared.quit();
             shared.emit(json!({ "id": id, "ok": true, "result": { "exiting": true } }));
@@ -1764,70 +1539,6 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         other => Err(format!("unknown op {other}")),
     })
-}
-
-/// The fake desktop with test scenes.
-struct SimBox(crate::core::sim::SimDesktop);
-
-impl Desktop for SimBox {
-    fn real_browsers(&self) -> Vec<u32> {
-        self.0.real_browsers()
-    }
-    fn monitors(&self) -> Vec<Monitor> { self.0.monitors() }
-    fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String> { self.0.capture(area) }
-    fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> { self.0.capture_until(area, pause, enough) }
-    fn front(&self) -> Option<crate::core::Front> { self.0.front() }
-    fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
-    fn pieces(&self) -> Vec<core::pieces::Piece> { self.0.pieces() }
-    fn text_of(&self, window: isize) -> String { self.0.text_of(window) }
-    fn copy_picture(&mut self, dib: &[u8]) -> Result<(), String> { self.0.copy_picture(dib) }
-    fn placed(&self, window: isize) -> Option<Placed> { self.0.placed(window) }
-    fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String> { self.0.set_place(window, to, size) }
-    fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String> { self.0.set_maximized(window, on) }
-    fn cursor(&self) -> Point { self.0.cursor() }
-    fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
-    fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
-    fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
-    fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
-    fn field_text(&self) -> Option<String> { self.0.field_text() }
-    fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
-    fn stops_reading(&self) { self.0.stops_reading() }
-    fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
-    fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
-    fn root_at(&self, p: Point) -> isize { self.0.root_at(p) }
-    fn pressed(&self) -> Vec<String> { self.0.pressed() }
-    fn move_to(&mut self, p: Point) { self.0.move_to(p) }
-    fn button(&mut self, b: crate::core::Button, down: bool) {
-        held::note(Held::Button(b), down);
-        self.0.button(b, down)
-    }
-    fn wheel(&mut self, dx: i32, dy: i32) { self.0.wheel(dx, dy) }
-    fn key(&mut self, k: crate::core::keys::Key, down: bool) -> Result<(), String> {
-        held::note(Held::Key(k), down);
-        self.0.key(k, down)
-    }
-    fn text(&mut self, t: &str) { self.0.text(t) }
-    fn small_windows(&self, pid: u32) -> Vec<isize> { self.0.small_windows(pid) }
-    fn minimized(&self) -> Vec<(isize, WindowInfo)> { self.0.minimized() }
-    fn in_menu(&self) -> bool { self.0.in_menu() }
-    fn composes(&self) -> bool { self.0.composes() }
-    fn taken(&self, keys: &[crate::core::keys::Key]) -> bool { self.0.taken(keys) }
-    fn letters(&mut self, k: crate::core::keys::Key) { self.0.letters(k) }
-    fn letters_end(&mut self) { self.0.letters_end() }
-    fn put_above(&mut self, window: isize) { self.0.put_above(window) }
-    fn put_behind(&mut self, window: isize) { self.0.put_behind(window) }
-    fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
-    fn raise(&mut self, window: isize) -> Result<(), String> { self.0.raise(window) }
-    fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> { self.0.start(file, argument) }
-    fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> { self.0.show_page(windows, page, title) }
-    fn as_sim(&mut self) -> Option<&mut crate::core::sim::SimDesktop> { Some(&mut self.0) }
-}
-
-impl Shell for SimBox {
-    fn program(&self, exe: &str) -> Option<String> { self.0.program(exe) }
-    fn handler(&self, kind: &str) -> Option<String> { self.0.handler(kind) }
-    fn is_folder(&self, path: &str) -> Option<bool> { self.0.is_folder(path) }
-    fn installed(&self, path: &str) -> bool { self.0.installed(path) }
 }
 
 /// Where a task works: the screen the user chose, else the one where they clicked Allow (their mouse is still there).
@@ -1838,84 +1549,6 @@ fn begin_on(shared: &Shared, desktop: &dyn Desktop, chosen: Option<u32>) {
     let windows = desktop.windows().into_iter().map(|(id, ..)| id).chain(front.map(|f| f.id)).collect();
     *lock(&shared.workplace) = (Workplace::begin(&monitors, chosen, screens::at(&monitors, desktop.cursor()), ahead, windows), monitors.clone());
     shared.arrange(desktop);
-}
-
-fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
-    let sim = desktop.as_sim().ok_or("not the fake desktop")?;
-    let show = p["show"].as_str().unwrap_or("");
-    match show {
-        "browser" => {
-            sim.show_browser(p["app"].as_str());
-            // Started by Real Browser.
-            if p["marked"] == true {
-                sim.marked.push(p["app"].as_str().unwrap_or("chrome.exe").into());
-            }
-        }
-        "over" => sim.show_over(),
-        "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
-        "slow" => {
-            let n = |k: &str| p[k].as_u64().unwrap_or(0);
-            sim.delays = (n("picture"), n("million"), n("elements"));
-        }
-        "moving" => {
-            let n = |i: usize| p["at"][i].as_i64().unwrap_or(0) as i32;
-            sim.moving = p["at"].is_array().then(|| Rect { x: n(0), y: n(1), width: n(2), height: n(3) });
-        }
-        "nothing" => sim.windows.clear(),
-        "survey" => sim.show_survey(p["turned"] == true),
-        "basics" => {
-            sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
-            // He left another colour in Paint.
-            if let (Some(b), true) = (sim.basics.as_mut(), p["colour"] == "Red") { b.colour = [237, 28, 36] }
-        }
-        "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
-        "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
-        "file-dialogs" => sim.show_file_dialogs(),
-        "answers" => sim.answers = Some(100),
-        // A program to draw and fill in (core/canvas.rs); a window made small; the user scrolls it, or picks another tool.
-        "canvas" => {
-            sim.show_canvas(p["x"].as_i64().unwrap_or(200) as i32, p["y"].as_i64().unwrap_or(100) as i32);
-        }
-        "canvas-button" => {
-            let n = |k: &str| p[k].as_i64().unwrap_or(0) as i32;
-            let trap = (p["after"].as_u64().unwrap_or(0) as usize, p["name"].as_str().unwrap_or("").to_string(), Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") });
-            sim.canvas.iter_mut().for_each(|c| c.trap = Some(trap.clone()));
-        }
-        "small" => sim.make_small(p["app"].as_str().unwrap_or("")),
-        "scrolled" => sim.canvas.iter_mut().for_each(|c| c.scrolled = p["by"].as_i64().unwrap_or(0) as i32),
-        "taskbar" => sim.show_taskbar(),
-        "password" => sim.show_password_dialog(),
-        "uac" => sim.show_uac(),
-        "vscode" => sim.show_vscode(),
-        "secure" => sim.secure = true,
-        // Screens as `[{name, x, y, width, height, scale}]`; a window or the pointer somewhere; a screen unplugged.
-        "screens" => {
-            let n = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0) as i32;
-            sim.monitors = screens::numbered(p["screens"].as_array().into_iter().flatten().map(|m| {
-                let bounds = Rect { x: n(m, "x"), y: n(m, "y"), width: n(m, "width"), height: n(m, "height") };
-                Monitor { name: m["name"].as_str().unwrap_or("sim").into(), number: 0, bounds, work: bounds, scale: m["scale"].as_f64().unwrap_or(1.0), primary: bounds.x == 0 && bounds.y == 0 }
-            }).collect());
-        }
-        // A browser's window with a job's page, in front.
-        "job-page" => sim.browser_page(p["title"].as_str().unwrap_or("Page"), {
-            let n = |k: &str| p[k].as_i64().unwrap_or(0) as i32;
-            Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") }
-        }),
-        "window" => sim.place(p["app"].as_str().unwrap_or(""), p["x"].as_i64().unwrap_or(0) as i32, p["y"].as_i64().unwrap_or(0) as i32),
-        // Where the next programs open their windows.
-        // A tab of the browser: its address and name; `active`: the one that shows.
-        "page" => sim.pages.push((p["page"].as_str().unwrap_or("").into(), p["title"].as_str().unwrap_or("").into(), p["active"] == true)),
-        "opens" => sim.opens_at = Some(Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 }),
-        "fixed" => sim.fixed.push(p["app"].as_str().unwrap_or("").into()),
-        "pointer" => sim.cursor = Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 },
-        "unplug" => sim.unplug(p["number"].as_u64().unwrap_or(0) as u32),
-        "tree" => sim.set_tree(p["app"].as_str().unwrap_or(""), p["elements"].as_u64().map(|n| n as usize)),
-        // The user finished: the window in front is gone, or the secure screen.
-        "done" if sim.secure => sim.secure = false,
-        "done" => sim.close_front(),
-        other => return Err(format!("unknown scene {other}")),
-    }
-    Ok(json!({ "shown": show }))
 }
 
 /// Whether this process can see and drive the user's desktop.
@@ -1930,7 +1563,8 @@ fn interactive(backend: &str) -> (bool, Option<String>) {
 
 /// Another program in the same file: reads and answers one Teams chat (core/teams.rs), and has no way to do anything else.
 fn teams(chat: &str, backend: &str, requests: mpsc::Receiver<String>) {
-    let mut sim = (backend == "sim").then(core::teams_sim::Sim::new);
+    #[cfg(any(test, feature = "fake"))]
+    let mut sim = (backend == "sim").then(fake::teams);
     #[cfg(windows)]
     let mut real = win::teams::RealTeams::default();
     let mut session = core::teams::Session::new(chat);
@@ -1941,13 +1575,15 @@ fn teams(chat: &str, backend: &str, requests: mpsc::Receiver<String>) {
         if op == "exit" {
             return;
         }
-        let answer = report::guard(|| match (&mut sim, op.strip_prefix("sim.")) {
-            (Some(sim), Some(op)) => sim.sim(op, &msg),
-            (Some(sim), None) => session.handle(sim, op, &msg),
+        let answer = report::guard(|| {
+            #[cfg(any(test, feature = "fake"))]
+            if let Some(sim) = &mut sim {
+                return match op.strip_prefix("sim.") { Some(op) => sim.sim(op, &msg), None => session.handle(sim, op, &msg) };
+            }
             #[cfg(windows)]
-            (None, _) => session.handle(&mut real, op, &msg),
+            return session.handle(&mut real, op, &msg);
             #[cfg(not(windows))]
-            (None, _) => Err("Teams can only be used on Windows".to_string()),
+            Err("Teams can only be used on Windows".to_string())
         }).unwrap_or_else(|e| Err(format!("internal error in the desktop helper: {e}")));
         println!("{}", match answer {
             Ok(result) => json!({ "id": msg["id"], "ok": true, "result": result }),
@@ -2047,8 +1683,9 @@ fn main() {
 }
 
 fn build(backend: &'static str) -> Result<Shared, String> {
+    let ways = Arc::new(Ways::default());
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
-        out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
+        ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
@@ -2057,5 +1694,8 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     if backend == "win" {
         return win::build(common);
     }
-    Ok(common(Box::new(SimBox(crate::core::sim::SimDesktop::scene())), Box::new(Recorded::default())))
+    #[cfg(any(test, feature = "fake"))]
+    return Ok(common(fake::desktop(ways.clone()), Box::new(fake::Recorded::default())));
+    #[cfg(not(any(test, feature = "fake")))]
+    Err("this helper has no fake desktop".into())
 }

@@ -87,6 +87,8 @@ pub struct SimDesktop {
     /// Where boards can be, and the one that is drawn on.
     boards: Vec<Rect>,
     pub easel: Option<super::easel::Easel>,
+    /// So often a key that is held is let go when the button goes down: by somebody else, or (false) it only gets lost.
+    pub lets_go: (u32, bool),
     /// The photo of the self-test is there, of this number.
     photo: Option<u64>,
     pub owned: Vec<Vec<Key>>,
@@ -107,8 +109,7 @@ pub struct SimDesktop {
     free_at: u64,
 }
 
-/// Its program.
-pub const TEST_APP: &str = "test-window.exe";
+pub use super::hands::TEST_APP;
 
 pub(super) fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
     Element { role: role.into(), name: name.into(), rect: Rect { x, y, width: w, height: h }, enabled: true, ..Default::default() }
@@ -141,7 +142,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, photo: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -752,6 +753,13 @@ impl Desktop for SimDesktop {
         let name = match b { Button::Left => "left", Button::Right => "right", Button::Middle => "middle" };
         if down {
             self.log.push(format!("press in {}", self.window_at(self.cursor).app));
+            if self.lets_go.0 > 0 && !self.held_keys.is_empty() {
+                self.lets_go.0 -= 1;
+                self.held_keys.clear();
+                if self.lets_go.1 {
+                    self.reached.push(super::hands::Got { ms: super::now_ms(), kind: "keyup:32".into(), x: 0, y: 0, flags: super::hands::FOREIGN });
+                }
+            }
             self.held_buttons.push(b);
             self.canvas_down(self.cursor);
             self.paper_down(self.cursor);
@@ -804,6 +812,24 @@ impl Desktop for SimDesktop {
             self.focus = Some((self.windows[0].title.clone(), e.name.clone()));
             self.basics_click(&e.name);
         }
+    }
+
+    fn by_name(&mut self, p: Point, text: Option<&str>) -> Result<Option<String>, String> {
+        let i = self.top_at(p).ok_or("nothing is there")?;
+        let e = self.windows[i].elements.iter_mut().filter(|e| e.rect.contains(p)).last().ok_or("nothing with a name is there")?;
+        self.log.push(format!("by name {}", e.name));
+        if let Some(text) = text {
+            if !matches!(e.role.as_str(), "edit" | "document") {
+                return Err("it takes no text by its name".into());
+            }
+            e.value = Some(text.into());
+            return Ok(e.value.clone());
+        }
+        // What a click there does, without the pointer.
+        let was = std::mem::replace(&mut self.cursor, p);
+        self.button(Button::Left, false);
+        self.cursor = was;
+        Ok(None)
     }
 
     fn wheel(&mut self, dx: i32, dy: i32) {
