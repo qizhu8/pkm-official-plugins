@@ -97,7 +97,22 @@
     .dc-care > li > .codicon { color: var(--pkm-warn); margin-top: 1px; }
     .dc-shot { width: min(100%, 420px); aspect-ratio: auto; }
     .dc-shot img { height: auto; min-height: 60px; }
+    /* He shows it. */
+    .dc-show { display: grid; gap: 2px; }
+    .dc-show > li { position: relative; padding: 5px 64px 5px 4px; border-radius: var(--pkm-radius-s); }
+    [dir="rtl"] .dc-show > li { padding: 5px 4px 5px 64px; }
+    .dc-show > li:hover, .dc-show > li:focus-within { background: var(--pkm-hover); }
+    .dc-tools { position: absolute; top: 2px; inset-inline-end: 2px; display: flex; opacity: .45; }
+    .dc-show > li:hover > .dc-tools, .dc-tools:focus-within { opacity: 1; }
+    .dc-show > li > .dc-row { margin-top: 4px; } .dc-fill { flex: 1 1 180px; min-width: 0; }
+    .dc-word { display: flex; gap: 6px; align-items: flex-start; font-style: italic; margin-top: 2px; } .dc-word > .codicon { flex: none; margin-top: 2px; font-style: normal; }
+    .dc-title { font-weight: 600; } .dc-cut { border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); max-width: 80px; max-height: 80px; }
     [hidden] { display: none !important; }
+    .dc-learned { list-style: none; margin: var(--pkm-gap-s) 0; padding: 0; display: grid; gap: 4px; }
+    .dc-learned li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; align-items: start; }
+    .dc-learned .ok { color: var(--pkm-ok); }
+    .dc-learned li > div { display: grid; }
+    .dc-manual pre { white-space: pre-wrap; font: inherit; margin: 4px 0; }
   </style>
 </head>
 <body>
@@ -138,7 +153,22 @@
           <p class="pkm-muted" id="honest" data-i18n="dc.room.text"></p>
         </section>
 
-        <section class="dc-part" id="apps" data-part="apps" hidden><article id="app" class="dc-part"></article></section>
+        <section class="dc-part" id="apps" data-part="apps" hidden>
+        <section id="learn" class="dc-part" hidden>
+          <h3 data-i18n="dc.learn.title"></h3>
+          <p id="learn-text" class="pkm-muted" data-i18n="dc.learn.text"></p>
+          <form id="learn-form" class="dc-row">
+            <input id="learn-app" class="pkm-input" list="learn-apps" maxlength="80" autocomplete="off" dir="auto"><datalist id="learn-apps"><option value="Paint"><option value="Notepad"><option value="Calculator"></datalist>
+            <select id="learn-limit" class="pkm-select"></select>
+            <button id="learn-own" class="pkm-btn primary" type="submit"></button><button id="with-me" class="pkm-btn" type="button" data-i18n="dc.learn.with" hidden></button>
+          </form>
+          <p id="learn-now" role="status" hidden></p>
+          <ul id="learn-list" class="dc-learned" hidden></ul>
+          <div class="dc-row"><button id="learn-stop" class="pkm-btn" type="button" data-i18n="dc.learn.stop" hidden></button><button id="learn-copy" class="pkm-btn" type="button" data-i18n="dc.learn.copy" hidden></button></div>
+          <div id="with-me-here" class="dc-part" hidden></div>
+          <div id="learn-manuals" class="dc-items"></div>
+        </section>
+        <article id="app" class="dc-part"></article></section>
       </main>
     </div>
   </div>
@@ -148,6 +178,8 @@
   </dialog>
   <script src="seen.js"></script>
   <script src="room.js"></script>
+  <script src="show.js"></script>
+  <script src="learn.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -16,6 +16,7 @@ mod core;
 mod fake;
 mod own;
 mod change;
+mod show;
 mod tries;
 #[cfg(windows)]
 mod crash;
@@ -151,6 +152,7 @@ pub struct Shared {
     pub ways: Arc<Ways>,
     out: Mutex<std::io::Stdout>,
     pub interrupt: Arc<Interrupt>,
+    pub(crate) show: show::Stand,
     session: Mutex<Session>,
     desktop: Mutex<Box<dyn Desktop>>,
     pub(crate) overlay: Box<dyn Overlay>,
@@ -1266,6 +1268,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 "displays": screens::list(&desktop.monitors(), None),
                 "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
+        "session.begin" if shared.show.on.load(Ordering::SeqCst) => Err("busy: the user shows PKM something".into()),
         "session.begin" => {
             let only = strings(&p["only"]);
             let limit = only.len();
@@ -1538,6 +1541,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         #[cfg(any(test, feature = "fake"))]
         op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
+        "about" => show::about(shared, p),
+        op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {
             shared.quit();
             shared.emit(json!({ "id": id, "ok": true, "result": { "exiting": true } }));
@@ -1691,7 +1696,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let ways = Arc::new(Ways::default());
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
-        ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
+        ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,

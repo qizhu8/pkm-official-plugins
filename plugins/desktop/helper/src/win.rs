@@ -6,6 +6,8 @@
 //! No `uiAccess`, never elevated: Windows itself keeps our input out of admin windows, UAC and the secure desktop.
 
 pub mod teams;
+pub mod show;
+pub mod mic;
 
 use crate::core::frame::Bgra;
 use crate::core::guard::{physical_click, InputFrom, Source, HAPPENED};
@@ -45,7 +47,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_I4};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -68,6 +70,16 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 /// The last button event of a named device on the overlay.
 static LAST_PHYSICAL_BUTTON: AtomicU64 = AtomicU64::new(0);
+
+/// Read where it lies: Wine has no `VariantToBoolean` and no `VariantToInt32`, and their absence ends the program that asks.
+pub(crate) fn truth(v: &VARIANT) -> Option<bool> {
+    let v = unsafe { &v.Anonymous.Anonymous };
+    (v.vt == VT_BOOL).then(|| unsafe { v.Anonymous.boolVal }.0 != 0)
+}
+fn whole(v: &VARIANT) -> Option<i32> {
+    let v = unsafe { &v.Anonymous.Anonymous };
+    (v.vt == VT_I4).then(|| unsafe { v.Anonymous.lVal })
+}
 
 fn rect_of(r: RECT) -> Rect {
     Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
@@ -329,8 +341,8 @@ fn current_element(e: &IUIAutomationElement) -> Element {
 
 /// On or off, chosen, open: what a look at the picture would tell.
 fn cached_state(e: &IUIAutomationElement) -> Option<&'static str> {
-    let number = |id| unsafe { e.GetCachedPropertyValueEx(id, true) }.ok().and_then(|v| i32::try_from(&v).ok());
-    let chosen = unsafe { e.GetCachedPropertyValueEx(UIA_SelectionItemIsSelectedPropertyId, true) }.ok().and_then(|v| bool::try_from(&v).ok());
+    let number = |id| unsafe { e.GetCachedPropertyValueEx(id, true) }.ok().and_then(|v| whole(&v));
+    let chosen = unsafe { e.GetCachedPropertyValueEx(UIA_SelectionItemIsSelectedPropertyId, true) }.ok().and_then(|v| truth(&v));
     match (number(UIA_ToggleToggleStatePropertyId), number(UIA_ExpandCollapseExpandCollapseStatePropertyId), chosen) {
         (Some(0), ..) => Some("off"),
         (Some(1), ..) => Some("on"),
@@ -1112,6 +1124,24 @@ impl Desktop for WinDesktop {
         })
     }
 
+    fn tree_in(&self, windows: &[isize], max_nodes: usize, depth: usize) -> Vec<Node> {
+        let may = |id: &isize| self.0.may(&window_info(HWND(*id as _)), || web(HWND(*id as _)));
+        pieces::joined(windows.iter().filter(|id| may(id)).map(|id| {
+            let w = window_info(HWND(*id as _));
+            if self.0.is_mute(&w) {
+                return Vec::new();
+            }
+            let from = std::time::Instant::now();
+            let nodes = tree(HWND(*id as _), max_nodes, depth);
+            self.0.took(&w, from.elapsed().as_millis() as u64, &nodes);
+            nodes
+        }).collect(), max_nodes)
+    }
+
+    fn about(&self, pid: u32) -> Option<Value> {
+        about_program(pid)
+    }
+
     fn root_at(&self, p: Point) -> isize {
         unsafe {
             let at = POINT { x: p.x, y: p.y };
@@ -1470,6 +1500,8 @@ type Done = Result<(), String>;
 
 /// Work for the UI thread. All but `Do` answer: whether it worked, or what was asked.
 enum Job {
+    /// The frame around what the user shows (win/show.rs): its windows are this thread's, too.
+    Run(Box<dyn FnOnce() + Send>),
     Do(Cmd),
     Show(Value, Sender<Done>),
     Panel(Value, Sender<Done>),
@@ -1604,6 +1636,11 @@ static CURTAIN: OnceLock<OverlayCurtain> = OnceLock::new();
 static AGENT: Mutex<String> = Mutex::new(String::new());
 /// The user drags the task list or a card.
 static HELD: AtomicBool = AtomicBool::new(false);
+/// Runs it on the thread of PKM's own windows.
+fn on_ui(f: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    CURTAIN.get().ok_or("PKM's windows are not there")?.overlay.push(Job::Run(Box::new(f)))
+}
+
 /// A drawing that began and did not end: Windows can swallow a crash inside a window procedure and carry on.
 static DRAWING: AtomicBool = AtomicBool::new(false);
 
@@ -2269,6 +2306,81 @@ fn raw_input(lparam: LPARAM) {
             let down = |vk: u16| GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0;
             shared.physical_key(k.VKey, down(keys::VK_CONTROL), down(keys::VK_MENU), Some(GetForegroundWindow().0 as isize), from);
         }
+        shown(shared, raw);
+    }
+}
+
+/// For what the user shows PKM (core/show.rs); nothing while he shows nothing. The last thing: what stops PKM comes before it.
+unsafe fn shown(shared: &Shared, raw: &RAWINPUT) {
+    use crate::core::show::Got;
+    if !shared.show.on.load(Ordering::SeqCst) {
+        return;
+    }
+    unsafe {
+        if raw.header.dwType == RIM_TYPEMOUSE.0 {
+            let m = raw.data.mouse;
+            let flags = m.Anonymous.Anonymous.usButtonFlags as u32;
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            let p = Point { x: p.x, y: p.y };
+            if m.lLastX != 0 || m.lLastY != 0 {
+                crate::show::input(shared, Got::Moved(p));
+            }
+            for (bit, b, down) in [(1, Button::Left, true), (2, Button::Left, false), (4, Button::Right, true), (8, Button::Right, false), (16, Button::Middle, true), (32, Button::Middle, false)] {
+                if flags & bit != 0 {
+                    // Whoever swapped the buttons presses the right one for the left.
+                    let b = match b { Button::Left if GetSystemMetrics(SM_SWAPBUTTON) != 0 => Button::Right, Button::Right if GetSystemMetrics(SM_SWAPBUTTON) != 0 => Button::Left, b => b };
+                    crate::show::input(shared, if down { Got::Down(b, p) } else { Got::Up(b, p) });
+                }
+            }
+            if flags & (RI_MOUSE_WHEEL as u32 | RI_MOUSE_HWHEEL as u32) != 0 {
+                crate::show::input(shared, Got::Wheel(p));
+            }
+        } else if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
+            let down = |vk: u16| GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0;
+            crate::show::input(shared, Got::Key { vk: raw.data.keyboard.VKey, ctrl: down(keys::VK_CONTROL), alt: down(keys::VK_MENU), shift: down(keys::VK_SHIFT), win: down(keys::VK_LWIN) || down(0x5C) });
+        }
+    }
+}
+
+/// What a program says of itself in its file: `{exe, product, version, maker}`.
+fn about_program(pid: u32) -> Option<Value> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut path = [0u16; 1024];
+        let mut n = path.len() as u32;
+        let found = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, windows::core::PWSTR(path.as_mut_ptr()), &mut n);
+        let _ = CloseHandle(process);
+        found.ok()?;
+        let file = String::from_utf16_lossy(&path[..n as usize]);
+        let exe = file.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+        let mut out = json!({ "exe": exe });
+        let name: Vec<u16> = file.encode_utf16().chain([0]).collect();
+        let size = GetFileVersionInfoSizeW(PCWSTR(name.as_ptr()), None);
+        let mut data = vec![0u8; size as usize];
+        if size == 0 || GetFileVersionInfoW(PCWSTR(name.as_ptr()), None, size, data.as_mut_ptr() as _).is_err() {
+            return Some(out);
+        }
+        let read = |what: &str| -> Option<(*const u8, u32)> {
+            let what: Vec<u16> = what.encode_utf16().chain([0]).collect();
+            let (mut at, mut n) = (std::ptr::null_mut(), 0u32);
+            (VerQueryValueW(data.as_ptr() as _, PCWSTR(what.as_ptr()), &mut at, &mut n).as_bool() && !at.is_null() && n > 0).then_some((at as *const u8, n))
+        };
+        if let Some((at, n)) = read("\\").filter(|(_, n)| *n as usize >= std::mem::size_of::<VS_FIXEDFILEINFO>()) {
+            let _ = n;
+            let v = &*(at as *const VS_FIXEDFILEINFO);
+            out["version"] = json!(format!("{}.{}.{}.{}", v.dwProductVersionMS >> 16, v.dwProductVersionMS & 0xFFFF, v.dwProductVersionLS >> 16, v.dwProductVersionLS & 0xFFFF));
+        }
+        // In the first language the file has.
+        let lang = read("\\VarFileInfo\\Translation").filter(|(_, n)| *n >= 4).map(|(at, _)| { let l = std::slice::from_raw_parts(at as *const u16, 2); format!("{:04x}{:04x}", l[0], l[1]) }).unwrap_or("040904b0".into());
+        for (key, what) in [("product", "ProductName"), ("maker", "CompanyName")] {
+            if let Some((at, n)) = read(&format!("\\StringFileInfo\\{lang}\\{what}")) {
+                let t = String::from_utf16_lossy(std::slice::from_raw_parts(at as *const u16, n as usize));
+                let t = t.trim_end_matches('\0').trim();
+                if !t.is_empty() { out[key] = json!(t); }
+            }
+        }
+        Some(out)
     }
 }
 
@@ -2581,6 +2693,7 @@ fn ui_thread(queue: &Mutex<VecDeque<Job>>, ready: Sender<Result<Started, String>
                     let _ = reply.send(report::guard(where_is).unwrap_or_else(|e| json!({ "shown": false, "why": e })));
                     continue;
                 }
+                Job::Run(f) => (None, report::guard(f).map(Ok)),
                 Job::Show(card, reply) => (Some(reply), report::guard(|| show(card))),
                 Job::Panel(content, reply) => (Some(reply), report::guard(|| show_panel(content))),
                 Job::Check(card, reply) => (Some(reply), report::guard(|| check(card))),

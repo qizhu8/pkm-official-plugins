@@ -608,13 +608,15 @@ async function started(ctx: PluginContext, call: CallInfo): Promise<Service> {
   if (isLocalUser(call) || /^user:/.test(who) || s.talking) return s;
   throw new PkmCallError("rejected", "PKM speaks and listens only when the user asked for it: in a call, or after his click.", "not-asked");
 }
+const RECORDERS: Record<string, string | undefined> = { "pkm.realbrowser": "pkm.realbrowser.record", "pkm.desktop": "pkm.desktop.record" };
 /**
- * He shows Real Browser a job and talks beside it: his click on the microphone in the bar of the recording is not a call, so that plugin says whether it is on
+ * He shows Real Browser or Desktop Control a job and talks beside it: his click on the microphone in the bar of the recording is not a call, so that plugin says whether it is on
  * now. Only live sound becomes text for it; nothing is spoken, no agent is behind it, and it ends with that microphone.
  */
 async function besideRecording(ctx: PluginContext, call: CallInfo): Promise<{ names(): Promise<readonly unknown[]> } | null> {
-  if (call.caller !== "pkm.realbrowser" || !call.input || [call.origin, call.actor].some(who => /^(mcp|agent):/.test(who ?? ""))) return null;
-  const ask = (deadlineMs: number) => ctx.call<{ on?: boolean; names?: unknown[] }>("pkm.realbrowser.record", "listening", {}, { deadlineMs }).catch(() => null);
+  const records = RECORDERS[call.caller ?? ""];
+  if (!records || !call.input || [call.origin, call.actor].some(who => /^(mcp|agent):/.test(who ?? ""))) return null;
+  const ask = (deadlineMs: number) => ctx.call<{ on?: boolean; names?: unknown[] }>(records, "listening", {}, { deadlineMs }).catch(() => null);
   // What stands on the page at that moment, for words that were heard wrong. Only in memory, for this one sentence.
   return (await ask(5000))?.on === true ? { names: async () => { const names = (await ask(800))?.names; return Array.isArray(names) ? names : []; } } : null;
 }
