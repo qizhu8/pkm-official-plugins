@@ -1,5 +1,5 @@
-// "What it saw": the results of each task as text, and beneath them, as proof, the pictures that its model was sent: small, with the step before
-// it and what was read there; those that show nothing new are folded. The user takes some of them along, or deletes them.
+// What the model saw in a task: the results as text, and beneath them, as proof, the pictures it was sent: small, with the step before it and
+// what was read there; those that show nothing new are folded. The user takes some of them along, or deletes them.
 const Saw = (() => {
   const $ = id => document.getElementById(id), t = (key, vars) => PKM.t(key, vars);
   const call = (method, args = {}) => PKM.capability("pkm.desktop", method, args);
@@ -11,9 +11,8 @@ const Saw = (() => {
   const size = bytes => t("dc.saw.mb", { n: Math.max(0.1, bytes / 1e6).toLocaleString(language(), { maximumFractionDigits: 1, minimumFractionDigits: 1 }) });
   const when = at => new Date(at).toLocaleString(language(), { dateStyle: "medium", timeStyle: "short" });
 
-  let runs = [], total = 0, first = true, undoing = null;
-  /** What is open, and what is ticked: it stays while the list is drawn again. */
-  const asked = new Set(), opened = new Set(), chosen = new Set(), bodies = new Map();
+  let runs = [], total = 0, undoing = null;
+  const bodies = new Map();
 
   /** The browser downloads it; in VS Code the system's Save window asks where. */
   function saveFile(name, blob) {
@@ -40,17 +39,23 @@ const Saw = (() => {
   large.onkeydown = e => { const to = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (to && row[at + to]) show(at + to); };
   large.onclick = e => { if (e.target === large) large.close(); };
 
+  /** Others show theirs in it, too: `src` gives the picture. */
+  function enlarge(all, i = 0) { row = all; show(i); }
+
   // ---- deleting, with ten seconds to think again ----
+  function undo(text, ms, back) {
+    clearTimeout(undoing);
+    const line = $("undo");
+    line.querySelector("span").textContent = text;
+    line.hidden = false;
+    undoing = setTimeout(() => { line.hidden = true; }, ms);
+    line.querySelector("button").onclick = e => during(e.currentTarget, async () => { clearTimeout(undoing); line.hidden = true; await back(); });
+  }
   async function remove(b, args, bytes) {
     await during(b, async () => {
-      const { undo, ms } = await call("seen.delete", args);
-      clearTimeout(undoing);
-      const line = $("saw-undo");
-      line.querySelector("span").textContent = t("dc.saw.deleted", { size: size(bytes) });
-      line.hidden = false;
-      undoing = setTimeout(() => { line.hidden = true; }, ms);
-      line.querySelector("button").onclick = e => during(e.currentTarget, async () => { clearTimeout(undoing); line.hidden = true; await call("seen.undo", { undo }); for (const id of args.n ? [args.taskId] : [...bodies.keys()]) bodies.delete(id); changed(); });
-      for (const id of args.tasks ?? []) { chosen.delete(id); bodies.delete(id); }
+      const { undo: id, ms } = await call("seen.delete", args);
+      undo(t("dc.saw.deleted", { size: size(bytes) }), ms, async () => { await call("seen.undo", { undo: id }); for (const of of args.n ? [args.taskId] : [...bodies.keys()]) bodies.delete(of); changed(); });
+      for (const of of args.tasks ?? []) bodies.delete(of);
       if (args.n) bodies.delete(args.taskId);
       changed();
     });
@@ -119,56 +124,37 @@ const Saw = (() => {
     ].filter(Boolean));
   }
 
-  function item(run) {
-    const open = opened.has(run.task), tick = el("input", { type: "checkbox", checked: chosen.has(run.task), disabled: run.running });
-    tick.setAttribute("aria-label", t("dc.saw.tick", { step: run.title }));
-    tick.onchange = () => { if (tick.checked) chosen.add(run.task); else chosen.delete(run.task); buttons(); };
-    const pin = el("button", { type: "button", className: "pkm-btn icon", title: t(run.keep ? "dc.saw.kept" : "dc.saw.keep") }, el("span", { className: `codicon codicon-${run.keep ? "pinned" : "pin"}` }));
-    pin.setAttribute("aria-label", pin.title);
-    pin.setAttribute("aria-pressed", String(!!run.keep));
-    pin.onclick = () => during(pin, async () => { await call("seen.keep", { taskId: run.task, keep: !run.keep }); await refresh(); });
-    const head = el("button", { type: "button", className: "dc-run-open" }, el("span", { className: "dc-goal", textContent: run.title, dir: "auto" }),
-      el("span", { className: "pkm-muted" }, el("span", { className: "codicon codicon-chevron-right dc-turn", ariaHidden: "true" }), ` ${[t(run.pictures === 1 ? "dc.saw.size1" : "dc.saw.size", { n: run.pictures, size: size(run.bytes) }), run.running ? t("dc.state.running") : when(run.at), run.keep ? t("dc.saw.stays") : ""].filter(Boolean).join(" · ")}`));
-    head.setAttribute("aria-expanded", String(open));
-    const at = el("div", { className: "dc-run" }, el("div", { className: "dc-run-head" }, tick, head, pin));
-    head.onclick = () => { if (opened.has(run.task)) opened.delete(run.task); else opened.add(run.task); render(); };
-    if (open) {
-      // The same one while the list is drawn again, but not while its task still adds to it.
-      let box = bodies.get(run.task);
-      if (!box || box.of !== run.bytes) {
-        const now = box ?? el("div", { className: "dc-run-body" });
-        now.of = run.bytes;
-        bodies.set(run.task, box = now);
-        void body(run, now).catch(error => now.replaceChildren(el("p", { className: "pkm-error", textContent: error?.message ?? String(error) })));
-      }
-      at.append(box);
+  /** The pictures of this task; the same ones while the page is drawn again, but not while its task still adds to it. */
+  function view(id) {
+    const run = runs.find(r => r.task === id);
+    if (!run) return null;
+    let box = bodies.get(id);
+    if (!box || box.of !== run.bytes) {
+      const now = box ?? el("div", { className: "dc-run-body" });
+      now.of = run.bytes;
+      bodies.set(id, box = now);
+      void body(run, now).catch(error => now.replaceChildren(el("p", { className: "pkm-error", textContent: error?.message ?? String(error) })));
     }
-    return at;
+    return box;
   }
-  function buttons() {
-    const n = [...chosen].filter(id => runs.some(r => r.task === id)).length;
-    for (const id of ["saw-pictures", "saw-tasks"]) $(id).hidden = !n;
-    $("saw-all").hidden = !!n || runs.length < 2;
+  /** Keep it whatever its age; and away with it. */
+  function buttons(id) {
+    const run = runs.find(r => r.task === id);
+    if (!run) return [];
+    const small = (name, key, act) => { const b = el("button", { type: "button", className: "pkm-btn icon", title: t(key) }, el("span", { className: `codicon codicon-${name}` })); b.setAttribute("aria-label", b.title); b.onclick = () => act(b); return b; };
+    const pin = small(run.keep ? "pinned" : "pin", run.keep ? "dc.saw.kept" : "dc.saw.keep", b => during(b, async () => { await call("seen.keep", { taskId: id, keep: !run.keep }); changed(); }));
+    pin.setAttribute("aria-pressed", String(!!run.keep));
+    return [pin, ...(run.running ? [] : [small("trash", "dc.saw.delete", b => away(b, "run", [id]))])];
   }
-  function render() {
-    $("saw").hidden = !runs.length && $("saw-undo").hidden;
-    $("saw-n").textContent = runs.length ? t(runs.length === 1 ? "dc.saw.total1" : "dc.saw.total", { n: runs.length, size: size(total) }) : "";
-    if ($("saw").open) $("saw-runs").replaceChildren(...runs.map(item));
-    buttons();
-  }
+  /** `run`: with what was read; `pictures`: only these. */
+  const away = (b, what, tasks) => remove(b, { what, tasks }, runs.filter(r => tasks.includes(r.task)).reduce((sum, r) => sum + r.bytes, 0));
   async function refresh() {
     try { ({ runs, bytes: total } = await call("seen.runs")); } catch { runs = []; total = 0; }
-    if (first && runs.length) { first = false; opened.add(runs[0].task); }
-    // Somebody asks for them: that is why the page was opened.
-    for (const r of runs) if (r.asks && !asked.has(r.task)) { asked.add(r.task); opened.add(r.task); bodies.delete(r.task); $("saw").open = true; }
-    render();
-    return new Set(runs.map(r => r.task));
+    return runs;
   }
-  $("saw").addEventListener("toggle", render);
-  const some = what => b => { const tasks = [...chosen]; return remove(b.currentTarget, { what, tasks }, runs.filter(r => tasks.includes(r.task)).reduce((sum, r) => sum + r.bytes, 0)); };
-  $("saw-pictures").onclick = some("pictures");
-  $("saw-tasks").onclick = some("run");
-  $("saw-all").onclick = e => { const all = runs.filter(r => !r.keep && !r.running); return all.length ? remove(e.currentTarget, { what: "pictures", tasks: all.map(r => r.task) }, all.reduce((sum, r) => sum + r.bytes, 0)) : undefined; };
-  addEventListener("pkm:locale", () => { bodies.clear(); render(); });
-  return { refresh, open(task) { opened.add(task); $("saw").open = true; render(); $("saw-runs").children[runs.findIndex(r => r.task === task)]?.scrollIntoView({ block: "start" }); } };
+  const count = run => t(run.pictures === 1 ? "dc.saw.size1" : "dc.saw.size", { n: run.pictures, size: size(run.bytes) });
+  const all = () => runs.length ? t(runs.length === 1 ? "dc.saw.total1" : "dc.saw.total", { n: runs.length, size: size(total) }) : "";
+  $("saw-all").onclick = e => { const some = runs.filter(r => !r.keep && !r.running).map(r => r.task); return some.length ? away(e.currentTarget, "pictures", some) : undefined; };
+  addEventListener("pkm:locale", () => bodies.clear());
+  return { refresh, view, buttons, away, count, all, enlarge, undo };
 })();

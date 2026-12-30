@@ -1,7 +1,7 @@
 /**
  * What is known of a program: its buttons (what they look like, what they are called, what they do), and lines about how it behaves. Written by
  * trying it out (tries.ts), by what went wrong in tasks, and by text somebody gave. Only on this computer, in the plugin's own folder: it is
- * private from the first moment, because it never is anywhere else. The next task in this program begins with it.
+ * private from the first moment, because it never is anywhere else. The program's manual (manual.ts) shows it, and the next task begins with that.
  */
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -15,9 +15,9 @@ export interface Button { name: string; /** What it looks like (helper, core/sur
 export interface Line { text: string; from: "help" | "tried" | "failed"; at: number }
 export interface Guide { app: string; title?: string; at: number; buttons: Button[]; lines: Line[]; given?: string }
 
-const MOST = { buttons: 120, lines: 60, given: 8000 };
+const MOST = { buttons: 120, lines: 60, given: 40_000 };
 const folder = (ctx: PluginContext) => path.join(ctx.dataDir, "guides");
-const keyOf = (app: string) => app.toLowerCase().replace(/\.exe$/, "").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/^\.+/, "").trim().slice(0, 80);
+export const keyOf = (app: string) => app.toLowerCase().replace(/\.exe$/, "").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/^\.+/, "").trim().slice(0, 80);
 const fileOf = (ctx: PluginContext, app: string) => { const key = keyOf(app); if (!key) throw new Error("which program?"); return path.join(folder(ctx), `${key}.json`); };
 /** The same button as `look`, also when it is drawn a little differently (another scale, another version). */
 export function sameLook(a: string | null | undefined, b: string | null | undefined): boolean {

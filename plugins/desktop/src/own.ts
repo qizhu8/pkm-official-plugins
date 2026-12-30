@@ -5,7 +5,8 @@
  * Kept by code, not by words: a picture is a file and never part of an answer; looks are few, and more come only with work that was
  * done; single steps one after the other are refused. So nobody can fall back to a step, a picture, a model, a step.
  */
-import { addTo, asText, guideOf } from "./guide.js";
+import { addTo } from "./guide.js";
+import { index as manualFor, lookUp } from "./manual.js";
 import { surveyText, Tries, type Try } from "./tries.js";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
@@ -181,13 +182,14 @@ export class OwnHands {
 
   private tries: Tries | null = null;
   /** Tries out what the caller wants to know of a window, or all its buttons (tries.ts). */
-  async tryOut(args: { window: number; survey?: boolean; click?: boolean; names?: Record<string, unknown>; tries?: Try[]; guide?: string }) {
+  async tryOut(args: { window: number; survey?: boolean; click?: boolean; names?: Record<string, unknown>; tries?: Try[]; guide?: string; page?: string }) {
     return this.inTurn(async () => {
       await this.ready();
-      if (!args.survey && !args.names && !args.tries?.length) throw new Refusal("input", "survey, names or tries");
+      if (!args.survey && !args.names && !args.tries?.length && !args.page) throw new Refusal("input", "survey, names, tries or page");
       if (args.tries && args.tries.length > 20) throw new Refusal("input", "at most 20 tries at once");
       // It has to be in front: what is pressed goes there.
       const { app } = (await this.task.link.request<{ windows: Array<{ window?: number; app: string }> }>("own.windows", {}, 15_000)).windows.find(w => w.window === args.window) ?? { app: "" };
+      if (args.page) return { program: app, page: await lookUp(this.ctx, app, args.page) };
       await this.task.link.request("own.look", { window: args.window, region: [0, 0, 8, 8], controls: true }, 30_000);
       if (args.guide && app) await addTo(this.ctx, app, { given: args.guide });
       const step = this.task.begins(this.task.said_("trying", { n: 0, of: "…" }), "try_steps", false), said = (n: number, of: number) => { step.intent = this.task.said_("trying", { n, of }); this.task.touch(); this.used = Date.now(); };
@@ -199,9 +201,9 @@ export class OwnHands {
         await mkdir(dir, { recursive: true });
         const sheet = await t.sheet({ to, ...("nameless" in r && r.nameless.length ? { only: r.nameless, icons: true } : "tried" in r ? { only: r.tried.filter(x => x.does && x.does.what !== "nothing").map(x => x.n) } : { only: r.results.map(x => Number(x.n)).filter(Boolean) }) });
         this.task.stepEnds(step);
-        const guide = await guideOf(this.ctx, r.app);
+        const guide = await manualFor(this.ctx, r.app, this.task.record.goal);
         return { ...("tried" in r ? { program: r.app, found: r.found, buttons: surveyText(r).split("\n").slice(1), ...(r.nameless.length ? { nameless: r.nameless, next: "Look at the sheet and call again with names: {number: what it is called}; then the harmless ones are pressed" } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), seconds: r.seconds } : { program: r.app, results: r.results, ...(r.stopped ? { stopped: r.stopped } : {}) }),
-          ...(sheet.path ? { sheet: { path: sheet.path, width: sheet.width, height: sheet.height } } : {}), ...(guide ? { guide: asText(guide) } : {}) };
+          ...(sheet.path ? { sheet: { path: sheet.path, width: sheet.width, height: sheet.height } } : {}), ...(guide ? { guide: guide.text } : {}) };
       } catch (error) {
         this.task.stepEnds(step, (error as Error).message);
         const [, code, text] = /^(\w[\w-]*): (.*)$/s.exec((error as Error).message) ?? [];

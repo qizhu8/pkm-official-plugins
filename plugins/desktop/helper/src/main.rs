@@ -16,6 +16,7 @@ mod core;
 mod fake;
 mod own;
 mod change;
+mod show;
 mod tries;
 #[cfg(windows)]
 mod crash;
@@ -151,6 +152,7 @@ pub struct Shared {
     pub ways: Arc<Ways>,
     out: Mutex<std::io::Stdout>,
     pub interrupt: Arc<Interrupt>,
+    pub(crate) show: show::Stand,
     session: Mutex<Session>,
     desktop: Mutex<Box<dyn Desktop>>,
     pub(crate) overlay: Box<dyn Overlay>,
@@ -1118,7 +1120,7 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             let mut desktop = lock(&shared.desktop);
             let monitors = desktop.monitors();
             let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms,
-                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, everything: p["everything"] == true, only: strings(&p["only"]), pictures: Vec::new() }.does_all(p["picture"] == true);
+                pause: &Shared::exactly, progress: &|mut p| { p["event"] = json!("hands"); shared.emit(p) }, dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, only: strings(&p["only"]), pictures: Vec::new() }.does_all(p["picture"] == true);
             // Why the window of its own did not work, if it did not: then the test runs in one of the helper.
             let (mut result, window) = if sim { (on_fake(&mut test, &p["pretend"]), None) } else { in_a_window(&mut test) };
             drop(desktop);
@@ -1266,6 +1268,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 "displays": screens::list(&desktop.monitors(), None),
                 "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
+        "session.begin" if shared.show.on.load(Ordering::SeqCst) => Err("busy: the user shows PKM something".into()),
         "session.begin" => {
             let only = strings(&p["only"]);
             let limit = only.len();
@@ -1443,7 +1446,11 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "tries.tip" => tries::tip(shared),
         "tries.sheet" => tries::sheet(shared, p),
         "tries.end" => { *lock(&shared.tries) = None; Ok(json!({})) }
-        "marks.learn" => Ok(tries::learn(shared, p)),
+        "marks.learn" => {
+            let mut r = tries::learn(shared, p);
+            r["version"] = json!(lock(&shared.desktop).version(p["app"].as_str().unwrap_or("")));
+            Ok(r)
+        }
         "own.windows" => Ok(own::windows(shared)),
         "own.look" => own::look(shared, p),
         "stretch.load" => own::load(shared, p),
@@ -1534,6 +1541,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         #[cfg(any(test, feature = "fake"))]
         op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
+        "about" => show::about(shared, p),
+        op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {
             shared.quit();
             shared.emit(json!({ "id": id, "ok": true, "result": { "exiting": true } }));
@@ -1687,7 +1696,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let ways = Arc::new(Ways::default());
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
-        ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
+        ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,

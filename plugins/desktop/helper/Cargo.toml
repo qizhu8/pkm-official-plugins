@@ -1,6 +1,6 @@
 [package]
 name = "pkm-desktop-helper"
-version = "0.6.16"
+version = "0.6.17"
 edition = "2021"
 description = "PKM Desktop Control helper: screen frames, UI Automation, input and the overlay for pkm.desktop (one JSON message per line on stdio)"
 license = "MIT"
@@ -34,7 +34,7 @@ windows = { version = "0.62", features = [
   "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_JobObjects", "Win32_System_StationsAndDesktops", "Win32_System_Variant", "Win32_System_Ole",
   "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_System_ProcessStatus",
   "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_Storage_Packaging_Appx", "Win32_System_SystemInformation", "Win32_System_Registry",
-  "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Storage_FileSystem",
+  "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Storage_FileSystem", "Win32_Media_Audio", "Win32_Media",
 ] }
 
 [profile.release]

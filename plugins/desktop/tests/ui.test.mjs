@@ -1,62 +1,10 @@
-// Tools › Desktop Control in Chromium: the shell around it is a stand-in that answers its calls. And its place in PKM's own bar.
+// Tools › Desktop Control: tasks, what the model saw, user manuals. And its place in PKM's own bar.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import http from "node:http";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(import.meta.url).resolve("playwright"));
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), ui = path.join(root, "ui");
-const TABLE = { seed: 48213, drawings: [{ name: "basic", strokes: 4, arrived: 4, points: 532, lost: 0, largest: 0.4, mean: 0.02, seconds: 0.6 }, { name: "signature", strokes: 5, arrived: 5, points: 777, lost: 0, largest: 0, mean: 0, seconds: 2.1 }], at: 1798600000000, seconds: 96.4, done: true, pace: { pointUs: 500, characterUs: 0 }, long: { points: 10000, lost: 0, whole: true, seconds: 5.2 }, slow: { perSecond: 240 },
-  text: { characters: 10000, wrong: 0, perSecond: 4200, tongues: [{ name: "en", right: 170, of: 170 }, { name: "th", right: 160, of: 161, at: 512, wanted: "น้ำใจ", got: "นำใจ" }, { name: "emoji", right: 90, of: 90 }], caps: { on: true, wrong: 0, of: 500, bad: [] }, method: { on: false, wrong: 0, of: 500, bad: [] } }, kinds: { of: 14, wrong: ["wheel sideways", "a key that repeats", "a shortcut with Ctrl and Shift"], taken: ["CTRL+SHIFT+F9"] }, across: { of: 400, lost: 0, whole: true }, dies: { wasDown: true, isDown: false }, pops: { ok: true, limit: 24, frame: 17, screen: false, small: 6, speed: 1600, hit: 48, of: 60, beside: 0, late: 7, see: 24, find: 2, click: 3, whole: 29 }, packet: { ok: true, opened: 3, of: 3, messages: 11, wrong: 0, click: 31, open: 28 },
-  stop: { mouse: { tried: true, noticed: 9, ms: 12, doubtful: 6, down: [] }, esc: { tried: false } }, screens: [{ number: 1, scale: 1.5, hits: { of: 40, within1: 40 }, lost: 0, of: 1000 }, { number: 2, scale: 1, hits: { of: 40, within1: 38 }, lost: 3, of: 1000 }],
-  quiet: [{ way: "pen", works: true, movesPointer: false, takesFocus: true }, { way: "touch", works: true, movesPointer: true, takesFocus: false }, { way: "messages", works: true, movesPointer: false }, { way: "element", works: true, movesPointer: false }, { way: "field", works: false }] };
-const JOBS = [{ name: "lists", title: "Parcel <b>lists</b>", steps: [{ purpose: "Open the list of the depot", ways: 1 }, { purpose: "Give it the file", holds: "Lines read: 250", ways: 2 }] }, { name: "rooms", title: "Rooms", steps: [{ purpose: "Fill in the request", ways: 1 }] }];
-const task = (id, goal, state, more = {}) => ({ id, goal, state, createdAt: 1798600000000, steps: [], ...more });
-const PAST = [task("p1", "Send the three invoices to <i>someone@example.com</i>", "done", { result: { status: "done", summary: "All three invoices are sent." }, steps: [{ n: 1, intent: "Open the mail" }, { n: 2, intent: "Attach the files" }] }),
-  task("p2", "Parcel lists", "done", { job: { title: "Parcel lists", items: [{ state: "done" }, { state: "check" }] } }), task("p3", "Tidy the desktop", "failed", { reason: "the folder is not there" }), task("p4", "d", "stopped"), task("p5", "e", "denied"), task("p6", "f", "done")];
-const SHELL = (lang, width) => `<!doctype html><meta charset="utf-8"><body style="margin:0"><iframe id="v" src="/ui/index.html" style="width:${width}px;height:1160px;border:0"></iframe><script>
-  let jobs = ${JSON.stringify(JOBS)};
-  window.calls = []; window.opened = []; window.copied = []; window.decided = [];
-  window.page = { possible: true, windows: [] }; window.tasks = []; window.hands = { possible: true, running: null, failed: null, table: ${JSON.stringify(TABLE)}, last: null }; window.refuse = null;
-  addEventListener("message", e => { const m = e.data;
-    if (m?.type === "pkm.approval.decide") decided.push([m.id, m.decision]);
-    if (m?.type === "pkm.open") opened.push([m.route, m.surface]);
-    if (m?.type !== "pkm.call") return;
-    const text = JSON.stringify(m), args = m.args?.params ?? m.args?.args ?? m.args; let value = {}, error = null;
-    const is = name => text.includes('"' + name + '"');
-    if (m.op === "copy" || m.kind === "copy" || m.action === "copy" || typeof (args?.text ?? m.text) === "string") { copied.push(args?.text ?? m.text); value = { copied: true }; } else if (is("hands.get")) value = hands; else if (is("page")) value = page; else if (is("tasks.list")) value = { tasks }; else if (is("seen.runs")) value = { runs: window.runs ?? [], bytes: (window.runs ?? []).reduce((n, r) => n + r.bytes, 0) }; else if (is("guides.list")) value = { guides: window.guides ?? [] };
-    else if (is("seen.list")) value = window.looks; else if (is("seen.delete")) { calls.push(m); const ids = /"tasks":(\\[[^\\]]*\\])/.exec(text); window.was = window.runs; if (ids) window.runs = window.runs.filter(r => !JSON.parse(ids[1]).includes(r.task)); value = { undo: "u1", ms: 10000 }; } else if (is("seen.undo")) { calls.push(m); window.runs = window.was; value = {}; } else if (is("seen.picture")) value = { data: window.jpeg }; else if (is("seen.page")) { calls.push(m); value = { name: "run.html", html: "<p>all of it</p>" }; } else if (is("ways.list")) value = { jobs };
-    else { calls.push(m); if (is("ways.forget")) { const n = /"name":"(lists|rooms)"/.exec(text)?.[1]; jobs = n ? jobs.filter(j => j.name !== n) : []; } if (refuse) error = refuse; }
-    e.source.postMessage({ type: "pkm.reply", id: m.id, ok: !error, value, result: value, error: error ?? undefined }, "*"); });
-  window.event = topic => v.contentWindow.postMessage({ type: "pkm.event", topic, event: { topic }, payload: {} }, "*");
-  v.onload = () => v.contentWindow.postMessage({ type: "pkm.theme", kind: "light", vars: {}, locale: ${JSON.stringify(lang)} }, "*");
-</script>`;
-
-/** `before`: what is there when the page opens. */
-async function shown(t, { lang = "en", width = 760, before = "" } = {}) {
-  const server = http.createServer((q, r) => {
-    const url = new URL(q.url, "http://x");
-    if (!url.pathname.startsWith("/ui/")) { r.setHeader("content-type", "text/html"); r.end(SHELL(lang, width).replace("  addEventListener", `${before}\n  addEventListener`)); return; }
-    const file = path.join(ui, url.pathname.slice(4));
-    r.setHeader("content-type", { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf" }[path.extname(file)] ?? "application/octet-stream");
-    r.end(fs.readFileSync(file));
-  });
-  await new Promise(r => server.listen(0, "127.0.0.1", r));
-  const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: width + 10, height: 1180 } }), errors = [];
-  t.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
-  page.on("pageerror", e => errors.push(e.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  const view = page.frameLocator("#v");
-  await view.locator(".dc-page").waitFor();
-  await page.waitForTimeout(150);
-  const picture = async name => { if (process.env.PKM_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.PKM_SCREENSHOTS, `${name}-${lang}-${width}.png`) }); };
-  const fits = async () => assert.deepEqual(await view.locator("body").evaluate(b => [...b.querySelectorAll("*")].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && getComputedStyle(e).display !== "none").map(e => e.id || e.className)), [], "nothing is cut off");
-  return { page, view, errors, picture, fits, calls: async (re, n = 0) => { if (n) await page.waitForFunction(([re, n]) => window.calls.filter(c => new RegExp(re).test(JSON.stringify(c))).length >= n, [re, n]); return page.evaluate(re => window.calls.map(c => JSON.stringify(c)).filter(c => new RegExp(re).test(c)), re); } };
-}
-const set = (e, code) => e.page.evaluate(code);
+import { pathToFileURL } from "node:url";
+import { MANUALS, PAGE, PAST, root, set, shown } from "./support/page.mjs";
 
 for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) test(`he says what to do, sees what runs and what was done (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width }), { view, page } = e, en = lang === "en";
@@ -101,18 +49,21 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await now.getByRole("button", { name: en ? "Answer in Needs You" : "去“需要你”里回答" }).click();
   await set(e, () => { tasks[0].state = "done"; tasks[0].confirm = null; tasks[0].result = { summary: "Sorted." }; event("desktop.task.ended"); });
   await view.locator("#ask").waitFor();
-  const past = view.locator("#past .dc-item");
-  assert.equal(await past.count(), 5);
-  await view.locator("#more").click();
-  assert.equal(await past.count(), 7);
-  assert.match(await past.nth(1).innerText(), /<i>someone@example.com<\/i>/, "text, never markup");
-  await past.nth(1).locator("summary").click();
-  assert.match(await past.nth(1).innerText(), /All three invoices are sent\.[\s\S]*Attach the files/);
+  const side = view.locator("#side .pkm-tree-item");
+  assert.equal(await side.count(), 8, "a new task, and seven that are over");
+  await e.beside("p1");
+  const past = view.locator("#one");
+  assert.match(await past.innerText(), /<i>someone@example.com<\/i>[\s\S]*All three invoices are sent\./, "text, never markup");
+  assert.equal(await view.locator("#ask").isVisible(), false);
+  await past.locator("summary").click();
+  assert.match(await past.innerText(), /Attach the files/);
   await set(e, () => event("desktop.task.ended"));
   await page.waitForTimeout(600);
-  assert.equal(await past.nth(1).locator("details").getAttribute("open"), "", "what he opened stays open");
+  assert.equal(await past.locator("details").getAttribute("open"), "", "what he opened stays open");
   await e.picture("done");
   await e.fits();
+  await e.beside("now");
+  await view.locator("#ask").waitFor();
   await view.locator("#settings").click();
   await page.waitForFunction(() => opened.length > 1);
   assert.deepEqual(await page.evaluate(() => opened), [["shell/activity", undefined], ["pkm.settings/settings", "pkm.desktop"]]);
@@ -131,21 +82,17 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
     tasks = [{ id: "r1", goal: say.goal, state: "stopped", createdAt: Date.now(), steps: [], reason: "x", usage: { calls: 2 } }];
     event("desktop.task.ended");
   }, say);
-  const saw = view.locator("#saw"), tile = view.locator(".dc-tile");
-  await saw.waitFor();
-  assert.match(await saw.innerText(), en ? /3 tasks · 5\.1 MB/ : /3 个任务 · 5\.1 MB/);
-  // From the task itself it is one click.
-  await view.locator("#past .dc-item summary").first().click();
-  await view.locator("#past").getByRole("button", { name: en ? "What it saw" : "它看到了什么" }).click();
+  const tile = view.locator(".dc-tile");
+  // Somebody asks to see them: the task is shown at once.
   await tile.first().locator("img[src]").waitFor();
-  assert.equal(await view.locator(".dc-run-body").count(), 1, "the newest is open, the others are one line");
+  assert.equal(await view.locator("#side .active").getAttribute("data-key"), "r1");
   const said = await view.locator(".dc-run-body").innerText();
   assert.ok(said.indexOf(say.r[0]) < said.indexOf(say.s[0]), "results first");
   assert.ok(said.includes(say.r[1]), "text, never markup");
   assert.equal(await tile.count(), 5, "two with nothing new are folded, one had no picture");
   assert.match(await tile.nth(1).innerText(), en ? /Press Measure\s+40 mm wide\s+2 more like it/ : /点“测量”\s+宽 40 毫米\s+还有 2 张差不多的/);
   const wide = (await tile.first().boundingBox()).width;
-  assert.ok(width < 500 ? wide > 120 : wide > 170 && wide < 230, `${wide} px`);
+  assert.ok(width < 500 ? wide > 120 : wide > 170 && wide < 280, `${wide} px`);
   await e.picture("saw");
   await e.fits();
   // The agent asks: answered where the pictures are.
@@ -170,85 +117,62 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
   await e.picture("saw-chosen");
   await b(en ? "Copy" : "复制").click();
   assert.match((await e.calls("seen\\.copy", 1))[0], /"n":\[2,6\]/);
-  await b(en ? "Delete" : "删除").first().click();
+  await view.locator(".dc-bar").getByRole("button", { name: en ? "Delete" : "删除", exact: true }).click();
   assert.match((await e.calls("seen\\.delete", 1))[0], /"n":\[2,3,4,6\]/, "those folded into it go, too");
   await b(en ? "Undo" : "撤销").click();
   await e.calls("seen\\.undo", 1);
-  // Whole tasks: two plain choices.
-  await view.locator(".dc-run").nth(1).locator(".dc-run-head input").check();
-  await e.picture("saw-tasks");
-  await b(en ? "Delete tasks" : "删除任务").click();
-  assert.match((await e.calls("seen\\.delete", 2))[1], /"what":"run","tasks":\["r2"\]/);
-  await page.waitForTimeout(500);
-  assert.equal(await view.locator(".dc-run").count(), 2);
-  await b(en ? "Undo" : "撤销").click();
-  await e.calls("seen\\.undo", 2);
+  // Several tasks, chosen at the side.
+  if (width > 600) {
+    await view.locator("#choose").click();
+    await view.locator('#side [data-key="r2"]').click();
+    await e.picture("saw-tasks");
+    await b(en ? "Delete tasks" : "删除任务").click();
+    assert.match((await e.calls("seen\\.delete", 2))[1], /"what":"run","tasks":\["r2"\]/);
+    await view.locator('#side [data-key="r2"]').waitFor({ state: "detached" });
+    await b(en ? "Undo" : "撤销").click();
+    await e.calls("seen\\.undo", 2);
+  }
   // All of them, but not what he keeps.
+  await e.beside("now");
+  assert.match(await view.locator("#saw").innerText(), en ? /3 tasks · 5\.1 MB/ : /3 个任务 · 5\.1 MB/);
   await b(en ? "Delete all pictures" : "删除全部截图").click();
-  assert.match((await e.calls("seen\\.delete", 3))[2], /"what":"pictures","tasks":\["r1","r2"\]/);
+  assert.match((await e.calls("seen\\.delete", width > 600 ? 3 : 2)).at(-1), /"what":"pictures","tasks":\["r1","r2"\]/);
   assert.deepEqual(e.errors, []);
 });
 
-test("programs PKM knows: what it found out, and it can be forgotten", { timeout: 60_000 }, async t => {
-  const e = await shown(t, { width: 760 }), { view, page } = e;
-  await page.evaluate(() => { window.guides = [{ app: "viewer", at: 1, lines: [{ text: "drag 100, 0: the view moved", from: "tried" }], buttons: [{ name: "Measure", from: "tip", does: { what: "panel", side: "right", back: "the same again" } }, { name: "Save", from: "tip", not: "x" }] }]; event("desktop.task.ended"); });
-  await view.locator("#programs > summary").click();
-  await view.locator("#guides summary").click();
-  assert.match(await view.locator("#guides").innerText(), /drag 100, 0: the view moved[\s\S]*Measure: [\s\S]*right[\s\S]*Save/);
-  await e.picture("programs");
+for (const [lang, width] of [["en", 1000], ["zh-hans", 1000], ["en", 320]]) test(`user manuals: cautions first, one line for each function, how it goes behind a click (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang, width, before: `window.manuals = ${JSON.stringify(MANUALS)}; window.manual1 = ${JSON.stringify(PAGE)};` }), { view } = e, en = lang === "en", app = view.locator("#app");
+  assert.equal(await view.locator("#parts [data-value=apps]").innerText(), en ? "User manuals" : "使用说明书");
+  await e.tab("apps");
+  const all = await app.innerText();
+  assert.match(all, en ? /Sheets[\s\S]*version 16\.2\.1\.0 · 4 of 5 described · 2 proven[\s\S]*Loses data · Sorting one column alone mixes up the rows <b>for good<\/b>[\s\S]*Asks you/ : /5 个功能，写了 4 个，验证过 2 个[\s\S]*会丢数据/, "text, never markup");
+  assert.ok(all.indexOf(en ? "Be careful" : "注意事项") < all.indexOf("Sort a table"), "what to be careful about comes first");
+  assert.deepEqual(await app.locator("li[data-key] [role=img]").evaluateAll(a => a.map(x => x.ariaLabel)), en ? ["proven", "check again", "described", "not described yet", "proven"] : ["验证过", "要再验证", "写了，没验证", "还没写", "验证过"]);
+  assert.doesNotMatch(all, /merged cells|dc\./);
+  await e.picture("manuals");
+  await app.locator('[data-key="sort"] .dc-line').click();
+  assert.match(await app.locator(".dc-more").innerText(), en ? /Click any cell[\s\S]*Cannot be undone · after saving[\s\S]*Sort: the window “Sort” opens[\s\S]*Not known yet[\s\S]*merged cells[\s\S]*Seen by the program on[\s\S]*the first row: Anna[\s\S]*Found out in a task/ : /不能撤销[\s\S]*还不知道的[\s\S]*程序在/);
+  await e.picture("manuals-open");
   await e.fits();
-  await view.locator("#guides button").click();
-  await view.locator(".pkm-dialog, dialog").getByRole("button", { name: "Delete" }).click();
-  assert.match((await e.calls("guides\\.forget", 1))[0], /"app":"viewer"/);
-});
-for (const lang of ["en", "zh-hans"]) test(`the test of mouse and keyboard, and what PKM knows how to do (${lang})`, { timeout: 60_000 }, async t => {
-  const e = await shown(t, { lang }), { view, page } = e, en = lang === "en", rows = view.locator(".dc-job");
-  assert.match(await view.locator("#tested").innerText(), en ? /^Tested .*2026/ : /2026.*测过/);
-  await view.locator("#hands > summary").click();
-  const table = (await view.locator("#measured").innerText()).replace(/\s+/g, " ");
-  for (const said of en ? [/Clicks on screen 1 \(150 %\) 40 of 40 within 1 pixel\./, /3 of 1,000 points were lost/, /10,000 points in one go, none lost, 1,923 a second/, /Not right: wheel sideways, a key that repeats, a shortcut with Ctrl and Shift\./, /Shortcut CTRL\+SHIFT\+F9: taken by another program/, /Noticed after 9 ms, still after 12 ms\. The last 6 points are doubtful/, /Not tried/, /Every key is let go/, /Works\. Your pointer stays where it is\. The window comes to the front/, /Does not work here/]
-    : [/屏幕 1 上的点击（150%） 40 次里有 40 次误差不超过 1 像素/, /10,000 个点一笔画完/, /9 毫秒后发现，12 毫秒后完全停下。最后 6 个点不能算数/, /不正确：滚轮横向/, /被别的程序占用/, /所有按键都会松开/]) assert.match(table, said);
-  assert.doesNotMatch(table, /dc\.hands/);
-  assert.match(table, en ? /English 170\/170, Thai 160\/161, Emoji 90\/90\. Thai: from character 512 “น้ำใจ” should stand there, but it is “นำใจ”\..*input method off 500 characters, none wrong/ : /英语 170\/170, 泰语 160\/161, 表情 90\/90.*从第 512 个字符起应为“น้ำใจ”.*关闭你的输入法时 500 个字符/);
-  assert.match(table, en ? /Its limit: 24 ms \(this screen draws every 17 ms\)\. Down to 6 pixels small\. Up to 1,600 pixels a second fast\. Hit 48 of 60.*Usually it sees one after 24 ms.*Opened 3 of 3 among 11 messages: clicked 31 ms after it came, the coin after 28 ms\./ : /极限：24 毫秒（这块屏幕每 17 毫秒刷新一次）。.*60 个里点中 48 个.*11 条消息里来了 3 个红包，抢到 3 个/);
-  assert.match(table, en ? /4 strokes, 532 points in 0\.6 s, none lost\. At most 0\.4 px beside the line/ : /4 笔、532 个点，用时 0\.6 秒/);
-  // Said on the page and true: hands.test has no model and sends no picture (tests/hands.test.mjs).
-  assert.match(await view.locator("#hands").innerText(), en ? /No AI model is used: it costs no credits, and no picture leaves this computer/ : /不用 AI 模型：不花 credits，也没有截图离开这台电脑/);
-  await view.locator("#same").click();
-  assert.match((await e.calls("hands\\.test", 1))[0], /"seed":48213/);
-  await view.locator("#picture").click();
-  assert.match((await e.calls("hands\\.test", 2))[1], /"picture":true/);
-  await e.picture("hands");
-  // One that came to nothing: what he can do is on the page, what is known goes with Copy; the table before it stays.
-  await set(e, () => { hands = { ...hands, failed: "PKM could not test. Try again.", last: { at: 1798600900000, done: false, code: "window", why: "window: it ended", apart: { exitCode: 5 } } }; hands.table.apart = { exitCode: 5 }; event("desktop.hands.changed"); });
-  await view.getByText("PKM could not test. Try again.").waitFor();
-  assert.doesNotMatch(await view.locator("body").innerText(), /it ended|exitCode/);
-  assert.match(await view.locator("#measured").innerText(), en ? /used a window inside its own program/ : /改用了自己程序里的窗口/);
-  await e.picture("hands-failed");
-  await view.locator("#copy").click();
-  await page.waitForFunction(() => copied.length);
-  assert.match(await page.evaluate(() => copied[0]), /"done":true[\s\S]*"exitCode":5/);
-
-  await view.locator("#known > summary").click();
-  assert.deepEqual(await rows.locator("summary").allInnerTexts(), ["Parcel <b>lists</b>", "Rooms"], "its name is text, never markup");
-  await rows.first().locator("summary").click();
-  assert.match(await rows.first().innerText(), en ? /Give it the file: Lines read: 250/ : /Give it the file：Lines read: 250/);
-  await e.picture("jobs");
-  await rows.first().getByRole("button").click();
-  const asked = view.getByRole("dialog").or(view.locator(".pkm-dialog"));
-  assert.match(await asked.first().innerText(), en ? /model does the first row again/ : /重新由模型来做/);
+  await app.locator(".dc-more").getByRole("button").click();
+  assert.match((await e.calls("manuals\\.forget", 1))[0], /"app":"sheets","id":"sort"/);
+  // What it does by itself stands below the programs.
+  await e.beside("job:lists");
+  assert.match(await app.innerText(), en ? /Parcel <b>lists<\/b>[\s\S]*Give it the file: Lines read: 250/ : /Parcel <b>lists<\/b>[\s\S]*Give it the file：Lines read: 250/);
+  await app.getByRole("button").first().click();
+  const asked = view.locator(".pkm-dialog");
+  assert.match(await asked.innerText(), en ? /model does the first row again/ : /重新由模型来做/);
   assert.equal((await e.calls("ways\\.forget")).length, 0, "nothing before the yes");
-  await asked.first().getByRole("button", { name: en ? "Delete" : "删除" }).click();
-  await rows.nth(1).waitFor({ state: "detached" });
-  assert.deepEqual(await rows.locator("summary").allInnerTexts(), ["Rooms"]);
+  await asked.getByRole("button", { name: en ? "Delete" : "删除" }).click();
+  await view.locator('#side [data-key="job:lists"]').waitFor({ state: "detached" });
   assert.deepEqual(e.errors, []);
 });
 
 test("where it cannot work it says so, and names his Windows computer when that is online", { timeout: 60_000 }, async t => {
   for (const [windows, said] of [[[], /works on Windows computers only\. Connect your Windows computer/], [["Office PC"], /Office PC is online: tell PKM Chat/]]) {
-    const e = await shown(t, { before: `window.page = { possible: false, windows: ${JSON.stringify(windows)} }; window.hands = { possible: false };` });
+    const e = await shown(t, { before: `window.page = { possible: false, windows: ${JSON.stringify(windows)} }; window.hands = { possible: false }; jobs = [];` });
     assert.match(await e.view.locator("#not-here").innerText(), said);
-    assert.equal(await e.view.locator("#ask").isVisible() || await e.view.locator("#hands").isVisible(), false);
+    assert.equal(await e.view.locator("#ask").isVisible() || await e.view.locator("#parts").isVisible(), false);
     assert.equal(await e.view.locator("#ask-chat").isVisible(), windows.length > 0);
     await e.picture(`else-${windows.length}`);
   }
