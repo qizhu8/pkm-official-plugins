@@ -24,7 +24,7 @@ import { Seen } from "./seen.js";
 import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, type Check, typedIn } from "./checks.js";
 import { harmless } from "./tries.js";
 import { saysSame } from "./guide.js";
-import { summary } from "./bar.js";
+import { summary as inOneLine } from "./bar.js";
 import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
@@ -852,7 +852,7 @@ export class DesktopTask {
     this.confirmDecision?.({ decision: "stop", by: "end" });
     this.sendDecision?.({ answer: "end", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
-    const line = summary(this.record, this.lang, this.workedMs);
+    const line = inOneLine(this.record, this.lang, this.workedMs);
     if (line) this.record.how = line;
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
       result: state === "denied" ? undefined : { status: state === "done" ? job && job.only === undefined && job.items.some(i => i.state !== "done") ? "partly" : "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });

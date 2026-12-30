@@ -72,7 +72,7 @@ export class Trail {
   turn(id: string, text: string, to?: Pick<Begin, "how" | "name" | "ref" | "run">) {
     const s = this.steps.find(x => x.id === id);
     if (!s) return;
-    s.turns.push(short(text));
+    if (text) s.turns.push(short(text));
     if (to) { const h = this.honest({ words: s.words, ...to }); s.how = h.how; s.name = h.name; s.ref = h.ref; s.run = h.run; }
     this.said({ type: "turn", step: s });
   }

@@ -5,6 +5,10 @@ import type { DoKind, Left } from "./request.js";
 export type Lang = "en" | "zh-hans";
 
 const EN = {
+  loop: { language: "English", noManual: "There is no manual for {app} yet. Let PKM learn it first.", full: "There is something in {app} already. Shall I work in it?", useIt: "Yes, use it", stop: "Stop", stopped: "you stopped it", credits: "the credits for it are used up", minutes: "the time for it is over",
+    cannot: "As far as its manual knows, the program cannot do this: {what}", noPlan: "The model gave no parts that could be carried out.", notKnown: "not in the manual yet", again: "it did not come out, once more", otherWay: "another way", missing: "“{what}” is not there, looking again", looked: "found it", closed: "closed what came in between: {what}", goesOn: "you had the mouse, going on",
+    refused: "PKM does not do this by itself: {why}", stuck: "I can't get this done: {what}. {saw}", tryAgain: "Try again", skip: "Leave it out", asks: "The program asks: {text} Please answer it there.", didIt: "Done", done: "All {all} parts are done.", left: "{done} of {all} parts are done. Left out: {left}", ended: "{done} of {all} parts are done: {why}", step: "Step {n}", check: "Check",
+    goal: "In {app}: {goal}\nAt most {credits} credits and {minutes} minutes. Nothing is saved, sent or deleted." },
   trail: { action: "Action: {name}", recipe: "Recipe: {name}", manual: "Manual: {name}", hand: "Worked out", shown: "You showed it", shownIt: "You showed it: {name}",
     of: "{n} of {all}", step: "step {n}", credits: "{n} credits", credit: "1 credit", secs: "{n} s", manuals: "manual +{n}", saw: "seen: {what}", teach: "Let me show you",
     wrote: { added: "Added to the manual: {name}", changed: "Manual corrected: {name}", proven: "Proven in the manual: {name}", absent: "Manual: {name} is not there", caution: "Careful, noted in the manual: {name}", linked: "Linked in the manual: {name}" }, proposed: "Change the manual? {name}",
@@ -218,6 +222,10 @@ const EN = {
 };
 
 const ZH: typeof EN = {
+  loop: { language: "Chinese", noManual: "{app} 还没有说明书。先让 PKM 学习这个程序。", full: "{app} 里已经有内容了，要在里面接着做吗？", useIt: "好，就用它", stop: "停止", stopped: "你停止了它", credits: "给它的额度用完了", minutes: "给它的时间到了",
+    cannot: "按说明书，这个程序做不到：{what}", noPlan: "模型没有给出能执行的步骤。", notKnown: "说明书里还没有", again: "没成功，再试一次", otherWay: "换个办法", missing: "找不到“{what}”，重新找", looked: "找到了", closed: "关掉了弹出来的内容：{what}", goesOn: "刚才你在用鼠标，现在接着做",
+    refused: "这一步 PKM 不会自己做：{why}", stuck: "这一步做不成：{what}。{saw}", tryAgain: "再试一次", skip: "跳过这步", asks: "程序在问：{text} 请在那里回答。", didIt: "回答好了", done: "{all} 步都做完了。", left: "{all} 步里做完了 {done} 步，跳过了：{left}", ended: "{all} 步里做完了 {done} 步：{why}", step: "第 {n} 步", check: "检查",
+    goal: "在 {app} 里：{goal}\n最多 {credits} 额度、{minutes} 分钟。不保存、不发送、不删除任何内容。" },
   trail: { action: "Action：{name}", recipe: "Recipe：{name}", manual: "说明书：{name}", hand: "自己想的", shown: "你教的", shownIt: "你教的：{name}",
     of: "{n} / {all}", step: "第 {n} 步", credits: "{n} 额度", credit: "1 额度", secs: "{n} 秒", manuals: "说明书 +{n}", saw: "看到：{what}", teach: "我来示范",
     wrote: { added: "说明书新增：{name}", changed: "说明书已改正：{name}", proven: "说明书已验证：{name}", absent: "说明书：{name} 没有这个功能", caution: "说明书加了注意事项：{name}", linked: "说明书已关联：{name}" }, proposed: "要改说明书吗？{name}",
