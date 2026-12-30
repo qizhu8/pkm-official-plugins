@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 79,
+  "sequence": 80,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -782,6 +782,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.10",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a1768352f4070ba51380f174d582f22ebc62140a9465331ab6c2ad6c81594b81",
+            "size": 1681087,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.10.tgz"
+          },
+          "manifestSha256": "3822b16dfde05defc384986d24715a815ad04181a8e3cfa574e036df33f27bde",
+          "changelog": "- **Self-test: figures that pop up**, each shorter than the one before, from 0.7 down to 0.03 seconds. PKM sees them only in the picture of the screen, without a\n  model, and clicks them. A pale trace stays where it hit one (blue) or missed one (red). The result says how short a figure it still hits every time, and on\n  the plugin's page how long it takes to see one, to find its place and to click.\n- While PKM watches the screen, its own marks are left out of the pictures once and not for every picture: it sees a change some frames sooner.",
+          "publishedAt": "2026-12-30T11:38:58.321Z"
+        },
         {
           "version": "0.7.0-beta.9",
           "channel": "prerelease",
@@ -1937,6 +1955,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.10",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.10"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.10"
+        },
+        {
           "version": "1.1.0-beta.9",
           "channel": "prerelease",
           "plugins": {
@@ -2241,5 +2267,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T11:22:51.933Z"
+  "generatedAt": "2026-12-30T11:38:58.321Z"
 }
