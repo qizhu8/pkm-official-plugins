@@ -9,22 +9,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 async function env(t, change = (_op, p) => p, answer = r => r()) {
   const asked = [], e = await setup(t, [() => ({ name: "done", arguments: { status: "done", summary: "" } })], { timing: { handsAskMs: 0 }, wrap: l => { const { request } = l; l.request = (op, p, ms) => { asked.push([op, p]); return answer(() => request(op, change(op, p), ms), op); }; return l; } });
   const call = method => e.host.call("pkm.desktop", method, {});
-  const over = async () => { for (let i = 0; i < 1200; i++, await wait(50)) { const s = await call("hands.get"); if (!s.running) return s; } throw new Error("the test does not end"); };
+  const over = async () => { for (let i = 0; i < 2400; i++, await wait(50)) { const s = await call("hands.get"); if (!s.running) return s; } throw new Error("the test does not end"); };
   return { ...e, asked, call, over };
 }
 
 // Each has a helper and a fake desktop of its own, and mostly waits.
 describe("mouse and keyboard", { concurrency: true }, () => {
-test("he starts it with one click, its table is kept, and the next task uses the pace that was measured", { skip, timeout: 90_000 }, async t => {
+test("he starts it with one click, its table is kept, and the next task uses the pace that was measured", { skip, timeout: 180_000 }, async t => {
   const e = await env(t);
   assert.deepEqual([(await e.call("hands.get")).table, (await e.call("hands.get")).possible], [null, true]);
   await e.call("hands.test");
-  assert.match((await e.call("hands.get")).running, /test window| of 9 · /i);
+  assert.match((await e.call("hands.get")).running, /test window| of 10 · /i);
   await assert.rejects(e.start("Something else"), /tests mouse and keyboard just now/);
   const { table, failed } = await e.over();
   assert.equal(failed, null);
   assert.deepEqual([table.done, table.drawings.map(d => [d.name, d.lost]), table.kinds.wrong, table.text.wrong, table.down, table.screens[0].hits.within1], [true, [["basic", 0], ["signature", 0]], [], 0, [], 20], JSON.stringify(table));
-  assert.ok(table.pops.ok && table.pops.hit <= table.pops.of && table.pops.beside === 0, JSON.stringify(table.pops));
+  assert.ok(table.pops.hit <= table.pops.of && table.pops.stages.length >= 5 && table.packet.of === 3, JSON.stringify([table.pops, table.packet]));
   assert.equal(e.asked.some(([op]) => op === "observe" || op === "card"), false, "no picture, no question");
   assert.equal(e.model.state?.seen?.length ?? 0, 0, "no model");
   const { taskId } = await e.start("Look once");
@@ -40,7 +40,7 @@ test("he starts it with one click, its table is kept, and the next task uses the
   assert.deepEqual([third.seed, third.drawings.map(d => d.points), third.text], [table.seed, table.drawings.map(d => d.points), second.text]);
 });
 
-test("stopped in the middle it says so, and does not take the place of a whole one", { skip: skip || !bin, timeout: 60_000 }, async t => {
+test("stopped in the middle it says so, and does not take the place of a whole one", { skip: skip || !bin, timeout: 120_000 }, async t => {
   const e = await env(t);
   await e.call("hands.test");
   for (let i = 0; i < 200 && !e.asked.some(([op]) => op === "hands.test"); i++) await wait(20);
@@ -53,7 +53,7 @@ test("stopped in the middle it says so, and does not take the place of a whole o
 });
 
 // How one that prints rubbish, hangs or is only slow is told apart: helper core/apart.rs.
-test("a test window that ends at once: he gets his numbers in the second way, and what is known of the first is in what he copies", { skip: skip || !bin, timeout: 60_000 }, async t => {
+test("a test window that ends at once: he gets his numbers in the second way, and what is known of the first is in what he copies", { skip: skip || !bin, timeout: 120_000 }, async t => {
   const script = "echo 'native error 0xC0000005 in user32.dll' >&2; exit 5", known = { step: "place", exitCode: 5, running: false, errors: ["native error 0xC0000005 in user32.dll"] };
   const e = await env(t, (op, p) => op === "hands.test" ? { ...p, pretend: script } : p);
   await e.call("hands.test");
@@ -63,7 +63,7 @@ test("a test window that ends at once: he gets his numbers in the second way, an
   assert.equal(table.about.screens[0].scale, 1);
 });
 
-test("when nothing works he reads what happened and what he can do, and the last whole table stays", { skip: skip || !bin, timeout: 90_000 }, async t => {
+test("when nothing works he reads what happened and what he can do, and the last whole table stays", { skip: skip || !bin, timeout: 180_000 }, async t => {
   let how = null;
   const e = await env(t, undefined, async (r, op) => op === "hands.test" && how ? how() : r());
   await e.call("hands.test");

@@ -91,8 +91,8 @@ pub struct SimDesktop {
     pub stuck: bool,
     pub canvas: Option<super::canvas::Canvas>,
     pub hand: Option<super::canvas::Hand>,
-    /// The figures in the window of the self-test, where they are, and those on the screen now.
-    game: Option<(super::games::Board, Rect, Vec<super::games::Shown>)>,
+    /// The game in the window of the self-test, where it is, and what is on the screen of it now.
+    game: Option<(Box<dyn super::games::Play>, Rect, Vec<super::games::Piece>)>,
     /// A program that tells no names (core/viewer.rs).
     pub viewer: Option<super::viewer::Viewer>,
     /// Calculator, Notepad and Paint (core/basics.rs).
@@ -353,19 +353,20 @@ impl SimDesktop {
 
     pub fn test_game(&mut self, ask: Option<&Value>) -> Value {
         let Some(ask) = ask else { return self.game.take().map(|(b, ..)| b.report()).unwrap_or_default() };
+        if ask["over"] == true {
+            return json!({ "over": self.game.as_ref().is_none_or(|g| g.0.over(self.now() / 1000)) });
+        }
         let (n, t) = (|i: usize| ask["at"][i].as_i64().unwrap_or(0) as i32, self.now() / 1000);
         let at = Rect { x: n(0), y: n(1), width: n(2), height: n(3) };
-        let board = super::games::Board::new(ask["seed"].as_u64().unwrap_or(0), (at.width, at.height), 1.0, t);
-        let ends = board.ends();
+        let board = super::games::game(ask, t);
         self.game = Some((board, at, Vec::new()));
-        json!({ "began": t, "ends": ends })
+        json!({ "began": t })
     }
     fn game_turn(&mut self) {
         let t = self.now() / 1000;
         if let Some((b, _, shown)) = self.game.as_mut() {
-            let now = b.shown(t);
-            b.drew(shown, &now, t);
-            *shown = now;
+            *shown = b.scene(t);
+            b.drawn(t);
         }
     }
 
@@ -554,8 +555,9 @@ impl Desktop for SimDesktop {
             }
         }
         for (at, s) in self.game.iter().flat_map(|(_, at, shown)| shown.iter().map(move |s| (at, s))) {
-            let (edge, r) = (s.edge(), s.rect());
-            for p in (r.y..r.y + r.height).flat_map(|y| (r.x..r.x + r.width).map(move |x| Point { x, y })).filter(|p| super::games::inside(&edge, *p)) {
+            let (xs, ys) = (s.edge.iter().map(|p| p.x), s.edge.iter().map(|p| p.y));
+            let (x, y) = (xs.clone().min().unwrap_or(0)..xs.max().unwrap_or(0) + 1, ys.clone().min().unwrap_or(0)..ys.max().unwrap_or(0) + 1);
+            for p in y.flat_map(|y| x.clone().map(move |x| Point { x, y })).filter(|p| super::games::inside(&s.edge, *p)) {
                 paint(Rect { x: at.x + p.x, y: at.y + p.y, width: 1, height: 1 }, s.colour);
             }
         }
@@ -702,8 +704,8 @@ impl Desktop for SimDesktop {
             self.viewer_down(self.cursor);
             self.game_turn();
             let (p, t) = (self.cursor, self.now() / 1000);
-            if let Some((b, at, shown)) = self.game.as_mut() {
-                b.down(Point { x: p.x - at.x, y: p.y - at.y }, shown, t);
+            if let Some((b, at, _)) = self.game.as_mut() {
+                b.down(Point { x: p.x - at.x, y: p.y - at.y }, t);
             }
             let twice = b == Button::Left && self.clicked.is_some_and(|(p, at)| p == self.cursor && self.now() - at < 500_000);
             self.reach(&format!("{}:{name}", if twice { "double" } else { "down" }), 0, 0);

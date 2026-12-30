@@ -742,6 +742,14 @@ impl Desktop for WinDesktop {
         unseen::picture(curtain.map(|c| c as &dyn Curtain), || shoot(area))?
     }
 
+    fn refresh(&self, p: Point) -> u32 {
+        let name = monitors().into_iter().find(|m| m.bounds.contains(p)).map(|m| m.name.encode_utf16().chain([0]).collect::<Vec<u16>>());
+        let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+        let ok = unsafe { EnumDisplaySettingsW(name.map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr())), ENUM_CURRENT_SETTINGS, &mut mode) }.as_bool();
+        // 0 and 1 mean: whatever the screen does by itself.
+        if ok && mode.dmDisplayFrequency > 1 { mode.dmDisplayFrequency } else { 60 }
+    }
+
     fn leave_out(&mut self, on: bool) {
         let Some(c) = CURTAIN.get() else { return };
         if on {

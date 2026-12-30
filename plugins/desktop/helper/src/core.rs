@@ -20,6 +20,7 @@ pub mod keys;
 pub mod mark;
 pub mod motion;
 pub mod open;
+pub mod packet;
 // Only the Windows backend draws.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod overlay;
@@ -29,6 +30,7 @@ pub mod paper;
 pub mod pieces;
 pub mod placement;
 pub mod policy;
+pub mod pops;
 pub mod reads;
 pub mod report;
 pub mod screens;
@@ -172,6 +174,10 @@ pub trait Desktop: Send + open::Shell {
     /// Pictures of `area`, `pause` ms apart, until `enough`; the last one. The overlay is left out once for all of them.
     /// While it is on, PKM's own windows stay out of pictures: for whoever takes one after the other, as leaving them out takes some frames each time.
     fn leave_out(&mut self, _on: bool) {}
+    /// How often in a second the screen at this place is drawn.
+    fn refresh(&self, _p: Point) -> u32 {
+        60
+    }
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> {
         loop {
             let shot = self.capture(area)?;
