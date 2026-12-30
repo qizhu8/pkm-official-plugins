@@ -14,6 +14,7 @@
 ## 0.7.0-beta.22
 
 - **Agent explores** and **I'll show it** are both always there, also while the Agent is at work and afterwards.
+- **I'll show it opens the program itself** when it is not open, and starts when its window is there. With several windows open, you choose one.
 - **You show what the Agent could not do**: after a run PKM asks once and lists those functions. Tick only what you can show. For each one: *Skip* or *I don't know either*; PKM does not ask you for
   that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
 - **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of

@@ -91,14 +91,14 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], [
 });
 
 test("his program is not open: PKM opens it, then asks the one question; when it does not come, it says what to do", { timeout: 60_000 }, async t => {
-  const { view, page, tab } = await shown(t, { width: 760, before: `
+  const { view, page, tab } = await shown(t, { lang: "en", width: 760, before: `
     window.programs = m => m === "programs.find" ? { programs: [{ id: "n!App", name: "Notepad", exe: "Notepad.exe", store: true }] } : { data: null };
     window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = []; window.opens = false; window.record = (m, a) => { saved.push([m, a]); if (m === "open" && !opens) throw new Error("no window"); return m === "state" ? { possible: true, recording: null, asked: [] } : m === "list" ? { recordings: [] } : m === "windows" ? { windows: [{ id: 7, app: "mspaint.exe", title: "Paint" }] } : m === "open" ? { windows: [{ id: 9, app: "Notepad.exe", title: "Untitled - Notepad" }] } : {}; };` });
   await tab("apps");
   await view.locator("#dock .dc-plus").click(); await view.locator("#learn-app").fill("notepad"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
   assert.deepEqual(await view.locator("#learn-own, #with-me").evaluateAll(all => all.map(b => b.dataset.tip)), ["PKM tries it by itself; you watch.", "You do it once; PKM learns."]);
   await view.locator("#with-me").click();
-  await page.waitForFunction(() => saved.some(x => x[0] === "open")); await page.getByText("“Notepad” did not open.").or(view.getByText("“Notepad” did not open.")).first().waitFor();
+  await page.waitForFunction(() => saved.some(x => x[0] === "open")); await view.getByText(/“Notepad” did not open/).first().waitFor();
   await page.evaluate(() => { opens = true; });
   await view.locator("#with-me").click();
   await view.locator("#with-me-here").getByRole("button", { name: "No", exact: true }).click();
