@@ -34,7 +34,7 @@ const FORBIDDEN_KEYS = /WIN|^ALT\+F4$|^F(1[0-2]|[1-9])$|^CTRL\+(SHIFT\+)?(S|O|P|
 const nameIn = (why: string): { name?: string } => { const m = why.match(/“([^”]+)”/) ?? why.match(/^stale-target: (.+?) is no longer/); return m ? { name: m[1] } : {}; };
 const stale = (e: unknown) => /^stale-target/.test((e as Error).message ?? "");
 export const reasonOf = (why: string) => /^stale-target/.test(why) ? "stale-target" : why.replace(/“[^”]*”/g, "…");
-export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(/CONTROL/, "CTRL").replace(/ESCAPE/, "ESC").split("+").filter(Boolean);
+export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(/\+\+$/, "+PLUS").replace(/\+[-−–]$/, "+MINUS").replace(/CONTROL/, "CTRL").replace(/ESCAPE/, "ESC").split("+").filter(Boolean);
 export const mayKey = (k: string) => { const c = chord(k); return c.length > 0 && c.length < 5 && !FORBIDDEN_KEYS.test(c.join("+")) && c.every(x => /^([A-Z0-9]|CTRL|ALT|SHIFT|ESC|ENTER|TAB|SPACE|BACKSPACE|DELETE|HOME|END|UP|DOWN|LEFT|RIGHT|PAGEUP|PAGEDOWN|PLUS|MINUS|EQUALS)$/.test(x)); };
 const PRESSED_ONLY = /^(button|menu item|list item|image|group|pane|window)$/;
 const PRESSABLE = /button|menu item|list item|tab item|check box|radio button|combo box|tree item|hyperlink|app bar/;
@@ -104,7 +104,7 @@ export class Stage {
     await this.send({ type: "open", app });
     for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 250))) {
       const now = await this.windows(), mine = now.find(w => !before.has(w.window) && (w.front || now.length === 1)) ?? (Date.now() > end - ms * .6 ? now.find(w => !before.has(w.window)) : undefined);
-      if (mine) { this.window = mine.window!; this.app = mine.app; await new Promise(r => setTimeout(r, 700)); return; }
+      if (mine) { this.firstSize = null; this.window = mine.window!; this.app = mine.app; await new Promise(r => setTimeout(r, 700)); return; }
       if (Date.now() > end) throw new Error(now.some(w => before.has(w.window)) ? "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours." : "it opened no window");
     }
   }
