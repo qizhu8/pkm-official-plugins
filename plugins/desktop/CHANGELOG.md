@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-beta.21
+
+- **Learning a program tries each function once.** PKM looks at the paper before and after, and what is new is the result: a line, a rectangle, its size, colour and thickness. It no longer draws
+  everything three times.
+- **Shapes come out as shapes.** In the real Paint, PKM took the paper for 3 pixels high, so that every rectangle became a flat line at the top. It measures the paper rightly now, and draws
+  shapes straight from corner to corner, holding at both ends.
+- Before each try, tool, colour and size are as at the beginning.
+
 ## 0.7.0-beta.20
 
 - **User manuals: your programs as a tree.** At the left, *Programs*: each program with how much of it is proven, then its areas and functions. Every level folds, also by keyboard (←→), and
