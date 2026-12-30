@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.19
+
+- **The buttons of newer Windows programs are really pressed now.** The repair of beta.18 was missing in the program for Windows that came with it. PKM looks through everything that lies at a
+  place, takes away what covers a button, and when the mouse cannot reach it, presses it through the program's own interface and says so. A test now keeps that program as new as its source.
+- Learn on its own: a try that PKM could not carry out is no result any more. The buttons it saw stay in the manual, also when no try worked. When something cannot be pressed, *Copy result*
+  says what was there.
+- With me: the microphone shows that it is on and hears you, and says when it hears nothing. Lines are drawn "on the canvas" with a tool, sliders have their numbers, and each tool is a function
+  of its own. PKM can do a step or a whole function again and prove it that way. Recordings are in the list at the left, and *Learn a program* stays on top.
+
 ## 0.7.0-beta.18
 
 - **Clicks in newer Windows programs, such as Paint of Windows 11, work again.** A button there has a small picture without a name on it. PKM took that for "the button is no longer there"

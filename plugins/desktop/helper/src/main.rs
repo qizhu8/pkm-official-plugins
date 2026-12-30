@@ -46,6 +46,8 @@ use std::sync::{mpsc, Arc, Mutex};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Exit codes of our own: the thread that draws and watches the user's input ended; the desktop cannot be used at all.
 pub const EXIT_BROKEN: i32 = 70;
+/// What it was built from (scripts/helper-source.mjs); a test compares it with the source.
+const SOURCE: &str = match option_env!("PKM_HELPER_SOURCE") { Some(s) => s, None => "" };
 const EXIT_NO_DESKTOP: i32 = 71;
 
 /// What the overlay shows. The Windows backend draws it (click-through, excluded from screen capture); the fake desktop
@@ -1279,7 +1281,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             };
             Ok(json!({ "version": VERSION, "backend": shared.backend, "platform": std::env::consts::OS, "interactive": interactive, "reason": reason,
                 "displays": screens::list(&desktop.monitors(), None),
-                "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
+                "source": SOURCE, "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
         "session.begin" if shared.show.on.load(Ordering::SeqCst) => Err("busy: the user shows PKM something".into()),
         "session.begin" => {
@@ -1555,6 +1557,18 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         #[cfg(any(test, feature = "fake"))]
         op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
         "about" => show::about(shared, p),
+        // What is at a point, from the inside to the outside, and which window: said when a press was refused.
+        "under" => {
+            let desktop = lock(&shared.desktop);
+            let at = core::Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 };
+            let limits = { let s = lock(&shared.session); (s.blocked.clone(), s.allowed.clone(), s.only.clone()) };
+            let window = desktop.window_at(at);
+            let refused = policy::refusal(&window, &limits.0, &limits.1).or_else(|| policy::outside(&window, &limits.2));
+            let screen = screens::of_window(&desktop.monitors(), Rect { x: at.x, y: at.y, width: 1, height: 1 }).map(|m| m.scale);
+            let front = desktop.front().map(|f| json!([f.rect.x, f.rect.y, f.rect.width, f.rect.height]));
+            let chain: Vec<Value> = if refused.is_some() { Vec::new() } else { desktop.above(at).iter().map(|e| json!({ "role": e.role, "name": e.name, "id": e.automation_id, "at": [e.rect.x, e.rect.y, e.rect.width, e.rect.height] })).collect() };
+            Ok(json!({ "app": window.app, "title": if refused.is_some() { "" } else { window.title.as_str() }, "own": window.own, "refused": refused, "front": front, "scale": screen, "chain": chain }))
+        }
         op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {
             shared.quit();
