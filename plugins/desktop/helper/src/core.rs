@@ -7,6 +7,7 @@ pub mod basics;
 pub mod canvas;
 pub mod drawings;
 pub mod engine;
+pub mod figures;
 pub mod frame;
 pub mod guard;
 pub mod hands;

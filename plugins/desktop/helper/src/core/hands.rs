@@ -632,7 +632,6 @@ impl Test<'_> {
         ids.retain(|i| self.only.is_empty() || self.only.iter().any(|o| o == i));
         out["seed"] = json!(self.seed);
         out["drawings"] = json!([]);
-        let (mut sure, mut searched) = (!self.limits, false);
         let slow = self.known["slow"].as_u64();
         // Always at full speed first: what was needed once was needed by the window of that day, not by the hand.
         let mut pace = Pace { point: 0, ..Pace::default() };
@@ -645,11 +644,9 @@ impl Test<'_> {
             let from = std::time::Instant::now();
             match *id {
                 "basic" | "signature" | "solids" | "still" => {
-                    let mut r = if sure { self.draws(id, place, pace)? } else { json!({}) };
                     // Every stroke pressed and released, and no point more than a pixel beside it. A merged one that leaves the line where it is is no fault.
-                    let off = |r: &Value| r["strokes"].is_null() || r["strokes"] != r["arrived"] || r["largest"].as_f64().is_none_or(|l| l > 1.0);
-                    if !searched && off(&r) {
-                        searched = true;
+                    let off = |r: &Value| r["strokes"] != r["arrived"] || r["largest"].as_f64().is_none_or(|l| l > 1.0);
+                    if self.limits && out["path"].is_null() {
                         let found = self.search(None, &GAPS, &mut |s, gap| {
                             let (missing, rate, (_, gone)) = s.line_once(place.canvas, 1000, gap)?;
                             really |= gone > 0;
@@ -657,10 +654,18 @@ impl Test<'_> {
                         })?;
                         pace.point = found["gapUs"].as_u64().unwrap_or(16_000);
                         out["path"] = found;
-                        self.pictures.pop();
-                        r = self.draws(id, place, pace)?;
                     }
-                    sure = true;
+                    let mut r = self.draws(id, place, pace)?;
+                    // This one again, slower; the next drawing begins at full speed all the same.
+                    for slower in [pace.point, 1000, 4000] {
+                        if !off(&r) {
+                            break;
+                        }
+                        self.searches()?;
+                        self.pictures.pop();
+                        r = self.draws(id, place, Pace { point: slower.max(pace.point), ..pace })?;
+                        r["gapUs"] = json!(slower.max(pace.point));
+                    }
                     let fine = !off(&r);
                     self.ends(id, fine, format!("{} px · {} s", r["largest"], r["seconds"]));
                     out["drawings"].as_array_mut().expect("a list").push(r);
@@ -851,15 +856,17 @@ mod tests {
     }
 
     #[test]
-    fn when_it_is_not_clean_the_pace_is_found_by_halving_and_he_reads_why_it_takes_longer() {
+    fn a_drawing_that_is_not_right_is_drawn_again_slower_and_nothing_else_becomes_slow() {
         let mut d = SimDesktop::scene();
         d.loses = 700;
-        let (r, shown) = tests(&mut d, &json!({ "search": "looking for the right pace", "known": { "slow": 4000, "character": 0, "even": 1 } }));
-        let gap = r["pace"]["pointUs"].as_u64().unwrap();
-        assert_eq!(gap, 0, "it is the window that is slow, not this computer: tasks do not become slower");
-        assert!(r["path"]["gapUs"].as_u64().is_some_and(|g| (680..=780).contains(&g)), "{}", r["path"]);
+        let known = json!({ "slow": 4000, "character": 0, "even": 1 });
+        let (r, shown) = tests(&mut d, &json!({ "search": "once more, slower", "known": known }));
+        assert_eq!((&r["pace"]["pointUs"], &r["path"], &r["drawings"][0]["gapUs"]), (&json!(0), &Value::Null, &json!(1000)), "{r}");
         assert!(r["drawings"].as_array().unwrap().iter().all(|s| s["lost"] == 0 && s["largest"].as_f64() <= Some(1.0)), "{r}");
-        assert!(shown.iter().any(|s| s["line"] == "looking for the right pace"));
+        assert!(shown.iter().any(|s| s["line"] == "once more, slower"));
+        let r = test(&mut d, &json!({ "limits": true, "known": known }));
+        assert!(r["path"]["gapUs"].as_u64().is_some_and(|g| (680..=780).contains(&g)), "{}", r["path"]);
+        assert_eq!(r["pace"]["pointUs"], 0, "it is the window that is slow, not this computer: tasks do not become slower");
     }
 
     #[test]

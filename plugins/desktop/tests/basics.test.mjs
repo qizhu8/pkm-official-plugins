@@ -43,17 +43,40 @@ for (const run of [1, 2, 3]) {
     assert.equal(end.steps.some(s => s.review), false, "he allowed Notepad: no second question");
   });
 
-  test(`Paint: a circle, a square, the square filled, each seen at once (${run})`, { skip }, async t => {
+  test(`Paint: a black circle and a red filled square, measured by the program (${run})`, { skip }, async t => {
     const env = await begin(t, [
       () => act("Look at the shapes", [{ type: "click", name: "Shapes" }]),
-      call("draw", { intent: "Draw both", shapes: [{ circle: [30, 50, 30] }, { rectangle: [60, 25, 25, 45] }, { fill: [70, 45] }] }),
-      call("check", { n: 1, shows: "fill: filled" }), done("Drawn.")], { goal: "Draw a circle and a filled square", apps: ["mspaint.exe"] }), end = await env.over();
+      call("draw", { intent: "Draw both", shapes: [{ circle: [30, 50, 30] }, { square: [70, 50, 50], filled: "red" }], done: "Drawn." })], { goal: "Draw a circle and a filled square", apps: ["mspaint.exe"], checks: ["a circle and a red filled square stand in Paint"], scene: { colour: "Red" } }), end = await env.over();
     assert.equal(end.state, "done", `${end.reason} ${JSON.stringify(end.steps)}`);
-    const seen = env.model.state.seen.join("\n"), s = await status(env);
-    assert.match(seen, /1\. circle: drawn, seen at \d+ of \d+ places\n2\. rectangle: drawn, seen at \d+ of \d+ places\n3\. fill: filled at \d+, \d+, seen/);
-    assert.deepEqual([s.paper.paper.slice(2), s.paper.scale], [[640, 340], 1]);
+    const s = await status(env), [{ proven, by }] = s.checks;
+    assert.equal(by, "found on the screen by the program");
+    // Whatever colour was chosen before, the outline is black.
+    assert.match(proven, /^(circle (0\.9[5-9]|1\.00) round, outline black, not filled, closed|square 1\.00 : 1, outline black, filled red, closed); (circle|square) .*closed$/);
+    assert.deepEqual([s.paper.paper.slice(2), s.paper.scale, env.model.state.seen.length], [[640, 340], 1, 2]);
+  });
+
+  test(`all three in one task, one call for each program (${run})`, { skip }, async t => {
+    const env = await begin(t, [
+      () => act("Calculate", [{ type: "open", app: "calc" }, { type: "type", text: "123*456" }, { type: "keypress", keys: ["ENTER"] }], { prove: [{ n: 1, shows: "56088" }], then: [{ type: "keypress", keys: ["ALT", "F4"] }] }),
+      () => act("Write both lines in a new tab, then close it", [{ type: "open", app: "notepad" }, { type: "type", text: LINES }], { prove: [{ n: 2, shows: run === 1 ? LINES : `${LINES.replace("\n", " and ")} in the new tab` }], then: [{ type: "keypress", keys: ["CTRL", "W"] }, { type: "click", name: "Don't save" }] }),
+      call("draw", { intent: "Draw both", shapes: [{ circle: [30, 50, 30] }, { square: [70, 50, 50], filled: "red" }], done: "All three are done." })],
+    { goal: "Do the three basics", apps: ["Calculator", "Notepad", "Paint"], checks: [{ what: "123 × 456" }, "both lines stand in a new tab", { shape: "circle", where: "left" }, { what: "the square", drawn: [{ shape: "square", fill: "red", colour: "black", where: "right" }] }] }), end = await env.over();
+    assert.equal(end.state, "done", `${end.reason} ${JSON.stringify(end.steps)}\n${env.model.state.seen.join("\n---\n")}`);
+    const s = await status(env);
+    assert.deepEqual([s.checks.map(c => c.by), env.model.state.seen.length, end.steps.some(s => s.status === "handoff" || s.review)], [Array(4).fill("found on the screen by the program"), 3, false]);
+    assert.deepEqual((await state(env)).tabs, [["mine.txt", "my own words"]]);
+    if (run === 1) t.diagnostic(`${end.usage.calls} calls, ${end.usage.pictures} pictures, ${end.usage.input ?? end.usage.inputTokens ?? "?"} tokens`);
   });
 }
+});
+
+test("only what was typed and read back counts as proven, never the half of it", { skip }, async t => {
+  const [one, two] = LINES.split("\n"), both = `${one} and ${two} in the new tab`;
+  const env = await begin(t, [
+    () => act("New tab, first line", [{ type: "open", target: "notepad.exe" }, { type: "type", text: one }], { prove: [{ n: 1, shows: both }] }),
+    () => act("Second line", [{ type: "keypress", keys: ["ENTER"] }, { type: "type", text: two }], { prove: [{ n: 1, shows: both }], done: "Written." })], { goal: "Write", apps: ["notepad.exe"], checks: ["both lines stand there"] }), end = await env.over();
+  assert.equal(end.state, "done", JSON.stringify(end.steps));
+  assert.match(env.model.state.seen[1], /check 1 is not proven/);
 });
 
 test("what an editor loses is found at once, with the place", { skip }, async t => {
@@ -80,7 +103,7 @@ test("Paint whose tools have no names: it says which names are there, and what i
   const env = await begin(t, [call("draw", { intent: "Fill", shapes: [{ rectangle: [10, 10, 20, 20] }, { fill: [20, 20] }] }), call("draw", { intent: "Outside", shapes: [{ circle: [95, 50, 30] }] }), () => ({ name: "done", arguments: { status: "failed", summary: "No fill tool." } })], { goal: "Draw", apps: ["Paint"], scene: { nameless: true } });
   await env.over();
   const seen = env.model.state.seen.join("\n");
-  assert.match(seen, /1\. rectangle: drawn, seen[\s\S]*not done: no tool called Fill was found\. The window has: [^\n]*Shapes[\s\S]*window 1000 × 640 at 1 ×, paper at 136, 190, 640 × 340/);
+  assert.match(seen, /1\. rectangle 1\.8\d : 1, outline black, not filled, closed[\s\S]*not done: no tool called Fill was found\. The window has: [^\n]*Shapes[\s\S]*window 1000 × 640 at 1 ×, paper at 136, 190, 640 × 340/);
   assert.match(seen, /the place \d+, \d+ is not on the paper, which is at 136, 190/);
 });
 
@@ -92,4 +115,15 @@ test("in a window without names a small change comes as a cut-out, not as the wh
   const last = env.model.state.seen.at(-1), [, w, h] = /Picture (\d+)×(\d+): only the part that changed/.exec(last) ?? [];
   assert.match(last, /Only a part changed: \d+ × \d+ pixels at \d+, \d+ of the screen/);
   assert.ok(w * h < 200 * 200, `${w} × ${h}`);
+});
+
+test("what is not proven is not closed, and the task does not end; a drawing that is not as wanted is said with what is there", { skip }, async t => {
+  const env = await begin(t, [
+    () => act("Calculate", [{ type: "type", text: "123*456" }, { type: "keypress", keys: ["ENTER"] }], { prove: [{ n: 1, shows: "56089" }], then: [{ type: "keypress", keys: ["ALT", "F4"] }], done: "Done." }),
+    call("draw", { intent: "Draw", shapes: [{ rectangle: [10, 10, 40, 40] }], done: "Drawn." }), () => ({ name: "done", arguments: { status: "failed", summary: "no" } })],
+  { goal: "Both", apps: ["Calculator", "Paint"], checks: ["the result", "a circle"] }), end = await env.over(), seen = env.model.state.seen.join("\n");
+  assert.equal(end.state, "failed");
+  assert.match(seen, /check 1 is not proven: “56089” does not stand on the screen now\. so then was not done/);
+  assert.match(seen, /check 2 is not proven: no circle\. On the paper: rectangle 1\.\d\d : 1, outline black, not filled, closed, at 30 %, 30 %/);
+  assert.match(seen, /not done yet: not proven:\n1\. the result\n2\. a circle/);
 });

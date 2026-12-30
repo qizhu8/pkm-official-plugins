@@ -22,7 +22,7 @@ pub struct Basics {
     pub paper: Vec<[u8; 3]>,
     history: Vec<Vec<[u8; 3]>>,
     pub tool: String,
-    colour: [u8; 3],
+    pub colour: [u8; 3],
     last: Option<Point>,
     menu: bool,
     /// Notepad loses this character: as an editor that corrects what is typed.
@@ -122,7 +122,7 @@ impl SimDesktop {
                             w.elements.push(el("list item", n, x + 400 + i as i32 * 40, y + 114, 34, 30));
                         }
                     }
-                    for (i, n) in ["Black", "Red", "Blue"].iter().enumerate() {
+                    for (i, n) in ["Black", "Red", "Indigo"].iter().enumerate() {
                         w.elements.push(el("button", n, x + 700 + i as i32 * 30, y + 60, 26, 26));
                     }
                     w.elements.push(el("text", "640 × 340px", x + 20, y + 610, 120, 20));
@@ -148,7 +148,7 @@ impl SimDesktop {
             }
             (NOTE, "Cancel") => b.asks = false,
             (PAINT, "Shapes") => b.menu = !b.menu,
-            (PAINT, "Black" | "Red" | "Blue") => b.colour = match name { "Red" => [237, 28, 36], "Blue" => [0, 122, 204], _ => [0; 3] },
+            (PAINT, "Black" | "Red" | "Indigo") => b.colour = match name { "Red" => [237, 28, 36], "Indigo" => [63, 72, 204], _ => [0; 3] },
             (PAINT, _) => (b.tool, b.menu) = (name.into(), false),
             (CALC, _) => {
                 let digit = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"].iter().position(|n| *n == name);
@@ -189,6 +189,8 @@ impl SimDesktop {
                 b.tabs.push(("Untitled".into(), String::new()));
                 b.tab = b.tabs.len() - 1;
             }
+            // Of the programs started here only; his Notepad would ask.
+            (CALC | PAINT, "ALT+F4" | "ALT+VK115") => { self.windows.remove(0); }
             (NOTE, "CTRL+W" | "CTRL+VK87") => {
                 if b.tabs[b.tab].1.is_empty() { b.tabs.remove(b.tab); b.tab = b.tab.saturating_sub(1) } else { b.asks = true }
             }

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0-beta.9
+
+- **Paint is proven by its pixels.** `circle`, `square` and `rectangle` with a colour for the line and one for the inside. PKM sets the colours itself before
+  each piece, then measures what is there: how round or how square, closed, which colours, where. If that is not what was wanted, it undoes it and draws it
+  once more. A check like "a circle and a red filled square" is judged in the same way, without a model.
+- **One call for each program.** With a step the model can say what has to stand there afterwards, what to do then (close it), and that the task is done.
+  PKM closes and ends only when it found the proof. Three small jobs in Calculator, Notepad and Paint take three calls instead of 26.
+- A longer task keeps its conversation, which costs less than starting it again.
+- A task begins in the first program that was named for it, not in one of your windows that happens to be open.
+- **Self-test**: the white area no longer slows down the window it is in, so points are no longer lost to PKM's own drawing. A point that Windows merged with
+  the next one is a note, not a ✗, as long as the line is in place. A slower pace that only the test window needed is not used for your drawings; the
+  one that 0.7.0-beta.8 found is forgotten.
+- **Typing is tested in 16 languages**, with emoji, rare signs, code, Caps Lock and your input method on and off. The table shows each language.
+- **Long texts are typed several times faster** in ordinary fields and in Notepad: PKM reads the field by a plain message and goes on before the program has to wait.
+- Corners and ends of a line get the time they need, also in a program that is busy.
+
 ## 0.7.0-beta.8
 
 - **The self-test shows everything on its white area**, large: what it does now, what comes next, what passed with ✓ or ✗ and one number, the seconds left.

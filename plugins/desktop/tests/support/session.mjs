@@ -40,7 +40,7 @@ export async function setup(t, script, { lang = "en", timing = {}, needs, plugin
   return { host, needs, definition, model, helper, task, until, start, click };
 }
 
-export const act = (intent, actions) => ({ name: "act", arguments: { intent, actions } });
+export const act = (intent, actions, more = {}) => ({ name: "act", arguments: { intent, actions, ...more } });
 
 /** What pkm.settings does with `pkm.attention`, as far as a question goes: keep it, give the answer to its owner, close it. */
 export function fakeNeeds() {

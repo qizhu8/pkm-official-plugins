@@ -21,7 +21,7 @@ import path from "node:path";
 import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { Seen } from "./seen.js";
-import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, type Check } from "./checks.js";
+import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, type Check, typedIn } from "./checks.js";
 import { harmless } from "./tries.js";
 import { saysSame } from "./guide.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
@@ -1514,7 +1514,7 @@ export class DesktopTask {
     if (result.status === "completed") this.asked = { kind: "", times: 0 };
     const back: Acted = result, typed = (r.results ?? []).flatMap((x: any, i: number) => x?.typed ? [{ ...x.typed, text: String((actions[i] as { text?: string }).text ?? "") }] : []);
     if (result.status === "completed") {
-      for (const t of typed) if (t.same) { this.stood.push(t.text); back.notes = [`PKM read it back: what was typed stands there exactly. The whole field is now: “${String(t.all ?? t.text).replace(/\n/g, " ⏎ ")}”`]; }
+      for (const t of typed) if (t.same) { this.stood.push(t.text, ...(t.all ? [String(t.all)] : [])); back.notes = [`PKM read it back: what was typed stands there exactly. The whole field is now: “${String(t.all ?? t.text).replace(/\n/g, " ⏎ ")}”`]; }
       const bad = typed.find((t: any) => !t.same);
       if (bad) return finish({ ...back, status: "failed", reason: `it was typed, but something else stands there from character ${bad.at} on: “${bad.there}” instead of “${bad.wanted}”. Correct it and type it again` });
       if (judged) back.change = await this.changedBy(resolved.actions, actions, approved);
@@ -1561,9 +1561,10 @@ export class DesktopTask {
     const checks = this.record.checks ?? [], texts = [...textsOf(this.tree), ...this.stood], out: string[] = [];
     for (const c of openChecks(checks)) {
       const want = c.shows ?? (c.n === n ? words : undefined);
-      if (!want || !stands(want, texts)) continue;
-      Object.assign(checks[c.n - 1], { proof: want, by: "code" });
-      out.push(`check ${c.n} is proven: “${want.slice(0, 120)}” stands there`);
+      const proof = want && stands(want, texts) ? want : want && c.n === n ? typedIn(want, this.stood) : undefined;
+      if (!proof) continue;
+      Object.assign(checks[c.n - 1], { proof, by: "code" });
+      out.push(`check ${c.n} is proven: “${proof.slice(0, 120)}” stands there`);
     }
     if (out.length) this.changed(true);
     return out;
@@ -1577,18 +1578,20 @@ export class DesktopTask {
     return `not done: before anything is closed, these checks are still open:\n${checksInWords(open)}\nIf one of them is about this window, read it here first and call check. If none is, say the same step again`;
   }
 
-  /** The task works in its programs, whatever was in front when it was allowed (often VS Code, where the user clicked): one of them comes to the
-   *  front, or the first one is opened. Nobody is asked for that. False: none could be. */
+  /** The task works in its programs, whatever was in front when it was allowed (often VS Code, where the user clicked): the first of them comes
+   *  to the front or is opened. Nobody is asked for that. False: none could be. */
   async toItsApp(): Promise<boolean> {
     const apps = this.record.apps;
     if (!apps?.length || this.record.job || this.web || this.timing.bring === false) return this.timing.bring !== false;
     if (!(await this.inFront())?.refused) return true;
     const does = async (action: Record<string, unknown>) => (await this.myTurn()) && (await this.link.request<{ status: string }>("act", { actions: [action], speed: this.record.speed }, 30_000).catch(() => null))?.status === "completed" && !(await this.inFront())?.refused;
-    for (const app of apps) if (await does({ type: "focus_app", app })) return true;
+    // In the order they were named: one of the user's own windows further down the list is not where the work begins.
     for (const app of apps) {
+      if (await does({ type: "focus_app", app })) return true;
       const step = this.begins(fill(words(this.lang).opens, { app: app.replace(/\.exe$/i, "") }), "open", false);
       if (await does({ type: "open", app })) { this.stepEnds(step); return true; }
-      this.stepEnds(step, `${app} did not open`);
+      // Not there, or called differently: no step of the task.
+      this.record.steps = this.record.steps.filter(x => x !== step);
     }
     return false;
   }

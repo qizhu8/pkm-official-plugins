@@ -395,6 +395,13 @@
                   "what": {
                     "type": "string"
                   },
+                  "drawn": {
+                    "type": "array",
+                    "description": "What has to be on the paper of Paint, judged from its pixels: [{\"shape\": \"square\", \"fill\": \"red\", \"colour\": \"black\", \"where\": \"right\"}]. fill: a colour or none; colour: of the outline.",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
                   "shows": {
                     "type": "string",
                     "description": "the words that must stand on the screen"
@@ -1436,8 +1443,8 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "ccc6da1f4444e55022360e0358d9bd2dea9320dce67a779e1ef4d2be251ff24d",
-    "dist/index.js": "ea0b48f707e1410bc05f12cd0c21acc33ec739f9830863a31ae3a853728eef2f",
+    "bin/win32-x64/pkm-desktop-helper.exe": "6333b2fa27b30ddf13cc008f2a7baf710545d54dc5c01960b3703fbec01906fd",
+    "dist/index.js": "e84055d92480e10bed2819b1636906df8b6985e1a13eadaa2d86c21e29c05c39",
     "ui/app.js": "3ae83c805398075285a236e33044e0e8dc4817ea0f3073a23595424b854312d2",
     "ui/index.html": "c12068146bf18a43ad276c4bcb5b5b7429b7355ff9575e40d3f851fa7bf1b473",
     "ui/locales/en.js": "932f1c91e6c674a36c4b73119539b8982dd0f38695af48864157e8b43b9a853a",

@@ -34,7 +34,9 @@ function one(a: Raw): Raw[] {
     }
     case "open": {
       const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : undefined;
-      const app = text(a.app), target = text(a.target ?? a.url ?? a.path);
+      const what = text(a.target ?? a.url ?? a.path), bare = !!what && /^[\w .-]+(\.exe)?$/i.test(what) && (/\.exe$/i.test(what) || !/[.]/.test(what));
+      // "notepad.exe" as a target is the program.
+      const app = text(a.app) ?? (bare ? what : undefined), target = bare && (!text(a.app) || /\.exe$/i.test(what!)) ? undefined : what;
       return [{ type: "open", ...(app ? { app } : {}), ...(target ? { target } : {}), ...(a.newWindow === true ? { newWindow: true } : {}) }];
     }
     // Until something is there, or gone.
