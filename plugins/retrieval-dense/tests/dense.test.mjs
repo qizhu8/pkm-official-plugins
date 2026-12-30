@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTestHost } from "@pkm/sdk/testing";
 import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs";
-import definition, { Checkpoints, Pace, autoThreads, plan, priorRate } from "../dist/index.js";
+import definition, { alike, Checkpoints, Pace, autoThreads, plan, priorRate } from "../dist/index.js";
 import { DOCS, ID, doc, importApproved, knowledge, manifest, many, python3, ready, setup, statusOf, tinyModel, until } from "./support/dense.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -497,6 +497,18 @@ test("pause, resume and cancel keep the progress; keyword search is not blocked;
   s = await ready(backend);
   assert.deepEqual([s.model.id, s.generations[0].resumed], ["tiny", 0]);
   assert.ok(saved > 0);
+});
+
+test("alike: sections of different documents that mean the same, named by line; not within one document, not of another kind, not hidden", async () => {
+  const long = "word ".repeat(40), body = `# Title\n\nshort\n\n## One\n\n${long}\n`, line = 4, start = body.indexOf("## One");
+  const document = (skill_id, content_type = "skill", more = {}) => ({ skill_id, content_type, title: skill_id, description: "", body, ...more });
+  // Every vector shares a big part, as those of a real model do; only what is left differs.
+  const documents = [document("skill:a"), document("skill:b"), document("skill:c"), document("note:d", "note"), document("skill:e", "skill", { visibility: "hidden" })];
+  const directions = [[1, 0], [1, 0.1], [-1, 0], [1, 0], [1, 0], [1, 0]], docs = [0, 1, 2, 3, 4, 0];
+  const g = { meta: { id: 1, model: { dimensions: 3 } }, documents, units: docs.map(doc => ({ doc, start, end: body.length, scope: "## One", key: "" })), vectors: Float32Array.from(directions.flatMap(([x, y]) => [5, x, y])) };
+  const pairs = await alike(g, { kinds: ["skill"], least: 0.7, limit: 10 });
+  assert.deepEqual([...new Set(pairs.map(p => [p.a.skill_id, p.b.skill_id].sort().join(" ")))], ["skill:a skill:b"]);
+  assert.deepEqual([pairs[0].a.line, pairs[0].a.scope], [line, "## One"]);
 });
 
 test("checkpoint files: torn or damaged chunks are dropped, the rest is kept; another identity is deleted", () => {

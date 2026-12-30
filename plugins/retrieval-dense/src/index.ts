@@ -3,7 +3,7 @@ import { ApprovalRequiredError, type ApprovalRef, definePlugin, isApprovalRequir
 import { CATALOG, catalogBytes } from "./catalog.js";
 import { type BuildState, Checkpoints, identityKey } from "./checkpoint.js";
 import { detached, type Embedder, HashEmbedder, HelperError, PythonEmbedder } from "./embedder.js";
-import { type BuildProgress, BuildStopped, type Document, type Generation, KEEP, type ModelRef, score, Store, unitsOf, unitText } from "./generations.js";
+import { alike, type BuildProgress, BuildStopped, type Document, type Generation, KEEP, type ModelRef, score, Store, unitsOf, unitText } from "./generations.js";
 import { autoThreads, type Device, deviceWords, modelScale, Pace, priorRate, weight } from "./pace.js";
 import { cancelDownload, download, downloadCustom, find, inspectRemote, type Installed, importFolder, installed, type Job, jobs, mb, modelDir, onJob, removeModel, verify } from "./models.js";
 import { causeOf, type FolderTarget, inFolder, rootChanges } from "./root-changes.js";
@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 
 export { documentFor, rootChanges } from "./root-changes.js";
+export { alike } from "./generations.js";
 export { Checkpoints } from "./checkpoint.js";
 export { autoThreads, Pace, plan, priorRate } from "./pace.js";
 
@@ -1044,6 +1045,17 @@ export default definePlugin({
         return { schema: "pkm.retrieval-dense.candidates/v1", ok: true, generation: r.generation, model: r.model,
           candidates: r.hits.map((h: any) => ({ skill_id: h.skill_id, source_id: h.source_id, content_type: h.content_type, rank: h.engine_rank,
             score: h.score, head_score: h.dense.head, section_score: h.dense.section, best_section: h.passages[0]?.scope ?? null })) };
+      },
+      /**
+       * `{ kinds, least?, limit? }` → `{ ok, generation, pairs: [{ a, b, score }] }`: sections of different documents that mean about
+       * the same (`a`, `b`: `skill_id`, `line` in the body, `scope`), from the index as it is. Loads no model and embeds nothing.
+       */
+      alike: async (params, context) => {
+        const { model } = await activeModel(context), g = model && current(context, model);
+        if (!g) return { ok: false, code: model ? "building" : "no-model", pairs: [] };
+        const kinds = (Array.isArray(params?.kinds) ? params.kinds : []).map(String);
+        const least = Math.max(0.5, Math.min(Number(params?.least) || 0.7, 1)), limit = Math.max(1, Math.min(Math.trunc(Number(params?.limit) || 200), 1000));
+        return { ok: true, generation: g.meta.id, pairs: await alike(g, { kinds, least, limit }) };
       },
       status: async (_params, context) => status(context),
       // In the background (never inside this call's deadline); the caller may wait for it or give up.
