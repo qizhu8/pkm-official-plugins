@@ -2,6 +2,7 @@
 //! tells it on request, one JSON message per line. And the other side of it in the helper. Where that program does not come up, the same
 //! window is opened in the helper itself, so that the user gets his numbers all the same.
 
+use crate::core::games::{Board, Shown};
 use crate::core::hands::{Got, Place, Target};
 use crate::core::{now_ms, Desktop, Point, Rect};
 use serde_json::{json, Value};
@@ -10,7 +11,7 @@ use crate::core::{apart::Apart, policy, report};
 use std::io::{BufRead, Write};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
@@ -24,6 +25,7 @@ use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WM_ASKED: u32 = WM_APP + 7;
+const WM_GAME: u32 = WM_APP + 8;
 /// What is asked, and who gets the answer (none: the other program, on stdout).
 static ASKED: Mutex<Vec<(Value, Option<Sender<Value>>)>> = Mutex::new(Vec::new());
 static BUSY: AtomicU64 = AtomicU64::new(0);
@@ -66,6 +68,60 @@ fn draw_all() {
 }
 fn at_the_end() -> bool {
     sheet(|s| s.state["end"] == true)
+}
+
+/// The figures that pop up: where in the window, and those on the screen now.
+struct Game {
+    board: Board,
+    at: Rect,
+    shown: Vec<Shown>,
+    count: String,
+    counted: (usize, usize),
+}
+static GAME: Mutex<Option<Game>> = Mutex::new(None);
+static TURN: AtomicBool = AtomicBool::new(false);
+
+/// Every 4 ms, which no timer of Windows does: the window looks what is to be seen now.
+fn turns(window: isize) {
+    let hwnd = HWND(window as _);
+    while report::lock(&GAME).is_some() && unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        if !TURN.swap(true, Ordering::SeqCst) {
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_GAME, WPARAM(0), LPARAM(0)) };
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+fn pops_up(hwnd: HWND) {
+    TURN.store(false, Ordering::SeqCst);
+    let now = {
+        let mut game = report::lock(&GAME);
+        let Some(g) = game.as_mut() else { return };
+        let now = g.board.shown(now_ms());
+        if now == g.shown {
+            return;
+        }
+        unsafe {
+            let dc = GetDC(Some(hwnd));
+            let gone = g.shown.iter().filter(|s| !now.contains(s)).map(|s| (s, g.board.trace(s.n)));
+            for (s, c) in gone.chain(now.iter().filter(|s| !g.shown.contains(s)).map(|s| (s, s.colour))) {
+                let brush = CreateSolidBrush(COLORREF(c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16));
+                let old = (SelectObject(dc, brush.into()), SelectObject(dc, GetStockObject(NULL_PEN)));
+                let _ = Polygon(dc, &s.edge().iter().map(|p| POINT { x: g.at.x + p.x, y: g.at.y + p.y }).collect::<Vec<_>>());
+                (SelectObject(dc, old.0), SelectObject(dc, old.1));
+                let _ = DeleteObject(brush.into());
+            }
+            let _ = GdiFlush();
+            ReleaseDC(Some(hwnd), dc);
+        }
+        g.board.drew(&g.shown, &now, now_ms());
+        g.shown = now;
+        let count = g.board.count();
+        (std::mem::replace(&mut g.counted, count) != count).then(|| g.count.replace("{hit}", &count.0.to_string()).replace("{of}", &count.1.to_string()))
+    };
+    if let Some(line) = now {
+        sheet(|s| s.state["line"] = json!(line));
+        draw_all();
+    }
 }
 
 /// Draws the white area until the window is gone.
@@ -282,6 +338,13 @@ fn canvas(hwnd: HWND, dc: HDC) {
         let k = ((w - px(12)) as f64 / of(0)).min((h - px(12)) as f64 / of(1));
         let all: Vec<Vec<POINT>> = p["lines"].as_array().into_iter().flatten().map(|l| l.as_array().into_iter().flatten().map(|q| POINT { x: x + px(6) + (q[0].as_f64().unwrap_or(0.0) * k) as i32, y: y + px(6) + (q[1].as_f64().unwrap_or(0.0) * k) as i32 }).collect()).collect();
         lines(&all, 0x00c0_5a10);
+        let place = |q: &Value| POINT { x: x + px(6) + (q[0].as_f64().unwrap_or(0.0) * k) as i32, y: y + px(6) + (q[1].as_f64().unwrap_or(0.0) * k) as i32 };
+        let red: Vec<Vec<POINT>> = p["red"].as_array().into_iter().flatten().map(|l| l.as_array().into_iter().flatten().map(place).collect()).collect();
+        lines(&red, 0x0020_20c0);
+        for l in p["labels"].as_array().into_iter().flatten() {
+            let (at, half) = (place(l), px(30));
+            write(hwnd, dc, l[2].as_str().unwrap_or(""), RECT { left: at.x - half, top: at.y - px(9), right: at.x + (half as f64 * 0.45) as i32, bottom: at.y + px(12) }, 14, 0x0050_5050, false, true);
+        }
     }
     write(hwnd, dc, state["number"].as_str().unwrap_or(""), RECT { left: px(16), top: r.bottom - px(52), right: wide - px(16), bottom: r.bottom - px(8) }, 20, 0x0080_8080, false, false);
 }
@@ -342,6 +405,10 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             }
             done
         }
+        WM_GAME => {
+            pops_up(hwnd);
+            done
+        }
         WM_MOUSEMOVE => {
             let (x, y) = on_screen();
             if wparam.0 & 1 != 0 {
@@ -380,6 +447,13 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
                 _ => "up:middle",
             };
             note(kind.into(), x, y, wparam.0 as u32);
+            if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+                if let Some(g) = report::lock(&GAME).as_mut() {
+                    let (cx, cy) = low(lparam);
+                    g.board.down(Point { x: cx - g.at.x, y: cy - g.at.y }, &g.shown, now_ms());
+                }
+                pops_up(hwnd);
+            }
             // The number under the drawings: the same ones again.
             if message == WM_LBUTTONUP && at_the_end() {
                 let ((r, px), (cx, cy)) = (inside(hwnd), low(lparam));
@@ -460,6 +534,10 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
                 let _ = EndPaint(hwnd, &ps);
             }
             draw_all();
+            // The figures were wiped away with the rest.
+            if let Some(g) = report::lock(&GAME).as_mut() {
+                g.shown.clear();
+            }
             done
         }
         WM_DESTROY => {
@@ -561,6 +639,18 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = UpdateWindow(hwnd);
                 json!({})
             }
+            "game" => {
+                let mut at = POINT::default();
+                let _ = ClientToScreen(hwnd, &mut at);
+                let began = now_ms();
+                let board = Board::new(ask["seed"].as_u64().unwrap_or(0), (n(2), n(3)), ask["scale"].as_f64().unwrap_or(1.0), began);
+                let ends = board.ends();
+                *report::lock(&GAME) = Some(Game { board, at: Rect { x: n(0) - at.x, y: n(1) - at.y, width: n(2), height: n(3) }, shown: Vec::new(), count: ask["count"].as_str().unwrap_or("").into(), counted: (0, 0) });
+                let id = hwnd.0 as isize;
+                std::thread::spawn(move || turns(id));
+                json!({ "began": began, "ends": ends })
+            }
+            "game over" => report::lock(&GAME).take().map(|g| g.board.report()).unwrap_or_default(),
             "chosen" => json!({ "chosen": WINDOW.with_borrow_mut(|w| w.chosen.take()) }),
             "elsewhere" => {
                 let other = WINDOW.with_borrow(|w| w.other);
@@ -776,6 +866,9 @@ impl Target for Other {
     }
     fn original(&mut self, strokes: &[Vec<Point>]) -> Result<(), String> {
         self.ask(json!({ "op": "original", "strokes": strokes.iter().map(|s| s.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()).collect::<Vec<_>>() })).map(drop)
+    }
+    fn game(&mut self, _desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String> {
+        self.ask(ask.map_or(json!({ "op": "game over" }), |a| { let mut a = a.clone(); a["op"] = json!("game"); a }))
     }
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
         let id = self.ask(json!({ "op": "elsewhere", "on": on }))?["id"].as_i64().unwrap_or(0) as isize;

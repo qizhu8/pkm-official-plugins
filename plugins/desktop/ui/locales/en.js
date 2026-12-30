@@ -46,6 +46,7 @@ PKM.i18n.register("en", {
   "dc.saw.chosen": "{n} chosen", "dc.saw.copy": "Copy", "dc.saw.copied": "Copied. Paste it where you need it.", "dc.saw.save": "Save these", "dc.saw.delete": "Delete", "dc.saw.file": "Save everything as one file",
   "dc.saw.before": "Previous", "dc.saw.after": "Next", "dc.saw.close": "Close",
   "dc.hands.kinds": "Buttons, wheel, keys held", "dc.hands.all": "All {of} right.", "dc.hands.not": "Not right: {names}.",
+  "dc.hands.pops": "Figures that pop up", "dc.hands.pops-hits": "Hits all that show for {ms} ms or longer; {hit} of {of} in all.", "dc.hands.pops-few": "Hit {hit} of {of}; even the slowest ones not all.", "dc.hands.pops-parts": "On average it sees one after {see} ms, finds the place in {find} ms and clicks {click} ms later.", "dc.hands.pops-beside": "{n} clicks went beside.",
   "dc.hands.mouse": "Stops when you move the mouse", "dc.hands.esc": "Stops when you press Esc twice", "dc.hands.ms": "Noticed after {noticed} ms, still after {ms} ms. The last {n} points are doubtful.", "dc.hands.untried": "Not tried.", "dc.hands.down": "Still pressed: {names}.",
   "dc.hands.dies": "If PKM ends in the middle", "dc.hands.free": "Every key is let go.",
   "dc.hands.pen": "With a pen instead of your mouse", "dc.hands.touch": "With touch instead of your mouse", "dc.hands.messages": "With messages to the window", "dc.hands.element": "Clicking a button by its name", "dc.hands.field": "Filling in a field by its name",

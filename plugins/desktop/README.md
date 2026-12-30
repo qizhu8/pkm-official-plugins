@@ -426,6 +426,9 @@ close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to dr
 - **Many languages** (`core/tongues.rs`): sentences of random words in 16 languages, among them Chinese, Japanese, Korean, Arabic, Hebrew, Hindi, Thai and
   Vietnamese, also emoji of several parts, rare signs, code and tabs. The table says for each how many are right, and where one is not, what should stand
   there. Then 500 more with Caps Lock the other way, and with your input method on or off, both put back.
+- **Figures that pop up** (`core/games.rs`): 20 of them, shown for 700 down to 30 ms at places of their own. The window draws them, writes down when each was
+  there and judges every click itself; the player knows only the picture of the screen, compared with the empty one, in memory. It passes when all that show for
+  200 ms or longer are hit and no click goes beside. A click on one that has just gone counts as late.
 - **When a drawing is not right** it says so and draws it again, slower. Only this one: the next begins at full speed, and tasks stay at it.
   *Measure the limits anew* looks closer, with 10,000 points and 6,000 characters.
 - **Typing goes in bursts** (`engine.rs`, `bursts`), in tasks too: Windows keeps some 2,000 characters for a program that is slower and drops the rest. So

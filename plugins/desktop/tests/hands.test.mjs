@@ -19,11 +19,12 @@ test("he starts it with one click, its table is kept, and the next task uses the
   const e = await env(t);
   assert.deepEqual([(await e.call("hands.get")).table, (await e.call("hands.get")).possible], [null, true]);
   await e.call("hands.test");
-  assert.match((await e.call("hands.get")).running, /test window| of 8 · /i);
+  assert.match((await e.call("hands.get")).running, /test window| of 9 · /i);
   await assert.rejects(e.start("Something else"), /tests mouse and keyboard just now/);
   const { table, failed } = await e.over();
   assert.equal(failed, null);
   assert.deepEqual([table.done, table.drawings.map(d => [d.name, d.lost]), table.kinds.wrong, table.text.wrong, table.down, table.screens[0].hits.within1], [true, [["basic", 0], ["signature", 0]], [], 0, [], 20], JSON.stringify(table));
+  assert.ok(table.pops.ok && table.pops.hit <= table.pops.of && table.pops.beside === 0, JSON.stringify(table.pops));
   assert.equal(e.asked.some(([op]) => op === "observe" || op === "card"), false, "no picture, no question");
   assert.equal(e.model.state?.seen?.length ?? 0, 0, "no model");
   const { taskId } = await e.start("Look once");

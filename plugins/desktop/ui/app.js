@@ -161,6 +161,7 @@
     for (const [key, r] of [["caps", m.text?.caps], ["method", m.text?.method]]) if (r) add(key === "caps" ? key : r.on ? "method-on" : "method-off", r.wrong ? [part("wrong", { n: n(r.wrong), of: n(r.of) }), ...r.bad.map(wrong)].join(" ") : part("nothing-wrong", { of: n(r.of) }));
     if (m.kinds) add("kinds", m.kinds.wrong.length ? part("not", { names: m.kinds.wrong.map(k => part(`k.${k.toLowerCase().replace(/\W+/g, "-")}`)).join(", ") }) : part("all", { of: m.kinds.of }));
     if (m.kinds?.taken?.length) add("shortcut", part("taken", { names: m.kinds.taken.join(", ") }));
+    if (m.pops) { const p = m.pops, vars = Object.fromEntries(["hit", "of", "see", "find", "click"].map(k => [k, n(p[k] ?? 0)])); add("pops", [part(p.shortest ? "pops-hits" : "pops-few", { ...vars, ms: n(p.shortest ?? 0) }), ...(p.see === null ? [] : [part("pops-parts", vars)]), ...(p.beside ? [part("pops-beside", { n: n(p.beside) })] : [])].join(" ")); }
     for (const by of ["mouse", "esc"]) if (m.stop?.[by]) add(by, m.stop[by].tried ? part("ms", { noticed: n(m.stop[by].noticed), ms: n(m.stop[by].ms), n: n(m.stop[by].doubtful) }) + (m.stop[by].down.length ? ` ${part("down", { names: m.stop[by].down.join(", ") })}` : "") : part("untried"));
     if (m.dies) add("dies", m.dies.isDown ? part("down", { names: "Shift" }) : part("free"));
     for (const q of m.quiet ?? []) add(q.way, !q.works ? part("no") : [part("yes"), q.movesPointer ? part("moves") : part("stays"), ...(q.takesFocus ? [part("focus")] : [])].join(" "));

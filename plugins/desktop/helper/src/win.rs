@@ -706,6 +706,7 @@ impl Shell for WinDesktop {
 }
 
 /// The pixels of a part of the desktop.
+static LEFT_OUT: AtomicBool = AtomicBool::new(false);
 fn shoot(area: Rect) -> Result<Bgra, String> {
     let (w, h) = (area.width, area.height);
     unsafe {
@@ -734,8 +735,25 @@ impl Desktop for WinDesktop {
         if input_desktop().as_deref() != Some("Default") {
             return Err("secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".into());
         }
+        if LEFT_OUT.load(Ordering::SeqCst) {
+            return shoot(area);
+        }
         let curtain = CURTAIN.get();
         unseen::picture(curtain.map(|c| c as &dyn Curtain), || shoot(area))?
+    }
+
+    fn leave_out(&mut self, on: bool) {
+        let Some(c) = CURTAIN.get() else { return };
+        if on {
+            // Where Windows cannot, each picture takes them off the screen for itself, as always.
+            let can = c.exclude().is_ok();
+            LEFT_OUT.store(can, Ordering::SeqCst);
+            if can {
+                return c.drawn();
+            }
+        }
+        LEFT_OUT.store(false, Ordering::SeqCst);
+        c.include();
     }
 
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&Bgra) -> bool) -> Result<Bgra, String> {
@@ -744,7 +762,7 @@ impl Desktop for WinDesktop {
         if secure() {
             return Err(words());
         }
-        let curtain = CURTAIN.get();
+        let curtain = CURTAIN.get().filter(|_| !LEFT_OUT.load(Ordering::SeqCst));
         unseen::picture(curtain.map(|c| c as &dyn Curtain), || loop {
             let shot = shoot(area)?;
             if enough(&shot) {

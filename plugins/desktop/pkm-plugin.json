@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.9",
+  "version": "0.7.0-beta.10",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -1443,12 +1443,12 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "6333b2fa27b30ddf13cc008f2a7baf710545d54dc5c01960b3703fbec01906fd",
-    "dist/index.js": "ae53c5a402968b39890d32c9a7959fdac1f919f7862b152997a791c4a71e1826",
-    "ui/app.js": "3ae83c805398075285a236e33044e0e8dc4817ea0f3073a23595424b854312d2",
+    "bin/win32-x64/pkm-desktop-helper.exe": "036da03691f58bd51a7f2cdcdd7378e217c9de24d52e49ac60cab4f777ef2779",
+    "dist/index.js": "a8f7b392eb62dd0fef257147f12f50ce938d363b66cdc52e99412dfdfb6e38a0",
+    "ui/app.js": "b61c0c39473883b113256721838a24cb2124bf33dd3977874c519d8eeea88527",
     "ui/index.html": "c12068146bf18a43ad276c4bcb5b5b7429b7355ff9575e40d3f851fa7bf1b473",
-    "ui/locales/en.js": "932f1c91e6c674a36c4b73119539b8982dd0f38695af48864157e8b43b9a853a",
-    "ui/locales/zh-hans.js": "de727b530b87049bec70d3127d0e919c63ca63a0f122704f07c5c28b60193930",
+    "ui/locales/en.js": "d9009bf42fffaf416889352a3c8b9a4ee5a39ad4c29c03d0cfd0521d7665d6fc",
+    "ui/locales/zh-hans.js": "b087a2a3d6a2d3790753c88cc9afabb4d2215f7027892ffe21479cbf8c893528",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
