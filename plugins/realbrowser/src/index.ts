@@ -25,6 +25,8 @@ import { appLimit, browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, judgeApp, measu
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
 import { BrowserWindow, languagesFile, preparePreferences, type HandedOver } from "./window.js";
 import { ByHand, byHandOnly, goesBack, inUse } from "./byhand.js";
+import { Eyes } from "./eye.js";
+import { speak } from "./modes.js";
 import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
@@ -107,13 +109,24 @@ const jobHost: JobHost = {
   changed: () => { void current.publish("realbrowser.access.changed", {}, { durable: false }).catch(() => undefined); },
 };
 const jobs = new Jobs(() => current, jobHost);
+const EYE_TIMER = "by-hand";
 /** Browsers that only the user uses: nothing is connected to them. */
 const hand = new ByHand({ ctx: () => current, folder: id => store.folder(id), changed: (id, open) => {
   jobs.look();
   audit.append({ actor: open ? "user:local" : "system", op: open ? "byhand.open" : "byhand.closed", identity: id, outcome: "done" });
   void current.publish(open ? "realbrowser.window.opened" : "realbrowser.window.closed", { identityId: id, byHand: true }, { durable: false }).catch(() => undefined);
-  if (!open) forgetPrivate(id);
+  if (!open) { eyes.close(id); forgetPrivate(id); if (!hand.all().length) void current.timers.cancel(EYE_TIMER).catch(() => undefined); }
+}, shown: (h, profile) => {
+  eyes.open(h.identity, profile, h.pid);
+  // PKM may end and start again meanwhile, the browser goes on: this starts the plugin then, and with it the eye.
+  void current.timers.set(EYE_TIMER, { everyMs: 15_000 }).catch(() => undefined);
 } });
+/** The eye at such a browser: which state it is in, and the way back. */
+const eyes = new Eyes({ pluginDir: () => current.pluginDir, warn: words => current.log.warn(words), pid: (id, pid) => hand.known(id, pid), control: id => detached.runInAsyncScope(async () => {
+  try { await toControl(current, id, "user:local"); }
+  // Never left without his pages: when it does not open with control, it opens as it was.
+  catch (error) { if (!hand.get(id) && !runningOf(id)) await startByHand(current, id, { restore: true }).catch(() => undefined); throw error; }
+}) });
 
 function logOf(id: string): IdentityLog {
   let l = logs.get(id);
@@ -301,6 +314,11 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
   w.access = () => accessUntil(w);
   w.onAccessOver = () => void refreshAccess();
   w.onEye = (tab, want) => { try { hideTab(w, tab, want === "hide"); } catch { /* the tab is gone */ } };
+  w.canHand = () => hasDisplay() && !w.options.headless && !w.identity.burn && !apps.ownerOf(w.identity.id);
+  w.onHand = () => detached.runInAsyncScope(async () => {
+    try { await toHand(current, w.identity.id); }
+    catch (error) { if (!hand.get(w.identity.id) && !w.alive) await launch(current, { identity: w.identity.id, restore: true }, "user:local").catch(() => undefined); throw error; }
+  });
   w.onHidden = () => noteHidden(w);
   w.onTabs = () => jobs.look();
   w.onDownload = (d, frame) => { if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
@@ -1984,13 +2002,21 @@ function stopAgents(sel: { id?: string; identityId?: string; windowId?: string }
 }
 
 /** How the user arranged the view (a view has no storage of its own): `layout.json`. The Inspector is closed until opened. */
-interface Layout { inspector: boolean; inspectorWidth: number | null }
+interface Layout { inspector: boolean; inspectorWidth: number | null; /** Which states of a browser he was told about once. */ seen: Array<"hand" | "help">; /** Of PKM's pages; the browser's frame says it in the same. */ lang: string }
 const layoutFile = (ctx: PluginContext) => path.join(ctx.dataDir, "layout.json");
 function layoutOf(ctx: PluginContext): Layout {
   let saved: any = null;
   try { saved = JSON.parse(fs.readFileSync(layoutFile(ctx), "utf8")); } catch { /* never arranged */ }
   const width = Math.round(Number(saved?.inspectorWidth));
-  return { inspector: saved?.inspector === true, inspectorWidth: width >= 200 && width <= 2000 ? width : null };
+  return { inspector: saved?.inspector === true, inspectorWidth: width >= 200 && width <= 2000 ? width : null, seen: (["hand", "help"] as const).filter(x => saved?.seen?.includes?.(x)), lang: typeof saved?.lang === "string" ? saved.lang.slice(0, 20) : "" };
+}
+function setLayout(ctx: PluginContext, p: any): Layout {
+  const was = layoutOf(ctx), next: Layout = { ...was, ...(typeof p.inspector === "boolean" ? { inspector: p.inspector } : {}), ...(Number.isFinite(p.inspectorWidth) ? { inspectorWidth: Math.round(p.inspectorWidth) } : {}),
+    ...(p.seen === "hand" || p.seen === "help" ? { seen: [...new Set([...was.seen, p.seen as "hand" | "help"])] } : {}), ...(typeof p.lang === "string" ? { lang: p.lang.slice(0, 20) } : {}) };
+  const tmp = `${layoutFile(ctx)}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, layoutFile(ctx));
+  return layoutOf(ctx);
 }
 
 function userApi() {
@@ -1999,25 +2025,24 @@ function userApi() {
     return withDeadline(call.deadline ?? null, () => fn(p ?? {}, ctx, call));
   };
   return {
-    state: u("state", async (_p, ctx, call) => {
+    state: u("state", async (p, ctx, call) => {
       await syncWindows();
+      // The browser's frame speaks as PKM does here, on the screen it stands on.
+      if (typeof p.lang === "string" && !(call as { device?: unknown }).device && p.lang !== layoutOf(ctx).lang) {
+        setLayout(ctx, { lang: p.lang });
+        if (speak(p.lang)) for (const w of windows.values()) void w.label.changed();
+      }
       return {
       engine: engine.status(ctx.dataDir), systemBrowsers: engine.systemBrowsers(), programs: programs(ctx.dataDir).map(p => ({ ...p, signsIn: signsInByItself(p.id) })), display: hasDisplay(), platform: `${process.platform}-${process.arch}`,
       identities: store.list().map(i => identitySummary(ctx, i)), windows: [...windows.values()].filter(w => w.alive).map(w => windowSummary(w, true)),
       grants: grantsShown(), accessRequests: [...accessAsks.values()].filter(a => a.state === "pending").map(a => ({ approvalId: a.approvalId, identityId: a.identityId, kind: a.kind, minutes: a.minutes, actor: a.actor })),
       countries: COUNTRIES.map(c => ({ code: c.code, name: c.name, languages: c.languages, timezones: c.timezones })),
-      recordings: listRecordings(recordingsDir(ctx), (await settingsOf(ctx)).recordingRetentionDays), layout: layoutOf(ctx),
+      recordings: listRecordings(recordingsDir(ctx), (await settingsOf(ctx)).recordingRetentionDays), layout: layoutOf(ctx), eye: eyes.here,
         // Seen from a phone or another computer: the windows on this one's screen are out of sight.
         remote: !!(call as { device?: unknown }).device,
       };
     }),
-    "layout.set": u("layout.set", async (p, ctx) => {
-      const next = { ...layoutOf(ctx), ...(typeof p.inspector === "boolean" ? { inspector: p.inspector } : {}), ...(Number.isFinite(p.inspectorWidth) ? { inspectorWidth: Math.round(p.inspectorWidth) } : {}) };
-      const tmp = `${layoutFile(ctx)}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(next) + "\n", { mode: 0o600 });
-      fs.renameSync(tmp, layoutFile(ctx));
-      return layoutOf(ctx);
-    }),
+    "layout.set": u("layout.set", async (p, ctx) => setLayout(ctx, p)),
     "engine.status": u("engine.status", async (_p, ctx) => engine.status(ctx.dataDir)),
     "engine.download": u("engine.download", async (p, ctx, call) => {
       engine.checkConfirmed(Number(p.confirmBytes));
@@ -2144,7 +2169,7 @@ function userApi() {
       if (!hand.get(identity.id)) await startByHand(ctx, identity.id, { urls: p.url ? [p.url] : [] });
       return { byHand: true, identityId: identity.id };
     }),
-    /** "Continue by hand only", and back. */
+    /** "By hand only (whole browser)", and back: "Agents can help". */
     byhand: u("byhand", async (p, ctx) => { await toHand(ctx, store.get(p.identity).id); return { byHand: true }; }),
     control: u("control", async (p, ctx, call) => { const w = await toControl(ctx, store.get(p.identity).id, actorOf(call)); return w ? windowSummary(w, true) : { byHand: false }; }),
     close: u("close", async p => { if (p.identity) await hand.close(store.get(p.identity).id); else await windowOf(p.window).close(); return { closed: true }; }),
@@ -2389,6 +2414,7 @@ export default definePlugin({
     // Profiles from before 0.8.1 get their owner noted once; nothing in them is touched.
     for (const i of store.list()) if (!i.profileOf && used(store.profileDir(i.id))) store.update(i.id, adopt(ctx.dataDir, i, store.profileDir(i.id)));
     await apps.load();
+    speak(layoutOf(ctx).lang);
     for (const i of store.list()) hand.find(i, store.profileDir(i.id, i.program ?? ""));
     const kept = await takeOver(ctx);
     for (const h of hand.all()) kept.add(h.identity);
@@ -2414,6 +2440,7 @@ export default definePlugin({
     },
   },
   async deactivate() {
+    eyes.closeAll();
     apps.shutdown();
     attend.stop();
     await jobs.closeAll();
@@ -2445,6 +2472,8 @@ export default definePlugin({
       return { revoked: n };
     },
   },
+  // Only so that this plugin runs while such a browser is open.
+  timers: { [EYE_TIMER]: () => undefined },
   tools: agentTools(),
   capabilities: {
     "pkm.realbrowser": { ...userApi(),

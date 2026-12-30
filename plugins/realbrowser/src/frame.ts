@@ -1,12 +1,13 @@
 /**
  * The label in the browser's own frame, through a small extension of PKM (../extension) in the windows of this plugin: an eye
  * in the toolbar and a tab group with the words. The extension is loaded over the DevTools pipe for this one run; it may see
- * and group tabs, not read pages, and pages cannot find it. A click on the eye comes from the browser's frame, where neither a
+ * and group tabs, not read pages, and pages cannot find it. A click on the eye opens the three states to choose from (menu.html), in the browser's frame, where neither a
  * page nor DevTools input of an agent can click. When it cannot run (a policy, an old browser), badge.ts takes its place.
  */
 import fs from "node:fs";
 import path from "node:path";
 import type { View } from "./label.js";
+import { modes } from "./modes.js";
 import type { BrowserWindow } from "./window.js";
 
 export const EXTENSION_ID = "mjoigfknmhmkhllfkkfloimonokbgdbb";
@@ -107,6 +108,7 @@ export class Frame {
         let m: any; try { m = JSON.parse(e.params.payload); } catch { return true; }
         if (typeof m.front === "number") { this.fronts.set(m.window, [...this.ids].find(([, n]) => n === m.front)?.[0] ?? null); const at = this.fronts.get(m.window); if (at) this.w.used(at); this.w.onTabs?.(); }
         else if (typeof m.click === "number") void this.click(m.click, m.want === "show" ? "show" : "hide");
+        else if (m.hand) void Promise.resolve(this.w.onHand?.()).catch(error => this.ask(`pkmRefuse(${JSON.stringify(String((error as Error).message).slice(0, 400))})`).catch(() => undefined));
         else this.w.label.moved();
       }
       return true;
@@ -198,8 +200,8 @@ export class Frame {
         if (v.state === "hidden") { hidden[id] = 1; hiddenTitle = v.title; }
         if (v.group && v.state !== "none") { groups[id] = v.state; words[v.state] = v.words; }
       }
-      const known = ask.filter(t => this.ids.has(t) && this.kinds.get(t) === "normal");
-      const r = await this.ask<{ tabs: Record<number, Look | null>; why: string | null }>(`pkmShow(${JSON.stringify({ until, all, hidden, hiddenTitle, groups, words })}, ${JSON.stringify(known.map(t => this.ids.get(t)))})`);
+      const M = modes(), known = ask.filter(t => this.ids.has(t) && this.kinds.get(t) === "normal");
+      const r = await this.ask<{ tabs: Record<number, Look | null>; why: string | null }>(`pkmShow(${JSON.stringify({ until, all, hidden, hiddenTitle, groups, words, menu: { help: M.help, blind: M.blind, hand: this.w.canHand?.() ? M.hand : null, again: M.again, busy: M.busy } })}, ${JSON.stringify(known.map(t => this.ids.get(t)))})`);
       for (const tab of known) {
         const v = views.get(tab)!, l = r.tabs[this.ids.get(tab)!];
         const words = v.group && v.state !== "none" ? v.words : null;

@@ -30,7 +30,7 @@ async function setup(t) {
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   atEnd(t, () => { server.closeAllConnections(); server.close(); });
-  const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, DISPLAY: display });
+  const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, DISPLAY: display, PKM_REALBROWSER_EYE: path.join(import.meta.dirname, "fixtures/eye.mjs"), PKM_TEST_EYE: path.join(scratch, "eye") });
   atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 40_000 });
@@ -102,6 +102,31 @@ test("agents cannot see or use it; let in by his yes they get the same pages, an
   await p.told("/other");
   await assert.rejects(p.rb("open", { identity: p.id }), /open already/);
   other.kill("SIGTERM"); await new Promise(r => other.once("exit", r));
+});
+
+test("the eye at a browser by hand only: it is there with it, in his language, and one click lets agents help; it goes with the browser and with PKM", options, async t => {
+  const p = await setup(t);
+  if (!p) return;
+  const log = () => { try { return fs.readFileSync(path.join(p.scratch, "eye.log"), "utf8").trim().split("\n"); } catch { return []; } }, count = (what, n) => until(() => log().filter(l => l.startsWith(what)).length === n, `${n} × ${what}: ${log().join(" | ")}`);
+  const noEye = () => until(() => !fs.readdirSync("/proc").some(n => { try { const c = fs.readFileSync(`/proc/${n}/cmdline`, "utf8"); return c.includes("fixtures/eye.mjs") && c.includes(path.basename(p.scratch)); } catch { return false; } }), "no eye is left");
+  assert.equal((await p.rb("state", { lang: "zh-Hans" })).eye, true);
+  await p.rb("open", { identity: p.id, url: `${p.url}/a` }); await p.told("/a");
+  await count("open", 1);
+  const [profile, pid, lang] = JSON.parse(log()[0].slice(5));
+  assert.deepEqual([fs.existsSync(path.join(profile, "Last Version")), Number(pid), lang], [true, p.pid(), "zh"]);
+  // This version of the plugin ends, and the next one is there: so is the eye.
+  await p.k.call("plugins.disable", { id: "pkm.realbrowser" }); await noEye();
+  await p.k.call("plugins.enable", { id: "pkm.realbrowser" });
+  // Nobody asks for this plugin: it comes by itself, and the eye with it.
+  await until(() => log().filter(l => l.startsWith("open")).length === 2, "the eye again", 25_000);
+  fs.writeFileSync(path.join(p.scratch, "eye.click"), "");
+  assert.match((await p.told("/a")).join(), /^\/told\/a\?control=true/);
+  await noEye();
+  assert.equal(await p.mine(), null);
+  // The eye in the browser's own frame leads back.
+  await until(async () => (await p.rb("state")).windows[0], "with control");
+  await p.rb("byhand", { identity: p.id }); await p.told("/a"); await count("open", 3);
+  await p.rb("close", { identity: p.id }); await noEye();
 });
 
 test("a check for people in a controlled window: agents wait, he is told in one line, and one click makes it his alone", options, async t => {

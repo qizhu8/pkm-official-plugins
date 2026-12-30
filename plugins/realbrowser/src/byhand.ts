@@ -72,6 +72,8 @@ export interface HandHost {
   folder(identity: string): string;
   /** It is open, or gone. */
   changed(identity: string, open: boolean): void;
+  /** Its window is there: the eye belongs beside it. */
+  shown(hand: Hand, profile: string): void;
 }
 
 export class ByHand {
@@ -110,6 +112,7 @@ export class ByHand {
     void over.then(() => { if (!inUse(profile)) void this.gone(identity.id); });
     this.watch();
     this.host.changed(identity.id, true);
+    this.host.shown(hand, profile);
     return hand;
   }
 
@@ -120,10 +123,16 @@ export class ByHand {
     try { kept = JSON.parse(fs.readFileSync(this.file(identity.id), "utf8")); } catch { return; }
     const now = inUse(profile);
     if (!now) { fs.rmSync(this.file(identity.id), { force: true }); return; }
-    this.open.set(identity.id, { identity: identity.id, pid: now.pid ?? kept.pid ?? null, program: String(kept.program ?? ""), since: Number(kept.since) || Date.now(), ...(kept.was ? { was: String(kept.was) } : {}) });
+    const hand: Hand = { identity: identity.id, pid: now.pid ?? kept.pid ?? null, program: String(kept.program ?? ""), since: Number(kept.since) || Date.now(), ...(kept.was ? { was: String(kept.was) } : {}) };
+    this.open.set(identity.id, hand);
     this.profiles.set(identity.id, profile);
     this.watch();
+    this.host.shown(hand, profile);
+    // As one that was just started: it keeps this plugin running, and so its eye.
+    void this.host.ctx().executions.create({ kind: "realbrowser-by-hand", input: { identity: identity.id }, start: true, leaseMs: LEASE_MS }).then(c => { hand.execution = { id: c.execution.id, epoch: c.lease!.epoch }; if (this.open.get(identity.id) !== hand) void this.finish(hand); }).catch(() => undefined);
   }
+  /** Its process, found another way: on Windows the profile does not say it. */
+  known(identity: string, pid: number) { const h = this.open.get(identity); if (h && h.pid !== pid) { h.pid = pid; this.note(h); } }
   private readonly profiles = new Map<string, string>();
   private note(h: Hand) { try { fs.writeFileSync(this.file(h.identity), JSON.stringify({ pid: h.pid, program: h.program, since: h.since, was: h.was }), { mode: 0o600 }); } catch { /* the next time it is only not known */ } }
   private watch() {
