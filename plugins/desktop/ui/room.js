@@ -17,7 +17,7 @@ const Room = (() => {
 
   let state = null, at = "now", old = null, open = null;
   const pictures = new Map();
-  const api = { possible: null, changed: () => undefined, get at() { return at; } };
+  const api = { possible: null, changed: () => undefined, /** What was chosen is no longer shown. */ leaves: () => undefined, get at() { return at; } };
 
   // ---- what was measured, in words ----
   /** What is said about one test: pairs of what, and what came of it. */
@@ -83,7 +83,7 @@ const Room = (() => {
   // ---- doing it ----
   async function run(b, how) {
     const restore = PKM.busy(b);
-    try { await call("hands.test", how); at = "now"; } catch (error) { failed(error); } finally { restore(); await refresh(); }
+    try { await call("hands.test", how); at = "now"; api.leaves(); } catch (error) { failed(error); } finally { restore(); await refresh(); }
   }
   const small = (icon, label, act) => { const b = el("button", { type: "button", className: "pkm-btn icon", title: label }, el("span", { className: `codicon codicon-${icon}` })); b.setAttribute("aria-label", label); b.onclick = () => act(b); return b; };
   const button = (text, act, cls = "") => { const b = el("button", { type: "button", className: `pkm-btn${cls}`, textContent: text }); b.onclick = () => act(b); return b; };
@@ -153,7 +153,7 @@ const Room = (() => {
     if (!v.run) return [];
     const bin = small("trash", t("dc.saw.delete"), async b => {
       const { id } = v.run, restore = PKM.busy(b);
-      try { const { ms } = await call("hands.forget", { id }); at = "now"; Saw.undo(t("dc.room.deleted", { date: date(v.run.at) }), ms, async () => { await call("hands.back", { id }); at = id; await refresh(); }); } catch (error) { failed(error); } finally { restore(); await refresh(); }
+      try { const { ms } = await call("hands.forget", { id }); at = "now"; api.leaves(); Saw.undo(t("dc.room.deleted", { date: date(v.run.at) }), ms, async () => { await call("hands.back", { id }); await refresh(); Known.pick(`room:${id}`); }); } catch (error) { failed(error); } finally { restore(); await refresh(); }
     });
     return [el("h3", { textContent: date(v.run.at) }), el("span", { className: "pkm-muted", textContent: [t("dc.room.passed", { ok, of }), spent(items), v.run.why === "stopped" ? t("dc.state.stopped") : "", v.run.seed !== undefined ? t("dc.room.number", { n: v.run.seed }) : ""].filter(Boolean).join(" · ") }), ...copy, bin];
   }
@@ -179,18 +179,15 @@ const Room = (() => {
 
   // ---- the past runs ----
   const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
-  api.side = () => ({ title: "dc.room.runs", n: state?.runs.length ?? 0, items: [
-    { key: "now", fixed: true, title: t("dc.room.latest"), ...(state?.running ? { icon: "loading", cls: "codicon-modifier-spin" } : { icon: "beaker" }) },
-    ...(state?.runs ?? []).map(r => {
-      const ids = Object.keys(r.items), { ok, of } = passed(r.items), single = r.asked.length === 1 ? r.asked[0] : null, group = same(r.asked, BASIC) ? "basic" : same(r.asked, ADVANCED) ? "advanced" : null, stopped = r.why === "stopped";
-      const good = of > 0 && ok === of && (r.done || stopped);
-      return { key: r.id, fixed: true, icon: good && !stopped ? "pass" : stopped && ok === of ? "circle-slash" : "error", cls: good && !stopped ? "dc-ok" : stopped && ok === of ? "pkm-muted" : "dc-bad", label: t(`dc.room.is.${good && !stopped ? "ok" : stopped && ok === of ? "stopped" : "bad"}`),
-        title: single ? name(single) : date(r.at), meta: [single ? date(r.at) : group ? t(`dc.room.${group}`) : "", single && ids.length ? "" : `${n(ok)} / ${n(of)}`].filter(Boolean).join(" · ") };
-    }),
-  ] });
+  /** For the list at the side of every tab. */
+  api.items = () => (state?.runs ?? []).map(r => {
+    const { ok, of } = passed(r.items), single = r.asked.length === 1 ? r.asked[0] : null, group = same(r.asked, BASIC) ? "basic" : same(r.asked, ADVANCED) ? "advanced" : null, stopped = r.why === "stopped";
+    return { id: `room:${r.id}`, kind: "test", app: "", program: "", what: single ? name(single) : group ? t(`dc.room.${group}`) : t("dc.room.all"), state: of > 0 && ok === of && r.done ? "done" : stopped && ok === of ? "stopped" : "failed", at: r.at, ms: Object.values(r.items).reduce((s, i) => s + (i.seconds ?? 0), 0) * 1000, proven: ok, of };
+  });
   api.pick = async key => {
+    if (at === key && (key === "now" || old?.id === key)) return;
     at = key; open = null;
-    if (key === "now") return;
+    if (key === "now") { api.changed(); return; }
     try { old = await call("hands.run", { id: key }); } catch (error) { at = "now"; failed(error); }
     api.changed();
   };

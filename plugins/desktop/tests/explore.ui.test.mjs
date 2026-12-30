@@ -91,7 +91,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   // Everything that was done, by day; deleted, and back again.
   await side();
   await view.locator('#known-pages [data-value="attempts"]').click();
-  assert.deepEqual(await view.locator("#known-list [data-key]").evaluateAll(a => a.map(x => x.dataset.key)), ["learn:s", "task:t9"]);
+  assert.deepEqual(await view.locator("#known-list [data-key]").evaluateAll(a => a.map(x => x.dataset.key).filter(k => !k.startsWith("room:"))), ["learn:s", "task:t9"]);
   await e.picture("learn-4-attempts");
   const only = async name => { await view.locator("#known-filter").click(); await view.locator(".pkm-context").getByText(name, { exact: true }).click(); };
   await only(en ? "Tasks" : "任务");
@@ -113,7 +113,7 @@ test("a program that was tried and of which nothing is known stands there, never
   const e = await shown(t, { width: 900, before: `window.trees = ${JSON.stringify([none])};` }), { view, page } = e;
   await e.tab("apps");
   assert.match(await view.locator("#known-list").innerText(), /Paint/);
-  assert.match(await view.locator("#app").innerText(), /Paint\s+tried 2 times, nothing proven yet/);
+  assert.match(await view.locator("#app-head").innerText(), /Paint\s*tried 2 times, nothing proven yet/);
   assert.ok(await view.locator("#known-find").isHidden());
   await set(e, `window.trees = ${JSON.stringify([tree(PAINT), ...many])}; event("desktop.learn.changed")`);
   await view.locator("#known-find").waitFor();
