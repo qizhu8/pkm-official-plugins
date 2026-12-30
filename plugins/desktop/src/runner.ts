@@ -26,15 +26,15 @@ import type { Raw } from "./plan.js";
 import { ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestion, shortOf } from "./request.js";
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
-import { words as textOf } from "./text.js";
+import { fill, words as textOf } from "./text.js";
 import { tidyActions } from "./tidy.js";
 import { TreeView, type Line } from "./tree.js";
 import { callUsage, estimateInput, type Source } from "./usage.js";
 
 /** `source`: for the user, what is billed and who picks the model; `names`: the source's models by id. */
-export interface ModelChoice { provider: string; model: string; label: string; source?: Source; names?: Record<string, string> }
+export interface ModelChoice { provider: string; model: string; label: string; source?: Source; names?: Record<string, string>; /** Copilot could be used directly, once the user signs in there. */ direct?: boolean }
 
-const KIND_ORDER = ["vscode-lm", "copilot", "openai-compatible", "azure-openai", "other"];
+const KIND_ORDER = ["copilot", "vscode-lm", "openai-compatible", "azure-openai", "other"];
 
 /** A model source, and why desktop tasks cannot use it (null: they can, with `model`). */
 export interface ModelSource { provider: string; label: string; model: ModelInfo | null; reason: string | null; models: ModelInfo[] }
@@ -50,11 +50,19 @@ function price(m: ModelInfo): number {
 }
 /** The smallest models of a family read a screen badly: only when there is nothing else. */
 const tiny = (m: ModelInfo) => /nano|lite|tiny/i.test(`${m.id} ${m.label}`);
-/** The cheapest one that is good enough; without prices the source's own order. */
-export const bestModel = (models: ModelInfo[]) => models.filter(sees).map((m, i) => ({ m, i })).sort((a, b) => Number(tiny(a.m)) - Number(tiny(b.m)) || (price(a.m) === price(b.m) ? 0 : price(a.m) - price(b.m)) || a.i - b.i)[0]?.m ?? null;
+/** Named as a small one: of models without a price these are taken first (VS Code tells no prices). */
+const small = (m: ModelInfo) => !tiny(m) && /mini|flash|haiku|small/i.test(`${m.id} ${m.label}`);
+/** One that picks another for each call does not say which: it is used only when the user chose it. */
+const routes = (m: ModelInfo) => m.routed === true || /(^|:)auto$/i.test(m.id);
+/** Read 15 of 15 pictures right at about 2 s and 0.01 credits each (2026-12-30); then their families; then the others. */
+const rank = (m: ModelInfo) => /claude-haiku-5\.5$|gpt-6-luna$/i.test(m.id) ? 0 : /haiku|luna/i.test(m.id) ? 1 : tiny(m) ? 3 : 2;
+/** The cheapest one that is good enough; without prices a small one, then the source's own order. */
+export const bestModel = (models: ModelInfo[]) => models.filter(m => sees(m) && !routes(m)).map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m)
+  || (price(a.m) === price(b.m) ? price(a.m) === Infinity ? Number(small(b.m)) - Number(small(a.m)) : 0 : price(a.m) - price(b.m)) || a.i - b.i)[0]?.m ?? null;
 
 /** Copilot's models come through its own source or through VS Code (`vscode:copilot:…`, whose names end with the vendor). */
-const viaCopilot = (provider: string, id: string) => provider === "pkm.model-copilot" || /^vscode:copilot:/i.test(id);
+const DIRECT = "pkm.model-copilot";
+const viaCopilot = (provider: string, id: string) => provider === DIRECT || /^vscode:copilot:/i.test(id);
 const nameOf = (m: ModelInfo) => (m.label || m.id).replace(/ · copilot$/i, "");
 function chosen(s: ModelSource, m: ModelInfo, label: string): ModelChoice {
   const copilot = viaCopilot(s.provider, m.id);
@@ -85,7 +93,8 @@ export async function modelSources(ctx: PluginContext): Promise<ModelSource[]> {
       : about?.auth === "missing" ? "you are not signed in there, or its key is not set"
       : !list?.ok ? `its models cannot be listed: ${short(list?.error ?? "no answer")}`
       : !models.length ? `offers no models${about?.configured ? "" : " (not set up)"}`
-      : models.some(sees) ? null
+      : models.some(m => sees(m) && !routes(m)) ? null
+      : models.some(sees) ? "it offers only Auto, which does not say which model answers; choose it in Settings if you want it"
       : models.some(m => m.capabilities?.vision) ? "its models that see images cannot use tools"
       : models.length === 1 ? "its only model cannot see images" : `none of its ${models.length} models can see images`;
     return { kind: order(about?.kind ?? "other"), source: { provider: d.provider, label: about?.label || d.provider, model: reason ? null : bestModel(models), reason, models } };
@@ -93,8 +102,8 @@ export async function modelSources(ctx: PluginContext): Promise<ModelSource[]> {
 }
 
 /**
- * The model for desktop tasks: the setting (`provider/model`) when it is offered and sees images; else Copilot through
- * VS Code (decision of 2026-12-22), then Copilot, then any other source with a model that sees images. Within a source the
+ * The model for desktop tasks: the setting (`provider/model`) when it is offered and sees images; else Copilot directly
+ * (decision of 2026-12-30), then through VS Code, then any other source with a model that sees images. Within a source the
  * cheapest one that is good enough, as far as it tells prices.
  */
 export function chooseModel(sources: ModelSource[], preferred: string): ModelChoice {
@@ -108,20 +117,20 @@ export function chooseModel(sources: ModelSource[], preferred: string): ModelCho
       throw new Error(`the model ${preferred} chosen for desktop tasks is not available (${why}); choose another in Settings › General › Desktop Control`);
     }
     if (!sees(model)) throw new Error(`the model ${preferred} cannot see images; desktop tasks need one that can`);
-    if (source.reason) throw new Error(`the model ${preferred} chosen for desktop tasks cannot be used: ${source.reason}`);
+    if (source.reason && !routes(model)) throw new Error(`the model ${preferred} chosen for desktop tasks cannot be used: ${source.reason}`);
     return chosen(source, model, model.label || id);
   }
   const first = sources.find(s => s.model);
-  if (first?.model) return chosen(first, first.model, `${first.model.label || first.model.id} (${first.label})`);
+  if (first?.model) return { ...chosen(first, first.model, `${first.model.label || first.model.id} (${first.label})`), ...(first.provider !== DIRECT && viaCopilot(first.provider, first.model.id) ? { direct: true } : {}) };
   throw new Error(`no model that can see images is available. ${sources.length ? sources.map(s => `${s.label}: ${s.reason}`).join("; ") : "No model source is installed or enabled"}. `
-    + "Open PKM in VS Code with GitHub Copilot, or add a model account that supports images");
+    + "Sign in to GitHub Copilot in Settings › Accounts, open PKM in VS Code with it, or add a model account that supports images");
 }
 
 export const SYSTEM = `You are PKM Desktop Control. You use the user's Windows computer with mouse and keyboard while they watch; they can take over at any time.
 Every turn you get the active window and its elements, one per line: id, kind, "name", ="value", state; later only changes (+ new, ~ changed, - gone), all else is as before. @x,y only tells elements with the same name apart. When needed a picture comes too.
 Call exactly one tool each turn:
 - act: all you are sure of, in order, with a one-sentence intent and, if known, the next step. Targets by id; x,y only with a picture in this very message (its pixels). What only appears on the way (menu, submenu, fields of a dialog) by name, plus role if needed: PKM waits for it. So "row menu, Upload, file, both fields, tick" is one act. wait_for only before what loads or uploads. What the user reviews (send, submit, delete, pay) comes alone, after you saw the rest.
-- look: a picture of the window, the screen, or an area of the last picture (sharper); screen: another screen. It costs much: only when the elements do not tell you enough.
+- look: a picture of the window, or an area of the last picture (sharper). It costs much: only when the elements do not tell you enough.
 - done: the goal is reached or cannot be reached; say in the user's language what you did.
 - ask_user: only the user knows or decides it. seen: the one value on the screen it is about.
 - handoff: only the user can do it: sign-in, password, code, captcha, admin prompt, a permission, or a step in a blocked app the task really needs. steps: exactly what to do.
@@ -147,7 +156,7 @@ export const TOOLS: ToolDefinition[] = [
     intent: { type: "string", description: "What this does, one sentence for the user" }, next: { type: "string", description: "The step after this; no typed text" },
     actions: { type: "array", items: ACTION_SCHEMA, minItems: 1, maxItems: 15 },
     expect: { type: "array", items: { type: "object" }, description: 'Checks, e.g. [{"windowTitle":"Notepad"}]' } }, required: ["intent", "actions"] } },
-  { name: "look", description: "See the screen.", parameters: { type: "object", properties: { what: { enum: ["window", "screen", "area"] }, x: N, y: N, width: N, height: N, screen: { type: "integer" } }, required: ["what"] } },
+  { name: "look", description: "See the screen.", parameters: { type: "object", properties: { what: { enum: ["window", "screen", "area"] }, x: N, y: N, width: N, height: N, screen: { type: "integer" }, why: { type: "string", description: "screen: why the window is not enough; the user is asked" } }, required: ["what"] } },
   { name: "done", description: "Finished, or it cannot be done.", parameters: { type: "object", properties: { status: { enum: ["done", "failed", "check"], description: "check: it may have worked, the user has to look" }, summary: S }, required: ["status", "summary"] } },
   { name: "ask_user", description: "Ask the user and wait.", parameters: { type: "object", properties: { question: { type: "string", maxLength: 200 }, seen: { type: "string", maxLength: 120 },
     choices: { type: "array", items: S, maxItems: 4 }, about: { enum: [...ABOUT] } }, required: ["question", "about"] } },
@@ -181,6 +190,9 @@ export type Want = { why: "first" | "asked" | "went-wrong" | "review" | "unclear
 const WINDOW: Glance = { what: "window", maxEdge: 1024 };
 /** The model asked for it: larger. An overview comes first, and an area shows a part of it sharper. */
 const LARGER: Glance = { what: "window", maxEdge: 1366 };
+
+const ONLY_WINDOW = "the next message has the window you work in, not the whole screen: you see only that window. focus_app brings another window of the task to the front. Only if the task cannot be done without the whole screen: look again with what screen and why; the user is asked then";
+const NOT_ALLOWED = "the user said no to the whole screen; the next message has the window you work in";
 
 /** Whether this look needs a picture, from what the elements say. `last`: the window of the look before. */
 export function needsPicture(frame: Pick<Frame, "foreground" | "elsewhere" | "unread">, tree: Pick<TreeView, "readable">): boolean {
@@ -239,6 +251,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   };
   const begin = (item: { goal: string; note: string } | null) => {
     [tree, said, told] = [new TreeView(), [], []];
+    [done, circles] = [new Map(), 0];
     sent = { before: null, row: null, refused: 0 };
     return new Talk(task.web ? SYSTEM + WEB_HELP(task.web.plan.browser, task.web.plan.url) : SYSTEM, goalOf(item), () => soFar(task, said));
   };
@@ -259,6 +272,22 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   let talk!: Talk;
   let want: Want | null = { why: "first", glance: WINDOW };
   let noTool = 0, looks = 0, wasThere = "";
+  /** What was done from which looks, by its words and by its actions: the same from the same place a second time goes round in circles. */
+  let done = new Map<string, Array<{ seq: number; tree: string }>>(), circles = 0;
+  const place = (f: Frame) => JSON.stringify([f.foreground.app, f.foreground.title, tree.lines.map(l => [l.node.role, l.node.name, l.node.value, l.node.state])]);
+  // Said twice these go on (the next letter, the next page), even where nobody sees a difference.
+  const onward = (a: Raw) => ["type", "scroll", "drag", "key_down", "key_up"].includes(String(a.type)) || a.type === "keypress" && !(a.keys as string[] | undefined)?.some(k => /^(CTRL|ALT|WIN)$/i.test(k));
+  const deeds = (intent: string, actions: Raw[]): string[] => actions.every(a => a.type === "wait" || a.type === "wait_for") || actions.some(onward) ? [] : [`says ${intent.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`,
+    `does ${JSON.stringify(actions.map(({ element, ...a }) => { const n = typeof element === "string" ? tree.find(element.split("@")[0]) : undefined; return n ? { ...a, on: [n.role, n.name] } : { ...a, ...(element ? { element } : {}) }; }))}`];
+  const wholeScreen = async (why: unknown) => task.record.whole ?? (typeof why === "string" && why.trim() ? await task.wholeScreen(clean(why, 200)) : false);
+  /** Whether a picture may be taken for `w`; null: the task is over. */
+  const may = async (w: Want): Promise<boolean | null> => {
+    const no = task.noPicture();
+    if (!no) return true;
+    // The elements do as well.
+    if (w.why === "habit" || w.why === "went-wrong" || w.why === "user" || w.why === "first") return false;
+    return await task.askMore(no) ? true : null;
+  };
   /** Windows whose elements said too little lately, or whose picture the model asked for: a picture comes with the next
    *  look at once. It costs less than a second call. By program: until which turn, and how large. */
   const pictured = new Map<string, { until: number; glance: Glance }>();
@@ -382,8 +411,10 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           } else if (call.name === "look") {
             inPage = false;
             await task.way("screen");
-            want = { why: "asked", glance: args.what === "screen" ? { what: "screen", maxEdge: 1366 } : WINDOW };
-            outcome = "the next message shows the screen";
+            const all = args.what !== "screen" || await wholeScreen(args.why);
+            if (task.final) return;
+            want = { why: "asked", glance: args.what === "screen" && all ? { what: "screen", maxEdge: 1366 } : WINDOW };
+            outcome = all ? "the next message shows the screen" : task.record.whole === false ? NOT_ALLOWED : ONLY_WINDOW;
           } else if (call.name === "act") outcome = "not done: act works on the screen; call look first, or use web for the page";
           if (outcome === null) {
             const over = await common(call.name, args);
@@ -402,6 +433,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         const settleMs = turn > 0 ? 70 : 0;
         const habit = pictured.get(wasThere || shown);
         if ((!want || want.why === "went-wrong") && habit && turn <= habit.until) want = { why: "habit", glance: habit.glance };
+        if (want && want.why !== "went-wrong") { const ok = await may(want); if (ok === null) return; if (!ok) want = null; }
         frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? { ...want.glance, ...(want.why === "asked" ? {} : { own: true }) } : { what: "none" }, screen: want?.screen }));
         lines = tree.update(frame.uiTree, frame.foreground.app);
         // Nothing moved: the model saw this already.
@@ -412,7 +444,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         else if (!frame.ref && acted && !want && frame.changed > 0.01 && app === shown && tree.since(before) === "(no element changed)") want = { why: "unclear", glance: WINDOW };
         // Another program came to the front that no step named: look at what it is.
         else if (!frame.ref && wasThere && frame.foreground.app !== wasThere && !frame.foreground.refused && !frame.unread) want = { why: "went-wrong", glance: WINDOW };
-        if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere && (!frame.unread || want.why === "asked")) {
+        if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere && (!frame.unread || want.why === "asked") && await may(want)) {
           // The tree stays: only the picture is added.
           const { uiTree } = frame;
           frame = { ...await task.timed("look", task.observe({ uiTree: true, image: want.glance })) };
@@ -429,6 +461,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (want?.why === "asked") { told.push(`No picture: ${clean(text, 200)}.`); want = null; continue; }
         throw error;
       }
+      if (task.final) return;
+      if (want?.why === "asked" && !frame.ref) told.push("No picture: no window of the task is in front. Open or focus one.");
       if (!task.present()) { await task.idlePause(); continue; }
       wasThere = shown = frame.foreground.app;
       [before, acted] = [[...lines], false];
@@ -487,8 +521,13 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           break;
         case "look": {
           const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : undefined;
+          if (looks >= 8) { await task.end("failed", "it only looked", textOf(lang).onlyLooks); return; }
+          // Another screen is all of that screen.
+          const whole = args.what === "screen" || n(args.screen) !== undefined, all = !whole || await wholeScreen(args.why);
+          if (task.final) return;
+          if (!all) { want = { why: "asked", glance: WINDOW }; outcome = task.record.whole === false ? NOT_ALLOWED : ONLY_WINDOW; break; }
           const area = args.what === "area" && !!frame.ref && [args.x, args.y, args.width, args.height].every(v => n(v) !== undefined);
-          want = { why: "asked", glance: area ? { what: "area", x: n(args.x), y: n(args.y), width: n(args.width), height: n(args.height), maxEdge: 1024 } : args.what === "screen" ? { what: "screen", maxEdge: 1366 } : LARGER, ...(n(args.screen) ? { screen: n(args.screen) } : {}) };
+          want = { why: "asked", glance: area ? { what: "area", x: n(args.x), y: n(args.y), width: n(args.width), height: n(args.height), maxEdge: 1024 } : whole ? { what: "screen", maxEdge: 1366 } : LARGER, ...(n(args.screen) ? { screen: n(args.screen) } : {}) };
           if (want.glance.what === "window") pictured.set(shown, { until: turn + 6, glance: frame.ref ? LARGER : pictured.get(shown)?.glance ?? WINDOW });
           // An area belongs to the picture it was named on; without one the whole window comes.
           outcome = looks > 4 ? "this is the fifth picture without a step in between: act on what you see, ask the user, or call done" : args.what === "area" && !area ? "an area needs a picture first; the next message has one" : "the next message has the picture";
@@ -503,10 +542,16 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (went && !(typeof went === "object" && "text" in went)) { const t = await nextFor(went); if (!t) return; talk = t; tree = new TreeView(); continue; }
             if (went) { acted = true; wasThere = ""; outcome = (went as { text: string }).text; break; }
           }
-          const text = tree.full(), was = task.submitted;
+          const text = tree.full(), was = task.submitted, from = place(frame), keys = deeds(intent, actions);
+          if (keys.some(k => done.get(k)?.some(d => d.tree === from && (d.seq === frame.seq || frame.like?.includes(d.seq))))) {
+            if (++circles >= 3) { await task.end("failed", "went round in circles", fill(textOf(lang).circles, { what: intent })); return; }
+            outcome = `not done: you did this before from exactly this screen, and it is as it was. Another way: a keyboard shortcut, or open, read and click in ONE act with names (what is open may close before the next look). If there is none, call done with status failed and say why`;
+            break;
+          }
           const r = !actions.length ? { status: "failed", results: [], reason: "act needs actions" } as ActV2Result
             : await task.timed("act", task.plan(actions, intent, tree, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined));
           acted = r.status === "completed";
+          if (acted) for (const k of keys) done.set(k, [...done.get(k) ?? [], { seq: frame.seq, tree: from }].slice(-12));
           if (!was && task.submitted) {
             sent.before = text;
             if (task.current) task.current.pressed = true;

@@ -149,6 +149,8 @@ pub enum Cmd {
     Places(Value),
     /// The user shows all of the task list, or one line.
     Fold,
+    /// The user wants to read all of the task, or no more.
+    Goal,
     /// The user scrolls the task list or the card under the mouse: so many lines, down is positive.
     Wheel(Win, i32),
     /// The user took hold of the task list or the card at this place of the desktop, moves it, lets go of it.
@@ -245,6 +247,8 @@ pub struct View {
     places: HashMap<String, Place>,
     pointer: Option<Point>,
     panel_at: Option<Rect>,
+    /// The user wants to read all of the task.
+    whole: bool,
     /// The first row of the list that is shown; none: the current step is in view.
     row: Option<i32>,
     held: Option<Held>,
@@ -360,6 +364,18 @@ fn roomy(text: &str) -> i32 {
         'i' | 'l' | 'j' | 't' | 'f' | 'r' | ' ' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | '(' | ')' => 6,
         _ => 9,
     }).sum()
+}
+
+/// Broken between its parts (`a · b · c`) where they fit, else as any text.
+fn parted(text: &str, width: i32, most: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for part in text.split(" · ") {
+        match lines.last_mut() {
+            Some(l) if roomy(&format!("{l} · {part}")) <= width => *l = format!("{l} · {part}"),
+            _ => lines.push(part.to_string()),
+        }
+    }
+    if lines.len() > most || lines.iter().any(|l| roomy(l) > width) { wrap(text, width, most) } else { lines.into_iter().filter(|l| !l.is_empty()).collect() }
 }
 
 /// `text` in lines of `width` units, at most `most`; the last one ends with "…" when something is left out. Breaks at
@@ -553,7 +569,7 @@ impl View {
                     ops.extend(self.arrange());
                 } else {
                     // The next task finds the list where the user had it.
-                    (self.panel, self.panel_at, self.row, self.held, self.place.squeezed, self.place.aside) = (None, None, None, None, false, None);
+                    (self.panel, self.panel_at, self.row, self.held, self.place.squeezed, self.place.aside, self.whole) = (None, None, None, None, false, None, false);
                     ops.extend(frame(Win::Edge, None, 4));
                     ops.extend([Op::StopTimer(Win::Strip), Op::Hide(Win::Strip), Op::Hide(Win::Panel)]);
                     ops.extend(self.no_pointer());
@@ -615,9 +631,14 @@ impl View {
                     ops.push(Op::Repaint(Win::Card));
                 }
             }
+            Cmd::Goal => {
+                self.whole = !self.whole;
+                ops.extend(self.arrange());
+                ops.push(Op::Layer(Win::Panel));
+            }
             Cmd::Wheel(_, by) => {
                 if matches!(self.list_look(), Look::List | Look::Float) && self.open() {
-                    let (all, shown) = (self.body().len() as i32, self.shown_rows());
+                    let (all, shown) = (self.body().len() as i32, self.step_rows());
                     self.row = Some((self.first_row() + by).clamp(0, (all - shown).max(0)));
                     ops.push(Op::Layer(if self.floats() { Win::Strip } else { Win::Panel }));
                 }
@@ -684,7 +705,7 @@ impl View {
                         let (screen, rows) = (self.list_on().screen, self.float_rows());
                         self.place.put_float(&screen, rows, Point { x: at.x - held.by.x, y: at.y - held.by.y });
                     } else {
-                        let (look, rows) = if self.open() { (Look::List, self.body().len()) } else { (Look::Line, self.now_lines(Look::Line).len()) };
+                        let (look, rows) = if self.open() { (Look::List, self.all_rows() as usize) } else { (Look::Line, self.now_lines(Look::Line).len()) };
                         self.place.screen = Some(spot.name.clone());
                         // On another screen it may have another size.
                         let r = self.place.rect(&spot.screen, look, rows as i32);
@@ -889,7 +910,7 @@ impl View {
 
     /// The task list's rectangle with that look.
     fn list_rect(&self, look: Look) -> Rect {
-        let rows = match look { Look::Float => self.float_rows(), Look::List => self.body().len() as i32, _ => self.now_lines(Look::Line).len() as i32 };
+        let rows = match look { Look::Float => self.float_rows(), Look::List => self.all_rows(), _ => self.now_lines(Look::Line).len() as i32 };
         self.place.rect(&self.list_on().screen, look, rows)
     }
 
@@ -901,12 +922,13 @@ impl View {
     /// What the floating list says: closed the task and what PKM does now, open as much of everything as fits.
     fn float_body(&self) -> Vec<Row> {
         if self.open() {
-            return self.body().into_iter().skip(self.first_row() as usize).take(self.shown_rows() as usize).collect();
+            return self.visible();
         }
         let width = panel::SIDE_WIDTH - 32;
         let task = self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
         let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false, pic: None, bar: None }).collect::<Vec<_>>();
-        let mut out = rows(&panel::short_paths(task), 2, DIM);
+        let mut out = rows(self.panel.as_ref().map_or("", |p| p.usage.as_str()), 2, WHITE);
+        out.extend(rows(&panel::short_paths(task), 1, DIM));
         out.extend(rows(&self.now_text(), 3, self.accents().0));
         out
     }
@@ -1201,7 +1223,9 @@ impl View {
         // How far it is comes first.
         let short = self.panel.as_ref().map(|p| p.short.clone()).filter(|t| !t.is_empty());
         let width = self.place.width(&self.list_on().screen, Look::Line) - 32;
-        let lines: Vec<String> = short.iter().flat_map(|t| wrap(t, width, 1)).chain(wrap(&self.now_text(), width, if short.is_some() { 2 } else { 3 })).collect();
+        let usage = self.panel.as_ref().map(|p| p.usage.clone()).filter(|t| !t.is_empty());
+        let left = 3 - usize::from(short.is_some()) - usize::from(usage.is_some());
+        let lines: Vec<String> = usage.iter().chain(short.iter()).flat_map(|t| wrap(t, width, 1)).chain(wrap(&self.now_text(), width, left)).collect();
         if lines.is_empty() { vec![String::new()] } else { lines }
     }
 
@@ -1211,23 +1235,37 @@ impl View {
             .unwrap_or_else(|| Some(self.label("hint", "")).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Esc Esc to stop".into()))
     }
 
-    /// Every row of the list with nothing cut: the state, the task, each step. The number of the row the current step is in.
+    /// What always stands at the top, however many steps there are: the state, what it cost of how much and by which model, the task
+    /// in one line, what it sees.
+    fn head(&self) -> Vec<Row> {
+        let width = self.place.width(&self.list_on().screen, if self.floats() { Look::Float } else { Look::List });
+        let (accent, _) = self.accents();
+        let mut out = Vec::new();
+        let p = self.panel.as_ref();
+        let title = p.map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
+        let says = |f: fn(&Content) -> &String| p.map_or("", |p| f(p).as_str());
+        for (text, most, bold, color) in [(self.text.as_str(), 1, true, accent), (says(|p| &p.usage), 2, false, WHITE), (title, if self.whole { ALL } else { 1 }, false, WHITE), (says(|p| &p.sees), 1, false, DIM)] {
+            out.extend(parted(text, width - 56, most).into_iter().map(|text| Row { icon: None, x: 16, text, bold, color, now: false, pic: None, bar: None }));
+        }
+        if let Some(part) = p.and_then(|p| p.part) {
+            out.push(Row { icon: None, x: 16, text: String::new(), bold: false, color: accent, now: false, pic: None, bar: Some(part) });
+        }
+        out
+    }
+
+    /// The row of the head with the task, when it says more than fits: a click shows all of it.
+    fn title_row(&self) -> Option<i32> {
+        let width = self.place.width(&self.list_on().screen, Look::List);
+        let p = self.panel.as_ref()?;
+        (wrap(&p.title, width - 56, 2).len() > 1).then(|| i32::from(!self.text.is_empty()) + parted(&p.usage, width - 56, 2).len() as i32)
+    }
+
+    /// Each step with nothing cut.
     fn body(&self) -> Vec<Row> {
         let screen = self.list_on().screen;
         let width = self.place.width(&screen, if self.floats() { Look::Float } else { Look::List });
         let (accent, _) = self.accents();
         let mut out = Vec::new();
-        let mut add = |icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now| {
-            for (i, line) in wrap(text, width - x - 40, ALL).into_iter().enumerate() {
-                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, pic: None, bar: None });
-            }
-        };
-        add(None, 16, &self.text, true, accent, false);
-        add(None, 16, self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title), false, WHITE, false);
-        add(None, 16, self.panel.as_ref().map_or("", |p| p.usage.as_str()), false, DIM, false);
-        if let Some(part) = self.panel.as_ref().and_then(|p| p.part) {
-            out.push(Row { icon: None, x: 16, text: String::new(), bold: false, color: accent, now: false, pic: None, bar: Some(part) });
-        }
         let mut add = |icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now| {
             for (i, line) in wrap(text, width - x - 40, ALL).into_iter().enumerate() {
                 out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, pic: None, bar: None });
@@ -1263,15 +1301,32 @@ impl View {
         if self.floats() {
             // It is over what the user looks at: a third of the screen.
             let screen = self.list_on().screen;
-            return (self.body().len() as i32).min((screen.units(screen.work.height) / 3 - HANDLE - self.place.extra) / ROW).max(3);
+            return self.all_rows().min((screen.units(screen.work.height) / 3 - HANDLE - self.place.extra) / ROW).max(3);
         }
-        self.place.rows(&self.list_on().screen, self.body().len() as i32)
+        self.place.rows(&self.list_on().screen, self.all_rows())
+    }
+
+    fn all_rows(&self) -> i32 {
+        (self.head().len() + self.body().len()) as i32
+    }
+
+    /// The rows for the head; two are always left for the steps.
+    fn head_rows(&self) -> i32 {
+        (self.head().len() as i32).min(self.shown_rows() - 2).max(0)
+    }
+    fn step_rows(&self) -> i32 {
+        self.shown_rows() - self.head_rows()
+    }
+
+    /// What is seen now: the head, then the steps from where they are scrolled to.
+    fn visible(&self) -> Vec<Row> {
+        self.head().into_iter().take(self.head_rows() as usize).chain(self.body().into_iter().skip(self.first_row() as usize).take(self.step_rows() as usize)).collect()
     }
 
     /// The first row that is shown: where the user scrolled, else so that the current step is in view.
     fn first_row(&self) -> i32 {
         let body = self.body();
-        let (all, shown) = (body.len() as i32, self.shown_rows());
+        let (all, shown) = (body.len() as i32, self.step_rows());
         let last = body.iter().rposition(|r| r.now).map_or(all, |i| i as i32 + 1);
         self.row.unwrap_or(last - shown + 1).clamp(0, (all - shown).max(0))
     }
@@ -1390,7 +1445,7 @@ impl View {
             return Vec::new();
         }
         let (screen, look) = (self.list_on().screen, if self.open() { Look::List } else { Look::Line });
-        let rows = if look == Look::List { self.body().len() } else { self.now_lines(look).len() } as i32;
+        let rows = if look == Look::List { self.all_rows() } else { self.now_lines(look).len() as i32 };
         if self.place.make_way(&screen, look, rows, targets, now) { self.arrange() } else { Vec::new() }
     }
 
@@ -1474,9 +1529,12 @@ impl View {
             let (left, top) = if float { (8, HANDLE - 2) } else { (12, HEAD + self.shown_rows() * ROW + (BUTTONS - BUTTON) / 2 + 2) };
             out.extend(self.tool_boxes(width - left - if float { 6 } else { 12 }).into_iter().map(|b| ButtonBox { rect: rect(b.rect.x + left, b.rect.y + top, b.rect.width, b.rect.height), ..b }));
         }
-        if look == Look::List && self.body().len() as i32 > self.shown_rows() {
+        if let Some(row) = self.title_row().filter(|r| look == Look::List && *r < self.head_rows()) {
+            out.push(ButtonBox { id: "goal".into(), label: if self.whole { "▲" } else { "…" }.into(), primary: false, rect: rect(width - 32, HEAD + row * ROW, 24, ROW - 2) });
+        }
+        if look == Look::List && self.body().len() as i32 > self.step_rows() {
             let end = HEAD + self.shown_rows() * ROW;
-            out.extend([("list:up", "▲", HEAD), ("list:down", "▼", end - 22)].map(|(id, label, y)| ButtonBox { id: id.into(), label: label.into(), primary: false, rect: rect(width - 32, y, 24, 22) }));
+            out.extend([("list:up", "▲", HEAD + self.head_rows() * ROW), ("list:down", "▼", end - 22)].map(|(id, label, y)| ButtonBox { id: id.into(), label: label.into(), primary: false, rect: rect(width - 32, y, 24, 22) }));
         }
         out
     }
@@ -1509,7 +1567,7 @@ impl View {
             out.extend(self.now_lines(look).into_iter().enumerate().map(|(i, t)| line(t, rect(16, HEAD + ROW * i as i32, width - 28, ROW), 15, false, text, false)));
         }
         if look == Look::List {
-            for (i, r) in self.body().into_iter().skip(self.first_row() as usize).take(self.shown_rows() as usize).enumerate() {
+            for (i, r) in self.visible().into_iter().enumerate() {
                 let y = HEAD + ROW * i as i32;
                 if let (Some(from), Some(p)) = (r.pic, &self.picture) {
                     out.push(Ink::Picture { picture: p.clone(), rect: rect(16, y, width - 50, ROW), from });
@@ -1929,11 +1987,11 @@ mod tests {
                     let (mut seen, rows) = (Vec::new(), v.body());
                     while seen.len() < rows.len() {
                         let first = v.first_row() as usize;
-                        seen.extend(rows[seen.len()..(first + v.shown_rows() as usize)].iter().map(|r| r.text.clone()));
-                        v.apply(Cmd::Wheel(Win::Panel, v.shown_rows()), at.clone(), 0);
+                        seen.extend(rows[seen.len()..(first + v.step_rows() as usize)].iter().map(|r| r.text.clone()));
+                        v.apply(Cmd::Wheel(Win::Panel, v.step_rows()), at.clone(), 0);
                     }
                     assert!(seen.iter().all(|l| !l.contains('…') && roomy(l) <= v.place.width(&m_screen(m), Look::List)));
-                    assert_eq!(seen.concat().replace(' ', "").matches("pkm-desktop-test.html").count(), 60, "{name} {dock:?}");
+                    assert_eq!(seen.concat().replace(' ', "").matches("pkm-desktop-test.html").count(), 59, "{name} {dock:?}");
                     // The buttons are inside and can be clicked; the arrows scroll.
                     for b in v.list_buttons() {
                         let b_at = scaled(b.rect, &m_screen(m));
@@ -1949,6 +2007,41 @@ mod tests {
 
     fn m_screen(m: &Monitor) -> Screen {
         Screen { bounds: m.bounds, work: m.work, scale: m.scale }
+    }
+
+    #[test]
+    fn what_it_cost_and_the_model_stay_at_the_top_however_many_steps_there_are() {
+        let usage = "8.9 of 20 credits · Some Model 5 · 19 of 40 pictures · 2:41";
+        let goal = "Open the drawing, look at the part from the front, from the side and from above, and write down how wide, how high and how deep each of its five plates is, then close it again without saving";
+        for (scale, one) in [(1.0, false), (1.5, false), (2.0, false), (1.0, true), (1.5, true)] {
+            let at: Scene = if one { screen(scale).into() } else { two(scale) };
+            for steps in [3, 40, 390] {
+                let mut v = View::default();
+                v.apply(Cmd::Status("working".into(), "PKM is working".into(), String::new(), Value::Null), at.clone(), 0);
+                let all: Vec<Value> = (1..steps).map(|i| json!({ "state": "done", "text": format!("Step {i}") })).chain([json!({ "state": "now", "text": "The current step" })]).collect();
+                v.apply(Cmd::Panel(json!({ "stop": "Press Esc twice to stop", "title": goal, "usage": usage, "sees": "Sees only: someprogram", "steps": all })), at.clone(), 0);
+                let win = if one { Win::Strip } else { Win::Panel };
+                let shows = |v: &View, t: &str| lines(v, win).join(" ").contains(t);
+                assert!(shows(&v, "The current step"), "{scale} {one} {steps}: the newest step");
+                for by in [-999, 1, 7, 999] {
+                    v.apply(Cmd::Wheel(Win::Panel, by), at.clone(), 0);
+                    assert!(["8.9 of 20 credits", "Some Model 5", "19 of 40 pictures", "2:41"].iter().all(|t| shows(&v, t)), "{scale} {one} {steps} {by}: {:?}", lines(&v, win));
+                }
+                assert!(!shows(&v, "without saving"), "the task is one line");
+                assert!(lines(&v, win).iter().any(|l| l.contains("19 of 40 pictures")), "broken between its parts");
+                if !one {
+                    let b = v.list_buttons().into_iter().find(|b| b.id == "goal").expect("a way to read all of it");
+                    let screen = v.list_on().screen;
+                    assert_eq!(v.click(win, scaled(b.rect, &screen).center()).map(|c| c.1).as_deref(), Some("goal"));
+                    v.apply(Cmd::Goal, at.clone(), 0);
+                    assert!(shows(&v, "without saving") && shows(&v, "8.9 of 20 credits"));
+                    v.apply(Cmd::Goal, at.clone(), 0);
+                }
+                // Folded to the bar, or closed: there, too.
+                v.apply(Cmd::Fold, at.clone(), 0);
+                assert!(shows(&v, "8.9 of 20 credits") && shows(&v, "The current step"), "{scale} {one}: {:?}", lines(&v, win));
+            }
+        }
     }
 
     #[test]
@@ -2370,7 +2463,7 @@ mod tests {
             v.apply(Cmd::Status("working".into(), "PKM is working".into(), String::new(), Value::Null), screen(scale), 0);
             v.apply(Cmd::Fold, screen(scale), 0);
             let open = lines(&v, Win::Strip);
-            assert!(["Tidy the notes", "Opened Notepad", "Saved the file", "Typing", "Save again"].iter().all(|t| open.iter().any(|l| l == t)), "{open:?}");
+            assert!(["Tidy the notes", "Saved the file", "Typing", "Save again"].iter().all(|t| open.iter().any(|l| l == t)), "{open:?}");
             assert!(inside(v.list_rect(Look::Float), work) && v.list_rect(Look::Float).height <= work.height / 2);
         }
         // Many steps: as much as fits, the current one in view; the wheel over the handle scrolls.

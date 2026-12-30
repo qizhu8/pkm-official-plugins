@@ -2,15 +2,17 @@ import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
 import { progress, type Item } from "./job.js";
 import { fill, words, type Lang } from "./text.js";
-import { used } from "./usage.js";
+import { head, used } from "./usage.js";
 
 export type PanelPhase = "looking" | "choosing";
 export interface PanelContent {
   op: "panel";
   stop: string;
   title: string;
-  /** What it cost so far. */
+  /** What it cost so far, of how much, by which model. */
   usage?: string;
+  /** What it can see. */
+  sees?: string;
   /** Buttons for how it goes in a page (watch.ts). */
   tools?: Array<{ id: string; label: string }>;
   steps: Array<{ state: "done" | "failed" | "now" | "next" | "row" | "waits"; text: string; /** A step of the row above it. */ inner?: boolean }>;
@@ -29,7 +31,7 @@ const line = (s: string) => clean(s, 500);
 const way = (s: { way?: string }, w: ReturnType<typeof words>) => s.way === "browser" ? w.web.way : "";
 
 /** What is meant and what came of it; never what is typed. Every step: the list shows all of them. */
-export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?: { tools(w: ReturnType<typeof words>["web"]["tools"]): Array<{ id: string; label: string }>; waiting: boolean }): PanelContent {
+export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?: { tools(w: ReturnType<typeof words>["web"]["tools"]): Array<{ id: string; label: string }>; waiting: boolean }, ms = 0): PanelContent {
   const w = words(lang);
   // A step handed to the user is not over: it is what waits now.
   // Of a job: what came of the items so far, then the steps of the one it works on.
@@ -39,6 +41,8 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   const steps: PanelContent["steps"] = record.steps.filter(s => !job || s.item === at).filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
     state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""), ...inner,
   }));
+  // What is long over takes one line; all of it is on the task's page.
+  if (!job && steps.length > 7) steps.splice(0, steps.length - 5, { state: "done", text: fill(w.panelBefore, { n: steps.length - 5 }) });
   if (inner.inner) steps.unshift({ state: "row", text: line(job!.items[at].name) });
   const running = [...record.steps].reverse().find(s => s.status === "running");
   const now = record.request ? `${w.panelYourTurn}${lang === "en" ? ": " : "："}${shortOf(record.request, lang)}`
@@ -55,7 +59,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next), ...inner });
   // The rows that come next.
   if (job && job.only === undefined) steps.push(...job.items.slice(at + 1).filter(i => i.state === "open" && !i.later).slice(0, 4).map(i => ({ state: "next" as const, text: line(i.name) })));
-  return { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage?.calls ? { usage: used(record, lang).line } : {}), steps: [...over, ...steps] };
+  return { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage && !record.hands && !job?.steps ? { usage: head(record, ms, lang) } : {}), ...(record.sees && record.way !== "browser" ? { sees: record.sees.whole ? w.seesAll : fill(w.seesOnly, { app: record.sees.app }) } : {}), steps: [...over, ...steps] };
 }
 
 /** A job that is over: what came of each row, those that were left out first; it stays until the user closes it. */

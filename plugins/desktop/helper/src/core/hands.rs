@@ -283,18 +283,44 @@ impl Test<'_> {
                 let m: Vec<bool> = g.iter().filter(|x| x.kind == "move" && x.flags & 1 != 0).map(|x| x.flags & 4 != 0).collect();
                 m.first() == Some(&false) && m.iter().any(|s| *s) && m.last() == Some(&false)
             })),
-            ("a key held", vec![click(c, json!({})), json!({ "type": "hold_key", "key": "K", "times": 12, "gapUs": 15000 })], Box::new(|g| n(g, "key:75") == 12 && n(g, "keyup:75") == 1)),
-            ("Ctrl+Shift+F9", vec![json!({ "type": "keypress", "keys": ["CTRL", "SHIFT", "F9"] })], Box::new(|g| g.iter().any(|x| x.kind == "key:120" && x.flags & 12 == 12))),
+            // As games want it: down once, up once.
+            ("a key held", vec![click(c, json!({})), json!({ "type": "hold_key", "key": "K", "ms": 300 })], Box::new(|g| n(g, "key:75") == 1 && n(g, "keyup:75") == 1)),
+            ("a key that repeats", vec![click(c, json!({})), json!({ "type": "hold_key", "key": "RIGHT", "times": 12, "gapUs": 15000 })], Box::new(|g| n(g, "key:39") == 12 && n(g, "keyup:39") == 1)),
         ];
-        let (of, mut bad) = (turns.len(), Vec::new());
+        let (of, mut bad, mut arrived, mut taken) = (turns.len(), Vec::new(), json!({}), Vec::new());
+        // With an input method for Chinese or Japanese a letter would become a word: the engine turns it off for such a key.
+        let composes = self.desktop.composes();
         for (name, actions, right) in turns {
             // Two clicks at one place must not become a double click.
             (self.sleep)(600);
             self.fresh()?;
             self.does(&actions, pace)?;
-            if !right(&self.got()?) {
-                bad.push(name);
+            let got = self.got()?;
+            if !right(&got) {
+                bad.push(name.to_string());
+                arrived[name] = json!(got.iter().filter(|g| g.kind != "move").take(20).map(|g| format!("{} {}", g.kind, g.flags)).collect::<Vec<_>>());
             }
+        }
+        // A shortcut that another program owns never comes here, and that is no fault of the keyboard: then another one is tried.
+        let mut came = false;
+        for f in ["F9", "F8", "F11", "F6"] {
+            let chord = ["CTRL", "SHIFT", f];
+            self.fresh()?;
+            self.does(&[json!({ "type": "keypress", "keys": chord })], pace)?;
+            let got = self.got()?;
+            let code = 0x70 + f[1..].parse::<u16>().unwrap_or(1) - 1;
+            if got.iter().any(|x| x.kind == format!("key:{code}") && x.flags & 12 == 12) {
+                came = true;
+                break;
+            }
+            let name = chord.join("+");
+            let keys: Vec<super::keys::Key> = chord.iter().filter_map(|k| super::keys::parse(k)).collect();
+            if self.desktop.taken(&keys) { taken.push(name.clone()) }
+            arrived[name] = json!(got.iter().take(20).map(|g| format!("{} {}", g.kind, g.flags)).collect::<Vec<_>>());
+        }
+        // All of them taken: nothing is known, and nothing is wrong with PKM.
+        if !came && taken.len() < 4 {
+            bad.push("a shortcut with Ctrl and Shift".into());
         }
         // In the field: all of it, replaced.
         self.clear()?;
@@ -302,9 +328,9 @@ impl Test<'_> {
         self.does(&[click(place.field.center(), json!({})), word("before"), json!({ "type": "keypress", "keys": ["CTRL", "HOME"] }), json!({ "type": "keypress", "keys": ["CTRL", "SHIFT", "END"] }), word("after")], pace)?;
         (self.sleep)(200);
         if self.text()? != "after" {
-            bad.push("select and replace in a field");
+            bad.push("select and replace in a field".to_string());
         }
-        Ok(json!({ "of": of + 1, "wrong": bad }))
+        Ok(json!({ "of": of + 2, "wrong": bad, "taken": taken, "inputMethod": composes, "arrived": arrived }))
     }
 
     /// Stopped in the middle of a path with Shift held: when the last movement arrived after it, and what is down then. `by`: the user
@@ -540,6 +566,17 @@ mod tests {
         let stop = &r["stop"]["itself"];
         assert_eq!((&stop["tried"], &stop["down"], &stop["at"]), (&json!(true), &json!([]), &json!(298)), "{r}");
         assert_eq!(r["quiet"].as_array().unwrap().iter().filter(|q| q["works"] == true).count(), 0, "the fake desktop has none");
+    }
+
+    #[test]
+    fn a_chinese_input_method_takes_no_key_and_a_shortcut_of_another_program_is_named() {
+        use super::super::keys::parse;
+        let mut d = SimDesktop::scene();
+        d.ime = true;
+        d.owned.push(["CTRL", "SHIFT", "F9"].iter().filter_map(|k| parse(k)).collect());
+        let k = test(&mut d, &json!({}))["kinds"].clone();
+        assert_eq!((&k["wrong"], &k["taken"], &k["inputMethod"]), (&json!([]), &json!(["CTRL+SHIFT+F9"]), &json!(true)), "{k}");
+        assert!(d.composes(), "it is on again");
     }
 
     #[test]

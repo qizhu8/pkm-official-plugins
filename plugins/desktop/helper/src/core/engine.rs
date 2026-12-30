@@ -437,22 +437,36 @@ impl Run<'_, '_> {
     fn does(&mut self, kind: &str, a: &Value) -> Result<(), Halt> {
         match kind {
             "path" => self.path(a),
-            // One key held down: Windows repeats a key only for a real keyboard, so its repeats are sent.
+            // One key held down for `ms`: pressed once and let go, as games want it. Windows repeats a key only for a real keyboard; `repeat`
+            // sends what one would send (after half a second 30 times a second), as text fields and lists want it. `times` and `gapUs`: exactly so.
             "hold_key" => {
                 let key = keys::parse(a["key"].as_str().unwrap_or("")).ok_or_else(|| Halt::Failed("unknown key".into()))?;
                 self.chord_ok(&[key])?;
                 let mut seen = self.keyboard_ok(false)?;
-                for _ in 0..a["times"].as_u64().unwrap_or(1).clamp(1, 1000) {
-                    self.focus_ok(&mut seen, false)?;
-                    self.sent = true;
-                    self.desktop.key(key, true).map_err(Halt::Failed)?;
-                    if !self.held_keys.contains(&key) {
-                        self.held_keys.push(key);
+                let ms = a["ms"].as_u64().unwrap_or(0).min(60_000);
+                let exact = a["times"].as_u64().map(|n| (n.clamp(1, 1000), a["gapUs"].as_u64().unwrap_or(30_000)));
+                self.desktop.letters(key);
+                self.focus_ok(&mut seen, false)?;
+                self.sent = true;
+                self.desktop.key(key, true).map_err(Halt::Failed)?;
+                self.held_keys.push(key);
+                let (more, gap) = match exact {
+                    Some((n, gap)) => (n - 1, gap),
+                    None if a["repeat"] == true && ms > 500 => {
+                        self.pause(500_000)?;
+                        ((ms - 500) / 33, 33_000)
                     }
-                    self.pause(a["gapUs"].as_u64().unwrap_or(30_000))?;
+                    None => (0, ms * 1000),
+                };
+                for _ in 0..more {
+                    self.pause(gap)?;
+                    self.focus_ok(&mut seen, false)?;
+                    self.desktop.key(key, true).map_err(Halt::Failed)?;
                 }
+                self.pause(gap)?;
                 self.desktop.key(key, false).map_err(Halt::Failed)?;
                 self.held_keys.retain(|x| *x != key);
+                self.desktop.letters_end();
                 Ok(())
             }
             "click" | "double_click" | "triple_click" => {
@@ -539,6 +553,10 @@ impl Run<'_, '_> {
                 let start = keys::opens_start(&chord) && self.held_keys.is_empty();
                 let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
                 (self.ctx.on_act)(Act::Keys(keys::caps(&names)), 0);
+                // A letter alone is a shortcut of the program, not the beginning of a word.
+                if let [only] = chord[..] {
+                    self.desktop.letters(only);
+                }
                 for k in &chord {
                     if !start {
                         self.focus_ok(&mut seen, typing)?;
@@ -551,7 +569,9 @@ impl Run<'_, '_> {
                     self.desktop.key(*k, false).map_err(Halt::Failed)?;
                     self.held_keys.retain(|x| x != k);
                 }
-                self.wait(30)
+                self.wait(30)?;
+                self.desktop.letters_end();
+                Ok(())
             }
             "key_down" | "key_up" => {
                 let name = a["key"].as_str().unwrap_or("");
@@ -660,6 +680,7 @@ impl Run<'_, '_> {
         for k in std::mem::take(&mut self.held_keys).into_iter().rev() {
             let _ = self.desktop.key(k, false);
         }
+        self.desktop.letters_end();
     }
 }
 
@@ -688,6 +709,12 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                 results.push(r)
             }
             Err(halt) => {
+                // How this program gives up a drag, when the caller knows it: then letting go drops nothing.
+                let cancel = run.chord_of(&a["cancel"]).unwrap_or_default();
+                let cancelled = !run.held_buttons.is_empty() && !cancel.is_empty() && run.window_ok(&run.desktop.foreground()).is_ok();
+                for (k, down) in cancel.iter().filter(|_| cancelled).flat_map(|k| [(k, true), (k, false)]) {
+                    let _ = run.desktop.key(*k, down);
+                }
                 // key_down without key_up is intended across actions, but never across an early stop.
                 run.release();
                 (ctx.on_target)(None);
@@ -703,7 +730,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     }
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
-                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent, "at": run.at }));
+                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent, "at": run.at, "cancelled": cancelled }));
                 for (rest, b) in actions.iter().enumerate().skip(index + 1) {
                     results.push(json!({ "index": rest, "type": b["type"].as_str().unwrap_or("?"), "status": "skipped" }));
                 }

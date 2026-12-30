@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.3",
+  "version": "0.7.0-beta.4",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -62,6 +62,10 @@
         "optional": true
       },
       "pkm.realbrowser": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.workflows": {
         "major": 1,
         "optional": true
       }
@@ -354,11 +358,362 @@
               "required": [
                 "url"
               ]
+            },
+            "hands": {
+              "type": "boolean",
+              "description": "You do the work yourself with look_around, capture, run_stretch and read_back, and with a program of your own; no model of PKM looks or decides. For work that can be planned as a whole: many steps whose places, texts or paths your program works out. Returns a taskId; the user allows it once"
+            },
+            "limits": {
+              "type": "object",
+              "description": "What the task may use at most, e.g. {\"pictures\": 6}. It is never passed: the task ends there and says what is left. Without it the user's own settings count, and the user is asked before it goes on",
+              "properties": {
+                "credits": {
+                  "type": "number",
+                  "minimum": 0.01
+                },
+                "pictures": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
             }
           },
           "required": [
             "goal"
           ]
+        },
+        "authorizes": true
+      },
+      {
+        "name": "look_around",
+        "description": "For a desktop_task with hands: true. As text: the screens as the user counts them, and which windows are open on them (program, title, place, scale, covered, minimized). With window or find also what is in that one: every button, field and text with its place and value. No picture. A window that is open already is used; open starts a program only when it is not. Use this first.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "taskId"
+          ],
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "description": "From desktop_task with hands: true"
+            },
+            "window": {
+              "type": "integer",
+              "description": "Its number from look_around"
+            },
+            "find": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Instead of the number: the open window of this program",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "description": "Everyday name or exe name"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Words of its title"
+                },
+                "screen": {
+                  "type": "integer",
+                  "description": "The screen as the user counts them"
+                }
+              }
+            },
+            "region": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "description": "[x, y, width, height] in pixels of the window (or screen)"
+            },
+            "open": {
+              "type": "string",
+              "description": "A program that has to be open, by its everyday name"
+            },
+            "target": {
+              "type": "string",
+              "description": "With open: a file or address to open in it"
+            }
+          }
+        },
+        "authorizes": true
+      },
+      {
+        "name": "capture",
+        "description": "For a desktop_task with hands: true. Saves a window, a screen or a part of it as a PNG file in full resolution, for your program to read; the answer is its path, size and scale, never the picture. Take what you need once and keep working with the file: only a few are possible, more come with the steps you did. small: also a copy of at most 1024 pixels for you to look at, twice in a task.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "taskId"
+          ],
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "description": "From desktop_task with hands: true"
+            },
+            "window": {
+              "type": "integer",
+              "description": "Its number from look_around"
+            },
+            "find": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Instead of the number: the open window of this program",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "description": "Everyday name or exe name"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Words of its title"
+                },
+                "screen": {
+                  "type": "integer",
+                  "description": "The screen as the user counts them"
+                }
+              }
+            },
+            "screen": {
+              "type": "integer"
+            },
+            "region": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "description": "[x, y, width, height] in pixels of the window (or screen)"
+            },
+            "small": {
+              "type": "boolean"
+            }
+          }
+        },
+        "authorizes": true
+      },
+      {
+        "name": "run_stretch",
+        "description": "For a desktop_task with hands: true. Does many steps in one window from data, without anybody looking in between: lines along points, clicks, text, keys, fields and buttons by name, waiting for conditions, checks. Plan the whole work first and give it in one stretch, or in a file that your program writes; order the steps for the machine (everything with one tool or colour together). PKM looks itself, about every second, whether each step is there, and does what is missing again, slower. The user may take the mouse at any time: PKM waits, checks the last steps and goes on; what they changed is never undone and comes back in user. status: done, stopped, halted (code and why: different, covered, unclear, needs-ok, needs-user, not-proven) or running (then wait with desktop_task_status). After halted: repair the cause and call it with go: true, and with decide when it is unclear whether a step was done. Sending, paying and deleting ask the user, and so does a click where it cannot be known what is there. summary says how many steps could not be seen; tell the user when there are any.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "taskId"
+          ],
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "description": "From desktop_task with hands: true"
+            },
+            "window": {
+              "type": "integer",
+              "description": "Its number from look_around"
+            },
+            "find": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Instead of the number: the open window of this program",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "description": "Everyday name or exe name"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Words of its title"
+                },
+                "screen": {
+                  "type": "integer",
+                  "description": "The screen as the user counts them"
+                }
+              }
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "What the user reads while it runs"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              },
+              "maxItems": 5000,
+              "description": "One of these per step, places in pixels of the window as capture gives it: {path: [[x, y], …], button?, hold?, colour?, width?} a drag along exactly these points; with colour (\"#rrggbb\" or \"any\") it is a line that must be seen afterwards. {click: [x, y] or \"name\", button?, count?, hold?} · {move: [x, y]} · {wheel: [dx, dy], at?} · {type: \"text\"} · {keys: [\"CTRL\", \"S\"]} · {key: \"RIGHT\", ms, repeat?} one key held · {set: \"name of a field\", to: \"text\"} all of the field · {wait: ms} · {until: condition, seconds?}. A condition: {text}, {name, value?}, {gone}, {window: words of the title in front} or {pixel: [x, y], colour}. Any step may have seen: condition (what must be there after it), once: true (it may happen only once: send, submit, add) and again: true (doing it twice is no harm)"
+            },
+            "parts": {
+              "type": "array",
+              "maxItems": 2000,
+              "description": "Instead of steps: pieces that are finished one after the other",
+              "items": {
+                "type": "object",
+                "required": [
+                  "steps"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "setup": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "Steps that bring the program into the state this piece needs (tool, colour, page); done again whenever PKM comes back to it"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "seen": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "Conditions that hold when it is done"
+                  }
+                }
+              }
+            },
+            "file": {
+              "type": "string",
+              "description": "Instead of both: a JSON file {parts} or {steps, undo}, up to 64 MB"
+            },
+            "digest": {
+              "type": "string",
+              "description": "SHA-256 of that file"
+            },
+            "within": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "description": "The file may hold only lines and points inside of this part of the window; anything else is refused before the first step. Use it for a file nobody read"
+            },
+            "setup": {
+              "type": "object",
+              "description": "With a file: {id of a part, or *: [steps]}"
+            },
+            "undo": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The keys that take back the last step in this program, such as [\"CTRL\", \"Z\"]"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "The size of the window your places are for; another one is refused"
+            },
+            "only": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only these parts: to try the first one, or to do some again"
+            },
+            "go": {
+              "type": "boolean",
+              "description": "Go on where it stopped, without steps"
+            },
+            "decide": {
+              "type": "string",
+              "enum": [
+                "done",
+                "again"
+              ],
+              "description": "With go: what became of the step that was unclear"
+            },
+            "stop": {
+              "type": "boolean",
+              "description": "Stop at the next safe point"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "authorizes": true
+      },
+      {
+        "name": "read_back",
+        "description": "For a desktop_task with hands: true. What is in a window now, as data for your program: the colours at places (points), its buttons, fields and texts (controls), or a part of it as a PNG file (file, counts as a picture). To compare with what should be there and do only the rest again.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "taskId"
+          ],
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "description": "From desktop_task with hands: true"
+            },
+            "window": {
+              "type": "integer",
+              "description": "Its number from look_around"
+            },
+            "find": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Instead of the number: the open window of this program",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "description": "Everyday name or exe name"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Words of its title"
+                },
+                "screen": {
+                  "type": "integer",
+                  "description": "The screen as the user counts them"
+                }
+              }
+            },
+            "region": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "description": "[x, y, width, height] in pixels of the window (or screen)"
+            },
+            "points": {
+              "type": "array",
+              "maxItems": 20000,
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "controls": {
+              "type": "boolean"
+            },
+            "file": {
+              "type": "boolean"
+            }
+          }
         },
         "authorizes": true
       },
@@ -417,6 +772,10 @@
             "reason": {
               "type": "string",
               "maxLength": 300
+            },
+            "done": {
+              "type": "boolean",
+              "description": "Of a task with hands: true: the work is done, not given up"
             }
           },
           "required": [
@@ -461,6 +820,28 @@
         "default": 30,
         "minimum": 5,
         "maximum": 480
+      },
+      {
+        "key": "maxCredits",
+        "title": "A task may use this many Copilot credits before PKM asks you whether to keep going",
+        "titles": {
+          "zh-hans": "任务用满多少 Copilot credits 后，PKM 先问你再继续"
+        },
+        "type": "integer",
+        "default": 20,
+        "minimum": 1,
+        "maximum": 1000
+      },
+      {
+        "key": "maxPictures",
+        "title": "A task may send this many pictures of its window to the model before PKM asks you whether to keep going",
+        "titles": {
+          "zh-hans": "任务把多少张窗口画面发给模型后，PKM 先问你再继续"
+        },
+        "type": "integer",
+        "default": 40,
+        "minimum": 1,
+        "maximum": 1000
       },
       {
         "key": "maxTokens",
@@ -601,9 +982,9 @@
       },
       {
         "key": "model",
-        "title": "Model for desktop tasks (provider/model id); empty: the cheapest good one that can see images, from Copilot through VS Code if it is there",
+        "title": "Model for desktop tasks (provider/model id); empty: a small one with a name that can see images, from Copilot directly if you are signed in there",
         "titles": {
-          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：选能看图且最便宜的合适模型，优先通过 VS Code 使用 Copilot"
+          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：选一个能看图、有明确名称的小模型；已登录 Copilot 时直接使用 Copilot"
         },
         "type": "string",
         "default": "",
@@ -619,6 +1000,214 @@
         "default": 60,
         "minimum": 5,
         "maximum": 300
+      }
+    ],
+    "automations": [
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "stretch",
+          "tool": "run_stretch"
+        },
+        "card": {
+          "name": "run_stretch",
+          "title": {
+            "en": "Do many steps in a window",
+            "zh-hans": "在一个窗口里连续做很多步"
+          },
+          "about": {
+            "en": "Clicks, lines, texts and fields from a file, checked while it works. It asks you before it sends, pays or deletes.",
+            "zh-hans": "按文件里的内容点击、画线、输入，边做边检查。发送、付款或删除前会先问你。"
+          },
+          "version": "1.0",
+          "when": "Use this when many steps in one Windows program are known as data: lines, clicks, texts, fields. It checks each one and does what is missing again.",
+          "notWhen": "The steps are not known yet: start desktop_task with hands: true and look around first.",
+          "asks": [
+            "do these steps on my screen",
+            "在这个窗口里照着做",
+            "fill in all of this"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "find"
+            ],
+            "properties": {
+              "find": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "screen": {
+                    "type": "integer"
+                  }
+                },
+                "title": "Window",
+                "titles": {
+                  "zh-hans": "窗口"
+                }
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "title": "File with the steps",
+                "titles": {
+                  "zh-hans": "步骤文件"
+                }
+              },
+              "digest": {
+                "type": "string"
+              },
+              "parts": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "type": "object"
+                }
+              },
+              "within": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "setup": {
+                "type": "object"
+              },
+              "only": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "undo": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "size": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 120,
+                "title": "Name",
+                "titles": {
+                  "zh-hans": "名称"
+                }
+              },
+              "goal": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "apps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "done",
+              "of",
+              "left",
+              "unproven"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "done": {
+                "type": "integer"
+              },
+              "of": {
+                "type": "integer"
+              },
+              "left": {
+                "type": "integer"
+              },
+              "again": {
+                "type": "integer"
+              },
+              "kept": {
+                "type": "integer"
+              },
+              "unproven": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "counts": {
+            "en": "steps",
+            "zh-hans": "步"
+          },
+          "resumes": true,
+          "proof": [
+            "$output.left == 0"
+          ],
+          "reasons": {
+            "different": {
+              "en": "The window is not as it was expected",
+              "zh-hans": "窗口和预期的不一样"
+            },
+            "covered": {
+              "en": "Another window is in front",
+              "zh-hans": "被其他窗口挡住了"
+            },
+            "unclear": {
+              "en": "Nobody can tell whether one step was done",
+              "zh-hans": "有一步不确定做没做"
+            },
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "needs-user": {
+              "en": "You have to do something there first",
+              "zh-hans": "需要你先在那里操作一下"
+            },
+            "window-gone": {
+              "en": "The window is closed",
+              "zh-hans": "窗口已关闭"
+            },
+            "budget": {
+              "en": "Too many small pieces",
+              "zh-hans": "分得太碎了"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 14400
+          }
+        }
       }
     ]
   },
@@ -643,12 +1232,12 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "fded1eb21e150446c4bdb96c4ce820e755a9a585b80c64a3181aa751052e65bd",
-    "dist/index.js": "f848bb3a051a9b9cf471a55bd924c988b086bf9e11c6512dd068e0e52accdc2d",
-    "ui/app.js": "2bdcd49667703c4eb85c9ba854df4fb4b3c4f523802375368b79579856a18d47",
+    "bin/win32-x64/pkm-desktop-helper.exe": "7dda50b56e843d0cb686261b296007d7a00227f33ab70894d3c4bd7f6e45747d",
+    "dist/index.js": "eb114859406c9e153ee289dfbb118c736248e85f2e3846161042e9ec5d8831c0",
+    "ui/app.js": "dcddc9a3ce3965d5b913c72bfb01b1ac5d88c83326020b19a0fb1fc5bcb2268d",
     "ui/index.html": "839435c7a308964273201e82e5b1fb8df3870b6166f38a3cc1f933519b2c70f5",
-    "ui/locales/en.js": "2a9f0193374b4f2872b3644700424c454948ffe74ce12676bfc261fb36dc2ff3",
-    "ui/locales/zh-hans.js": "a9468772f01b770cf63c54f5d3c73bdec5d5c53999216852cb16ddb22a9aec13",
+    "ui/locales/en.js": "c36cea854e3159d0954acebac7a7f9c1cc546744a60e375b8f042c86305bd5ac",
+    "ui/locales/zh-hans.js": "2ab950e76481adf940825856fefdd19393adb27ec1d71106c3bd4630f7c9ab3a",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

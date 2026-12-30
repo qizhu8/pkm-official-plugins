@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.0-beta.4
+
+- **An agent can do the work itself, planned as a whole** (`desktop_task` with `hands: true`): it looks around in words, takes one picture as a
+  file for a program of its own, and gives many steps at once: lines, clicks, texts, fields, conditions. No model of PKM looks in between.
+  New tools: `look_around`, `capture`, `run_stretch`, `read_back`. You allow the task once, as before; sending, paying and deleting ask you each time.
+- **PKM knows what it did.** About every second it looks, on this computer, whether each step is there, and does what is missing again, slower.
+  What may happen only once is never repeated on doubt: then it stops and says so.
+- **When you take the mouse in the middle**, PKM waits, then looks before it goes on: is the window where it was, did you scroll, what did you
+  change? Only the last steps are checked and done again where needed. What you changed stays: nothing of it is painted over or undone, and the
+  agent is told. In the list you read at which step it stopped and how many it checks first.
+- A step, a picture, a step, a picture: refused. Pictures are few and never part of an answer; more come only with work that was done.
+- **As an Action** (*Do many steps in a window*, with the PKM that has it): says how far it is, stops at a safe point, goes on there, also after PKM
+  was ended in the middle.
+- **It asks you before it sends, pays or deletes**, also when an agent or a schedule began it. Each button is looked at right before it is pressed,
+  so one that appears in the middle is seen too. A button without a name asks as well.
+- Pictures an agent took are files on this computer; they are deleted after 3 days. Windows the task may not use are black in them.
+- **The list on your screen always shows what it costs**: at the top, however many steps come, stand the credits with their limit, the real name of
+  the model, the pictures sent and the time. The task is one line (… shows all of it), old steps take one line, the buttons stay at the bottom.
+- **A named, small model by default**, never Auto, which does not say which model answered: Claude Haiku or GPT Luna, about 2 seconds and 0.01
+  credits for a look in a test of 15 pictures each, all read right. From Copilot directly when you are signed in there (PKM 5.1.58, *Settings ›
+  Accounts*); through VS Code otherwise, and the card says so. A model you chose stays.
+- **It sees only the program's window.** What lies over the window is black in the picture, and without a window there is no picture. The whole
+  screen only when the task cannot be done without it: then PKM asks you once, with the reason.
+- **Limits that hold**: after 20 credits or 40 pictures PKM asks you (*Settings*). A caller can give lower ones; these are never raised, the task
+  ends there and says what is left. A step that led back to the same screen is not done a second time in the same way; the third time ends the task.
+- **The two kinds that failed in your test**: a letter that is held no longer goes to a Chinese or Japanese input method, which took it and the
+  shortcut after it (what probably happened; your next test shows it). A key that is held is one press until it is let go; repeats are tested by
+  themselves. A shortcut that another program keeps for itself is named so and is not called a fault of PKM.
+
 ## 0.7.0-beta.3
 
 - **The test of mouse and keyboard no longer ends at once.** Its window handed Windows a text without a letter in it (an address that leads

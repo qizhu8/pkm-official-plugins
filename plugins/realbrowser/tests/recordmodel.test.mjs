@@ -22,6 +22,9 @@ test("a value he entered is found again in names, rows, proofs and addresses, as
 test("nothing secret stays in an address", () => {
   assert.equal(safeUrl("https://ada:pw@a.example/cb?code=abc&state=x&id=7&access_token=t#id_token=eyJhbGci.x"), "https://a.example/cb?id=7");
   assert.equal(safeUrl("https://a.example/#/route/5?token=abc&tab=log"), "https://a.example/#/route/5?tab=log");
+  assert.equal(safeUrl("https://a.example/#blade=log&access_token=abc"), "https://a.example/#blade=log");
+  assert.equal(safeUrl(`https://a.example/#/open/${"x1".repeat(30)}?tab=log`), "https://a.example/");
+  assert.equal(safeUrl("https://a.example/#/workspaces/w~1/log"), "https://a.example/#/workspaces/w~1/log");
   assert.equal(safeUrl("file:///home/ada/a.txt"), "");
 });
 
@@ -35,4 +38,10 @@ test("a sentence belongs to the nearest step, begun at most three seconds before
 test("the proof is what is new, the clearest first, without what never is the same twice", () => {
   const m = (kind, name) => ({ kind, name });
   assert.deepEqual(changed([m("text", "Old")], [m("text", "Old"), m("text", "Saved"), m("text", "3 min ago"), m("heading", "Lamp"), m("dialog", "New item"), m("text", "Lamp")]), [m("dialog", "New item"), m("heading", "Lamp"), m("text", "Saved")]);
+});
+
+test("what ends, sends or buys something by its words is asked before it is repeated, whatever holds it", () => {
+  const steps = [click("s1", 1, { name: "Create" }), click("s2", 2, { role: "menuitem", name: "Delete container" }), click("s3", 3, { name: "发送" }), { ...click("s4", 4, { role: "combobox", name: "Action" }), do: { tool: "act", action: { type: "choose", option: "Buy more" } } },
+    click("s5", 5, { name: "Create new view" }), click("s6", 6, { role: "tab", name: "Updates" }), click("s7", 7, { name: "Stopped jobs" }), click("s8", 8, { role: "tab", name: "Delete" })];
+  assert.deepEqual(derive(rec(steps)).steps.map(s => s.risk), ["submit", "delete", "send", "purchase", undefined, undefined, undefined, undefined]);
 });

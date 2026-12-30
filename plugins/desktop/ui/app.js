@@ -128,6 +128,7 @@
     if (m.slow) add("slow", m.slow.perSecond ? part("rate", { rate: n(m.slow.perSecond) }) : part("never"));
     if (m.text) add("typed", m.text.wrong === 0 ? part("right", { of: n(m.text.characters), rate: n(m.text.perSecond) }) : part("wrong", { n: n(m.text.wrong), of: n(m.text.characters) }));
     if (m.kinds) add("kinds", m.kinds.wrong.length ? part("not", { names: m.kinds.wrong.map(k => part(`k.${k.toLowerCase().replace(/\W+/g, "-")}`)).join(", ") }) : part("all", { of: m.kinds.of }));
+    if (m.kinds?.taken?.length) add("shortcut", part("taken", { names: m.kinds.taken.join(", ") }));
     for (const by of ["mouse", "esc"]) if (m.stop?.[by]) add(by, m.stop[by].tried ? part("ms", { noticed: n(m.stop[by].noticed), ms: n(m.stop[by].ms), n: n(m.stop[by].doubtful) }) + (m.stop[by].down.length ? ` ${part("down", { names: m.stop[by].down.join(", ") })}` : "") : part("untried"));
     if (m.dies) add("dies", m.dies.isDown ? part("down", { names: "Shift" }) : part("free"));
     for (const q of m.quiet ?? []) add(q.way, !q.works ? part("no") : [part("yes"), q.movesPointer ? part("moves") : part("stays"), ...(q.takesFocus ? [part("focus")] : [])].join(" "));

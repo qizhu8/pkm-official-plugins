@@ -12,10 +12,12 @@ import type { PluginContext } from "@pkm/sdk";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { newTabPage } from "./acting.js";
 import { control } from "./control.js";
 import { Frames, type Frame } from "./frames.js";
 import { recordBar, type BarState } from "./recordbar.js";
 import { changed, derive, join, NEAR_MS, safeUrl, stepAt, type Derived, type Mark, type Note, type Pause, type Recording, type Step, type Why } from "./recordmodel.js";
+import type { Identity } from "./model.js";
 import type { Kind, Told } from "./trackpage.js";
 import type { BrowserWindow, Download } from "./window.js";
 
@@ -54,16 +56,23 @@ export class Recorder {
   private get dir() { return path.join(this.host.ctx().dataDir, "shown"); }
   private folder(id: unknown) { if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) throw fail("NO_RECORDING", "no such recording"); return path.join(this.dir, id); }
   on(w: BrowserWindow) { return this.live?.w === w; }
+  records(identity: string) { return this.live?.w.identity.id === identity; }
 
   // ---- begin and end --------------------------------------------------------------------------------------------------------
 
-  async start(w: BrowserWindow, p: { title?: unknown; lang?: unknown }) {
+  /** Refused before a window is closed and opened again for it. */
+  ready(i: Identity) {
     if (this.live) throw fail("RECORDING", "one recording at a time: end the other one first");
-    if (w.identity.burn) throw fail("PRIVATE", "this browser forgets everything when it closes, so nothing is recorded in it");
+    if (i.burn) throw fail("PRIVATE", "this browser forgets everything when it closes, so nothing is recorded in it");
+  }
+  async start(w: BrowserWindow, p: { title?: unknown; lang?: unknown }) {
+    this.ready(w.identity);
     const s = control.state(w.id);
     if ([...s.tabs.values()].some(t => t.busy)) throw fail("BUSY", "PKM is working in this browser; stop it first");
     const front = await w.visibleTab(), at = Date.now();
     if (!front) throw fail("NO_TAB", "this window has no tab");
+    // The browser's own page for a new tab cannot show the red frame; nothing of his is in it.
+    if (newTabPage(w.tabs.get(front)?.url ?? "")) await w.cdp.send("Page.navigate", { url: "about:blank" }, w.tabs.get(front)?.sessionId ?? undefined, 5000).catch(() => undefined);
     const rec: Recording = { schema: "pkm.realbrowser.record/v1", privacy: "private", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, identityId: w.identity.id, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
     const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, timer: setInterval(() => { for (const t of this.live?.tabs.values() ?? []) void t.frames.mend(); void this.show(); }, SHOWN_MS / 10), writing: null, turn: Promise.resolve(), ended: false };
     live.timer.unref?.();

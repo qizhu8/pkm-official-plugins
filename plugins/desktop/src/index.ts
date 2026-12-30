@@ -32,6 +32,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
@@ -174,7 +175,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>, forJob?: { consent: Consent | null; allowed: boolean; looks: boolean; rest: Set<string> }): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan; hands?: boolean }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>, forJob?: { consent: Consent | null; allowed: boolean; looks: boolean; rest: Set<string> }): Promise<DesktopTask> {
     const { web: plan, ...rest } = asked;
     const site = plan?.sites[0] ?? "", kept = plan?.open ? (await ctx.store.get<Record<string, "open" | "window">>(PAGE_IN).catch(() => null))?.value ?? {} : {};
     if (plan?.open) plan.in = plan.open.why ? "window" : kept[site] ?? "open";
@@ -191,7 +192,7 @@ export function createPlugin(options: Options = {}) {
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
     let link: HelperLink, displays: Display[];
     try {
-      ({ link, displays } = await readyLink(found => grantCard(lang, { kind: goal.kind ?? "task", goal: goal.goal, job: goal.job, web, apps: goal.apps, who: goal.asker ? shownName(goal.asker) : who?.name, model, settings: s, displays: found }), execution.id));
+      ({ link, displays } = await readyLink(found => grantCard(lang, { kind: goal.kind ?? "task", goal: goal.goal, hands: goal.hands, job: goal.job, web, apps: goal.apps, who: goal.asker ? shownName(goal.asker) : who?.name, model, settings: s, displays: found }), execution.id));
     } catch (error) {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
@@ -258,7 +259,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -274,12 +275,132 @@ export function createPlugin(options: Options = {}) {
     const task = await open(goal, s, choice.label, who, fromChat, again);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
+        if (await task.requestGrant(choice.label, choice.source, choice.direct)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
     })();
     return task;
+  }
+
+  /** Tasks whose caller does the work itself (own.ts). */
+  const own = new Map<string, OwnHands>();
+  const IDLE_MS = options.timing?.ownIdleMs ?? 10 * 60_000;
+  async function startOwn(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker }, fromChat: boolean, who?: Who): Promise<DesktopTask> {
+    const minutes = refused.minutes(who);
+    if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
+    const task = await open({ ...goal, hands: true }, await settings(), "", who, fromChat), mine = new OwnHands(ctx, task);
+    own.set(task.id, mine);
+    void (async () => {
+      try {
+        if (await task.requestGrant("")) while (!task.final) {
+          await task.waitChange(Math.min(5000, IDLE_MS / 2));
+          // The user has the computer, or is asked something: that is no idling.
+          if (mine.busy || task.state !== "running") mine.used = Date.now();
+          else if (Date.now() - mine.used > IDLE_MS) await task.end("done", words(lang).ownIdle, words(lang).ownDone);
+        }
+      } catch (error) { await task.end("failed", (error as Error).message); }
+      setTimeout(() => own.delete(task.id), 30 * 60_000).unref?.();
+    })();
+    return task;
+  }
+  const ownOf = (taskId: unknown): OwnHands => {
+    const task = find(taskId), mine = own.get(task.id);
+    if (!mine) throw new Error("in this task PKM's own model works; for these tools start one with desktop_task and hands: true");
+    if (task.state === "needs-grant") throw new Refusal("busy", "the user did not allow it yet; wait with desktop_task_status");
+    return mine;
+  };
+  /** The window that is meant: by its number, or the only one of that program (and title, and screen). */
+  async function windowOf(mine: OwnHands, args: { window?: unknown; find?: { app?: string; title?: string; screen?: number } }): Promise<number> {
+    if (Number.isInteger(args.window)) return args.window as number;
+    const { app = "", title = "", screen } = args.find ?? {}, low = (s: unknown) => String(s ?? "").toLowerCase().replace(/\.exe$/, "");
+    if (!app && !title) throw new Refusal("input", "which window: its number from look_around, or find {app, title, screen}");
+    const { windows } = await mine.lookAround({}) as { windows: Array<{ window?: number; app: string; title?: string; screen?: number; minimized?: boolean }> };
+    const fits = windows.filter(w => w.window !== undefined && (!app || low(w.app) === low(app) || low(w.title).includes(low(app))) && (!title || low(w.title).includes(low(title))));
+    // One that shows, on that screen, comes before one that was made small.
+    const best = [fits.filter(w => !w.minimized && (!screen || w.screen === screen)), screen ? [] : fits].find(x => x.length) ?? [];
+    if (best.length !== 1) throw new Refusal(best.length ? "input" : "window-gone", best.length ? `several windows fit: ${best.map(w => `${w.window} “${w.title}”`).join(", ")}` : `no open window of ${app || title}${screen ? ` on screen ${screen}` : ""}`);
+    return best[0].window!;
+  }
+
+  /** `run_stretch` as an Action: with the run it belongs to, it says how far it is, stops at a safe point and goes on there. */
+  const KEPT = "stretch:";
+  /** How a run ended, once Workflows wants to know it. False: it is over for PKM, nobody answered, or it was begun again meanwhile. */
+  async function finished(run: string, output: Record<string, unknown>, begun = () => false): Promise<boolean> {
+    for (let i = 0; i < 60 && !begun(); i++) {
+      const said = await ctx.call<{ later?: boolean; gone?: boolean } | null>("pkm.workflows", "automations.finished", { run, output }, { deadlineMs: 30_000 }).catch(() => ({ gone: true, later: false }));
+      if (!said?.later) return !said?.gone;
+      await new Promise(r => { setTimeout(r, 2000).unref?.(); });
+    }
+    return false;
+  }
+  /** PKM ended while such a run was at work: said at once, or it would count as working for minutes. */
+  async function cutRuns() {
+    const { entries } = await ctx.store.list<{ run?: string; at?: number; said?: boolean }>({ prefix: KEPT, limit: 50 });
+    await Promise.all(entries.map(async ({ key, value }) => {
+      // PKM may begin it again itself, and that may be what woke this plugin: then it is not over.
+      const begun = () => begunHere.has(key.slice(KEPT.length));
+      if (!value.run || Date.now() - (value.at ?? 0) > 7 * 86_400_000) { await ctx.store.commit({ changes: [{ key, value: null }] }); return; }
+      // Its call comes some seconds after the start of this plugin (6 measured).
+      if (!value.said) await new Promise(r => { setTimeout(r, 20_000).unref?.(); });
+      for (let i = 0; i < 12 && !value.said && !begun(); i++) {
+        // A PKM that does not say `later` says `gone` also while Workflows itself is still beginning.
+        if (await finished(value.run, { $failed: { code: "interrupted", message: "PKM ended while the steps were being done" } }, begun)) {
+          if (!begun()) await ctx.store.commit({ changes: [{ key, value: { ...value, said: true } }] });
+          break;
+        }
+        await new Promise(r => { setTimeout(r, i < 5 ? 1000 : 8000).unref?.(); });
+      }
+    }));
+  }
+  const begunHere = new Set<string>();
+  const works = new Map<string, { task: string; started: boolean }>();
+  async function stretchRun(args: any, info: CallInfo): Promise<Record<string, unknown>> {
+    const { $run: run, task: given, goal, apps, ...rest } = args as StretchArgs & { find?: { app?: string; title?: string; screen?: number }; $run?: { id: string; work: string; goesOn: boolean; doubt?: "done" | "again" }; task?: string; goal?: string; apps?: string[] };
+    if (run) begunHere.add(run.work);
+    const flow = async (): Promise<Record<string, unknown>> => {
+      const failed = (code: string, message: string, more: Record<string, unknown> = {}) => ({ $failed: { code, message }, ...more });
+      const numbers = (r: Stretched) => ({ summary: r.summary, done: r.done, of: r.of, left: r.left, again: r.again, kept: r.kept, unproven: r.unproven, seconds: Math.round(r.seconds) });
+      let task: DesktopTask | undefined, started = false;
+      try {
+        const before = run && works.get(run.work), alive = before && tasks.get(before.task);
+        const goesOn = !!alive && !alive.final && !!own.get(alive.id)?.state;
+        const noted = run?.goesOn && !goesOn ? (await ctx.store.get<{ parts: string[]; once: boolean }>(`${KEPT}${run.work}`).catch(() => null))?.value : null;
+        // PKM ended in the middle of a piece in which something may happen only once.
+        if (noted?.once && !run!.doubt) return { ...failed("unclear", "PKM ended in the middle of a piece in which something may be done only once. Whether it was done nobody saw"), $doubt: true };
+        if (noted?.once && run!.doubt === "done") return failed("different", "go on with what is left: give the parts that are still to be done with only");
+        started = goesOn && before!.started;
+        task = goesOn ? alive : given ? find(given) : [...tasks.values()].find(t => !t.final && own.has(t.id));
+        if (!task) {
+          task = await startOwn({ goal: String(goal || rest.title || "Run steps on the screen"), apps }, false, run ? undefined : await whoAsks(ctx, info, lang));
+          started = true;
+          while (task.state === "needs-grant") await task.waitChange(1000);
+          if (task.final) return failed("needs-ok", "the user did not allow it");
+        }
+        const mine = ownOf(task.id), window = goesOn ? undefined : await windowOf(mine, rest);
+        if (run) works.set(run.work, { task: task.id, started });
+        const tell = run && (async (done: number, of: number, now: string) => {
+          const v = mine.progress;
+          await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: { run: run.id, at: Date.now(), parts: v.parts, once: v.once } }] }).catch(() => undefined);
+          const said = await ctx.call<{ stop?: boolean; gone?: boolean }>("pkm.workflows", "automations.progress", { run: run.id, done, of, now: now.slice(0, 200) }, { deadlineMs: 10_000 });
+          // `later`: PKM was begun anew and comes back to this run in a moment.
+          return { stop: !!said?.stop || !!said?.gone };
+        });
+        const { find: _f, ...plain } = rest;
+        const r = await mine.run(goesOn ? { go: true, decide: run!.doubt } : { ...plain, window, ...(noted?.parts.length ? { skip: noted.parts } : {}) }, 24 * 3600_000, tell || undefined);
+        const out = { ...numbers(r), $changed: r.done ? [String(rest.title || goal || "window")] : [] };
+        if (r.status === "done") { if (run) { works.delete(run.work); await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: null }] }).catch(() => undefined); } if (started) await task.end("done", "the steps are done", words(lang).ownDone); return out; }
+        return { ...failed(r.code ?? "different", `${r.why ?? "it stopped"}${r.part ? ` (part ${r.part}${r.step ? `, step ${r.step}` : ""})` : ""}`, out), ...(r.code === "unclear" ? { $doubt: true } : {}) };
+      } catch (error) {
+        const e = error as Error;
+        if (started && task && !task.final) await task.end("failed", e.message);
+        return failed(error instanceof Refusal && /^(different|covered|unclear|needs-ok|needs-user)$/.test(error.code) ? error.code : error instanceof Refusal && error.code === "input" ? "input" : "different", e.message);
+      }
+    };
+    if (!run) return flow();
+    // It may take longer than one call may.
+    void flow().then(output => finished(run.id, output)).catch(error => ctx.log.warn(`run_stretch: ${(error as Error).message}`));
+    return { $goesOn: true };
   }
 
   /** Work of PKM's Jobs (doer.ts): rows of the job's table, with its permission and its question in Needs You. */
@@ -300,7 +421,7 @@ export function createPlugin(options: Options = {}) {
       }
       const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), task = await open(goal, s, choice.label, who, false, undefined, of);
       void (async () => {
-        try { if (await task.requestGrant(choice.label, choice.source)) await runTask(ctx, task, choice, lang, { way, keep }); } catch (error) { await task.end("failed", (error as Error).message); }
+        try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await runTask(ctx, task, choice, lang, { way, keep }); } catch (error) { await task.end("failed", (error as Error).message); }
       })();
       return task;
     },
@@ -356,7 +477,9 @@ export function createPlugin(options: Options = {}) {
       handoff: `The user must do a step themselves: ${r.banner?.text ?? ""}`,
     } as Record<string, string>;
     const q = r.request;
-    return { taskId: r.id, state: r.state, step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}), ...(task.timesAsked.count ? { asked: { times: task.timesAsked.count, slowestSeconds: Math.round(task.timesAsked.slowest / 100) / 10 } } : {}),
+    const mine = own.get(r.id), busy = !!mine?.busy;
+    if (mine && r.state === "running") Object.assign(waiting, { running: busy ? "Your steps are being done. Nothing for you to do." : "Allowed. It waits for you: look_around, capture, run_stretch, read_back with this taskId; desktop_task_stop {done: true} when the work is done." });
+    return { taskId: r.id, state: mine && r.state === "running" && !busy ? "ready" : r.state, ...(mine?.state ? { stretch: mine.state } : {}), step: r.step, goal: r.goal, ...(waiting[r.state] ? { waiting: waiting[r.state] } : {}), ...(task.timesAsked.count ? { asked: { times: task.timesAsked.count, slowestSeconds: Math.round(task.timesAsked.slowest / 100) / 10 } } : {}),
       ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : q.type === "more" ? { type: "keep-going", why: q.why, done: q.done, left: q.left } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, pressed: _p, sent, ...i }) => task.final && sent ? { ...i, sent } : i), ...(r.job.checked && task.final ? { checked: r.job.checked } : {}) } } : {}),
@@ -416,6 +539,8 @@ export function createPlugin(options: Options = {}) {
       ctx = context;
       // Tasks do not survive a restart of PKM, so neither do their requests.
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
+      void tidy(context).catch(() => undefined);
+      void cutRuns().catch(error => ctx.log.warn(`runs that ended with PKM: ${(error as Error).message}`));
       void cutOff().catch(error => ctx.log.warn(`tasks that ended with PKM: ${(error as Error).message}`));
     },
     async deactivate() {
@@ -451,17 +576,24 @@ export function createPlugin(options: Options = {}) {
       desktop_task: async (args: any, _c, info) => {
         const goal = String(args?.goal ?? "").trim();
         if (!goal) throw new Error("goal is required");
+        if (args?.hands === true) {
+          if (args.job || args.web) throw new Error("hands: true is for a caller that does all of it itself; without job and web");
+          const task = await startOwn({ goal, context: args.context ? String(args.context) : undefined, apps: args.apps }, isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), await whoAsks(ctx, info ?? {} as CallInfo, lang));
+          return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };
+        }
         const who = await whoAsks(ctx, info ?? {} as CallInfo, lang), key = `${who.key ?? who.name}|${String(args?.job?.title ?? "")}`;
         const table = args?.job && (args.job.rows !== undefined || args.job.steps !== undefined);
         if (args?.job?.steps !== undefined && !args.web?.url) throw new Error("a job with rows and steps works in Real Browser: give web.url, the page it starts at");
         const job = table ? readTable(args.job, await rowsOf(String(args.job.title ?? "").trim())) : readJob(args?.job, jobs.get(key));
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
+        const at = (v: unknown, least: number) => typeof v === "number" && Number.isFinite(v) ? Math.max(least, v) : undefined, credits = at(args?.limits?.credits, 0.01), pictures = at(args?.limits?.pictures, 0);
+        const most = credits !== undefined || pictures !== undefined ? { ...(credits !== undefined ? { credits } : {}), ...(pictures !== undefined ? { pictures: Math.floor(pictures) } : {}) } : undefined;
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
         const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
         if (job?.save && !web) throw new Error("a job that saves files works in Real Browser: give web.url, the page it starts at");
         if (job?.save && !web!.features?.includes("download")) throw new Error("this Real Browser cannot save files for a job yet; the user has to update it (0.10 or later)");
         const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
-        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) }, chat, by, table ? again : undefined);
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}) }, chat, by, table ? again : undefined);
         // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
         const again = async (names: string[]) => {
           const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));
@@ -477,6 +609,13 @@ export function createPlugin(options: Options = {}) {
       desktop_task_status: async (args: any, _c, info) => {
         const task = find(args?.taskId);
         const wait = remaining(info, Math.min(Number(args?.waitSeconds ?? 0), 100) * 1000);
+        const mine = own.get(task.id);
+        if (mine && wait > 0 && !task.final && task.state !== "needs-grant") {
+          // Its caller works: what is waited for is the end of the stretch, or a question to the user.
+          const until = Date.now() + wait, asks = () => task.state === "confirm" || !!task.request;
+          while (mine.busy && !task.final && !asks() && Date.now() < until) await Promise.race([mine.wait(until - Date.now()), task.waitChange(Math.min(1000, until - Date.now()))]);
+          return summary(task);
+        }
         if (wait > 0 && !task.final) {
           // What it needs somebody for, if anything: a step that was done is no reason to answer.
           const needs = () => { const { state, request, confirm, banner } = task.record; return state === "running" || task.waitsForUser ? "" : JSON.stringify([state, request?.id, confirm?.confirmId, banner?.kind]); };
@@ -490,6 +629,20 @@ export function createPlugin(options: Options = {}) {
         }
         return summary(task);
       },
+      look_around: async (args: any) => {
+        const mine = ownOf(args?.taskId);
+        if (typeof args?.open === "string" && args.open.trim()) await mine.open(args.open.trim(), typeof args.target === "string" ? args.target : undefined);
+        return mine.lookAround({ ...(args?.window !== undefined || args?.find ? { window: await windowOf(mine, args) } : {}), region: args?.region });
+      },
+      capture: async (args: any) => { const mine = ownOf(args?.taskId); return mine.capture({ ...(args?.screen !== undefined && args?.window === undefined ? { screen: Number(args.screen) } : { window: await windowOf(mine, args) }), region: args?.region, small: args?.small === true }); },
+      run_stretch: async (args: any, _c, info) => {
+        const mine = ownOf(args?.taskId), wait = Math.max(0, remaining(info, Math.min(Number(args?.waitSeconds ?? 50), 100) * 1000));
+        if (args?.stop === true) { await mine.stop(); return { taskId: args.taskId, ...await mine.wait(Math.max(wait, 5000)) }; }
+        const { taskId, find: _find, waitSeconds: _w, ...rest } = args;
+        const r = await mine.run({ ...rest, ...(rest.go ? {} : { window: await windowOf(mine, args) }) }, wait);
+        return { taskId, ...r, ...(r.status === "running" ? { next: "It works on. Wait with desktop_task_status {taskId, waitSeconds}; it needs nothing from you" } : {}) };
+      },
+      read_back: async (args: any) => { const mine = ownOf(args?.taskId); return mine.readBack({ window: await windowOf(mine, args), region: args?.region, points: args?.points, controls: args?.controls === true, file: args?.file === true }); },
       desktop_task_steer: async (args: any) => {
         const task = find(args?.taskId);
         if (task.final) throw new Error(`the task is ${task.state}`);
@@ -506,7 +659,8 @@ export function createPlugin(options: Options = {}) {
       },
       desktop_task_stop: async (args: any) => {
         const task = find(args?.taskId);
-        await task.end("stopped", `stopped: ${String(args?.reason ?? "asked to stop")}`);
+        if (args?.done === true && own.has(task.id)) await task.end("done", "the caller says that it is done", clean(args?.reason, 400) || words(lang).ownDone);
+        else await task.end("stopped", `stopped: ${String(args?.reason ?? "asked to stop")}`);
         return summary(task);
       },
       desktop_status: () => status(),
@@ -589,6 +743,8 @@ export function createPlugin(options: Options = {}) {
           const mine = possible ? null : await ctx.call<{ members?: Array<{ presence?: string; identity?: { alias?: string; machine?: string; os?: string } }> }>("pkm.portal", "status", { grants: false }, { deadlineMs: 5000 }).catch(() => null);
           return { possible, windows: (mine?.members ?? []).filter(m => m.presence === "online" && /^win/i.test(m.identity?.os ?? "")).map(m => m.identity!.alias || m.identity!.machine || "").filter(Boolean).slice(0, 5) };
         },
+        /** `run_stretch` as an Action (the card is in the manifest). */
+        stretch: (args: any, _c, info) => stretchRun(args ?? {}, info),
         /** What the user typed on that page. Like every task it asks for permission before anything is done. */
         "user.start": async (args: any, _c, info) => {
           needUser(info, args);
@@ -705,7 +861,7 @@ export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped 
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
-export { add, callUsage, estimateInput, pictureTokens, used } from "./usage.js";
+export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
 export { overlayLabels } from "./text.js";
 export { NextTasks, Refused } from "./who.js";

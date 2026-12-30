@@ -12,6 +12,7 @@ const EN = {
   panelPaused: "Paused. Click Resume to go on",
   panelYourTurn: "Your turn",
   /** Between a step and what came of it. */
+  seesOnly: "Sees only: {app}", onlyLooks: "I stopped: I looked again and again and found nothing I could do.", circles: "I stopped because the same step led to the same place again and again: {what}", seesAll: "Sees the whole screen, as you allowed", panelBefore: "{n} earlier steps", wholeAsk: "May PKM look at your whole screen for this task?", wholeWhy: "Until now it only sees the window it works in. On the whole screen the model also sees your other windows.", wholeYes: "Yes, for this task", wholeNo: "No, only the window",
   panelResult: ": ", panelCheck: "please check", panelNotDone: "not done",
   working: "PKM is working",
   paused: "PKM is paused",
@@ -39,8 +40,13 @@ const EN = {
   grantAppsOnly: "Apps: only {apps}. These may open others.",
   grantScreen: "Screen:", grantScreenAuto: "where you click Allow",
   grantReader: "PKM reads what is in {apps}. Such a program may then think that a screen reader is running, until it is restarted.", grantReaderCode: " In VS Code the setting “editor.accessibilitySupport: off” prevents that.",
+  ownCard: "It works by itself with a program of its own: no model of PKM looks at your screen. Texts in the windows, and pictures of them as files, stay on this computer; the pictures are deleted after 3 days.",
+  ownEnds: "It ends when the work is done, or after 10 minutes without any.",
+  judged: { surface: "Windows says nothing about what is at these places in this window: PKM cannot see whether it is a button that sends or pays. Your yes is for this window and this work.", nameless: "This button has no name, so PKM cannot know what it does.", unknownKeys: "PKM cannot see what has the keyboard, so it does not know what this key presses." },
+  ownLook: "Take a picture as a file", ownWork: "Do the steps", ownWaits: "You took over. PKM stopped at step {n}; it checks the last {m} first when you let go", ownIdle: "nothing was done for 10 minutes", ownDone: "Done.",
+  grantDirect: "Copilot answers through VS Code here. To use it directly, sign in to GitHub Copilot in PKM (5.1.58 or later): Settings › Accounts.",
   grantModel: "The model {model} gets pictures and texts from the screen. PKM does not store the pictures.",
-  grantEnds: "It ends when the task is done. After {minutes} minutes of work or {tokens} tokens, PKM asks you before it goes on.",
+  grantEnds: "It ends when the task is done. After {minutes} minutes of work, {credits} credits, {pictures} pictures or {tokens} tokens, PKM asks you before it goes on.", grantMost: "At most {what}; then it stops.", mostPictures: "{n} pictures",
   grantNext: "Also allow the next tasks of {who} until {time}",
   grantStop: "Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.",
   /** With "Continue by itself" off. */
@@ -132,7 +138,7 @@ const EN = {
   },
   /** What a task used (usage.ts). */
   used: {
-    credits: "{n} credits", credit: "1 credit", atLeast: "At least {n} credits", atLeastOne: "At least 1 credit", notTold: "Credits not reported", tokens: "{about}{n} tokens", comma: ", ",
+    credits: "{n} credits", credit: "1 credit", atLeast: "At least {n} credits", atLeastOne: "At least 1 credit", notTold: "Credits not reported", headCredits: "{n} of {of} credits", headAtLeast: "At least {n} of {of} credits", headTokens: "{n} of {of} tokens", headPictures: "{n} of {of} pictures", headUnknown: "model not told (Auto)", tokens: "{about}{n} tokens", comma: ", ",
     byAuto: "{model} (chosen by Auto)", autoUnknown: "Auto: Copilot chooses the model. It does not say which one it was.",
     toldAll: "The credits are what GitHub Copilot reported for all {calls} model calls.", toldSome: "GitHub Copilot reported credits for {n} of {calls} model calls. The others are not counted.",
     toldNone: "GitHub Copilot reported no credits for these calls, and PKM does not guess them.",
@@ -144,8 +150,8 @@ const EN = {
   endDone: "Done: {text}", endFailed: "Not done: {text}", endStopped: "Stopped: {text}",
   /** The limit of work or tokens is reached. */
   more: {
-    title: "Not finished yet. Keep going?", why: { time: "PKM has worked for {n} minutes.", tokens: "PKM has used what one task may use ({n} tokens).", steps: "PKM has done {n} steps." } as Record<string, string>,
-    done: "Done: {done}", nothing: "Done: nothing yet", left: "Still to do: {left}", rest: "the rest of the task", again: "“Keep going” gives the same amount again.", keep: "Keep going", short: "say whether PKM should keep going",
+    title: "Not finished yet. Keep going?", why: { time: "PKM has worked for {n} minutes.", tokens: "PKM has used what one task may use ({n} tokens).", steps: "PKM has done {n} steps.", credits: "PKM has used {n} credits.", pictures: "PKM has sent {n} pictures to the model." } as Record<string, string>,
+    done: "Done: {done}", nothing: "Done: nothing yet", left: "Still to do: {left}", rest: "the rest of the task", again: "“Keep going” gives the same amount again.", hard: "It stops here: the limit was given with the task.", keep: "Keep going", short: "say whether PKM should keep going",
   },
   /** What only the user can do or answer (request.ts). */
   ask: {
@@ -187,6 +193,7 @@ const ZH: typeof EN = {
   panelDecision: "等待你决定",
   panelPaused: "已暂停，点“继续”接着做",
   panelYourTurn: "该你了",
+  seesOnly: "只看：{app}", onlyLooks: "我看了好几次，还是没找到能做的事，所以停下了。", circles: "同一步反复回到同一个画面，所以我停下了：{what}", seesAll: "看整个屏幕（你已允许）", panelBefore: "前面 {n} 步", wholeAsk: "这个任务可以看你的整个屏幕吗？", wholeWhy: "到现在为止，它只看正在操作的窗口。看整个屏幕时，模型也会看到你的其他窗口。", wholeYes: "可以，仅限这个任务", wholeNo: "不行，只看窗口",
   panelResult: "：", panelCheck: "请检查", panelNotDone: "没有完成",
   working: "PKM 正在操作",
   paused: "PKM 已暂停",
@@ -211,8 +218,13 @@ const ZH: typeof EN = {
   grantAppsOnly: "应用：只用 {apps}。这些应用可能会打开别的应用。",
   grantScreen: "屏幕：", grantScreenAuto: "你点“允许”的那块",
   grantReader: "PKM 会读取 {apps} 里的内容。这类程序可能会以为有屏幕阅读器在运行，重新启动它就恢复。", grantReaderCode: "在 VS Code 里，把“editor.accessibilitySupport”设为 off 就不会这样。",
+  ownCard: "它用自己的程序来做，PKM 的模型不看你的屏幕。窗口里的文字和存成文件的画面都只留在这台电脑上，画面 3 天后删除。",
+  ownEnds: "做完就结束；10 分钟没有动作也会结束。",
+  judged: { surface: "Windows 没有告诉 PKM 这个窗口的这些位置上是什么，所以不知道会不会点到发送或付款的按钮。你的同意只用于这个窗口的这次操作。", nameless: "这个按钮没有名称，PKM 不知道它有什么作用。", unknownKeys: "PKM 看不出键盘现在对着哪里，不知道按这个键会触发什么。" },
+  ownLook: "把画面存成文件", ownWork: "执行步骤", ownWaits: "你接手了，PKM 停在第 {n} 步；放开后先检查最后 {m} 步", ownIdle: "10 分钟没有动作", ownDone: "做完了。",
+  grantDirect: "这里的 Copilot 经由 VS Code 回答。想直接使用，请在 PKM（5.1.58 或更新版本）的“设置 › 账户”里登录 GitHub Copilot。",
   grantModel: "模型 {model} 会收到屏幕上的画面和文字。PKM 不保存画面。",
-  grantEnds: "任务完成就结束。操作满 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
+  grantEnds: "任务完成就结束。操作满 {minutes} 分钟、用满 {credits} credits、{pictures} 张画面或 {tokens} 个 token 时，PKM 会先问你再继续。", grantMost: "最多 {what}，到了就停。", mostPictures: "{n} 张画面",
   grantNext: "{time} 之前，{who}的后续任务也允许",
   grantStop: "你动鼠标，PKM 就等着；你不动了，PKM 就继续。连按两次 Esc 停止。",
   grantStopOnly: "连按两次 Esc 停止。你一动鼠标，PKM 就暂停，点“继续”才接着做。",
@@ -295,7 +307,7 @@ const ZH: typeof EN = {
     done: { open: "打开 {what}", start: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", download: "用“{name}”保存文件", at: "{step}（{in}）" } as Record<string, string>,
   },
   used: {
-    credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", tokens: "{about}{n} 个 token", comma: "，",
+    credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", headCredits: "{n} / {of} credits", headAtLeast: "至少 {n} / {of} credits", headTokens: "{n} / {of} token", headPictures: "画面 {n} / {of}", headUnknown: "Auto，未说明模型", tokens: "{about}{n} 个 token", comma: "，",
     byAuto: "{model}（由 Auto 选择）", autoUnknown: "Auto：由 Copilot 选择模型，它没有说明用了哪一个。",
     toldAll: "credits 是 GitHub Copilot 对全部 {calls} 次模型调用报告的数字。", toldSome: "{calls} 次模型调用中，GitHub Copilot 报告了 {n} 次的 credits，其余没有计入。",
     toldNone: "GitHub Copilot 没有报告这些调用的 credits，PKM 不作猜测。",
@@ -306,8 +318,8 @@ const ZH: typeof EN = {
   about: "约 ",
   endDone: "已完成：{text}", endFailed: "没有完成：{text}", endStopped: "已停止：{text}",
   more: {
-    title: "还没做完，继续吗？", why: { time: "PKM 已操作了 {n} 分钟。", tokens: "PKM 已用满一个任务可用的量（{n} 个 token）。", steps: "PKM 已做了 {n} 步。" },
-    done: "已完成：{done}", nothing: "已完成：还没有", left: "还要做：{left}", rest: "任务的其余部分", again: "点“继续”，再给同样多。", keep: "继续", short: "请决定 PKM 是否继续",
+    title: "还没做完，继续吗？", why: { time: "PKM 已操作了 {n} 分钟。", tokens: "PKM 已用满一个任务可用的量（{n} 个 token）。", steps: "PKM 已做了 {n} 步。", credits: "PKM 已用了 {n} credits。", pictures: "PKM 已把 {n} 张画面发给模型。" },
+    done: "已完成：{done}", nothing: "已完成：还没有", left: "还要做：{left}", rest: "任务的其余部分", again: "点“继续”，再给同样多。", hard: "到此为止：这是任务里给定的上限。", keep: "继续", short: "请决定 PKM 是否继续",
   },
   ask: {
     feature: "桌面操控", task: "任务", fromAgent: "PKM 有一个问题", agentWrote: "智能体写道：", whatToDo: "要做什么",

@@ -52,6 +52,16 @@ export const add = (a: Usage, b: Usage): Usage => ({ calls: a.calls + b.calls, p
 /** As PKM Chat writes them: small amounts with three digits. */
 export const credits = (nano: number, lang: Lang) => new Intl.NumberFormat(lang === "en" ? "en-US" : "zh-CN", nano < 1e9 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(nano / 1e9);
 
+/** What stands at the top of the task list at all times: "8.9 of 20 credits · Model · 19 of 40 pictures · 2:41". */
+export function head(r: { usage: Usage; source?: Source; answered?: string[]; model?: string; limits?: { tokens: number; credits?: number; pictures?: number } }, ms: number, lang: Lang): string {
+  const w = words(lang).used, u = r.usage, told = u.creditCalls ?? 0, n = (v: number) => number(v, lang), s = Math.floor(ms / 1000);
+  const cost = told || !u.calls && r.source?.copilot ? fill(told >= u.calls ? w.headCredits : w.headAtLeast, { n: told ? credits(u.copilotNanoAiu ?? 0, lang) : "0", of: n(r.limits?.credits ?? 0) })
+    : r.source?.copilot ? w.notTold : fill(w.headTokens, { n: `${u.about ? words(lang).about : ""}${n(total(u))}`, of: n(r.limits?.tokens ?? 0) });
+  // Auto is no answer: which model it was, or that nobody says it.
+  const model = r.answered?.at(-1) ?? (r.source?.routed ? w.headUnknown : r.source?.model ?? r.model ?? "");
+  return [cost, model, fill(w.headPictures, { n: u.pictures, of: r.limits?.pictures ?? 0 }), `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`].filter(Boolean).join(" · ");
+}
+
 /**
  * "1.24 credits · GitHub Copilot, Auto" for the user, and everything behind it. `answered`: the models that really answered,
  * as far as the source says them; `limit`: the tokens one task may use.

@@ -120,7 +120,7 @@
   function renderList() {
     $("count").textContent = String(state.identities.length);
     $("list").replaceChildren(...state.identities.map(i => {
-      const w = windowOf(i);
+      const w = windowOf(i) ?? i.byHand;
       const item = el("li", { className: `pkm-tree-item${i.id === selected ? " active" : ""}`, tabIndex: 0 },
         el("span", { className: `pkm-dot ${w ? "ok" : "idle"}`, title: t(w ? "rb.state.open" : "rb.state.closed") }),
         el("span", { className: "pkm-title", textContent: i.name }),
@@ -157,8 +157,8 @@
     $("name").title = i.name;
     $("usedBy").hidden = !i.usedBy;
     if (i.usedBy) setText($("usedBy"), t("rb.usedBy.text", { name: userName(i) }));
-    $("state").hidden = $("close").hidden = !w;
-    $("headProgram").hidden = !w;
+    $("state").hidden = $("close").hidden = !w && !i.byHand;
+    $("headProgram").hidden = !w && !i.byHand;
     for (const b of [$("headProgram"), $("startProgram")]) {
       const text = JSON.stringify([i.program.name, i.account, document.documentElement.lang]);
       if (b.dataset.shown === text) continue;
@@ -188,8 +188,13 @@
 
   // Closed: one button. On a computer without a desktop the pages show here, or on another computer of the user.
   function renderStart(i, w) {
-    $("start").hidden = !!w;
-    if (w) return;
+    $("start").hidden = !!w || !!i.byHand;
+    $("handWindow").hidden = !i.byHand;
+    // The test build of Chromium says so to every site; an installed one is a normal browser for them.
+    const better = i.byHand && i.program.id === "bundled" && state.programs.find(p => p.id !== "bundled" && p.path);
+    $("handHint").hidden = !better;
+    if (better) setText($("handHint"), t("rb.hand.testing", { name: i.program.name, to: better.name }));
+    if (w || i.byHand) return;
     $("open").disabled = !i.opensWith || !!view.opening;
     setText($("startText"), view.opening ? t("rb.opening") : [i.opensWith ? "" : t("rb.program.gone", { name: i.program.name }), state.display ? "" : t("rb.start.noDesktop")].filter(Boolean).join(" "));
     if (!state.display && !peers) {
@@ -257,8 +262,7 @@
     }
     setText($("stepsTitle"), one.title || rec.list.find(r => r.id === one.id)?.site || t("rb.rec.untitled"));
     const run = rec.run?.recording === one.id ? rec.run : null, busy = running();
-    $("stepsRun").disabled = busy || !w || !!rec.now || !one.steps.length;
-    $("stepsRun").title = w ? "" : t("rb.rec.closed");
+    $("stepsRun").disabled = busy || !!rec.now || !one.steps.length;
     $("stepsHalt").hidden = !busy;
     renderOutcome(one, run);
     const shown = JSON.stringify([one, rec.values, [...rec.open], run?.state === "running" ? run.index : -1, document.documentElement.lang, rec.pictures.size]);
@@ -282,9 +286,18 @@
         icon("close", t("rb.rec.step.remove"), async () => { rec.one = await call("record.step.remove", { id: one.id, step: s.id }).catch(e => { fail(e); return rec.one; }); rec.list = null; rec.shown = ""; renderSteps(i, windowOf(i)); }));
       const src = isOpen && rec.pictures.get(s.id), box = s.picture?.box, pct = x => `${Math.round(x * 1000) / 10}%`, frame = src && box ? el("i") : null;
       if (frame) Object.assign(frame.style, { left: pct(box[0]), top: pct(box[1]), width: pct(box[2]), height: pct(box[3]) });
-      const li = el("li", { className: run?.state === "running" && run.index === n ? "now" : "" }, line, src ? el("figure", {}, el("img", { src, alt: "" }), frame) : null, ...one.notes.filter(x => x.step === s.id).map(x => el("div", { className: "rb-note", textContent: `“${x.text}”` })));
+      const li = el("li", { className: run?.state === "running" && run.index === n ? "now" : "" }, line, src ? el("figure", {}, el("img", { src, alt: "" }), frame) : null, ...one.notes.filter(x => x.step === s.id).map(noteLine));
       return li;
-    }));
+    }), ...(one.notes.some(x => !x.step) ? [el("li", { className: "rb-free" }, el("span", { className: "pkm-meta", textContent: t("rb.note.free") }), ...one.notes.filter(x => !x.step).map(noteLine))] : []));
+  }
+  /** What he said, and where it belongs: he moves it, corrects it or takes it out. */
+  function noteLine(x) {
+    const one = rec.one, at = one.steps.findIndex(s => s.id === x.step), late = at < 0 ? one.steps.filter(s => s.from <= x.from).length : 0, before = at < 0 ? late - 1 : at - 1, after = at < 0 ? late : at + 1;
+    const set = async p => { rec.one = await call("record.note", { id: one.id, note: x.id, ...p }).catch(e => { fail(e); return rec.one; }); rec.shown = ""; renderSteps(current(), windowOf(current())); };
+    return el("div", { className: "rb-line rb-note" }, el("span", { className: "rb-grow", textContent: `“${x.text}”` }),
+      before >= 0 ? icon("arrow-up", t("rb.note.up"), () => set({ step: one.steps[before].id })) : null, after < one.steps.length ? icon("arrow-down", t("rb.note.down"), () => set({ step: one.steps[after].id })) : null,
+      icon("edit", t("rb.note.edit"), async () => { const input = el("input", { className: "pkm-input", value: x.text }); if (await ask({ title: t("rb.note.edit"), ok: t("rb.save"), body: [input] })) await set({ text: input.value }); }),
+      icon("close", t("rb.note.remove"), () => set({ remove: true })));
   }
   /** How a repeat ended, or what it waits for, and what he can do now. */
   function renderOutcome(one, run) {
@@ -299,20 +312,32 @@
   }
   function wireSteps() {
     $("recordStart").onclick = async () => {
-      const i = current(), title = await ask({ title: t("rb.rec.start"), text: t("rb.rec.ask"), ok: t("rb.rec.begin"), body: [el("input", { className: "pkm-input", id: "recordTitle", placeholder: t("rb.rec.name") })] }) ? document.getElementById("recordTitle")?.value ?? "" : null;
+      // Whether it is by hand only is what he is told now.
+      await refresh();
+      const i = current(), title = await ask({ title: t("rb.rec.start"), text: [t("rb.rec.ask"), i.byHand ? t("rb.hand.again") : ""].filter(Boolean).join(" "), ok: t("rb.rec.begin"), body: [el("input", { className: "pkm-input", id: "recordTitle", placeholder: t("rb.rec.name") })] }) ? document.getElementById("recordTitle")?.value ?? "" : null;
       if (title === null) return;
       try {
-        const w = windowOf(i) ?? await call("launch", { identity: i.id, headless: !state.display });
-        await call("record.start", { window: w.windowId, title, lang: document.documentElement.lang });
-        if (!w.headless && !state.remote) await call("window.front", { window: w.windowId }).catch(() => {}); else showPart("page");
+        await call("record.start", { identity: i.id, title, lang: document.documentElement.lang });
         await refresh();
+        const w = windowOf(i);
+        if (w && !w.headless && !state.remote) await call("window.front", { window: w.windowId }).catch(() => {}); else showPart("page");
       } catch (error) { fail(error); }
       pollSteps();
     };
     $("recordPause").onclick = () => call(rec.now?.why === "you" ? "record.resume" : "record.pause").then(pollSteps, fail);
     $("recordStop").onclick = () => call("record.stop").then(async r => { rec.now = null; rec.list = null; showPart("steps"); await openSteps(r.id); }, fail);
     $("stepsBack").onclick = () => openSteps(null);
-    $("stepsRun").onclick = () => { const w = windowOf(current()), values = Object.fromEntries(Object.entries(rec.values).filter(([, v]) => v !== "")); call("record.replay", { window: w.windowId, id: rec.one.id, values }).then(r => { rec.run = { run: r.run, window: w.windowId, recording: rec.one.id, state: "running", index: 0, outcome: null }; pollSteps(); renderSteps(current(), w); }, fail); };
+    $("stepsRun").onclick = async () => {
+      await refresh();
+      const i = current(), id = rec.one.id, values = Object.fromEntries(Object.entries(rec.values).filter(([, v]) => v !== ""));
+      if (i.byHand && !await ask({ title: t("rb.rec.again"), text: t("rb.hand.again"), ok: t("rb.rec.again") })) return;
+      try {
+        const r = await call("record.replay", { identity: i.id, id, values });
+        await refresh();
+        rec.run = { run: r.run, window: r.window, recording: id, state: "running", index: 0, outcome: null };
+      } catch (error) { fail(error); }
+      pollSteps(); renderSteps(current(), windowOf(current()));
+    };
     $("stepsHalt").onclick = () => call("record.run.stop", { run: rec.run.run }).then(pollSteps, fail);
     $("stepsRename").onclick = async () => { const input = el("input", { className: "pkm-input", value: rec.one.title }); if (!await ask({ title: t("rb.rename"), ok: t("rb.save"), body: [input] })) return; rec.one = await call("record.rename", { id: rec.one.id, title: input.value }).catch(e => { fail(e); return rec.one; }); rec.list = null; renderSteps(current(), windowOf(current())); };
     $("stepsDelete").onclick = async () => { if (!await ask({ title: t("rb.rec.delete"), text: t("rb.rec.delete.text"), ok: t("rb.delete"), danger: true })) return; await call("record.delete", { id: rec.one.id }).catch(fail); rec.list = null; openSteps(null); };
@@ -353,6 +378,7 @@
         : untilText(grants));
     view.handoffTab = waiting?.targetId;
     $("agentShow").hidden = !waiting || w.headless || state.remote;
+    $("agentHand").hidden = kind !== "captcha" || !state.display || !!i.burn || !!i.usedBy;
     $("agentResume").hidden = !waiting;
     $("agentTake").hidden = !!waiting;
     $("agentStop").hidden = !grants.length;
@@ -535,6 +561,9 @@
     setText($("ownAddress"), address === title || r.url === "about:blank" ? "" : address);
     view.ownTab = r.tab;
     view.ownHidden = r.hidden;
+    view.ownUrl = /^https?:/.test(r.url) ? r.url : null;
+    $("toUsual").hidden = !view.ownUrl;
+    $("toHand").hidden = state.remote || !!current()?.usedBy || !!current()?.burn;
     $("ownEye").hidden = !r.tab;
     setEye($("ownEye"), r.hidden, true);
     $("ownFront").hidden = state.remote;
@@ -1447,7 +1476,8 @@
     view.opening = true;
     render();
     try {
-      await call("launch", { identity: i.id, agentAudio: $("agentAudio").checked, ...(hidden || !state.display ? { headless: true } : {}) });
+      const audio = $("agentAudio").checked;
+      if (hidden || !state.display) await call("launch", { identity: i.id, agentAudio: audio, headless: true }); else await call("open", { identity: i.id, agentAudio: audio });
       $("agentAudio").checked = false;
     } catch (error) { fail(error); }
     view.opening = false;
@@ -1483,12 +1513,17 @@
     $("close").onclick = async () => {
       const i = current(), w = windowOf(i);
       if (i.burn && !await PKM.confirm({ title: t("rb.close"), message: t("rb.private.closing"), ok: t("rb.close"), danger: true })) return;
-      call("close", { window: w.windowId }).then(refresh, fail);
+      call("close", w ? { window: w.windowId } : { identity: i.id }).then(refresh, fail);
     };
+    // Both ways the window closes for a moment: said once, in one line.
+    const change = (method, title, text) => async () => { const i = current(); if (!await ask({ title: t(title), text: [t(text), method === "byhand" && i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" "), ok: t(title) })) return; call(method, { identity: i.id }).then(refresh, fail); };
+    $("toHand").onclick = $("agentHand").onclick = change("byhand", "rb.hand.go", "rb.hand.go.text");
+    $("toControl").onclick = change("control", "rb.hand.back", "rb.hand.back.text");
+    $("toUsual").onclick = () => PKM.call("browser", { url: view.ownUrl }).catch(fail);
     $("menu").onclick = () => {
       const w = windowOf(current());
       openMenu($("menu"), [
-        !w && state.display ? { label: t("rb.openHidden"), icon: "eye", run: () => open(true) } : null,
+        !w && !current().byHand && state.display ? { label: t("rb.openHidden"), icon: "eye", run: () => open(true) } : null,
         w ? { label: t(w.muted ? "rb.unmute" : "rb.mute"), icon: w.muted ? "unmute" : "mute", run: () => call("mute", { window: w.windowId, on: !w.muted }).then(refresh, fail) } : null,
         { label: t("rb.rename"), icon: "edit", run: rename },
         { label: t("rb.clone"), icon: "copy", run: () => call("identities.clone", { id: selected }).then(c => { selected = c.id; return refresh(); }, fail) },
@@ -1554,7 +1589,8 @@
       sites: draftSites.map(({ origin, microphone, camera }) => ({ origin, microphone, camera })),
       ...($("outDevice").value.trim() ? { outputDevice: $("outDevice").value.trim() } : {}), ...($("inDevice").value.trim() ? { inputDevice: $("inDevice").value.trim() } : {}) } })
       .then(() => { PKM.toast(t("rb.saved")); return refresh(); }, fail);
-    $("grant").onclick = () => {
+    $("grant").onclick = async () => {
+      if (current().byHand && !await ask({ title: t("rb.grant"), text: t("rb.hand.allow"), ok: t("rb.grant") })) return;
       const kinds = ["control", ...($("kindAudio").checked ? ["audio"] : []), ...($("kindCookies").checked ? ["cookies"] : [])];
       call("grants.grant", { identityId: selected, kinds, minutes: Number($("minutes").value), sites: $("anySite").checked ? "any" : "ask" }).then(refresh, fail);
     };

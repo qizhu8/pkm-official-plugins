@@ -10,7 +10,7 @@ import { Frames, type Frame } from "./frames.js";
 import { Highlight } from "./highlight.js";
 import type { Aim, Click } from "./jobpage.js";
 import type { Classification } from "./page.js";
-import { filled, sameUrl, type Mark, type Param, type Step, type Target } from "./recordmodel.js";
+import { endsAs, filled, sameUrl, type Mark, type Param, type Step, type Target } from "./recordmodel.js";
 import type { Found, Kind } from "./trackpage.js";
 import type { BrowserWindow } from "./window.js";
 
@@ -38,8 +38,6 @@ export interface ReplayRequest { steps: Step[]; params?: Param[]; values?: Recor
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 class Halt extends Error { constructor(readonly out: { status?: "stopped" | "yours" | "approval-required" | "denied"; why: string; choices?: Choice[]; seen?: string[]; missing?: string[]; approvalId?: string }, words: string) { super(words); } }
-/** Words of other languages and of clouds that end or cost something: asked too, although `page.ts` knows no such button. */
-const ENDS = /^(terminate|purge|destroy|deploy|revoke|cancel (job|run|subscription))\b|删除|移除|清除|提交|确认|发送|发布|付款|支付|购买|下单|订阅|部署|终止/i;
 const PAUSE = { "sign-in": "sign in", code: "enter the code", payment: "pay", check: "answer the check for people", pkm: "use PKM itself" } satisfies Record<Kind, string>;
 
 export class Replay {
@@ -176,7 +174,8 @@ export class Replay {
     const { frame, ref } = await this.reach(f, s);
     if (action?.type === "type") return this.type(s, raw, f, frame, ref, d, tab, next);
     if (action?.type === "choose") {
-      if (/\b(delete|remove|erase)\b/i.test(action.option) || ENDS.test(action.option)) await this.ask(f, frame, { found: true, risky: true, kind: "delete", label: action.option }, approval);
+      const risk = endsAs(action.option, "option") ?? (/\b(delete|remove|erase)\b/i.test(action.option) ? "delete" : null);
+      if (risk) await this.ask(f, frame, { found: true, risky: true, kind: risk, label: action.option }, approval);
       await this.show(f, frame, ref);
       const before = await this.seen(f), r = await this.hold(f, () => f.job<{ why?: string }>(frame, "choose", ref, action.option));
       if (r.why) throw new Halt({ why: "option", choices: ["values", "myself", "stop"] }, r.why);
@@ -300,8 +299,8 @@ export class Replay {
 
   private async press(s: Step, f: Frames, frame: Frame, ref: string, d: Driver, tab: string, next: Step | undefined, approval?: string): Promise<Omit<Ran, "step" | "ms">> {
     const a = s.do.tool === "act" ? s.do.action as { type: string; button?: string; modifiers?: string[] } : { type: "click" }, aim = await f.job<Aim | { why: string }>(frame, "aim", ref);
-    const risk = "risk" in aim ? aim.risk : null, name = s.target!.name;
-    if (a.type !== "right_click" && (risk?.risky || risk?.signs || s.risk || ENDS.test(name))) await this.ask(f, frame, { found: true, label: name, ...risk, risky: true, kind: risk?.kind ?? s.risk ?? "submit" }, approval);
+    const risk = "risk" in aim ? aim.risk : null, name = s.target!.name, ends = endsAs(name, s.target!.role);
+    if (a.type !== "right_click" && (risk?.risky || risk?.signs || s.risk || ends)) await this.ask(f, frame, { found: true, label: name, ...risk, risky: true, kind: risk?.kind ?? s.risk ?? ends ?? "submit" }, approval);
     await this.show(f, frame, ref);
     const before = await this.seen(f), files = new Set(this.w.downloads.keys()), tabs = new Set(this.w.tabs.keys());
     // Should a file dialog open, it must not stand in front of the user.

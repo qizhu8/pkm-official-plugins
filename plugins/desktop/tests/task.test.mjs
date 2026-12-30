@@ -54,7 +54,7 @@ test("the card of a task: the whole task, who asks, apps, model, limits; no minu
   assert.equal(c.rows.find(r => r.style === "task").text, goal, "the whole task; the card scrolls it");
   assert.deepEqual(c.buttons.map(b => [b.id, b.label]), [["allow", "Allow"], ["deny", "Don't allow"]]);
   assert.match(texts(c), /The model Fake vision .*gets pictures/);
-  assert.match(texts(c), /ends when the task is done\. After 30 minutes of work or 150,000 tokens, PKM asks you/);
+  assert.match(texts(c), /ends when the task is done\. After 30 minutes of work, 20 credits, 40 pictures or 150,000 tokens, PKM asks you/);
   assert.ok(!c.rows.some(r => r.id === "screen" || r.id === "minutes" || r.id === "next"), "one screen, no time, nobody known to allow more for");
   assert.equal(c.copy, "Copy");
 });
@@ -277,6 +277,8 @@ test("only windows of the task are asked what is in them: other programs notice 
   assert.equal(code((await state(other)).asked).length, 1);
   assert.match(other.all()[1], /Terminal/);
   const said = apps => JSON.stringify(grantCard("en", { goal: "Look", model: "m", settings: { grantMinutes: 30, workMinutes: 30, maxTokens: 200_000 }, apps }).rows);
+  const via = direct => JSON.stringify(grantCard("en", { goal: "Look", model: "m", direct, settings: { grantMinutes: 30, workMinutes: 30, maxTokens: 200_000 } }).rows);
+  assert.ok(/through VS Code here.*Settings › Accounts/.test(via(true)) && !/VS Code/.test(via(undefined)));
   assert.match(said(["Code.exe"]), /reads what is in Code\.exe[^"]*screen reader[^"]*editor\.accessibilitySupport/);
   assert.doesNotMatch(said(["notepad.exe"]), /screen reader/);
 });
@@ -336,7 +338,7 @@ const left = r => on(r, -1920, -200, 1920, 1080), right = r => on(r, 0, 0, 1280,
 const screens = scenes => ({ wrap: link => { const ready = link.ready; Object.defineProperty(link, "ready", { value: ready.then(async () => { for (const s of scenes) await link.request("sim.scene", s); }) }); return link; } });
 
 test("two screens: the card is where the mouse is, and the task works where Allow was clicked; the other screen has the emergency key", { skip }, async t => {
-  const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), m => act("Write", [{ type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hi" }]), call("look", { what: "screen", screen: 1 }), call("look", { what: "screen", screen: 7 }), finish],
+  const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), m => act("Write", [{ type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hi" }]), call("look", { what: "screen", screen: 1, why: "the other window" }), call("look", { what: "screen", screen: 7, why: "the other window" }), finish],
     { ...screens([...TWO, { show: "pointer", x: -900, y: 300 }]), timing: { noticeMs: 0 } });
   const { taskId } = await env.start("Write into Notepad");
   const c = await card(env, "grant");
@@ -434,7 +436,7 @@ test("the user drags the task's window to the other screen: PKM goes on there by
 });
 
 test("a chosen screen: the windows of the task are brought there, the others stay, and no other screen is looked at", { skip }, async t => {
-  const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), m => act("Write", [{ type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hi" }]), call("look", { what: "screen", screen: 2 }), finish], screens(TWO));
+  const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), m => act("Write", [{ type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hi" }]), call("look", { what: "screen", screen: 2, why: "the other window" }), finish], screens(TWO));
   const { taskId } = await env.start("Write into Notepad");
   await card(env, "grant");
   await env.click("grant", "option:screen:1");

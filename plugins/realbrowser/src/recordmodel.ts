@@ -103,9 +103,12 @@ export function safeUrl(url: string): string {
   if (!/^https?:$/.test(u.protocol)) return u.protocol === "about:" ? url : "";
   u.username = u.password = "";
   for (const [k, v] of [...u.searchParams]) if (SECRET_QUERY.test(k) || RANDOM.test(v)) u.searchParams.delete(k);
-  const [route, query] = u.hash.split("?");
-  if (/(?:^|[#&?])(?:access_token|id_token|code|token)=/i.test(u.hash) || RANDOM.test(u.hash.slice(1))) u.hash = "";
-  else if (query) { const q = new URLSearchParams(query); for (const [k, v] of [...q]) if (SECRET_QUERY.test(k) || RANDOM.test(v)) q.delete(k); u.hash = [...q].length ? `${route}?${q}` : route; }
+  // After # stands either a route with a query of its own, or values as after ?.
+  const at = u.hash.indexOf("?"), bare = at < 0 && /^#[^/]*=/.test(u.hash), route = bare ? "#" : at < 0 ? u.hash : u.hash.slice(0, at);
+  const q = new URLSearchParams(bare ? u.hash.slice(1) : at < 0 ? "" : u.hash.slice(at + 1));
+  for (const [k, v] of [...q]) if (SECRET_QUERY.test(k) || RANDOM.test(v)) q.delete(k);
+  const rest = q.toString(), kept = route.slice(1).split("/").some(p => RANDOM.test(p)) ? "" : route;
+  if (bare || at >= 0 || !kept) u.hash = kept && rest ? kept + (bare ? "" : "?") + rest : bare ? "" : kept;
   return u.href;
 }
 /** Every part of an address, each told apart: `name` is what stands before it. */
@@ -125,6 +128,13 @@ export function sameUrl(pattern: string, url: string): boolean {
   const route = (t: string[]) => t.slice(1).find(x => x.startsWith("/")) ?? "";
   return one(a[0]).test(b[0]) && (!route(a) || one(route(a)).test(route(b)));
 }
+
+// ---- what is asked first ----------------------------------------------------------------------------------------------
+
+const ENDS: Array<[RegExp, string]> = [[/^(delete|remove|erase|terminate|purge|destroy|revoke|reset|overwrite)\b|删除|移除|清除|清空|终止|重置|覆盖/i, "delete"], [/^(send|publish|share|reply)\b|发送|发布|分享/i, "send"],
+  [/^(buy|pay|purchase|order now|place order|checkout|check out|subscribe)\b|付款|支付|购买|下单|订阅/i, "purchase"], [/^((review \+ )?create|save( changes)?|update|restart|stop|cancel (job|run|subscription))$|^(submit|deploy|confirm|apply)\b|^(创建|保存|更新|重启|停止)$|提交|确认|部署/i, "submit"]];
+/** What a button or an entry does by its words alone, in a form or not: to repeat it without a look takes his yes each time. */
+export function endsAs(name: string, role = "button"): string | null { return /^(tab|treeitem|heading|textbox|searchbox)$/.test(role) ? null : ENDS.find(([re]) => re.test(name.trim()))?.[1] ?? null; }
 
 // ---- what changes ------------------------------------------------------------------------------------------------------
 
@@ -156,7 +166,7 @@ export function derive(raw: Recording): Derived {
   const ids = (url: string, step: string) => parts(url, (v, name) => {
     const known = params.find(p => p.example === v && !p.secret);
     if (known) { if (!known.steps.includes(step)) known.steps.push(step); return slot(known.key); }
-    return ID.test(v) ? slot(add(/^[\p{L}][\p{L} _.-]{1,30}$/u.test(name) ? name : "Id", v, "address", step)) : v;
+    return ID.test(v) ? slot(add(/^[\p{L}][\p{L} _.-]{0,30}$/u.test(name) ? name : "Id", v, "address", step)) : v;
   });
   for (const t of r.tabs) t.url = ids(t.url, r.steps[0]?.id ?? "");
   for (const s of r.steps) { if (s.do.tool === "navigate" && s.do.url) s.do.url = ids(s.do.url, s.id); if (s.after?.url) s.after.url = ids(s.after.url, s.id); }
@@ -183,6 +193,10 @@ export function derive(raw: Recording): Derived {
     }
     if (s.download) s.download = put(s.download, s.id);
     if (s.after) { if (s.after.title) s.after.title = put(s.after.title, s.id); for (const m of [...s.after.marks, ...s.after.gone ?? []]) m.name = put(m.name, s.id); }
+  }
+  for (const s of r.steps) {
+    const a = s.do.tool === "act" ? s.do.action : null, name = a?.type === "choose" ? fill(a.option, params, {}) : a?.type === "click" || a?.type === "double_click" ? s.target?.name && fill(s.target.name, params, {}) : null, risk = name && endsAs(name, a?.type === "choose" ? "option" : s.target?.role);
+    if (risk) s.risk ??= risk;
   }
   r.params = params;
   return r;

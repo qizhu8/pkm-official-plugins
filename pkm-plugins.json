@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 70,
+  "sequence": 72,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.6",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "6d662e0f8ec1f0bb9617160f5f8ac4a2836b6d745a87e84aebb78cee62e7c4ec",
+            "size": 416699,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.6.tgz"
+          },
+          "manifestSha256": "f72067063c118c4a36a857a05a35ce93bfa5fbde25de7a9019f56192da281cbc",
+          "changelog": "- **A browser you open yourself is a normal browser now: by hand only.** Nothing is connected to it. Until now every window was started so that it\n  could be controlled, and such a browser says so to every site, also when nobody uses that. Checks for people then took you for a program.\n- Agents cannot see or use such a window. When you let one in, PKM asks you once; the window closes and opens again with the same pages and\n  sign-ins. *Continue by hand only* does the same the other way. Prefer it as before? Settings › Real Browser.\n- **A check for people in a window that agents use**: they wait, and you are told in one line, with *Continue by hand only* beside it. PKM never\n  answers such a check, and never hides from a site that a browser can be controlled.\n- *Open in my usual browser* opens the page you see in the browser you use otherwise.\n- \"Pretend to be in\" no longer takes away what the browser says about itself; some sites did not know it any more.\n- Your browser's data is never opened by two programs at once, nor by an older version than before: PKM says what to update.",
+          "publishedAt": "2026-12-30T07:36:29.833Z"
+        },
         {
           "version": "0.10.0-beta.5",
           "channel": "prerelease",
@@ -710,6 +728,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "53c4c230fcf58077865e4e992f9bce27e6038ef2ee84c0a084d5323c17bcfece",
+            "size": 1664690,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.4.tgz"
+          },
+          "manifestSha256": "93bb2bbc3b11bfd38a9d97065841c93f3d127d269e501a0bdb127e5d6f6b2104",
+          "changelog": "- **An agent can do the work itself, planned as a whole** (`desktop_task` with `hands: true`): it looks around in words, takes one picture as a\n  file for a program of its own, and gives many steps at once: lines, clicks, texts, fields, conditions. No model of PKM looks in between.\n  New tools: `look_around`, `capture`, `run_stretch`, `read_back`. You allow the task once, as before; sending, paying and deleting ask you each time.\n- **PKM knows what it did.** About every second it looks, on this computer, whether each step is there, and does what is missing again, slower.\n  What may happen only once is never repeated on doubt: then it stops and says so.\n- **When you take the mouse in the middle**, PKM waits, then looks before it goes on: is the window where it was, did you scroll, what did you\n  change? Only the last steps are checked and done again where needed. What you changed stays: nothing of it is painted over or undone, and the\n  agent is told. In the list you read at which step it stopped and how many it checks first.\n- A step, a picture, a step, a picture: refused. Pictures are few and never part of an answer; more come only with work that was done.\n- **As an Action** (*Do many steps in a window*, with the PKM that has it): says how far it is, stops at a safe point, goes on there, also after PKM\n  was ended in the middle.\n- **It asks you before it sends, pays or deletes**, also when an agent or a schedule began it. Each button is looked at right before it is pressed,\n  so one that appears in the middle is seen too. A button without a name asks as well.\n- Pictures an agent took are files on this computer; they are deleted after 3 days. Windows the task may not use are black in them.\n- **The list on your screen always shows what it costs**: at the top, however many steps come, stand the credits with their limit, the real name of\n  the model, the pictures sent and the time. The task is one line (… shows all of it), old steps take one line, the buttons stay at the bottom.\n- **A named, small model by default**, never Auto, which does not say which model answered: Claude Haiku or GPT Luna, about 2 seconds and 0.01\n  credits for a look in a test of 15 pictures each, all read right. From Copilot directly when you are signed in there (PKM 5.1.58, *Settings ›\n  Accounts*); through VS Code otherwise, and the card says so. A model you chose stays.\n- **It sees only the program's window.** What lies over the window is black in the picture, and without a window there is no picture. The whole\n  screen only when the task cannot be done without it: then PKM asks you once, with the reason.\n- **Limits that hold**: after 20 credits or 40 pictures PKM asks you (*Settings*). A caller can give lower ones; these are never raised, the task\n  ends there and says what is left. A step that led back to the same screen is not done a second time in the same way; the third time ends the task.\n- **The two kinds that failed in your test**: a letter that is held no longer goes to a Chinese or Japanese input method, which took it and the\n  shortcut after it (what probably happened; your next test shows it). A key that is held is one press until it is let go; repeats are tested by\n  themselves. A shortcut that another program keeps for itself is named so and is not called a fault of PKM.",
+          "publishedAt": "2026-12-30T07:09:52.634Z"
+        },
         {
           "version": "0.7.0-beta.3",
           "channel": "prerelease",
@@ -1494,6 +1530,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.8",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.6"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.6"
+        },
+        {
           "version": "1.13.0-beta.7",
           "channel": "prerelease",
           "plugins": {
@@ -1742,6 +1786,14 @@
       "name": "Desktop Control (Preview)",
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
+        {
+          "version": "1.1.0-beta.5",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.4"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.4"
+        },
         {
           "version": "1.1.0-beta.4",
           "channel": "prerelease",
@@ -2007,5 +2059,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T03:38:37.502Z"
+  "generatedAt": "2026-12-30T07:36:29.833Z"
 }

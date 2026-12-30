@@ -28,10 +28,20 @@ test("My steps in My browser: he starts it there, sees his steps in words, and r
   await new Promise(r => setTimeout(r, 800)); await me.press({ x: 300, y: 200 }); await new Promise(r => setTimeout(r, 400));
   assert.deepEqual((await rb("record.get", { id: (await rb("record.state")).recording.id })).steps.slice(steps).filter(s => s.do.tool === "act"), []);
   await p.eyes.send("Target.closeTarget", { targetId: me.tab }); me.tab = first;
+  // What he says beside it, from Voice: he can move and correct it afterwards.
+  await p.fixture("voice");
+  const { recording } = await rb("record.state"), at = (await rb("record.get", { id: recording.id })).steps, say = (from, text) => p.k.call("capabilities.call", { capability: "pkm.voice", method: "record", params: { method: "note", params: { from, to: from + 800, text } } });
+  await say(at[2].from, "Open the job you look for."); await say(at.at(-1).to + 20_000, "That is all.");
   await view.locator("#recordStop").click();
   await view.locator("#stepsList li").nth(4).waitFor();
   const lines = await view.locator("#stepsList li .pkm-title").allInnerTexts();
   assert.deepEqual(lines.slice(0, 4), ["Click “Jobs”", `Enter “${a}” in “Search jobs by name”`, `Click “${a}”`, "Click “Outputs + logs”"], lines.join("\n"));
+  const said = view.locator("#stepsList li").nth(2).locator(".rb-note", { hasText: "Open the job" });
+  await said.locator("button[title='Move to the step after']").click();
+  await view.locator("#stepsList li").nth(3).locator(".rb-note", { hasText: "Open the job" }).locator("button[title='Move to the step before']").click();
+  await said.locator("button[title='Correct what you said']").click(); await view.locator("#dialogBody input").fill("Open the job you want."); await view.locator("#dialogOk").click();
+  await view.locator("#stepsList li").nth(2).locator(".rb-note", { hasText: "“Open the job you want.”" }).waitFor();
+  await view.locator("#stepsList .rb-free", { hasText: "That is all." }).waitFor();
   await view.locator("#stepsList li").nth(2).locator("button[title='Show the picture']").click();
   await view.locator("#stepsList figure img").waitFor();
   await view.locator('[id="value-Search jobs by name"]').fill(b); await view.locator('[id="value-Search jobs by name"]').blur();

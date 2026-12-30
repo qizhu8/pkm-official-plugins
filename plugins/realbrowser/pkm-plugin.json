@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
-  "version": "0.10.0-beta.6",
+  "version": "0.10.0-beta.7",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -139,7 +139,7 @@
     "tools": [
       {
         "name": "identities",
-        "description": "List the user's extra browsers, called identities here (name, country, proxy, whether agents have access); say \"browser\" to the user. Agents get nothing else until the user allows it in PKM › Tools › Browser › My browser.",
+        "description": "List the user's extra browsers, called identities here (name, country, proxy, whether agents have access); say \"browser\" to the user. Agents get nothing else until the user allows it in PKM › Tools › Browser › My browser. byHand: the user has it open for himself alone; agents cannot see or use that window, and open_window asks the user to let you in.",
         "readOnly": true,
         "inputSchema": {
           "type": "object",
@@ -804,6 +804,37 @@
     ],
     "settings": [
       {
+        "key": "ownByHand",
+        "title": "Open my browsers by hand only when I open them myself",
+        "titles": {
+          "zh-hans": "我自己打开浏览器时，只用手操作",
+          "es": "Abrir mis navegadores solo para uso manual cuando los abro yo",
+          "ja": "自分で開いたブラウザーは手動操作だけにする",
+          "ko": "내가 직접 연 브라우저는 수동으로만 사용",
+          "fr": "Quand j'ouvre un navigateur moi-même, l'utiliser uniquement à la main",
+          "de": "Browser, die ich selbst öffne, nur von Hand bedienen",
+          "pt-br": "Abrir meus navegadores apenas para uso manual quando eu mesmo os abro",
+          "it": "Quando apro io un browser, usarlo solo a mano",
+          "ru": "Браузеры, которые я открываю сам, — только для ручной работы",
+          "ar": "المتصفحات التي أفتحها بنفسي للاستخدام اليدوي فقط"
+        },
+        "description": "Nothing is connected to the window then, so sites see a normal browser. When you let an agent in, it closes and opens again with the same pages.",
+        "descriptions": {
+          "zh-hans": "这时没有任何东西连接到窗口，网站看到的是普通浏览器。您让智能体进来时，它会关闭，再带着同样的网页打开。",
+          "es": "Entonces nada está conectado a la ventana y los sitios ven un navegador normal. Cuando dejas entrar a un agente, se cierra y se vuelve a abrir con las mismas páginas.",
+          "ja": "ウィンドウには何も接続されないため、サイトからは普通のブラウザーに見えます。エージェントを許可すると、いったん閉じて同じページで開き直します。",
+          "ko": "창에 아무것도 연결되지 않으므로 사이트에는 일반 브라우저로 보입니다. 에이전트를 허용하면 창이 닫혔다가 같은 페이지로 다시 열립니다.",
+          "fr": "Rien n'est alors connecté à la fenêtre et les sites voient un navigateur normal. Quand vous laissez entrer un agent, elle se ferme et se rouvre avec les mêmes pages.",
+          "de": "Mit dem Fenster ist dann nichts verbunden, und Websites sehen einen normalen Browser. Wenn Sie einen Agenten hereinlassen, schließt es sich und öffnet sich mit denselben Seiten wieder.",
+          "pt-br": "Nada fica conectado à janela, e os sites veem um navegador normal. Quando você deixa um agente entrar, ela fecha e abre de novo com as mesmas páginas.",
+          "it": "Alla finestra non è collegato nulla e i siti vedono un browser normale. Quando fai entrare un agente, si chiude e si riapre con le stesse pagine.",
+          "ru": "К окну ничего не подключено, и сайты видят обычный браузер. Когда вы впускаете агента, окно закрывается и открывается снова с теми же страницами.",
+          "ar": "لا يكون أي شيء متصلاً بالنافذة، فترى المواقع متصفحًا عاديًا. عندما تسمح لوكيل بالدخول، تُغلق النافذة ثم تُفتح من جديد بالصفحات نفسها."
+        },
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "ipEcho",
         "title": "Service that reports the exit IP and country of a proxy (JSON with ip and country)",
         "titles": {
@@ -1245,22 +1276,22 @@
     ]
   },
   "files": {
-    "dist/index.js": "f4e72566122525a1b154cd0ddb5c8b8f8700c97d1a128e325213b88200e5416f",
-    "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
+    "dist/index.js": "1feabec9cfdc5265f12ba337e34cd51e7317254b1d3f33bd009db056b10a2d6c",
+    "dist/launcher.js": "ca4e7b12cf7c0fb7477016a4092ca5106c5fe0fbc740fd76d37ec85e0f2bea81",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
     "extension/eye48.png": "1a893bae3fc9263a9e4a9c875346c06755eaeacd236e269bab8134677d090ac7",
     "extension/manifest.json": "5fa072487f07c98ee6d439afd412d4d2eb1c7ef55cfdf6e706c8e47f48c742e2",
     "extension/worker.js": "78fcaf72bc2c32ad2559f070ce6da5772bb31466bad0fa2eb916f3b5c501230a",
-    "ui/app.js": "4b1fb73801efb3dfc75510fe876272ee328703808278f5a036bc5a4ad6e138b8",
+    "ui/app.js": "4e9be4e8b2fa00c185775e43ac35cd0d9d743a960b199510ab01f42672f8f189",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
     "ui/bc-strip.js": "ca728be7c4ee19b89d068968e4a2b233bdef713a41cedba419c39fdda46f0890",
     "ui/bc-viewport.css": "bd7f2186d66566e038e982751bf25594269235a97fe4483f8167f3ca63484876",
     "ui/bc-viewport.js": "36bf3a38b9672e1f5eadf1b6aee90f2c34766e32c3acf5589cf892100bdd032a",
-    "ui/index.html": "7c807b11659bdd06849d617f5887d88f14c24ceb19b8f114c0431a923a0e9e8e",
+    "ui/index.html": "37a30df98c575c4dc8e7063095486d13fad9e2fa49aa1012fae43a11fd75077c",
     "ui/locales/ar.js": "1be16bae0fd468c671e44522e0f426ea3586810cf23f4c9c7aaafbe493efb8be",
     "ui/locales/de.js": "92b4541dafa0f703b522943c274741a6fbe4305c087b1af219389e1898151681",
-    "ui/locales/en.js": "197129abd81b399e1ae40ec38f9d6b2676631493e151f8a9e4a4ad3622368196",
+    "ui/locales/en.js": "d6548bc18dcbf906658488d605913c8cf54db00d8145d5cad10c8465e72e8224",
     "ui/locales/es.js": "1cac8bbd85f4fcabc62bb60e986cd4a552c952f8d63416f2988beda9831786c4",
     "ui/locales/fr.js": "fd41be8d9d6d19f4e6c5888126d35e9dcd9c9aa0a17ff5fa7844a78ae902f561",
     "ui/locales/it.js": "8a093d9abbb4092584f851ef780d3565b652f244caf5d783a89132d4ff9292ea",
@@ -1268,7 +1299,7 @@
     "ui/locales/ko.js": "7b6340f34b56c7e0f90b0f6ea109205733fc86c987bb18f2b3a946ed32f17748",
     "ui/locales/pt-br.js": "a8d098537779489d93e1f527d151997044bbb2ca229f91cb37316326db445f16",
     "ui/locales/ru.js": "8a533cb92cf168a01c8f70529c6b14d19f574d8129fcb95dfe590ce3a0f6358c",
-    "ui/locales/zh-hans.js": "b627ca6619d2783e90a77c2af24198ae444a4b3eaaddf1ef76e3262921f31456",
+    "ui/locales/zh-hans.js": "c9d3cb1d8aa7ff2174fd548f2e7586d53c9c479b35b7e49ac4c8e515a9b842c7",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
