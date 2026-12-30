@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 74,
+  "sequence": 75,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -746,6 +746,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.6",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a25be8e32dc941d5feaf4638f7280032f5d36bd2ebd3cd7190b981d3fe7be136",
+            "size": 1822960,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.6.tgz"
+          },
+          "manifestSha256": "21997a43ca6a5a810b4716a2e25487b091abb4dd71330f0d5bc42667e23ca8ea",
+          "changelog": "- **PKM gets to know a new program in one go.** Instead of a picture and a question to the model for each button, it rests on all of them, presses the\n  harmless ones, sees what each does, goes back and checks that all is as before. What would save, print, send, delete or close is only named. What\n  it finds out is kept for the next task, on this computer only: *Programs PKM knows*, where you can read it and delete it.\n- For agents the same as `try_steps`: what does a drag, the wheel, a key or a click do here, and how is it undone. `guide` passes on what they know.\n- **A task that reaches its limit tells you what it found**, not only what it clicked. It is warned before, and does not repeat a round of steps that\n  brought nothing new.\n- **What it saw** is easy to read now: the results first, then small pictures with the step and what was read; those with nothing new are folded. Click\n  for a large one; copy, save or delete some. Every task shows its size, a pin keeps one, and you can undo a deletion for 10 seconds. By itself PKM\n  keeps 3 days and 200 MB at most (*Settings*).\n- **The agent that asked for a task can look at its pictures**, only when you tick that on the card: `desktop_task_seen`. Never the whole screen.\n- Only PKM's own page can ask the plugin for what a model saw. Before, a program or agent on this computer was not refused.\n- Fixed: a window that needs long to say that it has no names was asked at every look (1.8 of 2.1 seconds in one program). It is asked once now.\n- After you answer a question in another window, PKM brings the program back to the front by itself. It asks for the whole screen only when a second look\n  at the window did not help.",
+          "publishedAt": "2026-12-30T09:03:57.204Z"
+        },
         {
           "version": "0.7.0-beta.5",
           "channel": "prerelease",
@@ -1831,6 +1849,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.7",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.6"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.6"
+        },
+        {
           "version": "1.1.0-beta.6",
           "channel": "prerelease",
           "plugins": {
@@ -2111,5 +2137,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T08:21:53.321Z"
+  "generatedAt": "2026-12-30T09:03:57.204Z"
 }
