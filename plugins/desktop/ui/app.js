@@ -61,7 +61,7 @@
     const restore = PKM.busy($("test"));
     try { await call(hands?.running ? "hands.stop" : "hands.test"); } catch (error) { PKM.toast(error?.message ?? String(error), { icon: "error" }); } finally { restore(); await refreshHands(); }
   };
-  $("copy").onclick = async () => { await navigator.clipboard.writeText(`${measured(hands.table).map(r => r.join(": ")).join("\n")}\n\n${JSON.stringify(hands.table)}`); PKM.toast(t("dc.hands.copied")); };
+  $("copy").onclick = async () => { await PKM.copy(`${measured(hands.table).map(r => r.join(": ")).join("\n")}\n\n${JSON.stringify(hands.table)}`); };
   PKM.events(["desktop.hands.changed"], () => void refreshHands());
   addEventListener("pkm:locale", renderHands);
   PKM.onShow(() => void refreshHands());

@@ -645,10 +645,10 @@
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "16558553191b33734db68e9e19d92bcf18d3997b3e0d76285caa9b8e4a5375eb",
     "dist/index.js": "c0edf417c1ef79b010616f3584d391f1be77290f99d3402d8a8939b37a1ba35d",
-    "ui/app.js": "b548d7ec69df94a90f9f69f3f4b3e8f513c53d97d1b7e23a46c071f4ed728a97",
+    "ui/app.js": "062fc826a4357eb26ddf2d6f05140c1ab65e07df9b6874058333e9e54fbe71fe",
     "ui/index.html": "31a921acac5924d26d807169a6287a1ce4c1fba2451f05ac9fc668e1e21042ee",
-    "ui/locales/en.js": "6933bf49041df803684ffc66949e647af7c2badb8044aa719ef72f019df2d288",
-    "ui/locales/zh-hans.js": "4e7d140e6f1dd94a95a923df7960462d6bd3bb7f58fe717da247c6830c30f90e",
+    "ui/locales/en.js": "4d53bbfd3fd266cd70d4a283fa2606a5a98859fbc3690be962b4e910a5ab00c7",
+    "ui/locales/zh-hans.js": "99398d888d3f513aa751da644f4324b04dba788eae0a5b4645369f01e7f57eea",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

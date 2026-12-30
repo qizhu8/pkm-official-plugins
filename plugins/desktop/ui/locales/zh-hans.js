@@ -3,7 +3,7 @@ PKM.i18n.register("zh-hans", {
   "dc.text": "任务在 PKM 聊天里发起，并由你在屏幕上允许。PKM 做什么你都看得见，需要你时它会叫你。",
   "dc.hands.title": "这台电脑的鼠标和键盘",
   "dc.hands.text": "PKM 会打开自己的一个窗口，在里面移动你的鼠标、打字，并数一数有多少真正到达。大约 2 分钟，不用模型，也不截图。最后请你动一下鼠标，再连按两次 Esc。之后 PKM 就按“什么都不丢”的速度来操作。",
-  "dc.hands.start": "开始测试", "dc.hands.again": "重新测试", "dc.hands.stop": "停止", "dc.hands.copy": "复制结果", "dc.hands.copied": "已复制",
+  "dc.hands.start": "开始测试", "dc.hands.again": "重新测试", "dc.hands.stop": "停止", "dc.hands.copy": "复制结果",
   "dc.hands.when": "测试时间：{date}，用了 {seconds} 秒。",
   "dc.hands.screen": "屏幕 {n} 上的点击（{scale}%）", "dc.hands.hits": "{of} 次里有 {ok} 次误差不超过 1 像素。", "dc.hands.lost": "{of} 个点里丢了 {n} 个。",
   "dc.hands.across": "从一块屏幕拖到另一块", "dc.hands.fine": "一个都没丢。",

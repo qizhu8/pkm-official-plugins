@@ -3,7 +3,7 @@ PKM.i18n.register("en", {
   "dc.text": "You start a task in PKM Chat and allow it on your screen. You see what PKM does there, and it calls you when it needs you.",
   "dc.hands.title": "Mouse and keyboard of this computer",
   "dc.hands.text": "PKM opens a window of its own, moves your mouse there, types, and counts what arrives. About 2 minutes, without a model and without pictures. At the end you move your mouse once and press Esc twice. From then on PKM uses the pace at which nothing was lost.",
-  "dc.hands.start": "Test now", "dc.hands.again": "Test again", "dc.hands.stop": "Stop", "dc.hands.copy": "Copy result", "dc.hands.copied": "Copied",
+  "dc.hands.start": "Test now", "dc.hands.again": "Test again", "dc.hands.stop": "Stop", "dc.hands.copy": "Copy result",
   "dc.hands.when": "Tested {date}, {seconds} seconds.",
   "dc.hands.screen": "Clicks on screen {n} ({scale} %)", "dc.hands.hits": "{ok} of {of} within 1 pixel.", "dc.hands.lost": "{n} of {of} points were lost.",
   "dc.hands.across": "Dragging from one screen to the other", "dc.hands.fine": "Nothing was lost.",

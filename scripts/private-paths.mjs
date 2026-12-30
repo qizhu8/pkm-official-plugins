@@ -1,9 +1,9 @@
-// What is published must not say whose computer it was built on: no /home/<name>, /Users/<name> or C:\Users\<name> in it.
+// What is published must not say whose computer it was built on: no /home/<name>, /Users/<name> or C:\Users\<name> in it. "me" and "someone" stand for nobody: examples.
 import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
-const HOME = /(?:\/home\/|(?<![\w.:/-])\/Users\/|[A-Za-z]:[\\/]{1,4}Users[\\/]{1,4})(?!(?:Public|Default)\b)([A-Za-z][\w.-]*)/g;
+const HOME = /(?:\/home\/|(?<![\w.:/-])\/Users\/|[A-Za-z]:[\\/]{1,4}Users[\\/]{1,4})(?!(?:Public|Default|me|someone)(?![\w.-]))([A-Za-z][\w.-]*)/g;
 /** The first such paths in `bytes`, also as Windows writes them (UTF-16) and in a .tgz. */
 export function privatePaths(bytes) {
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes);
