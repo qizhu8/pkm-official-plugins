@@ -134,7 +134,8 @@ const jobHost: JobHost = {
 };
 const jobs = new Jobs(() => current, jobHost);
 /** The user's own steps, recorded and done again. */
-const recorder: Recorder = new Recorder({ ctx: () => current, identities: () => store.list().map(i => i.id), folder: id => store.folder(id), audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]) });
+const recorder: Recorder = new Recorder({ ctx: () => current, identities: () => store.list().map(i => i.id), folder: id => store.folder(id),
+  microphone: w => ({ open: async sound => await w.label.frame?.listen(sound) ?? "window", close: async () => { await w.label.frame?.quiet(); } }), audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]) });
 const repeats = new Repeats(recorder, {
   ctx: () => current, windows: windowOf, driver: (w, tab) => driverOf(w, tab).driver,
   ask: (w, _tab, url, risk, approval) => askHim(w, url, risk, approval),
@@ -2672,6 +2673,7 @@ function userApi() {
     "record.pause": u("record.pause", () => recorder.pause()),
     "record.resume": u("record.resume", () => recorder.resume()),
     "record.undo": u("record.undo", () => recorder.undo()),
+    "record.mic": u("record.mic", p => recorder.mic(p.on)),
     "record.stop": u("record.stop", () => recorder.stop()),
     "record.list": u("record.list", async () => ({ recordings: recorder.list() })),
     "record.get": u("record.get", async p => recorder.get(p.id)),
@@ -2761,7 +2763,9 @@ function recordApi() {
     return fn(p ?? {});
   };
   return {
-    status: m(() => recorder.status()), note: m(p => recorder.addNote(p)),
+    status: m(() => recorder.status()),
+    /** He turned the microphone on for his recording, by his own click: Voice may listen for it. */
+    listening: m(() => ({ on: recorder.hears() })), note: m(p => recorder.addNote(p)),
     pause: m(() => recorder.pause()), resume: m(() => recorder.resume()), undo: m(() => recorder.undo()), drop: m(p => recorder.drop(p.at === undefined ? undefined : Number(p.at))), stop: m(() => recorder.stop()),
   };
 }

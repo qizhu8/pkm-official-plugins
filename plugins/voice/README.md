@@ -172,7 +172,7 @@ spoke: another one while the graphics card is busy (each person of a natural voi
 speak the language.
 
 `synthesize` and `transcribe` work only for what the user started: his click behind the call (also a recipe he ran), or a call he is in. Else they fail with `not-asked`: an
-agent, a schedule or a plugin by itself gets no sound. `pkm.voice` is for the user and PKM's windows; its old `announce` says nothing and answers `off`.
+agent, a schedule or a plugin by itself gets no sound. One more: live sound from Real Browser while the user records his steps there and has the microphone on (`pkm.realbrowser.record` › `listening` says so). `pkm.voice` is for the user and PKM's windows; its old `announce` says nothing and answers `off`.
 
 **In a Recipe** (PKM 5.1.56 and later): *Write down a recording* (`transcribe_audio`: a WAV file of the PKM folder → text) and *Make a sound file of a text*
 (`speak_text`: → a WAV file in `automations/.files/`). The file is never played by itself and no microphone is used. PKM decides before each step, as for every Action: his click

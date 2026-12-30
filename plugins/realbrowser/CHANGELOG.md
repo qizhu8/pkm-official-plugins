@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0-beta.12
+
+- **Talk while you record your steps.** The red bar has a microphone. It is off until you click it; then your sentences stand beside the step you were doing, Chinese, English or both. PKM's Voice (0.4.0-beta.10) writes
+  them down on your own computers. The sound is not kept, and the words are private like the steps. Without Voice, one line says what is missing.
+- It never listens in a pause, on a sign-in page or after the end, and stops by itself when PKM falls silent. *Undo*, *not this one*, *pause* or *stop recording*, said alone, are the buttons.
+- **A sign-in you made just now stays when a window opens again**, also on a very busy computer: the browser writes it down first, up to half a minute, and PKM tells you. On other computers it opens at once, as before.
+- Said more simply: *Different each time*.
+
 ## 0.10.0-beta.11
 
 - **Show PKM once what you do in your browser, and it repeats it with other values.** My browser › *My steps* › *Record what I do*. Only your click starts it. The

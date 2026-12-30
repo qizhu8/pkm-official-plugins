@@ -82,11 +82,23 @@ export function stepAt(steps: Step[], at: number, near = NEAR_MS): Step | null {
   for (const s of steps) { const d = at < s.from ? s.from - at : at > s.to ? at - s.to : 0; if (d <= near && d < least) { best = s; least = d; } }
   return best;
 }
+/**
+ * The step he was at when he said this: the one he was just doing, else the next one he did while he spoke or right after; else what he said was about the one
+ * before; else what he explains comes first, and the step after it.
+ */
+export function stepOf(steps: Step[], n: { from: number; to: number }): Step | null {
+  const during = steps.find(s => s.from <= n.from && s.to > n.from), next = steps.find(s => s.from > n.from), before = steps.findLast(s => s.to <= n.from);
+  if (during) return during;
+  if (next && next.from <= n.to + 1500) return next;
+  if (before && n.from - before.to <= NEAR_MS) return before;
+  if (next && next.from - n.to <= 10_000) return next;
+  return before && n.from - before.to <= 30_000 ? before : null;
+}
 /** Each sentence to its step; what the user chose stays. */
 export function join(notes: Note[], steps: Step[]): void {
   for (const n of notes) {
     if (n.chosen) { if (n.step && !steps.some(s => s.id === n.step)) delete n.step; continue; }
-    const s = stepAt(steps, n.from);
+    const s = stepOf(steps, n);
     if (s) n.step = s.id; else delete n.step;
   }
 }

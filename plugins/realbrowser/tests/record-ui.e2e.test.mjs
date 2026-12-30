@@ -21,6 +21,7 @@ test("My steps in My browser: he starts it there, sees his steps in words, and r
   const [a, b] = [site.jobs[57].name, site.jobs[211].name];
   await showLog(p, a);
   await view.locator("#recordBar", { hasText: "Recording" }).waitFor();
+  assert.equal((await view.locator("#recordMic").innerText()).trim(), "Microphone off");
   if (shots) fs.writeFileSync(path.join(shots, "recording.png"), Buffer.from((await p.eyes.send("Page.captureScreenshot", { format: "png" }, await p.eyes.session(me.tab))).data, "base64"));
   // PKM's own window in this browser: what he presses there answers PKM and is no step.
   const steps = (await rb("record.state")).recording.steps, first = me.tab;
@@ -33,7 +34,7 @@ test("My steps in My browser: he starts it there, sees his steps in words, and r
   // What he says beside it, from Voice: he can move and correct it afterwards.
   await p.fixture("voice");
   const { recording } = await rb("record.state"), at = (await rb("record.get", { id: recording.id })).steps, say = (from, text) => p.k.call("capabilities.call", { capability: "pkm.voice", method: "record", params: { method: "note", params: { from, to: from + 800, text } } });
-  await say(at[2].from, "Open the job you look for."); await say(at.at(-1).to + 20_000, "That is all.");
+  await say(at[2].from, "Open the job you look for."); await say(at.at(-1).to + 40_000, "That is all.");
   await view.locator("#recordStop").click();
   await view.locator("#stepsList li").nth(4).waitFor();
   const lines = await view.locator("#stepsList li .pkm-title").allInnerTexts();

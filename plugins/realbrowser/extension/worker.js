@@ -4,7 +4,7 @@
 const OURS = /^(Agent Controlled|Agent Blind)( · Recording)?$/;
 const NONE = "Agents can help";
 /** Told apart from an older worker that the browser still runs after an update of PKM: the version in manifest.json. */
-globalThis.pkmCode = "1.3";
+globalThis.pkmCode = "1.4";
 const INK = { none: "#7a7f87", controlled: "#d01f1f", hidden: "#15171a" };
 let said = { until: null, all: { state: "none", title: NONE }, hidden: {}, hiddenTitle: "Agent Blind", groups: {}, words: {}, menu: null };
 let turn = Promise.resolve(), expiry = null, first = true;

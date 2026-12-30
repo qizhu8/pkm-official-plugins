@@ -63,8 +63,9 @@ that site's reasons.)
 folder and, if he set one, his proxy; no pipe or port, no connection, script, extension or emulation. PKM knows its process and
 whether it runs, nothing of what is in it. Agents cannot see or use it (`BY_HAND`); Desktop Control gets it as hidden. When he lets an agent in
 (`open_window` asks him, *Allow agents*, *Agents can help* = `control`) it is asked to end, never by force (Windows: as at sign-out, `WM_ENDSESSION`, by the
-eye's program; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes (one that is less
-than half a minute old can be lost on a very busy computer: 3 of 144 in our tests; the browser writes cookies down that late, also when a person closes it). *By hand only (whole browser)* (`byhand`) is the way
+eye's program; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes (the browser writes
+them down up to half a minute late, and when it ends. On a very busy computer that last write can be cut off and the newest sign-in is gone, 3 of 90 in our tests; so there PKM waits for the
+browser's own next write first, `signInsWritten` in `src/kept.ts`, and says so. After it 48 of 48 were kept, and on a computer with time to spare 104 of 104 without waiting). *By hand only (whole browser)* (`byhand`) is the way
 back; agents' access ends with it. Started with control from the beginning: browsers that pretend to be somewhere else, that use the agents'
 sound, that an agent may use already, those of other plugins, those without a window, and the Search browser.
 
@@ -185,12 +186,18 @@ His clicks: 150 when each page asks him, 28 with the list (one to open and one i
   paying or with a check for people (it pauses and says so), tabs he hides from agents, PKM's own pages, other windows, and tokens in addresses. A page that
   shows a secret gets no picture.
 - **Private from the first moment**: `privacy: "private"`, in the browser's own folder (`identities/<id>/shown/<recording>`), readable for his account only, never in GitHub Sync's set, gone with the recording or the browser. PKM's list of what was done names no title.
-- **What he says meanwhile** belongs to `notes: [{ from, to, text, step? }]`. Voice fills it through `pkm.realbrowser.record`; there is no speech code here. A sentence that
-  begins at most 3 seconds before or after a step goes to the nearest one; he can move, correct and remove it afterwards. Nothing said during a pause is kept. He can also write something at a step himself.
+- **What he says meanwhile** belongs to `notes: [{ from, to, text, step? }]`; there is no speech model here. Another plugin of PKM's Voice can add to it through `pkm.realbrowser.record`.
+  Each sentence goes to its step by itself; he can move, correct and remove it afterwards. Nothing said during a pause is kept. He can also write something at a step himself.
 - **Repeating** finds each element by its names, waits for the thing itself instead of a time, and looks whether the step did what it did then. When something differs it stops,
   says at which step and why, and he chooses: try again from there, or do it himself and go on. What submits, sends, buys or deletes is asked each time, also by its words alone
   (*Create*, *Save*, *Deploy*), whatever the recording says.
 
+- **He may talk meanwhile** (`src/hear.ts`, `extension/mic.*`). The microphone in the bar is off until his click; an agent and a plugin cannot turn it on. It is the one of the browser he works in, in a page of PKM's own
+  extension that exists only while it listens: off means that this page is gone. Sound goes through memory to Voice (`pkm.speech` › `transcribe`, on his own computers) and is written nowhere; no event and no log has the
+  words. It is off in a pause, on pages that are not recorded (signing in, codes, paying), after the end, and by itself ten seconds after PKM fell silent. When a sentence began is told by the sound itself, also when the
+  model needs its time. It lands at the step he was at: the one he was doing, else the one he does while he speaks or right after, else the one just before. *Undo*, *not this one*, *pause*, *stop recording* (撤销, 这步不要, 暂停,
+  结束记录), said alone, are the buttons. Voice takes this sound because `pkm.realbrowser.record` › `listening` says that he turned the microphone on. Real models with spoken, mixed sentences: `tests/perf/talk-real.mjs`
+  (5 of 5 at the right step, times within 0.1 s; single words can be misheard, the pencil corrects them).
 - **What changes each time** is found by the program: what he typed, chose, or picked in a list by its name. He ticks which of these are really different each time, gives them his own names,
   and sets what the others always are. Ids in addresses follow from the rest and are not asked.
 - **A Recipe with one click** (*Keep as a Recipe*, `src/recipe.ts`): a private Recipe of PKM's Automation (`automations/<name>/automation.json`) with one step, `repeat_shown_steps`, whose steps are sentences
@@ -426,7 +433,7 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
   `mark.start {to, kind, message}` and `mark.state` one read or unread mark; `wake {on}` counts the page as shown for a moment. Event `realbrowser.app.changed {plugin}`. Pages outside the
   site and its sign-in are stopped before a request; requests that mark something as read or unread, and everything the app would send as a message, are answered here and not sent, also those of
   workers; the window is minimized, so its page counts as hidden, except while its picture is shown in PKM; new tabs are closed; agents, grants and `pkm.computer` are refused.
-- `pkm.realbrowser.record` v1: only for `pkm.voice`, and only when the user himself speaks. `status {}` → `{recording: {id, state, why?, steps, last?} | null, now, clock}`;
+- `pkm.realbrowser.record` v1: only for `pkm.voice`, and only when the user himself speaks. `listening {}` → `{on}` (his microphone in the bar is on), `status {}` → `{recording: {id, state, why?, steps, last?} | null, now, clock}`;
   `note {recording?, from, to, text}` → `{kept, id?, step?}` (until a minute after the end); his spoken commands `pause`, `resume`, `undo`, `drop {at?}` ("not this one"), `stop`:
   the same functions as the buttons. There is no `start`. Event `realbrowser.record.changed {id, state, steps}`.
 - `pkm.cleanup` v1 (multi) — `plan` → `{ items: [{ id: engine|identities|recordings, bytes, count? }] }`,

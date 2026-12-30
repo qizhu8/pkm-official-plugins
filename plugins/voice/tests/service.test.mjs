@@ -29,6 +29,8 @@ async function world(t, { voice = computer(), options = {}, attention = [], chat
     stub("pkm.settings", { "pkm.attention": { list: () => ({ items: w.attention, mutes: w.mutes ?? [] }) }, "pkm.settings": { get: () => ({ value: "auto" }) } }),
     stub("pkm.chat", { "pkm.chat": { get: ({ chatId }) => w.chats[chatId], list: () => ({ chats: Object.entries(w.chats).map(([id, c]) => ({ id, title: c.chat.title })) }) } }),
     (r => ({ ...r, manifest: { ...r.manifest, requires: { capabilities: { "pkm.speech": 1 } } } }))(stub("example.recipes", { "example.recipe": { run: (_p, ctx) => ctx.call("pkm.speech", "synthesize", { text: "Hello." }) } })),
+    ...["pkm.realbrowser", "pkm.teams"].map(id => { const r = stub(id, { [`${id}.record`]: { listening: () => ({ on: w.mic === true }),
+      hear: async (_p, ctx) => { const d = ctx.callDuplex("pkm.speech", "transcribe", {}); await d.write(new Uint8Array(1000)).catch(() => {}); await d.end(); for await (const _ of d.output); return { text: (await d.output.result).text }; } } }); return { ...r, manifest: { ...r.manifest, requires: { capabilities: { "pkm.speech": 1 } } } }; }),
     stub("pkm.portal-network", { "pkm.portal": { "plugin.call": p => w.portal(p) } })]);
   t.after(() => host.dispose());
   const call = (method, params = {}, caller, more) => host.call("pkm.voice", method, params, caller, more);
@@ -63,6 +65,20 @@ test("sound and text for other plugins only for what the user started; an agent,
   await assert.rejects(w.host.call("example.recipe", "run", {}, undefined, { actor: "mcp:external" }), /only when the user asked for it/, "the same, by an agent");
   for (const actor of ["mcp:external", "agent:chat-1"]) for (const method of ["read", "set", "stop", "silence", "take", "piece", "state", "call.partners", "call.open", "call.state", "call.end", "models", "models.use", "models.remove", "dictate.open", "far"])
     await assert.rejects(w.call(method, { text: "x" }, undefined, { actor }), /Only you/, `${method} by ${actor}`);
+});
+
+test("beside a recording in Real Browser: live sound becomes text while his microphone is on there; for nobody else, and nothing is spoken for it", async t => {
+  const ears = { start: async () => {}, stop() {}, memory: async () => 1, listen: on => ({ push: pcm => { if (pcm.length === 64_000) on({ ev: "final", text: "Open the log.", audioMs: 1, pauseMs: 1, asrMs: 1 }); }, close() {} }) };
+  const w = await world(t, { options: { engines: { "x-asr": ears } } });
+  const hear = async (caller, more) => (await w.host.call(`${caller}.record`, "hear", {}, undefined, more)).text;
+  // In the kernel a click in the page has nobody behind it: the plugin is by itself.
+  const alone = { actor: "kernel" };
+  await assert.rejects(hear("pkm.realbrowser", alone), /only when the user asked for it/, "the microphone is off");
+  w.mic = true;
+  assert.equal(await hear("pkm.realbrowser", alone), "Open the log.");
+  await assert.rejects(hear("pkm.teams", alone), /only when the user asked for it/, "another plugin");
+  await assert.rejects(hear("pkm.realbrowser", { actor: "mcp:external/copilot:1" }), /only when the user asked for it/, "for an agent");
+  for (const [method, params] of [["synthesize", { text: "Hello." }], ["transcribe", { base64: "AA==" }]]) await assert.rejects(w.host.call("pkm.speech", method, params, "pkm.realbrowser", { actor: "plugin:pkm.realbrowser" }), /only when the user asked for it/, method);
 });
 
 test("reading aloud is his click: this computer says it when no window does", async t => {

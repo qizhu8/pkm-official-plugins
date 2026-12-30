@@ -35,10 +35,7 @@ test("only his click begins it; it is seen, and no agent gets in; pause, undo, s
     await assert.rejects(agent(k, name, { window: w.windowId, ...args }).then(r => { if (r.isError) throw new Error(r.content[0].text); return r; }), /records his own steps/, name);
 
   // The frame and the bar, as the browser itself has them; the page has no way to them.
-  const look = async () => { const s = await eyes.session(me.tab), { root } = await eyes.send("DOM.getDocument", { depth: -1, pierce: true }, s), find = n => n.localName === "pkm-record" ? n : [...n.children ?? []].map(find).find(Boolean), host = find(root);
-    if (!host) return null;
-    const [edge] = host.shadowRoots[0].children, bar = host.shadowRoots[0].children.at(-1), text = n => n.nodeType === 3 ? n.nodeValue : [...n.children ?? []].map(text).join(" "), style = n => n.attributes[n.attributes.indexOf("style") + 1], keys = bar.children.at(-1).children;
-    return { frame: style(edge), text: text(bar), press: async word => { const q = (await eyes.send("DOM.getBoxModel", { nodeId: keys.find(x => text(x) === word).nodeId }, s)).model.border; await me.press({ x: (q[0] + q[2]) / 2, y: (q[1] + q[5]) / 2 }, { bar: true }); } }; };
+  const look = p.bar;
   await until(async () => /Recording/.test((await look())?.text), "the bar");
   assert.match((await look()).frame, /4px solid rgb\(208, 31, 31\)/);
   assert.equal(await eyes.evaluate(me.tab, "document.querySelector('pkm-record').shadowRoot"), null);
@@ -60,7 +57,7 @@ test("only his click begins it; it is seen, and no agent gets in; pause, undo, s
   assert.deepEqual([data.target.name, jobs.target.name, pause.why], ["Data", "Jobs", "you"]);
   assert.deepEqual(await say(pause.from + 5, "my secret word"), { kept: false });
   const near = await say(jobs.from + 40, "Here are all runs."), late = await say(jobs.to + 2900, "Wait for the list."), far = await say(jobs.to + 9000, "That was it.");
-  assert.deepEqual([near.step, late.step, far.step], [jobs.id, jobs.id, null]);
+  assert.deepEqual([near.step, late.step, far.step], [jobs.id, jobs.id, jobs.id], "said a while after it, it is still about this one");
   // His spoken commands are the buttons.
   assert.equal((await voice("pause")).recording.state, "paused");
   assert.equal((await voice("resume")).recording.state, "recording");

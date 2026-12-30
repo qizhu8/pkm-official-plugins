@@ -140,8 +140,46 @@ export class Frame {
     }
   }
 
+  // ---- the user's microphone, while he talks beside his recording (hear.ts) ----
+  private mic: { session: string; sound: (pcm: Buffer) => void; beat: NodeJS.Timeout } | null = null;
+  /** "on", or the browser's word for why not. Its page is not a tab; it is there only as long as it listens. */
+  async listen(sound: (pcm: Buffer) => void): Promise<string> {
+    await this.quiet();
+    if (this.off || this.older) return "window";
+    const origin = `chrome-extension://${EXTENSION_ID}`, url = `${origin}/mic.html`;
+    await this.send("Browser.setPermission", { permission: { name: "microphone" }, setting: "granted", origin });
+    await this.ask(`chrome.offscreen.hasDocument().then(h => h || chrome.offscreen.createDocument({ url: "mic.html", reasons: ["USER_MEDIA"], justification: "The user talks beside his recording." })).then(() => true)`);
+    for (let n = 0; ; n++) {
+      const page = (await this.send("Target.getTargets", { filter: [{}] })).targetInfos.find((t: any) => t.url === url);
+      if (page) {
+        const { sessionId } = await this.send("Target.attachToTarget", { targetId: page.targetId, flatten: true });
+        if ((await this.send("Runtime.evaluate", { expression: "typeof pkmListen", returnByValue: true }, sessionId)).result?.value === "function") {
+          await this.send("Runtime.addBinding", { name: "pkmSound" }, sessionId);
+          const mic = this.mic = { session: sessionId, sound, beat: setInterval(() => void this.send("Runtime.evaluate", { expression: "pkmAlive()" }, sessionId, 3000).catch(() => undefined), 3000) };
+          mic.beat.unref?.();
+          const r = await this.send("Runtime.evaluate", { expression: "pkmListen()", awaitPromise: true, returnByValue: true, userGesture: true }, sessionId, 20_000), said = String(r.result?.value ?? "failed");
+          if (said !== "on") await this.quiet();
+          return said;
+        }
+        await this.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+      }
+      if (n > 40) throw new Error("the microphone's page did not open");
+      await sleep(75);
+    }
+  }
+  async quiet(): Promise<void> {
+    const mic = this.mic;
+    this.mic = null;
+    if (!mic) return;
+    clearInterval(mic.beat);
+    await this.send("Runtime.evaluate", { expression: "pkmQuiet()" }, mic.session, 2000).catch(() => undefined);
+    await this.ask("chrome.offscreen.closeDocument().then(() => true, () => false)").catch(() => undefined);
+    await this.send("Browser.setPermission", { permission: { name: "microphone" }, setting: "prompt", origin: `chrome-extension://${EXTENSION_ID}` }).catch(() => undefined);
+  }
+
   /** An event of the connection: true when it is about the extension or a look at a tab, and nobody else's business. */
   event(e: { method: string; params: any; sessionId?: string }): boolean {
+    if (this.mic && e.sessionId === this.mic.session) { if (e.method === "Runtime.bindingCalled" && e.params.name === "pkmSound") this.mic.sound(Buffer.from(e.params.payload, "base64")); return true; }
     if (e.sessionId && e.sessionId === this.session) {
       if (e.method === "Runtime.bindingCalled" && e.params.name === "pkmSay") {
         let m: any; try { m = JSON.parse(e.params.payload); } catch { return true; }

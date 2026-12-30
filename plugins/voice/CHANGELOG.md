@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.10
+
+- **Talk while you record your steps in Real Browser** (0.10.0-beta.12): Voice writes down what you say, on your own computers, only while you have the microphone on in the bar of the recording. The sound is not kept.
+
 ## 0.4.0-beta.9
 
 **Voice as steps of a Recipe** (PKM 5.1.56 and later, page Automation)

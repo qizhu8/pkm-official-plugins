@@ -605,6 +605,14 @@ async function started(ctx: PluginContext, call: CallInfo): Promise<Service> {
   if (isLocalUser(call) || /^user:/.test(who) || s.talking) return s;
   throw new PkmCallError("rejected", "PKM speaks and listens only when the user asked for it: in a call, or after his click.", "not-asked");
 }
+/**
+ * He shows Real Browser a job and talks beside it: his click on the microphone in the bar of the recording is not a call, so that plugin says whether it is on
+ * now. Only live sound becomes text for it; nothing is spoken, no agent is behind it, and it ends with that microphone.
+ */
+async function besideRecording(ctx: PluginContext, call: CallInfo): Promise<boolean> {
+  if (call.caller !== "pkm.realbrowser" || !call.input || [call.origin, call.actor].some(who => /^(mcp|agent):/.test(who ?? ""))) return false;
+  return (await ctx.call<{ on?: boolean }>("pkm.realbrowser.record", "listening", {}, { deadlineMs: 5000 }).catch(() => null))?.on === true;
+}
 /** A step of a Recipe makes or reads a file; nothing is played and no microphone is opened. Whether it may run, PKM decided before it called. */
 const stepOf = (ctx: PluginContext, call: CallInfo): Promise<Service> => fromRecipe(call) ? serviceOf(ctx) : started(ctx, call);
 /** For PKM on his own machines, through Portal: it stamps who asks. */
@@ -741,7 +749,7 @@ export default definePlugin({
       async synthesize(p, ctx, call) { return soundOf(await started(ctx, call), p, ctx, call); },
       /** `{ blob | base64 }` (WAV, 16 bit, at most ten minutes) → `{ text, ms, tookMs }`; as a duplex call: 16 kHz mono 16-bit sound in, NDJSON `{ ev: "start" | "partial" | "final", text? }` out. */
       async transcribe(p, ctx, call) {
-        const a = (p ?? {}) as Params, s = await started(ctx, call);
+        const a = (p ?? {}) as Params, s = await besideRecording(ctx, call) ? await serviceOf(ctx) : await started(ctx, call);
         if (call.input && call.stream) return hearStream(s, call);
         const wav = typeof a.base64 === "string" ? Buffer.from(a.base64, "base64") : a.blob ? await bytesIn(ctx.blobs.read(a.blob as never)) : null;
         if (!wav?.length || wav.length > 60e6) throw new PkmCallError("failed", "blob or base64: a WAV file of at most 60 MB", "invalid");

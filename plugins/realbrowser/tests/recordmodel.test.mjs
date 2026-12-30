@@ -29,11 +29,20 @@ test("nothing secret stays in an address", () => {
   assert.equal(safeUrl("file:///home/ada/a.txt"), "");
 });
 
-test("a sentence belongs to the nearest step, begun at most three seconds before or after it; what he chose stays", () => {
-  const steps = [click("s1", 10_000), click("s2", 14_000), click("s3", 30_000)], note = (from, more) => ({ id: "n", from, to: from + 900, text: "x", ...more });
-  const l = [note(7100), note(6900), note(12_100), note(16_900), note(17_100), note(30_000, { step: "s1", chosen: true }), note(29_000, { chosen: true })];
+test("a sentence belongs to the step he was at: doing it, about to do it, or just after it; what he chose stays", () => {
+  const typing = { ...typed("s3", 30_000, "Name", "a"), to: 36_000 }, steps = [click("s1", 10_000), click("s2", 14_000), typing], note = (from, to, more) => ({ id: "n", from, to, text: "x", ...more });
+  const l = [
+    note(8500, 9800), // "now I open the list", and he does
+    note(11_000, 13_500), // still near the last one, but he talks until the next: it is about that one
+    note(10_300, 11_500), // right after it, and the next is far
+    note(33_000, 34_000), // while he types
+    note(22_000, 24_000), // explained some seconds before
+    note(50_000, 51_000), // a last remark
+    note(90_000, 91_000), // to nothing
+    note(30_000, 31_000, { step: "s1", chosen: true }), note(29_000, 29_500, { chosen: true }),
+  ];
   join(l, steps);
-  assert.deepEqual(l.map(n => n.step), ["s1", undefined, "s2", "s2", undefined, "s1", undefined]);
+  assert.deepEqual(l.map(n => n.step), ["s1", "s2", "s1", "s3", "s3", "s3", undefined, "s1", undefined]);
 });
 
 test("the proof is what is new, the clearest first, without what never is the same twice", () => {

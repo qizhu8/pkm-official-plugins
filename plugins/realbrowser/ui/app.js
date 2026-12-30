@@ -405,10 +405,13 @@
       const s = await call("record.state"), ended = rec.now && !s.recording ? rec.now.id : null;
       rec.now = s.recording;
       if (s.run) rec.run = s.run; else if (running()) rec.run = await call("record.run", { run: rec.run.run });
+      // What he said at the end is understood a moment later: then it stands there too.
+      if (rec.writing && !s.writing && rec.one?.id === rec.writing) void changeSteps("record.get", {});
+      rec.writing = s.writing ?? null;
       if (ended) { rec.list = null; rec.shown = ""; if (part === "steps") await openSteps(ended); }
     } catch { /* the next time */ }
     if (JSON.stringify([rec.now, rec.run]) !== before) { const i = current(); if (i) renderSteps(i, windowOf(i)); }
-    rec.timer = setTimeout(pollSteps, rec.now || running() ? 700 : 2500);
+    rec.timer = setTimeout(pollSteps, rec.now || rec.writing || running() ? 700 : 2500);
   }
   async function openSteps(id) {
     rec.one = id ? await call("record.get", { id }).catch(e => { fail(e); return null; }) : null;
@@ -420,6 +423,12 @@
     $("recordBar").hidden = !mine;
     if (mine) {
       setText($("recordText"), mine.state === "paused" ? t(mine.why === "you" ? "rb.rec.paused" : `rb.rec.why.${mine.why}`) : t("rb.rec.on", { n: mine.steps }));
+      const mic = mine.mic === "on" ? "on" : mine.mic === "starting" ? "starting" : "off";
+      setText($("recordMicText"), t(`rb.rec.mic.${mic}`));
+      $("recordMic").setAttribute("aria-pressed", String(mic !== "off"));
+      $("recordMic").classList.toggle("danger", mic === "on");
+      $("recordMic").title = t("rb.rec.mic.title");
+      if (mine.deaf) setText($("recordText"), t(`rb.rec.deaf.${mine.deaf}`));
       setText($("recordPause"), t(mine.why === "you" ? "rb.rec.resume" : "rb.rec.pause"));
     }
     if (part !== "steps") return;
@@ -554,6 +563,7 @@
       } catch (error) { fail(error); }
       pollSteps();
     };
+    $("recordMic").onclick = () => call("record.mic").then(pollSteps, fail);
     $("recordPause").onclick = () => call(rec.now?.why === "you" ? "record.resume" : "record.pause").then(pollSteps, fail);
     $("recordStop").onclick = () => call("record.stop").then(async r => { rec.now = null; rec.list = null; showPart("steps"); await openSteps(r.id); }, fail);
     $("stepsBack").onclick = () => openSteps(null);

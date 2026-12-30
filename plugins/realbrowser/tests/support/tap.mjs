@@ -16,11 +16,11 @@ export const until = async (fn, what, ms = 10_000) => {
   }
 };
 
-export function tapBrowser(scratch, executable, name = "tap") {
+export function tapBrowser(scratch, executable, name = "tap", args = "") {
   const file = path.join(scratch, `${name}.sh`), where = `${file}.profile`;
   fs.writeFileSync(file, `#!/bin/bash
 for a in "$@"; do case "$a" in --user-data-dir=*) printf %s "\${a#--user-data-dir=}" > "${where}";; esac; done
-exec "${executable}" --password-store=basic --remote-debugging-port=0 "$@"
+exec "${executable}" --password-store=basic --remote-debugging-port=0 ${args} "$@"
 `, { mode: 0o755 });
   return { path: file, async connect() {
     const port = await until(() => fs.readFileSync(path.join(fs.readFileSync(where, "utf8"), "DevToolsActivePort"), "utf8").split("\n"), "the browser's port");

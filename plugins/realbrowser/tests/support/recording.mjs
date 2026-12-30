@@ -11,7 +11,7 @@ const engine = available() && process.platform === "linux" ? await cachedEngine(
 export const options = { skip: !engine.executable && engine.reason, timeout: 120_000 };
 export { random, until };
 
-export async function setup(t, { headless = false, ui = false } = {}) {
+export async function setup(t, { headless = false, ui = false, args = "" } = {}) {
   const display = headless ? null : await screen(t);
   if (!headless && !display) { t.skip("no Xvfb"); return null; }
   const scratch = scratchDir("pkm-rb-rec-");
@@ -22,7 +22,7 @@ export async function setup(t, { headless = false, ui = false } = {}) {
   atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 30_000 });
-  const tap = tapBrowser(scratch, engine.executable), { id } = await rb("identities.create", { name: "Work", engine: "system", systemBrowser: tap.path });
+  const tap = tapBrowser(scratch, engine.executable, "tap", args), { id } = await rb("identities.create", { name: "Work", engine: "system", systemBrowser: tap.path });
   const w = await rb("launch", { identity: id, headless, url: "about:blank" }), eyes = await tap.connect(), me = person(eyes, until);
   me.tab = (await rb("state")).windows[0].tabs[0].targetId;
   const open = url => rb("view.navigate", { window: w.windowId, tab: me.tab, url });
@@ -44,7 +44,12 @@ export async function setup(t, { headless = false, ui = false } = {}) {
     await page.goto(`${web.url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`); await page.reload();
     return { page, errors, web, view: page.frameLocator('iframe[data-plugin="pkm.realbrowser"]') };
   };
-  return { mine, k, rb, id, w, eyes, me, site, scratch, home, display, open, run, zoom, size, fixture: name => fixture(k, scratch, name) };
+  /** The frame and the bar as the browser itself has them: the page has no way to them. */
+  const bar = async () => { const s = await eyes.session(me.tab), { root } = await eyes.send("DOM.getDocument", { depth: -1, pierce: true }, s), find = n => n.localName === "pkm-record" ? n : [...n.children ?? []].map(find).find(Boolean), host = find(root);
+    if (!host) return null;
+    const [edge] = host.shadowRoots[0].children, bar = host.shadowRoots[0].children.at(-1), text = n => n.nodeType === 3 ? n.nodeValue : [...n.children ?? []].map(text).join(" "), style = n => n.attributes[n.attributes.indexOf("style") + 1], keys = bar.children.at(-1).children;
+    return { frame: style(edge), text: text(bar), press: async word => { const q = (await eyes.send("DOM.getBoxModel", { nodeId: keys.find(x => text(x).trim() === word).nodeId }, s)).model.border; await me.press({ x: (q[0] + q[2]) / 2, y: (q[1] + q[5]) / 2 }, { bar: true }); } }; };
+  return { bar, mine, k, rb, id, w, eyes, me, site, scratch, home, display, open, run, zoom, size, fixture: name => fixture(k, scratch, name) };
 }
 
 /** What he shows PKM in the studio: from the list to the log of one job. */

@@ -3,7 +3,7 @@
  * Stop. In the world of trackpage.ts with a closed shadow root, so the page can neither press nor read it. Only real clicks count, and
  * agents have no way into a window that is being recorded (control.ts). It goes by itself when PKM no longer says that it is so.
  */
-export interface BarState { state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string }>; until: number; /** Places that would cover something in a frame of the page: only PKM can see into it. */ taken: number[] }
+export interface BarState { /** He talks: room for his words. */ wide?: boolean; state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string; /** Lit: the microphone listens. */ on?: boolean }>; until: number; /** Places that would cover something in a frame of the page: only PKM can see into it. */ taken: number[] }
 
 export function recordBar() {
   const g = globalThis as any;
@@ -60,7 +60,9 @@ export function recordBar() {
     bar.style.background = red ? RED : GREY;
     if (words.textContent !== state.words) words.textContent = state.words;
     if (more.textContent !== state.more) more.textContent = state.more;
-    more.style.display = state.more ? "" : "none";
+    more.style.display = state.more || state.wide ? "" : "none";
+    // His words come and go: the bar keeps its size, so that it does not wander.
+    more.style.width = state.wide ? "250px" : "";
     const key = JSON.stringify(state.buttons);
     if (keys.dataset.k !== key) {
       keys.dataset.k = key;
@@ -68,7 +70,15 @@ export function recordBar() {
         const e = make("span");
         e.textContent = b.text; e.title = b.title; e.dataset.do = b.do;
         e.setAttribute("role", "button");
-        e.style.cssText = "cursor: pointer; padding: 0 11px; border-radius: 13px; background: rgba(255,255,255,.22);";
+        e.style.cssText = `cursor: pointer; padding: 0 11px; border-radius: 13px; background: ${b.on ? "#fff" : "rgba(255,255,255,.22)"}; color: ${b.on ? RED : "#fff"};${b.on ? " font-weight: 600;" : ""}`;
+        if (b.do === "mic") {
+          const S = "http://www.w3.org/2000/svg", icon = document.createElementNS(S, "svg"), draw = (d: string) => { const p = document.createElementNS(S, "path"); p.setAttribute("d", d); icon.append(p); };
+          for (const [k, v] of [["viewBox", "0 0 16 16"], ["width", "13"], ["height", "13"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.5"], ["stroke-linecap", "round"]]) icon.setAttribute(k, v);
+          draw("M8 1.5a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2Z"); draw("M3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.8v2.7");
+          if (!b.on) draw("M2.5 2l11 12");
+          icon.style.cssText = "vertical-align: -2px; margin-inline-end: 5px; pointer-events: none;";
+          e.prepend(icon);
+        }
         return e;
       }));
     }

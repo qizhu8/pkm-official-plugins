@@ -1,0 +1,13 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.voice",
+  "name": "Voice",
+  "description": "Test fixture: hears by loudness only. Every sound between two silences is the next of its sentences.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "index.mjs",
+  "provides": { "capabilities": { "pkm.speech": 1 } },
+  "requires": { "capabilities": { "pkm.realbrowser.record": 1 } },
+  "files": {}
+}
