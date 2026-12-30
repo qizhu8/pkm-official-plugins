@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 87,
+  "sequence": 88,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.13",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "12009a5b1007d39be435dd146ca3ac84a95f96a4f635f6ab9c99ffd42617b690",
+            "size": 612329,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.13.tgz"
+          },
+          "manifestSha256": "ffaeacd9ff8148f3082ed3c9c481111d771610ff21c393e51c68a314c4a6f7d9",
+          "changelog": "- **Names you say while recording are written as they stand on the page.** \"Jobs\" was heard as \"jokes\" beside a page with *Jobs*. With Voice 0.4.0-beta.11, PKM compares what you said with the names on the page and\n  with what you clicked in the ten seconds before and after, and puts a name right when it sounds like it. No model is asked.\n- What was put right is underlined in *My steps*. Point at it to see what was heard; click it to put that back. What you wrote yourself is never changed.\n- The last steps keep their pictures when you press *Stop* while the page is still busy.\n- **A list of pages says why it stopped.** When PKM ended in the middle of a list, it could say that you had closed the window. Now it says that PKM ended.\n- The names of the page are only used for that one sentence, in memory on this computer.",
+          "publishedAt": "2026-12-30T18:11:17.914Z"
+        },
         {
           "version": "0.10.0-beta.12",
           "channel": "prerelease",
@@ -1507,6 +1525,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.11",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "b79fe5845d1be8484e90d2ee35a668d2275055a24801518074e90175ab3cb617",
+            "size": 969052,
+            "path": "artifacts/pkm.voice-0.4.0-beta.11.tgz"
+          },
+          "manifestSha256": "6f5127b7dfb04d4a2e02ae89d25c63e606e5712d673706505f4c8e8f86877321",
+          "changelog": "- **Beside a recording in Real Browser (0.10.0-beta.13), names of the page are heard better.** Voice listens to the sentence a second time with these names in mind, and takes one over only where it sounds like what it heard\n  first. Singular and plural stay as you said them. This needs the recognizer that PKM gets by default (X-ASR) and about 500 MB more memory while the microphone is on.",
+          "publishedAt": "2026-12-30T18:11:17.914Z"
+        },
+        {
           "version": "0.4.0-beta.10",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1817,6 +1853,14 @@
       "name": "Browser",
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
+        {
+          "version": "1.13.0-beta.15",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.13"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.13"
+        },
         {
           "version": "1.13.0-beta.14",
           "channel": "prerelease",
@@ -2340,6 +2384,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.15",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.11"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.11"
+        },
+        {
           "version": "1.3.0-beta.14",
           "channel": "prerelease",
           "plugins": {
@@ -2475,5 +2527,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T17:06:29.379Z"
+  "generatedAt": "2026-12-30T18:11:17.914Z"
 }
