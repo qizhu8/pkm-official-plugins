@@ -1,6 +1,6 @@
 [package]
 name = "pkm-desktop-helper"
-version = "0.6.9"
+version = "0.6.10"
 edition = "2021"
 description = "PKM Desktop Control helper: screen frames, UI Automation, input and the overlay for pkm.desktop (one JSON message per line on stdio)"
 license = "MIT"
@@ -35,7 +35,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [profile.release]
-opt-level = 2
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = true

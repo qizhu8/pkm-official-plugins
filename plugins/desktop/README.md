@@ -418,14 +418,20 @@ close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to dr
 - **Drawings** (`core/drawings.rs`), computed from a number, another one each time: circle, square, triangle and star; a signature with changing speed and
   the pen lifted between letters; with *Test everything* also a cube, a cylinder and a sphere at a random angle in a random light (hidden edges dashed,
   shade and shadow as hatching), and an apple and a cup. Each over a pale original; the largest and mean distance is taken from what the window received.
-- **Each kind of input once**, at the pace that lost nothing before: a window that needs 3 ms for each movement; 15 kinds of clicks, wheel and held
-  keys; 3,000 characters with Chinese, Japanese, Korean and emoji; 20 clicks and a line on each screen, and a drag from one to the other; what works
-  without your mouse; that nothing stays pressed after a stop. Then your mouse, and Esc twice.
-- **When a run is not clean** it says so and looks for the pace: the first clean one of a few, then halfway to the last one that was not, until both are
-  10 % apart. *Measure the limits anew* does this in any case, with 10,000 points and 6,000 characters.
+- **A drawing is judged by its place**: every stroke pressed and let go, and no point more than a pixel beside the line. Windows gives a window that is
+  busy only the last of several movements; such points are counted as a note, no fault. So the white area is drawn by a thread of its own.
+- **Each kind of input once**, always at full speed: a window that needs 3 ms for each movement; 15 kinds of clicks, wheel and held keys; 3,000
+  characters (below); 20 clicks and a line on each screen, and a drag from one to the other; what works without your mouse; that nothing stays pressed
+  after a stop. Then your mouse, and Esc twice.
+- **Many languages** (`core/tongues.rs`): sentences of random words in 16 languages, among them Chinese, Japanese, Korean, Arabic, Hebrew, Hindi, Thai and
+  Vietnamese, also emoji of several parts, rare signs, code and tabs. The table says for each how many are right, and where one is not, what should stand
+  there. Then 500 more with Caps Lock the other way, and with your input method on or off, both put back.
+- **When a drawing is not right** it says so and draws it again, slower. Only this one: the next begins at full speed, and tasks stay at it.
+  *Measure the limits anew* looks closer, with 10,000 points and 6,000 characters.
 - **Typing goes in bursts** (`engine.rs`, `bursts`), in tasks too: Windows keeps some 2,000 characters for a program that is slower and drops the rest. So
-  1,500 at full speed, then the next ones when the field has them. A short text goes at once. In a field that does not tell what is in it, a long text
-  goes with a pause after each character. Movements cannot be sent so: a slow program is given only the last one.
+  at most 1,400 wait there; the field is read, and the next ones follow before it runs dry. An ordinary field of Windows (also Notepad's) is asked for its
+  text by a message, others by UI Automation. In a field that does not tell what is in it, a long text goes with a pause after each character. The test
+  compares both ways, and tasks use the faster one. Movements cannot be sent so; where a line turns or ends PKM waits 3 ms, so that no corner is lost.
 
 The table is kept on this computer only.
 
@@ -457,7 +463,10 @@ Pen and touch of Windows' own making are tried in the test window; whether anoth
   of the window, or were typed and read back; in a window without names a model can only note what it read, and the result says so. `done` with an
   open check is refused three times, then the task ends as "please check".
 - **Drawing** (`src/draw.ts`, `core/paper.rs`): in Paint the model gets `draw` with places in percent of the paper. The paper is the largest field of one
-  even colour, white before others. Lines count when 9 of 10 places on them changed; a fill that runs out over the paper is undone.
+  even colour, white before others. Lines count when 9 of 10 places on them changed; a fill that runs out over the paper is undone. A closed piece is
+  measured (`core/figures.rs`, `src/figures.ts`): width to height within 3 %, how round, closed, the colours of line and inside, the place; `drawn` of a
+  check is judged so, and a check in plain words only when nothing in it is left over that PKM cannot judge.
+- **One call for a program** (`runner.ts`, `after`): `prove`, `then` and `done` of `act` and `draw`. `then` waits for the proof, `done` for all checks.
 - **At a limit nothing that was found is lost.** In a program without names the model writes down what it reads with every picture (`seen`), stored at
   once (`found`). At 75 % and at the last picture it is told so; at the caller's limit one last call without a picture says from these lines
   what is answered and what is open. The call before leaves enough credits for it.

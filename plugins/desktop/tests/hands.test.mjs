@@ -33,7 +33,7 @@ test("he starts it with one click, its table is kept, and the next task uses the
   // The next test begins with what is known and draws something else; the same number draws the same, and the rest of the table stays.
   await e.call("hands.test");
   const second = (await e.over()).table, known = e.asked.findLast(([op]) => op === "hands.test")[1].known;
-  assert.deepEqual([known.point, known.character, typeof known.seconds.text], [table.pace.pointUs, table.pace.characterUs, "number"]);
+  assert.deepEqual([known.point, known.character, typeof known.seconds.text, typeof known.even], [undefined, table.pace.characterUs, "number", "number"], "at full speed first, whatever was needed before");
   await e.host.call("pkm.desktop", "hands.test", { seed: table.seed });
   const third = (await e.over()).table;
   assert.deepEqual([third.seed, third.drawings.map(d => d.points), third.text], [table.seed, table.drawings.map(d => d.points), second.text]);

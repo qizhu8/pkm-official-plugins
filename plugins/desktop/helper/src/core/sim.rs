@@ -82,6 +82,7 @@ pub struct SimDesktop {
     /// A Chinese input method is on: it takes letters. And shortcuts that another program owns.
     pub ime: bool,
     pub ime_off: bool,
+    pub caps: bool,
     pub owned: Vec<Vec<Key>>,
     /// Windows that are made small.
     pub small: Vec<SimWindow>,
@@ -132,7 +133,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0 }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0 }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -626,6 +627,12 @@ impl Desktop for SimDesktop {
     fn composes(&self) -> bool {
         self.ime && !self.ime_off
     }
+    fn writes(&mut self, caps: Option<bool>, native: Option<bool>) -> (bool, Option<bool>) {
+        let was = (self.caps, Some(self.ime));
+        self.caps = caps.unwrap_or(self.caps);
+        self.ime = native.unwrap_or(self.ime);
+        was
+    }
     fn taken(&self, keys: &[Key]) -> bool {
         self.owned.iter().any(|o| o == keys)
     }
@@ -646,6 +653,8 @@ impl Desktop for SimDesktop {
             self.reach("move", 0, 0);
             self.canvas_move(p);
             self.paper_move(p);
+        } else {
+            self.reach("merged", 0, 0);
         }
         self.viewer_move(p);
         self.last_move = now;

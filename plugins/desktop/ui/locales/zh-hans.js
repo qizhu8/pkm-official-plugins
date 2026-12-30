@@ -38,7 +38,7 @@ PKM.i18n.register("zh-hans", {
   "dc.hands.across": "从一块屏幕拖到另一块", "dc.hands.fine": "一个都没丢。",
   "dc.hands.line": "一笔长线", "dc.hands.whole": "{of} 个点一笔画完，一个没丢，每秒 {rate} 个。",
   "dc.hands.slow": "在反应慢的程序里", "dc.hands.rate": "每秒 {rate} 个点。", "dc.hands.never": "无论多慢都会丢点。",
-  "dc.hands.typed": "打字（含中文和表情）", "dc.hands.right": "{of} 个字符，没有错误，每秒 {rate} 个。", "dc.hands.wrong": "{of} 个字符里错了 {n} 个。",
+  "dc.hands.typed": "多种语言打字", "dc.hands.languages": "每种语言", "dc.hands.l.emoji": "表情", "dc.hands.l.rare": "生僻字符", "dc.hands.l.code": "代码和制表符", "dc.hands.place": "{name}：从第 {at} 个字符起应为“{wanted}”，实际是“{got}”。", "dc.hands.caps": "切换大写锁定后", "dc.hands.method-on": "打开你的输入法时", "dc.hands.method-off": "关闭你的输入法时", "dc.hands.nothing-wrong": "{of} 个字符，没有错误。", "dc.hands.merged": "Windows 把 {n} 个点并到了下一个点里，线条位置没有偏。", "dc.hands.right": "{of} 个字符，没有错误，每秒 {rate} 个。", "dc.hands.wrong": "{of} 个字符里错了 {n} 个。",
   "dc.saw": "它看到了什么", "dc.saw.text": "模型收到的截图，以及它从中读到的内容。只保存在这台电脑上，保留多久可在设置里改。", "dc.saw.none": "没有截图了。", "dc.saw.words": "另有 {n} 次只读取了按钮和输入框的名称，没有截图。", "dc.saw.total": "{n} 个任务 · {size}", "dc.saw.total1": "1 个任务 · {size}",
   "dc.saw.size": "{n} 张截图 · {size}", "dc.saw.size1": "1 张截图 · {size}", "dc.saw.mb": "{n} MB", "dc.saw.pictures": "删除截图", "dc.saw.tasks": "删除任务", "dc.saw.all": "删除全部截图",
   "dc.saw.undo": "撤销", "dc.saw.deleted": "已删除 {size}", "dc.saw.keep": "一直保留，直到我删除", "dc.saw.kept": "会一直保留，直到你删除", "dc.saw.share": "把这 {n} 张截图给{who}看", "dc.saw.asks": "{who}想看这 {n} 张截图。", "dc.saw.noshare": "不给看", "dc.saw.shared": "{who}可以看这些截图。", "dc.saw.unshare": "收回", "dc.saw.stays": "一直保留", "dc.saw.start": "开始时", "dc.saw.first": "第一项之前",

@@ -9,7 +9,8 @@
 import type { ChatMessage, ContentPart, ToolCall } from "@pkm/sdk/contracts/model";
 import type { Line } from "./tree.js";
 
-const LIMIT = { turns: 14, bytes: 16_000 };
+// Starting again costs more than going on: what was sent before is read from the provider's cache for a tenth, and that is gone then.
+const LIMIT = { turns: 30, bytes: 48_000 };
 const size = (m: ChatMessage) => (typeof m.content === "string" ? m.content.length : m.content.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0)) + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
 
 export interface Look {

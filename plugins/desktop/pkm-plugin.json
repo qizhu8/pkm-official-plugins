@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.8",
+  "version": "0.7.0-beta.9",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -394,6 +394,13 @@
                 "properties": {
                   "what": {
                     "type": "string"
+                  },
+                  "drawn": {
+                    "type": "array",
+                    "description": "What has to be on the paper of Paint, judged from its pixels: [{\"shape\": \"square\", \"fill\": \"red\", \"colour\": \"black\", \"where\": \"right\"}]. fill: a colour or none; colour: of the outline.",
+                    "items": {
+                      "type": "object"
+                    }
                   },
                   "shows": {
                     "type": "string",
@@ -1436,12 +1443,12 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "23082bfb5db16a3a260b589ea9a674a3133036e23602a3872c64907eb4e5684c",
-    "dist/index.js": "1c60004e6a389c1acc17e60287bdf9eb393aaeb7c314d99d82e306275db374bc",
-    "ui/app.js": "91b9d8e9b93e6e202d03b0dd61ec188ae001ce2a6656f9a93ab45ac51abdff26",
+    "bin/win32-x64/pkm-desktop-helper.exe": "6333b2fa27b30ddf13cc008f2a7baf710545d54dc5c01960b3703fbec01906fd",
+    "dist/index.js": "ae53c5a402968b39890d32c9a7959fdac1f919f7862b152997a791c4a71e1826",
+    "ui/app.js": "3ae83c805398075285a236e33044e0e8dc4817ea0f3073a23595424b854312d2",
     "ui/index.html": "c12068146bf18a43ad276c4bcb5b5b7429b7355ff9575e40d3f851fa7bf1b473",
-    "ui/locales/en.js": "25a3ffbebac924bff537c0f099e3cb7c611758080430e907763b7fa963fe81f2",
-    "ui/locales/zh-hans.js": "bc5b08d44b2595f3c0b72a592bc3b8eeb205a0b4e4a52b3602606574ab4791fc",
+    "ui/locales/en.js": "932f1c91e6c674a36c4b73119539b8982dd0f38695af48864157e8b43b9a853a",
+    "ui/locales/zh-hans.js": "de727b530b87049bec70d3127d0e919c63ca63a0f122704f07c5c28b60193930",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
