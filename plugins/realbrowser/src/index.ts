@@ -358,6 +358,11 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
         headless: !!p.headless, eye: !p.headless, plain: !!p.headless && !!apps.ownerOf(identity.id), passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize, ...(p.restore ? { restore: true } : {}),
       }, bridge, p.windowId, { labelled: true, hiddenBefore: fs.existsSync(hiddenFile(identity.id)) });
       wire(ctx, w);
+      // The browser puts its pages back one after another: it is ready when all that are there answer.
+      if (p.restore) for (let still = 0, end = Date.now() + 8000; still < 4 && Date.now() < end; await new Promise(r => setTimeout(r, 75))) {
+        const tabs = [...w.tabs.values()], answers = await Promise.all(tabs.map(x => x.sessionId ? w.cdp.send("Page.getNavigationHistory", {}, x.sessionId, 2000).then(() => true, () => false) : false));
+        still = tabs.length && answers.every(Boolean) ? still + 1 : 0;
+      }
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
       await apps.launched(w);
