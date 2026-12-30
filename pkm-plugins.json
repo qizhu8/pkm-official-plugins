@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 89,
+  "sequence": 90,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.16",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a0feb7e1538eada951fb6ef6e2b0fbee9429ff449243a0ae54bacc84d54bf84c",
+            "size": 1885620,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.16.tgz"
+          },
+          "manifestSha256": "f986d6ddc3d71e2f69484d35fd9f49c0efd2535e94d5044bc4fcbefe079ebad2",
+          "changelog": "- **The page has tabs: Tasks, Showroom, User manuals**, with a list at the left as in Real Browser: past tasks, past test runs, programs. It opens where you\n  left it.\n- **Showroom: every test on one line.** *Test all*, a group, or one alone with ▶. A line shows ✓ or ✗ and one number; with ✗ also why. A click opens what was\n  measured, with the picture of a drawing. First what was done, then the cost (none), then the time beside its limit.\n- **Results are kept for each test**, with the best and the last time, and the last fifty runs stay at the left: look at one, copy it, delete it (ten seconds to\n  undo), or run what failed again with the same number. Results you have now become the first run.\n- *Drag between screens* is a test of its own; your mouse and Esc are one thing and come last.\n- A picture you take yourself is still gone when you close its window, unless you click *Keep in PKM*.\n- **User manuals** instead of *Programs PKM knows*: what to be careful about first, then each function on a line: proven, described, or to check again because the\n  program has another version now. Nothing of what was known is lost. A task writes down what it found out, and of a large manual it is told only what its goal\n  needs: of 96 functions about 1,000 instead of 7,000 tokens.\n- The page speaks all 11 languages of PKM. The test window itself speaks English and Chinese.",
+          "publishedAt": "2026-12-30T20:25:37.379Z"
+        },
         {
           "version": "0.7.0-beta.15",
           "channel": "prerelease",
@@ -2185,6 +2203,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.16",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.16"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.16"
+        },
+        {
           "version": "1.1.0-beta.15",
           "channel": "prerelease",
           "plugins": {
@@ -2553,5 +2579,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T19:55:48.173Z"
+  "generatedAt": "2026-12-30T20:25:37.379Z"
 }
