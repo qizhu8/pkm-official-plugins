@@ -13,6 +13,7 @@ import type { PluginContext } from "@pkm/sdk";
 import { mask } from "./mask.js";
 import { made } from "./made.js";
 import { clean } from "./request.js";
+import { type Stage, stagesOf } from "./known.js";
 import * as pkm from "./store-pkm.js";
 
 /** Loses data, cannot be undone, costs money, asks something, sends data out. */
@@ -30,6 +31,7 @@ export interface Fn {
   sentence: string; state: State; why?: string; steps: string[]; check: string; cautions: Caution[]; unknown: string[]; sources: string[]; by: By; at: number; proof?: Proof;
   /** What a program needs to do it again: element signs, places, checks. Never given to a model as it is, never shared. */
   machine?: unknown; tasks?: string[]; does?: Way[];
+  /** How far each stage is known, as PKM's Library says it; without the Library known.ts works it out. */ stages?: Stage[];
   /** Other ids it was learned under; the Library had it at another place. */ also?: string[];
   /** The functions it is made of (ids), or only names. */ parts?: string[];
 }
@@ -46,7 +48,7 @@ export const again = (f: Fn, version?: string) => f.state === "proven" && !!f.pr
 let writing: Promise<unknown> = Promise.resolve();
 const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = writing.then(work); writing = next.catch(() => undefined); return next; };
 
-const tools: pkm.Tools = { idOf, digestOf };
+const tools: pkm.Tools = { idOf, digestOf, stagesOf: f => stagesOf({ ...f, stages: undefined }) };
 /** What this process knows of the Library: asked once while it is there, again after 5 s while it is not. */
 const library = new WeakMap<PluginContext["store"], { at: number; gone?: true; there: Promise<boolean> }>();
 /** Whether the manuals stand in PKM's Library. What was written here before, or while it was away for an update, is carried over first. */

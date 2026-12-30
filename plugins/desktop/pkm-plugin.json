@@ -1671,7 +1671,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "509b82c9376799f641aabaa14f787b7005716605fa5f0b3f5ac86e35abe99919",
-    "dist/index.js": "ebd0a8e318fbdf2d7777c60911aee713ca3c30b746a917bd3b834d518c66e01c",
+    "dist/index.js": "d5e5ed1b4d9953024a8f431f103312d351aa71d08b5e9cfd1ec6e37b7db6521f",
     "ui/app.js": "e30062f3034ef8a260a02bd3910d74cb1efc56c00195e3ed208c8cb243e7a707",
     "ui/index.html": "09be5aaa413240bb0be106815fe473ba65f59d207fbae7788c70bda7799bf1c5",
     "ui/known.js": "dedc892626b947b6a4aa5f4b0f3364f5f57efe852da0a90ed9e38416c9d3003d",
