@@ -445,14 +445,15 @@ impl Run<'_, '_> {
     }
 
     /// Many dots and lines one after the other in one window, each a list of points: as fast as it goes, or with a pause of
-    /// `gapUs` after each point of a longer line and after each stroke. A stop is noticed before each of them.
+    /// `gapUs` after each point of a longer line and after each stroke; three of them: for a dot, for a line from one point to another, and for a longer one.
+    /// A stop is noticed before each of them.
     fn strokes(&mut self, a: &Value) -> Result<(), Halt> {
         let point = |p: &Value| Some(Point { x: p[0].as_i64()? as i32, y: p[1].as_i64()? as i32 });
         let all: Vec<Vec<Point>> = a["strokes"].as_array().into_iter().flatten().map(|s| s.as_array().into_iter().flatten().filter_map(point).collect()).collect();
         if a["space"] != "screen" || all.iter().any(Vec::is_empty) {
             return Err(Halt::Failed("strokes are lists of [x, y] on the screen".into()));
         }
-        let gap = a["gapUs"].as_u64().unwrap_or(0).min(20_000);
+        let gaps: Vec<u64> = (0..3).map(|i| a["gapUs"][i].as_u64().or(a["gapUs"].as_u64()).unwrap_or(0).min(20_000)).collect();
         let mut home = 0;
         self.at = 0;
         for (n, s) in all.iter().enumerate() {
@@ -466,6 +467,7 @@ impl Run<'_, '_> {
                 self.window_ok(&self.desktop.window_at(s[0]))?;
             }
             self.sent = true;
+            let gap = gaps[s.len().min(3) - 1];
             // At once only where nothing gets lost: else the pointer rests before it is let go.
             if s.len() == 1 || s.len() == 2 && gap == 0 {
                 self.desktop.dash(s[0], s.get(1).copied());

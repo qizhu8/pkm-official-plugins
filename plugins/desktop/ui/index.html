@@ -118,20 +118,51 @@
     .dc-how { margin-top: 2px; } .dc-how > summary { cursor: pointer; color: var(--pkm-muted); font-size: var(--pkm-fs-s); width: fit-content; } .dc-how > p { margin: 4px 0; }
     .dc-title { font-weight: 600; } .dc-cut { border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); max-width: 80px; max-height: 80px; }
     [hidden] { display: none !important; }
-    .dc-learned { list-style: none; margin: var(--pkm-gap-s) 0; padding: 0; display: grid; gap: 4px; }
-    .dc-learned li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; align-items: start; }
-    .dc-learned .ok { color: var(--pkm-ok); }
-    .dc-manual pre { white-space: pre-wrap; font: inherit; margin: 4px 0; }
-    [hidden] { display: none !important; }
+    /* The tree of a program. */
+    .dc-tree, .dc-tree ul, .dc-stages { list-style: none; margin: 0; padding: 0; }
+    .dc-node { display: grid; grid-auto-flow: column; grid-template-columns: 16px; grid-auto-columns: max-content; justify-content: start; align-items: center; gap: 0 7px; min-height: 30px; padding-block: 3px; padding-inline: calc(4px + var(--d) * 18px) 10px; border-radius: var(--pkm-radius-s, 4px); cursor: pointer; }
+    .dc-node:hover { background: var(--pkm-hover); } .dc-node:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: -1px; }
+    .dc-node.active { background: var(--pkm-selected); color: var(--pkm-selected-fg); }
+    .dc-node.now { background: var(--pkm-accent-soft); }
+    .dc-node.pale > :not(.dc-twist, .dc-care-act) { opacity: .5; }
+    .dc-twist { color: var(--pkm-muted); width: 16px; } [dir="rtl"] .dc-twist.codicon-chevron-right { transform: scaleX(-1); }
+    .dc-n { min-width: 0; overflow-wrap: anywhere; } .dc-node.app > .dc-n, .dc-node.area > .dc-n { font-weight: 600; }
+    .dc-f { font-size: var(--pkm-fs-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .dc-mark { display: inline-flex; align-items: center; gap: 2px; font-size: var(--pkm-fs-s); color: var(--pkm-muted); } .dc-mark.dc-warn { color: var(--pkm-warn); } .dc-mark > .codicon { font-size: var(--pkm-fs-m); }
+    .dc-seg { display: inline-flex; gap: 2px; } .dc-seg > i { width: 13px; height: 7px; box-sizing: border-box; border: 1px solid var(--pkm-muted); border-radius: 2px; }
+    .dc-seg > .proven { background: var(--pkm-ok); border-color: var(--pkm-ok); } .dc-seg > .said { background: linear-gradient(to top, var(--pkm-muted) 50%, transparent 50%); }
+    .dc-prog { display: block; width: 56px; height: 5px; border-radius: 3px; background: var(--pkm-border); overflow: hidden; } .dc-prog > i { display: block; height: 100%; background: var(--pkm-ok); }
+    .dc-stages summary { cursor: pointer; } .dc-stages summary::marker { color: var(--pkm-muted); } .dc-stages ol { margin-top: 4px; } .dc-head .dc-prog { width: 120px; }
+    .dc-tree.large .dc-node { display: flex; } .dc-tree.large .dc-node > :not(.dc-n) { flex: none; } .dc-node > .dc-care-act { margin-inline-start: auto; }
+    .dc-tree.small .dc-node { min-height: 26px; padding-inline: calc(6px + var(--d) * 14px) 10px; display: flex; flex-wrap: nowrap; }
+    .dc-tree.small .dc-n { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dc-tree.small .dc-node > :not(.dc-n) { flex: none; }
+    .dc-tree.small .dc-seg > i { width: 8px; }
+    .dc-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; padding-block: 2px 10px; padding-inline: calc(26px + var(--d) * 18px) 10px; user-select: text; }
+    .dc-in > .dc-care, .dc-in > .dc-stages, .dc-in > form { width: 100%; }
+    .dc-care > li:has(> .dc-care-act) { grid-template-columns: 16px minmax(0, 1fr) auto; } .dc-care-act { display: flex; opacity: .45; } .dc-node > .dc-care-act { opacity: 0; margin-block: -4px; } .dc-node:hover > .dc-care-act, .dc-node:focus-within > .dc-care-act, .dc-care > li:hover > .dc-care-act, .dc-care-act:focus-within { opacity: 1; }
+    .dc-stages { display: grid; gap: 5px; } .dc-stages > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--pkm-gap-s); align-items: start; } .dc-stages > li > div { overflow-wrap: anywhere; } .dc-stages > li > .codicon { margin-top: 1px; } .dc-stages strong { font-weight: 600; }
+    .dc-add { all: unset; box-sizing: border-box; cursor: pointer; color: var(--pkm-accent); font-size: var(--pkm-fs-s); padding: 2px 0; } .dc-add:hover { text-decoration: underline; } .dc-add:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: 2px; } .dc-add[aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
+    .dc-folds { gap: var(--pkm-gap-m); } .dc-also { font-size: var(--pkm-fs-s); } .dc-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; } .dc-path > .codicon { font-size: var(--pkm-fs-m); color: var(--pkm-muted); }
+    .dc-credits { flex-wrap: nowrap; } .dc-credits > input { width: 5.5em; }
+    .dc-known-top { display: grid; gap: var(--pkm-gap-s); padding: var(--pkm-gap-xs) var(--pkm-gap-s) var(--pkm-gap-s); } .dc-none-yet { margin: 0; padding: 4px 12px; }
+    #known-pages { flex: 1; } #known-filter.on { color: var(--pkm-accent); }
+    .dc-tip { position: fixed; z-index: 90; max-width: min(340px, calc(100vw - 12px)); box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); background: var(--pkm-panel); color: var(--pkm-fg); box-shadow: var(--pkm-shadow); font-size: var(--pkm-fs-s); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
+    @container pkm-content (max-width: 420px) { .dc-tree.large .dc-node { padding-inline-start: calc(2px + var(--d) * 12px); } .dc-tree.large .dc-node > .dc-f {  } .dc-in { padding-inline-start: calc(20px + var(--d) * 12px); } }
   </style>
 </head>
 <body>
   <div class="pkm-view">
     <div class="pkm-split" id="split">
       <aside class="pkm-nav" id="nav">
-        <div class="pkm-nav-head"><span id="side-title"></span><span class="pkm-count" id="side-n"></span><button id="choose" class="pkm-btn icon" type="button" hidden><span class="codicon codicon-checklist"></span></button></div>
+        <div class="pkm-nav-head" id="side-head"><span id="side-title"></span><span class="pkm-count" id="side-n"></span><button id="choose" class="pkm-btn icon" type="button" hidden><span class="codicon codicon-checklist"></span></button></div>
         <div class="pkm-selection-bar" id="chosen" hidden><span class="pkm-selection-count"></span><button id="saw-pictures" class="pkm-btn icon" type="button"><span class="codicon codicon-device-camera"></span></button><button id="saw-tasks" class="pkm-btn icon" type="button"><span class="codicon codicon-trash"></span></button><button id="unchoose" class="pkm-btn icon" type="button"><span class="codicon codicon-close"></span></button></div>
-        <div class="pkm-nav-body"><ul class="pkm-tree" id="side"></ul></div>
+        <div class="pkm-nav-body"><ul class="pkm-tree" id="side"></ul>
+          <div id="known-side" hidden>
+            <div class="dc-known-top"><div class="dc-row"><div class="pkm-seg" id="known-pages"><button type="button" data-value="programs"></button><button type="button" data-value="attempts"></button></div><button id="known-filter" class="pkm-btn icon" type="button" hidden><span class="codicon codicon-filter"></span></button></div>
+              <input id="known-find" class="pkm-input" type="search" dir="auto" hidden>
+              </div>
+            <div id="known-list"></div>
+          </div></div>
       </aside>
       <div class="pkm-divider"><button type="button"></button></div>
       <main class="pkm-content" id="main">
@@ -171,18 +202,12 @@
 
         <section class="dc-part" id="apps" data-part="apps" hidden>
         <section id="learn" class="dc-part" hidden>
-          <h3 data-i18n="dc.learn.title"></h3>
-          <p id="learn-text" class="pkm-muted" data-i18n="dc.learn.text"></p>
           <form id="learn-form" class="dc-row">
             <input id="learn-app" class="pkm-input" list="learn-apps" maxlength="80" autocomplete="off" dir="auto"><datalist id="learn-apps"><option value="Paint"><option value="Notepad"><option value="Calculator"></datalist>
-            <select id="learn-limit" class="pkm-select"></select>
+            <label class="dc-row dc-credits"><input id="learn-limit" class="pkm-input" type="number" min="1" max="1000000" step="1" value="100" inputmode="numeric"><span class="pkm-muted" data-i18n="dc.tree.unit"></span></label>
             <button id="learn-own" class="pkm-btn primary" type="submit"></button><button id="with-me" class="pkm-btn" type="button" data-i18n="dc.learn.with" hidden></button>
           </form>
-          <p id="learn-now" role="status" hidden></p>
-          <ul id="learn-list" class="dc-learned" hidden></ul>
-          <div class="dc-row"><button id="learn-stop" class="pkm-btn" type="button" data-i18n="dc.learn.stop" hidden></button><button id="learn-copy" class="pkm-btn" type="button" data-i18n="dc.learn.copy" hidden></button></div>
           <div id="with-me-here" class="dc-part" hidden></div>
-          <div id="learn-manuals" class="dc-items"></div>
         </section>
         <article id="app" class="dc-part"></article></section>
       </main>
@@ -196,6 +221,9 @@
   <script src="room.js"></script>
   <script src="loop.js"></script>
   <script src="show.js"></script>
+  <script src="tip.js"></script>
+  <script src="tree.js"></script>
+  <script src="known.js"></script>
   <script src="learn.js"></script>
   <script src="app.js"></script>
 </body>
