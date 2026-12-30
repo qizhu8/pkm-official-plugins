@@ -12,7 +12,7 @@ import type { DesktopTask } from "./desktop.js";
 import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
-import { follows, measured, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
+import { follows, forgotten, measured, promised, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
 import { ran } from "./made.js";
 import { change1, type Fn, learn, type Manual, manual, prove, setData } from "./store.js";
 import { fill, words, type Lang } from "./text.js";
@@ -37,7 +37,10 @@ export class Loop {
   private readonly from = Date.now();
   /** What was done, for the next time with the same words. */
   private readonly did: Part[] = [];
+  private touched = false;
   private queue: Part[] = [];
+  /** Of the task, but in no part. */
+  private missed: string[] = [];
   /** The run of the Action that is done now. */
   private runs = "";
   readonly log: Array<Record<string, unknown>> = [];
@@ -75,8 +78,15 @@ export class Loop {
         if (came === "stop") throw new Halt(this.w.stopped);
         if (came === "done") { done++; this.did.push(part); } else left.push(part.plan.name);
       }
-      if (!left.length) await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: this.did } });
-      if (!this.task.final) await this.task.end(left.length ? "failed" : "done", left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all }), left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all }));
+      // He had the mouse in between: whether what was done before is still there.
+      if (this.touched) for (const [i, part] of parts.entries()) {
+        if (!this.did.includes(part) || await this.still(part)) continue;
+        this.note("gone", { part: part.plan.name });
+        if (await this.part(part, ids[i]) !== "done") { done--; left.push(part.plan.name); }
+      }
+      if (!left.length && !this.missed.length) await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: this.did } });
+      const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}`;
+      if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
     } catch (error) {
       this.note("ended", { why: (error as Error).message });
       if (this.task.final) return;
@@ -105,11 +115,16 @@ export class Loop {
   private async parts(): Promise<Part[]> {
     const before = (this.m.data.tasks as Record<string, Part[]> | undefined)?.[this.key()];
     if (before?.length) { this.note("as before"); return structuredClone(before); }
-    const ask = () => this.think(splitQuestion(this.o.goal, this.m, this.stage.things, this.paper, words(this.lang).loop.language, { gone: this.gone, fresh: this.gone.length ? this.stage.things.filter(t => !(this.m.data.elements as Thing[]).some(e => e.k === t.k)).slice(0, 30) : [] }), 4000);
+    let missed: string[] = [];
+    const ask = () => this.think(splitQuestion(this.o.goal, missed, this.m, this.stage.things, this.paper, words(this.lang).loop.language, { gone: this.gone, fresh: this.gone.length ? this.stage.things.filter(t => !(this.m.data.elements as Thing[]).some(e => e.k === t.k)).slice(0, 30) : [] }), 4000);
     let r = readParts(await ask(), this.m);
     if (!r.parts.length && !r.cannot.length || r.odd.length) { this.note("odd", { odd: r.odd }); r = readParts(await ask(), this.m); }
     // Not known is not the same as not there: looked at once, with what its buttons open.
     if (r.cannot.length && await this.survey(r.look.slice(0, 4))) { this.note("looked again", { cannot: r.cannot }); r = readParts(await ask(), this.m); }
+    // Whether it is this task at all: a program compares the numbers and words.
+    missed = forgotten(this.o.goal, r.parts);
+    if (missed.length && !r.cannot.length) { this.note("left out", { missed }); const other = readParts(await ask(), this.m), still = forgotten(this.o.goal, other.parts); if (other.parts.length && !other.odd.length && !other.cannot.length && still.length <= missed.length) [r, missed] = [other, still]; }
+    this.missed = missed;
     if (r.cannot.length) throw new Error(fill(this.w.cannot, { what: r.cannot.join(", ") }));
     if (!r.parts.length || r.odd.length) throw new Error(this.w.noPlan);
     return r.parts;
@@ -121,6 +136,8 @@ export class Loop {
     const fns = follows(part, this.m), f = fns[0];
     return f ? { how: f.by === "you" ? "shown" : "manual", name: `${this.title} › ${fns.map(x => this.nameOf(x)).join(" + ")}`, ref: { app: this.m.app, function: f.id } } : { how: "hand", why: this.w.notKnown };
   }
+  /** A group, never the number of a control. */
+  private areaOf(a: string) { return /^k\d+$/.test(a) ? this.stage.things.find(t => t.k === a)?.name || "Other" : /[A-Za-z\u3400-\u9fff]/.test(a) ? a : "Other"; }
   private nameOf(f: Fn) { return this.lang !== "en" && f.labels[0] || f.name; }
 
   // ---- one part ----
@@ -146,7 +163,7 @@ export class Loop {
       this.note("tried", { part: part.plan.name, steps: part.plan.steps, check: part.plan.check, ...came });
       if (came.yes) break;
       if (part.way && !came.kind) await this.ran(part, false, 0);
-      if (came.kind === "hand") { if (++hands > HANDS || !(await this.task.myTurn())) return "stop"; trail.turn(id, this.w.goesOn); continue; }
+      if (came.kind === "hand") { this.touched = true; if (++hands > HANDS || !(await this.task.myTurn())) return "stop"; trail.turn(id, this.w.goesOn); continue; }
       if (came.kind === "between" && ++between <= BETWEEN) { trail.turn(id, fill(this.w.closed, { what: came.why ?? "" })); continue; }
       failed.push({ plan: part.plan, tried: { verdict: "not-seen", saw: came.saw, why: came.why, before: came.before, back: "", ms: 0, seen: came.seen } });
       try {
@@ -172,10 +189,16 @@ export class Loop {
     trail.end(id, { state: "done", saw: this.sawWords(part.plan, came.saw), nano: this.spent - nano });
     return "done";
   }
+  private async still(part: Part): Promise<boolean> {
+    if (!("ink" in part.plan.check || "text" in part.plan.check)) return true;
+    const r = await this.stage.is({ ...part.plan, steps: part.aim.length ? part.aim : part.plan.steps }, { texts: [] }), m = r.measured as { on?: number; of?: number } | undefined;
+    // Other parts lie beside it now: only its own places count.
+    return r.yes || !!m?.of && (m.on ?? 0) >= m.of * .8;
+  }
   /** How well an Action does, from its runs: the better one comes first the next time. */
   private async ran(part: Part, ok: boolean, ms: number) { const f = this.m.functions.find(x => x.does?.some(w => w.name === part.way)); if (f) this.m = await change1(this.ctx, this.o.app, f.id, f => { f.does = ran(f.does ?? [], part.way!, ok, ms); }); }
   /** What must be seen stays what the task wanted: a new way may name another place, but no weaker check. */
-  private goalOf(was: Plan, next: Plan): Plan["check"] { return ("ink" in was.check && !("ink" in next.check && /^(line|rectangle|ellipse)$/.test(next.check.ink)) || "text" in was.check) ? was.check : measured(next.check); }
+  private goalOf(was: Plan, next: Plan): Plan["check"] { return ("ink" in was.check && !("ink" in next.check && /^(line|rectangle|ellipse)$/.test(next.check.ink)) || "text" in was.check) ? was.check : promised(was.name, measured(next.check)); }
   private sawWords(plan: Plan, saw: string) { const c = plan.check; return "text" in c || "opens" in c ? saw : this.stage.checkWords(c); }
 
   private async once(plan: Plan, aim: Step[]): Promise<Came> {
@@ -301,7 +324,7 @@ export class Loop {
     if (twin) part.use = [twin.id];
     if (!fns.length && !named.length && !twin) {
       // Worked out, and it worked: from now on the manual has it.
-      const f = { name: part.learn?.name ?? part.plan.name, area: part.learn?.area ?? part.plan.area, ...(part.learn?.zh ? { labels: [part.learn.zh] } : {}), sentence: part.learn?.does || part.plan.expect || part.plan.name, steps: stage.words(part.plan.steps), check: stage.checkWords(part.plan.check), machine: { plan: part.plan }, sources: [`task: ${clean(this.o.goal, 120)}`], by: "pkm" as const, task: this.task.id };
+      const f = { name: part.learn?.name ?? part.plan.name, area: this.areaOf(part.learn?.area ?? part.plan.area), ...(part.learn?.zh ? { labels: [part.learn.zh] } : {}), sentence: part.learn?.does || part.plan.expect || part.plan.name, steps: stage.words(part.plan.steps), check: stage.checkWords(part.plan.check), machine: { plan: part.plan }, sources: [`task: ${clean(this.o.goal, 120)}`], by: "pkm" as const, task: this.task.id };
       this.m = await learn(ctx, app, { functions: [f] });
       const made = this.m.functions.at(-1)!;
       changes.push({ id: randomUUID(), at: Date.now(), what: "added", app: this.m.app, appName: this.title, function: { id: made.id, name: this.nameOf(made) }, differences: [], because });

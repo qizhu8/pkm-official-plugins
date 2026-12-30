@@ -2,6 +2,7 @@
 // program itself (its paper, its text), never from what the task says.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { forgotten, promised } from "../dist/index.js";
 import { setup, skip } from "./support/session.mjs";
 
 const USER = { actor: "user:local", userAction: true }, say = functions => ({ text: JSON.stringify({ about: "A program to draw.", functions }) });
@@ -13,7 +14,7 @@ const MANUAL = m => { const k = n => key(m, n); return say([
 const red = (k, name, a, b) => ({ name, use: ["colour/draw-in-red"], area: "Colour", steps: [{ press: k("Pencil") }, { press: k("Red") }, drag(a, b)], check: { ink: "line", colour: "red" } });
 const TWO = m => { const k = n => key(m, n); return say([red(k, "Draw the upper line", [.1, .2], [.7, .2]), red(k, "Draw the lower line", [.1, .7], [.7, .7])]); };
 
-async function learned(t, script, { credits = 20, lang, usage, goal = "two red lines", change, during } = {}) {
+async function learned(t, script, { credits = 20, lang, usage, scene = {}, goal = "two red lines", change, during } = {}) {
   let first = true;
   const env = await setup(t, [m => first ? (first = false, MANUAL(m)) : assert.fail(), ...script], { usage, lang }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   await call("learn.start", { app: "Paint", limit: 100 });
@@ -22,7 +23,7 @@ async function learned(t, script, { credits = 20, lang, usage, goal = "two red l
   for (let s; !["done", "failed", "stopped"].includes(s); await new Promise(r => setTimeout(r, 30))) s = (await call("learn.get")).session.state;
   const again = async (what = goal, how = change, act = during) => {
     const { taskId } = await call("loop.start", { app: "Paint", goal: what, credits });
-    await env.helper().request("sim.scene", { show: "basics" });
+    await env.helper().request("sim.scene", { show: "basics", ...scene });
     if (how) await env.helper().request("sim.scene", { show: "paint-changes", ...how });
     await env.click("grant", "allow");
     const acted = act?.({ ...env, call, taskId });
@@ -125,4 +126,22 @@ test("values that do not fit an Action are asked for once more, and never carrie
   const e = await learned(t, [() => parts([{ name: "A line", do: "colour/draw-in-red", at: [[[.1, .2], [7, .2]]] }]), () => parts([{ name: "A line", do: "nobody/knows", at: [] }]), () => assert.fail("not a third time")], { goal: "one line" });
   assert.deepEqual([e.r.state, e.r.result.summary], ["failed", "The model gave no parts that could be carried out."]);
   assert.deepEqual((await e.ink(BOTH)).filter(c => c !== "255,255,255"), []);
+});
+
+test("what a part says it does is what is checked, and what the task names must be in a part", () => {
+  const ink = (ink, colour) => ({ ink, ...(colour ? { colour } : {}) });
+  assert.deepEqual([promised("Black oval", ink("ellipse")), promised("画一个黑色椭圆", ink("drag")), promised("Draw a straight line", ink("drag")), promised("A red square with a black edge", ink("rectangle")), promised("Blue line", ink("line", "blue")), promised("Black text", { text: "x" })],
+    [ink("ellipse", "black"), ink("ellipse", "black"), ink("line"), ink("rectangle"), ink("line", "blue"), { text: "x" }]);
+  const part = (steps, name = "x") => ({ plan: { name, steps }, aim: [], use: [] }), g = "a line from 20 % across and 92 % down to 4.5 % and 7 %";
+  assert.deepEqual(forgotten(g, [part([{ drag: [[.2, .92], [.045, .07]] }])]), []);
+  assert.deepEqual(forgotten(g, [part([{ drag: [[.2, .85], [.045, .07]] }])]), ["92"]);
+  assert.deepEqual(forgotten("Write “Room 214, second floor” and then “8:42”", [part([{ type: "Room 214, second floor\n8:42" }])]), []);
+  assert.deepEqual(forgotten("写“你好，世界”", [part([{ type: "你好世界" }])]), ["你好，世界"]);
+});
+test("a colour that was left from before is no success; a number that was changed is asked for again", { skip, timeout: 90_000 }, async t => {
+  const goal = "a black line from 10 % across and 20 % down to 70 % across and 20 % down";
+  const e = await learned(t, [m => parts([{ name: "Black line", do: "draw/draw-a-free-line", at: [[[.1, .3], [.7, .3]]] }]), m => { assert.match(JSON.stringify(m), /left out or changed: 20/); return parts([{ name: "Black line", do: "draw/draw-a-free-line", at: [[[.1, .2], [.7, .2]]] }]); },
+    m => { assert.match(JSON.stringify(m), /not black/); return say([{ name: "Black line", area: "Draw", steps: [{ press: key(m, "Black") }, { press: key(m, "Pencil") }, drag([.1, .2], [.7, .2])], check: { ink: "line", colour: "black" } }]); }], { goal, scene: { colour: "Red" } });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual([...new Set(await e.ink(BOTH.slice(0, 3)))], ["0,0,0"]);
 });

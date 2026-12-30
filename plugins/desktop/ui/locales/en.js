@@ -2,8 +2,7 @@ PKM.i18n.register("en", {
   "dc.answer": "Answer in Needs You",
   "dc.ask.placeholder": "What shall I do on this computer?",
   "dc.ask.start": "Start",
-  "dc.ask.note": "PKM asks for your permission first.",
-  "dc.bad.screens": "A click or a point did not arrive exactly where it should.",
+    "dc.bad.screens": "A click or a point did not arrive exactly where it should.",
   "dc.bad.across": "Something was lost on the way.",
   "dc.bad.text": "Characters were lost.",
   "dc.bad.clicks": "Some buttons or keys did not arrive as they should.",
@@ -354,5 +353,5 @@ PKM.i18n.register("en", {
   "dc.what.own": "Take a picture of anything on your screen. PKM draws it beside the original: as dots, as outlines that are filled, or as a pencil sketch. It is gone when you close the window, unless you click Keep.",
   "dc.what.pops": "Figures pop up, shorter each time, until PKM misses more than half of them.",
   "dc.what.packet": "Messages come in. PKM opens the red packet at once and touches nothing else.",
-  "dc.loop.title": "With a User manual", "dc.loop.what": "What shall PKM do in this program?", "dc.loop.app": "Program", "dc.loop.note": "PKM shows the steps first in the bar on your screen, checks each one and corrects the manual when it is wrong. Nothing is saved, sent or deleted."
+  "dc.loop.none": "Without a manual", "dc.loop.with": "Manual: {name}", "dc.loop.app": "User manual", "dc.loop.credits": "{n} credits"
 });

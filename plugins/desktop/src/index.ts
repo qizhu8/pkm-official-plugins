@@ -1105,8 +1105,9 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
+export { forgotten, promised } from "./split.js";
 export { counts, Trail } from "./trail.js";
-export { stepsOf as trailSteps, summary } from "./bar.js";
+export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
