@@ -92,6 +92,9 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
         "sim.paper" => Ok(json!(lock(&shared.desktop).as_sim().and_then(|s| s.basics.as_ref()).map(|b| p["at"].as_array().into_iter().flatten().map(|q| b.at(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0), p["near"].as_i64().unwrap_or(4) as i32)).collect::<Vec<_>>()))),
+        // What is on the paper of the drawing program nobody knows, as so many fields.
+        "sim.atelier" if p["size"] == true => Ok(json!({ "board": lock(&shared.desktop).as_sim().and_then(|s| s.easel.as_ref()).map(|e| [e.board.width, e.board.height]) })),
+        "sim.atelier" => Ok(json!(lock(&shared.desktop).as_sim().map(|s| s.atelier(p["across"].as_u64().unwrap_or(16) as usize, p["down"].as_u64().unwrap_or(12) as usize)))),
         "sim.ink" => Ok(shared.overlay.inks()),
         "sim.fault" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -292,6 +295,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.marked.push(p["app"].as_str().unwrap_or("chrome.exe").into());
             }
         }
+        "atelier" => return Ok(json!({ "names": sim.show_atelier(p["seed"].as_u64().unwrap_or(1)) })),
         "over" => sim.show_over(),
         "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
         "slow" => {

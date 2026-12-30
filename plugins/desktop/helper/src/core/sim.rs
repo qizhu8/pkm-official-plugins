@@ -642,6 +642,9 @@ impl Desktop for SimDesktop {
             }
         }
         if let Some(e) = &self.easel {
+            for (r, t) in &e.tools {
+                if let super::easel::Tool::Colour(c) = t { paint(*r, e.palette[*c]) }
+            }
             for (k, c) in e.paper.iter().enumerate() {
                 paint(Rect { x: e.board.x + k as i32 % e.board.width, y: e.board.y + k as i32 / e.board.width, width: 1, height: 1 }, *c);
             }

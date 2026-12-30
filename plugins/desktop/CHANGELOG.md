@@ -1,8 +1,7 @@
 # Changelog
 
-## 0.7.0-beta.21
+## 0.7.0-beta.22
 
-<<<<<<< HEAD
 - **A task with a User manual.** Choose *Manual: Paint* beside *Start* and say what you want. PKM divides it into parts you see, takes what the manual has proven, and a program checks each part
   before the next one. A part that did not come out is taken back and tried another way, at most twice; then PKM asks you. A button with another name is found again and the manual is corrected.
   At most 20 credits and 10 minutes, and nothing is saved, sent or deleted.
@@ -11,13 +10,14 @@
 - **The bar on your screen says how each step is done**: by an Action, from the manual, worked out, or shown by you; how far it is, and when a manual was corrected. Its one question is answered there.
 - The page has one line for each step. A click shows the rest.
 - What you name in the task (a colour, a shape, a number, words in quotation marks) is what is checked. If a number of yours is in none of the parts, PKM says so and does not call it done.
-=======
+
+## 0.7.0-beta.21
+
 - **Learning a program tries each function once.** PKM looks at the paper before and after, and what is new is the result: a line, a rectangle, its size, colour and thickness. It no longer draws
   everything three times.
 - **Shapes come out as shapes.** In the real Paint, PKM took the paper for 3 pixels high, so that every rectangle became a flat line at the top. It measures the paper rightly now, and draws
   shapes straight from corner to corner, holding at both ends.
 - Before each try, tool, colour and size are as at the beginning.
->>>>>>> work/lab-release
 
 ## 0.7.0-beta.20
 

@@ -61,6 +61,8 @@ impl Takes {
 pub trait Studio {
     /// `None`: it makes any palette and any pens. Else all it has, whatever is wished.
     fn has(&self) -> Option<Tools>;
+    /// How broad its pens are was measured now.
+    fn knows(&mut self, _: &Tools) {}
     /// How it takes strokes, if that is known.
     fn takes(&self) -> Option<Takes> {
         None
@@ -340,6 +342,49 @@ impl Painting<'_> {
         Ok(count)
     }
 
+    /// How broad each pen is that nobody knows yet: a line with it, and a look at the line. That place is covered afterwards. One that draws nothing is left out.
+    fn measures(&mut self, has: &mut Tools) -> Is<()> {
+        if has.pens.iter().all(|p| p.0 > 0) {
+            return Ok(());
+        }
+        let (mut colour, mut row) = (usize::MAX, 0);
+        let pens = std::mem::take(&mut has.pens);
+        for (width, clicks) in pens {
+            if width > 0 {
+                has.pens.push((width, clicks));
+                continue;
+            }
+            for c in &clicks {
+                self.send(vec![vec![[c.at.x, c.at.y]]], [0; 3])?;
+                (self.sleep)(c.wait.max(150));
+            }
+            // Room for a broad one, each on its own strip, and what is far from the colour there.
+            let high = (self.at.height / 6).clamp(24, 120);
+            let strip = Rect { x: self.at.x + self.at.width / 4, y: self.at.y + (row % 5) * high + high / 4, width: (self.at.width / 3).max(20), height: high };
+            row += 1;
+            let was = self.look(strip)?;
+            let there = was.px[was.px.len() / 2];
+            let far = (0..has.colours.len()).max_by_key(|i| has.colours[*i].0.iter().zip(there).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>()).unwrap_or(0);
+            if far != colour {
+                for c in has.colours[far].1.clone() {
+                    self.send(vec![vec![[c.at.x, c.at.y]]], [0; 3])?;
+                    (self.sleep)(c.wait.max(150));
+                }
+                colour = far;
+            }
+            let y = strip.y + high / 2;
+            self.send(vec![vec![[strip.x + 4, y], [strip.x + strip.width / 2, y], [strip.x + strip.width - 4, y]]], [8000; 3])?;
+            (self.sleep)(120);
+            let is = self.look(strip)?;
+            let mut wide: Vec<i32> = [3, 4, 5].iter().map(|k| { let x = is.w * k / 8; (0..is.h).filter(|y| is.px[y * is.w + x].iter().zip(was.px[y * is.w + x]).any(|(a, b)| a.abs_diff(b) > 60)).count() as i32 }).collect();
+            wide.sort_unstable();
+            if wide[1] > 0 && !has.pens.iter().any(|p| p.0 == wide[1]) {
+                has.pens.push((wide[1], clicks));
+            }
+        }
+        if has.pens.is_empty() { Err(End::Broken("tools: a line that was drawn is not seen on the paper: the tool that is chosen does not draw".into())) } else { Ok(()) }
+    }
+
     /// `way`: dots, outlines or sketch; `goes_on`: what is there stays, and only what is still off is drawn. What came of it, measured on the screen.
     pub fn draw(&mut self, studio: &mut dyn Studio, way: &str, pic: &Pic, seconds: u64, goes_on: bool) -> Is<Value> {
         let now = self.now;
@@ -348,7 +393,11 @@ impl Painting<'_> {
         let end = from + seconds * 1000 - 500;
         let part = |of: f64| from + ((end - from) as f64 * of) as u64;
         let most = |rate: f64| (rate * end.saturating_sub(now()) as f64 / 1000.0 * 0.9) as usize;
-        let has = studio.has();
+        let mut has = studio.has();
+        if let Some(h) = &mut has {
+            self.measures(h)?;
+            studio.knows(h);
+        }
         let rate = self.pace()?;
         let mut count = 0;
         let mut planned = None;
