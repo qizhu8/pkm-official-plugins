@@ -477,7 +477,7 @@ export class Recorder {
     if (this.late?.rec.id === id) this.late = null;
     return { deleted: true };
   }
-  /** What a value is called, and whether it is another one each time. */
+  /** What a value is called, and whether it is different each time. */
   input(id: unknown, was: unknown, p: { name?: unknown; ask?: unknown; value?: unknown }) {
     return this.edit(id, rec => {
       if (!derive(rec).params.some(x => x.was === was)) throw fail("NOT_FOUND", "no such value");

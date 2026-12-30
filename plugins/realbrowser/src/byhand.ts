@@ -15,7 +15,7 @@ import { AsyncResource } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { standing } from "./alive.js";
-import { written } from "./kept.js";
+import { written, signInsWritten } from "./kept.js";
 import type { Identity } from "./model.js";
 import type { Bridge } from "./proxy.js";
 
@@ -168,10 +168,10 @@ export class ByHand {
    * Closed by asking it to, never by force. `again`: it will be opened with the same pages, so they have to be written down first.
    * True: its windows were closed one after another, so by its own file only the last of them would come back.
    */
-  async close(identity: string, again = false, before?: () => void): Promise<boolean> {
+  async close(identity: string, again = false, before?: () => void, wait?: () => void): Promise<boolean> {
     const h = this.open.get(identity), profile = this.profiles.get(identity);
     if (!h || !profile) return false;
-    if (again) await written(profile);
+    if (again) { await written(profile); await signInsWritten(profile, wait); }
     before?.();
     const no = () => fail("The browser is still open: perhaps a page asks whether you want to leave it. Close the window yourself, then try again.", "STILL_OPEN");
     const pid = inUse(profile)?.pid ?? h.pid;

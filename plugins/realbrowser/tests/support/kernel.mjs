@@ -56,7 +56,7 @@ export function rpc(readable, writable) {
 export async function startKernel(root, extra = [], env = {}) {
   fs.mkdirSync(root, { recursive: true });
   const child = spawn(kernelBin, ["--root", root, "--plugin-host", pluginHost, "--node", process.execPath, "--test-mode", ...extra],
-    { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, PKM_SECRETS_BACKEND: "file", ...env } });
+    { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, PKM_SECRETS_BACKEND: "file", PKM_REALBROWSER_CROWDED: "0", ...env } });
   let stderr = "";
   child.stderr.on("data", d => { stderr += d; if (stderr.length > 200_000) stderr = stderr.slice(-100_000); });
   let exit = null;

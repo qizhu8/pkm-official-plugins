@@ -7,6 +7,7 @@
  * The file is a log of commands (components/sessions in Chromium): a closed window is a line at its end, and what was before is still there.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export interface Page { url: string; active?: boolean }
@@ -85,6 +86,30 @@ export function openNow(profile: string): PageWindow[] | null {
 export async function written(profile: string, quietMs = 3000, mostMs = 25_000): Promise<void> {
   const look = () => { try { const [f] = files(profile); return f ? `${f} ${fs.statSync(f).size}` : ""; } catch { return ""; } };
   for (let was = look(), since = Date.now(), end = since + mostMs; Date.now() - since < quietMs && Date.now() < end;) { await new Promise(r => setTimeout(r, 100)); const now = look(); if (now !== was) { was = now; since = Date.now(); } }
+}
+
+/** A browser writes its cookies down at most this long after they changed. */
+const COOKIES_MS = 30_000, SURE_MS = 2500;
+const at = (file: string) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
+/** Whether this computer is so busy that a program that ends may be cut off in its last write: little is idle, or what should happen now happens late. */
+async function crowded(): Promise<boolean> {
+  const sum = () => os.cpus().reduce((n, c) => [n[0] + c.times.idle, n[1] + Object.values(c.times).reduce((x, y) => x + y, 0)], [0, 0]), before = sum();
+  let late = 0;
+  for (let i = 0; i < 20; i++) { const t = performance.now(); await new Promise(r => setTimeout(r, 15)); late += performance.now() - t - 15; }
+  const now = sum(), all = now[1] - before[1];
+  return late / 20 > 6 || all > 0 && (now[0] - before[0]) / all < .4;
+}
+/**
+ * Before a browser is ended to be opened again: a sign-in of the last half minute can still be only in its memory. When it ends it writes that down, and on a
+ * computer with time to spare it always gets there (104 of 104). On a busy one the program that writes can be cut off in the middle, and the sign-in is gone
+ * (3 of 90): then its own next write is waited for. `wait`: said before that. PKM_REALBROWSER_CROWDED=1/0 decides it for a test.
+ */
+export async function signInsWritten(profile: string, wait: () => void = () => undefined, busy: () => Promise<boolean> = crowded): Promise<void> {
+  const cookies = () => Math.max(...["Default/Network/Cookies", "Default/Cookies"].map(f => at(path.join(profile, f)))), changed = Math.max(0, ...files(profile).map(at));
+  const safe = () => Date.now() - changed > COOKIES_MS + SURE_MS || cookies() > changed + SURE_MS;
+  if (safe() || process.env.PKM_REALBROWSER_CROWDED === "0" || process.env.PKM_REALBROWSER_CROWDED !== "1" && !await busy()) return;
+  wait();
+  while (!safe()) await new Promise(r => setTimeout(r, 200));
 }
 
 /**

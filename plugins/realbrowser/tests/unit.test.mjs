@@ -774,3 +774,18 @@ test("a browser that ended but was not collected by the system yet does not hold
   fs.symlinkSync(`${os.hostname()}-${parent.pid}`, lock);
   assert.deepEqual(inUse(profile), { pid: parent.pid });
 });
+
+test("a sign-in of the last half minute: written down before the browser is ended on a busy computer, at once on a calm one", { timeout: 20_000 }, async t => {
+  const { signInsWritten } = await load("kept"), profile = scratch(t), sessions = path.join(profile, "Default/Sessions"), cookies = path.join(profile, "Default/Network/Cookies");
+  fs.mkdirSync(sessions, { recursive: true }); fs.mkdirSync(path.dirname(cookies), { recursive: true });
+  const now = Date.now() / 1000, age = (file, seconds) => { fs.writeFileSync(file, "x"); fs.utimesSync(file, now - seconds, now - seconds); };
+  const took = async busy => { let said = 0; const at = Date.now(); await signInsWritten(profile, () => said++, async () => busy); return [said, Date.now() - at]; };
+  age(path.join(sessions, "Session_1"), 5); age(cookies, 60);
+  assert.deepEqual((await took(false))[0], 0);
+  // Written while it waits: then it goes on.
+  setTimeout(() => fs.writeFileSync(cookies, "y"), 900);
+  const [said, ms] = await took(true);
+  assert.ok(said === 1 && ms >= 700 && ms < 3000, `${said} ${ms}`);
+  age(path.join(sessions, "Session_1"), 40); age(cookies, 60);
+  assert.deepEqual((await took(true))[0], 0, "everything is written by now");
+});

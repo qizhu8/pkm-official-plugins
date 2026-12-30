@@ -1,5 +1,5 @@
 /**
- * A recording as a Recipe of PKM (pkm.automation/v1): one step that does what he showed, with what is another one each time as its inputs. The Recipe carries
+ * A recording as a Recipe of PKM (pkm.automation/v1): one step that does what he showed, with what is different each time as its inputs. The Recipe carries
  * everything itself, so it can be renamed, copied, have older versions and be read: each step is a sentence, with what PKM needs for it beside. No picture and
  * nothing secret goes into it. Pure: no browser, no files.
  */

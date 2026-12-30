@@ -55,7 +55,7 @@ export interface Step {
 }
 /** A sentence said meanwhile. `step`: the one it stands nearest to, or the one the user chose (`chosen`; null: to none). */
 export interface Note { id: string; from: number; to: number; text: string; step?: string; chosen?: true }
-/** `was`: what it is called without his own name for it; `ask`: it is another one each time. */
+/** `was`: what it is called without his own name for it; `ask`: it is different each time. */
 export interface Param { key: string; was?: string; ask?: boolean; example: string; from: "typed" | "chosen" | "row" | "address" | "file"; secret?: true; steps: string[] }
 export type Why = "you" | "sign-in" | "code" | "payment" | "check" | "hidden";
 export interface Pause { from: number; to?: number; why: Why }
@@ -64,7 +64,7 @@ export interface Recording {
   size: { width: number; height: number; dpr: number }; startedAt: number; endedAt?: number; ended?: string;
   tabs: Array<{ key: string; url: string; opened: "before" | "step" | "user" }>;
   pauses: Pause[]; steps: Step[]; notes: Note[];
-  /** What he said about the values, by the name each was given first: his own name for it, whether it is another one each time, and what it is when not. */
+  /** What he said about the values, by the name each was given first: his own name for it, whether it is different each time, and what it is when not. */
   inputs?: Record<string, { name?: string; ask?: boolean; value?: string }>;
   /** It was repeated to its end with these changed (their names only). */ tried?: { at: number; changed: string[] };
   /** The Recipe that was made of it. */ recipe?: { name: string; at: number; /** Something was changed since. */ old?: true };
@@ -97,7 +97,7 @@ const SECRET_QUERY = /^(code|state|nonce|sig|se|sp|sv|sr|session\w*|\w*token\w*|
 const RANDOM = /^eyJ[\w-]+\.|^[A-Za-z0-9+/_=-]{48,}$/;
 const ID = /^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|\d{2,}|(?=[^]*\d)[0-9a-f]{8,}|(?=[^]*\d)(?=[^]*[a-z])[\w.~-]{6,})$/i;
 const decode = (t: string) => { try { return decodeURIComponent(t); } catch { return t; } };
-/** Between braces what is another one each time. */
+/** Between braces what is different each time. */
 export const slot = (key: string) => `{{${key}}}`;
 const SLOT = /\{\{([^{}]+)\}\}/g;
 
@@ -125,7 +125,7 @@ function parts(url: string, each: (value: string, name: string) => string): stri
   const hash = (t: string) => { const [route, q] = t.split("?"); return path(route) + (q ? `?${query(q)}` : ""); };
   return u[1] + path(u[2]) + (u[3] ? `?${query(u[3].slice(1))}` : "") + (u[4] ? `#${hash(u[4].slice(1))}` : "");
 }
-/** Whether this address is the one meant; what is another one each time may be anything. */
+/** Whether this address is the one meant; what is different each time may be anything. */
 export function sameUrl(pattern: string, url: string): boolean {
   const cut = (t: string) => t.replace(/\/+(?=$|[?#])/g, ""), [a, b] = [cut(pattern).split(/[?#]/), cut(parts(safeUrl(url), v => v)).split(/[?#]/)];
   const one = (p: string) => new RegExp(`^${p.split(SLOT).map((x, i) => i % 2 ? "[^/?#]+" : x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("")}$`, "i");

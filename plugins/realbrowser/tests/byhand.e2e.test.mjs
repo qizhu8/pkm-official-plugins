@@ -30,7 +30,7 @@ async function setup(t) {
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   atEnd(t, () => { server.closeAllConnections(); server.close(); });
-  const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, DISPLAY: display, PKM_REALBROWSER_EYE: path.join(import.meta.dirname, "fixtures/eye.mjs"), PKM_TEST_EYE: path.join(scratch, "eye") });
+  const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, DISPLAY: display, PKM_REALBROWSER_CROWDED: process.env.PKM_REALBROWSER_CROWDED, PKM_REALBROWSER_EYE: path.join(import.meta.dirname, "fixtures/eye.mjs"), PKM_TEST_EYE: path.join(scratch, "eye") });
   atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 40_000 });
@@ -79,7 +79,7 @@ test("agents cannot see or use it; let in by his yes they get the same pages, an
   assert.match(JSON.stringify(ask.detail), /closes and opens again with the same pages/);
   assert.ok(await p.mine(), "nothing changes before he said yes");
   await p.k.call("approvals.decide", { id: ask.id, decision: "approve" });
-  const w = await until(async () => (await p.rb("state")).windows[0], "the window with control");
+  const w = await until(async () => (await p.rb("state")).windows[0], "the window with control", 60_000);
   assert.deepEqual(await p.told("/a"), ["/told/a?control=true&kept=true"], "the same page, and still signed in");
   assert.equal(await p.mine(), null);
   const tab = await until(async () => (await p.agent("windows")).windows[0]?.tabs?.find?.(x => x.url === `${p.url}/a`), "the agent sees it");
@@ -126,7 +126,7 @@ test("the eye at a browser by hand only: it is there with it, in his language, a
   await noEye();
   assert.equal(await p.mine(), null);
   // The eye in the browser's own frame leads back.
-  await until(async () => (await p.rb("state")).windows[0], "with control");
+  await until(async () => (await p.rb("state")).windows[0], "with control", 60_000);
   await p.rb("byhand", { identity: p.id }); await p.told("/a"); await count("open", 3);
   await p.rb("close", { identity: p.id }); await noEye();
 });

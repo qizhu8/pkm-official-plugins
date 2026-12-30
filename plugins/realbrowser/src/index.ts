@@ -29,7 +29,7 @@ import { answerCookies, isAnswer, type Answered } from "./consent.js";
 import { ByHand, byHandOnly, clearLeft, goesBack, inUse } from "./byhand.js";
 import { Eyes } from "./eye.js";
 import { MODES, modes, speak } from "./modes.js";
-import { afterClosing, missing, openNow, PageBook, pagesOf as pagesIn, type PageWindow } from "./kept.js";
+import { afterClosing, missing, openNow, PageBook, signInsWritten, pagesOf as pagesIn, type PageWindow } from "./kept.js";
 import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
@@ -224,7 +224,7 @@ function identitySummary(ctx: PluginContext, i: Identity) {
   const program = programOf(ctx.dataDir, i), usable = (() => { try { return opener(ctx, i); } catch { return null; } })(), shown = usable ?? program;
   const mine = hand.get(i.id);
   const kept = book.get(i.id), pages = kept && (kept.missing?.length || kept.missing === null && Date.now() - kept.at > 25_000) ? { count: pagesIn(kept.windows).length, missing: kept.missing?.length ?? null, to: kept.to } : null;
-  return { ...i, pages, careful: careful(i), eyeOld: !!w?.label.frame?.older, byHand: mine ? { since: mine.since, program: mine.program } : null, usedBy: apps.ownerOf(i.id), opensWith: usable?.name ?? null, note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
+  return { ...i, pages, saving: saving.has(i.id), careful: careful(i), eyeOld: !!w?.label.frame?.older, byHand: mine ? { since: mine.since, program: mine.program } : null, usedBy: apps.ownerOf(i.id), opensWith: usable?.name ?? null, note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
     // The program (its path for the details), whether it signs in by itself, the account it is signed in with, and whether switching leaves sign-ins behind.
     program: { id: shown.id, name: shown.name, path: shown.path, signsIn: signsInByItself(shown.id) }, account: accountOf(store.profileDir(i.id, shown.id)),
     profiles: programs(ctx.dataDir).map(p => p.id).filter(p => used(store.profileDir(i.id, p)) && (i.profileOf || p === shown.id)),
@@ -482,6 +482,8 @@ async function openByHand(ctx: PluginContext, id: string, o: { restore?: boolean
   const password = identity.proxy ? await getPassword(ctx, id) : undefined, bridge = identity.proxy ? await detached.runInAsyncScope(() => startBridge(identity.proxy!, async () => password, m => ctx.log.warn(m))) : null;
   return hand.start(identity, { path: file, name }, profile, { ...o, bridge, passwordStore: passwordStore(false) });
 }
+/** Browsers that write down his last sign-ins before they open again. */
+const saving = new Set<string>();
 /** From a window that agents could use to one that is his alone, with the same pages. No agent has access to it afterwards. */
 /** It is not broken off: an update waits until the pages are there. */
 async function again<T>(fn: () => Promise<T>): Promise<T> { reopening++; work.look(); try { return await fn(); } finally { reopening--; work.look(); } }
@@ -512,6 +514,7 @@ async function goByHand(ctx: PluginContext, id: string) {
     // The browser keeps its tab groups with its pages: none that speaks of agents may come back.
     for (const tab of control.hiddenTabs(w.id)) control.hide(w.id, tab, false);
     await w.label.changed().catch(() => undefined);
+    await signInsWritten(prepared(ctx, id).profile, () => saving.add(id)).finally(() => saving.delete(id));
     await w.close();
     reopen.delete(id);
     await wroteAll(prepared(ctx, id).profile);
@@ -562,7 +565,7 @@ async function compareControlled(w: BrowserWindow, was: PageWindow[] | null) {
 async function goControlled(ctx: PluginContext, id: string, by: string) {
   if (!hand.get(id)) return null;
   if (store.get(id).burn) throw fail("Closing this browser deletes it, so it cannot open again. Close it yourself first.", "INVALID_ARGUMENT");
-  const profile = hand.profileOf(id)!, early: Array<PageWindow[] | null> = [], oneByOne = await hand.close(id, true, () => early.push(openNow(profile)));
+  const profile = hand.profileOf(id)!, early: Array<PageWindow[] | null> = [], oneByOne = await hand.close(id, true, () => early.push(openNow(profile)), () => saving.add(id)).finally(() => saving.delete(id));
   let was = afterClosing(profile, store.folder(id), oneByOne);
   // Where its file could be read before: nothing that stood there may be missing in what it left behind.
   for (const list of early) if (list && (!was || missing(pagesIn(list), pagesIn(was)).length)) { const more = was ? missing(pagesIn(list), pagesIn(was)) : null; was = more ? [...was!, { pages: more.map(url => ({ url })) }] : list; }

@@ -191,7 +191,7 @@ His clicks: 150 when each page asks him, 28 with the list (one to open and one i
   says at which step and why, and he chooses: try again from there, or do it himself and go on. What submits, sends, buys or deletes is asked each time, also by its words alone
   (*Create*, *Save*, *Deploy*), whatever the recording says.
 
-- **What changes each time** is found by the program: what he typed, chose, or picked in a list by its name. He ticks which of these are really another one each time, gives them his own names,
+- **What changes each time** is found by the program: what he typed, chose, or picked in a list by its name. He ticks which of these are really different each time, gives them his own names,
   and sets what the others always are. Ids in addresses follow from the rest and are not asked.
 - **A Recipe with one click** (*Keep as a Recipe*, `src/recipe.ts`): a private Recipe of PKM's Automation (`automations/<name>/automation.json`) with one step, `repeat_shown_steps`, whose steps are sentences
   he can read, with the machine's part beside each. It carries everything itself: no picture, no secret. My steps says whether it was already repeated with another value. Kept again after a change, it is the

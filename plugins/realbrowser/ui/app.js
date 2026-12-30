@@ -61,6 +61,8 @@
   const countryOptions = (select, value) => select.replaceChildren(option("", t("rb.pretend.none"), value ?? ""),
     ...[...state.countries].sort((a, b) => countryName(a.code).localeCompare(countryName(b.code))).map(c => option(c.code, countryName(c.code), value)));
 
+  /** Browsers of which he was just told that their sign-ins are written down first. */
+  const told = new Set();
   // ---- data ----
   // The view asks every few seconds; it draws only when the answer differs (a form the user was typing in is filled later).
   let stateText = "", formsBehind = false;
@@ -108,6 +110,7 @@
     if (!state) return;
     formsBehind = false;
     renderAccess();
+    for (const i of state.identities) { if (i.saving && !told.has(i.id)) PKM.toast(t("rb.mode.saving", { name: i.name })); if (i.saving) told.add(i.id); else told.delete(i.id); }
     renderList();
     renderEngine();
     const identity = current();
@@ -475,7 +478,7 @@
     text.focus();
     if (await asked && text.value.trim()) await changeSteps("record.note", { step: s.id, text: text.value });
   }
-  /** What he typed and chose: another one each time, or always the same; under his own name for it. */
+  /** What he typed and chose: different each time, or always the same; under his own name for it. */
   function drawValues(one) {
     const own = one.params.filter(p => !p.secret && p.from !== "address"), text = JSON.stringify([one.id, own, document.documentElement.lang]);
     $("stepsAsk").hidden = !own.length;

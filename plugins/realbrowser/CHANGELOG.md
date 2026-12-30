@@ -9,7 +9,7 @@
 - **Passwords, codes and cards are never recorded**, nor pages for signing in or paying. The recording pauses there and says so. When you repeat, you enter them yourself.
 - What submits, sends, buys or deletes something is asked first, each time.
 - No agent can start a recording, see the window meanwhile, or bother you about it. Recordings are private: they lie in that browser's own folder on this computer, until you delete them or the browser.
-- **Keep it as a Recipe with one click.** What you typed and chose are its inputs: tick which are another one each time and give them your own names. The Recipe is private, stands in Automation,
+- **Keep it as a Recipe with one click.** What you typed and chose are its inputs: tick which are different each time and give them your own names. The Recipe is private, stands in Automation,
   and runs there with other values, without a model. Where something is yours (a password, a sign-in), it stops, and goes on at that step when you did it.
 - Write a word of explanation at any step; it stays with the step, also in the Recipe. Each picture shows only what you pressed and what stands around it.
 - What you say while you record can stand beside your steps, once Voice supports it. You can move and correct it.
