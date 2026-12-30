@@ -37,6 +37,7 @@ import { openPages as openTabs, protectedBy } from "./pages.js";
 import { attentionOf, attentionOwner, type AttentionItem } from "@pkm/sdk/contracts/attention";
 import { Attend, type Need } from "./attend.js";
 import { stopsHere } from "./resultspage.js";
+import { readWebPage, searchWeb } from "./automations.js";
 import { Search, type SearchSettings } from "./search.js";
 import { who as whoIs } from "./label.js";
 import { onlyThis, Permissions } from "./permission.js";
@@ -2275,6 +2276,7 @@ function controlApi() {
   };
 }
 
+export { readWebPage, searchWeb } from "./automations.js";
 export default definePlugin({
   async activate(ctx) {
     current = ctx;
@@ -2340,7 +2342,10 @@ export default definePlugin({
   },
   tools: agentTools(),
   capabilities: {
-    "pkm.realbrowser": userApi(),
+    "pkm.realbrowser": { ...userApi(),
+      // Actions of PKM's Recipes (`contributes.automations`, automations.ts).
+      "automations.search_web": (p: any, ctx: PluginContext, call: CallInfo) => withDeadline(call.deadline ?? null, () => searchWeb(q => search.search(q, ctx, call, askerOf(call)), p)),
+      "automations.read_web_page": (p: any, ctx: PluginContext, call: CallInfo) => withDeadline(call.deadline ?? null, () => readWebPage(q => search.read(q, ctx, call, askerOf(call)), p)) },
     "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.realbrowser.control": controlApi(),
     "pkm.realbrowser.job": jobs.api(),

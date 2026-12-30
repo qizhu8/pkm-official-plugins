@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-beta.9
+
+**Voice as steps of a Recipe** (PKM 5.1.56 and later, page Automation)
+- *Write down a recording* turns a WAV file of your PKM folder into text. No microphone is used.
+- *Make a sound file of a text* writes a sound file. You play it when you like; a Recipe never plays it, also not at its end or on a schedule.
+- The models run only while the step runs, on your own computers. An agent or a schedule that wants a sound file asks you first, unless you allowed it.
+
 ## 0.4.0-beta.8
 
 **PKM speaks and listens only in a call**
