@@ -14,7 +14,7 @@ export interface Pace { pointUs?: number | null; characterUs?: number | null; /*
 export interface Hands { at: number; helper: string; done: boolean; why?: string; /** `window`, `front`, `input` or `helper`: what went wrong. */ code?: string; pace?: Pace; [part: string]: unknown }
 
 /** `limits`: look for the fastest paces anew. `everything`: also the large drawings. `seed`: only the drawings of that number again. */
-export interface How { limits?: boolean; everything?: boolean; seed?: number }
+export interface How { /** Not the test: a picture he takes himself, drawn beside it. */ picture?: boolean; limits?: boolean; everything?: boolean; seed?: number }
 
 export class HandsTest {
   /** The window with the last result, which he has not closed yet. */
@@ -92,6 +92,15 @@ export class HandsTest {
     let stays = false;
     try {
       await link.request("session.begin", { blocked: [], allowed: [], only: [APP], title: w.title, continues: false, labels: overlayLabels(this.lang) });
+      if (how.picture) {
+        // The picture is only in the helper, and gone with its window; nothing of it is kept here. He decides how long that takes.
+        const r = await link.request<{ done: boolean; why?: string; code?: string }>("hands.test", { picture: true, words: w.window }, 3 * 3_600_000);
+        if (!r.done && r.why !== "stopped") {
+          this.failed = this.says(r as Hands);
+          this.ctx().log.warn(`drawing a picture: ${JSON.stringify(r).slice(0, 1000)}`);
+        }
+        return;
+      }
       const r = await link.request<Omit<Hands, "helper">>("hands.test", { words: w.window, asks: this.asks, known: known ?? {}, ...(how.limits ? { limits: true } : {}), ...(how.everything ? { everything: true } : {}),
         ...(how.seed !== undefined ? { seed: how.seed, only: DRAWINGS.slice(0, how.everything ? 4 : 2) } : {}) }, 15 * 60_000);
       const old = how.seed !== undefined ? await this.table() : null;

@@ -2,6 +2,7 @@
 //! tells it on request, one JSON message per line. And the other side of it in the helper. Where that program does not come up, the same
 //! window is opened in the helper itself, so that the user gets his numbers all the same.
 
+use super::{board as easel, pick};
 use crate::core::games::{self, Piece, Play};
 use crate::core::pops::LEVEL;
 use crate::core::hands::{Got, Place, Target};
@@ -43,7 +44,7 @@ struct Window {
     original: Vec<Vec<POINT>>,
     /// Copy, again, close; which one he clicked.
     choices: [HWND; 3],
-    chosen: Option<&'static str>,
+    chosen: Option<String>,
 }
 thread_local!(static WINDOW: RefCell<Window> = RefCell::default());
 
@@ -143,8 +144,8 @@ fn paints(window: isize) {
         let (state, since, all, ink) = {
             let mut guard = report::lock(&SHEET);
             let s = guard.get_or_insert_default();
-            if !s.all && s.ink.iter().all(|l| l.len() < 2) {
-                let wait = Duration::from_millis(if s.state["end"] == true { 5000 } else { 200 });
+            if !s.all && s.ink.iter().all(|l| l.len() < 2) && !easel::waits() {
+                let wait = Duration::from_millis(if s.state["end"] == true { 5000 } else if easel::active() { 30 } else { 200 });
                 guard = CHANGED.wait_timeout(guard, wait).map(|g| g.0).unwrap_or_else(|e| e.into_inner().0);
             }
             let s = guard.get_or_insert_default();
@@ -159,6 +160,7 @@ fn paints(window: isize) {
                 let _ = Polyline(dc, l);
             }
             SelectObject(dc, old);
+            easel::paint_new(hwnd, dc);
             if all || state["end"] != true {
                 board(hwnd, dc, &state, since, all, &mut shown);
             }
@@ -187,8 +189,8 @@ fn parts(hwnd: HWND) -> (Rect, Rect, Rect) {
     let high = r.bottom - below;
     (Rect { x: at.x, y: at.y + top, width: wide, height: high - top }, Rect { x: px(8), y: high + px(8), width: wide - px(150), height: below - px(16) }, Rect { x: wide - px(132), y: high + px(8), width: px(124), height: px(32) })
 }
-const HEAD: i32 = 136;
-fn inside(hwnd: HWND) -> (RECT, impl Fn(i32) -> i32) {
+pub const HEAD: i32 = 136;
+pub fn inside(hwnd: HWND) -> (RECT, impl Fn(i32) -> i32) {
     let mut r = RECT::default();
     let dpi = unsafe {
         let _ = GetClientRect(hwnd, &mut r);
@@ -202,7 +204,7 @@ fn list_width(hwnd: HWND) -> i32 {
 }
 
 /// Text in `r`, as large as `size` (at 100 %), smaller when it does not fit. How high it became.
-fn write(hwnd: HWND, dc: HDC, text: &str, mut r: RECT, size: i32, colour: u32, bold: bool, right: bool) -> i32 {
+pub fn write(hwnd: HWND, dc: HDC, text: &str, mut r: RECT, size: i32, colour: u32, bold: bool, right: bool) -> i32 {
     let mut units: Vec<u16> = text.encode_utf16().collect();
     if units.is_empty() {
         return 0;
@@ -287,10 +289,10 @@ fn board(hwnd: HWND, dc: HDC, state: &Value, since: u64, all: bool, shown: &mut 
         });
     }
     if ticked && !end && state["left"].is_number() && huge.is_empty() {
-        let area = RECT { left: wide + px(16), top: r.bottom - px(46), right: r.right - px(14), bottom: r.bottom - px(4) };
+        let area = if state["wide"] == true { RECT { left: r.right - px(130), top: px(8), right: r.right - px(16), bottom: px(52) } } else { RECT { left: wide + px(16), top: r.bottom - px(46), right: r.right - px(14), bottom: r.bottom - px(4) } };
         draw(area, &|dc| drop(write(hwnd, dc, &format!("{seconds} s"), area, 28, 0x0080_8080, false, true)));
     }
-    if !all {
+    if !all || state["wide"] == true {
         return;
     }
     draw(RECT { left: wide, top: px(HEAD), right: r.right, bottom: r.bottom - if end { px(64) } else { px(46) } }, &|dc| {
@@ -324,6 +326,9 @@ fn board(hwnd: HWND, dc: HDC, state: &Value, since: u64, all: bool, shown: &mut 
 
 /// The canvas: a pale original, or at the end what was drawn.
 fn canvas(hwnd: HWND, dc: HDC) {
+    if easel::active() {
+        return easel::paint(hwnd, dc);
+    }
     let (r, px) = inside(hwnd);
     let (state, original) = (sheet(|s| s.state.clone()), WINDOW.with_borrow(|w| w.original.clone()));
     let wide = r.right - list_width(hwnd);
@@ -420,6 +425,26 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             plays(hwnd);
             done
         }
+        pick::WM_PICK => {
+            pick::goes_on(hwnd, wparam.0);
+            done
+        }
+        WM_COMMAND if wparam.0 >> 16 == BN_CLICKED as usize && lparam.0 != 0 && easel::active() => {
+            if let Some(id) = easel::clicked(hwnd, lparam.0).filter(|id| !id.is_empty()) {
+                WINDOW.with_borrow_mut(|w| w.chosen = Some(id));
+            }
+            done
+        }
+        WM_CLOSE if easel::active() => {
+            WINDOW.with_borrow_mut(|w| w.chosen = Some("close".into()));
+            done
+        }
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP if easel::active() => {
+            let (x, y) = low(lparam);
+            easel::pointer(hwnd, message, x, y, wparam.0 & 1 != 0);
+            CHANGED.notify_one();
+            done
+        }
         WM_MOUSEMOVE => {
             let (x, y) = on_screen();
             if wparam.0 & 1 != 0 {
@@ -469,7 +494,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             if message == WM_LBUTTONUP && at_the_end() {
                 let ((r, px), (cx, cy)) = (inside(hwnd), low(lparam));
                 if cy > r.bottom - px(60) && cx < r.right - list_width(hwnd) {
-                    WINDOW.with_borrow_mut(|w| w.chosen = Some("same"));
+                    WINDOW.with_borrow_mut(|w| w.chosen = Some("same".into()));
                 }
             }
             unsafe {
@@ -514,13 +539,13 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
                     let text = sheet(|s| s.state["copy"].as_str().unwrap_or("").replace('\n', "\r\n"));
                     let _ = super::to_clipboard(Some(hwnd), 13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
                 } else {
-                    w.chosen = Some(["copy", "again", "close"][which]);
+                    w.chosen = Some(["copy", "again", "close"][which].into());
                 }
             });
             done
         }
         WM_CLOSE if at_the_end() => {
-            WINDOW.with_borrow_mut(|w| w.chosen = Some("close"));
+            WINDOW.with_borrow_mut(|w| w.chosen = Some("close".into()));
             done
         }
         WM_COMMAND if wparam.0 >> 16 == BN_CLICKED as usize && lparam.0 != 0 && WINDOW.with_borrow(|w| w.button.0 as isize == lparam.0) => {
@@ -559,7 +584,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
     }
 }
 
-fn font_for(hwnd: HWND, size: i32) -> HFONT {
+pub fn font_for(hwnd: HWND, size: i32) -> HFONT {
     font_with(hwnd, size, 400)
 }
 fn font_with(hwnd: HWND, size: i32, weight: i32) -> HFONT {
@@ -650,6 +675,12 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = UpdateWindow(hwnd);
                 json!({})
             }
+            "room" => {
+                let (edit, button) = WINDOW.with_borrow(|w| (w.edit, w.button));
+                let _ = ShowWindow(edit, SW_HIDE);
+                let _ = ShowWindow(button, SW_HIDE);
+                easel::answer(hwnd, ask).unwrap_or_default()
+            }
             "game" if ask["over"] == true => json!({ "over": report::lock(&GAME).as_ref().is_none_or(|g| g.board.over(now_ms())) }),
             "game" => {
                 let mut at = POINT::default();
@@ -669,7 +700,7 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = SetForegroundWindow(if ask["on"] == true { other } else { hwnd });
                 json!({ "id": other.0 as isize })
             }
-            _ => json!({ "error": "unknown" }),
+            _ => easel::answer(hwnd, ask).unwrap_or(json!({ "error": "unknown" })),
         }
     }
 }
@@ -707,6 +738,8 @@ fn messages() -> Result<(), String> {
         match unsafe { GetMessageW(&mut message, None, 0, 0) }.0 {
             0 => return Ok(()),
             -1 => return Err(format!("GetMessage: {}", windows::core::Error::from_thread())),
+            // Tab and Enter go from button to button.
+            _ if easel::active() && !pick::open_now() && unsafe { IsDialogMessageW(GetAncestor(message.hwnd, GA_ROOT), &message) }.as_bool() => {}
             _ => unsafe {
                 let _ = TranslateMessage(&message);
                 DispatchMessageW(&message);
@@ -876,6 +909,9 @@ impl Target for Other {
     }
     fn original(&mut self, strokes: &[Vec<Point>]) -> Result<(), String> {
         self.ask(json!({ "op": "original", "strokes": strokes.iter().map(|s| s.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()).collect::<Vec<_>>() })).map(drop)
+    }
+    fn ask(&mut self, _desktop: &mut dyn Desktop, what: &Value) -> Result<Value, String> {
+        self.ask(what.clone())
     }
     fn game(&mut self, _desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String> {
         self.ask(ask.map_or(json!({ "op": "game over" }), |a| { let mut a = a.clone(); a["op"] = json!("game"); a }))

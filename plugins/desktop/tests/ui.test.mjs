@@ -216,6 +216,8 @@ for (const lang of ["en", "zh-hans"]) test(`the test of mouse and keyboard, and 
   assert.match(await view.locator("#hands").innerText(), en ? /No AI model is used: it costs no credits, and no picture leaves this computer/ : /不用 AI 模型：不花 credits，也没有截图离开这台电脑/);
   await view.locator("#same").click();
   assert.match((await e.calls("hands\\.test", 1))[0], /"seed":48213/);
+  await view.locator("#picture").click();
+  assert.match((await e.calls("hands\\.test", 2))[1], /"picture":true/);
   await e.picture("hands");
   // One that came to nothing: what he can do is on the page, what is known goes with Copy; the table before it stays.
   await set(e, () => { hands = { ...hands, failed: "PKM could not test. Try again.", last: { at: 1798600900000, done: false, code: "window", why: "window: it ended", apart: { exitCode: 5 } } }; hands.table.apart = { exitCode: 5 }; event("desktop.hands.changed"); });

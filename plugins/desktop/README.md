@@ -441,6 +441,20 @@ close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to dr
 
 The table is kept on this computer only.
 
+### A picture you take yourself
+
+*Draw a picture I take* (`core/picture.rs`) is no part of the test. `win/pick.rs` is the frame over the darkened screens; only what is in it goes on, scaled
+to the board. `core/art.rs` makes strokes of it by arithmetic alone:
+
+- **Dots**: 30 colours of the picture's own, rows from top to bottom, each dot as small as the time allows. What is missing afterwards is drawn again.
+- **Outlines, then fill**: areas of one colour, the small ones joined until there is time for all edges; each outline closed and in its own colour; then PKM
+  looks at the paper and clicks the bucket into every white field; the rest of the time goes to the places that are farthest from the picture.
+- **Pencil sketch**: the main contours, long and strong ones first and firmer; then up to eight layers of hatching, crossed and firmer in the dark. Greys are
+  stretched, and dark parts get some of the difference to what is around them, so that something is seen in them. The pencil only darkens.
+
+First it measures how many movements arrive here in a second, and at which pace all of them do. The likeness compares what the screen shows with the
+original: colours (0 % would be the empty paper) and the steepest 7 % of the picture, whether they are as steep there and in the same direction.
+
 What needs your pointer: anything that is drawn or dragged, and what has no name for Windows. Buttons and fields with a name work without it.
 Pen and touch of Windows' own making are tried in the test window; whether another program takes them is only known by trying it there.
 
