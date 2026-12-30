@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { helperSource } from "./helper-source.mjs";
 
 const here = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const target = process.argv.includes("--target") ? process.argv[process.argv.indexOf("--target") + 1] : "x86_64-pc-windows-msvc";
@@ -19,7 +20,7 @@ const clean = ["--config", `target.'cfg(windows)'.rustflags=${JSON.stringify(fla
 // Without the fake desktop of the tests.
 const shipped = ["--release", "--no-default-features", "--target", target, ...clean];
 const cargo = process.platform === "win32" ? ["cargo", ["build", ...shipped]] : ["cargo", ["xwin", "build", ...shipped]];
-const r = spawnSync(cargo[0], cargo[1], { cwd: path.join(here, "helper"), stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: targetDir } });
+const r = spawnSync(cargo[0], cargo[1], { cwd: path.join(here, "helper"), stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: targetDir, PKM_HELPER_SOURCE: helperSource(here) } });
 if (r.status !== 0) process.exit(r.status ?? 1);
 const arch = target.startsWith("aarch64") ? "arm64" : "x64";
 const out = path.join(here, "bin", `win32-${arch}`, "pkm-desktop-helper.exe");

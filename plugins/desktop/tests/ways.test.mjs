@@ -10,6 +10,7 @@ const call = (name, args) => () => ({ name, arguments: args }), done = summary =
 async function begin(t, script, { goal, scene, lang, wrap, ...more }) {
   const env = await setup(t, script, { ...(lang ? { lang } : {}), ...(wrap ? { wrap } : {}) }), { taskId } = await env.start(goal, more);
   if (scene) await env.helper().request("sim.scene", scene);
+  for (let i = 0; i < 200 && (await env.helper().request("sim.state")).overlay.card?.card !== "grant"; i++) await new Promise(r => setTimeout(r, 15));
   const card = (await env.helper().request("sim.state")).overlay.card;
   await env.click("grant", "allow");
   const status = async () => { const r = await env.host.callTool("pkm.desktop", "desktop_task_status", { taskId }); return r.content ? JSON.parse(r.content[0].text) : r; };

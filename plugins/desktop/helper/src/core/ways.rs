@@ -33,7 +33,7 @@ fn way_of(a: &Value) -> Vec<Way> {
     match a["type"].as_str().unwrap_or("") {
         "click" | "double_click" | "triple_click" | "move" | "drag" | "scroll" | "path" | "strokes" => if held { vec![Way::Mouse, Way::Keys] } else { vec![Way::Mouse] },
         "type" | "keypress" | "key_down" | "key_up" | "hold_key" => vec![Way::Keys],
-        "press_name" | "fill_name" => vec![Way::Names],
+        "press_name" | "fill_name" | "press_element" => vec![Way::Names],
         "open" if a["target"].as_str().is_some_and(|t| !t.is_empty()) => vec![Way::Api],
         _ => Vec::new(),
     }

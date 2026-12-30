@@ -87,11 +87,11 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.tabs.clone()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.notes()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
-        "sim.paper" => Ok(json!(lock(&shared.desktop).as_sim().and_then(|s| s.basics.as_ref()).map(|b| p["at"].as_array().into_iter().flatten().map(|q| b.at(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0))).collect::<Vec<_>>()))),
+        "sim.paper" => Ok(json!(lock(&shared.desktop).as_sim().and_then(|s| s.basics.as_ref()).map(|b| p["at"].as_array().into_iter().flatten().map(|q| b.at(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0), p["near"].as_i64().unwrap_or(4) as i32)).collect::<Vec<_>>()))),
         "sim.ink" => Ok(shared.overlay.inks()),
         "sim.fault" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -219,7 +219,8 @@ impl Desktop for SimBox {
     fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
-    fn holder_at(&self, p: Point) -> Option<crate::core::Element> { self.0.holder_at(p) }
+    fn above(&self, p: Point) -> Vec<crate::core::Element> { self.0.above(p) }
+    fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> { self.0.press_element(at, role, name, id) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
@@ -313,7 +314,14 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "survey" => sim.show_survey(p["turned"] == true),
         "basics" => {
             sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
-            if let (Some(b), true) = (sim.basics.as_mut(), p["real"] == true) { b.real = Some(crate::core::paint11::Real::new()) }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["real"] == true) {
+                b.real = Some(crate::core::paint11::Real::new());
+                // What else is known of such programs: nothing at a point says its name; the text tool leaves its box and a sheet open.
+                sim.dumb = p["dumb"] == true;
+                b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
+            }
+            // His Notepad is not open.
+            if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }
             // He left another colour in Paint.

@@ -25,18 +25,16 @@
     if (at >= 0) { rows[at].scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", rows[at].id); }
   }
   function draw(r) {
-    const part = p => p.window !== undefined ? "open" : p.manual ? "known" : "here";
-    let was = "";
+    const twice = p => r.programs.some(x => x !== p && called(x) === called(p));
     found = r.programs;
     list.replaceChildren(...(r.nearest ? [el("li", { className: "dc-say", textContent: found.length ? t("dc.which.nearest", { name: input.value }) : t("dc.which.none", { name: input.value }) })] : []), ...found.flatMap((p, i) => {
-      const says = [p.never ? t(`dc.which.never.${p.never}`) : "", p.manual?.of ? t("dc.which.known", p.manual) : "", p.maker ?? "", p.store ? t("dc.which.store") : p.path || p.exe].filter(Boolean).join(" · ");
-      const li = el("li", { id: `which-${i}`, className: p.never ? "never" : "", title: p.path || p.exe }, picture(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), ...(p.title && p.title !== p.name ? [el("span", { textContent: ` ${p.title}`, dir: "auto" })] : []), el("span", { className: "dc-small", textContent: says, dir: "auto" })));
+      const more = [p.never ? t(`dc.which.never.${p.never}`) : "", p.manual?.of ? t("dc.which.known", p.manual) : "", p.window !== undefined ? p.title || t("dc.which.open.head") : "", p.maker ?? "", p.store ? t("dc.which.store") : "", p.path || p.exe].filter(Boolean).join("\n");
+      const li = el("li", { id: `which-${i}`, className: `${p.never ? "never" : ""}${p.window !== undefined ? " open" : ""}` }, picture(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), twice(p) ? el("span", { className: "dc-small", textContent: p.path || p.exe, dir: "auto" }) : null), p.never ? mark("circle-slash") : p.manual?.of ? el("span", { className: "dc-small", textContent: `${p.manual.proven}/${p.manual.of}` }) : null);
+      Hint.on(li, more);
       li.setAttribute("role", "option"); li.setAttribute("aria-disabled", String(!!p.never));
       li.onpointerdown = e => { e.preventDefault(); pick(p); };
-      const head = part(p), title = !r.nearest && head !== was && el("li", { className: "dc-say", textContent: t(`dc.which.${head}.head`) });
-      was = head;
-      return title ? [title, li] : [li];
-    }), ...(r.more ? [el("li", { className: "dc-say", textContent: t("dc.which.more", { n: r.more }) })] : []));
+      return [li];
+    }), ...(r.more ? [Hint.on(el("li", { className: "dc-say", textContent: "…" }), t("dc.which.more", { n: r.more }))] : []));
     const file = el("li", { id: "which-file" }, mark("folder-opened"), el("span", { textContent: t("dc.which.file") }));
     file.setAttribute("role", "option");
     file.onpointerdown = e => { e.preventDefault(); void byFile(); };
@@ -85,7 +83,7 @@
     if (!best) { say(t("dc.which.none", { name })); input.focus(); return null; }
     // The question gives the cursor back to the field: the list stays closed then.
     quiet = true;
-    const yes = await PKM.confirm({ title: t("dc.which.mean", { name }), message: [called(best), best.maker, best.version, best.store ? t("dc.which.store") : best.path || best.exe].filter(Boolean).join(" · ") + ". " + t("dc.which.kept", { name }), ok: t("dc.which.yes"), cancel: t("dc.which.other") });
+    const yes = await PKM.confirm({ title: t("dc.which.mean", { name, program: called(best) }), message: best.maker || best.path || best.exe, ok: t("dc.which.yes"), cancel: t("dc.which.other") });
     setTimeout(() => { quiet = false; if (!yes) void ask(); });
     if (yes) {
       await call("programs.named", { program: best.id ? { id: best.id } : { window: best.window }, name, move: true });
@@ -97,7 +95,8 @@
   /** "Also called: …" of a manual, his own names for the program: seen and changed here. */
   function names(m) {
     const line = el("div", { className: "dc-row dc-names" }), show = () => {
-      const edit = el("button", { type: "button", className: "pkm-btn icon", title: t("dc.which.names.edit") }, mark("edit"));
+      const edit = el("button", { type: "button", className: "pkm-btn icon", }, mark("edit"));
+      Hint.on(edit, t("dc.which.names.edit"));
       edit.setAttribute("aria-label", t("dc.which.names.edit"));
       edit.onclick = change;
       line.replaceChildren(el("span", { className: "pkm-muted", textContent: m.names?.length ? t("dc.which.names", { names: m.names.join(", ") }) : t("dc.which.names.none"), dir: "auto" }), edit);

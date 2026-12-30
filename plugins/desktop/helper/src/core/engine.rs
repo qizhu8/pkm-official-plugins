@@ -225,11 +225,17 @@ impl Run<'_, '_> {
         self.desktop.reads().choose(&window);
         if let Some(expected) = a.get("verify") {
             let name = expected["name"].as_str().unwrap_or("").to_lowercase();
-            let is = |e: &super::Element| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty();
-            // Many buttons have a picture without a name on them.
-            let same = self.desktop.element_at(p).is_some_and(|e| is(&e) || super::is_decor(&e.role) && self.desktop.holder_at(p).is_some_and(|e| is(&e)));
-            if !same {
-                return Err(Halt::Failed(format!("stale-target: {} is no longer there", expected["name"].as_str().unwrap_or("the element"))));
+            let id = expected["id"].as_str().unwrap_or("");
+            let is = |e: &super::Element| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty() || !id.is_empty() && e.automation_id.as_deref() == Some(id);
+            // Many buttons have a picture or a text on them, and layers without a name between: outwards, until something else that has a name takes the press.
+            let on = self.desktop.element_at(p);
+            if !on.as_ref().is_some_and(is) {
+                let above = self.desktop.above(p);
+                let first = above.iter().position(|e| is(e) || !e.name.trim().is_empty() && !super::is_decor(&e.role));
+                if !first.is_some_and(|i| is(&above[i])) {
+                    let there: Vec<String> = above.iter().take(8).map(|e| format!("{} “{}”{}", e.role, e.name.chars().take(40).collect::<String>(), e.automation_id.as_ref().map_or(String::new(), |i| format!(" #{i}")))).collect();
+                    return Err(Halt::Failed(format!("stale-target: {} is no longer there (there: {})", expected["name"].as_str().unwrap_or("the element"), if there.is_empty() { on.map_or("nothing that says what it is".into(), |e| format!("{} “{}”", e.role, e.name)) } else { there.join(" < ") })));
+                }
             }
         }
         Ok(p)
@@ -439,14 +445,15 @@ impl Run<'_, '_> {
     }
 
     /// Many dots and lines one after the other in one window, each a list of points: as fast as it goes, or with a pause of
-    /// `gapUs` after each point of a longer line and after each stroke. A stop is noticed before each of them.
+    /// `gapUs` after each point of a longer line and after each stroke; three of them: for a dot, for a line from one point to another, and for a longer one.
+    /// A stop is noticed before each of them.
     fn strokes(&mut self, a: &Value) -> Result<(), Halt> {
         let point = |p: &Value| Some(Point { x: p[0].as_i64()? as i32, y: p[1].as_i64()? as i32 });
         let all: Vec<Vec<Point>> = a["strokes"].as_array().into_iter().flatten().map(|s| s.as_array().into_iter().flatten().filter_map(point).collect()).collect();
         if a["space"] != "screen" || all.iter().any(Vec::is_empty) {
             return Err(Halt::Failed("strokes are lists of [x, y] on the screen".into()));
         }
-        let gap = a["gapUs"].as_u64().unwrap_or(0).min(20_000);
+        let gaps: Vec<u64> = (0..3).map(|i| a["gapUs"][i].as_u64().or(a["gapUs"].as_u64()).unwrap_or(0).min(20_000)).collect();
         let mut home = 0;
         self.at = 0;
         for (n, s) in all.iter().enumerate() {
@@ -460,6 +467,7 @@ impl Run<'_, '_> {
                 self.window_ok(&self.desktop.window_at(s[0]))?;
             }
             self.sent = true;
+            let gap = gaps[s.len().min(3) - 1];
             // At once only where nothing gets lost: else the pointer rests before it is let go.
             if s.len() == 1 || s.len() == 2 && gap == 0 {
                 self.desktop.dash(s[0], s.get(1).copied());
@@ -536,6 +544,18 @@ impl Run<'_, '_> {
                 self.move_to(p)
             }
             // In a task that is to go by names: what has none for Windows cannot be done so.
+            // By the program's own interface, found by kind and id: for what a look at the point cannot tell.
+            "press_element" => {
+                let p = point_of(&self.ctx.map, a).ok_or(Halt::Failed("x and y are required".into()))?;
+                let there = self.desktop.window_at(p);
+                self.window_ok(&there)?;
+                self.desktop.reads().choose(&there);
+                self.check()?;
+                self.sent = true;
+                let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+                self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
+                self.wait(150)
+            }
             "press_name" | "fill_name" => {
                 let p = self.target(a)?;
                 let there = self.desktop.element_at(p);

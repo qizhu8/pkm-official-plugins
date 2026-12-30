@@ -1,5 +1,9 @@
 // L0: the review rules, the line protocol and the tree text — no helper, no kernel.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { helperSource } from "../scripts/helper-source.mjs";
 import { test } from "node:test";
 import { add, answeredBy, bestModel, callUsage, chooseModel, exitWords, head, Lines, review, startWords, tidyActions, TreeView, used, Wire } from "../dist/index.js";
 
@@ -246,4 +250,9 @@ test("the model that answered is named only when the source says it", () => {
   assert.deepEqual([answeredBy(direct, "gpt-6.1-terra"), answeredBy(direct, "new-one"), answeredBy(direct, "auto"), answeredBy(direct, undefined)], ["GPT-6.1 Terra", "new-one", undefined, undefined]);
   const own = chooseModel([{ ...source("pkm.model-openai", [model("azure/gpt-5", "GPT-5")]), label: "Azure" }], "");
   assert.deepEqual([own.source.copilot, own.source.name, answeredBy(own, "azure/gpt-5")], [false, "Azure", "GPT-5"]);
+});
+
+test("the program for Windows is built from the source beside it", () => {
+  const plugin = fileURLToPath(new URL("..", import.meta.url));
+  assert.ok(fs.readFileSync(path.join(plugin, "bin/win32-x64/pkm-desktop-helper.exe")).includes(helperSource(plugin)), "the helper's source changed since the program was built: node scripts/build-helper.mjs, then npm run build");
 });

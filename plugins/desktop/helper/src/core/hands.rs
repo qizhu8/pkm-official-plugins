@@ -51,8 +51,40 @@ pub trait Target {
     fn ask(&mut self, desktop: &mut dyn Desktop, what: &Value) -> Result<Value, String>;
     /// Figures begin to pop up (games.rs): when, and how long it takes; none: it is over, and what became of each.
     fn game(&mut self, desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String>;
+    /// Before all others while the mouse works in it; `false`: a window like any other, which he may cover, move and minimize.
+    fn front(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String>;
     /// Another small window comes to the front, as if the user worked there; or goes.
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String>;
+}
+
+/// Into which windows input may go.
+#[derive(Default)]
+pub struct May {
+    pub blocked: Vec<String>,
+    pub allowed: Vec<String>,
+    pub only: Vec<String>,
+}
+impl May {
+    pub fn only(app: &str) -> May {
+        May { only: vec![app.into()], ..Default::default() }
+    }
+}
+fn outcome(desktop: &mut dyn Desktop, actions: &[Value], pace: Pace, may: &May, interrupt: &Interrupt, sleep: &dyn Fn(u64), pause: &dyn Fn(u64)) -> engine::Outcome {
+    let monitors = desktop.monitors();
+    let ctx = Context { speed: Speed::Instant, pace, blocked: &may.blocked, allowed: &may.allowed, only: &may.only, interrupt, map: Mapping::default(), screens: &monitors, within: None, point: &|_| 0, on_drag: &|_| {},
+        on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep, pause };
+    engine::run(desktop, actions, &ctx)
+}
+fn ended(o: engine::Outcome) -> Is<()> {
+    match o.status {
+        "completed" => Ok(()),
+        "interrupted" | "paused" => Err(End::Stopped),
+        _ => Err(End::Broken(o.reason.unwrap_or_else(|| o.status.into()))),
+    }
+}
+/// Input into these windows only, without a stop or a mistake.
+pub fn sends(desktop: &mut dyn Desktop, actions: &[Value], pace: Pace, may: &May, interrupt: &Interrupt, sleep: &dyn Fn(u64), pause: &dyn Fn(u64)) -> Is<()> {
+    ended(outcome(desktop, actions, pace, may, interrupt, sleep, pause))
 }
 
 pub struct Test<'a> {
@@ -177,11 +209,11 @@ fn after(at: u64, from: u64) -> u64 {
     at.saturating_sub(from)
 }
 
-pub(super) enum End {
+pub enum End {
     Stopped,
     Broken(String),
 }
-pub(super) type Is<T> = Result<T, End>;
+pub type Is<T> = Result<T, End>;
 
 /// A path of these points, with `more` of the action.
 fn path(points: &[Point], more: Value) -> Value {
@@ -197,11 +229,7 @@ pub(super) fn click(p: Point, more: Value) -> Value {
 
 impl Test<'_> {
     fn acts(&mut self, actions: &[Value], pace: Pace, pause: &dyn Fn(u64)) -> engine::Outcome {
-        let monitors = self.desktop.monitors();
-        let only = [self.app.clone()];
-        let ctx = Context { speed: Speed::Instant, pace, blocked: &[], allowed: &[], only: &only, interrupt: self.interrupt, map: Mapping::default(), screens: &monitors, within: None, point: &|_| 0, on_drag: &|_| {},
-            on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: self.sleep, pause };
-        engine::run(self.desktop, actions, &ctx)
+        outcome(self.desktop, actions, pace, &May::only(&self.app), self.interrupt, self.sleep, pause)
     }
     fn act(&mut self, actions: &[Value], pace: Pace) -> engine::Outcome {
         let pause = self.pause;
@@ -209,12 +237,7 @@ impl Test<'_> {
     }
     /// Without a stop or a mistake.
     pub(super) fn does(&mut self, actions: &[Value], pace: Pace) -> Is<()> {
-        let o = self.act(actions, pace);
-        match o.status {
-            "completed" => Ok(()),
-            "interrupted" | "paused" => Err(End::Stopped),
-            _ => Err(End::Broken(o.reason.unwrap_or_else(|| o.status.into()))),
-        }
+        ended(self.act(actions, pace))
     }
     fn word(&self, k: &str, id: &str) -> String {
         self.words[k][id].as_str().unwrap_or(id).to_string()
@@ -261,7 +284,7 @@ impl Test<'_> {
     pub(super) fn shot(&mut self, at: Rect, wide: usize) -> Value {
         use base64::Engine;
         let Ok(b) = self.desktop.capture(at) else { return Value::Null };
-        let p = super::picture::of_screen(&b);
+        let p = super::paint::of_screen(&b);
         let by = (wide as f64 / p.w.max(1) as f64).min(1.0);
         let p = if by < 1.0 { p.scaled((p.w as f64 * by) as usize, (p.h as f64 * by) as usize) } else { p };
         let rgb = super::frame::Rgb { width: p.w, height: p.h, data: p.px.iter().flatten().copied().collect() };
@@ -912,6 +935,10 @@ impl Target for SimTarget {
     }
     fn show(&mut self, state: &Value) -> Result<(), String> {
         self.0.push(state.clone());
+        Ok(())
+    }
+    fn front(&mut self, _desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
+        self.0.push(json!({ "front": on }));
         Ok(())
     }
     fn original(&mut self, _strokes: &[Vec<Point>]) -> Result<(), String> {

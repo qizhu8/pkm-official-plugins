@@ -15,6 +15,7 @@ mod core;
 #[cfg(any(test, feature = "fake"))]
 mod fake;
 mod own;
+mod paint;
 mod change;
 mod show;
 mod tries;
@@ -46,6 +47,8 @@ use std::sync::{mpsc, Arc, Mutex};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Exit codes of our own: the thread that draws and watches the user's input ended; the desktop cannot be used at all.
 pub const EXIT_BROKEN: i32 = 70;
+/// What it was built from (scripts/helper-source.mjs); a test compares it with the source.
+const SOURCE: &str = match option_env!("PKM_HELPER_SOURCE") { Some(s) => s, None => "" };
 const EXIT_NO_DESKTOP: i32 = 71;
 
 /// What the overlay shows. The Windows backend draws it (click-through, excluded from screen capture); the fake desktop
@@ -203,6 +206,8 @@ pub struct Shared {
     backend: &'static str,
     /// The steps from data that are being done or can go on, and whether they are to stop at the next safe point.
     stretch: Mutex<Option<crate::core::stretch::Stretch>>,
+    /// What is to be drawn (paint.rs).
+    pictures: Mutex<paint::Pictures>,
     stretch_stop: AtomicBool,
     /// What this computer takes (hands.rs).
     pace: Mutex<engine::Pace>,
@@ -1279,7 +1284,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             };
             Ok(json!({ "version": VERSION, "backend": shared.backend, "platform": std::env::consts::OS, "interactive": interactive, "reason": reason,
                 "displays": screens::list(&desktop.monitors(), None),
-                "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
+                "source": SOURCE, "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
         "session.begin" if shared.show.on.load(Ordering::SeqCst) => Err("busy: the user shows PKM something".into()),
         "session.begin" => {
@@ -1480,6 +1485,13 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             hands(shared.clone(), id.clone(), p.clone());
             return None;
         }
+        "paint.read" => paint::read(shared, p),
+        "paint.canvas" => paint::canvas(shared),
+        "paint.compare" => paint::compare(shared, p),
+        "paint.draw" => {
+            paint::draw(shared.clone(), id.clone(), p.clone());
+            return None;
+        }
         "ways" => Ok(shared.ways.told()),
         "act" => {
             act(shared.clone(), id.clone(), p.clone());
@@ -1556,6 +1568,18 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         #[cfg(any(test, feature = "fake"))]
         op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
         "about" => show::about(shared, p),
+        // What is at a point, from the inside to the outside, and which window: said when a press was refused.
+        "under" => {
+            let desktop = lock(&shared.desktop);
+            let at = core::Point { x: p["x"].as_i64().unwrap_or(0) as i32, y: p["y"].as_i64().unwrap_or(0) as i32 };
+            let limits = { let s = lock(&shared.session); (s.blocked.clone(), s.allowed.clone(), s.only.clone()) };
+            let window = desktop.window_at(at);
+            let refused = policy::refusal(&window, &limits.0, &limits.1).or_else(|| policy::outside(&window, &limits.2));
+            let screen = screens::of_window(&desktop.monitors(), Rect { x: at.x, y: at.y, width: 1, height: 1 }).map(|m| m.scale);
+            let front = desktop.front().map(|f| json!([f.rect.x, f.rect.y, f.rect.width, f.rect.height]));
+            let chain: Vec<Value> = if refused.is_some() { Vec::new() } else { desktop.above(at).iter().map(|e| json!({ "role": e.role, "name": e.name, "id": e.automation_id, "at": [e.rect.x, e.rect.y, e.rect.width, e.rect.height] })).collect() };
+            Ok(json!({ "app": window.app, "title": if refused.is_some() { "" } else { window.title.as_str() }, "own": window.own, "refused": refused, "front": front, "scale": screen, "chain": chain }))
+        }
         // The user chooses a program (ui/programs.js). The shell takes its time: nothing else waits for it.
         "programs.list" => { let all = lock(&shared.desktop).programs(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
         "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
@@ -1730,7 +1754,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
-        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {

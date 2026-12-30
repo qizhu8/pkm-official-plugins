@@ -14,9 +14,10 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await e.tab("apps");
   await field.click();
   await rows.nth(5).waitFor();
-  assert.deepEqual(await view.locator("#which-list .dc-say").allInnerTexts(), en ? ["Open now", "With a User manual", "On this computer", "3 more: go on typing"] : ["现在开着的", "有使用说明书的", "这台电脑上的", "还有 3 个：继续输入"]);
-  assert.match(await rows.nth(1).innerText(), en ? /on your list of blocked programs/ : /禁止列表/); assert.equal(await rows.nth(1).getAttribute("aria-disabled"), "true");
-  assert.match(await rows.nth(2).innerText(), en ? /9 of 34 proven/ : /34 项里验证了 9 项/);
+  // One line each: icon, name, at most one figure; the rest when he rests on it.
+  assert.deepEqual((await rows.allInnerTexts()).slice(0, 4).map(x => x.trim().split("\n")), [["Paint"], ["Terminal"], ["Photos", "9/34"], ["<b>Mail</b>"]]);
+  await rows.nth(1).hover(); await view.locator("#dc-hint").getByText(en ? "on your list of blocked programs" : "禁止列表").waitFor();
+  assert.equal(await rows.nth(1).getAttribute("aria-disabled"), "true");
   assert.equal(await view.locator("#which-list b").count(), 0); assert.match(await rows.nth(5).innerText(), /D:\\old/, "the same name twice: he sees which");
   await rows.first().locator("img").waitFor(); await e.fits();
   await e.picture("programs-list");
@@ -33,9 +34,9 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await e.picture("programs-nearest");
   await field.press("Enter");
   const ask = view.locator(".pkm-dialog");
-  await ask.getByText(en ? "do you mean this one?" : "是这个吗").first().waitFor();
+  await ask.getByText(en ? "do you mean Paint?" : "是 Paint 吗").first().waitFor();
   await e.picture("programs-mean");
-  assert.match(await ask.innerText(), /Paint · Microsoft Corporation · 11\.2611\.71\.0/);
+  assert.match(await ask.innerText(), /Microsoft Corporation/);
   await ask.getByRole("button", { name: en ? "Yes, this one" : "对，就是它" }).click();
   await page.waitForFunction(() => said.some(x => x[0] === "programs.named"));
   assert.deepEqual((await said("programs.named"))[0], { program: { id: "mspaint.exe!App" }, name: "Pinsel", move: true });

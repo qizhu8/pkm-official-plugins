@@ -1087,25 +1087,58 @@ impl Desktop for WinDesktop {
         }
     }
 
-    fn holder_at(&self, p: Point) -> Option<Element> {
+    fn above(&self, p: Point) -> Vec<Element> {
         let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: p.x, y: p.y }), GA_ROOT) };
+        let mut all = Vec::new();
         if !self.0.may(&self.window_at(p), || web(root)) {
-            return None;
+            return all;
         }
+        let Some(uia) = uia() else { return all };
         unsafe {
-            let uia = uia()?;
-            let up = uia.ControlViewWalker().ok()?;
-            let mut e = uia.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
-            for _ in 0..6 {
-                let is = current_element(&e);
-                if !crate::core::is_decor(&is.role) {
-                    let own = e.CurrentProcessId().is_ok_and(|pid| pid as u32 == GetCurrentProcessId());
-                    return (!own).then_some(is);
+            // The raw view leaves nothing out; the control view may.
+            let Ok(up) = uia.RawViewWalker() else { return all };
+            let mut at = uia.ElementFromPoint(POINT { x: p.x, y: p.y }).ok();
+            while let Some(e) = at.take().filter(|_| all.len() < 12) {
+                if e.CurrentProcessId().is_ok_and(|pid| pid as u32 == GetCurrentProcessId()) {
+                    break;
                 }
-                e = up.GetParentElement(&e).ok()?;
+                let is = current_element(&e);
+                let last = is.role == "window";
+                all.push(is);
+                at = if last { None } else { up.GetParentElement(&e).ok() };
             }
         }
-        None
+        all
+    }
+
+    fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> {
+        let hwnd = unsafe { GetAncestor(WindowFromPoint(POINT { x: at.x, y: at.y }), GA_ROOT) };
+        if !self.0.may(&self.window_at(at), || web(hwnd)) {
+            return Err("this window is not asked".into());
+        }
+        let kind = (50000..50041).find(|k| role_name(*k) == role).ok_or("Windows knows no such kind")?;
+        let uia = uia().ok_or("Windows has no UI Automation")?;
+        let said = |e: windows::core::Error| e.message();
+        unsafe {
+            let root = uia.ElementFromHandle(hwnd).map_err(said)?;
+            let (what, is) = if id.is_empty() { (UIA_NamePropertyId, name) } else { (UIA_AutomationIdPropertyId, id) };
+            let both = uia.CreateAndCondition(&uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)).map_err(said)?, &uia.CreatePropertyCondition(what, &VARIANT::from(is)).map_err(said)?).map_err(said)?;
+            let e = root.FindFirst(TreeScope_Descendants, &both).map_err(|_| "it is not in the window")?;
+            if e.CurrentIsPassword().map_or(true, |p| p.as_bool()) || !e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) || e.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) {
+                return Err("it cannot be used now".into());
+            }
+            if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                i.Invoke().map_err(said)
+            } else if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+                i.Select().map_err(said)
+            } else if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) {
+                i.Toggle().map_err(said)
+            } else if let Ok(i) = e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) {
+                i.Expand().map_err(said)
+            } else {
+                Err("it has no way to be used by its name".into())
+            }
+        }
     }
 
     fn focused(&self) -> Option<Element> {

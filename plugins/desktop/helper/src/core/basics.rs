@@ -52,6 +52,12 @@ impl SimDesktop {
         self.basics_draw();
     }
 
+    /// What stands in his Notepad now.
+    pub fn notes(&mut self) -> Option<Vec<(String, String)>> {
+        self.basics_keep();
+        self.basics.as_ref().map(|b| b.tabs.clone())
+    }
+
     pub fn paint_changes(&mut self, renamed: Option<(&str, &str)>, tip: Option<usize>) {
         if let Some(b) = self.basics.as_mut() {
             b.renamed = renamed.map(|(was, is)| (was.into(), is.into()));
@@ -69,6 +75,10 @@ impl SimDesktop {
             "calc.exe" | "calculatorapp.exe" => (CALC, "Calculator", Rect { x: 700, y: 60, width: 340, height: 520 }, [243, 243, 243]),
             "mspaint.exe" => (PAINT, "Untitled - Paint", Rect { x: 40, y: 20, width: 1000, height: 640 }, [249, 249, 249]),
             "notepad.exe" => {
+                if !self.windows.iter().any(|w| w.app == NOTE) {
+                    if let Some(b) = self.basics.as_mut() { b.tabs.clear() }
+                    self.windows.insert(0, win(NOTE, "Untitled - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
+                }
                 // It opens another tab in the window that is there.
                 if let Some(b) = self.basics.as_mut() {
                     b.tabs.push(("Untitled".into(), String::new()));
@@ -291,6 +301,7 @@ impl SimDesktop {
                 }
             }
             "Pencil" | "Brushes" => { b.last = Some(q); b.dot(q) }
+            "Text" => b.real.iter_mut().for_each(|r| r.text_box()),
             "Eraser" if b.real.is_some() => { b.last = Some(q); b.dot(q) }
             "Line" | "Oval" | "Rectangle" => { b.from = Some(q); b.last = Some(q) }
             _ => {}
@@ -374,11 +385,11 @@ impl Basics {
 }
 
 impl Basics {
-    /// The colour at a part of the paper, for whoever judges what was drawn: what is least white four pixels around it, for a line of one pixel.
-    pub fn at(&self, x: f64, y: f64) -> [u8; 3] {
+    /// The colour at a part of the paper, for whoever judges what was drawn: what is least white around it, for a line of one pixel.
+    pub fn at(&self, x: f64, y: f64, near: i32) -> [u8; 3] {
         let i = |v: f64, n: i32| (v * n as f64) as i32;
         let (x, y) = (i(x, PAPER.width), i(y, PAPER.height));
-        (-4..=4).flat_map(|dx| (-4..=4).map(move |dy| (x + dx, y + dy))).filter(|(x, y)| *x >= 0 && *y >= 0 && *x < PAPER.width && *y < PAPER.height)
+        (-near..=near).flat_map(|dx| (-near..=near).map(move |dy| (x + dx, y + dy))).filter(|(x, y)| *x >= 0 && *y >= 0 && *x < PAPER.width && *y < PAPER.height)
             .map(|(x, y)| self.paper[(y * PAPER.width + x) as usize]).min_by_key(|c| c.iter().map(|v| *v as u32).sum::<u32>()).unwrap_or([255; 3])
     }
 }

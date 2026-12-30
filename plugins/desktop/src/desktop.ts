@@ -1461,7 +1461,7 @@ export class DesktopTask {
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
     for (const a of actions as Array<{ type: string; app?: string }>) if (a.type === "open" && a.app && !/[\\/]|\.exe$/i.test(a.app) && this.program) {
       const p = await this.program(a.app);
-      if ("why" in p) return { status: "failed", results: [], reason: p.why };
+      if ("why" in p) { this.stepEnds(this.begins(intent, `open ${a.app}`, false), p.why); return { status: "failed", results: [], reason: p.why }; }
       a.app = p.exe;
     }
     let resolved = this.resolve(actions);

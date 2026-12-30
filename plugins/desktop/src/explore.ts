@@ -40,6 +40,7 @@ export class Explorer {
   private dearest = 0;
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, o: { app: string; title: string; limit: number; mode?: Mode; about?: string }, private readonly changed: () => void) {
     this.stage = new Stage(task);
+    this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
     this.session = { id: randomUUID(), app: o.app, title: o.title, mode: o.mode ?? "own", state: "asks", startedAt: Date.now(), taskId: task.id, limit: o.limit, spent: 0, calls: 0, things: 0, items: [], log: [], model: model.label };
   }
@@ -177,7 +178,7 @@ export class Explorer {
     // What was proven before is not forgotten because one more trial did not work.
     if (tried.verdict !== "proven" && known?.state === "proven" && i.tries > 1) { this.changed(); return tried; }
     await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], ...(plan.role ? { role: plan.role } : {}), sentence: i.expect, steps, check, cautions: cautions as never, unknown: tried.note ? [tried.note] : [], by: "pkm", state: tried.verdict === "not-tried" ? "new" : "partly", why: tried.verdict === "proven" ? undefined : `Tried, not seen: ${i.why}`, sources: [`${s.model}: expected`],
-      machine: { plan, elements: [...plan.before ?? [], ...plan.steps].flatMap(x => "press" in x || "set" in x ? this.stage.things.filter(t => t.k === ("press" in x ? x.press : x.set)).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t) : []), measured: tried.measured } }] });
+      machine: { plan, back: tried.back, elements: [...plan.before ?? [], ...plan.steps].flatMap(x => "press" in x || "set" in x ? this.stage.things.filter(t => t.k === ("press" in x ? x.press : x.set)).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t) : []), measured: tried.measured } }] });
     if (tried.verdict === "proven") await prove(this.ctx, s.app, i.id, { saw: tried.saw, ms: tried.ms, version: (await manual(this.ctx, s.app))?.version });
     this.changed();
     return tried;

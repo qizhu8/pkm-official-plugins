@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.0-beta.20
+
+- **User manuals: your programs as a tree.** At the left, *Programs*: each program with how much of it is proven, then its areas and functions. Every level folds, also by keyboard (←→), and
+  stays as you left it. A bar shows what is known of a function: where it is, how it is done, how one sees it, how to undo it. Open it for the steps, the proof and its Actions.
+  A program that was tried stands there also when nothing is proven yet.
+- **Attempts**: at the left, everything Desktop Control did here, by day: programs it learned, what you showed it, and tasks, with result, time and credits. Choose one kind or one program.
+  The newest hundred learning runs are kept. Delete can be undone for ten seconds.
+- **A learning run is the same tree**, while it goes on and afterwards: what is tried now is marked, what this run found is marked, the rest is pale (*Only this run* hides it). It says in plain
+  words why something did not work; the technical details are in *Copy result*.
+- **Cautions stand where they belong**, first under the program, area or function, and a folded line shows how many are inside. Add, change or take away one yourself.
+- The test window is before your other windows only while the mouse draws or a test runs. Otherwise it is an ordinary window: cover it, minimise it, move it.
+- Drawing: PKM first tries how fast a program takes strokes, and goes slower when it sees that some are lost. It never begins a new sheet in the middle of a sketch.
+
+## 0.7.0-beta.19
+
+- **The buttons of newer Windows programs are really pressed now.** The repair of beta.18 was missing in the program for Windows that came with it. PKM looks through everything that lies at a
+  place, takes away what covers a button, and when the mouse cannot reach it, presses it through the program's own interface and says so. A test now keeps that program as new as its source.
+- Learn on its own: a try that PKM could not carry out is no result any more. The buttons it saw stay in the manual, also when no try worked. When something cannot be pressed, *Copy result*
+  says what was there.
+- With me: the microphone shows that it is on and hears you, and says when it hears nothing. Lines are drawn "on the canvas" with a tool, sliders have their numbers, and each tool is a function
+  of its own. PKM can do a step or a whole function again and prove it that way. Recordings are in the list at the left, and *Learn a program* stays on top.
+
 ## 0.7.0-beta.18
 
 - **Clicks in newer Windows programs, such as Paint of Windows 11, work again.** A button there has a small picture without a name on it. PKM took that for "the button is no longer there"
