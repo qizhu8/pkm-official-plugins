@@ -61,9 +61,12 @@
     if (!p) return;
     await look();
     const its = windows.filter(w => !w.elevated && (w.id === p.window || w.app.toLowerCase() === p.exe.toLowerCase()));
-    if (!its.length) { windows = null; throw new Error(t("dc.show.closed", { app: Chooser.called(p) })); }
-    windows = its;
-    chosen = its.length === 1 ? its[0] : null;
+    if (its.length) { windows = its; chosen = its.length === 1 ? its[0] : null; return; }
+    // Not open: PKM starts it, and goes on when its window is there.
+    windows = null;
+    const r = await rec("open", { program: { id: p.id } }).catch(() => { throw new Error(t("dc.show.closed", { app: Chooser.called(p) })); });
+    windows = r.windows.filter(w => !w.elevated);
+    chosen = windows.length === 1 && !r.unsure ? windows[0] : null;
   }
   const look = async () => { open = null; chosen = null; windows = (await rec("windows")).windows; };
   const begin = () => [...leftOver(), 

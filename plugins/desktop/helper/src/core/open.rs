@@ -29,7 +29,13 @@ pub fn choose(programs: &Value, more: bool) {
 }
 fn chosen(exe: &str) -> Option<String> {
     let all = CHOSEN.read().unwrap_or_else(|e| e.into_inner());
-    all.iter().rev().find(|(e, _)| *e == exe).map(|(_, id)| if local(id) { id.clone() } else { format!("shell:AppsFolder\\{id}") })
+    all.iter().rev().find(|(e, _)| *e == exe).map(|(_, id)| starts(id))
+}
+/// The whole path of a program on a local drive.
+pub fn is_program(id: &str) -> bool { local(id) && extension(id) == "exe" }
+/// What Windows is told to start for this entry of its list, or this file.
+pub fn starts(id: &str) -> String {
+    if local(id) { id.to_string() } else { format!("shell:AppsFolder\\{id}") }
 }
 
 #[derive(Debug, Clone, PartialEq)]

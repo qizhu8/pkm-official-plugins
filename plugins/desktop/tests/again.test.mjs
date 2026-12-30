@@ -53,7 +53,10 @@ test("a line in the drawing program: drawn again as a part of the canvas, and se
   assert.equal(c.undone, true);
   assert.deepEqual(c.r.stages[first].map(s => [s.stage, s.state, s.text]), [["where", "proven", "Pencil"], ["use", "proven", "2"], ["result", "proven", "there is a line where it was dragged."], ["undo", "proven", "Ctrl+Z"]]);
   const f = JSON.parse(fs.readFileSync(path.join(e.host.dataDir("pkm.desktop"), "user-manuals", "mspaint", "_data", "desktop.json"), "utf8")).functions[0];
-  assert.deepEqual([f.state, f.unknown, f.machine.plan.steps[0], f.machine.plan.check, f.machine.stages.length], ["proven", [], { press: "Pencil" }, { ink: "line" }, 4]);
+  assert.deepEqual([f.state, f.unknown, f.machine.plan.steps[0], f.machine.elements[0].name, f.machine.plan.check, f.machine.stages.length], ["proven", [], { press: "s1" }, "Pencil", { ink: "line" }, 4]);
+  // Used in another window later, where the same buttons have other numbers.
+  const { remap } = await import("../dist/index.js"), now = [{ k: "k1", role: "button", name: "Fill" }, { ...f.machine.elements[0], k: "k7" }];
+  assert.deepEqual([remap(f.machine.plan, f.machine.elements, now)?.steps[0], remap(f.machine.plan, f.machine.elements, now.slice(0, 1))], [{ press: "k7" }, null]);
   const one = await repeat(e, id, first, {}, { front: "mspaint.exe", only: r.steps[0].id });
   assert.equal(one.state, "done");
 });

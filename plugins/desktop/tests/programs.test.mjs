@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { findPrograms as search, meantProgram as meant } from "../dist/index.js";
+import { show } from "./support/show.mjs";
 import { setup, skip } from "./support/session.mjs";
 
 const p = (name, exe, more = {}) => ({ id: more.path || `${name}!App`, name, exe, path: "", store: true, ...more });
@@ -63,4 +64,19 @@ test("a name in a task that is not exact is asked once on his screen; his Yes ma
   const none = await begin(["Kalender"]);
   assert.match((await e.until(none, x => x.state === "failed")).reason, /No program called “Kalender”/);
   for (const actor of ["mcp:external", "agent:x"]) await assert.rejects(e.host.call("pkm.desktop", "programs.find", { q: "" }, undefined, { actor }), /./, "the list is only for his page");
+});
+
+test("what he wants to show is not open: PKM starts it by its entry in Windows' list, once; one that is open is taken as it is", { skip, timeout: 60_000 }, async t => {
+  const e = await show(t), entry = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", windows = async () => (await e.rec("windows")).windows.filter(w => w.app === "CalculatorApp.exe");
+  assert.equal((await windows()).length, 0);
+  const { windows: its, unsure } = await e.rec("open", { program: { id: entry } });
+  assert.deepEqual([its.map(w => w.app), unsure], [["CalculatorApp.exe"], undefined]);
+  assert.deepEqual((await e.rec("open", { program: { id: entry } })).windows.map(w => w.id), [its[0].id], "not a second one");
+  await e.rec("start", { window: its[0].id });
+  assert.equal((await e.rec("state")).recording.state, "recording");
+  await e.rec("stop");
+  // Not a word, not what the settings forbid, and nobody but he.
+  await assert.rejects(e.rec("open", { program: { id: "Calculator" } }), /not there any more/);
+  await assert.rejects(e.rec("open", { program: { id: "Microsoft.Windows.RegistryEditor" } }), /does not work in/);
+  await assert.rejects(e.host.call("pkm.desktop.record", "open", { program: { id: entry } }, undefined, { actor: "mcp:external/copilot:1" }), /only/);
 });

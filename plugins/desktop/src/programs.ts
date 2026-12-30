@@ -102,6 +102,7 @@ export class Programs {
     this.ready = { link, timer };
     return link;
   }
+  limits() { return this.host.blocked(); }
   /** He installed something: it is asked anew. */
   again() { this.installed = null; }
   async close() { const r = this.ready; this.ready = null; if (r) { clearTimeout(r.timer); await r.link.close().catch(() => undefined); } }

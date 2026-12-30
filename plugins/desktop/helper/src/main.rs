@@ -1273,6 +1273,18 @@ fn digest_of(file: &std::path::Path) -> Option<String> {
     Some(format!("{size:x}-{:016x}{:016x}", a.finish(), b.finish()))
 }
 
+fn open_program(shared: &Arc<Shared>, p: &Value) -> Result<Value, String> {
+    let (id, blocked, allowed) = (p["entry"].as_str().unwrap_or(""), strings(&p["blocked"]), strings(&p["allowed"]));
+    let mut desktop = lock(&shared.desktop);
+    let exe = match desktop.programs().into_iter().find(|x| x.id == id) {
+        Some(x) => x.exe,
+        None if core::open::is_program(id) => id.rsplit(['\\', '/']).next().unwrap_or("").to_string(),
+        None => return Err("gone: it is not in Windows' list any more".into()),
+    };
+    if core::programs::never(&exe, &blocked, &allowed).is_some() { return Err("never: PKM does not work in this program".into()); }
+    desktop.start(&core::open::starts(id), None).map(|_| json!({ "exe": exe })).map_err(|e| format!("failed: {e}"))
+}
+
 fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Result<Value, String>> {
     Some(match op {
         "hello" => {
@@ -1585,6 +1597,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
         "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["entry"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
         "programs.file" => { let one = lock(&shared.desktop).program_file(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(one.map_or(Value::Null, |x| core::programs::told(&x, &b, &a))) }
+        // The user clicked it, to show something in it. Only what Windows lists, or the file he picked; never a word.
+        "programs.open" => open_program(shared, p),
         op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {
             shared.quit();

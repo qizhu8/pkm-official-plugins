@@ -1196,7 +1196,7 @@ export function createPlugin(options: Options = {}) {
           return { cleared: done.length };
         },
       },
-      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a), lesson: lessonNow, show: a => showLeft(a), now: l => showNow(l), later: async (app, ids) => { await answered(ctx, app, "later", ids); changedLesson(); }, over: async () => { lesson = null; changedLesson(); } }),
+      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a), lesson: lessonNow, program: c => programs.one((c ?? {}) as { id?: unknown }), limits: () => programs.limits(), show: a => showLeft(a), now: l => showNow(l), later: async (app, ids) => { await answered(ctx, app, "later", ids); changedLesson(); }, over: async () => { lesson = null; changedLesson(); } }),
       // The user's answer in Needs You.
       [DOER]: {
         allow: (args: any, _c, info) => doer().allow(args, info),
