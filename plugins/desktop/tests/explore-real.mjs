@@ -12,7 +12,7 @@ const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), fro
 // RUNS: so many in a row, each goes on where the one before ended.
 for (let n = 1; n <= Number(process.env.RUNS ?? 1); n++) {
   const at = Date.now(), was = nano;
-  await call("learn.start", { app, limit: Number(process.env.LIMIT ?? 100) }); await links.at(-1).request("sim.scene", { show: "basics", real: process.env.REAL === "1" }); await links.at(-1).request("sim.physical", { kind: "card", card: "grant", button: "allow" });
+  await call("learn.start", { app, limit: Number(process.env.LIMIT ?? 100) }); await links.at(-1).request("sim.scene", { show: "basics", real: process.env.REAL === "1", calc: true, note: true, alone: true }); await links.at(-1).request("sim.physical", { kind: "card", card: "grant", button: "allow" });
   let s; do { await new Promise(r => setTimeout(r, 200)); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
   console.log(`${MODEL}, ${app}, run ${n}: ${s.state}${s.why ? ` (${s.why})` : ""}: new ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}, given up ${s.given ?? 0} · ${((nano - was) / 1e9).toFixed(3)} credits, ${s.calls} calls · ${((Date.now() - at) / 1000).toFixed(1)} s${s.next?.length ? ` · nothing tried yet in: ${s.next.join(", ")}` : ""}`);
   for (const i of s.items) console.log(`  [${i.state}] ${i.area} › ${i.name}${i.zh ? ` (${i.zh})` : ""}: ${i.saw ?? ""}${i.why && i.why !== i.saw ? ` | ${i.why}` : ""}`);

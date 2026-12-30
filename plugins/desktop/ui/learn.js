@@ -20,7 +20,7 @@
     if (!app) return $("learn-app").focus();
     if (!$("learn-limit").reportValidity()) return;
     const restore = PKM.busy($("learn-own"));
-    try { await call("learn.start", { app, limit: Number($("learn-limit").value), mode: "own" }); await Known.follow(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refresh(); }
+    try { const r = await call("learn.start", { app, limit: Number($("learn-limit").value), mode: "own" }); await Known.follow(r?.attempt); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refresh(); }
   };
   let soon = null;
   PKM.events(["desktop.learn.changed", "desktop.task.changed", "desktop.task.ended"], () => { soon ??= setTimeout(() => { soon = null; void refresh(); }, 300); });

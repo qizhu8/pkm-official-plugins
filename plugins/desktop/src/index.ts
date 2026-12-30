@@ -403,7 +403,7 @@ export function createPlugin(options: Options = {}) {
   /** The run is kept while it goes on, so that a PKM that ends in the middle leaves what was found. */
   let learnSaved = 0;
   const keepLearning = (session: Session, now: boolean) => { if (now || Date.now() - learnSaved > 5000) { learnSaved = Date.now(); void keepLearned(ctx, session).catch(e => ctx.log.warn(`the learning run is not kept: ${(e as Error).message}`)); } };
-  async function learnProgram(args: any): Promise<{ taskId: string }> {
+  async function learnProgram(args: any): Promise<{ taskId: string; attempt: string }> {
     const title = clean(args?.app, 80), limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
     if (!title) throw new Error("which program?");
     const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [];
@@ -422,7 +422,7 @@ export function createPlugin(options: Options = {}) {
       keepLearning(mine.session, true);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     })();
-    return { taskId: task.id };
+    return { taskId: task.id, attempt: `learn:${mine.session.id}` };
   }
   /** `run`: its functions stand in the tree of its program, with what came of them. */
   async function known(run?: Session) {

@@ -343,7 +343,8 @@ impl SimDesktop {
     fn nodes_of(&self, w: &SimWindow) -> Vec<Node> {
         let focused = self.focus.clone();
         let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
-        for e in w.elements.iter().take(w.shown.unwrap_or(usize::MAX)) {
+        let silent = w.app == super::basics::CALC && self.basics.as_ref().and_then(|b| b.calc.as_ref()).is_some_and(|c| c.silent());
+        for e in w.elements.iter().take(if silent { 0 } else { w.shown.unwrap_or(usize::MAX) }) {
             let mut e = e.clone();
             e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
             if e.password {
@@ -595,6 +596,10 @@ impl Desktop for SimDesktop {
         self.looks.set(self.looks.get() + 1);
         self.canvas_rows();
         self.captured.push(area);
+        // The first window of a store app was only there to begin with.
+        if self.basics.as_mut().and_then(|b| b.calc.as_mut()).is_some_and(|c| self.windows.first().is_some_and(|w| w.app == super::basics::CALC) && std::mem::take(&mut c.swaps)) {
+            self.windows[0].id = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         if self.game.is_some() && self.clock.load(std::sync::atomic::Ordering::SeqCst) > 0 {
             // Where a test has its own clock a picture takes 8 ms.
             self.clock.fetch_add(8000, std::sync::atomic::Ordering::SeqCst);
