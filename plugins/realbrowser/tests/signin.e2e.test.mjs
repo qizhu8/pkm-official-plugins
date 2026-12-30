@@ -17,7 +17,7 @@ test("on a busy computer the last sign-in is written down before the browser is 
   const scratch = scratchDir("pkm-rb-signin-"), seen = [], home = path.join(scratch, "home");
   fs.mkdirSync(home);
   atEnd(t, () => until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "ended"));
-  const server = http.createServer((q, r) => { if (q.url === "/in") { seen.push(/in=1/.test(q.headers.cookie ?? "")); r.setHeader("set-cookie", "in=1"); } r.setHeader("content-type", "text/html"); r.end("<title>in</title>Hello"); });
+  const server = http.createServer((q, r) => { if (q.url === "/in") { seen.push(/in=1/.test(q.headers.cookie ?? "")); r.setHeader("set-cookie", "in=1"); } r.setHeader("content-type", "text/html"); r.setHeader("cache-control", "no-store"); r.end("<title>in</title>Hello"); });
   await new Promise(r => server.listen(0, r)); atEnd(t, () => { server.closeAllConnections(); server.close(); });
   const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, DISPLAY: display, PKM_REALBROWSER_CROWDED: "1" });
   atEnd(t, () => k.stop());
