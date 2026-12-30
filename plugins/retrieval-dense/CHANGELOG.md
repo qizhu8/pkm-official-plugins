@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- `alike` of `pkm.retrieval.backend` (read only): sections of different documents that mean about the same, from the index as it
+  is, without the model. PKM's clean-up of Skills uses it (PKM 5.1.59).
+
 ## 1.3.4
 
 - The UI kit of this repository's SDK (1.103); no change in behaviour.

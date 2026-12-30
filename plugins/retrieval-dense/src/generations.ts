@@ -228,3 +228,35 @@ export function score(g: Generation, query: Float32Array, admitted: (d: Document
   }
   return [...docs.values()].sort((a, b) => b.score - a.score || (g.documents[a.doc].skill_id < g.documents[b.doc].skill_id ? -1 : 1));
 }
+
+export interface Place { skill_id: string; line: number; scope: string }
+/**
+ * Sections of different documents that mean about the same, best first. All vectors of an index lie close together, so the
+ * mean of the index is taken away first: 0.7 of what is left is "about the same thing". Reads the index only.
+ */
+export async function alike(g: Generation, options: { kinds: string[]; least: number; limit: number }): Promise<Array<{ a: Place; b: Place; score: number }>> {
+  const dims = g.meta.model.dimensions, v = g.vectors, n = g.units.length, mean = new Float64Array(dims);
+  for (let i = 0; i < n; i++) for (let k = 0; k < dims; k++) mean[k] += v[i * dims + k] / n;
+  const own = g.units.flatMap((u, i) => { const d = g.documents[u.doc]; return u.start >= 0 && u.end - u.start > 150 && options.kinds.includes(d.content_type) && (d.visibility ?? "available") === "available" ? [i] : []; });
+  const c = new Float32Array(own.length * dims);
+  own.forEach((unit, row) => {
+    let length = 0;
+    for (let k = 0; k < dims; k++) { const x = v[unit * dims + k] - mean[k]; c[row * dims + k] = x; length += x * x; }
+    length = Math.sqrt(length) || 1;
+    for (let k = 0; k < dims; k++) c[row * dims + k] /= length;
+  });
+  const place = (unit: number): Place => { const u = g.units[unit], d = g.documents[u.doc]; return { skill_id: d.skill_id, line: d.body.slice(0, u.start).split("\n").length - 1, scope: u.scope }; };
+  const found: Array<{ i: number; j: number; score: number }> = [];
+  let since = performance.now();
+  for (let i = 0; i < own.length; i++) {
+    for (let j = i + 1; j < own.length; j++) {
+      if (g.units[own[i]].doc === g.units[own[j]].doc) continue;
+      let s = 0;
+      for (let k = 0, a = i * dims, b = j * dims; k < dims; k++) s += c[a + k] * c[b + k];
+      if (s >= options.least) found.push({ i, j, score: s });
+    }
+    // Searches go on meanwhile.
+    if (performance.now() - since > 15) { await new Promise(resolve => setImmediate(resolve)); since = performance.now(); }
+  }
+  return found.sort((x, y) => y.score - x.score).slice(0, options.limit).map(f => ({ a: place(own[f.i]), b: place(own[f.j]), score: Math.round(f.score * 1000) / 1000 }));
+}
