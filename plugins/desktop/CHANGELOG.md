@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.17
+
+- **Learn a program** (User manuals), first round, with two ways into the same manual. Only English and Chinese so far.
+  - **Learn on its own**: PKM looks at the names of a program's buttons and menus, lists the functions it expects, and tries each in a new, empty window. A function
+    counts as proven only when a program read its result back. You set the most credits it may cost, and can stop it.
+  - **With me**: do it yourself in that program and talk. PKM writes down each step with your words, proposes what to be careful about, and writes it into the manual
+    after you have read it. Only that window is recorded, never passwords, nothing during a pause (F8), and no picture goes to a model.
+  - *Copy result* has the names of the buttons and the times, with what you typed masked.
+
 ## 0.7.0-beta.16
 
 - **The page has tabs: Tasks, Showroom, User manuals**, with a list at the left as in Real Browser: past tasks, past test runs, programs. It opens where you
