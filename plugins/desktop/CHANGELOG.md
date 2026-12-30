@@ -2,6 +2,11 @@
 
 ## 0.7.0-beta.22
 
+- **Agent explores** and **I'll show it** are both always there, also while the Agent is at work and afterwards.
+- **You show what the Agent could not do**: after a run PKM asks once and lists those functions. Tick only what you can show. For each one: *Skip* or *I don't know either*; PKM does not ask you for
+  that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
+- **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of
+  program names is built in any more.
 - **A task with a User manual.** Choose *Manual: Paint* beside *Start* and say what you want. PKM divides it into parts you see, takes what the manual has proven, and a program checks each part
   before the next one. A part that did not come out is taken back and tried another way, at most twice; then PKM asks you. A button with another name is found again and the manual is corrected.
   At most 20 credits and 10 minutes, and nothing is saved, sent or deleted.

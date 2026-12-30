@@ -13,7 +13,7 @@ export interface Hands {
   /** He decides about a step that cannot be taken back. */ mayI(step: Step): Promise<boolean>;
   begins(step: Step): (error?: string) => void;
 }
-export interface Came { /** `done`: one step only, and nothing there tells whether it worked. */ state: "proven" | "done" | "differs" | "stopped"; step?: string; why?: string; saw?: string; /** The same for the manual, without his values: "QR <Number>". */ pattern?: string }
+export interface Came { /** `done`: one step only, and nothing there tells whether it worked. */ state: "proven" | "done" | "differs" | "stopped"; step?: string; why?: string; saw?: string; /** The same for the manual, without his values: "QR <Number>". */ pattern?: string; /** Taken back afterwards: a program saw that all was as before. */ undone?: boolean }
 /** For the page and the manual: which of its words, with what in them. */
 export type Reason = { is: "missing" | "several" | "place" | "before" | "secret" | "unread" | "no" | "result" | "window" | "slider" | "none" | "ink"; name?: string };
 export class Differs extends Error { constructor(readonly reason: Reason) { super(`${reason.is}${reason.name ? `: ${reason.name}` : ""}`); } }
@@ -82,13 +82,15 @@ export function holds(m: Mark, before: Look, now: Look): boolean {
 /** Without these the next step has nothing to stand on; the rest may be different (a clock, a number of rows). */
 const MUST = /^(opened|closed)$/;
 
-export async function again(h: Hands, r: Derived, p: Part, values: Record<string, string>, only?: string): Promise<Came> {
+export async function again(h: Hands, r: Derived, p: Part, values: Record<string, string>, { only, keep, elsewhere }: { only?: string; /** At another place of the canvas than he did it. */ elsewhere?: boolean; /** For a task: what was done stays. */ keep?: boolean } = {}): Promise<Came> {
   const put = <T>(v: T): T => typeof v === "string" ? filled(v, r.params, values) as T : Array.isArray(v) ? v.map(put) as T : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, put(x)])) as T : v;
   const main = flat(r.program.window), look = async (): Promise<Look> => {
     const [nodes, windows] = [await h.nodes(), await h.windows()], front = windows.find(w => w.front) ?? windows[0];
     return { event: "show.look", n: 0, at: Date.now(), done: true, secret: false, field: null, nodes, windows: windows.map(w => ({ ...w, main: windows.length === 1 || flat(w.title) === main || !windows.some(x => flat(x.title) === main) && w === front })) };
   };
   const steps = stepsOf(r, p).filter(s => only === undefined ? !s.looked : s.id === only).map(s => ({ ...s, do: put(s.do), ...(s.target ? { target: put(s.target) } : {}), ...(s.after ? { after: put(s.after) } : {}) }) as Step), draws = inked(steps), end = draws ? null : proofOf(steps);
+  if (elsewhere) aside(steps);
+  let back: (() => Promise<boolean>) | null = null;
   let saw = "", at = steps[0].id;
   try {
     for (const s of steps) {
@@ -138,6 +140,7 @@ export async function again(h: Hands, r: Derived, p: Part, values: Record<string
               const is = await h.colours(places), other = is.filter((c, i) => c && was[i] && c.reduce((sum, v, k) => sum + Math.abs(v - was[i]![k]), 0) > 60).length;
               if (other < places.length * .6) throw new Differs({ is: "ink", name: `${other}/${places.length}` });
               saw = `${other} of ${places.length} places on the way have another colour than before`;
+              back = async () => { const now = await h.colours(places); return now.every((c, i) => !c || !was[i] || c.reduce((sum, v, k) => sum + Math.abs(v - was[i]![k]), 0) <= 60); };
             }
           }
         }
@@ -151,17 +154,39 @@ export async function again(h: Hands, r: Derived, p: Part, values: Record<string
         if (end && s === end.step) {
           // It was so already: then this shows nothing.
           if (end.mark.kind !== "new" && end.mark.kind !== "gone" && holds(end.mark, before, before)) throw new Differs({ is: "before", name: end.mark.name });
+          back = async () => !holds(end.mark, before, await look());
           saw = end.mark.value ? `${end.mark.name}: ${end.mark.value}` : end.mark.name;
         }
         over();
       } catch (error) { over((error as Error).message); throw error; }
     }
+    const undone = back && !keep && only === undefined ? await takeBack(h, r, p, steps, back) : undefined;
     const mark = draws ? null : proofOf(stepsOf(r, p).filter(s => only === undefined || s.id === only))?.mark, open = (t: string) => t.replace(/\{\{([^{}]+)\}\}\*?/g, "<$1>");
-    return saw ? { state: "proven", saw, pattern: mark ? open(mark.value ? `${mark.name}: ${mark.value}` : mark.name) : saw } : { state: "done" };
+    return saw ? { state: "proven", saw, pattern: mark ? open(mark.value ? `${mark.name}: ${mark.value}` : mark.name) : saw, ...(undone === undefined ? {} : { undone }) } : { state: "done" };
   } catch (error) {
     if (error instanceof Differs) return { state: "differs", step: at, why: JSON.stringify(error.reason) };
     return { state: "stopped", step: at, why: (error as Error).message };
   }
+}
+
+/** All of it a little nearer to the middle of the canvas, so that it stays inside. */
+function aside(steps: Step[]): void {
+  const at = steps.map(s => s.target?.surface && "at" in s.do ? s.do : null).filter(d => d?.at) as Array<{ at: { x: number; y: number } }>;
+  if (!at.length) return;
+  const dx = at[0].at.x > .5 ? -.07 : .07, dy = at[0].at.y > .5 ? -.07 : .07;
+  for (const d of at) d.at = { x: Math.min(.98, Math.max(.02, d.at.x + dx)), y: Math.min(.98, Math.max(.02, d.at.y + dy)) };
+}
+/**
+ * The way he took it back, else Ctrl+Z where something was drawn: the last thing done there is PKM's own, so nothing of his is touched. Not
+ * tried where he did not show it and nothing tells whether there is anything to take back.
+ */
+async function takeBack(h: Hands, r: Derived, p: Part, steps: Step[], back: () => Promise<boolean>): Promise<boolean | undefined> {
+  const drawn = steps.filter(s => s.target?.surface && (s.do.what === "drag" || s.do.what === "click")).length;
+  if (r.undos?.[p.first] === "-" || !p.undo && !drawn) return undefined;
+  // Long enough that he sees what came.
+  await wait(1200);
+  for (let n = 0; n < Math.max(1, drawn); n++) { await h.do([{ type: "keypress", keys: ["CTRL", "Z"] }]); await wait(200); }
+  for (const until = Date.now() + 1500; ; await wait(200)) { if (await back()) return true; if (Date.now() > until) return false; }
 }
 
 /** With the arrow keys, until it says the number. */
@@ -176,9 +201,25 @@ async function slide(h: Hands, look: () => Promise<Look>, t: Thing, want: string
     const far = Math.abs(to - now), times = step ? Math.max(1, Math.min(100, Math.floor(far / step))) : 1;
     await h.do(Array.from({ length: times }, () => ({ type: "keypress", keys: [to > now ? "RIGHT" : "LEFT"] })));
     const next = await read();
-    if (!Number.isFinite(next) || next === now || Math.abs(to - next) >= far) throw new Differs({ is: "slider", name: t.name });
+    if (next === now && !step) return track(h, look, t, to);
+    if (!Number.isFinite(next) || Math.abs(to - next) >= far) throw new Differs({ is: "slider", name: t.name });
     step = Math.abs(next - now) / times;
     now = next;
   }
   if (now !== to) throw new Differs({ is: "slider", name: t.name });
+}
+/** Where the arrow keys do nothing: a press on its track, nearer each time. */
+async function track(h: Hands, look: () => Promise<Look>, t: Thing, to: number) {
+  let low = 0, high = 1;
+  for (let n = 0; n < 9; n++) {
+    const at = (low + high) / 2, r = same(t, await look())?.rect;
+    if (!r) break;
+    const tall = r.height > r.width;
+    await h.do([{ type: "click", space: "screen", x: Math.round(r.x + (tall ? .5 : at) * r.width), y: Math.round(r.y + (tall ? 1 - at : .5) * r.height) }]);
+    await wait(120);
+    const now = Number(same(t, await look())?.value?.replace(/[^\d.-]/g, ""));
+    if (now === to) return;
+    if (now < to) low = at; else high = at;
+  }
+  throw new Differs({ is: "slider", name: t.name });
 }

@@ -250,17 +250,17 @@ test("app limit: the block list wins over it, and without a limit every app that
   assert.deepEqual(free.steps, ["completed", "completed", "completed"]);
   const env = await setup(t, [() => act("Write", [{ type: "click", ...inEditor }])], { blockedApps: ["notepad.exe"], timing: { bring: false } });
   const { taskId } = await env.start("Write", { apps: ["notepad.exe"] });
-  await env.click("grant", "allow");
-  const task = await env.until(taskId, s => s.state === "done");
-  assert.deepEqual([task.steps[0].status, /notepad\.exe.*focus_app or open/.test(task.steps[0].error)], ["denied", true], "refused; the user is not asked for anything");
+  const task = await env.until(taskId, s => s.endedAt);
+  assert.deepEqual([task.state, task.reason, task.steps.length], ["failed", "PKM does not work in Notepad.", 0], "said at once; the user is not asked for anything");
 });
 
 test("app limit: PKM itself brings a program of the task to the front, at the start and after three refusals; the user is never asked for it", { skip }, async t => {
   const outside = () => act("Look at the mail", [{ type: "click", ...inMail }]);
   const env = await setup(t, [outside, outside, outside]);
-  const { taskId } = await env.start("Write a note", { apps: ["Word", "notepad.exe"] });
+  const { taskId } = await env.start("Write a note", { apps: ["gone.exe", "notepad.exe"] });
+  while ((await env.helper().request("sim.state")).overlay.card?.card !== "grant") await new Promise(r => setTimeout(r, 20));
   const lines = (await env.helper().request("sim.state")).overlay.card.rows.map(r => r.text).join("\n");
-  assert.match(lines, /only winword\.exe, notepad\.exe/);
+  assert.match(lines, /only gone\.exe, notepad\.exe/);
   assert.match(lines, /These may open others/);
   await env.click("grant", "allow");
   const done = await env.until(taskId, s => s.endedAt || s.state === "handoff");
@@ -272,11 +272,11 @@ test("app limit: PKM itself brings a program of the task to the front, at the st
 
 test("app limit: no program of the task can be had: it ends and says so", { skip }, async t => {
   const outside = () => act("Look at the mail", [{ type: "click", ...inMail }]);
-  const env = await setup(t, [outside, outside, outside]), { taskId } = await env.start("Write", { apps: ["Word"] });
+  const env = await setup(t, [outside, outside, outside]), { taskId } = await env.start("Write", { apps: ["gone.exe"] });
   await env.click("grant", "allow");
   const end = await env.until(taskId, s => s.endedAt || s.state === "handoff");
   assert.equal(end.state, "failed");
-  assert.match(end.reason, /none of the programs of this task \(winword\.exe\) could be brought to the front or opened/);
+  assert.match(end.reason, /none of the programs of this task \(gone\.exe\) could be brought to the front or opened/);
 });
 
 test("app limit: pkm.computer v2 sessions are limited by apps.allow; a limit that names no program is refused", { skip }, async t => {

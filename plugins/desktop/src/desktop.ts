@@ -25,6 +25,7 @@ import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, 
 import { harmless } from "./tries.js";
 import { saysSame } from "./guide.js";
 import { summary as inOneLine, withHow, type Shown } from "./bar.js";
+import type { doShown, One, Wanted } from "./show/one.js";
 import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
@@ -99,6 +100,8 @@ export interface TaskRecord {
   context?: string;
   /** The app limit: programs (executable names), as shown on the card and enforced by the helper. */
   apps?: string[];
+  /** What they are called: file name → the name he knows. */
+  appNames?: Record<string, string>;
   state: TaskState;
   reason?: string;
   createdAt: number;
@@ -287,6 +290,8 @@ const summarize = (a: Action): string => {
 };
 
 export interface GrantAsk {
+  /** What the programs of the limit are called: file name → name. */
+  names?: Record<string, string>;
   kind: "task" | "session";
   goal: string;
   web?: TaskRecord["web"];
@@ -330,7 +335,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
   const text = (t: string) => ({ style: "text", text: t }), note = (t: string) => ({ style: "note", text: t });
   const screens = (ask.displays?.length ?? 0) > 1 ? [{ style: "choice", id: "screen", text: w.grantScreen, value: "auto", items: [{ id: "auto", label: w.grantScreenAuto },
     ...ask.displays!.map(d => ({ id: String(d.number), label: `${d.number}${w.places[d.place] ? ` (${w.places[d.place]})` : ""}` }))] }] : [];
-  const apps = text(ask.apps?.length ? fill(w.grantAppsOnly, { apps: ask.apps.join(", ") }) : w.grantApps);
+  const apps = text(ask.apps?.length ? fill(w.grantAppsOnly, { apps: ask.apps.map(a => { const n = ask.names?.[a]; return n && n.toLowerCase() !== a.replace(/\.exe$/, "") ? `${n} (${a})` : a; }).join(", ") }) : w.grantApps);
   const noticing = ask.apps?.filter(a => WEB_APPS.test(a)) ?? [];
   const reads = noticing.length ? [note(fill(w.grantReader, { apps: noticing.join(", ") }) + (noticing.some(a => /^code/i.test(a)) ? w.grantReaderCode : ""))] : [];
   const base = { card: "grant", kind: "grant", copy: w.copy, copied: w.copied, buttons: [{ id: "allow", label: w.allow, primary: true }, { id: "deny", label: w.deny }] };
@@ -445,6 +450,10 @@ export class DesktopTask {
   private tookOver = false;
   /** Raising and clearing the item in Needs You, one after another. */
   private needs: Promise<unknown> = Promise.resolve();
+  /** He shows a part that PKM could not do (show/one.ts): the task pauses meanwhile, and stays paused. */
+  showOne?: (a: Wanted) => Promise<One | null>;
+  /** What he showed, done in this task with other values. */
+  doShown?: (a: Omit<Parameters<typeof doShown>[2], "taken">) => ReturnType<typeof doShown>;
   readonly trail = new Trail(() => { this.record.trail = this.trail.data(); this.changed(); });
   private panelPhase: PanelPhase = "looking";
   private readonly panelSender: PanelSender;
@@ -521,7 +530,22 @@ export class DesktopTask {
   private get who(): string | undefined { return this.record.asker ? shownName(this.record.asker) : this.around.who?.name; }
 
   /** Show the permission card on the screen and wait for the user's decision: the only question before it works. */
+  /** The names of the limit are being looked up: only then it is asked, and can be allowed. */
+  known: Promise<void> | null = null;
+  /** By what Windows starts them: file name → its entry. */
+  programs?: Record<string, string>;
+  /** Which programs are meant by the names of the limit (programs.ts); in words why not, when nobody could say. */
+  which?: () => Promise<string | null>;
+  /** A name in an action, as a program: `null` when there is none like it, with the nearest in words. */
+  program?: (name: string) => Promise<{ exe: string } | { why: string }>;
+
   async requestGrant(model: string, source?: Source, direct?: boolean): Promise<boolean> {
+    const looking = this.which?.().catch((error: Error) => error.message);
+    this.known = looking ? looking.then(() => undefined) : null;
+    const no = await looking;
+    this.known = null;
+    if (this.final) return false;
+    if (no) { await this.end("failed", no, no); return false; }
     const limit = this.record.apps ?? [], task = this.record.kind === "task";
     this.record.model = model;
     if (source) this.record.source = source;
@@ -529,7 +553,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps, ...this.shownLimits() };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
@@ -538,7 +562,7 @@ export class DesktopTask {
     if (next && d.next) this.around.allowNext!(next.until);
     if (d.shows && this.around.who?.key) await this.seen.share();
     const given = this.record.ways?.only ?? [];
-    const begun = await this.link.request<{ only?: number; ways?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit, ...(given.length ? { ways: given } : {}),
+    const begun = await this.link.request<{ only?: number; ways?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit, ...(given.length ? { ways: given } : {}), ...(this.programs ? { programs: this.programs } : {}),
       speed: this.settings.speed, title: this.record.goal.slice(0, 2000), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(this.around.pace ? { pace: this.around.pace } : {}), ...(d.screen ? { screen: d.screen } : {}) });
     if ((begun?.only ?? 0) !== limit.length) {
       await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
@@ -1437,6 +1461,11 @@ export class DesktopTask {
     if (this.waitsForUser) await this.myTurn();
     if (this.record.state !== "running" || this.open || this.handing) return { status: "paused", results: [], reason: `the task is ${this.record.state}` };
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
+    for (const a of actions as Array<{ type: string; app?: string }>) if (a.type === "open" && a.app && !/[\\/]|\.exe$/i.test(a.app) && this.program) {
+      const p = await this.program(a.app);
+      if ("why" in p) { this.stepEnds(this.begins(intent, `open ${a.app}`, false), p.why); return { status: "failed", results: [], reason: p.why }; }
+      a.app = p.exe;
+    }
     let resolved = this.resolve(actions);
     if (resolved.error) return { status: "failed", results: [], reason: resolved.error };
     const pointed = resolved.actions.some(a => (typeof a.x === "number" || Array.isArray(a.path)) && a.space !== "screen");

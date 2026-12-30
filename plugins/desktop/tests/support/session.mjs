@@ -13,9 +13,10 @@ export const bin = simHelper();
 export const skip = bin ? false : "the helper cannot be built here (no cargo)";
 
 /** `timing`: more of the plugin's knobs; `needs`: a stand-in for Needs You (`fakeNeeds`) instead of PKM's settings only; `plugins`: more plugins on the host. */
-export async function setup(t, script, { lang = "en", timing = {}, needs, plugins = [], stubs = {}, approveTimeoutMs = 1500, wrap = l => l, usage, ...settings } = {}) {
+export async function setup(t, script, { lang = "en", timing = {}, needs, plugins = [], stubs = {}, approveTimeoutMs = 1500, opened, wrap = l => l, usage, ...settings } = {}) {
   const links = [];
   const definition = createPlugin({
+    ...(opened ? { opened } : {}),
     lang,
     timing: { approveTimeoutMs, grantTimeoutMs: 5000, recheckMs: 50, pace: { follow: 0, fast: 0 }, noticeMs: 0, wholeScreen: true, ...timing },
     link: async () => { const l = wrap(stdioLink(bin)); links.push(l); await l.ready; return l; },
@@ -42,7 +43,11 @@ export async function setup(t, script, { lang = "en", timing = {}, needs, plugin
     const out = await host.callTool("pkm.desktop", "desktop_task", { goal, ...more });
     return out.content ? JSON.parse(out.content[0].text) : out;
   };
-  const click = async (card, button) => helper().request("sim.physical", { kind: "card", card, button });
+  // The names of a limit are looked up first: the question comes a moment later.
+  const click = async (card, button) => {
+    if (card === "grant") for (const end = Date.now() + 3000; Date.now() < end && (await helper().request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
+    return helper().request("sim.physical", { kind: "card", card, button });
+  };
   return { host, needs, definition, model, helper, task, until, start, click };
 }
 

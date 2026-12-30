@@ -97,7 +97,7 @@ test("nothing can be pressed: it stops at the second time, asks no model again, 
   assert.equal(m.places.find(g => g.names.includes("Seven")).menu, false);
   // And the plans, for the next run; nothing is claimed of them.
   assert.ok(m.functions.length === 4 && m.functions.every(f => f.state === "new" && !f.why && !f.steps.length && !f.proof));
-  assert.match(fs.readFileSync(path.join(env.host.dataDir("pkm.desktop"), "user-manuals/calc/manual.md"), "utf8"), /## Where things are[\s\S]*Seven/);
+  assert.match(fs.readFileSync(path.join(env.host.dataDir("pkm.desktop"), "user-manuals/calculatorapp/manual.md"), "utf8"), /## Where things are[\s\S]*Seven/);
 });
 
 test("what a version before wrote when it could press nothing is taken out; proven functions and what he showed stay", { skip, timeout: 60_000 }, async t => {

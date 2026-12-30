@@ -21,7 +21,9 @@ test("only a plugin with the permission for exactly this may ask; agents and the
 test("the card and the approval name the plugin; refused, nothing was done and it may ask again", { skip }, async t => {
   const env = await setup(t, [], { plugins: PLUGINS });
   const { taskId } = await ask(env, "pkm.helper", "tasks.start", { goal: "Write a note\n\u202eand more", context: "1. Open\n2. Write", apps: ["notepad.exe"] });
-  const card = (await env.helper().request("sim.state")).overlay.card;
+  const cardNow = async () => (await env.helper().request("sim.state")).overlay.card;
+  while ((await cardNow())?.card !== "grant") await new Promise(r => setTimeout(r, 20));
+  const card = await cardNow();
   assert.deepEqual([card.caption, ...card.rows.slice(0, 2).map(r => r.text)], ["Asked by Helper (pkm.helper)", "Write a note and more", "Apps: only notepad.exe. These may open others."]);
   const approval = await (async () => { for (;;) { const [a] = env.host.approvals("pending"); if (a) return a; await new Promise(r => setTimeout(r, 20)); } })();
   assert.match(approval.title, /^Let PKM do this on your computer\? Write a note and more/);
