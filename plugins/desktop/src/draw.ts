@@ -58,6 +58,13 @@ export async function draw(task: DesktopTask, shapes: Shape[], tools: { pen?: st
   /** What can be pressed, wherever it is now. */
   const names = async () => (await task.elements()).filter(n => n.name && n.enabled !== false && /button|item|radio|check/.test(n.role) && n.rect.width > 0);
   const press = async (n: Awaited<ReturnType<typeof names>>[number]) => { const c = n.at ?? { x: n.rect.x + n.rect.width / 2, y: n.rect.y + n.rect.height / 2 }; await act({ type: "click", x: c.x, y: c.y, space: "screen" }); };
+  const keys = !task.record.ways || task.record.ways.only.includes("keys");
+  /** With the keys, or with the button when the task may only use the mouse. */
+  const undoes = async (n: number) => {
+    const button = keys || !n ? undefined : (await names()).find(e => /^(undo|撤销)/i.test(e.name.trim()));
+    if (n && !keys && !button) throw new Error("what was drawn is not right, and there is no button to undo it without the keyboard");
+    for (; n > 0; n--) await (button ? press(button) : act({ type: "keypress", keys: ["CTRL", "Z"] }));
+  };
   const has = (all: Awaited<ReturnType<typeof names>>) => all.map(n => n.name.trim()).slice(0, 60).join(", ") || "no names";
   const choose = async (kind: "pen" | "fill") => {
     if (tool === kind) return;
@@ -104,7 +111,7 @@ export async function draw(task: DesktopTask, shapes: Shape[], tools: { pen?: st
           undo++;
           // The corners of the paper: a gap in the line lets the colour run out.
           const out = probe.length - 4, ran = after.slice(out).every((c, k) => !near(c, before[out + k]) && near(c, after[0])) && before.slice(out).every(c => near(c, before[0]));
-          if (ran) { await act({ type: "keypress", keys: ["CTRL", "Z"] }); throw new Error(`${what}: the colour ran out over the whole paper, so the line around it has a gap; it was undone`); }
+          if (ran) { await undoes(1); throw new Error(`${what}: the colour ran out over the whole paper, so the line around it has a gap; it was undone`); }
           return set && after[0] && colourSeen(after[0]) !== to ? `the colour there is ${colourSeen(after[0])}, not ${to}` : null;
         };
         let why: string | null, said = "";
@@ -134,8 +141,8 @@ export async function draw(task: DesktopTask, shapes: Shape[], tools: { pen?: st
         if (!why) { done.push(s.circle || s.square || s.rectangle ? `${i + 1}. ${said}` : `${what}: ${said}`); break; }
         // The first click may only have closed a menu, or another tool or colour was chosen: undone, and once more with all chosen again.
         if (tries) throw new Error(`${what}: ${why}, also the second time`);
-        await act({ type: "keypress", keys: ["ESC"] });
-        for (; undo > 0; undo--) await act({ type: "keypress", keys: ["CTRL", "Z"] });
+        if (keys) await act({ type: "keypress", keys: ["ESC"] });
+        await undoes(undo);
         [tool, colour] = ["", ""];
       }
     }

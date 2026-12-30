@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-beta.14
+
+- **A task can be forced to go one way.** Say for example "draw it with the mouse, nothing else": then PKM uses only the mouse, although keys or a file would be
+  shorter. The ways are mouse, keyboard, buttons and fields by their names, and files or pages (`ways` of `desktop_task`). The card says which way it is. The
+  program itself refuses every other way, and counts what it really sent; both stand in the result, such as "Only with the mouse: 14 clicks, 2,310 movements.
+  Other ways refused: 1 × keyboard." What cannot be done that way is not done another way: PKM says so.
+- **The self-test shows no wrong ✗ when somebody else presses a key in the middle.** PKM knows its own input by a mark; when a key or button without it
+  spoiled a try, that one is done again. If it fails without such a disturbance, it is still a ✗.
+- The desktop program is a quarter of a megabyte smaller: the pretended desktop of our tests is no longer in it.
+
 ## 0.7.0-beta.13
 
 - **Test everything: the cup and the apple are drawn from real photos**, which stand beside the pencil sketch all the time, of the same size. They are put

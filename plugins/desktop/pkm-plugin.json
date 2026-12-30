@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.13",
+  "version": "0.7.0-beta.14",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -376,6 +376,20 @@
                   "minimum": 0
                 }
               }
+            },
+            "ways": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "enum": [
+                  "mouse",
+                  "keys",
+                  "names",
+                  "api"
+                ]
+              },
+              "description": "Only when the user wants it done in a certain way, or tests one, e.g. [\"mouse\"] for “draw it with the mouse”. Leave it out otherwise: PKM takes the shortest way. mouse: pointer, clicks, wheel. keys: keyboard. names: buttons and fields by their names, without pointer and keys. api: files, addresses and pages of Real Browser. Every other way is refused by the program and counted; starting a program and bringing it to the front is always allowed. The result says what was sent. If it cannot be done that way, the task says so; do not start it again another way unless the user wants that"
             },
             "guide": {
               "type": "string",
@@ -1444,8 +1458,8 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "4bf781104710cc96cab511737fcfd6fd69b05e7ea7338ad51068b6a4c1110e31",
-    "dist/index.js": "2274720273c45070853ae3e8bf9f9e9c443a3eee098d56beac198c62ae17bfa1",
+    "bin/win32-x64/pkm-desktop-helper.exe": "72863da1817cabe6a4a60c93f89f3c03140cd391434bb31bcc9a9b2315875a39",
+    "dist/index.js": "0f22cd6bf78fc9e55cde6cfc706f1cf764cc88bd0684349883f96a01e6e87a85",
     "ui/app.js": "2770c4d8f0381f8f81543262c985125430b105816ca618b6b663a32646a25a72",
     "ui/index.html": "0609c61b0fe239735cb1f92e5747926f3812f95c831476a5389fed9f09e0e244",
     "ui/locales/en.js": "49a6f4c6325b2fc64330f368c5a8460de7205d70032fadaa39c998d08dab8772",

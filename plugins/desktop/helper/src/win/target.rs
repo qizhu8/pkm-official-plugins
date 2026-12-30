@@ -5,7 +5,7 @@
 use super::{board as easel, pick};
 use crate::core::games::{self, Piece, Play};
 use crate::core::pops::LEVEL;
-use crate::core::hands::{Got, Place, Target};
+use crate::core::hands::{FOREIGN, Got, Place, Target};
 use crate::core::{now_ms, Desktop, Point, Rect};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -373,8 +373,9 @@ fn canvas(hwnd: HWND, dc: HDC) {
 
 fn note(kind: String, x: i32, y: i32, keys: u32) {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+    let ours = unsafe { GetMessageExtraInfo() }.0 as usize == super::TAG;
     let mods = (down(VK_SHIFT) as u32) << 2 | (down(VK_CONTROL) as u32) << 3 | (down(VK_MENU) as u32) << 5 | (down(VK_SPACE) as u32) << 6;
-    WINDOW.with_borrow_mut(|w| w.got.push(Got { ms: now_ms(), kind, x, y, flags: keys & 31 | mods }));
+    WINDOW.with_borrow_mut(|w| w.got.push(Got { ms: now_ms(), kind, x, y, flags: keys & 31 | mods | if ours { 0 } else { FOREIGN } }));
 }
 
 /// Where the pointer was since the last movement that came here: Windows keeps it, also when it hands on only the last one.

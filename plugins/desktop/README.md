@@ -427,6 +427,8 @@ close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to dr
 - **Each kind of input once**, always at full speed: a window that needs 3 ms for each movement; 15 kinds of clicks, wheel and held keys; 3,000
   characters (below); 20 clicks and a line on each screen, and a drag from one to the other; what works without your mouse; that nothing stays pressed
   after a stop. Then your mouse, and Esc twice.
+  PKM's own input carries a mark. When a key or button without it came in the middle of a try (you, another program), that try says nothing and is done again,
+  three times at most; `kinds.disturbed` in the copied result names it.
 - **Many languages** (`core/tongues.rs`): sentences of random words in 16 languages, among them Chinese, Japanese, Korean, Arabic, Hebrew, Hindi, Thai and
   Vietnamese, also emoji of several parts, rare signs, code and tabs. The table says for each how many are right, and where one is not, what should stand
   there. Then 500 more with Caps Lock the other way, and with your input method on or off, both put back.
@@ -466,6 +468,21 @@ original: colours (0 % would be the empty paper) and the steepest 7 % of the pic
 
 What needs your pointer: anything that is drawn or dragged, and what has no name for Windows. Buttons and fields with a name work without it.
 Pen and touch of Windows' own making are tried in the test window; whether another program takes them is only known by trying it there.
+
+## When the way is given
+
+Normally PKM takes the shortest way: a file or a program's own interface, then keys, then names, then the mouse. For a test, or because you want it, one task can
+be limited to `ways` (`src/ways.ts`, `helper/src/core/ways.rs`): `mouse` (pointer, buttons, wheel), `keys`, `names` (a button is pressed and a field filled by
+its name in Windows, without pointer and keys) and `api` (opening a file or an address, and pages of Real Browser).
+
+- **The helper enforces it**, not the model. A step with one action that goes another way is refused as a whole before anything of it is sent, and before you
+  are asked about it. Below that, where input is really sent, everything of another way is held back, too; letting go of a key is always possible.
+- **It is counted where it is sent**: clicks, movements, keys, characters, names, opened files. The result says it in one line, `desktop_task_status` as numbers.
+- Starting a program and bringing it to the front are free, and counted by themselves. To bring a window to the front PKM may send an empty key press, which
+  no program acts on.
+- The model gets only the tools that are left. What cannot be done that way ends as failed and says so. After five attempts to go another way PKM ends it, and
+  a task in which nothing was sent in the given way is never "done".
+- Reviews stay: a *Send* button pressed by its name asks you as one that is clicked.
 
 ## What a task sees and may use
 

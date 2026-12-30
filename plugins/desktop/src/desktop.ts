@@ -40,6 +40,7 @@ import { Blind, HIDDEN_TAB } from "./blind.js";
 import type { Asked, Consent } from "./consent.js";
 import { stopped, type Stop, type TabState, type Web } from "./web.js";
 import { askWhere, compare } from "./saving.js";
+import { byNames, wayLine, wentSo, type Given, type Told, type Way } from "./ways.js";
 
 export type TaskState = "needs-grant" | "running" | "paused" | "confirm" | "handoff" | "done" | "failed" | "stopped" | "denied";
 export const FINAL: TaskState[] = ["done", "failed", "stopped", "denied"];
@@ -125,6 +126,8 @@ export interface TaskRecord {
   refused?: { action: string; why: string; picture?: number[]; window?: string; scale?: number };
   /** Where the paper of a drawing program was. */
   paper?: { window?: number[]; scale?: number; paper?: number[] };
+  /** The way that is given for it (ways.ts), and which one it went. */
+  ways?: Given;
   /** What the caller allows at most; the settings do not raise it. */
   most?: { credits?: number; pictures?: number };
   /** What its last look could show: this program's window, or the whole screen. */
@@ -236,6 +239,8 @@ export interface Timing {
 
 /** So many actions refused by the app limit since the user last let the task go on: it is their turn. */
 const MAX_OUTSIDE = 3;
+/** So often the model may try another way than the given one. */
+const MAX_STRAYED = 5;
 /** So many times in a row the agent tried to work in a window PKM never touches: it cannot do the task. */
 const MAX_BLOCKED = 5;
 /** So many times the user is asked for one step: once, and twice more when it was not done. */
@@ -281,6 +286,7 @@ export interface GrantAsk {
   direct?: boolean;
   /** Whoever asks does it itself. */
   hands?: boolean;
+  ways?: Way[];
   settings: Pick<Settings, "grantMinutes" | "workMinutes" | "maxTokens" | "continueByItself"> & Partial<Pick<Settings, "maxCredits" | "maxPictures">>;
   most?: TaskRecord["most"];
   displays?: Display[];
@@ -331,7 +337,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : [])] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
-    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
+    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, ...(ask.ways ? [text(fill(w.ways.card, { ways: ask.ways.map(o => w.ways.names[o]).join(w.ways.and) }))] : []), apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
     note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, credits: settings.maxCredits ?? DEFAULTS.maxCredits, pictures: settings.maxPictures ?? DEFAULTS.maxPictures, tokens: number(settings.maxTokens, lang) })), ...mostLine(ask.most, lang).map(note)]),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), ...(ask.shows && !ask.hands ? [{ style: "check", id: "shows", value: false, text: fill(w.grantShows, { who: ask.shows }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
@@ -433,7 +439,7 @@ export class DesktopTask {
   constructor(
     private readonly ctx: PluginContext,
     readonly link: HelperLink,
-    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"]; hands?: boolean; most?: TaskRecord["most"]; given?: string; checks?: Check[] },
+    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"]; hands?: boolean; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Way[] },
     private readonly settings: Settings,
     private readonly lang: Lang,
     readonly timing: Timing,
@@ -443,7 +449,7 @@ export class DesktopTask {
     private readonly around: Around = {},
   ) {
     this.minute = timing.minuteMs ?? 60_000;
-    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.most ? { most: goal.most } : {}), ...(goal.given ? { given: goal.given } : {}), ...(goal.checks ? { checks: goal.checks } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.most ? { most: goal.most } : {}), ...(goal.given ? { given: goal.given } : {}), ...(goal.checks ? { checks: goal.checks } : {}), ...(goal.ways ? { ways: { only: goal.ways } } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     if (timing.wholeScreen !== undefined) this.record.whole = timing.wholeScreen;
     this.seen = new Seen(ctx, settings.keepSeen !== false, { task: this.record.id, title: clean(goal.job?.title ?? goal.goal, 200), goal: goal.goal, at: this.record.createdAt, ...(around.who?.key ? { asker: around.who.key, askerName: around.who.name } : {}) });
@@ -507,7 +513,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps, ...this.shownLimits() };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, most: this.record.most, direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
@@ -515,10 +521,15 @@ export class DesktopTask {
     }
     if (next && d.next) this.around.allowNext!(next.until);
     if (d.shows && this.around.who?.key) await this.seen.share();
-    const begun = await this.link.request<{ only?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit,
+    const given = this.record.ways?.only ?? [];
+    const begun = await this.link.request<{ only?: number; ways?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit, ...(given.length ? { ways: given } : {}),
       speed: this.settings.speed, title: this.record.goal.slice(0, 2000), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(this.around.pace ? { pace: this.around.pace } : {}), ...(d.screen ? { screen: d.screen } : {}) });
     if ((begun?.only ?? 0) !== limit.length) {
       await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
+      return false;
+    }
+    if ((begun?.ways ?? 0) !== given.length) {
+      await this.end("failed", "the desktop helper does not enforce the way that was given; reinstall Desktop Control");
       return false;
     }
     if (this.web) await this.web.allow(d.by, this.record.job?.save?.folder);
@@ -814,6 +825,11 @@ export class DesktopTask {
       Object.assign(now, { state: state === "done" ? "done" : job.steps ? now.sending ? "check" : "open" : job.learn ? this.submitted ? "check" : "open" : this.record.steps.some(s => s.item === this.item && s.status === "completed") ? "check" : job.only === undefined ? "open" : "failed", note: clean(summary ?? reason, 200) });
       if (job.only === undefined) summary = `${summary ?? reason} ${jobOutcome(job, this.lang)}`;
     }
+    // Which way it went is said by the program, whatever the model says.
+    const g = state === "denied" ? undefined : this.record.ways;
+    if (g && state === "done" && !wentSo(g)) [state, summary] = ["failed", `${words(this.lang).ways.empty} ${summary ?? ""}`.trim()];
+    const said = summary ?? reason, before = g && wayLine(g, this.lang);
+    if (g) summary = `${said}\n\n${before}`;
     this.expiryTimers.forEach(clearTimeout);
     this.calls.over();
     // Not when they stopped it: then they are there.
@@ -824,6 +840,12 @@ export class DesktopTask {
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
       result: state === "denied" ? undefined : { status: state === "done" ? job && job.only === undefined && job.items.some(i => i.state !== "done") ? "partly" : "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
     await this.link.request("control", { action: "stop" }, 3000).catch(() => undefined);
+    // Stopped in the middle of something: now nothing more is sent, and the count is whole.
+    if (g && this.record.result) {
+      await this.tellWays();
+      const now = wayLine(g, this.lang);
+      if (now !== before) { this.record.result.summary = `${said}\n\n${now}`; this.changed(true); }
+    }
     // The user's own windows that PKM moved go back, when the task is over and not when somebody stopped it.
     const back = !this.emergency && (state !== "stopped" || reason.startsWith("not finished;"));
     this.wentBack = await this.link.request<{ putBack?: number }>("session.end", back ? { putBack: true } : {}, 8000).then(r => (r?.putBack ?? 0) > 0, () => false);
@@ -1218,9 +1240,27 @@ export class DesktopTask {
       const mark = (node as { mark?: boolean }).mark === true;
       const { element: _, ...rest } = a as unknown as Record<string, unknown>;
       const at = (node as { at?: { x: number; y: number } }).at;
+      if (mark && this.record.ways && !this.record.ways.only.includes("mouse")) return { actions: out, error: `“${node.name}” has no name for Windows, PKM only knows how it looks: without the mouse it cannot be used` };
       out.push({ ...rest, ...(at ? { ...at, space: "screen" } : { x: node.rect.x + node.rect.width / 2, y: node.rect.y + node.rect.height / 2 }), ...(mark ? {} : { verify: { name: node.name, role: node.role } }) });
     }
-    return { actions: out };
+    return { actions: byNames(out, this.record.ways?.only) };
+  }
+
+  private strayed = 0;
+  /** Another way than the given one: refused before the user is asked anything about it. Null: it may go on. */
+  private async otherWay(actions: Array<Record<string, unknown>>): Promise<string | null> {
+    if (!this.record.ways) return null;
+    const r = await this.link.request<{ status: string; reason?: string }>("act", { actions, dry: true }, 10_000).catch(() => null);
+    if (r?.status !== "other-way") return null;
+    if (++this.strayed >= MAX_STRAYED) await this.tellWays().then(() => this.end("failed", "it kept trying another way than the given one", words(this.lang).ways.strayed));
+    return r.reason ?? "another way";
+  }
+  /** What was sent until now, from the helper's own count. */
+  async tellWays() {
+    const g = this.record.ways;
+    if (!g) return;
+    g.told = await this.link.request<Told>("ways", {}, 3000).catch(() => g.told);
+    g.pages = this.record.steps.filter(s => s.way === "browser" && s.status === "completed").length || undefined;
   }
 
   private telling() { return (this.tree?.nodes ?? []).filter(n => n.role !== "tool tip" && n.role !== "status bar"); }
@@ -1236,6 +1276,9 @@ export class DesktopTask {
    * with conditions between them (plan.ts). One step for the user; what of it was done is told when it stops early.
    */
   async plan(actions: Raw[], intent: string, view: TreeView, expect?: Expectation[], next?: string): Promise<Acted> {
+    try { return await this.planned(actions, intent, view, expect, next); } finally { await this.tellWays(); }
+  }
+  private async planned(actions: Raw[], intent: string, view: TreeView, expect?: Expectation[], next?: string): Promise<Acted> {
     if (actions.length > MOST_ACTIONS) return { status: "failed", results: [], reason: `at most ${MOST_ACTIONS} actions in one step` };
     const real = (list: Raw[]): { actions: Action[]; error?: string } => {
       let error: string | undefined;
@@ -1388,6 +1431,9 @@ export class DesktopTask {
       this.changed(true);
       return r;
     };
+
+    const strays = await this.otherWay(resolved.actions);
+    if (strays) return this.final ? { status: "failed", results: [], reason: "the task ended" } : finish({ status: "denied", results: [], reason: strays });
 
     // What the model saw when it decided this step.
     const seen = this.print(), before = this.telling();

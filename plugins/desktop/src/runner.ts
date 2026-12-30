@@ -34,6 +34,7 @@ import { addTo, asText, type Guide, guideOf } from "./guide.js";
 import { surveyText, Tries } from "./tries.js";
 import { fill, words as textOf } from "./text.js";
 import { tidyActions } from "./tidy.js";
+import { help, toolsFor } from "./ways.js";
 import { TreeView, type Line } from "./tree.js";
 import { callUsage, estimateInput, type Source } from "./usage.js";
 
@@ -290,7 +291,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     [done, circles] = [[], 0];
     read = "";
     sent = { before: null, row: null, refused: 0 };
-    return new Talk(task.web ? SYSTEM + WEB_HELP(task.web.plan.browser, task.web.plan.url) : SYSTEM, goalOf(item), () => soFar(task, said));
+    return new Talk(SYSTEM + (task.web ? WEB_HELP(task.web.plan.browser, task.web.plan.url) : "") + (task.record.ways ? help(task.record.ways.only) : ""), goalOf(item), () => soFar(task, said));
   };
   /** The next item for the model; null: the job is over. What the model did before goes without it. */
   const nextFor = async (went: Went = "done"): Promise<Talk | null> => {
@@ -464,6 +465,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     let outcome = "";
     switch (name) {
         case "done":
+          await task.tellWays();
+          if (args.cannot === true && task.record.ways) { task.record.ways.cannot = true; args.status = "failed"; }
           if (lesson) {
             const r = await lesson.finish(String(args.status), String(args.summary ?? ""), args.proof);
             if (typeof r === "object" && "text" in r) { words = true; return r.text; }
@@ -640,7 +643,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (newly) { offers.add(w.app); told.push("This program tells no names and is new to PKM: call survey first, unless one click is all you need."); }
       const own = tree.readable && !strange && !guide?.buttons.some(b => b.look) ? tools : withSeen(tools);
       const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(PAINTS.test(w.app) || task.record.apps?.some(a => PAINTS.test(a.trim())) ? [DRAW_TOOL] : [])];
-      const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = lesson || task.record.job ? raw : withAfter(raw, open);
+      const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only);
       const messages = talk.look({
         window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
         app: w.app, screens: screensText(frame), full: () => tree.full(), since: before => tree.since(before), lines: [...lines],
@@ -704,6 +707,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           }
           const step = task.begins(clean(args.intent, 200) || "Draw", "draw", false), r = await task.timed("act", draw(task, Array.isArray(args.shapes) ? args.shapes as Shape[] : [], args.tools && typeof args.tools === "object" ? args.tools : {}));
           task.record.paper = { window: r.window, scale: r.scale, paper: r.paper };
+          await task.tellWays();
           task.stepEnds(step, r.ok ? undefined : r.why);
           outcome = drawnText(r);
           if (r.ok) {
@@ -716,6 +720,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           break;
         }
         case "survey":
+          if (task.record.ways && !(task.record.ways.only.includes("mouse") && task.record.ways.only.includes("keys"))) { outcome = "not in this task: it needs mouse and keys"; break; }
           if (!strange) { outcome = "not needed here: the elements have names, or this program is known"; break; }
           tries = new Tries(ctx, task);
           outcome = await trying((t, said) => t.survey(true, said));

@@ -324,7 +324,7 @@ impl Run<'_, '_> {
     fn one(&mut self, a: &Value) -> Result<(), Halt> {
         self.check()?;
         let kind = a["type"].as_str().unwrap_or("");
-        if matches!(kind, "click" | "double_click" | "triple_click" | "move" | "scroll" | "drag" | "path") {
+        if matches!(kind, "click" | "double_click" | "triple_click" | "move" | "scroll" | "drag" | "path" | "press_name" | "fill_name") {
             self.clear_the_way(a)?;
         }
         // Held while the pointer does something: Ctrl, Shift, Alt, Space.
@@ -533,6 +533,23 @@ impl Run<'_, '_> {
             "move" => {
                 let p = self.target(a)?;
                 self.move_to(p)
+            }
+            // In a task that is to go by names: what has none for Windows cannot be done so.
+            "press_name" | "fill_name" => {
+                let p = self.target(a)?;
+                let there = self.desktop.element_at(p);
+                if there.as_ref().is_some_and(|e| e.password) {
+                    return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(self.desktop.window_at(p))));
+                }
+                (self.ctx.on_target)(there.map(|e| e.rect).filter(|r| r.width > 0 && r.width < 2000));
+                let text = (kind == "fill_name").then(|| a["text"].as_str().unwrap_or(""));
+                self.sent = true;
+                let is = self.desktop.by_name(p, text);
+                (self.ctx.on_target)(None);
+                if let (Some(text), Some(is)) = (text, is.map_err(Halt::Failed)?) {
+                    self.typed = Some(compared("", text, &is));
+                }
+                self.wait(150)
             }
             "scroll" => {
                 let p = self.target(a)?;
@@ -974,6 +991,19 @@ mod tests {
         assert_eq!(out.status, "completed", "{out:?}");
         assert_eq!(d.value_of("Message body").as_deref(), Some("Hi Anna"));
         assert!(d.log.iter().any(|l| l == "keys CTRL+S"), "{:?}", d.log);
+    }
+
+    #[test]
+    fn a_button_and_a_field_by_their_names_need_no_pointer_and_no_key() {
+        let (mut d, i) = (scene(), Interrupt::default());
+        let (body, send, was) = (d.element_center("Message body"), d.element_center("Send"), d.cursor);
+        let at = |kind: &str, p: Point, more: Value| { let mut a = json!({ "type": kind, "x": p.x, "y": p.y, "space": "screen", "verify": { "name": "" } }); more.as_object().unwrap().iter().for_each(|(k, v)| a[k] = v.clone()); a };
+        let out = run(&mut d, &[at("fill_name", body, json!({ "text": "Hi Anna" })), at("press_name", send, json!({}))], &ctx(&i, &[]));
+        assert_eq!((out.status, &out.results[0]["typed"]["same"]), ("completed", &json!(true)), "{out:?}");
+        assert!(d.log.iter().any(|l| l == "sent") && !d.log.iter().any(|l| l.starts_with("press in") || l.starts_with("keys")) && d.cursor == was, "{:?}", d.log);
+        d.show_password_dialog();
+        let field = d.element_center("Password");
+        assert_eq!(run(&mut d, &[at("fill_name", field, json!({ "text": "secret" }))], &ctx(&i, &[])).status, "handoff");
     }
 
     #[test]

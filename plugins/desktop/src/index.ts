@@ -44,6 +44,8 @@ export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
 export { exitWords, startWords } from "./exit.js";
 export { tidyActions } from "./tidy.js";
+import { readWays, type Way as Given } from "./ways.js";
+export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export type { HelperLink } from "./link.js";
 
 export interface Options {
@@ -200,7 +202,7 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** A task with its helper and execution; ends both with the task. Nothing is asked of the user before the helper is ready. */
-  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan; hands?: boolean }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>, forJob?: { consent: Consent | null; allowed: boolean; looks: boolean; rest: Set<string> }): Promise<DesktopTask> {
+  async function open(asked: { goal: string; context?: string; apps?: unknown; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: WebPlan; hands?: boolean; ways?: Given[] }, s: Settings, model: string, who?: Who, fromChat = false, again?: (names: string[]) => Promise<void>, forJob?: { consent: Consent | null; allowed: boolean; looks: boolean; rest: Set<string> }): Promise<DesktopTask> {
     const { web: plan, ...rest } = asked;
     const site = plan?.sites[0] ?? "", kept = plan?.open ? (await ctx.store.get<Record<string, "open" | "window">>(PAGE_IN).catch(() => null))?.value ?? {} : {};
     if (plan?.open) plan.in = plan.open.why ? "window" : kept[site] ?? "open";
@@ -217,7 +219,7 @@ export function createPlugin(options: Options = {}) {
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
     let link: HelperLink, displays: Display[];
     try {
-      ({ link, displays } = await readyLink(found => grantCard(lang, { kind: goal.kind ?? "task", goal: goal.goal, hands: goal.hands, job: goal.job, web, apps: goal.apps, who: goal.asker ? shownName(goal.asker) : who?.name, model, settings: s, displays: found }), execution.id));
+      ({ link, displays } = await readyLink(found => grantCard(lang, { kind: goal.kind ?? "task", goal: goal.goal, hands: goal.hands, ways: goal.ways, job: goal.job, web, apps: goal.apps, who: goal.asker ? shownName(goal.asker) : who?.name, model, settings: s, displays: found }), execution.id));
     } catch (error) {
       await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined);
       throw error;
@@ -289,7 +291,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -548,6 +550,7 @@ export function createPlugin(options: Options = {}) {
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, pressed: _p, sent, ...i }) => task.final && sent ? { ...i, sent } : i), ...(r.job.checked && task.final ? { checked: r.job.checked } : {}) } } : {}),
       ...(r.checks ? { checks: r.checks.map((c, i) => ({ n: i + 1, what: c.what, ...(c.proof ? { proven: c.proof.slice(0, 400), by: c.by === "code" ? "found on the screen by the program" : "read in a picture by the model" } : { proven: null }) })) } : {}),
+      ...(r.ways ? { ways: { only: r.ways.only, ...(r.ways.told ? { sent: { ...r.ways.told.sent, ...(r.ways.pages ? { pages: r.ways.pages } : {}) }, refused: r.ways.told.refused, startedOrBroughtToTheFront: r.ways.told.fronts, by: "counted by the program where it is sent" } : {}), ...(r.ways.cannot ? { cannotBeDoneThatWay: true } : {}) } } : {}),
       // What explains a failure without a picture.
       ...(r.refused ? { firstRefusedPlace: r.refused } : {}), ...(r.paper ? { paper: r.paper } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
@@ -644,6 +647,9 @@ export function createPlugin(options: Options = {}) {
       desktop_task: async (args: any, _c, info) => {
         const goal = String(args?.goal ?? "").trim();
         if (!goal) throw new Error("goal is required");
+        const ways = readWays(args?.ways);
+        if (ways && args?.hands === true) throw new Error("ways is for a task that PKM's own model does; with hands: true you choose the way yourself");
+        if (ways && args?.web && !ways.includes("api")) throw new Error("web works in the page without mouse and keys: that is the way api. Leave web out, or add api to ways");
         if (args?.hands === true) {
           if (args.job || args.web) throw new Error("hands: true is for a caller that does all of it itself; without job and web");
           const task = await startOwn({ goal, context: args.context ? String(args.context) : undefined, apps: args.apps }, isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? ""), await whoAsks(ctx, info ?? {} as CallInfo, lang));
@@ -657,12 +663,12 @@ export function createPlugin(options: Options = {}) {
         const at = (v: unknown, least: number) => typeof v === "number" && Number.isFinite(v) ? Math.max(least, v) : undefined, credits = at(args?.limits?.credits, 0.01), pictures = at(args?.limits?.pictures, 0);
         const most = credits !== undefined || pictures !== undefined ? { ...(credits !== undefined ? { credits } : {}), ...(pictures !== undefined ? { pictures: Math.floor(pictures) } : {}) } : undefined;
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
-        const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
+        const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : ways && !ways.includes("api") ? undefined : await pageFor(args, goal);
         if (job?.save && !web) throw new Error("a job that saves files works in Real Browser: give web.url, the page it starts at");
         if (job?.save && !web!.features?.includes("download")) throw new Error("this Real Browser cannot save files for a job yet; the user has to update it (0.10 or later)");
         const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
         const checks = checksFor(goal, args?.checks);
-        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}), ...(typeof args?.guide === "string" && args.guide.trim() ? { given: args.guide.trim().slice(0, 8000) } : {}), ...(checks && !job ? { checks: structuredClone(checks) } : {}) }, chat, by, table ? again : undefined);
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}), ...(typeof args?.guide === "string" && args.guide.trim() ? { given: args.guide.trim().slice(0, 8000) } : {}), ...(checks && !job ? { checks: structuredClone(checks) } : {}), ...(ways ? { ways } : {}) }, chat, by, table ? again : undefined);
         // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
         const again = async (names: string[]) => {
           const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));

@@ -155,6 +155,15 @@ const EN = {
     done: { open: "Open {what}", start: "Open {what}", click: "Click “{name}”", fill: "Fill in “{name}”", choose: "Choose “{option}” in “{name}”", check: "Tick “{name}”", uncheck: "Untick “{name}”", upload: "Give the page {file}", press: "Press {key}", expect: "Check: “{what}”", submit: "Click “{name}”", download: "Save the file with “{name}”", at: "{step} ({in})" } as Record<string, string>,
   },
   /** What a task used (usage.ts). */
+  /** A task whose way is given (ways.ts). */
+  ways: {
+    names: { mouse: "the mouse", keys: "the keyboard", names: "the names of buttons and fields", api: "files and pages" }, and: " and ", comma: ", ",
+    card: "Only with {ways}. PKM refuses any other way. If it cannot be done so, PKM says so.",
+    sent: { clicks: "{n} clicks", moves: "{n} movements", wheel: "{n} × wheel", keys: "{n} keys", characters: "{n} characters", names: "{n} by name", opened: "{n} opened", pages: "{n} steps in a page" } as Record<string, string>,
+    refusedBy: { mouse: "{n} × mouse", keys: "{n} × keyboard", names: "{n} × by name", api: "{n} × file or page" } as Record<string, string>,
+    line: "Only with {ways}: {what}.", nothing: "nothing was done", unknown: "what was sent is not known", refused: "Other ways refused: {what}.", noneRefused: "No other way was tried.", cannot: "It cannot be done only with {ways}.",
+    empty: "Nothing was done in the given way.", strayed: "It kept trying another way than the one you gave, so PKM ended it.",
+  },
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "At least {n} credits", atLeastOne: "At least 1 credit", notTold: "Credits not reported", headCredits: "{n} of {of} credits", headAtLeast: "At least {n} of {of} credits", headTokens: "{n} of {of} tokens", headPictures: "{n} of {of} pictures", headUnknown: "model not told (Auto)", tokens: "{about}{n} tokens", comma: ", ",
     byAuto: "{model} (chosen by Auto)", autoUnknown: "Auto: Copilot chooses the model. It does not say which one it was.",
@@ -341,6 +350,14 @@ const ZH: typeof EN = {
     site: "页面要转到 {site}，它不属于这个任务", changed: "问你的时候页面变了三次", refusedFile: "页面没有接受这个文件（{why}）",
     sends: "“{name}”会发送内容，但这个步骤没有说明（do: submit）",
     done: { open: "打开 {what}", start: "打开 {what}", click: "点击“{name}”", fill: "填写“{name}”", choose: "在“{name}”中选择“{option}”", check: "勾选“{name}”", uncheck: "取消勾选“{name}”", upload: "把 {file} 交给页面", press: "按 {key}", expect: "检查：“{what}”", submit: "点击“{name}”", download: "用“{name}”保存文件", at: "{step}（{in}）" } as Record<string, string>,
+  },
+  ways: {
+    names: { mouse: "鼠标", keys: "键盘", names: "按钮和输入框的名称", api: "文件和网页" }, and: "和", comma: "、",
+    card: "只能用{ways}。别的方式 PKM 都会拒绝；这样做不到，PKM 会直接告诉你。",
+    sent: { clicks: "点击 {n} 次", moves: "移动 {n} 次", wheel: "滚轮 {n} 次", keys: "按键 {n} 次", characters: "输入 {n} 个字符", names: "按名称操作 {n} 次", opened: "打开 {n} 个", pages: "网页里 {n} 步" } as Record<string, string>,
+    refusedBy: { mouse: "鼠标 {n} 次", keys: "键盘 {n} 次", names: "按名称 {n} 次", api: "文件或网页 {n} 次" } as Record<string, string>,
+    line: "只用了{ways}：{what}。", nothing: "什么都没做", unknown: "不清楚发送了什么", refused: "拒绝了别的方式：{what}。", noneRefused: "没有尝试别的方式。", cannot: "只用{ways}做不到。",
+    empty: "没有用指定的方式做任何事。", strayed: "它一直想用别的方式，所以 PKM 结束了这个任务。",
   },
   used: {
     credits: "{n} credits", credit: "1 credit", atLeast: "至少 {n} credits", atLeastOne: "至少 1 credit", notTold: "没有报告 credits", headCredits: "{n} / {of} credits", headAtLeast: "至少 {n} / {of} credits", headTokens: "{n} / {of} token", headPictures: "画面 {n} / {of}", headUnknown: "Auto，未说明模型", tokens: "{about}{n} 个 token", comma: "，",
