@@ -24,8 +24,14 @@
     return el("section", { className: "dc-lines" }, el("p", { textContent: t("dc.show.which") }), rows.length ? el("ul", { className: "dc-list" }, ...rows) : el("p", { className: "pkm-muted", textContent: t("dc.show.none") }),
       el("p", { className: "pkm-muted", textContent: t("dc.show.promise") }), el("div", { className: "dc-row" }, button("dc.show.again", look), button("dc.show.cancel", () => { windows = null; wants = null; })));
   }
+  /** From "With me": his program at once when only one of its windows is open, otherwise he picks. */
+  async function withMe() {
+    await look();
+    const name = (host.program?.() ?? "").trim().toLowerCase().replace(/\.exe$/, ""), its = name ? windows.filter(w => !w.elevated && (w.app.toLowerCase().includes(name) || (w.title ?? "").toLowerCase().includes(name))) : [];
+    if (its.length === 1) { await rec("start", { window: its[0].id }); windows = null; }
+  }
   const look = async () => { windows = (await rec("windows")).windows; };
-  const begin = () => [el("div", { className: "dc-row" }, button("dc.show.begin", look, " primary"), muted(t("dc.show.text"))),
+  const begin = () => [
     ...(state.asked ?? []).map(a => el("div", { className: "dc-row" }, icon("comment-discussion"), el("span", { textContent: t("dc.show.asked", { name: a.function, app: a.program.replace(/\.exe$/i, "") }), dir: "auto" }), button("dc.show.this", async () => { wants = a.id; await look(); }), button("dc.show.no", () => rec("asked.drop", { asked: a.id })))),
     ...(list.length ? [el("ul", { className: "dc-list" }, ...list.slice(0, 12).map(r => {
       const b = el("button", { type: "button", className: "dc-line dc-alone" }, icon("record"), el("strong", { textContent: r.title || r.program, dir: "auto" }), el("span", { className: "dc-figure pkm-muted", textContent: `${t("dc.show.steps", { n: r.steps })} · ${day(r.startedAt)}` }));
@@ -65,7 +71,6 @@
       if (see?.there) { ways[p.first] = see; return; }
       view = (await rec("keep", { id: r.id, first: p.first, ...(replace ? { replace } : {}) })).recording; delete ways[p.first];
       PKM.toast(t("dc.show.written", { name: p.name }), { icon: "book" });
-      host?.written?.();
     };
     const values = r.params.filter(x => p.steps.some(s => x.steps.includes(s)));
     return el("section", { className: "dc-group" }, field(t("dc.show.name"), p.name, v => change("part", { first: p.first, name: v })(), { className: "pkm-input dc-title" }),
@@ -88,7 +93,7 @@
     if (!host || state?.possible !== true) return;
     const now = state.recording, body = now ? live(now) : windows ? [choose()] : open && view?.id === open ? after(view) : begin();
     if (problem) body.unshift(el("p", { className: "pkm-error", role: "alert", textContent: problem }));
-    host.busy?.(!!(now || windows || open));
+    host.busy(!!(now || windows || open));
     PKM.keep(host.at, () => host.at.replaceChildren(...body));
   }
   let going = null, more = false;
@@ -112,13 +117,14 @@
         } catch (error) { state ??= { possible: false }; problem = words(error); }
       } while (more);
       going = null;
-      host?.changed?.(state.possible === true);
+      host.button.hidden = state.possible !== true;
+      host.changed(state.possible === true);
       render();
     })();
   }
   let soon = null;
   PKM.events(["desktop.show.changed"], () => { soon ??= setTimeout(() => { soon = null; if (host) void refresh(); }, 250); });
   addEventListener("pkm:locale", () => void (host && refresh()));
-  /** `changed(possible)`: whether it can be done on this computer; `busy(on)`: he is at it, the rest of the page can wait; `written()`: something new is in a manual. */
-  window.WithMe = { mount(at, options = {}) { host = { at, ...options }; void refresh(); }, refresh: () => host && refresh() };
+  /** `button`: "With me"; `program()`: which one he wrote; `changed(possible)`: whether it can be done on this computer; `busy(on)`: he is at it. */
+  window.WithMe = { mount(at, options) { host = { at, ...options }; host.button.onclick = () => during(host.button, withMe); void refresh(); }, refresh: () => host && refresh() };
 })();

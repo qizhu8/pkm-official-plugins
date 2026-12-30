@@ -81,6 +81,7 @@ export async function keep(ctx: PluginContext, showing: Showing, id: unknown, fi
   }, { deadlineMs: 20_000 });
   const kept: Kept = { manual: done.manual, function: done.function, digest: done.digest, at: Date.now(), state: done.state };
   const recording = showing.edit(id, x => { (x.kept ??= {})[p.first] = kept; }, false);
+  if (!shared) void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
   if (shared) await note(ctx, done.manual, done.function, r.id);
   if (r.asked && recording.parts.every(x => x.kept)) showing.answered(r.asked.id);
   void ctx.publish("desktop.shown", { ...(r.asked ? { asked: r.asked.id } : {}), recording: r.id, program: r.program.exe, functions: recording.parts.flatMap(x => x.kept ? [{ manual: x.kept.manual, function: x.kept.function }] : []) }, { durable: false }).catch(() => undefined);

@@ -32,6 +32,8 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { copyOf, Explorer, modes, type Mode } from "./explore.js";
+import { forget as forgetLearned, functionText, manuals as learnedManuals } from "./store.js";
 import { RECORD, Showing, showMethods } from "./show/index.js";
 import * as manuals from "./manual.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
@@ -49,6 +51,8 @@ export { exitWords, startWords } from "./exit.js";
 export { tidyActions } from "./tidy.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
+export { mayKey, mayPress, wanted } from "./trial.js";
+export { read as readPlans } from "./expect.js";
 export type { HelperLink } from "./link.js";
 
 export interface Options {
@@ -344,6 +348,24 @@ export function createPlugin(options: Options = {}) {
       setTimeout(() => own.delete(task.id), 30 * 60_000).unref?.();
     })();
     return task;
+  }
+  /** "Learn a program" (explore.ts): one at a time, inside a task of its own. */
+  let learning: Explorer | null = null;
+  async function learnProgram(args: any): Promise<{ taskId: string }> {
+    const title = clean(args?.app, 80), limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
+    if (!title) throw new Error("which program?");
+    if (![100, 300, 1000].includes(limit)) throw new Error("limit: 100, 300 or 1000 credits");
+    if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
+    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), apps = appLimit([title])!, app = apps.find(a => a !== "calculatorapp.exe") ?? apps[0];
+    const task = await open({ goal: fill(words(lang).learnGoal, { app: title, limit }), apps: [title], hands: true }, s, choice.label, undefined, false);
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: limit * 1e9, mode, about: clean(args?.about, 300) }, () => {
+      void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+    });
+    void (async () => {
+      try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); else { mine.session.state = "stopped"; mine.session.why = task.record.reason; } } catch (error) { mine.session.state = "failed"; mine.session.why = (error as Error).message; await task.end("failed", (error as Error).message); }
+      void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+    })();
+    return { taskId: task.id };
   }
   const ownOf = (taskId: unknown): OwnHands => {
     const task = find(taskId), mine = own.get(task.id);
@@ -919,6 +941,17 @@ export function createPlugin(options: Options = {}) {
           hands.begin({ ...(Array.isArray(args?.tests) ? { tests: args.tests.map(String) } : {}), ...(args?.limits === true ? { limits: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
+        // "Learn a program": the user starts it, on the plugin's page.
+        "learn.start": async (args: any, _c, info) => { needUser(info, args); return learnProgram(args); },
+        "learn.get": async (_args: any, _c, info) => {
+          pageOnly(info);
+          const s = learning?.session;
+          return { possible: possibleHere(), modes: modes(), session: s ? { ...s, log: undefined, limit: s.limit / 1e9, spent: s.spent / 1e9 } : null,
+            manuals: (await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
+        },
+        "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
+        "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
+        "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); return {}; },
         /** One of the past runs with all that was measured, and the small picture of a drawing. */
         "hands.run": async (args: any, _c, info) => { pageOnly(info); return hands.one(String(args?.id)); },
         "hands.picture": async (args: any, _c, info) => { pageOnly(info); return hands.picture(String(args?.id), String(args?.test)); },

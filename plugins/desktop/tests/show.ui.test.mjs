@@ -13,7 +13,7 @@ const VIEW = { id: "r1", title: "", program: { exe: "mspaint.exe", product: "Pai
 
 for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], ["zh-hans", 300, false]]) test(`he shows it, reads it through, and it goes into the manual (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width, dark, before: `
-    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.saved = [];
+    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = [];
     window.record = (m, a) => { saved.push([m, a]); if (window.broken?.[m]) throw new Error(broken[m]); switch (m) {
       case "state": return { possible: true, recording: rec, asked: [{ id: "q1", program: "mspaint.exe", function: "Rotate" }] };
       case "windows": return { windows: [{ id: 7, app: "mspaint.exe", title: "Untitled - Paint" }, { id: 8, app: "regedit.exe", title: "Registry", elevated: true }] };
@@ -32,11 +32,13 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], [
   const b = (n, at = view.locator("#with-me-here")) => at.getByRole("button", { name: n, exact: true }), saved = m => page.evaluate(m => saved.filter(x => x[0] === m).map(x => x[1]), m);
   await e.tab("apps");
   await e.picture("1-begin");
-  await b(en ? "Show PKM" : "教 PKM").click();
+  await view.locator("#with-me").click();
   await view.getByText("Untitled - Paint").waitFor();
   assert.equal(await view.getByRole("button", { name: /Registry/ }).isDisabled(), true);
   await e.picture("2-window"); await e.fits();
-  await view.getByRole("button", { name: /Untitled - Paint/ }).click();
+  assert.equal(await view.locator("#learn-form").isVisible(), false, "the rest waits");
+  await b(en ? "Cancel" : "取消").click();
+  await view.locator("#learn-app").fill("paint"); await view.locator("#with-me").click();
   await view.locator(".dc-show li").nth(3).waitFor();
   assert.equal((await saved("start"))[0].window, 7);
   await e.picture("3-live"); await e.fits();

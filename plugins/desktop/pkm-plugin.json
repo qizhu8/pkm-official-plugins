@@ -1671,12 +1671,13 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "7711fb9bca2776bcbb699c220f18734db520862f80c63424c41d498c524a72d8",
-    "dist/index.js": "901181e03c1a4d90075b434bce1ee2b78fbdab815b139d8310446d7b3d36aa6b",
-    "ui/app.js": "77f574c08e69a1a0999eac2c9196005b74d7e89e44659ae0519c89e5503089da",
-    "ui/index.html": "0da6d90a2f0491b548378dfcc87e25c581c3f0486516da532eca57d9fe2df9e9",
+    "dist/index.js": "586829e3242a7c38f8f1f3a271ef444e2088e481d861e18c5b6db26a13d412f6",
+    "ui/app.js": "ec6b814c347d12949ce1d922daa67c0e3515809cc152fd0226214591b6e429d1",
+    "ui/index.html": "711d2ef5ed86dfb549d51b9cb95371a0f57d1f93cea7689c6e08fc6a0782b244",
+    "ui/learn.js": "90be952e7207dbbd186f4eeb6e1b88976b3b914d51f5256e260c258b1a77a3a3",
     "ui/locales/ar.js": "00e08ea7f41cf8fc35ba9c8f2c9cf7bfac70db76029b4e2b5f8c85d47d63aed0",
     "ui/locales/de.js": "8971ca9d6014ed8f0992fcf82831beef802a86129c5d380671a9fd2d22f5d58b",
-    "ui/locales/en.js": "754df23a820817466f71d4ee80793752102a3b850f09ca9c4c8bc25995d49dcd",
+    "ui/locales/en.js": "d7dc692690ac5ebf24cc1e70cce29a5d291a1b577e9628861fdbc898eeddc5b1",
     "ui/locales/es.js": "7ecd67f2275ffa595994b12e558d4b96dfc9d10e4a912c1cba55df9772e3dc3c",
     "ui/locales/fr.js": "eebd93c1e597e24bd8e8815a7dab2f75707b7b15e5d8b97a762a78711b607bd6",
     "ui/locales/it.js": "0306e5ca2f9b61772a58ea32133f7f1c09431d66e37df5beae2ea37a6536572d",
@@ -1684,13 +1685,13 @@
     "ui/locales/ko.js": "33f103f291d9c35cd97d45e8da4a538ca0db5b5e227b9e4e9803107d8dd9306e",
     "ui/locales/pt-br.js": "d63193dc6e0365213dd0ff171aefef4614f8c30a5a61e887aee05cd77568b27a",
     "ui/locales/ru.js": "f33b173c26b3d9c9fe30895e9cfb9b3d1cb4773a97bf354eb3daf3b916296ae0",
-    "ui/locales/zh-hans.js": "c861190f1ee5d32448b416bf3ce606f4018fd2dd64f940c303841960bb7d8531",
+    "ui/locales/zh-hans.js": "3af43fd003ddf7d99fab03b6ebbe55f5e3e1290e4eeb76bce5937077b38cfc4b",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
     "ui/room.js": "81c9590daf7e109350fda77a1abb8d4460bb2206d561b1157466091a41960196",
     "ui/seen.js": "7a52416bbebf696cfac423107cea26ac78e788c569473a7f39e313d25f257060",
-    "ui/show.js": "f44a298f63991112fd5bcc47afbc7aa08b59aa14a0690d92dde211523db32bbb"
+    "ui/show.js": "7261e6e656cf957508c3378253d35adfc6ea5defe2a54753eed4ae756f451199"
   }
 }
