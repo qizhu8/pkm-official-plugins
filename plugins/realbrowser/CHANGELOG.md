@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0-beta.11
+
+- **Show PKM once what you do in your browser, and it repeats it with other values.** My browser › *My steps* › *Record what I do*. Only your click starts it. The
+  page has a red frame and a small bar meanwhile: *Pause*, *Undo*, *Stop*. A browser that was by hand only is opened again for it; you are asked in one line.
+- You then see your steps in words, with a picture of each, and fields for what changes: a name you searched, a date you chose. *Repeat* does them again, without a model.
+- **It stops when something is different** and says at which step and why. It never says "done" without having seen the result of the last step.
+- **Passwords, codes and cards are never recorded**, nor pages for signing in or paying. The recording pauses there and says so. When you repeat, you enter them yourself.
+- What submits, sends, buys or deletes something is asked first, each time.
+- No agent can start a recording, see the window meanwhile, or bother you about it. Recordings are private: they lie in that browser's own folder on this computer, until you delete them or the browser.
+- **Keep it as a Recipe with one click.** What you typed and chose are its inputs: tick which are another one each time and give them your own names. The Recipe is private, stands in Automation,
+  and runs there with other values, without a model. Where something is yours (a password, a sign-in), it stops, and goes on at that step when you did it.
+- Write a word of explanation at any step; it stays with the step, also in the Recipe. Each picture shows only what you pressed and what stands around it.
+- What you say while you record can stand beside your steps, once Voice supports it. You can move and correct it.
+- Click into a page right after an agent worked there: your click counts at once.
+
 ## 0.10.0-beta.10
 
 - **Read a list of pages.** My browser › *Lists*: paste many addresses or take them from a table, up to 2000. PKM opens each once, reads it and closes it. No page stops the others: one that wants to see a

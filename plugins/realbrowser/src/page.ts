@@ -66,6 +66,8 @@ export interface Classification {
   form?: { action: string; method: string; fields: Array<{ name: string; type: string; value: string }> } | null;
   editable?: boolean;
   password?: boolean;
+  /** Sends a form with a password in it: a sign-in for `act`, which leaves such pages to the user. Elsewhere it submits like any other. */
+  signs?: true;
   host?: string;
 }
 
@@ -102,12 +104,12 @@ export function classifyElement(el: Element | null, key?: "enter" | "space"): Cl
     || boxes.length === 1 && form.method === "get" && /^(q|query|search|s|keywords?|suche)$/i.test(boxes[0].name));
   if (!kind && submits && !login && !search) kind = "submit";
   if (kind === "submit" && form?.querySelector("[autocomplete^=cc-]")) kind = "purchase";
-  if (!kind) return { ...base, risky: false, label };
+  if (!kind && !(submits && login)) return { ...base, risky: false, label };
   const fields = form ? [...form.elements].filter(e => (e as HTMLInputElement).name && (e as HTMLInputElement).type !== "hidden").slice(0, 30).map(e => {
     const f = e as HTMLInputElement;
     return { name: f.name, type: f.type, value: f.type === "password" ? "••••" : String(f.value ?? "").slice(0, 200) };
   }) : [];
-  return { ...base, risky: true, kind, label, url: location.href, form: form ? { action: form.action, method: (form.method || "get").toLowerCase(), fields } : null };
+  return { ...base, ...(kind ? { risky: true, kind } : { risky: false, signs: true as const }), label, url: location.href, form: form ? { action: form.action, method: (form.method || "get").toLowerCase(), fields } : null };
 }
 
 /** What would be lost, or disturbed, when somebody else worked in this page: fields that are not as the page came, and what plays. */

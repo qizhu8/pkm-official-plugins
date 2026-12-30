@@ -148,6 +148,30 @@ test("a check for people in a controlled window: agents wait, he is told in one 
   assert.deepEqual(await p.told("/check"), ["/told/check?control=false&kept=true"]);
 });
 
+test("recording his steps takes control: opened again with the same pages, also to repeat them; by hand again ends it, and what was recorded is kept", options, async t => {
+  const p = await setup(t);
+  if (!p) return;
+  await p.rb("open", { identity: p.id, url: `${p.url}/a` }); await p.told("/a");
+  await assert.rejects(p.k.call("capabilities.call", { capability: "pkm.realbrowser", method: "record.start", params: { identity: p.id }, actor: "mcp:external/copilot:1a2b" }), /for the user only/);
+  assert.ok(await p.mine(), "an agent cannot take it away from him this way");
+  await assert.rejects(p.rb("record.replay", { identity: p.id, id: "0f8fad5b-d9cb-469f-a165-70867728950e" }), /no such recording/);
+  assert.ok(await p.mine(), "not closed for nothing");
+  const { recording } = await p.rb("record.start", { identity: p.id, title: "Mine" });
+  assert.deepEqual(await p.told("/a"), ["/told/a?control=true&kept=true"]);
+  assert.equal(recording.state, "recording");
+  assert.match(JSON.stringify(await p.agent("snapshot", { window: recording.window })), /records his own steps/);
+  await p.rb("view.navigate", { window: recording.window, url: `${p.url}/b` }); await p.told("/b");
+  await until(async () => (await p.rb("record.state")).recording.steps === 1, "his step");
+  await p.rb("byhand", { identity: p.id });
+  assert.deepEqual(await p.told("/b"), ["/told/b?control=false&kept=true"]);
+  const kept = await p.rb("record.get", { id: recording.id });
+  assert.deepEqual([kept.ended, kept.steps.map(s => s.do.url), (await p.rb("record.state")).recording], ["by hand only", [`${p.url}/b`], null]);
+  const { run, window } = await p.rb("record.replay", { identity: p.id, id: recording.id });
+  await until(async () => (await p.rb("record.run", { run, waitMs: 2000 })).outcome?.status === "completed", "repeated");
+  assert.equal((await p.rb("state")).windows[0].windowId, window);
+  assert.ok((await p.told("/b")).every(x => x.includes("control=true")));
+});
+
 test("it is his: it stays when this plugin is updated, and is known again", options, async t => {
   const p = await setup(t);
   if (!p) return;

@@ -30,6 +30,7 @@ export function viewOf(window: string, tab: string | null, access: number | null
   const s = control.state(window), recording = s.recording ? " · Recording" : "", M = modes(), title = (first: string, more: string) => `${first}\n${more}\n${M.click}`;
   if (tab && s.hidden.has(tab)) return { state: "hidden", words: WORDS.hidden, title: title(M.blind, M.unseen), group: true };
   if (s.controlled) return { state: "controlled", words: WORDS.controlled + recording, title: title(WORDS.controlled + recording, M.by(s.who.map(who).join(", "))), group: !!tab && s.tabs.has(tab) };
+  if (control.isKept(window)) return { state: "none", words: WORDS.none, title: title(M.kept, M.out), group: false };
   return { state: "none", words: WORDS.none, title: title(M.help, `${M.none} ${access ? access === Infinity ? M.task : M.until(clock(access)) : M.ask}`), group: false };
 }
 

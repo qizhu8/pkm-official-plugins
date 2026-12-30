@@ -169,6 +169,40 @@ Tested on pages of our own, built after the tools' documentation; the real tools
 Measured with 300 addresses of our own made-up sites (`tests/perf/lists-scale.mjs`): 187 s, 114 cookie questions answered, 36 pages behind a check put aside; at most 631 MB, never two pages of a host at once.
 His clicks: 150 when each page asks him, 28 with the list (one to open and one in the page, for 14 sites), none when he leaves them out. Real sites are slower and were not tried.
 
+## Recording his own steps
+
+*My steps › Record what I do* writes down what the user does in one browser, and repeats it with other values, without a model
+(`src/record.ts`, `src/trackpage.ts` in the page, `src/recordbar.ts`; `src/repeats.ts`, `src/replay.ts`).
+
+- **Only his click begins it** (`record.start`, `user:*` only; no agent and no plugin). It takes control: a browser that was by hand only is asked about in one
+  line and opened again with the same pages; *By hand only* ends the recording and keeps what there is. Agents are out of this window
+  meanwhile and are not asked about either (`USER_RECORDS`).
+- **He sees it**: a red frame and a bar with *Pause*, *Undo* and *Stop* in the page, out of the page's reach. A tab that cannot show them is not recorded.
+- **A step** has its start and end (milliseconds since 1970, one clock for everything), the call an agent would make for it (`act`, `navigate`, `tab`, `upload`), the element by
+  several names (role and name, label, test id, the words around it, its row and column, its place among equals), its frames (also of other
+  sites) and shadow roots, what was different afterwards, and one small picture of what he pressed and what stands around it; the rest of the page is cut off before anything is written. Ids in addresses and the values he entered become parameters: `{{Job name}}`.
+- **Never recorded**: what is typed into fields for passwords, codes and cards (the step says only "you enter this yourself"), pages for signing in, for a code, for
+  paying or with a check for people (it pauses and says so), tabs he hides from agents, PKM's own pages, other windows, and tokens in addresses. A page that
+  shows a secret gets no picture.
+- **Private from the first moment**: `privacy: "private"`, in the browser's own folder (`identities/<id>/shown/<recording>`), readable for his account only, never in GitHub Sync's set, gone with the recording or the browser. PKM's list of what was done names no title.
+- **What he says meanwhile** belongs to `notes: [{ from, to, text, step? }]`. Voice fills it through `pkm.realbrowser.record`; there is no speech code here. A sentence that
+  begins at most 3 seconds before or after a step goes to the nearest one; he can move, correct and remove it afterwards. Nothing said during a pause is kept. He can also write something at a step himself.
+- **Repeating** finds each element by its names, waits for the thing itself instead of a time, and looks whether the step did what it did then. When something differs it stops,
+  says at which step and why, and he chooses: try again from there, or do it himself and go on. What submits, sends, buys or deletes is asked each time, also by its words alone
+  (*Create*, *Save*, *Deploy*), whatever the recording says.
+
+- **What changes each time** is found by the program: what he typed, chose, or picked in a list by its name. He ticks which of these are really another one each time, gives them his own names,
+  and sets what the others always are. Ids in addresses follow from the rest and are not asked.
+- **A Recipe with one click** (*Keep as a Recipe*, `src/recipe.ts`): a private Recipe of PKM's Automation (`automations/<name>/automation.json`) with one step, `repeat_shown_steps`, whose steps are sentences
+  he can read, with the machine's part beside each. It carries everything itself: no picture, no secret. My steps says whether it was already repeated with another value. Kept again after a change, it is the
+  next version of the same Recipe.
+- **`repeat_shown_steps`** (an Action of this plugin) runs in the browser it was shown in, in a tab of its own, without a model. Done is only what was seen. What is his (a password, a sign-in, a check for people)
+  stops it with `permission`; he does it in the page, and *Go on* continues at that step in the same tab. When the page is different: `changed`, with *Go on from this step* and *I did this step*. A browser
+  that is by hand only is not opened again behind his back. What submits, sends, buys or deletes is asked at that step; the Recipe's card names these effects.
+
+Not yet: dragging is recorded and left to him; a page in another language than the one it was recorded in is not recognized.
+Many random days of it, on pages that imitate big portals: `FROM=1 COUNT=30 node --test tests/perf/record-seeds.mjs`.
+
 ## Privileges and trust
 
 `privileges: ["process", "unconfined", "approvals"]`. The browser is *you* browsing, not a plugin fetching: it must
@@ -380,7 +414,8 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
   `storage.summary|items|value|clear`, `history.list|clear`, `downloads.list|get|clear`, `network.list|stop|clear|har`,
   `permissions.list|set`, `inspect.emulation`, `audio.devices`, `activity.list`,
   `bookmarks.get|add|update|remove|move|search|export|import|sources|importBrowser`, `audit.list`, `recordings.list|get|delete`, `handoff.take|resume`, `portal.targets|open`,
-  `cleanup.plan|purge`.
+  `cleanup.plan|purge`,
+  `record.start|state|pause|resume|undo|stop|list|get|picture|rename|step.remove|note|input|step.address|recipe|delete|replay|run|run.stop` (`start` and `replay` take a `window` or an `identity`).
 - `pkm.realbrowser.app` v1 (`src/apps.ts`): for other plugins of PKM (`pkm.*`), each for one browser and one site of the list in the
   code (`teams`). `ask {site, browser?}` puts a card in Needs You (action `realbrowser.app`); without `browser` one is made after
   the yes, with Edge where it is installed. `state {memory?}` (`memory`: private memory by process, `readMarksStopped`, `stopped`: closed for its memory), `browsers` (names, to choose), `open` (hidden, kept open), `show` (as a
@@ -391,6 +426,9 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
   `mark.start {to, kind, message}` and `mark.state` one read or unread mark; `wake {on}` counts the page as shown for a moment. Event `realbrowser.app.changed {plugin}`. Pages outside the
   site and its sign-in are stopped before a request; requests that mark something as read or unread, and everything the app would send as a message, are answered here and not sent, also those of
   workers; the window is minimized, so its page counts as hidden, except while its picture is shown in PKM; new tabs are closed; agents, grants and `pkm.computer` are refused.
+- `pkm.realbrowser.record` v1: only for `pkm.voice`, and only when the user himself speaks. `status {}` → `{recording: {id, state, why?, steps, last?} | null, now, clock}`;
+  `note {recording?, from, to, text}` → `{kept, id?, step?}` (until a minute after the end); his spoken commands `pause`, `resume`, `undo`, `drop {at?}` ("not this one"), `stop`:
+  the same functions as the buttons. There is no `start`. Event `realbrowser.record.changed {id, state, steps}`.
 - `pkm.cleanup` v1 (multi) — `plan` → `{ items: [{ id: engine|identities|recordings, bytes, count? }] }`,
   `purge { items }`; the marketplace's uninstall dialog offers these separately, with sizes.
 
@@ -419,6 +457,7 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 <plugin data>/bookmarks-shared.json               bookmarks shared by all identities
 <plugin data>/windows/<id>/{mic.wav,downloads,uploads}
 <plugin data>/recordings/<id>.{wav,webm,json}     agent recordings (retention)
+<plugin data>/identities/<id>/shown/<recording>/{recording.json,*.jpg}   his own recorded steps and their pictures, until he deletes them
 <plugin data>/audit.jsonl                         agent activity
 ```
 

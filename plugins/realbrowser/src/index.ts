@@ -37,7 +37,10 @@ import { browserSetup, engineFor } from "./setup.js";
 import { checkUpload, UploadFolders } from "./uploads.js";
 import { appApi, PluginApps, type Host } from "./apps.js";
 import { asAgent, asPkm, currentCall, newTabPage, orElse, refused, type Call } from "./acting.js";
-import { control, tabHidden, WORDS, type By, type Permit } from "./control.js";
+import { Recorder } from "./record.js";
+import { recipeName, recipeOf } from "./recipe.js";
+import { Repeats } from "./repeats.js";
+import { control, userRecords, tabHidden, WORDS, type By, type Permit } from "./control.js";
 import { Jobs, type JobHost } from "./job.js";
 import { openPages as openTabs, protectedBy } from "./pages.js";
 import { attentionOf, attentionOwner, type AttentionItem } from "@pkm/sdk/contracts/attention";
@@ -84,6 +87,8 @@ const work = new Work(() => current, () => {
   const open = [...windows.values()].filter(w => w.alive);
   if (reopening) return { en: "A browser opens again with its pages", "zh-hans": "浏览器正在带着网页重新打开" };
   if (captures.size) return { en: "The sound of a browser is recorded", "zh-hans": "正在录制浏览器的声音" };
+  if (recorder.status().recording) return { en: "You record your steps in a browser", "zh-hans": "您正在记录浏览器中的操作" };
+  if (repeats.now()) return { en: "Your recorded steps are repeated in a browser", "zh-hans": "正在浏览器中重复您记录的步骤" };
   if (lists.working().length) return { en: "A list of pages is read", "zh-hans": "正在读取一组网页" };
   if (open.some(w => control.working(w.id))) return { en: "An agent works in a browser", "zh-hans": "智能体正在使用浏览器" };
   if (open.some(w => [...w.downloads.values()].some(d => d.state === "inProgress"))) return { en: "A browser downloads a file", "zh-hans": "浏览器正在下载文件" };
@@ -121,12 +126,20 @@ const jobHost: JobHost = {
   hand: () => hand.all(),
   owned: w => !!apps.ownerOf(w.identity.id),
   driver: (w, tab) => driverOf(w, tab).driver,
-  taken: (w, tab) => handoffs.get(`${w.id}:${tab}`)?.kind === "user",
+  taken: (w, tab) => recorder.on(w) || handoffs.get(`${w.id}:${tab}`)?.kind === "user",
   handBack: (w, tab) => { if (handoffs.get(`${w.id}:${tab}`)?.kind === "user") handoffs.delete(`${w.id}:${tab}`); },
   audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
   changed: () => { void current.publish("realbrowser.access.changed", {}, { durable: false }).catch(() => undefined); },
 };
 const jobs = new Jobs(() => current, jobHost);
+/** The user's own steps, recorded and done again. */
+const recorder: Recorder = new Recorder({ ctx: () => current, identities: () => store.list().map(i => i.id), folder: id => store.folder(id), audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]) });
+const repeats = new Repeats(recorder, {
+  ctx: () => current, windows: windowOf, driver: (w, tab) => driverOf(w, tab).driver,
+  ask: (w, _tab, url, risk, approval) => askHim(w, url, risk, approval),
+  files: async (w, url, files, approval) => mayGive(current, w, { actor: "user:local", caller: null } as CallInfo, url, files.map(f => ({ path: f })), approval),
+  audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
+});
 const EYE_TIMER = "by-hand";
 /** Browsers that only the user uses: nothing is connected to them. */
 const hand = new ByHand({ ctx: () => current, folder: id => store.folder(id), changed: (id, open) => {
@@ -347,9 +360,10 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
     try { await toHand(current, w.identity.id); }
     catch (error) { if (!hand.get(w.identity.id) && !w.alive) await launch(current, { identity: w.identity.id, restore: true }, "user:local").catch(() => undefined); throw error; }
   });
-  w.onHidden = () => noteHidden(w);
-  w.onTabs = () => jobs.look();
-  w.onDownload = (d, frame) => { work.look(); if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
+  w.onHidden = () => { noteHidden(w); void recorder.hidden(w); };
+  w.onTabs = () => { jobs.look(); recorder.tabs(w); };
+  w.onTab = tab => recorder.tab(w, tab);
+  w.onDownload = (d, frame) => { work.look(); recorder.download(w, d, frame); if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
   if (!w.options.headless) void pidOf(w).then(() => jobs.look());
   w.label.place = placeOf(ctx) ?? w.label.place;
   w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
@@ -491,6 +505,9 @@ async function goByHand(ctx: PluginContext, id: string) {
   await refreshAccess();
   const urls = w?.options.headless ? pagesOf(w).urls : null;
   if (w) {
+    // What was recorded until now is kept.
+    await recorder.gone(w, "by hand only");
+    repeats.gone(w);
     // The browser keeps its tab groups with its pages: none that speaks of agents may come back.
     for (const tab of control.hiddenTabs(w.id)) control.hide(w.id, tab, false);
     await w.label.changed().catch(() => undefined);
@@ -551,6 +568,12 @@ async function goControlled(ctx: PluginContext, id: string, by: string) {
   const w = await launch(ctx, { identity: id, restore: true }, by);
   await compareControlled(w, was).catch(error => ctx.log.warn(`pages after opening again: ${(error as Error).message}`));
   return w;
+}
+/** The window to record or repeat steps in: that takes control, so one that was by hand only is opened again, and a closed one is opened. */
+async function reachable(ctx: PluginContext, p: { window?: unknown; identity?: unknown }, by: string): Promise<BrowserWindow> {
+  if (p.window || !p.identity) return windowOf(p.window);
+  const { id } = store.get(String(p.identity));
+  return await toControl(ctx, id, by) ?? runningOf(id) ?? launch(ctx, { identity: id, headless: !hasDisplay() }, by);
 }
 function forgetPrivate(id: string) {
   let i: Identity | null = null;
@@ -699,6 +722,8 @@ async function tendApp(ctx: PluginContext, w: BrowserWindow) {
 
 function onWindowClosed(ctx: PluginContext, w: BrowserWindow) {
   windows.delete(w.id);
+  void recorder.gone(w, "the browser was closed");
+  repeats.gone(w);
   jobs.look();
   if (!restarting.has(w.id)) memory.delete(w.id);
   for (const key of [...handoffs.keys()]) if (key.startsWith(`${w.id}:`)) handoffs.delete(key);
@@ -1038,6 +1063,32 @@ function listsApi(u: (what: string, fn: (p: any, ctx: PluginContext, call: CallI
   };
 }
 
+// ---- his steps as a Recipe ----------------------------------------------------------------------------------------------
+
+async function keepRecipe(ctx: PluginContext, id: string, says: string[]) {
+  const rec = recorder.get(id), automation = <T = any>(method: string, params: object) => ctx.call<T>("pkm.workflows", `automations.${method}`, params as Record<string, unknown>, { deadlineMs: 20_000 });
+  if (recorder.status().recording?.id === id) throw fail("End the recording first.", "RECORDING");
+  if (!rec.steps.length) throw fail("There are no steps in it.", "INVALID_ARGUMENT");
+  const read = (name: string) => automation<{ automation: { card: { version: string } } | null; draft?: unknown; digest: string | null }>("read", { name }).catch(error => { if (/no automation|not found|no such/i.test((error as Error).message)) return null; throw /no enabled plugin|not enabled/i.test((error as Error).message) ? fail("Automation is switched off in PKM (Marketplace).", "NOT_AVAILABLE") : error; });
+  const old = rec.recipe ? await read(rec.recipe.name) : null, taken = new Set<string>();
+  let name = rec.recipe && (old?.automation || old?.draft) ? rec.recipe.name : "", site = ""; try { site = new URL(rec.tabs[0]?.url.replace(/\{\{[^{}]*\}\}/g, "x") ?? "").hostname; } catch { /* none */ }
+  while (!name) { const n = recipeName(rec.title, site, x => taken.has(x)), there = await read(n); if (there?.automation || there?.draft) taken.add(n); else name = n; }
+  const [major, minor] = (old?.automation?.card.version ?? "1.-1").split(".").map(Number), made = recipeOf(rec, { name, version: `${major}.${minor + 1}`, says });
+  const saved = await automation<{ name: string; draft: boolean; problems: Array<{ text: string; fix: string }> }>("save", { automation: made.automation, expected_digest: old?.digest ?? null });
+  if ((await automation<{ shared?: boolean }>("read", { name })).shared) await automation("share", { name, shared: false });
+  audit.append({ actor: "user:local", op: "record.recipe", identity: rec.identityId, outcome: saved.draft ? "draft" : "done", detail: { steps: rec.steps.length, inputs: Object.keys(made.inputs).length } });
+  return { name, draft: saved.draft, problems: saved.problems ?? [], inputs: made.inputs, recording: recorder.madeRecipe(id, name) };
+}
+/** The browser a Recipe was shown in. One that is his by hand is not opened again behind his back. */
+async function forRecipe(named: string): Promise<BrowserWindow> {
+  const i = store.list().find(x => x.id === named) ?? store.list().find(x => x.name.toLowerCase() === named.trim().toLowerCase());
+  if (!i) throw fail(`There is no browser called “${named}” in My browser.`, "NO_BROWSER");
+  apps.refuseAgents(i.id);
+  if (hand.get(i.id)) throw fail(`The browser “${i.name}” is open by hand only.`, "BY_HAND");
+  if (lists.working().some(l => l.identity === i.id)) throw fail(`A list of pages is read in “${i.name}” now.`, "BUSY");
+  return runningOf(i.id) ?? await detached.runInAsyncScope(() => asPkm(() => launch(current, { identity: i.id, headless: !hasDisplay() }, "system")));
+}
+
 type AgentAction = { type: string; [k: string]: any };
 
 async function targetPoint(d: Driver, a: AgentAction): Promise<{ x: number; y: number; selector?: string }> {
@@ -1182,6 +1233,47 @@ function notForAgents(w: BrowserWindow, d: { tab?: string; hidden?: boolean; job
   return !!d.hidden || !!d.job || !!d.aside || (d.tab ? hidden.includes(d.tab) : hidden.length > 0);
 }
 
+/** The usual question before something submits, sends, buys or deletes. Null: the user allowed exactly this. */
+async function askStep(ctx: PluginContext, w: BrowserWindow, call: Pick<CallInfo, "actor" | "caller">, tab: string, url: string, risky: Classification[], approval?: string) {
+  const actor = actorOf(call as CallInfo), host = (() => { try { return new URL(url).host || url; } catch { return url; } })();
+  const preview = risky.map(c => ({ kind: c.kind, label: c.label, url: c.url, form: c.form }));
+  // What the page itself says is in the fields now. A yes to other values is none for this: PKM compares them.
+  const values = risky.flatMap(c => c.form?.fields ?? []).filter(f => f.type !== "password").map(f => ({ label: f.name, value: f.value }));
+  const decision = await ctx.call<AuthorizeResult>("pkm.authorize", "check", {
+    action: "realbrowser.submit", resource: host, readOnly: false, arguments: { url, actions: preview, ...(values.length ? { values } : {}) }, ...(approval ? { approval } : {}),
+    request: { title: `${risky[0].kind} on ${host}: "${risky[0].label ?? ""}"`, detail: { windowId: w.id, identity: w.identity.name, actor, url, actions: preview } },
+    details: { windowId: w.id, actor },
+  });
+  if (decision.decision === "allow") return null;
+  audit.append({ actor, op: "act", identity: w.identity.id, window: w.id, tab, outcome: decision.decision === "deny" ? "denied" : "approval-required", detail: preview });
+  return { status: decision.decision === "deny" ? "denied" as const : "approval-required" as const, reason: decision.reasons?.join("; "), ...(decision.approval ? { approvalId: decision.approval.id } : {}) };
+}
+
+/**
+ * Before a step of the user's own recording that submits, sends, buys or deletes is done again. PKM's rules let through whatever he
+ * starts himself, so he is asked here, each time, for this press with these values. Only his own word counts, no rule and no permission.
+ */
+const askedHim = new Map<string, string>();
+async function askHim(w: BrowserWindow, url: string, risk: Classification, approval?: string) {
+  const host = (() => { try { return new URL(url).host || url; } catch { return url; } })(), label = (risk.label ?? "").slice(0, 120), kind = risk.kind && KINDS[risk.kind] ? risk.kind : "submit";
+  const values = (risk.form?.fields ?? []).filter(f => f.type !== "password").map(f => ({ label: f.name, value: f.value })), what = JSON.stringify([w.id, url, kind, label, values]);
+  if (approval) {
+    const same = askedHim.get(approval) === what;
+    askedHim.delete(approval);
+    const a = await current.call<{ state: string; decidedBy?: string | null }>("pkm.approvals", "get", { id: approval }, { deadlineMs: 10_000 }).catch(() => ({ state: "gone", decidedBy: null }));
+    if (a.state === "denied") return { status: "denied" as const };
+    if (same && a.state === "approved" && !["permission", "allow-all", "rule", "policy"].includes(a.decidedBy ?? "")) return null;
+  }
+  const [en, zh] = KINDS[kind], title = `Repeating your steps: “${label}” on ${host} ${en}`.slice(0, 480);
+  const { id } = await current.call<{ id: string }>("pkm.approvals", "request", { title, action: "realbrowser.repeat", resource: host, arguments: { url, kind, label, ...(values.length ? { values } : {}) }, timeoutMs: 10 * 60_000,
+    detail: { title: { en: title, "zh-hans": `重复您的步骤：${host} 上的“${label}”${zh}`.slice(0, 480) }, feature: { en: "Real Browser", "zh-hans": "真实浏览器" }, kind: "command", grant: "once", identityId: w.identity.id, windowId: w.id,
+      action: { en: `PKM presses “${label}” once${values.length ? `, with ${values.slice(0, 6).map(v => `${v.label}: ${v.value || "—"}`).join("; ")}` : ""}. You see it in “${w.identity.name}”.`.slice(0, 900), "zh-hans": `PKM 会按一次“${label}”${values.length ? `，内容：${values.slice(0, 6).map(v => `${v.label}：${v.value || "—"}`).join("；")}` : ""}。您可以在“${w.identity.name}”里看到。`.slice(0, 900) } } });
+  askedHim.set(id, what);
+  audit.append({ actor: "PKM", op: "record.ask", identity: w.identity.id, window: w.id, outcome: "approval-required", detail: { kind, label, host } });
+  return { status: "approval-required" as const, approvalId: id };
+}
+const KINDS: Record<string, [string, string]> = { submit: ["submits something", "会提交内容"], send: ["sends something", "会发送内容"], purchase: ["buys something", "会付款购买"], delete: ["deletes something", "会删除内容"] };
+
 async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, p: { tab?: string; actions?: AgentAction[]; approval?: string }) {
   const actions = p.actions;
   if (!Array.isArray(actions) || !actions.length || actions.length > 50) throw fail("actions must be a list of 1-50 actions");
@@ -1203,23 +1295,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
     }
     if (c?.risky && c.kind) risky.push({ index, c });
   }
-  const refusedStep = async (risky: Array<{ index: number; c: Classification }>) => {
-    const { url } = await d.info();
-    const host = (() => { try { return new URL(url).host || url; } catch { return url; } })();
-    const preview = risky.map(r => ({ kind: r.c.kind, label: r.c.label, url: r.c.url, form: r.c.form }));
-    // What the page itself says is in the fields now. A yes to other values is none for this: PKM compares them.
-    const values = risky.flatMap(r => r.c.form?.fields ?? []).filter(f => f.type !== "password").map(f => ({ label: f.name, value: f.value }));
-    const decision = await ctx.call<AuthorizeResult>("pkm.authorize", "check", {
-      action: "realbrowser.submit", resource: host, readOnly: false, arguments: { url, actions: preview, ...(values.length ? { values } : {}) }, ...(p.approval ? { approval: p.approval } : {}),
-      request: { title: `${risky[0].c.kind} on ${host}: "${risky[0].c.label ?? ""}"`, detail: { windowId: w.id, identity: w.identity.name, actor: actorOf(call), url, actions: preview } },
-      details: { windowId: w.id, actor: actorOf(call) },
-    });
-    if (decision.decision !== "allow") {
-      audit.append({ actor: actorOf(call), op: "act", identity: w.identity.id, window: w.id, tab: targetId, outcome: decision.decision === "deny" ? "denied" : "approval-required", detail: preview });
-      return { status: decision.decision === "deny" ? "denied" : "approval-required", reason: decision.reasons?.join("; "), ...(decision.approval ? { approvalId: decision.approval.id } : {}), results };
-    }
-    return null;
-  };
+  const refusedStep = async (risky: Array<{ index: number; c: Classification }>) => { const r = await askStep(ctx, w, call, targetId, (await d.info()).url, risky.map(x => x.c), p.approval); return r && { ...r, results }; };
   const no = risky.length ? await refusedStep(risky) : null;
   if (no) return no;
   const before = new Set(w.downloads.keys());
@@ -1409,15 +1485,26 @@ async function accessDecided(ctx: PluginContext, approval: { id?: string; state?
 
 /** Files of the user's, by path: the browser reads them itself. A folder is allowed once for this browser and site, for an hour. */
 async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo, d: Driver, selector: string, files: Array<{ path?: unknown }>, approval?: string) {
+  const may = await mayGive(ctx, w, call, (await d.info()).url, files, approval);
+  if ("status" in may) return may;
+  await d.setFiles(selector, may.files);
+  const got = await d.filesOf(selector);
+  if (got.length !== may.files.length) throw fail("the page's file field did not take the files");
+  if (got.some(f => f.size === 0)) throw fail(`the browser could not read ${got.filter(f => f.size === 0).map(f => f.name).join(", ")}: is it there, and not empty?`);
+  audit.append({ actor: actorOf(call), op: "upload", identity: w.identity.id, window: w.id, outcome: "done", detail: { site: may.site, files: got.map(f => f.name) } });
+  return { status: "completed", uploaded: got.map(f => f.name), files: got };
+}
+/** Whether these files may go to the site of this address: the user is asked for their folder, unless he chose them himself. */
+async function mayGive(ctx: PluginContext, w: BrowserWindow, call: CallInfo, url: string, files: Array<{ path?: unknown }>, approval?: string) {
   const checked = files.map(f => checkUpload(f?.path)), bad = checked.find(c => !c.ok);
   if (bad && !bad.ok) throw fail(bad.why);
-  const good = checked as Array<{ ok: true; file: string; folder: string }>, folder = good[0].folder, { url } = await d.info(), site = siteOf(url);
+  const good = checked as Array<{ ok: true; file: string; folder: string }>, folder = good[0].folder, site = siteOf(url);
   if (good.some(c => c.folder !== folder)) throw fail("path: files of one folder at a time");
   if (!site) throw fail("upload by path works on a web page only");
   // A link that leads elsewhere: judged by where it leads. (Not readable for this plugin: the browser says below what it got.)
   for (const c of good) { let real: string; try { real = fs.realpathSync(c.file); } catch { continue; } const at = checkUpload(real); if (!at.ok) throw fail(at.why); if (path.dirname(real) !== folder && fs.realpathSync(folder) !== path.dirname(real)) throw fail("path: a link to another folder"); }
   const [named] = namesOf(w.identity), host = new URL(url).host.toLowerCase();
-  let allowed = uploadFolders.has(w.identity.id, site, folder);
+  let allowed = isUser(call) || uploadFolders.has(w.identity.id, site, folder);
   for (const at of new Set([host, site])) allowed ||= !approval && !!await permissions.covers("realbrowser.upload", at, { identity: named, site: at, folder });
   if (!allowed) {
     const who = actorOf(call).replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
@@ -1437,12 +1524,7 @@ async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo
       permissions.keeps(a.asker, () => uploadFolders.end(w.identity.id, site, folder));
     }
   }
-  await d.setFiles(selector, good.map(c => c.file));
-  const got = await d.filesOf(selector);
-  if (got.length !== good.length) throw fail("the page's file field did not take the files");
-  if (got.some(f => f.size === 0)) throw fail(`the browser could not read ${got.filter(f => f.size === 0).map(f => f.name).join(", ")}: is it there, and not empty?`);
-  audit.append({ actor: actorOf(call), op: "upload", identity: w.identity.id, window: w.id, outcome: "done", detail: { site, files: got.map(f => f.name) } });
-  return { status: "completed", uploaded: got.map(f => f.name), files: got };
+  return { files: good.map(c => c.file), site };
 }
 
 /** Tools that concern the window, not one tab. */
@@ -1511,8 +1593,9 @@ function agentTools() {
         const out = await driving(actor, name, listing ? undefined : w, target, () => fn(p, ctx, call));
         if (!["identities", "windows"].includes(name)) audit.append({ actor, op: name, identity: identity ?? (out?.identityId as string | undefined), window: p.window ?? out?.windowId, tab: target, outcome: "ok", detail: detailOf(name, raw) });
         return out && Array.isArray(out.content) ? out : text(out);
-      } catch (error) {
-        const e = error as Error & { code?: string; needs?: unknown };
+      } catch (thrown) {
+        // While he records his steps he is not asked whether an agent may come in.
+        const error = thrown instanceof AccessError && recorder.records(thrown.needs.identityId) ? userRecords() : thrown, e = error as Error & { code?: string; needs?: unknown };
         // Access the user has not given: one global approval (Needs You, the notice, the Browser view's banner);
         // allowed, the grant is made for the default time and the agent's next call goes through.
         if (error instanceof AccessError) {
@@ -1811,7 +1894,7 @@ function cleanupPlan(ctx: PluginContext) {
   return { items: [
     { id: "engine", bytes: engine.status(ctx.dataDir).onDiskBytes },
     { id: "identities", bytes: dirSize(store.dir), count: list.length },
-    { id: "recordings", bytes: dirSize(recordingsDir(ctx)) },
+    { id: "recordings", bytes: dirSize(recordingsDir(ctx)) + recorder.roots.reduce((n, r) => n + dirSize(r), 0) },
   ] };
 }
 
@@ -1826,7 +1909,7 @@ async function purge(ctx: PluginContext, items: string[]) {
     fs.rmSync(path.join(ctx.dataDir, "windows"), { recursive: true, force: true });
     for (const g of grants.active()) grants.revoke({ id: g.id });
   }
-  if (items.includes("recordings")) { freed.recordings = dirSize(recordingsDir(ctx)); fs.rmSync(recordingsDir(ctx), { recursive: true, force: true }); }
+  if (items.includes("recordings")) { await recorder.gone(null, "deleted"); freed.recordings = dirSize(recordingsDir(ctx)) + recorder.roots.reduce((n, r) => n + dirSize(r), 0); for (const dir of [recordingsDir(ctx), ...recorder.roots]) fs.rmSync(dir, { recursive: true, force: true }); }
   return { freed };
 }
 
@@ -2577,6 +2660,28 @@ function userApi() {
       const { targetId } = w.sessionOf(p.tab);
       return { text: String(await inPage(w, targetId, () => String(getSelection?.() ?? "").slice(0, 100_000)).catch(() => "")) };
     }),
+    // His own steps: begun by his click only, never by an agent or another plugin.
+    "record.start": u("record.start", async (p, ctx, call) => { const i = p.window ? windowOf(p.window).identity : store.get(p.identity); apps.refuseAgents(i.id); recorder.ready(i); if (lists.working().some(l => l.identity === i.id)) throw fail("A list of pages is read in this browser. Pause it first.", "BUSY"); return recorder.start(await reachable(ctx, p, actorOf(call)), p); }),
+    "record.state": u("record.state", async () => ({ ...recorder.status(), run: repeats.now() })),
+    "record.pause": u("record.pause", () => recorder.pause()),
+    "record.resume": u("record.resume", () => recorder.resume()),
+    "record.undo": u("record.undo", () => recorder.undo()),
+    "record.stop": u("record.stop", () => recorder.stop()),
+    "record.list": u("record.list", async () => ({ recordings: recorder.list() })),
+    "record.get": u("record.get", async p => recorder.get(p.id)),
+    "record.picture": u("record.picture", async (p, ctx) => { const b = recorder.picturesOf(p.id, p.step); return b ? { blob: await ctx.blobs.create(b), mime: "image/jpeg", ...(b.length < 400_000 ? { data: b.toString("base64") } : {}) } : { blob: null }; }),
+    "record.rename": u("record.rename", async p => recorder.rename(p.id, p.title)),
+    "record.step.remove": u("record.step.remove", async p => recorder.removeStep(p.id, p.step)),
+    "record.note": u("record.note", async p => p.note === undefined ? recorder.say(p.id, p.step, p.text) : recorder.setNote(p.id, p.note, p)),
+    "record.input": u("record.input", async p => recorder.input(p.id, p.was, p)),
+    "record.step.address": u("record.step.address", async p => recorder.change(p.id, p.step, p.address)),
+    /** His steps as a Recipe: private, like everything new there. Made again after a change it is the next version of the same. */
+    "record.recipe": u("record.recipe", async (p, ctx) => keepRecipe(ctx, String(p.id), Array.isArray(p.says) ? p.says.map(String) : [])),
+    "record.delete": u("record.delete", async p => recorder.delete(p.id)),
+    // The steps again, with other values: runs on by itself; `record.run` says how far it is.
+    "record.replay": u("record.replay", async (p, ctx, call) => { if (p.id) recorder.get(p.id); const w = await reachable(ctx, p, actorOf(call)); return { ...repeats.start({ ...p, window: w.id }), window: w.id }; }),
+    "record.run": u("record.run", async p => repeats.state(String(p.run), Math.min(Number(p.waitMs) || 0, 20_000))),
+    "record.run.stop": u("record.run.stop", async p => repeats.stop(String(p.run))),
     ...inspectorApi(u),
     ...bookmarksApi(u),
     "portal.targets": u("portal.targets", async (_p, ctx) => ({ display: hasDisplay(), peers: await portalPeers(ctx) })),
@@ -2639,6 +2744,22 @@ function controlApi() {
   };
 }
 
+/**
+ * `pkm.realbrowser.record` v1, for Voice: what the user says while he records, and his spoken commands. They are the functions of the
+ * buttons. To begin a recording is not among them: that takes his click. No agent gets here, not through Voice either.
+ */
+function recordApi() {
+  const m = <T>(fn: (p: any) => T | Promise<T>) => async (p: any, _ctx: PluginContext, call: CallInfo) => {
+    if (call.caller !== "pkm.voice") throw fail("this is for PKM's Voice", "VOICE_ONLY");
+    if (/^(mcp|agent):/.test(call.origin ?? call.actor ?? "")) throw fail("only the user himself says this", "USER_ONLY");
+    return fn(p ?? {});
+  };
+  return {
+    status: m(() => recorder.status()), note: m(p => recorder.addNote(p)),
+    pause: m(() => recorder.pause()), resume: m(() => recorder.resume()), undo: m(() => recorder.undo()), drop: m(p => recorder.drop(p.at === undefined ? undefined : Number(p.at))), stop: m(() => recorder.stop()),
+  };
+}
+
 export { readWebPage, searchWeb } from "./automations.js";
 export default definePlugin({
   async activate(ctx) {
@@ -2656,6 +2777,7 @@ export default definePlugin({
     for (const h of hand.all()) kept.add(h.identity);
     // When this version runs: PKM delivers its events only then.
     setTimeout(() => void dropOldSettings(ctx), 500).unref?.();
+    recorder.sweep();
     await sweepLeftovers(ctx, kept).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshAccess(); work.look(); }, 5000);
     sweeper.unref?.();
@@ -2672,7 +2794,7 @@ export default definePlugin({
       if (event.payload?.owner !== ctx.id) return;
       await accessDecided(ctx, event.payload);
       await searchDecided(ctx, event.payload);
-      if (event.payload.state !== "pending") await apps.decided(event.payload.id);
+      if (event.payload.state !== "pending") { repeats.decided(event.payload.id, event.payload.state); await apps.decided(event.payload.id); }
     },
   },
   async deactivate() {
@@ -2682,6 +2804,8 @@ export default definePlugin({
     apps.shutdown();
     attend.stop();
     await jobs.closeAll();
+    repeats.stopAll();
+    await recorder.gone(null, "PKM was updated or ended");
     if (sweeper) clearInterval(sweeper);
     if (tender) clearInterval(tender);
     if (viewSweeper) clearInterval(viewSweeper);
@@ -2717,10 +2841,12 @@ export default definePlugin({
     "pkm.realbrowser": { ...userApi(),
       // Actions of PKM's Recipes (`contributes.automations`, automations.ts).
       "automations.search_web": (p: any, ctx: PluginContext, call: CallInfo) => withDeadline(call.deadline ?? null, () => searchWeb(q => search.search(q, ctx, call, askerOf(call)), p)),
+      "automations.repeat_shown_steps": (p: any, ctx: PluginContext) => repeats.action(p, { window: forRecipe, call: (c, m, x) => ctx.call(c, m, x as Record<string, unknown>, { deadlineMs: 5000 }) }),
       "automations.read_web_page": (p: any, ctx: PluginContext, call: CallInfo) => withDeadline(call.deadline ?? null, () => readWebPage(q => search.read(q, ctx, call, askerOf(call)), p)) },
     "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.realbrowser.control": controlApi(),
     "pkm.realbrowser.job": jobs.api(),
+    "pkm.realbrowser.record": recordApi(),
     "pkm.attention.owner": attentionOwner<PluginContext>(async (a, ctx) => a.key.startsWith(COOKIES_ASK) ? (await cookiesChosen(a.key, a.action), { state: "done" }) : a.key === ALWAYS ? (await attentionOf(ctx).clear(ALWAYS), { state: "done" }) : a.key.startsWith(LIST_DONE) ? (await attentionOf(ctx).clear(a.key), { state: "done" }) : attend.respond(a)),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {

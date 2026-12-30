@@ -46,6 +46,14 @@
     .rb-one .rb-row { justify-content: center; }
     .rb-program > .codicon { font-size: var(--pkm-fs-s); }
     .rb-head > button { flex: none; white-space: nowrap; }
+    .rb-steps { padding: 0; margin: 0; }
+    #stepsChoices { display: inline-flex; flex-wrap: wrap; gap: var(--pkm-gap-s); }
+    #stepsList > li { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: var(--pkm-gap-s); }
+    #stepsList > li.now { outline: 1px solid var(--pkm-accent); }
+    .rb-steps figure { margin: 0; position: relative; width: fit-content; max-width: 100%; }
+    .rb-steps img { display: block; max-width: 100%; border: 1px solid var(--pkm-border); }
+    .rb-steps figure > i { position: absolute; border: 2px solid var(--pkm-err); border-radius: 3px; box-sizing: border-box; }
+    .rb-steps .rb-note { color: var(--pkm-muted); }
     /* A narrow pane: the program gets the line below, the name its room. */
     @container pkm-content (max-width: 480px) { .rb-head { flex-wrap: wrap; } .rb-head > .rb-program { order: 1; flex-basis: 100%; justify-content: flex-start; } }
     #account:empty, #agentsMean:empty { display: none; }
@@ -100,6 +108,7 @@
     .rb-acts { display: flex; gap: 0; }
     .rb-tight td, .rb-tight th { white-space: nowrap; }
     .rb-tree-pad { padding-inline-start: calc(var(--d, 0) * 16px); }
+    .rb-value { display: grid; gap: 2px; align-content: start; min-width: 0; }
     .rb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pkm-gap-s); min-width: 0; }
     .rb-list[hidden] { display: none; }
     .rb-list .rb-flags { gap: var(--pkm-gap-xs); }
@@ -165,12 +174,16 @@
             <button class="pkm-btn" id="agentResume" type="button" data-i18n="rb.resume">Hand back to the agent</button>
             <button class="pkm-btn" id="agentTake" type="button" data-i18n="rb.take">Take over</button>
             <button class="pkm-btn danger" id="agentStop" type="button" data-i18n="rb.stop">Stop agents</button></div>
+          <div class="pkm-banner" id="recordBar" hidden><span class="codicon codicon-record"></span><span id="recordText"></span>
+            <button class="pkm-btn" id="recordPause" type="button"></button>
+            <button class="pkm-btn primary" id="recordStop" type="button" data-i18n="rb.rec.stop">Stop</button></div>
           <div class="pkm-tabs" id="parts" role="tablist">
             <button data-value="page" role="tab" aria-selected="true" data-i18n="rb.part.page">Page</button>
             <button data-value="lists" role="tab" aria-selected="false" data-i18n="rb.part.lists">Lists</button>
             <button data-value="privacy" role="tab" aria-selected="false" data-i18n="rb.part.privacy">Privacy</button>
             <button data-value="data" role="tab" aria-selected="false" data-i18n="rb.part.data">Data</button>
             <button data-value="agents" role="tab" aria-selected="false" data-i18n="rb.part.agents">Agents</button>
+            <button data-value="steps" role="tab" aria-selected="false" data-i18n="rb.part.steps">My steps</button>
             <button data-value="more" role="tab" aria-selected="false" data-i18n="rb.part.more">More</button>
           </div>
 
@@ -323,6 +336,28 @@
             <details class="pkm-details"><summary><span data-i18n="rb.sites.approved">Sites they may open</span><span class="pkm-count" id="sitesCount">0</span></summary><ul class="pkm-list" id="agentSites"></ul></details>
             <details class="pkm-details" id="recBox" hidden><summary><span data-i18n="rb.recordings">Recordings</span><span class="pkm-count" id="recCount">0</span></summary><ul class="pkm-list" id="recordings"></ul></details>
             <details class="pkm-details" data-section="activity" open><summary data-i18n="rb.audit">What they did</summary><div class="rb-slot"></div></details>
+          </section>
+
+          <section class="rb-part" data-part="steps" hidden>
+            <div id="stepsAll" class="rb-part">
+              <p data-i18n="rb.rec.about">Do something once in this browser, and PKM can repeat it with other values. Nothing secret is recorded, and everything stays on this computer.</p>
+              <div class="rb-row"><button class="pkm-btn primary" id="recordStart" type="button"><span class="codicon codicon-record"></span><span data-i18n="rb.rec.start">Record what I do</span></button></div>
+              <ul class="pkm-list" id="recorded"></ul>
+            </div>
+            <div id="stepsOne" class="rb-part" hidden>
+              <div class="rb-head"><button class="pkm-btn icon" id="stepsBack" type="button" data-i18n-title="rb.rec.back" title="All recordings"><span class="codicon codicon-arrow-left"></span></button>
+                <h3 id="stepsTitle"></h3><span class="rb-grow"></span>
+                <button class="pkm-btn icon" id="stepsRename" type="button" data-i18n-title="rb.rename" title="Rename"><span class="codicon codicon-edit"></span></button>
+                <button class="pkm-btn icon danger" id="stepsDelete" type="button" data-i18n-title="rb.delete" title="Delete"><span class="codicon codicon-trash"></span></button></div>
+              <p class="pkm-muted" id="stepsAsk" data-i18n="rb.rec.values">What you typed and chose. Tick what is another one each time.</p>
+              <div id="stepsValues" class="rb-grid"></div>
+              <div class="rb-row"><button class="pkm-btn primary" id="stepsRun" type="button" data-i18n="rb.rec.again">Repeat</button><button class="pkm-btn" id="stepsHalt" type="button" data-i18n="rb.rec.halt" hidden>Stop</button></div>
+              <div class="pkm-banner" id="stepsSaid" hidden><span id="stepsSaidText"></span><span id="stepsChoices"></span></div>
+              <div class="pkm-banner" id="recipeBox"><span class="rb-grow" id="recipeText"></span>
+                <button class="pkm-btn" id="recipeOpen" type="button" data-i18n="rb.recipe.open" hidden>Show it in Automation</button>
+                <button class="pkm-btn" id="recipeKeep" type="button">Keep as a Recipe</button></div>
+              <ol class="pkm-list rb-steps" id="stepsList"></ol>
+            </div>
           </section>
 
           <section class="rb-part" data-part="more" hidden>
