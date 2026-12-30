@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 85,
+  "sequence": 86,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -836,6 +836,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.13",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "6e9c2aefb34af1d3f4360d7133b3720bd0ad15f31ad4b53aa0db336a60bd7b47",
+            "size": 1914289,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.13.tgz"
+          },
+          "manifestSha256": "3c4ee5772b3aa180e71d69e214ac145cb85735bfb198213dc07ec9f8fc94fa53",
+          "changelog": "- **Test everything: the cup and the apple are drawn from real photos**, which stand beside the pencil sketch all the time, of the same size. They are put\n  together in another way each time. It passes only when the sketch looks like them: at least 70 % of the contours and 80 % of the brightness; the lower one\n  stands beside the ✓. Below the result, *Take one yourself* lets you draw a picture of your own at once. Both photos are in the public domain (CC0), see\n  `bin/NOTICES.txt`. Circle, square, triangle and star stay as they were.\n- **A pencil sketch shows what is in the picture**: the outlines of the main things first, then light and dark in three layers at most, never black. Contours\n  are found also where only the colour changes. When the time gets short it has less hatching, not fewer outlines. Lost lines are drawn once more.\n- **30 seconds are 30 seconds.** PKM measures how fast your computer is while it draws, and leaves out what matters least when the time gets short. Before, a slow\n  computer could take 39.\n- Dots look more like the picture: first all of it in large dots, then small ones where it differs most.",
+          "publishedAt": "2026-12-30T16:11:53.519Z"
+        },
         {
           "version": "0.7.0-beta.12",
           "channel": "prerelease",
@@ -2087,6 +2105,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.13",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.13"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.13"
+        },
+        {
           "version": "1.1.0-beta.12",
           "channel": "prerelease",
           "plugins": {
@@ -2423,5 +2449,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T14:45:01.246Z"
+  "generatedAt": "2026-12-30T16:11:53.519Z"
 }
