@@ -5,6 +5,7 @@
 pub mod apart;
 pub mod basics;
 pub mod canvas;
+pub mod drawings;
 pub mod engine;
 pub mod frame;
 pub mod guard;

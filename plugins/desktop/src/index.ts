@@ -613,7 +613,7 @@ export function createPlugin(options: Options = {}) {
     },
     async deactivate() {
       await teams.stop();
-      await hands.stop();
+      await hands.close();
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
     },
     events: {
@@ -898,7 +898,7 @@ export function createPlugin(options: Options = {}) {
         "hands.test": (args: any, _c, info) => {
           needUser(info, args);
           if (current && !current.final) throw new Error(words(lang).hands.busy);
-          hands.begin();
+          hands.begin({ ...(args?.limits === true ? { limits: true } : {}), ...(args?.everything === true ? { everything: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
         "hands.stop": async () => { await hands.stop(); return {}; },

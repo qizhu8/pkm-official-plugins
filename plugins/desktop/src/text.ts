@@ -96,9 +96,12 @@ const EN = {
       input: "PKM stopped the test because something came between: another window, or a screen that changed. Test again when nothing else is open on that screen.",
       helper: "PKM could not test: its desktop program ended in the middle. Every key and button is let go. Try again. If it happens again, click Copy result and paste it into PKM Chat.",
     },
-    window: { speed: "PKM tests mouse and keyboard in this window.\nPlease leave them alone for about 1 minute. Esc twice stops the test.", long: "One long line, without letting go", clicks: "Clicks, wheel and keys", text: "10,000 characters",
-      screens: "Is the pointer exact on this screen?", quiet: "What works without your mouse?", stop: "How fast does it stop?",
-      mouse: "Now you: move your mouse while PKM draws.\nPKM has to stop at once.", esc: "And once more: press Esc twice while PKM draws." },
+    window: {
+      now: "{n} of {of} · {what}", search: "Looking for the right pace: the last run was not clean. This takes a little longer.", passed: "All passed", failed: "{n} did not pass", stopped: "Stopped", number: "No. {n} · click here to draw this one again", buttons: ["Copy result", "Again", "Close"],
+      names: { basic: "Drawing: shapes", signature: "Drawing: signature", solids: "Drawing: solids in light", still: "Drawing: apple and cup", long: "10,000 points in one line", slow: "In a slow program", clicks: "Clicks, wheel and keys", text: "Typing, also Chinese", screens: "Exact on each screen", quiet: "Without your mouse", stop: "Stops at once", mouse: "You: move the mouse", esc: "You: press Esc twice" },
+      what: { basic: "PKM draws a circle, a square, a triangle and a star. Please leave mouse and keyboard alone.", signature: "PKM signs with a pen that slows down and lifts.", solids: "A cube, a cylinder and a sphere, at another angle and in another light each time.", still: "An apple and a cup, with light and shade.", long: "10,000 points without letting go.", slow: "This window now pretends to be slow.", clicks: "All buttons, the wheel, and keys held down.", text: "3,000 characters at full speed, then PKM reads them back.", screens: "Clicks at 20 places on each screen.", quiet: "Pen, touch and buttons by name, while another window is in front.", stop: "PKM stops itself in the middle of a line.", mouse: "Move the mouse now", esc: "Press Esc twice now" },
+      bad: { basic: "The lines are not where they should be.", signature: "The signature is not where it should be.", solids: "The solids are not where they should be.", still: "The apple and the cup are not where they should be.", long: "Points were lost in a long line.", slow: "In slow programs points are lost at every pace.", clicks: "Some buttons or keys did not arrive as they should.", text: "Characters were lost.", screens: "On one screen a click or a point did not arrive exactly where it should.", quiet: "Nothing works here without your mouse.", stop: "Something stayed pressed after the stop.", mouse: "PKM did not notice your mouse, or not fast enough.", esc: "PKM did not notice Esc, or not fast enough." },
+    },
   },
   /** Files a job saves (saving.ts). */
   save: {
@@ -272,9 +275,12 @@ const ZH: typeof EN = {
       input: "测试中途停了：有别的窗口插进来，或者屏幕有变化。等那块屏幕上没有别的窗口时再测一次。",
       helper: "没能测试：PKM 的桌面程序中途退出了，按住的键和鼠标都已松开。请再试一次；如果还是这样，点“复制结果”，粘贴到 PKM Chat 里。",
     },
-    window: { speed: "PKM 正在这个窗口里测试鼠标和键盘。\n大约 1 分钟，请先别动它们。连按两次 Esc 可以停止。", long: "一笔画很长的线，中间不松手", clicks: "点击、滚轮和按键", text: "输入 10,000 个字符",
-      screens: "在这块屏幕上点得准不准？", quiet: "哪些操作不用占你的鼠标？", stop: "停下来有多快？",
-      mouse: "现在请你动手：PKM 画线时，动一下鼠标。\nPKM 应该马上停下。", esc: "再来一次：PKM 画线时，连按两次 Esc。" },
+    window: {
+      now: "第 {n} 项，共 {of} 项 · {what}", search: "正在重新找合适的速度：上次的速度这次有丢失，会多花一点时间。", passed: "全部通过", failed: "有 {n} 项没通过", stopped: "已停止", number: "编号 {n} · 点这里再画一次这一幅", buttons: ["复制结果", "再测一次", "关闭"],
+      names: { basic: "画图：基本图形", signature: "画图：签名", solids: "画图：光照下的立体", still: "画图：苹果和杯子", long: "一笔画 10,000 个点", slow: "在反应慢的程序里", clicks: "点击、滚轮和按键", text: "打字，包括中文", screens: "每块屏幕准不准", quiet: "不用你的鼠标", stop: "马上停下", mouse: "你来：动一下鼠标", esc: "你来：按两次 Esc" },
+      what: { basic: "PKM 画圆、正方形、三角形和五角星。请先别动鼠标和键盘。", signature: "PKM 签一个名，笔会放慢，也会抬起。", solids: "立方体、圆柱和球，每次角度和光线都不同。", still: "苹果和杯子，带明暗。", long: "10,000 个点，中间不松手。", slow: "这个窗口现在假装反应很慢。", clicks: "所有鼠标键、滚轮，还有按住不放的键。", text: "全速输入 3,000 个字符，再读出来核对。", screens: "在每块屏幕上点 20 个位置。", quiet: "别的窗口在前面时，用笔、触摸和按钮名称来操作。", stop: "画到一半，PKM 自己停下。", mouse: "现在动一下鼠标", esc: "现在连按两次 Esc" },
+      bad: { basic: "线没有画在该画的位置。", signature: "签名没有画在该画的位置。", solids: "立体图没有画在该画的位置。", still: "苹果和杯子没有画在该画的位置。", long: "长线里丢了点。", slow: "在反应慢的程序里，多慢都会丢点。", clicks: "有些鼠标键或按键没有正确送到。", text: "丢了字符。", screens: "有一块屏幕上，点击或线条没有准确到位。", quiet: "在这里，不用你的鼠标就什么都做不了。", stop: "停下后还有键没松开。", mouse: "PKM 没发现你动了鼠标，或者发现得太慢。", esc: "PKM 没发现你按了 Esc，或者发现得太慢。" },
+    },
   },
   save: {
     card: "每一行保存一个文件，不改动工具里的任何内容。开始前 PKM 会问你保存到哪个文件夹、文件怎么命名。不会覆盖已有的文件。",

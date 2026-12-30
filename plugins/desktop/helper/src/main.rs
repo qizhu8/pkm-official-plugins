@@ -1174,43 +1174,49 @@ type Tries<'a> = dyn FnMut(&mut dyn Target) -> Value + 'a;
 
 /// `pretend`: a program that stands for a test window that does not work.
 fn on_sim(test: &mut Tries, pretend: &Value) -> Value {
-    let Some(script) = pretend.as_str() else { return test(&mut SimTarget) };
+    let Some(script) = pretend.as_str() else { return test(&mut SimTarget::default()) };
     let mut sh = std::process::Command::new("sh");
     sh.args(["-c", script]);
     let failure = match crate::core::apart::Apart::start(sh, std::time::Duration::from_millis(500)) {
         Ok(mut a) => a.ask(&json!({ "op": "place" })).err().and(a.failure.clone()),
         Err(f) => Some(f),
     };
-    let mut r = test(&mut SimTarget);
+    let mut r = test(&mut SimTarget::default());
     r["apart"] = json!(failure);
     r
 }
 
 #[cfg(not(windows))]
-fn in_a_window(_test: &mut Tries) -> Value {
-    json!({ "at": now_ms(), "done": false, "code": "window", "why": "only on Windows" })
+type Stays = ();
+#[cfg(windows)]
+type Stays = win::target::Other;
+
+#[cfg(not(windows))]
+fn in_a_window(_test: &mut Tries) -> (Value, Option<Stays>) {
+    (json!({ "at": now_ms(), "done": false, "code": "window", "why": "only on Windows" }), None)
 }
 
+/// With the window, which stays with the result on it.
 #[cfg(windows)]
-fn in_a_window(test: &mut Tries) -> Value {
+fn in_a_window(test: &mut Tries) -> (Value, Option<Stays>) {
     let failure = match win::target::Other::apart() {
         Ok(mut o) => {
             let r = test(&mut o);
             match (o.failure(), r["code"].as_str()) {
                 (Some(f), _) => f,
                 (None, Some("front")) => json!({ "step": "front", "why": r["why"] }),
-                _ => return r,
+                _ => return (r, Some(o)),
             }
         }
         Err(f) => f,
     };
     report::stderr(&format!("the test window as a program of its own: {failure}"));
-    let mut r = match win::target::Other::inside() {
-        Ok(mut o) => test(&mut o),
-        Err(e) => json!({ "at": now_ms(), "done": false, "code": "window", "why": e, "seconds": 0 }),
+    let (mut r, window) = match win::target::Other::inside() {
+        Ok(mut o) => (test(&mut o), Some(o)),
+        Err(e) => (json!({ "at": now_ms(), "done": false, "code": "window", "why": e, "seconds": 0 }), None),
     };
     r["apart"] = failure;
-    r
+    (r, window)
 }
 
 /// The test of mouse and keyboard (hands.rs), in a session of its own.
@@ -1220,6 +1226,7 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
         return;
     }
     std::thread::spawn(move || {
+        let stays: Mutex<Option<Stays>> = Mutex::new(None);
         let reply = report::guard(|| -> Result<Value, String> {
             let sim = shared.backend == "sim";
             let app = if sim { TEST_APP.into() } else { std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default() };
@@ -1250,9 +1257,11 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             let mut desktop = lock(&shared.desktop);
             let monitors = desktop.monitors();
             let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
-                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0) }.run();
+                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, everything: p["everything"] == true, only: strings(&p["only"]), pictures: Vec::new() }.run();
             // Why the window of its own did not work, if it did not: then the test runs in one of the helper.
-            let mut result = if sim { on_sim(&mut test, &p["pretend"]) } else { in_a_window(&mut test) };
+            let (mut result, window) = if sim { (on_sim(&mut test, &p["pretend"]), None) } else { in_a_window(&mut test) };
+            drop(desktop);
+            *lock(&stays) = window;
             #[cfg(windows)]
             let about = if sim { json!({}) } else { win::about() };
             #[cfg(not(windows))]
@@ -1268,7 +1277,27 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             Ok(Err(e)) => json!({ "id": id, "ok": false, "error": e }),
             Err(e) => json!({ "id": id, "ok": false, "error": format!("internal error in the desktop helper: {e}") }),
         });
+        let chosen = rests(stays.into_inner().ok().flatten());
+        shared.emit(json!({ "event": "hands.end", "chosen": chosen }));
     });
+}
+
+/// The result stays on its white area until he closes it, an hour at most.
+#[cfg(windows)]
+fn rests(window: Option<Stays>) -> String {
+    let Some(mut w) = window else { return "close".into() };
+    for _ in 0..18_000 {
+        match w.chosen() {
+            Ok(Some(c)) => return c,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            Err(_) => break,
+        }
+    }
+    "close".into()
+}
+#[cfg(not(windows))]
+fn rests(_window: Option<Stays>) -> String {
+    "close".into()
 }
 
 /// What PKM does in the page, on its small picture: nobody sees it on the page itself.

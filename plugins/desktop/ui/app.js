@@ -151,6 +151,7 @@
     if (m.apart) add("window", part("inside"));
     for (const s of m.screens ?? []) rows.push([part("screen", { n: s.number, scale: Math.round(s.scale * 100) }), part("hits", { ok: s.hits.within1, of: s.hits.of }) + (s.lost ? ` ${part("lost", { n: n(s.lost), of: n(s.of) })}` : "")]);
     if (m.across) add("across", m.across.lost || !m.across.whole ? part("lost", { n: n(m.across.lost), of: n(m.across.of) }) : part("fine"));
+    for (const d of m.drawings ?? []) rows.push([part(`d.${d.name}`), d.lost || d.strokes !== d.arrived ? part("lost", { n: n(d.lost), of: n(d.points) }) : part("drawn", { strokes: n(d.strokes), points: n(d.points), seconds: n(d.seconds), largest: n(d.largest), mean: n(d.mean) })]);
     if (m.long) add("line", m.long.lost || !m.long.whole ? part("lost", { n: n(m.long.lost), of: n(m.long.points) }) : part("whole", { of: n(m.long.points), rate: n(Math.round(m.long.points / Math.max(m.long.seconds, 0.1))) }));
     if (m.slow) add("slow", m.slow.perSecond ? part("rate", { rate: n(m.slow.perSecond) }) : part("never"));
     if (m.text) add("typed", m.text.wrong === 0 ? part("right", { of: n(m.text.characters), rate: n(m.text.perSecond) }) : part("wrong", { n: n(m.text.wrong), of: n(m.text.characters) }));
@@ -171,6 +172,10 @@
     $("testing").classList.toggle("pkm-error", !!failed && h.last?.why !== "stopped");
     if (h?.running || failed) $("hands").open = true;
     show("copy", (m || h?.last) && !h.running);
+    show("everything", h?.possible && !h.running);
+    show("limits", m && !h.running);
+    show("same", m?.seed !== undefined && !h.running);
+    $("same").textContent = t("dc.hands.same", { n: m?.seed ?? "" });
     for (const id of ["measured", "honest"]) show(id, m && !h.running);
     $("measured").replaceChildren(...(m ? measured(m) : []).flatMap(([what, text]) => [el("dt", { textContent: what }), el("dd", { textContent: text })]));
   }
@@ -182,6 +187,10 @@
     const restore = PKM.busy($("test"));
     try { await call(hands?.running ? "hands.stop" : "hands.test"); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refreshHands(); }
   };
+  const starts = (id, how) => { $(id).onclick = async () => { const restore = PKM.busy($(id)); try { await call("hands.test", how()); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refreshHands(); } }; };
+  starts("everything", () => ({ everything: true }));
+  starts("limits", () => ({ limits: true }));
+  starts("same", () => ({ seed: hands.table.seed, everything: hands.table.drawings?.length > 2 }));
   $("copy").onclick = async () => {
     const { table, last, failed } = hands;
     await PKM.copy([...(table ? [measured(table).map(r => r.join(": ")).join("\n"), JSON.stringify(table)] : []), ...(last ? [failed, JSON.stringify(last)] : [])].join("\n\n"));

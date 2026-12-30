@@ -329,6 +329,11 @@ impl Run<'_, '_> {
         let hold = self.chord_of(&a["hold"])?;
         if !hold.is_empty() && kind != "hold_key" {
             self.chord_ok(&hold)?;
+            // As a hand does it: there first, then the key, then the click.
+            if matches!(kind, "click" | "double_click" | "triple_click" | "scroll") {
+                let p = self.target(a)?;
+                self.move_to(p)?;
+            }
             // They go to the window in front: that has to be the one that gets the click.
             let mut seen = self.keyboard_ok(false)?;
             for k in &hold {
@@ -362,6 +367,8 @@ impl Run<'_, '_> {
             point_of(&self.ctx.map, &json!({ "x": x, "y": y, "space": if screen || p["space"] == "screen" { "screen" } else { "" } })).ok_or_else(|| Halt::Failed("a path is a list of [x, y]".into()))
         }).collect::<Result<_, _>>()?;
         let (Some(first), Some(last)) = (points.first().copied(), points.last().copied()) else { return Err(Halt::Failed("the path has no points".into())) };
+        // One for all, or one for each point (a hand is not equally fast everywhere).
+        let gaps = a["gapUs"].as_array().map(|g| g.iter().map(|v| v.as_u64().unwrap_or(0).min(1_000_000)).collect::<Vec<_>>());
         let gap = a["gapUs"].as_u64().unwrap_or(self.ctx.pace.point).min(1_000_000);
         let button = (a["button"] != "none").then(|| Button::parse(a["button"].as_str()).ok_or_else(|| Halt::Failed("unknown button".into()))).transpose()?;
         let mut turns: Vec<(usize, Key, bool)> = a["keys"].as_array().into_iter().flatten().map(|k| {
@@ -397,7 +404,7 @@ impl Run<'_, '_> {
             }
             if i > 0 {
                 self.desktop.move_to(*p);
-                self.pause(gap)?;
+                self.pause(gaps.as_ref().and_then(|g| g.get(i).copied()).unwrap_or(gap))?;
             }
             self.at = i + 1;
             // Another window came between: asked again only then, since that takes much longer than a point. Without a button held the
@@ -527,6 +534,9 @@ impl Run<'_, '_> {
                 // A field as large as a page is no place to stand beside.
                 let field = self.desktop.focused().map(|e| e.rect).filter(|r| r.width > 0 && r.height > 0 && r.height < 200);
                 (self.ctx.on_act)(Act::typed(text, field, false), (delay * text.chars().count() as u64).max(250));
+                if a["gapUs"].is_null() && (exact || delay <= 1) && self.bursts(text, &was, &mut seen)? {
+                    return self.read_back(was, text);
+                }
                 if delay == 0 && !exact && !self.limited() {
                     self.sent = true;
                     self.desktop.text(text);
@@ -619,6 +629,45 @@ impl Run<'_, '_> {
             "handoff" => Err(Halt::Handoff("agent".into(), a["reason"].as_str().unwrap_or("the agent needs you").into(), None)),
             other => Err(Halt::Failed(format!("unknown action {other}"))),
         }
+    }
+
+    /// At full speed, as far as a program's queue goes: Windows keeps some two thousand characters for a program that is slower, and drops what
+    /// comes then. So never more than this at once, and the next ones when the field has them. False: a long text in a field that does not
+    /// tell what is in it; nothing was typed.
+    fn bursts(&mut self, text: &str, was: &Option<String>, seen: &mut WindowInfo) -> Result<bool, Halt> {
+        const MOST: usize = 1500;
+        let all: Vec<char> = text.chars().collect();
+        let long = |s: &str| s.chars().filter(|c| *c != '\r').count();
+        if all.len() > MOST && was.is_none() {
+            return Ok(false);
+        }
+        let there = was.as_deref().map_or(0, long);
+        let mut buf = [0u8; 4];
+        for (k, part) in all.chunks(MOST).enumerate() {
+            for c in part {
+                self.check()?;
+                self.focus_ok(seen, true)?;
+                self.sent = true;
+                self.desktop.text(c.encode_utf8(&mut buf));
+                self.at += 1;
+                self.pause(0)?;
+            }
+            let sent = (k * MOST + part.len()).min(all.len());
+            if sent == all.len() {
+                break;
+            }
+            // Until it has caught up; one that replaced what was selected has less than before.
+            let mut last = 0;
+            for round in 0..200 {
+                self.wait(25)?;
+                let now = self.desktop.field_text().map_or(0, |t| long(&t));
+                if now >= there + sent || now >= sent && now == last && round > 8 {
+                    break;
+                }
+                last = now;
+            }
+        }
+        Ok(true)
     }
 
     /// What stands in the field now, compared with what was typed: at once, or when a slow program has it.

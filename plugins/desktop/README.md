@@ -409,11 +409,25 @@ administrator), such as the on-screen keyboard: they can press the buttons, as t
 *Tools › Desktop Control › Test mouse and keyboard*, only by your click. The helper starts a second copy of itself as the target, so that everything
 goes the way it goes to any other program. Where that copy does not come up, the same window is opened in the helper itself; the table says so, and
 *Copy result* has why (step, exit code, last error lines, what was said instead of an answer, Windows' build, the screens, the limits of PKM's job
-object). Measured: single clicks at 40 places on each screen (within 1 pixel?), the shortest time between two points of a
-path at which none of 1,000 is lost (twice), then 10,000 points in one drag, slower when one is missing; the same in a window that needs 3 ms for
-each movement; a drag from one screen to the other; 10,000 characters with Chinese, Japanese, Korean and emoji; right, middle and double clicks,
-the wheel, Ctrl, Shift, Alt and Space held, Shift pressed during a drag, a key held; that every key is up after a stop and after a helper that
-ended with one down. Then two things for you: move the mouse, and press Esc twice. The table is kept on this computer only.
+object). No model and no picture is used.
+
+On its white area the window says large what it does now and what comes, at the right what is done with ✓ or ✗ and one number, and how many seconds are
+left; the test draws and clicks only in its own part. When it is your turn, one sentence and a countdown fill the head. The result stays there until you
+close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to draw the same ones again.
+
+- **Drawings** (`core/drawings.rs`), computed from a number, another one each time: circle, square, triangle and star; a signature with changing speed and
+  the pen lifted between letters; with *Test everything* also a cube, a cylinder and a sphere at a random angle in a random light (hidden edges dashed,
+  shade and shadow as hatching), and an apple and a cup. Each over a pale original; the largest and mean distance is taken from what the window received.
+- **Each kind of input once**, at the pace that lost nothing before: a window that needs 3 ms for each movement; 15 kinds of clicks, wheel and held
+  keys; 3,000 characters with Chinese, Japanese, Korean and emoji; 20 clicks and a line on each screen, and a drag from one to the other; what works
+  without your mouse; that nothing stays pressed after a stop. Then your mouse, and Esc twice.
+- **When a run is not clean** it says so and looks for the pace: the first clean one of a few, then halfway to the last one that was not, until both are
+  10 % apart. *Measure the limits anew* does this in any case, with 10,000 points and 6,000 characters.
+- **Typing goes in bursts** (`engine.rs`, `bursts`), in tasks too: Windows keeps some 2,000 characters for a program that is slower and drops the rest. So
+  1,500 at full speed, then the next ones when the field has them. A short text goes at once. In a field that does not tell what is in it, a long text
+  goes with a pause after each character. Movements cannot be sent so: a slow program is given only the last one.
+
+The table is kept on this computer only.
 
 What needs your pointer: anything that is drawn or dragged, and what has no name for Windows. Buttons and fields with a name work without it.
 Pen and touch of Windows' own making are tried in the test window; whether another program takes them is only known by trying it there.

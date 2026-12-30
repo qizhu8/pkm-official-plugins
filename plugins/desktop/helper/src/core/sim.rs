@@ -93,6 +93,9 @@ pub struct SimDesktop {
     pub viewer: Option<super::viewer::Viewer>,
     /// Calculator, Notepad and Paint (core/basics.rs).
     pub basics: Option<super::basics::Basics>,
+    /// A slow editor: so many characters may wait, and so many µs it needs for each. What comes when all places are taken is lost.
+    pub queue: Option<(usize, u64)>,
+    free_at: u64,
 }
 
 /// Its program.
@@ -129,7 +132,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0 }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -577,7 +580,7 @@ impl Desktop for SimDesktop {
     }
 
     fn field_text(&self) -> Option<String> {
-        self.focused().filter(|e| !e.password && matches!(e.role.as_str(), "edit" | "document")).map(|e| e.value.unwrap_or_default())
+        self.focused().filter(|e| !e.password && matches!(e.role.as_str(), "edit" | "document")).map(|e| { let v = e.value.unwrap_or_default(); let waits = self.queue.map_or(0, |q| self.free_at.saturating_sub(self.now()) / q.1) as usize; v.chars().take(v.chars().count().saturating_sub(waits)).collect() })
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
@@ -749,6 +752,13 @@ impl Desktop for SimDesktop {
 
     fn text(&mut self, text: &str) {
         let n = text.chars().count();
+        if let Some((most, us)) = self.queue {
+            let now = self.now();
+            if self.free_at.saturating_sub(now) / us >= most as u64 {
+                return;
+            }
+            self.free_at = self.free_at.max(now) + us * n as u64;
+        }
         if !self.basics_text(text) {
             self.put_text(text);
         }

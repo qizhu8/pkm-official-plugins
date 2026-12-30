@@ -6,13 +6,19 @@ import type { PluginContext } from "@pkm/sdk";
 import type { HelperLink } from "./link.js";
 import { overlayLabels, words, type Lang } from "./text.js";
 
+const DRAWINGS = ["basic", "signature", "solids", "still"];
 const KEY = "hands", LAST = "hands.last";
 /** The program of the helper, which is also that of the test window. */
 const APP = "pkm-desktop-helper.exe";
 export interface Pace { pointUs?: number | null; characterUs?: number | null }
 export interface Hands { at: number; helper: string; done: boolean; why?: string; /** `window`, `front`, `input` or `helper`: what went wrong. */ code?: string; pace?: Pace; [part: string]: unknown }
 
+/** `limits`: look for the fastest paces anew. `everything`: also the large drawings. `seed`: only the drawings of that number again. */
+export interface How { limits?: boolean; everything?: boolean; seed?: number }
+
 export class HandsTest {
+  /** The window with the last result, which he has not closed yet. */
+  private rests: HelperLink | null = null;
   private running: { text: string; link?: HelperLink } | null = null;
   private failed: string | null = null;
   constructor(private readonly ctx: () => PluginContext, private readonly start: () => Promise<{ link: HelperLink; version: string }>, private readonly lang: Lang, private readonly asks = 10_000) {}
@@ -23,6 +29,11 @@ export class HandsTest {
   async pace(): Promise<Pace | null> {
     const p = (await this.table())?.pace;
     return typeof p?.pointUs === "number" ? p : null;
+  }
+  /** What lost nothing within the last month: a shorter test confirms it. */
+  private async known(): Promise<{ point: number; slow: number; character: number; seconds?: unknown } | null> {
+    const t = await this.table() as (Hands & { slow?: { gapUs?: unknown } }) | null, point = t?.pace?.pointUs, slow = t?.slow?.gapUs, character = t?.pace?.characterUs;
+    return t && Date.now() - t.at < 30 * 86_400_000 && typeof point === "number" && typeof slow === "number" && typeof character === "number" ? { point, slow, character, ...(t.tests ? { seconds: t.tests } : {}) } : null;
   }
   /** `last`: the newest one, when it came to nothing; the whole one before it stays. */
   async state() {
@@ -41,44 +52,66 @@ export class HandsTest {
   private tell() { void this.ctx().publish("desktop.hands.changed", {}, { durable: false }).catch(() => undefined); }
 
   /** Returns at once; the page hears of the rest. */
-  begin(): void {
+  begin(how: How = {}): void {
     if (this.running) return;
     const w = words(this.lang).hands;
     [this.running, this.failed] = [{ text: w.begins }, null];
     this.tell();
     let helper = "";
-    void this.run(v => { helper = v; }).catch(async error => {
+    const { rests } = this;
+    this.rests = null;
+    void Promise.resolve(rests?.close()).catch(() => undefined).then(() => this.run(v => { helper = v; }, how)).catch(async error => {
       const h: Hands = { at: Date.now(), helper, done: false, code: "helper", why: (error as Error).message };
       this.failed = this.says(h);
       await this.keep(h);
     }).catch(error => this.ctx().log.warn(`the test of mouse and keyboard: ${(error as Error).message}`)).finally(() => { this.running = null; this.tell(); });
   }
 
-  private async run(started: (version: string) => void) {
+  private async run(started: (version: string) => void, how: How) {
     // Something runs that would be lost: an update waits for it.
     const { executions } = this.ctx(), made = await executions.create({ kind: "desktop-test", start: true, leaseMs: 60_000, title: { en: words("en").hands.title, "zh-hans": words("zh-hans").hands.title } } as never).catch(() => null);
     const beat = made && setInterval(() => void executions.heartbeat(made.execution.id, made.lease!.epoch, { leaseMs: 60_000 }).catch(() => undefined), 20_000);
-    try { await this.measure(started); } finally {
+    try { await this.measure(started, how); } finally {
       if (beat) clearInterval(beat);
       if (made) await executions.update(made.execution.id, made.lease!.epoch, { state: "succeeded", result: {} }).catch(() => undefined);
     }
   }
 
-  private async measure(started: (version: string) => void) {
+  private async measure(started: (version: string) => void, how: How) {
+    const known = await this.known();
     const { link, version } = await this.start(), w = words(this.lang).hands, running = this.running!;
     running.link = link;
     started(version);
     const off = link.onEvent(e => { if (e.event === "hands" && typeof e.text === "string") { running.text = e.text; this.tell(); } });
+    // The result stays on the white area until he closes it, or wants another run from there.
+    let ended: (chosen: string) => void = () => undefined;
+    const end = new Promise<string>(resolve => { ended = resolve; }), offEnd = link.onEvent(e => { if (e.event === "hands.end") ended(String(e.chosen ?? "close")); else if (e.event === "exit") ended("close"); });
+    let stays = false;
     try {
       await link.request("session.begin", { blocked: [], allowed: [], only: [APP], title: w.title, continues: false, labels: overlayLabels(this.lang) });
-      const r = await link.request<Omit<Hands, "helper">>("hands.test", { words: w.window, asks: this.asks }, 10 * 60_000);
-      await this.keep({ ...r, helper: version } as Hands);
+      const r = await link.request<Omit<Hands, "helper">>("hands.test", { words: w.window, asks: this.asks, known: known ?? {}, ...(how.limits ? { limits: true } : {}), ...(how.everything ? { everything: true } : {}),
+        ...(how.seed !== undefined ? { seed: how.seed, only: DRAWINGS.slice(0, how.everything ? 4 : 2) } : {}) }, 15 * 60_000);
+      const old = how.seed !== undefined ? await this.table() : null;
+      await this.keep({ ...(old && r.done ? { ...old, drawings: r.drawings, seed: r.seed } : r), helper: version } as Hands);
+      stays = true;
     } finally {
       off();
       await link.request("session.end", {}, 3000).catch(() => undefined);
-      await link.close().catch(() => undefined);
+      const over = async () => { offEnd(); await link.close().catch(() => undefined); };
+      if (!stays) await over();
+      else {
+        this.rests = link;
+        void end.then(async chosen => {
+          const mine = this.rests === link;
+          if (mine) this.rests = null;
+          await over();
+          if (mine && !this.running && (chosen === "again" || chosen === "same")) this.begin(chosen === "same" ? { ...how, seed: (await this.table())?.seed as number | undefined } : { ...how, seed: undefined, limits: undefined });
+        });
+      }
     }
   }
 
+  /** Also the window with the last result. */
+  async close() { await this.stop(); const { rests } = this; this.rests = null; await rests?.close().catch(() => undefined); }
   async stop() { await this.running?.link?.request("control", { action: "stop" }, 3000).catch(() => undefined); }
 }

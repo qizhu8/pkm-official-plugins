@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0-beta.8
+
+- **The self-test shows everything on its white area**, large: what it does now, what comes next, what passed with ✓ or ✗ and one number, the seconds left.
+  When it needs you, one huge sentence and a countdown. The result stays there until you close it, with *Copy result*, *Again* and *Close*.
+- **It takes well under a minute** when nothing has changed: each kind of input runs once, at the pace this computer is known for. Only a run that is not
+  clean makes it look for the pace, and then it says why it takes longer. *Measure the limits anew* does the full search.
+- **It draws**: circle, square, triangle, star and a signature; with *Test everything* also a cube, a cylinder and a sphere at another angle and in
+  another light each time, and an apple with a cup. The drawings stay to be looked at; their number draws the same ones again.
+- **Long texts are typed faster and nothing is lost**, in tasks too: 1,500 characters at full speed, then PKM waits until the field has them.
+- With Ctrl, Shift or Alt the pointer goes to its place first, then the key is pressed, as a hand does it.
+
 ## 0.7.0-beta.7
 
 The basics: Calculator, Notepad and Paint, proven by the program and not by what a model says.
