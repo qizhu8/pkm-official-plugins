@@ -78,4 +78,20 @@ test("when nothing works he reads what happened and what he can do, and the last
     assert.match(s.last.why, /it ended|0xC0000005/);
   }
 });
+
+test("a picture he takes is drawn and gone: no model, no table, nothing of it kept; Stop ends it while he still chooses", { skip: skip || !bin, timeout: 120_000 }, async t => {
+  let clicks = ["take", "way:outlines", "draw", "close"];
+  const e = await env(t, (op, p) => op === "hands.test" ? { ...p, pretend: clicks } : p), draw = () => e.host.call("pkm.desktop", "hands.test", { picture: true });
+  await draw();
+  assert.match((await e.call("hands.get")).running, /test window|picture/i);
+  const s = await e.over();
+  assert.deepEqual([s.failed, s.table, s.last, e.model.state?.seen?.length ?? 0], [null, null, null, 0]);
+  const asked = e.asked.filter(([op]) => op === "hands.test").at(-1)[1];
+  assert.deepEqual([asked.picture, asked.words.picture.takeIt, e.asked.some(([op]) => op === "observe")], [true, "Take it", false]);
+  clicks = ["take"];
+  await draw();
+  for (let i = 0; i < 400 && !/How should/.test((await e.call("hands.get")).running ?? ""); i++) await wait(20);
+  await e.call("hands.stop");
+  assert.equal((await e.over()).failed, null, "he ended it himself: no error");
+});
 });

@@ -31,6 +31,7 @@ PKM.i18n.register("zh-hans", {
   "dc.hands.title": "测试鼠标和键盘",
   "dc.hands.text": "PKM 会打开一个白色窗口，在里面画图、点击、打字，并自己核对结果。不用 AI 模型：不花 credits，也没有截图离开这台电脑。每一步要做什么都用大字写出来；最后请你动一下鼠标，再连按两次 Esc。",
   "dc.hands.everything": "全部测试，包括大图", "dc.hands.limits": "重新测量极限（需要几分钟）", "dc.hands.same": "再画一次编号 {n}", "dc.hands.drawn": "{strokes} 笔、{points} 个点，用时 {seconds} 秒，没有丢失。最多偏 {largest} 像素，平均 {mean} 像素。", "dc.hands.d.basic": "画图：圆、正方形、三角形、五角星", "dc.hands.d.signature": "画图：签名", "dc.hands.d.solids": "画图：光照下的立方体、圆柱、球", "dc.hands.d.still": "画图：苹果和杯子",
+  "dc.hands.picture": "我截一张图，让 PKM 画", "dc.hands.picture-text": "也可以在屏幕上随便截一张图，PKM 在原图旁边把它画出来：打点、描边再填色，或者铅笔素描。",
   "dc.hands.start": "开始测试", "dc.hands.again": "重新测试", "dc.hands.stop": "停止", "dc.hands.copy": "复制结果",
   "dc.hands.when": "{date} 测过", "dc.hands.never-tested": "还没测过",
   "dc.hands.window": "测试窗口", "dc.hands.inside": "没能作为单独的程序打开，PKM 改用了自己程序里的窗口。测出的数字同样有效。",

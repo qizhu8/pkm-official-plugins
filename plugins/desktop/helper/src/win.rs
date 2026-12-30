@@ -51,6 +51,8 @@ use windows::Win32::UI::Input::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+pub mod board;
+pub mod pick;
 pub mod target;
 use windows::Win32::UI::Controls::{CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0};
 use windows::Win32::UI::Input::Pointer::*;
@@ -1161,6 +1163,15 @@ impl Desktop for WinDesktop {
         let desk = Rect { x: metric(SM_XVIRTUALSCREEN), y: metric(SM_YVIRTUALSCREEN), width: metric(SM_CXVIRTUALSCREEN), height: metric(SM_CYVIRTUALSCREEN) };
         let (x, y) = screens::absolute(p, desk);
         send(&[mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, x, y, 0)]);
+    }
+
+    fn dash(&mut self, from: Point, to: Option<Point>) {
+        let metric = |i| unsafe { GetSystemMetrics(i) };
+        let desk = Rect { x: metric(SM_XVIRTUALSCREEN), y: metric(SM_YVIRTUALSCREEN), width: metric(SM_CXVIRTUALSCREEN), height: metric(SM_CYVIRTUALSCREEN) };
+        let go = |p: Point| { let (x, y) = screens::absolute(p, desk); mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, x, y, 0) };
+        // A press and a release say where they are: nothing is lost when Windows merges the movements between.
+        let all: Vec<INPUT> = [go(from), button_event(Button::Left, true)].into_iter().chain(to.map(go)).chain([button_event(Button::Left, false)]).collect();
+        send(&all);
     }
 
     fn button(&mut self, b: Button, down: bool) {

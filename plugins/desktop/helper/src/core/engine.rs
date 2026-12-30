@@ -437,6 +437,48 @@ impl Run<'_, '_> {
         Ok(())
     }
 
+    /// Many dots and lines one after the other in one window, each a list of points: as fast as it goes, or with a pause of
+    /// `gapUs` after each point of a longer line and after each stroke. A stop is noticed before each of them.
+    fn strokes(&mut self, a: &Value) -> Result<(), Halt> {
+        let point = |p: &Value| Some(Point { x: p[0].as_i64()? as i32, y: p[1].as_i64()? as i32 });
+        let all: Vec<Vec<Point>> = a["strokes"].as_array().into_iter().flatten().map(|s| s.as_array().into_iter().flatten().filter_map(point).collect()).collect();
+        if a["space"] != "screen" || all.iter().any(Vec::is_empty) {
+            return Err(Halt::Failed("strokes are lists of [x, y] on the screen".into()));
+        }
+        let gap = a["gapUs"].as_u64().unwrap_or(0).min(20_000);
+        let mut home = 0;
+        self.at = 0;
+        for (n, s) in all.iter().enumerate() {
+            self.check()?;
+            if n == 0 {
+                self.desktop.move_to(s[0]);
+                self.pointer_ok(s[0])?;
+                home = self.desktop.root_at(s[0]);
+            } else if n % 8 == 0 && self.desktop.root_at(s[0]) != home {
+                // Another window came between.
+                self.window_ok(&self.desktop.window_at(s[0]))?;
+            }
+            self.sent = true;
+            // At once only where nothing gets lost: else the pointer rests before it is let go.
+            if s.len() == 1 || s.len() == 2 && gap == 0 {
+                self.desktop.dash(s[0], s.get(1).copied());
+            } else {
+                self.desktop.move_to(s[0]);
+                self.desktop.button(Button::Left, true);
+                self.held_buttons.push(Button::Left);
+                for p in &s[1..] {
+                    self.desktop.move_to(*p);
+                    self.pause(gap)?;
+                }
+                self.desktop.button(Button::Left, false);
+                self.held_buttons.retain(|b| *b != Button::Left);
+            }
+            self.at = n + 1;
+            self.pause(gap)?;
+        }
+        Ok(())
+    }
+
     /// Between two points. A stop is noticed before each of them.
     fn pause(&self, us: u64) -> Result<(), Halt> {
         if us >= 20_000 {
@@ -450,6 +492,7 @@ impl Run<'_, '_> {
     fn does(&mut self, kind: &str, a: &Value) -> Result<(), Halt> {
         match kind {
             "path" => self.path(a),
+            "strokes" => self.strokes(a),
             // One key held down for `ms`: pressed once and let go, as games want it. Windows repeats a key only for a real keyboard; `repeat`
             // sends what one would send (after half a second 30 times a second), as text fields and lists want it. `times` and `gapUs`: exactly so.
             "hold_key" => {

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0-beta.12
+
+- **Draw a picture I take**, on the plugin's page. Click *Take it*, drag a frame around anything on your screen, choose how and how long (30 seconds, 1 or 2
+  minutes), and PKM draws it with your mouse beside the original, both of the same size: as dots like a printer, as outlines that it fills, as a pencil
+  sketch with contours and hatching, or all three to compare. It chooses colours, pens and the bucket by clicking them, as in any drawing program.
+- Then lay both over each other with a slider, mark the differences, or see the original in grey; draw the same picture in another way, or take another one.
+  *Take one for me* takes a part of the screen by chance, and says so before.
+- How alike they are is measured on the screen, half by the colours and half by the contours, and strictly: a face without eyes does not get 90 %.
+- The picture stays in the memory of this computer until you close the window. No model sees it, nothing of it is stored. PKM's own windows are not in it,
+  and a window that forbids pictures is black; PKM says so.
+
 ## 0.7.0-beta.11
 
 - **Self-test: a red packet in a chat.** Messages come in and move everything upwards; at some moment one of them is a red packet. PKM opens it at once, then the
