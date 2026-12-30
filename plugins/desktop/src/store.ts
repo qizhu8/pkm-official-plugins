@@ -10,6 +10,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
 import { mask } from "./mask.js";
+import { made } from "./made.js";
 import { clean } from "./request.js";
 
 /** Loses data, cannot be undone, costs money, asks something, sends data out. */
@@ -19,11 +20,13 @@ export interface Caution { kind?: Danger; text: string }
 export type State = "new" | "partly" | "proven" | "absent";
 export type By = "pkm" | "you" | "together";
 export interface Proof { at: number; version?: string; way: "desktop"; saw: string; digest: string; ms?: number }
+/** An Action or Recipe that does a function, with what it has done so far (made.ts). The best one is `main`. */
+export interface Way { name: string; title: string; kind: "action" | "recipe"; role?: "main" | "alternative"; runs?: number; ok?: number; ms?: number; last?: "ok" | "failed"; /** To be checked again: another version. */ again?: true }
 export interface Fn {
   id: string; name: string; labels: string[]; area: string; /** What a drawing or a task looks for, never by its name (`tool`, `undo`, …). */ role?: string;
   sentence: string; state: State; why?: string; steps: string[]; check: string; cautions: Caution[]; unknown: string[]; sources: string[]; by: By; at: number; proof?: Proof;
   /** What a program needs to do it again: element signs, places, checks. Never given to a model as it is, never shared. */
-  machine?: unknown; tasks?: string[];
+  machine?: unknown; tasks?: string[]; does?: Way[];
 }
 export interface Manual { app: string; name: string; match: string[]; version?: string; at: number; about: string; cautions: Caution[]; functions: Fn[]; data: Record<string, unknown> }
 
@@ -41,7 +44,7 @@ const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = writing
 export async function manual(ctx: PluginContext, app: string): Promise<Manual | null> {
   const id = idOf(app);
   if (!id) return null;
-  try { const m = JSON.parse(await readFile(path.join(folder(ctx, id), "_data", "desktop.json"), "utf8")) as Manual; return Array.isArray(m.functions) ? m : null; } catch { return null; }
+  try { const m = JSON.parse(await readFile(path.join(folder(ctx, id), "_data", "desktop.json"), "utf8")) as Manual; if (!Array.isArray(m.functions)) return null; for (const f of m.functions) if (f.state === "proven" && !f.does) f.does = made(m.app, f); return m; } catch { return null; }
 }
 export async function manuals(ctx: PluginContext): Promise<Manual[]> {
   const names = await readdir(folder(ctx)).catch(() => [] as string[]);
@@ -84,7 +87,11 @@ export const prove = (ctx: PluginContext, app: string, id: string, p: { saw: str
   if (!f) throw new Error(`no function ${id}`);
   f.state = "proven"; delete f.why;
   f.proof = { at: Date.now(), way: "desktop", saw: clean(p.saw, 300), digest: digestOf(f.steps, f.check), ...(p.version ? { version: p.version } : {}), ...(p.ms ? { ms: p.ms } : {}) };
+  // What is proven can be done again: its Action is there from now on.
+  f.does = made(m.app, f).map(({ again: _, ...w }) => w);
 });
+/** The Actions of one function, and what a program needs for them. */
+export const change1 = (ctx: PluginContext, app: string, id: string, how: (f: Fn) => void) => change(ctx, app, m => { const f = m.functions.find(x => x.id === id); if (f) how(f); });
 /** Of runs before 0.7.0-beta.18 in which no button could be pressed: what they wrote says nothing about the program. Proven functions, what he showed, and what stands where stay. */
 export async function tidy(ctx: PluginContext): Promise<void> {
   for (const m of await manuals(ctx)) {
@@ -117,7 +124,7 @@ const care = (c: Caution) => `- ${c.kind ? `[${c.kind}] ` : ""}${c.text}`;
 const front = (o: Record<string, unknown>) => ["---", ...Object.entries(o).map(([k, v]) => `${k}: ${JSON.stringify(v)}`), "---"].join("\n");
 const sorted = (m: Manual) => { const areas = [...new Set(m.functions.map(f => f.area))]; return areas.map(a => ({ area: a, functions: m.functions.filter(f => f.area === a) })); };
 export function functionText(m: Manual, f: Fn): string {
-  return [front({ schema: "pkm.knowledge/v1", name: f.name, labels: f.labels, does: [], proof: f.proof ? [`${new Date(f.proof.at).toISOString().slice(0, 10)}, ${f.proof.version || "version not known"}, desktop, pkm.desktop: ${f.proof.saw} (${f.proof.digest})`] : [], by: f.by, ...(f.role ? { role: f.role } : {}) }),
+  return [front({ schema: "pkm.knowledge/v1", name: f.name, labels: f.labels, does: f.does?.map(w => `automation:${w.name}`) ?? [], proof: f.proof ? [`${new Date(f.proof.at).toISOString().slice(0, 10)}, ${f.proof.version || "version not known"}, desktop, pkm.desktop: ${f.proof.saw} (${f.proof.digest})`] : [], by: f.by, ...(f.role ? { role: f.role } : {}) }),
     `# ${f.name}`, f.sentence, ...(f.cautions.length ? ["## Cautions", f.cautions.map(care).join("\n")] : []),
     ...(f.steps.length ? ["## Desktop", [...f.steps.map((s, i) => `${i + 1}. ${s}`), `\nCheck: ${f.check || "not known"}`].join("\n")] : []),
     ...(f.why || f.unknown.length ? ["## Not known yet", [...(f.why ? [f.why] : []), ...f.unknown].map(t => `- ${t}`).join("\n")] : []), ...(f.sources.length ? ["## Sources", f.sources.map(s => `- ${s}`).join("\n")] : [])].join("\n\n") + "\n";
