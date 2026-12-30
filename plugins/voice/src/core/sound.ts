@@ -2,7 +2,7 @@
 import { PINYIN } from "./pinyin.js";
 
 let table: Map<string, string> | null = null;
-const said = (text: string) => {
+export const said = (text: string) => {
   table ??= new Map(PINYIN.split(" ").flatMap(g => { const [, sound, all] = /^([a-z]+)(.*)$/u.exec(g)!; return [...all].map(c => [c, sound] as [string, string]); }));
   return [...text.toLowerCase()].map(c => table!.get(c) ?? c).join("");
 };

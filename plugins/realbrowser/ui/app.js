@@ -530,10 +530,17 @@
     };
   }
   /** What he said, and where it belongs: he moves it, corrects it or takes it out. */
+  /** Names that were heard wrong and put right are marked; a click takes back what was heard. */
+  function noteWords(x, set) {
+    const out = [];
+    let from = 0;
+    for (const f of x.fixed ?? []) { const word = el("button", { type: "button", className: "rb-fixed", textContent: f.now, title: t("rb.note.fixed", { was: f.was }), onclick: () => set({ heard: f.at }) }); word.setAttribute("aria-label", `${f.now}: ${word.title}`); out.push(x.text.slice(from, f.at), word); from = f.at + f.now.length; }
+    return [...out, x.text.slice(from)];
+  }
   function noteLine(x) {
     const one = rec.one, at = one.steps.findIndex(s => s.id === x.step), late = at < 0 ? one.steps.filter(s => s.from <= x.from).length : 0, before = at < 0 ? late - 1 : at - 1, after = at < 0 ? late : at + 1;
     const set = async p => { rec.one = await call("record.note", { id: one.id, note: x.id, ...p }).catch(e => { fail(e); return rec.one; }); rec.shown = ""; renderSteps(current(), windowOf(current())); };
-    return el("div", { className: "rb-line rb-note" }, el("span", { className: "rb-grow", textContent: `“${x.text}”` }),
+    return el("div", { className: "rb-line rb-note" }, el("span", { className: "rb-grow" }, "“", ...noteWords(x, set), "”"),
       before >= 0 ? icon("arrow-up", t("rb.note.up"), () => set({ step: one.steps[before].id })) : null, after < one.steps.length ? icon("arrow-down", t("rb.note.down"), () => set({ step: one.steps[after].id })) : null,
       icon("edit", t("rb.note.edit"), async () => { const input = el("input", { className: "pkm-input", value: x.text }); if (await ask({ title: t("rb.note.edit"), ok: t("rb.save"), body: [input] })) await set({ text: input.value }); }),
       icon("close", t("rb.note.remove"), () => set({ remove: true })));

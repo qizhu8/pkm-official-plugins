@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0-beta.13
+
+- **Names you say while recording are written as they stand on the page.** "Jobs" was heard as "jokes" beside a page with *Jobs*. With Voice 0.4.0-beta.11, PKM compares what you said with the names on the page and
+  with what you clicked in the ten seconds before and after, and puts a name right when it sounds like it. No model is asked.
+- What was put right is underlined in *My steps*. Point at it to see what was heard; click it to put that back. What you wrote yourself is never changed.
+- The names of the page are only used for that one sentence, in memory on this computer.
+
 ## 0.10.0-beta.12
 
 - **Talk while you record your steps.** The red bar has a microphone. It is off until you click it; then your sentences stand beside the step you were doing, Chinese, English or both. PKM's Voice (0.4.0-beta.10) writes

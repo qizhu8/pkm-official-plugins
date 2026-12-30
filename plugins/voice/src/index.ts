@@ -25,6 +25,7 @@ import { Here, type Machine, machines, Windows } from "./outputs.js";
 import { askFar, type Chosen, Far, type FarTimes } from "./far/far.js";
 import { type Can, Lend } from "./far/lend.js";
 import { Hearing } from "./hearing.js";
+import { sayable, withDone } from "./core/named.js";
 import { Names } from "./names.js";
 import { ask, nvidia, permitted, type Verdict } from "./natural/card.js";
 import { fromAdpcm } from "./natural/shape.js";
@@ -103,6 +104,8 @@ export { connect, Owner } from "./far/seal.js";
 export { grammar, prompt, Reader } from "./think/form.js";
 export { soundsLike } from "./core/sound.js";
 export { contextFor, echoes, written } from "./core/vocabulary.js";
+export { MOST_UNLIKE, sayable, unlike, withDone, withNames } from "./core/named.js";
+export { Hearing } from "./hearing.js";
 export { bytesOf, catalog, install, modelOf, MODELS, partsOf, remove, untar } from "./parts.js";
 export { LocalVoice, MacHost, NoVoice, pick, WindowsHost } from "./voices.js";
 export { Leveler, limit, loudness, TARGET } from "./level.js";
@@ -609,9 +612,11 @@ async function started(ctx: PluginContext, call: CallInfo): Promise<Service> {
  * He shows Real Browser a job and talks beside it: his click on the microphone in the bar of the recording is not a call, so that plugin says whether it is on
  * now. Only live sound becomes text for it; nothing is spoken, no agent is behind it, and it ends with that microphone.
  */
-async function besideRecording(ctx: PluginContext, call: CallInfo): Promise<boolean> {
-  if (call.caller !== "pkm.realbrowser" || !call.input || [call.origin, call.actor].some(who => /^(mcp|agent):/.test(who ?? ""))) return false;
-  return (await ctx.call<{ on?: boolean }>("pkm.realbrowser.record", "listening", {}, { deadlineMs: 5000 }).catch(() => null))?.on === true;
+async function besideRecording(ctx: PluginContext, call: CallInfo): Promise<{ names(): Promise<readonly unknown[]> } | null> {
+  if (call.caller !== "pkm.realbrowser" || !call.input || [call.origin, call.actor].some(who => /^(mcp|agent):/.test(who ?? ""))) return null;
+  const ask = (deadlineMs: number) => ctx.call<{ on?: boolean; names?: unknown[] }>("pkm.realbrowser.record", "listening", {}, { deadlineMs }).catch(() => null);
+  // What stands on the page at that moment, for words that were heard wrong. Only in memory, for this one sentence.
+  return (await ask(5000))?.on === true ? { names: async () => { const names = (await ask(800))?.names; return Array.isArray(names) ? names : []; } } : null;
 }
 /** A step of a Recipe makes or reads a file; nothing is played and no microphone is opened. Whether it may run, PKM decided before it called. */
 const stepOf = (ctx: PluginContext, call: CallInfo): Promise<Service> => fromRecipe(call) ? serviceOf(ctx) : started(ctx, call);
@@ -705,18 +710,20 @@ const setUp: ReturnType<typeof setupProvider> = (() => {
   } };
 })();
 /** Sound as it comes from another plugin (a meeting, a recording) → text. */
-async function hearStream(s: Service, call: CallInfo) {
+async function hearStream(s: Service, call: CallInfo, names?: () => Promise<readonly unknown[]>) {
   const engine = s.ear();
   if (!engine) throw new PkmCallError("failed", "Listening is not set up. Get it in Settings › Voice.", "needs-setup");
   await engine.start();
   const texts: string[] = [];
   let writing: Promise<unknown> = Promise.resolve(), odd: Uint8Array | null = null;
-  const ear = engine.listen(e => { if (e.ev === "final" && e.text) texts.push(e.text); writing = writing.then(() => call.stream!.write(`${JSON.stringify(e)}\n`)).catch(() => undefined); }, "free");
+  const ear = engine.listen(e => { if (e.ev === "final" && e.text) texts.push(e.text); writing = writing.then(() => call.stream!.write(`${JSON.stringify(e)}\n`)).catch(() => undefined); }, "free", ...(names ? [undefined, undefined, undefined, names] as const : []));
+  const ready = names ? engine.engine.readWith(new Uint8Array(0), []).catch(() => undefined) : null;
   try {
     for await (const chunk of call.input!) { const all: Uint8Array = odd ? Buffer.concat([odd, chunk]) : chunk, even = all.length & ~1; odd = even < all.length ? all.slice(even) : null; ear.push(all.subarray(0, even)); }
     // Two seconds of silence end the last sentence.
     ear.push(new Uint8Array(64_000));
     await engine.engine.memory();
+    await ready;
     for (let i = 0, n = -1; i < 40 && n !== texts.length; i++) { n = texts.length; await new Promise(r => setTimeout(r, 1200)); }
     await writing;
     return { text: texts.join(" ") };
@@ -747,14 +754,16 @@ export default definePlugin({
       "automations.speak_text": async (p, ctx, call) => { const s = await stepOf(ctx, call); return speakText(ctx, a => soundOf(s, a, ctx, call), p as { text: string; voice?: string }); },
       /** `{ text, lang?, voice?, speed? }` → `{ blob, mime, rate, ms, voice }`. `voice`: an id from `voices`; the answer names who really spoke: another one while the graphics card is busy, or when that person does not speak the language. */
       async synthesize(p, ctx, call) { return soundOf(await started(ctx, call), p, ctx, call); },
-      /** `{ blob | base64 }` (WAV, 16 bit, at most ten minutes) → `{ text, ms, tookMs }`; as a duplex call: 16 kHz mono 16-bit sound in, NDJSON `{ ev: "start" | "partial" | "final", text? }` out. */
+      /** `{ blob | base64 }` (WAV, 16 bit, at most ten minutes) → `{ text, ms, tookMs }`; as a duplex call: 16 kHz mono 16-bit sound in, NDJSON `{ ev: "start" | "partial" | "final", text? }` out; beside a recording also `fixed: [{ was, now }]` and `heard`, where a name of the page was put right. */
       async transcribe(p, ctx, call) {
-        const a = (p ?? {}) as Params, s = await besideRecording(ctx, call) ? await serviceOf(ctx) : await started(ctx, call);
-        if (call.input && call.stream) return hearStream(s, call);
+        const a = (p ?? {}) as Params, beside = await besideRecording(ctx, call), s = beside ? await serviceOf(ctx) : await started(ctx, call);
+        if (call.input && call.stream) return hearStream(s, call, beside?.names);
         const wav = typeof a.base64 === "string" ? Buffer.from(a.base64, "base64") : a.blob ? await bytesIn(ctx.blobs.read(a.blob as never)) : null;
         if (!wav?.length || wav.length > 60e6) throw new PkmCallError("failed", "blob or base64: a WAV file of at most 60 MB", "invalid");
         try { return await s.transcribe(wav); } catch (error) { throw error instanceof PkmCallError ? error : new PkmCallError("failed", (error as Error).message, "invalid"); }
       },
+      /** `{ text, done, known? }` → `{ text, fixed: [{ was, now }] }`: a sentence, and the names of what the user pressed beside it (`done`). One that he said and that was heard as something that sounds like it is put right; `known` are other names there, which stay. Only words are compared; no model, no sound. */
+      put: async p => { const a = (p ?? {}) as Params, names = (v: unknown) => sayable(Array.isArray(v) ? v : []); return withDone(str(a.text, 2000), names(a.done).slice(0, 20), names(a.known)); },
       /** Everybody who can speak here now, the same list and ids as long as nothing is installed or removed: `{ id, name, languages, sounds?: { en, "zh-hans" }, kind }`. Give `id` as `voice` to `synthesize`; persons of one model change from sentence to sentence without loading anything. */
       voices: async (_p, ctx) => ({ voices: (await (await serviceOf(ctx)).voices()).map(v => ({ ...v, languages: [...new Set(v.langs.map(codeOf))] })) }),
 /** `languages`: what can be spoken; `listens`: what can be understood. Codes like "fr". */

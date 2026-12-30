@@ -198,6 +198,9 @@ His clicks: 150 when each page asks him, 28 with the list (one to open and one i
   model needs its time. It lands at the step he was at: the one he was doing, else the one he does while he speaks or right after, else the one just before. *Undo*, *not this one*, *pause*, *stop recording* (撤销, 这步不要, 暂停,
   结束记录), said alone, are the buttons. Voice takes this sound because `pkm.realbrowser.record` › `listening` says that he turned the microphone on. Real models with spoken, mixed sentences: `tests/perf/talk-real.mjs`
   (5 of 5 at the right step, times within 0.1 s; single words can be misheard, the pencil corrects them).
+- **Names of the page that were heard wrong are put right**, by program. With each sentence Voice asks `listening` what stands on the page he works on (`names`: what can be used there and short texts that stand alone,
+  nothing on a page for him alone); that is held in memory for this sentence and written nowhere. Then, also for a step that comes later, what he did within ten seconds counts (`pkm.speech` › `put`). The note
+  gets `fixed: [{ was, now, at }]`: *My steps* underlines it, shows what was heard, and one click takes that back. How often it is right and wrong: `tests/perf/words.mjs`, numbers in Voice's DESIGN.md.
 - **What changes each time** is found by the program: what he typed, chose, or picked in a list by its name. He ticks which of these are really different each time, gives them his own names,
   and sets what the others always are. Ids in addresses follow from the rest and are not asked.
 - **A Recipe with one click** (*Keep as a Recipe*, `src/recipe.ts`): a private Recipe of PKM's Automation (`automations/<name>/automation.json`) with one step, `repeat_shown_steps`, whose steps are sentences

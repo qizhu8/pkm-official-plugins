@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { load } from "./support/load.mjs";
 
 const { outputFiles } = await build({ entryPoints: [new URL("../src/recordmodel.ts", import.meta.url).pathname], bundle: true, write: false, format: "esm" });
-const { changed, derive, filled, join, safeUrl, sameUrl } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`);
+const { changed, derive, filled, fixedAgain, fixedIn, join, safeUrl, sameUrl } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`);
 const click = (id, from, target, more = {}) => ({ id, from, to: from + 20, tab: "t1", do: { tool: "act", action: { type: "click" } }, target: { role: "button", name: "Go", tag: "button", score: 75, ...target }, ...more });
 const typed = (id, from, name, text) => ({ id, from, to: from + 500, tab: "t1", do: { tool: "act", action: { type: "type", text } }, target: { role: "textbox", name, tag: "input", score: 75 } });
 const rec = steps => ({ schema: "pkm.realbrowser.record/v1", privacy: "private", tabs: [{ key: "t1", url: "https://a.example/w/0f8fad5b-d9cb-469f-a165-70867728950e/list?tid=77", opened: "before" }], steps, notes: [], pauses: [] });
@@ -75,4 +75,17 @@ test("a recording as a Recipe: its inputs are what he typed and chose, what stay
   const free = () => false;
   assert.deepEqual([recipeName("Look at a log", "x", n => n === "look_at_a_log"), recipeName("查看日志", "ml.studio.test", free), recipeName("Logs", "x", free), recipeName("", "", free)], ["look_at_a_log_2", "repeat_ml_studio_steps", "repeat_logs", "repeat_steps"]);
   assert.throws(() => shownSteps({ steps: [{ say: "x", how: "{}" }] }), /step 1 cannot be read/);
+});
+
+test("a word that was put right is marked where it stands; what does not fit together is not marked", () => {
+  assert.deepEqual(fixedIn("先打开 Jobs，再看 Jobs。", "先打开 jokes，再看 drops。", [{ was: "jokes", now: "Jobs" }, { was: "drops", now: "Jobs" }]), [{ was: "jokes", now: "Jobs", at: 4 }, { was: "drops", now: "Jobs", at: "先打开 Jobs，再看 ".length }]);
+  for (const [text, heard, fixed] of [["Open Jobs.", "Open logs.", [{ was: "jokes", now: "Jobs" }]], ["Open Jobs now.", "Open jokes.", [{ was: "jokes", now: "Jobs" }]], ["Open Jobs.", undefined, [{ was: "jokes", now: "Jobs" }]], ["Open Jobs.", "Open jokes.", "x"], ["Open Jobs.", "Open jokes.", [{}]]]) assert.deepEqual(fixedIn(text, heard, fixed), []);
+});
+
+test("a step after the sentence puts one more name right; what was marked before stays marked where it is now", () => {
+  const n = { text: "打开 jocks，再看 Locks 吧", fixed: [{ was: "logs", now: "Locks", at: 12 }] };
+  assert.equal(fixedAgain(n, "打开 Jobs，再看 Locks 吧", [{ was: "jocks", now: "Jobs" }]), true);
+  assert.deepEqual(n, { text: "打开 Jobs，再看 Locks 吧", fixed: [{ was: "jocks", now: "Jobs", at: 3 }, { was: "logs", now: "Locks", at: 11 }] });
+  assert.equal(fixedAgain(n, "something else", [{ was: "Jobs", now: "x" }]), false);
+  assert.equal(n.text, "打开 Jobs，再看 Locks 吧");
 });

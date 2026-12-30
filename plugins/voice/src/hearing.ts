@@ -1,6 +1,7 @@
 /** How PKM listens in a call, a dictation and for other plugins: the light recognizer, the better one if there is one, and the known words. */
 import type { Ear, EarEvent, Engine } from "./engine/client.js";
 import { written } from "./core/vocabulary.js";
+import { sayable, withNames } from "./core/named.js";
 import type { Names } from "./names.js";
 import type { CardEar } from "./natural/ear.js";
 import type { Tidy } from "./natural/tidy.js";
@@ -41,9 +42,18 @@ export class Hearing {
       return there ?? (this.better || this.tidy ? readAgain(this.better, this.tidy, pcm, first, this.names.terms, this.wishes(), until - Date.now()) : null);
     };
   }
+  /** `names`: what stands on the page he works on. One of them that was heard wrong is put right; everything else stays (`core/named.ts`). */
+  private withNames(names: () => Promise<readonly unknown[]>, second?: Second): Second {
+    return async (pcm, first) => {
+      const [better, there] = await Promise.all([second?.(pcm, first) ?? null, names().catch(() => [])]), told = sayable(there), text = better?.text ?? written(first.text, this.names.terms);
+      if (!told.length) return better;
+      const r = withNames(text, await this.engine.readWith(pcm, told).catch(() => ""), told);
+      return r.fixed.length ? { ...better ?? first, ...r, heard: text } : better;
+    };
+  }
   private need(more: number) { this.open += more; this.far?.need(more); for (const c of [this.better, this.tidy]) if (c) c.engine.needed = this.open > 0; }
-  listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object, wait = WAIT_MS.call, answering?: () => boolean): Ear {
-    const ear = this.engine.listen(e => on("text" in e ? { ...e, text: written(e.text, this.names.terms) } : e), mode, options, this.second(wait, answering));
+  listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object, wait = WAIT_MS.call, answering?: () => boolean, names?: () => Promise<readonly unknown[]>): Ear {
+    const ear = this.engine.listen(e => on("text" in e && !("fixed" in e) ? { ...e, text: written(e.text, this.names.terms) } : e), mode, options, names ? this.withNames(names, this.second(wait, answering)) : this.second(wait, answering));
     this.need(1);
     let closed = false;
     return { ...ear, close: () => { ear.close(); if (!closed) this.need(-1); closed = true; } };

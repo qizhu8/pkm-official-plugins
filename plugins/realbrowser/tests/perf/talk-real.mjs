@@ -34,7 +34,7 @@ test("spoken in two languages beside the steps", { ...options, skip: !process.en
   const { id } = await rb("record.stop");
   await until(async () => !(await rb("record.state")).writing, "all is understood", 20_000);
   const rec = await rb("record.get", { id }), name = n => rec.steps.find(s => s.id === n.step)?.target?.name ?? null;
-  for (const n of rec.notes) console.log(JSON.stringify({ heard: n.text, step: name(n), from: Math.round(n.from - at), to: Math.round(n.to - at) }));
+  for (const n of rec.notes) console.log(JSON.stringify({ text: n.text, ...(n.fixed ? { putRight: n.fixed.map(f => `${f.was} → ${f.now}`) } : {}), step: name(n), from: Math.round(n.from - at), to: Math.round(n.to - at) }));
   console.log("said", JSON.stringify(said.map(s => [s.text, Math.round(s.from), Math.round(s.to)])));
   if (shots) { const { view, page } = await p.mine(process.env.LANG_UI ?? "en-US"); await view.locator('#parts [data-value="steps"]').click(); await view.locator("#recorded li").first().click(); await view.locator("#stepsList li").nth(4).waitFor(); await view.locator("#stepsList").scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, "talk-steps.png") }); }
   assert.deepEqual(rec.notes.map(name).map(x => x?.replace(/\{\{.*\}\}/, "the job")), ["Jobs", "Search jobs by name", "the job", "user_logs", "Wrap lines"]);

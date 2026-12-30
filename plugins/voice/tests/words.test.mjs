@@ -1,7 +1,7 @@
 // What is said, by rules: numbers, markup, the one sentence of an event, secrets, long texts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { codeOf, firstSentence, Front, languageOf, pauseFor, phrase, secret, Sentences, speakNumbers, speaksLanguage, toRead, voiceLanguage, weigh } from "../dist/index.js";
+import { codeOf, firstSentence, Front, languageOf, pauseFor, phrase, secret, Sentences, speakNumbers, speaksLanguage, toRead, voiceLanguage, weigh, sayable, withDone, withNames } from "../dist/index.js";
 
 test("numbers, times, dates and money become words in the language around them", () => {
   for (const [text, want] of [
@@ -71,4 +71,27 @@ test("other languages keep their own words: no Chinese or English is put into th
   assert.equal(phrase("rest", "fr"), "La suite est à l’écran.");
   assert.equal(phrase("rest", "nl"), "The rest is on the screen.");
   for (const [open, whole] of [["Je voudrais le rapport et", "Je voudrais le rapport de demain."], ["Ich brauche den Bericht und", "Ich brauche den Bericht bis morgen früh."], ["報告書が必要だけど", "明日までに報告書が必要です。"], ["보고서가 필요한데 그리고", "내일까지 보고서가 필요합니다."]]) assert.ok(pauseFor(open) > pauseFor(whole), open);
+});
+
+test("a name of the page that was heard wrong is put right only where a second reading has it and it sounds like it", () => {
+  const page = sayable(["Jobs", "Outputs + logs", "Locks", "Key vaults", "Pull requests", "作业", "Streams", "Last changed 2027-01-04 by somebody", "42", "OK"]);
+  assert.deepEqual(page, ["Jobs", "Outputs", "logs", "Locks", "Key vaults", "Pull requests", "作业", "Streams"]);
+  for (const [heard, again, now, fixed] of [
+    ["先打开 jokes 页面。", "先打开 Jobs 页面。", "先打开 Jobs 页面。", [["jokes", "Jobs"]]], ["Then I check the keyvall.", "Then I check the key vaults", "Then I check the Key vaults.", [["keyvall", "Key vaults"]]],
+    ["打开 poll requests， 再看 drops", "打开 pull requests 再看 jobs", "打开 Pull requests， 再看 Jobs", [["poll requests", "Pull requests"], ["drops", "Jobs"]]], ["先点左边的昨夜。", "先点左边的作业。", "先点左边的作业。", [["昨夜", "作业"]]],
+    // It stays: really a joke, another name of the page, nothing alike, only written in small letters, a word too many.
+    ["He told some jokes.", "He told some jokes.", "He told some jokes.", []], ["Open the logs page.", "Open the locks page.", "Open the logs page.", []], ["We went to the garden.", "We went to the streams.", "We went to the garden.", []],
+    ["open the jobs", "open the Jobs", "open the jobs", []], ["Open it.", "Open jobs it.", "Open it.", []], ["Open the jokes.", "", "Open the jokes.", []]]) {
+    const r = withNames(heard, again, page);
+    assert.deepEqual([r.text, r.fixed.map(f => [f.was, f.now])], [now, fixed], heard);
+  }
+});
+
+test("what he pressed beside a sentence says which name he meant; everyday words, other names of the page and the same word in one stay", () => {
+  for (const [heard, done, now] of [["打开 jocks 看一下", ["Jobs"], "打开 Jobs 看一下"], ["He says open the jokes, then the chicks.", ["Checks", "Jobs"], "He says open the Jobs, then the Checks."], ["先点昨夜", ["作业"], "先点作业"],
+    ["Let me look at this.", ["Logs"], null], ["This job took long.", ["Jobs"], null], ["One commit is enough.", ["Commits"], null], ["Open the logs.", ["Locks"], null], ["Jobs, no jokes.", ["Jobs"], null], ["今天的日子", ["日志"], null], ["Then I wait.", ["Save", "Jobs"], null]]) {
+    const r = withDone(heard, done, ["Logs", "Locks", "Jobs"]);
+    assert.deepEqual([r.text, r.fixed.length > 0], [now ?? heard, !!now], heard);
+    if (now) assert.equal(r.fixed.reduceRight((t, f) => t.replace(f.now, f.was), r.text), heard);
+  }
 });

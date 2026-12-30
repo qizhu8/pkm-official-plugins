@@ -68,6 +68,16 @@ test("the microphone is off until he turns it on, off again at his click and in 
   for (const [i, n] of rec.notes.slice(0, 3).entries()) assert.ok(Math.abs(n.from - at - spoken[i][0]) < 900 && Math.abs(n.to - at - spoken[i][1]) < 900, `sentence ${i + 1}: ${n.from - at} to ${n.to - at}`);
   assert.ok(!rec.notes.some(n => n.from - at > 16_900 && n.from - at < 20_400), "nothing of the pause");
 
+  // "Jobs" was heard as "jokes"; the page has the name. It is marked, and one click takes back what was heard. His own words take the mark away.
+  const [first] = rec.notes, change = async more => (await rb("record.note", { id, note: first.id, ...more })).notes.find(n => n.id === first.id);
+  assert.deepEqual(first.fixed, [{ was: "jokes", now: "Jobs", at: 4 }]);
+  assert.deepEqual(rec.notes.slice(1).filter(n => n.fixed).map(n => [n.text, n.fixed[0].was]), [["点进去看 logs。", "locks"]], "by the step he did after it");
+  let back = await change({ heard: 4 });
+  assert.deepEqual([back.text, back.fixed], ["先打开 jokes 页面。", undefined]);
+  await assert.rejects(change({ heard: 4 }), /no such word/);
+  // What stands on the page is only for Voice.
+  await assert.rejects(k.call("capabilities.call", { capability: "pkm.realbrowser.record", method: "listening", params: {} }), /Voice/);
+
   // Nothing of the sound is anywhere, and his words only in his own recording.
   const files = fs.readdirSync(p.scratch, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).filter(f => fs.statSync(f).size < 2e7);
   const some = fs.readFileSync(wav).subarray(44 + 1500 * 32, 44 + 1500 * 32 + 400), has = (f, what) => { try { return fs.readFileSync(f).includes(what); } catch { return false; } };

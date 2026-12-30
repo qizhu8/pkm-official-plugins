@@ -636,6 +636,7 @@ PKM.i18n.register("zh-hans", {
   "rb.recipe.sure": "还没有换过值试一遍。您也可以现在就保存；遇到不同时它会停下。",
   "rb.recipe.kept": "已保存到“自动化”，只有您能看到。",
   "rb.recipe.draft": "已存为草稿：{why}",
+  "rb.note.fixed": "听到的是“{was}”，按网页上的名称改成了这个。点击可改回听到的词。",
   "rb.note.free": "没有对到步骤的话",
   "rb.note.up": "移到上一步",
   "rb.note.down": "移到下一步",

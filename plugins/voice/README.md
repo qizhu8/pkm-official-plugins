@@ -163,6 +163,7 @@ read. Links and markup are left out.
 
 `pkm.speech` v1, for any plugin: `synthesize { text, lang?, format?: "wav", voice?, speed? }` → `{ blob, mime, rate, ms, voice }`, `transcribe { blob | base64 }`
 (WAV, 16 bit) → `{ text, lang?, ms, tookMs }`, or as a duplex call: 16 kHz mono sound in, lines `{ ev: "start" | "partial" | "final", text? }` out;
+`put { text, done, known? }` → `{ text, fixed: [{ was, now }] }` compares a sentence with the names of what the user pressed beside it, by their sound only;
 `voices` → `{ voices: [{ id, name, languages, sounds?: { en, "zh-hans" }, kind }] }`, and `status` → `{ ready, languages, local, transcribe, listens }`
 (`languages` can be spoken, `listens` can be understood; codes like `fr`).
 

@@ -8,7 +8,7 @@ import { AsyncResource } from "node:async_hooks";
 
 /** Why it does not listen. `none`: Voice is not installed; `setup`: it has no model that listens; `old`: this version of Voice does not do it for a recording. */
 export type Deaf = "none" | "setup" | "old" | "denied" | "no-microphone" | "window" | "failed";
-export interface Heard { from: number; to: number; text: string }
+export interface Heard { from: number; to: number; text: string; /** The words before Voice put names of the page right, and which. */ heard?: string; fixed?: unknown }
 export interface Microphone { /** Sound in pieces of a tenth of a second; "on", or why not. */ open(sound: (pcm: Buffer) => void): Promise<string>; close(): Promise<void> }
 
 const PIECE_MS = 100, WARM_MS = 6000, LAST_MS = 9000;
@@ -20,6 +20,8 @@ export async function whyDeaf(ctx: PluginContext): Promise<Deaf | null> {
   try { return (await ctx.call<{ transcribe?: boolean }>("pkm.speech", "status", {}, { deadlineMs: 8000 })).transcribe ? null : "setup"; }
   catch (error) { return /no enabled plugin provides|not enabled|unavailable/i.test((error as Error).message) ? "none" : "failed"; }
 }
+/** Names of what he did beside a sentence, heard as something that sounds like them, put right by Voice. null: this Voice does not do it, or there is none. */
+export const putRight = (ctx: PluginContext, text: string, done: string[], known: string[]) => apart.runInAsyncScope(() => ctx.call<{ text: string; fixed: unknown }>("pkm.speech", "put", { text, done, known }, { deadlineMs: 4000 })).catch(() => null);
 const deafOf = (error: unknown): Deaf => { const e = error as { reason?: string; code?: string; message?: string }, text = `${e.reason ?? ""} ${e.code ?? ""} ${e.message ?? ""}`; return /not-asked|only when the user asked/i.test(text) ? "old" : /needs-setup|not set up/i.test(text) ? "setup" : /no enabled plugin provides/i.test(text) ? "none" : "failed"; };
 
 /** Where in the sound somebody spoke, by its loudness: to know when a sentence began, also when it was understood much later. */
@@ -87,19 +89,19 @@ export class Talk {
     this.voiced.add(pcm, this.begun + this.pieces++ * PIECE_MS);
     void this.asr?.write(new Uint8Array(pcm)).catch(() => undefined);
   }
-  private event(e: { ev: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number }) {
+  private event(e: { ev: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
     if (e.ev === "gone") return this.ended === null ? this.fail("failed") : undefined;
     if (e.ev === "partial") { this.words = String(e.text ?? ""); this.on.changed(); return; }
     if (e.ev !== "final") return;
     this.words = "";
-    const text = String(e.text ?? "").replace(/\s+/g, " ").trim(), long = Math.max(300, Number(e.audioMs) || 1500);
+    const line = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim(), text = line(e.text), long = Math.max(300, Number(e.audioMs) || 1500);
     // By when it was understood; what the loudness says counts more, because the model needs its time, the first time some seconds.
     let to = Date.now() - (Number(e.asrMs) || 0) - (Number(e.pauseMs) || 0), from = Math.max(this.lastTo, to - long);
     const spoke = this.voiced.next(this.lastTo);
     if (spoke && spoke.from <= from + 1500 && from - spoke.from < WARM_MS + 4000) { from = spoke.from; to = Math.min(to, Math.max(from + 300, from + long)); }
     if (this.ended !== null) { to = Math.min(to, this.ended - 1); from = Math.min(from, to - 1); }
     this.lastTo = to;
-    if (text) this.on.heard({ from: Math.round(from), to: Math.round(Math.max(from, to)), text });
+    if (text) this.on.heard({ from: Math.round(from), to: Math.round(Math.max(from, to)), text, ...(e.fixed ? { heard: line(e.heard), fixed: e.fixed } : {}) });
     this.on.changed();
   }
 

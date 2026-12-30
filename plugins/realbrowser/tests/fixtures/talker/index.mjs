@@ -1,16 +1,18 @@
 // In the place of Voice: the same calls and events, but it only hears that somebody spoke, and says the next of its sentences for it. Like Voice it takes sound
 // only while the user's microphone is on, needs two seconds at first, and has a sentence a little after its end.
-const SAYS = ["先打开 Jobs 页面。", "Search for the job by its name.", "点进去看 logs。", "Undo.", "And that is all.", "One more."];
+const SAYS = ["先打开 jokes 页面。", "Search for the job by its name.", "点进去看 locks。", "Undo.", "And that is all.", "One more."];
 let next = 0;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 export default { capabilities: { "pkm.speech": {
   status: () => ({ ready: true, languages: ["zh", "en"], local: true, transcribe: true, listens: ["zh", "en"] }),
+  // The step that comes after the sentence decides.
+  put: ({ text, done }) => text.includes("locks") && done.includes("Outputs + logs") ? { text: text.replace("locks", "logs"), fixed: [{ was: "locks", now: "logs" }] } : { text, fixed: [] },
   async transcribe(_p, ctx, call) {
     if (!(await ctx.call("pkm.realbrowser.record", "listening", {})).on) throw new Error("PKM speaks and listens only when the user asked for it (not-asked)");
     await wait(2000);
     const say = e => call.stream.write(`${JSON.stringify(e)}\n`);
     let spoke = 0, quiet = 0, said = false;
-    const end = async () => { if (said) await say({ ev: "final", text: SAYS[next++ % SAYS.length], audioMs: spoke, pauseMs: quiet, asrMs: 0 }); spoke = quiet = 0; said = false; };
+    const end = async () => { if (said) { const heard = SAYS[next++ % SAYS.length], { names } = await ctx.call("pkm.realbrowser.record", "listening", {}), put = heard.includes("jokes") && names.includes("Jobs"); await say({ ev: "final", ...(put ? { text: heard.replace("jokes", "Jobs"), heard, fixed: [{ was: "jokes", now: "Jobs" }] } : { text: heard }), audioMs: spoke, pauseMs: quiet, asrMs: 0 }); } spoke = quiet = 0; said = false; };
     for await (const chunk of call.input) for (let at = 0; at + 3200 <= chunk.length; at += 3200) {
       const b = Buffer.from(chunk.buffer, chunk.byteOffset + at, 3200); let sum = 0;
       for (let i = 0; i < 3200; i += 2) sum += Math.abs(b.readInt16LE(i));

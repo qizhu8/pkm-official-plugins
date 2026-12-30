@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-beta.11
+
+- **Beside a recording in Real Browser (0.10.0-beta.13), names of the page are heard better.** Voice listens to the sentence a second time with these names in mind, and takes one over only where it sounds like what it heard
+  first. This needs the recognizer that PKM gets by default (X-ASR) and about 500 MB more memory while the microphone is on.
+
 ## 0.4.0-beta.10
 
 - **Talk while you record your steps in Real Browser** (0.10.0-beta.12): Voice writes down what you say, on your own computers, only while you have the microphone on in the bar of the recording. The sound is not kept.

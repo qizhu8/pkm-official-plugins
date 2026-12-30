@@ -15,15 +15,15 @@ import path from "node:path";
 import { newTabPage } from "./acting.js";
 import { control } from "./control.js";
 import { Frames, type Frame } from "./frames.js";
-import { command, Talk, type Deaf, type Heard, type Microphone } from "./hear.js";
+import { command, putRight, Talk, type Deaf, type Heard, type Microphone } from "./hear.js";
 import { recordBar, type BarState } from "./recordbar.js";
-import { changed, derive, join, NEAR_MS, safeUrl, stepAt, type Derived, type Mark, type Note, type Pause, type Recording, type Step, type Why } from "./recordmodel.js";
+import { changed, derive, fixedAgain, fixedIn, join, NEAR_MS, safeUrl, stepAt, type Derived, type Mark, type Note, type Pause, type Recording, type Step, type Why } from "./recordmodel.js";
 import type { Identity } from "./model.js";
 import type { Kind, Told } from "./trackpage.js";
 import type { BrowserWindow, Download } from "./window.js";
 
 const fail = (code: string, words: string) => Object.assign(new Error(words), { code });
-const BAR = `(${recordBar.toString()})()`, SHOWN_MS = 30_000, LATE_MS = 60_000, MOST_STEPS = 500, SHOT_MS = 120, EDGE = 720;
+const BAR = `(${recordBar.toString()})()`, SHOWN_MS = 30_000, LATE_MS = 60_000, BESIDE_MS = 10_000, MOST_STEPS = 500, SHOT_MS = 120, EDGE = 720;
 
 interface Shot { data: string; at: number }
 interface Tab {
@@ -133,6 +133,7 @@ export class Recorder {
     return { id: live.rec.id, steps: live.rec.steps.length };
   }
   private async settle(live: Live) {
+    if (live.talk) this.known = await this.look(live);
     const tab = live.open?.tab;
     if (tab) await Promise.all([...tab.frames.all.values()].map(async f => { const n = await tab.frames.track<{ marks: Mark[]; secret: boolean }>(f, "now").catch(() => null); if (n) tab.marks.set(f.id, n); }));
     this.close(live);
@@ -179,6 +180,21 @@ export class Recorder {
   }
   /** Whether it listens now (for Voice, which hears only what he asked for). */
   hears() { return !!this.live?.talk || this.understood.size > 0; }
+  /**
+   * What stands on the page he works on now, and what the steps of the last seconds are called: Voice asks for it with each sentence, to know "Jobs" when it
+   * sounded like "jokes". Out of the page and into this one answer; it is kept nowhere, only the last answer in memory until his last sentence is understood.
+   */
+  async names(): Promise<string[]> {
+    const l = this.live;
+    if (l?.talk) this.known = await this.look(l);
+    return this.hears() ? this.known : [];
+  }
+  private known: string[] = [];
+  private async look(l: Live): Promise<string[]> {
+    const tab = l.tabs.get(l.front), since = Date.now() - 10_000, near = l.rec.steps.filter(s => s.to > since).flatMap(s => [s.target?.name, s.target?.near]);
+    const seen = tab ? await Promise.all([...tab.frames.all.values()].map(f => Promise.race([tab.frames.track<string[]>(f, "names").catch(() => []), new Promise<string[]>(r => setTimeout(() => r([]), 400).unref())]))) : [];
+    return [...new Set([...near, ...seen.flat()].filter((n): n is string => !!n))].slice(0, 600);
+  }
   private listens(live: Live) {
     const should = live.mic && !live.ended && !this.why(live);
     if (!should) { const t = live.talk; live.talk = null; if (t) { t.off(Math.min(Date.now(), live.rec.pauses.at(-1)?.to === undefined ? live.rec.pauses.at(-1)?.from ?? Infinity : Infinity)); this.last(t); } return; }
@@ -191,14 +207,26 @@ export class Recorder {
   }
   /** What was said last is still being understood. */
   private readonly understood = new Set<Promise<void>>();
-  private last(t: Talk) { const p: Promise<void> = t.done.finally(() => { this.understood.delete(p); this.told(); }); this.understood.add(p); }
+  private last(t: Talk) { const p: Promise<void> = t.done.finally(() => { this.understood.delete(p); if (!this.hears()) { this.known = []; this.compared.clear(); } this.told(); }); this.understood.add(p); }
   private showing: NodeJS.Timeout | null = null;
   private speaks(live: Live) { this.showing ??= setTimeout(() => { this.showing = null; if (this.live === live) void this.show(); }, 200); }
   private heard(live: Live, h: Heard) {
-    const what = this.live === live ? command(h.text) : null;
+    const what = this.live === live ? command(h.heard ?? h.text) : null;
     if (what) { void ({ pause: () => this.pause(), undo: () => this.undo(), drop: () => this.drop(h.from), stop: () => this.stop() })[what]().catch(() => undefined); return; }
-    try { this.addNote({ recording: live.rec.id, ...h }); } catch { /* the recording is over for long */ }
+    try { this.addNote({ recording: live.rec.id, ...h }); this.beside(live.rec); } catch { /* the recording is over for long */ }
   }
+  /** What he did within ten seconds of a sentence says what he may have said: "jocks" beside a click on Jobs. Tried again when a step comes after it. */
+  private beside(rec: Recording) {
+    for (const n of rec.notes.slice(-6)) {
+      const done = [...new Set(rec.steps.filter(s => s.from < n.to + BESIDE_MS && s.to > n.from - BESIDE_MS).map(s => s.target?.name ?? "").filter(Boolean))], key = JSON.stringify([rec.id, n.id, done]), said = n.text;
+      if (n.own || !done.length || this.compared.has(key)) continue;
+      this.compared.add(key);
+      const p: Promise<void> = putRight(this.host.ctx(), said, done, this.known).then(r => { if (r && n.text === said && !n.own && rec.notes.includes(n) && fixedAgain(n, r.text, r.fixed)) this.keep(rec); }).finally(() => { this.comparing.delete(p); this.told(); });
+      this.comparing.add(p);
+    }
+  }
+  private readonly compared = new Set<string>();
+  private readonly comparing = new Set<Promise<void>>();
   /** The last step out of the recording. The page stays as it is. */
   async undo() { const l = this.running(), s = l.rec.steps.at(-1); if (s) this.remove(l.rec, s.id); await this.show(); this.told(); return { ...this.status(), removed: s?.id ?? null }; }
   /** "Not this one": the step nearest to when it was said; if there is none yet, the one that comes right after. */
@@ -213,7 +241,7 @@ export class Recorder {
   status() {
     const l = this.live;
     // `writing`: the recording that still gets what was said at its end.
-    if (!l) return { recording: null, writing: this.understood.size && this.late ? this.late.rec.id : null, now: Date.now(), clock: "epoch-ms" as const };
+    if (!l) return { recording: null, writing: (this.understood.size || this.comparing.size) && this.late ? this.late.rec.id : null, now: Date.now(), clock: "epoch-ms" as const };
     const s = l.rec.steps.at(-1), why = this.why(l);
     return { recording: { id: l.rec.id, window: l.w.id, title: l.rec.title, state: why ? "paused" as const : "recording" as const, ...(why ? { why } : {}), startedAt: l.rec.startedAt, steps: l.rec.steps.length, notes: l.rec.notes.length, mic: l.talk?.state === "on" ? "on" as const : l.talk ? "starting" as const : "off" as const, ...(l.notice && l.notice.until > Date.now() ? { deaf: l.notice.why } : {}),
       ...(s ? { last: { id: s.id, from: s.from, to: s.to, what: s.do.tool === "act" ? s.do.action.type : s.do.tool, name: s.target?.name ?? "" } } : {}) }, now: Date.now(), clock: "epoch-ms" as const };
@@ -222,13 +250,13 @@ export class Recorder {
   // ---- what he says ---------------------------------------------------------------------------------------------------------
 
   /** A sentence, with when it was said. Also a moment after the end: to understand it takes time. */
-  addNote(p: { recording?: unknown; from?: unknown; to?: unknown; text?: unknown }) {
+  addNote(p: { recording?: unknown; from?: unknown; to?: unknown; text?: unknown; heard?: unknown; fixed?: unknown }) {
     const rec = this.live?.rec ?? (this.late && this.late.until > Date.now() ? this.late.rec : null), from = Number(p.from), to = Number(p.to), text = String(p.text ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
     if (!rec || p.recording !== undefined && p.recording !== rec.id) throw fail("NOT_RECORDING", "this is not recorded now");
     if (!text || !(from > 0) || !(to >= from)) throw fail("INVALID_ARGUMENT", "from, to (milliseconds since 1970) and text are needed");
     // Said before, after, or while nothing was to be recorded: perhaps a password read aloud.
     if (from < rec.startedAt - NEAR_MS || rec.endedAt && from > rec.endedAt || rec.pauses.some(x => from < (x.to ?? Infinity) && to > x.from)) return { kept: false as const };
-    const note: Note = { id: `n${1 + Math.max(0, ...rec.notes.map(n => Number(n.id.slice(1))))}`, from, to, text };
+    const fixed = fixedIn(text, p.heard, p.fixed), note: Note = { id: `n${1 + Math.max(0, ...rec.notes.map(n => Number(n.id.slice(1))))}`, from, to, text, ...(fixed.length ? { fixed } : {}) };
     if (rec.notes.length < 2000) rec.notes.push(note);
     rec.notes.sort((a, b) => a.from - b.from);
     join(rec.notes, rec.steps);
@@ -237,12 +265,17 @@ export class Recorder {
     return { kept: true as const, id: note.id, step: note.step ?? null };
   }
   /** He says where a sentence belongs, or what it is, or that it goes. */
-  setNote(id: unknown, note: unknown, p: { step?: unknown; text?: unknown; remove?: unknown }) {
+  setNote(id: unknown, note: unknown, p: { step?: unknown; text?: unknown; remove?: unknown; heard?: unknown }) {
     return this.edit(id, rec => {
       const n = rec.notes.find(x => x.id === note);
       if (!n) throw fail("NOT_FOUND", "no such sentence");
       if (p.remove === true) { rec.notes = rec.notes.filter(x => x !== n); return; }
-      if (typeof p.text === "string" && p.text.trim()) n.text = p.text.trim().slice(0, 2000);
+      // The word as it was heard, instead of the name.
+      const back = p.heard === undefined ? null : n.fixed?.find(f => f.at === p.heard);
+      if (p.heard !== undefined && !back) throw fail("NOT_FOUND", "no such word");
+      if (back) { n.own = true; n.text = n.text.slice(0, back.at) + back.was + n.text.slice(back.at + back.now.length); n.fixed = n.fixed!.filter(f => f !== back).map(f => f.at > back.at ? { ...f, at: f.at + back.was.length - back.now.length } : f); }
+      if (typeof p.text === "string" && p.text.trim() && p.text.trim() !== n.text) { n.text = p.text.trim().slice(0, 2000); n.own = true; delete n.fixed; }
+      if (!n.fixed?.length) delete n.fixed;
       if (p.step === null) { n.chosen = true; delete n.step; }
       else if (p.step !== undefined) { if (!rec.steps.some(s => s.id === p.step)) throw fail("NOT_FOUND", "no such step"); n.chosen = true; n.step = String(p.step); }
     });
@@ -401,6 +434,7 @@ export class Recorder {
     live.rec.steps.sort((a, b) => a.from - b.from);
     live.open = { step, tab: t, before, url: live.w.tabs.get(t.id)?.url ?? "" };
     join(live.rec.notes, live.rec.steps);
+    if (live.mic) this.beside(live.rec);
     this.keep(live.rec);
     void this.show();
     void t.frames.mend();

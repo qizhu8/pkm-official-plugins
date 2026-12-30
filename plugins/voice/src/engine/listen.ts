@@ -9,6 +9,7 @@
  */
 import { EchoGate } from "../core/echo-gate.js";
 import { join } from "../core/language.js";
+import type { Fixed } from "../core/named.js";
 import { TURN, TurnTaker, type TurnOptions } from "../core/turns.js";
 
 export const RATE = 16_000;
@@ -18,7 +19,7 @@ const WINDOW_MS = WINDOW / RATE * 1000;
 const PREROLL = Math.ceil(400 / WINDOW_MS), RUNUP = Math.ceil(1500 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
 
 /** What the recognizer read; some also tell the language. */
-export interface Read { text: string; lang?: string; /** The word it was least sure of, 0 to 1. */ sure?: number; /** What a short answer may have been, the likeliest first, when that is not sure. */ readings?: string[] }
+export interface Read { text: string; lang?: string; /** The word it was least sure of, 0 to 1. */ sure?: number; /** What a short answer may have been, the likeliest first, when that is not sure. */ readings?: string[]; /** Names put right (`core/named.ts`), and the sentence as it was read before that. */ fixed?: Fixed[]; heard?: string }
 export interface Heard extends Read { /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
 /** One sentence, read while it is spoken. `settle`: everything up to now is read, as if silence came next; more may still come. */
 export interface Along { feed(samples: Float32Array): void; settle(): Promise<Read>; close(): void }
@@ -39,6 +40,9 @@ export class Listener {
   private sound: Float32Array[] = [];
   /** Text of the parts already read for good (long speech). */
   private done = "";
+  /** Of the parts of a long sentence: how they were read, and which names were put right. */
+  private heard = "";
+  private fixed: Fixed[] = [];
   private read: Read & { windows: number } = { windows: 0, text: "" };
   private stream: Along | null = null;
   /** What the second reader makes of the sentence, asked early in the pause. */
@@ -57,7 +61,7 @@ export class Listener {
 
   setMode(mode: "free" | "hold") { if (mode !== this.mode) { this.mode = mode; this.drop(); } }
   /** Forget what was heard so far (mute, mode change, hang up). */
-  drop() { this.turn++; this.line = []; this.stream?.close(); this.stream = null; this.better = null; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
+  drop() { this.turn++; this.line = []; this.stream?.close(); this.stream = null; this.better = null; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.heard = ""; this.fixed = []; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
 
   push(samples: Float32Array) {
     if (this.mode === "hold" && !this.held) return;
@@ -154,8 +158,9 @@ export class Listener {
     const work = (this.busy ?? Promise.resolve()).then(async () => {
       const first = await (stream ? stream.settle() : this.deps.recognize(sound));
       stream?.close();
-      const { text, lang } = first.text.trim() && await this.deps.second?.(sound, first) || first;
+      const { text, lang, fixed, heard } = first.text.trim() && await this.deps.second?.(sound, first) || first;
       if (turn !== this.turn) return;
+      this.heard = join(this.heard, heard ?? text); this.fixed.push(...fixed ?? []);
       this.done = join(this.done, text); this.lang ??= lang;
       this.deps.on({ ev: "partial", text: this.done });
     }).catch(() => undefined).finally(() => { if (this.busy === work) this.busy = null; });
@@ -176,12 +181,13 @@ export class Listener {
     if (turn !== this.turn) return;
     const early = this.better;
     this.better = null;
-    const { text, lang, sure, readings } = first.text.trim() && this.deps.second && await (early && quiet && early.windows >= windows - quiet ? early.read : this.deps.second(sound, first)) || first;
+    const { text, lang, sure, readings, fixed = [], heard } = first.text.trim() && this.deps.second && await (early && quiet && early.windows >= windows - quiet ? early.read : this.deps.second(sound, first)) || first;
     if (turn !== this.turn) return;
-    const words = join(this.done, text), language = this.lang ?? lang;
+    const words = join(this.done, text), language = this.lang ?? lang, put = [...this.fixed, ...fixed], before = join(this.heard, heard ?? text);
+    this.heard = ""; this.fixed = [];
     this.turn++;
     this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = false; this.sinceLive = 0;
-    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), ...(sure !== undefined ? { sure } : {}), ...(readings ? { readings } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
+    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), ...(sure !== undefined ? { sure } : {}), ...(readings ? { readings } : {}), ...(put.length ? { fixed: put, heard: before } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
   }
   private now() { return this.deps.now?.() ?? performance.now(); }
 }

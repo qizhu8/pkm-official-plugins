@@ -1,7 +1,7 @@
 /**
  * The engine process: recognizer, voice and voice detection (sherpa-onnx, downloaded in Set up) in a process of its own,
  * so a crash or a full memory never takes PKM's plugin with it, and stopping it gives all memory back. No network, no
- * files besides the models; sound comes and goes over the pipes and is never written.
+ * files besides the models (one list is made out of theirs); sound comes and goes over the pipes and is never written.
  */
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -131,6 +131,38 @@ function recognize(samples: Float32Array): Promise<Read> {
   reading = work.catch(() => undefined);
   return work;
 }
+/**
+ * X-ASR can be told names (`core/named.ts`): it then follows several readings at once and favours these a little. More strength finds a few more names, and puts
+ * in ones that nobody said (DESIGN.md). A recognizer of its own, loaded when it is first needed; it goes with the process.
+ */
+const STRENGTH = 1;
+let favours: Promise<{ recognizer: any; pieces: Set<string> } | null> | null = null;
+function favouring() {
+  return favours ??= (async () => {
+    const dir = paths.asr?.kind === "x-asr" ? paths.asr.dir : null;
+    if (!dir) return null;
+    // Names must be cut as the model cuts words. Its pieces are listed in the order in which they are joined, so their places are the scores.
+    const list = fs.readFileSync(path.join(dir, "tokens.txt"), "utf8").trim().split("\n").map(l => l.split(" ")), file = path.join(dir, "pieces.vocab"), want = list.map(([p, i]) => `${p}\t-${i}\n`).join("");
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== want) { fs.writeFileSync(`${file}.${process.pid}`, want); fs.renameSync(`${file}.${process.pid}`, file); }
+    const c = config("auto") as { modelConfig: object };
+    return { recognizer: await addon.createOfflineRecognizerAsync({ ...c, modelConfig: { ...c.modelConfig, modelingUnit: "bpe", bpeVocab: file }, decodingMethod: "modified_beam_search", maxActivePaths: 4, hotwordsScore: STRENGTH }), pieces: new Set(list.map(([p]) => p)) };
+  })().catch(() => null);
+}
+/** The same sound with these names in mind; "" when this model cannot. */
+async function readWith(samples: Float32Array, names: string[]): Promise<string> {
+  const f = await favouring();
+  if (!f) return "";
+  // One name it cannot write would make it leave out all of them, and say so with their words.
+  const all = names.map(n => n.replace(/\p{Script=Han}/gu, " $& ").replace(/\s+/g, " ").trim()).filter(n => n && n.split(" ").every(w => /\p{Script=Han}/u.test(w) ? f.pieces.has(`▁${w}`) : /^[A-Za-z']+$/.test(w) && [...w].every(c => f.pieces.has(c))));
+  if (!all.length || !samples.length) return "";
+  const work = reading.then(async () => {
+    const s = addon.createOfflineStream(f.recognizer, [...new Set(all.flatMap(n => [n, n.toLowerCase()]))].join("/"));
+    addon.acceptWaveformOffline(s, { samples, sampleRate: RATE });
+    return tidy(String(JSON.parse(await addon.decodeOfflineStreamAsync(f.recognizer, s)).text ?? ""));
+  });
+  reading = work.catch(() => undefined);
+  return work;
+}
 const detector = () => {
   const vad = addon.createVoiceActivityDetector({ sileroVad: { model: path.join(paths.vad!, "model.onnx"), threshold: 0.5, minSilenceDuration: 0.06, minSpeechDuration: 0.06, windowSize: WINDOW, maxSpeechDuration: 60 },
     sampleRate: RATE, numThreads: 1, provider: "cpu", debug: 0 }, 60);
@@ -234,6 +266,10 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
       return;
     }
     case "hush": if (says.has(m.group)) hushed.add(m.group); return;
+    case "names": {
+      try { send({ ev: "text", n: m.n, text: await readWith(floats(bytes), Array.isArray(m.names) ? m.names.map(String) : []) }); } catch (error) { send({ ev: "error", n: m.n, message: String((error as Error).message ?? error) }); }
+      return;
+    }
     case "read": {
       try {
         // Long recordings: by the pauses in them, never more than half a minute at once.

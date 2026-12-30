@@ -380,6 +380,14 @@ export function trackPage() {
     takes: (l: number[][]) => l.map(([x, y, w, h]) => { for (let i = 0; i <= 6; i++) for (const dy of [2, h / 2, h - 2]) { const px = x + 2 + (w - 4) * i / 6, py = y + dy; let e = px >= 0 && py >= 0 && px < innerWidth && py < innerHeight ? document.elementFromPoint(px, py) : null; while (e?.shadowRoot) { const q = e.shadowRoot.elementFromPoint(px, py); if (!q || q === e) break; e = q; } for (let q = e; q; q = up(q)) if (q !== document.body && q !== document.documentElement && (q.matches("a[href], button, input, select, textarea, label, summary, [role=button], [role=link], [role=menuitem], [role=tab], [role=checkbox], [role=option], [role=treeitem], [onclick], [contenteditable]") || looksPressed(q))) return true; } return false; }),
     now: () => ({ marks: marks(), kind: kindNow(), secret: secretShown(), title: document.title }),
     kind: kindNow,
+    /** What things here are called, for his words about them: what can be used first, then what stands alone. Nothing on a page for the user alone. */
+    names() {
+      if (kindNow()) return [];
+      const hide = secrets(), out = new Set<string>(), add = (t: string) => { if (t && t.length <= 60 && out.size < 500) out.add(clean(t, hide)); };
+      for (const e of all(document)) if (shown(e) && !secretField(e)) add(nameOf(e));
+      for (const m of marks()) add(m.name);
+      return [...out];
+    },
     replay(now: boolean) { if (!told) { told = true; on = false; kept.length = 0; } replaying = now; },
     /** What comes next is PKM's own, for so long. */
     mine(ms: number) { until = Date.now() + ms; },

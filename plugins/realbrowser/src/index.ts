@@ -2765,7 +2765,7 @@ function recordApi() {
   return {
     status: m(() => recorder.status()),
     /** He turned the microphone on for his recording, by his own click: Voice may listen for it. */
-    listening: m(() => ({ on: recorder.hears() })), note: m(p => recorder.addNote(p)),
+    listening: m(async () => ({ on: recorder.hears(), names: await recorder.names() })), note: m(p => recorder.addNote(p)),
     pause: m(() => recorder.pause()), resume: m(() => recorder.resume()), undo: m(() => recorder.undo()), drop: m(p => recorder.drop(p.at === undefined ? undefined : Number(p.at))), stop: m(() => recorder.stop()),
   };
 }

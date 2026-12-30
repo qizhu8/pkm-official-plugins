@@ -112,6 +112,8 @@ export class Engine {
   async say(text: string, options: { group?: string; speed?: number; lang?: string; who?: Speaker; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang, who: options.who }, undefined, options.on); }
   hush(group: string) { this.send({ op: "hush", group }); }
   async read(pcm16: Uint8Array) { await this.start(); return this.ask({ op: "read" }, pcm16); }
+  /** The same sound, read with names in mind (`core/named.ts`); "" when the model cannot. Without sound it only gets ready. */
+  async readWith(pcm16: Uint8Array, names: readonly string[]): Promise<string> { await this.start(); return (await this.ask({ op: "names", names }, pcm16)).text; }
   async memory(): Promise<number> { return (await this.ask({ op: "memory" })).rss; }
   /** Resolves when the process is gone: only then are its files free. */
   stop(): Promise<void> {

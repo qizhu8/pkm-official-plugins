@@ -43,6 +43,17 @@ test("what a model wrote for the machine is never read aloud", () => {
   assert.deepEqual(whole(["It is set. That goes to all functions."]), ["It is set.", "That goes to all functions."]);
 });
 
+test("names put right in the parts of a long sentence are all told, with the words as they were heard", async () => {
+  const out = [], l = new Listener({ voice: w => w[0] > 0, recognize: async () => ({ text: "open the jokes" }), second: async () => ({ text: "open the Jobs", fixed: [{ was: "jokes", now: "Jobs" }], heard: "open the jokes" }), on: e => { if (e.ev === "final") out.push(e); } }, "free");
+  const push = async (v, n) => { for (let i = 0; i < n; i++) { l.push(new Float32Array(512).fill(v)); if (i % 50 === 0) await wait(1); } };
+  await push(1, 1400); await push(0, 90); await wait(30);
+  assert.equal(out.length, 1);
+  assert.ok(out[0].fixed.length > 1, "more than one part");
+  assert.deepEqual([out[0].text.match(/Jobs/g).length, out[0].heard.match(/jokes/g).length, out[0].heard.includes("Jobs")], [out[0].fixed.length, out[0].fixed.length, false]);
+  await push(1, 60); await push(0, 90); await wait(30);
+  assert.equal(out[1].fixed.length, 1, "the next one begins anew");
+});
+
 test("the second reader is asked early in the pause, for the whole sentence, and its text counts", async () => {
   const out = [], asked = [], l = new Listener({ voice: w => w[0] > 0, recognize: async () => ({ text: "one two three four five.", sure: 0.9 }), second: async (s, first) => { asked.push([s.length, first.text]); await wait(20); return answer; }, on: e => out.push(e) });
   const say = async (n, v) => { for (let i = 0; i < n; i++) { l.push(new Float32Array(WINDOW).fill(v)); await wait(1); } };

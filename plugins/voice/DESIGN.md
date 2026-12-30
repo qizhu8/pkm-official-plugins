@@ -528,6 +528,29 @@ counts as sure when the light recognizer read one too, or the better ear reads i
 
 Told only a few examples, the model heard a yes in 27 of the 150 pieces; told the question too, it wrote the question down when there was only noise.
 
+### Names of the page beside a recording
+
+He says "Jobs" while he shows a job in Real Browser, and "jokes" was written. What he can mean stands on the page (`core/named.ts`):
+
+1. The sentence is read again by the same model, told the names of the page (hot words, a strength of 1 per piece). A name is taken over only where this reading has it and the first one has something that sounds like it.
+2. What he pressed within ten seconds counts without a second reading, but the sound must be closer, everyday words stay ("let me look" beside *Logs*), and so do other names of the page and "job" beside *Jobs*.
+
+Measured with 54 sentences (Chinese, English, mixed; 20 of them without a name or with a near word such as "joke", "knots", 昨夜), each by four synthetic voices, that were not used to find the rules. 18 to 24 names on a page.
+
+| | clean | noise 10 dB below |
+| --- | --- | --- |
+| names right as heard | 114 of 144 | 94 |
+| with 1 | 127 | 108 |
+| with 1 and 2 | 130 | 113 |
+| changes that do not fit what was said | 3 of 16 | 4 of 18 |
+| other near words that stayed | 55 of 56 | 53 of 53 |
+| 2, when he pressed something he did not name | 17 changes in 4812 pairs | 16 |
+
+All three in clean sound are "this pull request" written *Pull requests*. Hot words alone found more in the sentences used for tuning, but wrote names nobody said when the strength was 2 or more. How sure the model was of a word did not
+tell the wrong ones from the right ones. Not solved: what neither reading comes near ("keywords" for *Key vaults*), and names written apart ("hand over").
+
+X-ASR needs its list of word pieces for that; it is made once from its own `tokens.txt`, beside it. A second recognizer is loaded meanwhile: about 500 MB, and a few seconds before the first sentence. It ends with the engine.
+
 ### A small language model puts it right
 
 As VS Code's dictation does: live words first, then a small model cleans the text, and the raw text counts when it is late or odd. There a model in the cloud does it; here nothing said leaves

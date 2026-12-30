@@ -636,6 +636,7 @@ PKM.i18n.register("en", {
   "rb.recipe.sure": "It has not been tried with other values yet. You can keep it anyway; it stops when something is different.",
   "rb.recipe.kept": "Kept in Automation. Only you can see it.",
   "rb.recipe.draft": "Kept as a draft: {why}",
+  "rb.note.fixed": "Heard as “{was}”. The page has this name. Click to put back what was heard.",
   "rb.note.free": "What you said beside no step",
   "rb.note.up": "Move to the step before",
   "rb.note.down": "Move to the step after",

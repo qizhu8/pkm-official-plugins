@@ -54,7 +54,8 @@ export interface Step {
   weak?: "nameless" | "several" | "drag";
 }
 /** A sentence said meanwhile. `step`: the one it stands nearest to, or the one the user chose (`chosen`; null: to none). */
-export interface Note { id: string; from: number; to: number; text: string; step?: string; chosen?: true }
+export interface Note { id: string; from: number; to: number; text: string; step?: string; chosen?: true; /** Names of the page that were heard wrong and put right by Voice: what was heard, and where the right one stands in `text`. */ fixed?: Fixed[]; /** He wrote it, or took back what was put right: it stays so. */ own?: true }
+export interface Fixed { was: string; now: string; at: number }
 /** `was`: what it is called without his own name for it; `ask`: it is different each time. */
 export interface Param { key: string; was?: string; ask?: boolean; example: string; from: "typed" | "chosen" | "row" | "address" | "file"; secret?: true; steps: string[] }
 export type Why = "you" | "sign-in" | "code" | "payment" | "check" | "hidden";
@@ -93,6 +94,30 @@ export function stepOf(steps: Step[], n: { from: number; to: number }): Step | n
   if (before && n.from - before.to <= NEAR_MS) return before;
   if (next && next.from - n.to <= 10_000) return next;
   return before && n.from - before.to <= 30_000 ? before : null;
+}
+/** Where the words stand that were put right. Only when these changes, and no others, make `text` out of what was heard. */
+export function fixedIn(text: string, heard: unknown, fixed: unknown): Fixed[] {
+  if (typeof heard !== "string" || !Array.isArray(fixed) || fixed.length > 20) return [];
+  const out: Fixed[] = [];
+  let made = "", from = 0;
+  for (const { was, now } of fixed as Array<{ was?: unknown; now?: unknown }>) {
+    const at = typeof was === "string" && was && typeof now === "string" && now ? heard.indexOf(was, from) : -1;
+    if (at < 0) return [];
+    made += heard.slice(from, at);
+    out.push({ was: String(was), now: String(now), at: made.length });
+    made += now; from = at + String(was).length;
+  }
+  return made + heard.slice(from) === text ? out : [];
+}
+/** Put right once more: what was marked before stands somewhere else now. */
+export function fixedAgain(n: Note, text: string, fixed: unknown): boolean {
+  const more = fixedIn(text, n.text, fixed);
+  if (!more.length) return false;
+  let longer = 0;
+  const at = more.map(m => { const was = m.at - longer; longer += m.now.length - m.was.length; return was; });
+  const moved = (n.fixed ?? []).filter(f => !more.some((m, i) => at[i] < f.at + f.now.length && f.at < at[i] + m.was.length)).map(f => ({ ...f, at: f.at + more.reduce((sum, m, i) => sum + (at[i] < f.at ? m.now.length - m.was.length : 0), 0) }));
+  n.text = text; n.fixed = [...moved, ...more].sort((a, b) => a.at - b.at);
+  return true;
 }
 /** Each sentence to its step; what the user chose stays. */
 export function join(notes: Note[], steps: Step[]): void {

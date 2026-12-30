@@ -54,6 +54,8 @@
     .rb-steps img { display: block; max-width: 100%; border: 1px solid var(--pkm-border); }
     .rb-steps figure > i { position: absolute; border: 2px solid var(--pkm-err); border-radius: 3px; box-sizing: border-box; }
     .rb-steps .rb-note { color: var(--pkm-muted); }
+    .rb-fixed { all: unset; cursor: pointer; text-decoration: underline dotted var(--pkm-accent); text-underline-offset: 3px; }
+    .rb-fixed:focus-visible { outline: 2px solid var(--pkm-accent); outline-offset: 2px; border-radius: 2px; }
     /* A narrow pane: the program gets the line below, the name its room. */
     @container pkm-content (max-width: 480px) { .rb-head { flex-wrap: wrap; } .rb-head > .rb-program { order: 1; flex-basis: 100%; justify-content: flex-start; } }
     #account:empty, #agentsMean:empty { display: none; }
