@@ -18,6 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const CLASS: PCWSTR = w!("PkmBrowserEye");
 const WM_SAID: u32 = WM_APP + 1;
 const WM_OVER: u32 = WM_APP + 2;
+const WM_END: u32 = WM_APP + 3;
 const TICK: usize = 1;
 const CONTROL: usize = 10;
 /// Where in the title bar it stands, in units of 96 to the inch: its middle under the top edge, and the gap to the minimise button.
@@ -28,20 +29,20 @@ const FREE: f32 = 36.0;
 /// Three buttons of Windows, when the browser does not say where they are.
 const BUTTONS: f32 = 138.0;
 
-struct Words { name: &'static str, tip: &'static str, help: &'static str, blind: &'static str, hand: &'static str, again: &'static str, busy: &'static str }
+struct Words { name: &'static str, tip: &'static str, help: &'static str, blind: &'static str, hand: &'static str, busy: &'static str }
 const EN: Words = Words {
     name: "By hand only", tip: "By hand only (whole browser)\r\nOnly you use it. Click to let agents help.",
     help: "Agents can help", blind: "Agents blind for this tab", hand: "By hand only (whole browser)",
-    again: "The window opens again with the same pages. Save what you are writing first.", busy: "Opening again\u{2026}",
+    busy: "Opening again\u{2026}",
 };
 const ZH: Words = Words {
     name: "只用手操作", tip: "只用手操作（整个浏览器）\r\n只有您在用它。点击可让智能体帮忙。",
     help: "智能体可以帮忙", blind: "智能体看不到这个标签页", hand: "只用手操作（整个浏览器）",
-    again: "窗口会带着同样的网页重新打开，请先保存正在填写的内容。", busy: "正在重新打开\u{2026}",
+    busy: "正在重新打开\u{2026}",
 };
 
 struct Eye { browser: HWND, window: HWND, /** From the browser's right edge, for its size then. */ from_right: i32, wide: bool, size: (i32, i32), scale: f32, looked: u64, drawn: Option<(bool, bool, bool, i32, i32)>, at: (i32, i32, i32, i32), hover: bool }
-struct App { pid: u32, words: &'static Words, eyes: Vec<Eye>, base: HWND, tip: HWND, busy: bool, menu: bool, said: String }
+struct App { pid: u32, words: &'static Words, again: String, eyes: Vec<Eye>, base: HWND, tip: HWND, busy: bool, menu: bool, said: String }
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
 
 fn say(line: &str) {
@@ -80,6 +81,27 @@ unsafe fn is_browser(window: HWND) -> bool {
     let mut cloaked = 0u32;
     let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4);
     cloaked == 0
+}
+/// The browser ends with everything saved, as when Windows signs off. One of its windows is enough; it may be minimised.
+unsafe fn end(pid: u32) -> bool {
+    unsafe extern "system" fn first(window: HWND, to: LPARAM) -> BOOL {
+        let (pid, found) = &mut *(to.0 as *mut (u32, HWND));
+        let mut own = 0;
+        GetWindowThreadProcessId(window, Some(&mut own));
+        let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+        if own != *pid || !IsWindowVisible(window).as_bool() || style & WS_CAPTION.0 != WS_CAPTION.0 { return TRUE; }
+        *found = window;
+        FALSE
+    }
+    let mut found = (pid, HWND::default());
+    let _ = EnumWindows(Some(first), LPARAM(&mut found as *mut _ as isize));
+    let window = found.1;
+    if window.is_invalid() { return false; }
+    let close = LPARAM(ENDSESSION_CLOSEAPP as isize);
+    let mut may = 0usize;
+    // Not when it does not answer, or says that it cannot now.
+    if SendMessageTimeoutW(window, WM_QUERYENDSESSION, WPARAM(0), close, SMTO_ABORTIFHUNG, 3000, Some(&mut may)).0 == 0 || may == 0 { return false; }
+    PostMessageW(Some(window), WM_ENDSESSION, WPARAM(1), close).is_ok()
 }
 /// What of it is in sight: without the invisible border, and maximised without what lies outside the screen.
 unsafe fn bounds(window: HWND) -> RECT {
@@ -239,7 +261,7 @@ unsafe fn paint(window: HWND, text: &str, (wide, hover, busy, w, h): (bool, bool
 
 /// The three states by the same names as everywhere, the one that is so marked. True: agents may help.
 unsafe fn choose(window: HWND) -> bool {
-    let Some((words, browser)) = with(|a| { a.menu = true; (a.words, a.eyes.iter().find(|e| e.window == window).map(|e| (e.browser, e.at))) }) else { return false };
+    let Some(((words, again), browser)) = with(|a| { a.menu = true; ((a.words, a.again.clone()), a.eyes.iter().find(|e| e.window == window).map(|e| (e.browser, e.at))) }) else { return false };
     let Some((browser, at)) = browser else { return false };
     let Ok(menu) = CreatePopupMenu() else { return false };
     let _ = AppendMenuW(menu, MF_STRING, CONTROL, &HSTRING::from(words.help));
@@ -247,7 +269,8 @@ unsafe fn choose(window: HWND) -> bool {
     let _ = AppendMenuW(menu, MF_STRING, 11, &HSTRING::from(words.hand));
     let _ = CheckMenuRadioItem(menu, 0, 2, 2, MF_BYPOSITION.0);
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-    let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(words.again));
+    // One sentence to a line: a menu does not break them.
+    for line in again.split_inclusive(['.', '\u{3002}']).map(str::trim).filter(|l| !l.is_empty()) { let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(line)); }
     // A menu closes with a click elsewhere only when its window has the focus.
     let _ = SetForegroundWindow(window);
     let chosen = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_TOPALIGN | TPM_NONOTIFY).0, at.0 + at.2, at.1 + at.3 + 2, window, None);
@@ -285,6 +308,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             MessageBoxW(None, &HSTRING::from(words), w!("PKM"), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             return LRESULT(0);
         }
+        WM_END => { if with(|a| end(a.pid)) == Some(true) { say("ends"); } return LRESULT(0); }
         WM_OVER => { PostQuitMessage(0); return LRESULT(0); }
         _ => {}
     }
@@ -324,7 +348,8 @@ pub fn run() {
         let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_WIN95_CLASSES });
         let Ok(base) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("PKM"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None) else { return };
         let tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, None, WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX), 0, 0, 0, 0, Some(base), None, Some(instance.into()), None).unwrap_or_default();
-        APP.with(|a| *a.borrow_mut() = Some(App { pid, words, eyes: Vec::new(), base, tip, busy: false, menu: false, said: String::new() }));
+        let again = args.get(4).cloned().unwrap_or_default();
+        APP.with(|a| *a.borrow_mut() = Some(App { pid, words, again, eyes: Vec::new(), base, tip, busy: false, menu: false, said: String::new() }));
 
         // The end of the browser, or of PKM.
         let to = base.0 as isize;
@@ -333,6 +358,7 @@ pub fn run() {
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines() {
                 let Ok(line) = line else { break };
+                if line == "end" { let _ = PostMessageW(Some(HWND(to as _)), WM_END, WPARAM(0), LPARAM(0)); }
                 if let Some(words) = line.strip_prefix("error ") { let _ = PostMessageW(Some(HWND(to as _)), WM_SAID, WPARAM(0), LPARAM(Box::into_raw(Box::new(words.to_string())) as isize)); }
             }
             let _ = PostMessageW(Some(HWND(to as _)), WM_OVER, WPARAM(0), LPARAM(0));

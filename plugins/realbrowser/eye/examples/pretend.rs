@@ -44,7 +44,7 @@ mod win {
                 let _ = EndPaint(window, &p);
                 LRESULT(0)
             }
-            WM_CLOSE => { PostQuitMessage(0); LRESULT(0) }
+            WM_CLOSE | WM_ENDSESSION => { PostQuitMessage(0); LRESULT(0) }
             _ => DefWindowProcW(window, m, w, l),
         }
     }

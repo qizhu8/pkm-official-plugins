@@ -718,3 +718,31 @@ test("search engines: addresses, what their links lead to, dates, and addresses 
   assert.deepEqual(["localhost", "10.0.0.1", "172.20.1.1", "192.168.1.1", "169.254.169.254", "::1", "[::ffff:7f00:1]", "fd00::1", "router.lan", "intranet"].map(privateHost), Array(10).fill(true));
   assert.deepEqual(["example.com", "8.8.8.8", "172.32.0.1", "2606:4700::1", "10.example.com"].map(privateHost), Array(5).fill(false));
 });
+
+test("the browser's session file: what was open, also when its windows were closed one after another; what is missing is told", async () => {
+  const { readSession, missing, isPage, afterClosing } = await load("kept");
+  const int = (...n) => Buffer.concat(n.map(x => { const b = Buffer.alloc(4); b.writeInt32LE(x); return b; })), command = (id, body) => { const b = Buffer.alloc(3); b.writeUInt16LE(body.length + 1); b[2] = id; return Buffer.concat([b, body]); };
+  const go = (tab, at, url) => { const u = Buffer.from(url), pad = Buffer.alloc((4 - u.length % 4) % 4); return command(6, Buffer.concat([int(12 + u.length + pad.length, tab, at, u.length), u, pad])); };
+  const log = [command(9, int(1, 0)), command(0, int(1, 10)), command(2, int(10, 0)), go(10, 0, "https://a.example/old"), go(10, 1, "https://a.example/ä?x=1"), command(7, int(10, 1)), command(0, int(1, 11)), command(2, int(11, 1)), go(11, 0, "https://b.example/"), command(8, int(1, 1)),
+    command(9, int(2, 0)), command(0, int(2, 20)), go(20, 0, "chrome://newtab/"), command(0, int(2, 21)), command(2, int(21, 1)), go(21, 0, "https://c.example/"), command(16, Buffer.concat([int(11, 0), int(0, 0)])), command(20, int(1))];
+  const head = Buffer.concat([Buffer.from("SNSS"), int(3)]), open = Buffer.concat([head, ...log, command(8, int(2, 1)), go(21, 1, "https://c.example/2"), command(7, int(21, 1))]), closed = Buffer.concat([open, command(16, Buffer.concat([int(20, 0), int(0, 0)])), command(16, Buffer.concat([int(21, 0), int(0, 0)])), command(17, Buffer.concat([int(2, 0), int(0, 0)])), command(20, int(1))]);
+  const urls = s => s.windows.map(w => w.pages.map(p => p.url)).sort();
+  const all = [["chrome://newtab/", "https://c.example/2"], ["https://a.example/ä?x=1"]];
+  assert.deepEqual(urls(readSession(open)), all, "a page he closed himself does not come back");
+  assert.equal(readSession(open).closing, null);
+  assert.deepEqual([urls(readSession(closed)), urls(readSession(closed, true)), readSession(closed).closing], [[["https://a.example/ä?x=1"]], all, open.length]);
+  assert.deepEqual(urls(readSession(closed.subarray(0, open.length + 9))), all, "broken off in the middle of a line");
+  const secret = Buffer.from(open); secret.writeInt32LE(5, 4);
+  assert.deepEqual([readSession(secret), readSession(Buffer.from("x"))], [null, null]);
+  // The file afterwards: the browser finds all its windows in it, and no empty session that was begun behind them.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-kept-")), S = path.join(dir, "Default/Sessions"); fs.mkdirSync(S, { recursive: true });
+  fs.writeFileSync(path.join(S, "Session_100"), closed); fs.writeFileSync(path.join(S, "Session_200"), head);
+  assert.deepEqual(urls({ windows: afterClosing(dir, path.join(dir, "note"), true) }), all);
+  assert.deepEqual([fs.readdirSync(S), fs.readFileSync(path.join(S, "Session_100")).equals(open), fs.readdirSync(path.join(dir, "note/session-before")).sort()], [["Session_100"], true, ["Session_100", "Session_200"]]);
+  fs.rmSync(dir, { recursive: true });
+
+  assert.deepEqual(["about:blank", "chrome://newtab/", "edge://newtab/", "https://ntp.msn.com/edge/ntp?x", "chrome://settings/", "https://a.example/"].map(isPage), [false, false, false, false, true, true]);
+  const want = ["https://a/1", "https://a/1", "https://a/2", "https://a/3"].map(url => ({ url })), have = (...l) => l.map(x => typeof x === "string" ? { url: x } : x);
+  assert.deepEqual(missing(want, have("https://a/1", "https://a/2", "https://a/3")), ["https://a/1"], "twice is twice");
+  assert.deepEqual(missing(want, have("https://a/1", "https://a/1", { url: "https://login/", history: ["https://a/2", "https://login/"] }, "https://elsewhere/", "chrome://newtab/")), [], "led on to a sign-in; another one counts for one");
+});

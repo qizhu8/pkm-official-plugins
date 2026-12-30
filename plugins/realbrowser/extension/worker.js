@@ -3,6 +3,8 @@
 // renews it (PKM is gone), it becomes "Agents can help". A click on the eye opens menu.html; what the user chooses there is only passed on.
 const OURS = /^(Agent Controlled|Agent Blind)( · Recording)?$/;
 const NONE = "Agents can help";
+/** Told apart from an older worker that the browser still runs after an update of PKM: the version in manifest.json. */
+globalThis.pkmCode = "1.2";
 const INK = { none: "#7a7f87", controlled: "#d01f1f", hidden: "#15171a" };
 let said = { until: null, all: { state: "none", title: NONE }, hidden: {}, hiddenTitle: "Agent Blind", groups: {}, words: {}, menu: null };
 let turn = Promise.resolve(), expiry = null, first = true;
@@ -27,11 +29,14 @@ const queued = work => { const next = turn.then(work, work); turn = next.catch((
 
 /** The eye. A tab that was hidden once has a look of its own from then on, which is kept up with the rest; the browser forgets it when the tab opens another page, then it is set again. */
 async function eye() {
+  // Woken, it does not know which tabs had a look of their own; the browser still shows them so.
+  if (!knows) { knows = true; for (const t of await chrome.tabs.query({})) if (await chrome.action.getTitle({ tabId: t.id }).catch(() => "") !== await chrome.action.getTitle({})) marked.add(t.id); }
   await chrome.action.setIcon({ imageData: icon(said.all.state) });
   await chrome.action.setTitle({ title: said.all.title });
   for (const id of new Set([...marked, ...Object.keys(said.hidden).map(Number)])) await eyeOf(id).catch(() => { marked.delete(id); });
 }
 const marked = new Set();
+let knows = false;
 async function eyeOf(tabId) {
   const hidden = !!said.hidden[tabId];
   if (!hidden && !marked.has(tabId)) return;
@@ -88,6 +93,8 @@ globalThis.pkmTabs = async () => {
 };
 globalThis.pkmShow = (next, ask) => queued(async () => {
   said = next;
+  first = false;
+  void chrome.storage.session.set({ said }).catch(() => {});
   clearTimeout(expiry);
   if (said.until) {
     expiry = setTimeout(() => void queued(end), said.until - Date.now());
@@ -112,12 +119,13 @@ chrome.alarms.onAlarm.addListener(() => void queued(async () => {
 }));
 
 // The page behind the eye asks what is so for a tab, and says what the user chose.
-globalThis.pkmChoose = (tab, what) => say(what === "hand" ? { hand: true } : { click: tab, want: what === "blind" ? "hide" : "show" });
-globalThis.pkmRefuse = why => chrome.runtime.sendMessage({ refused: why }).then(() => true, () => false);
+globalThis.pkmChoose = (tab, what, at = `${what}.${tab}.${Date.now()}`) => say({ choose: at });
+// It is put to sleep and wakes with nothing: what was said last is kept by the browser as long as it runs.
+const memory = chrome.storage.session.get("said").then(({ said: kept }) => { if (kept && first) said = kept; }, () => {});
 chrome.runtime.onMessage.addListener((m, from, answer) => {
   if (from.id !== chrome.runtime.id) return;
-  if (m.menu) answer({ menu: said.menu, now: said.hidden[m.menu] ? "blind" : "help" });
-  else if (m.choose) pkmChoose(m.tab, m.choose);
+  if ("menu" in m) { void memory.then(() => answer({ menu: said.menu, now: m.menu === null ? null : said.hidden[m.menu] ? "blind" : "help" })); return true; }
+  if (m.choose) pkmChoose(m.tab, m.choose, m.at);
 });
 
 // Leftovers of the last time: Edge opens the groups again that were open when its window closed, with their tabs. Those tabs

@@ -11,6 +11,7 @@ import { modes } from "./modes.js";
 import type { BrowserWindow } from "./window.js";
 
 export const EXTENSION_ID = "mjoigfknmhmkhllfkkfloimonokbgdbb";
+const MENU = `chrome-extension://${EXTENSION_ID}/menu.html`;
 const WAIT_MS = 5000;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -32,6 +33,8 @@ export interface Painted { ok: boolean; why?: string }
 export class Frame {
   /** Why it does not run; null while it does (or starts). */
   off: string | null = null;
+  /** The browser runs an older eye than this PKM has, and keeps it: only a new start of the browser changes that. */
+  older = false;
   private session: string | null = null;
   private starting: Promise<void>;
   /** The browser's own number of each tab. */
@@ -72,12 +75,21 @@ export class Frame {
   private async start(keep: boolean) {
     const { id } = await this.send<{ id: string }>("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000);
     if (id !== EXTENSION_ID) throw new Error("another extension answered");
-    await this.ask(`pkmHello(${keep})`).catch(async error => { if (!this.w.alive) throw error; this.session = null; await this.ask(`pkmHello(${keep})`); });
+    const code = JSON.parse(fs.readFileSync(path.join(this.dir, "manifest.json"), "utf8")).version, hello = () => this.ask(`pkmHello(${keep})`).catch(async error => { if (!this.w.alive) throw error; this.session = null; await this.ask(`pkmHello(${keep})`); });
+    await hello();
+    // After an update of PKM the browser may still run the older worker, beside the new files.
+    for (let n = 0; await this.ask("globalThis.pkmCode ?? ''").catch(() => "") !== code; n++) {
+      if (n === 3) { this.older = true; return; }
+      await this.send("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000).catch(() => undefined);
+      this.session = null;
+      await sleep(400);
+      await hello();
+    }
   }
 
   private async connect() {
     // Loaded anew (after an update of this plugin) the old worker may be found first, and then answers no more: each try is short.
-    for (const start = Date.now(); ; await sleep(50)) {
+    for (let start = Date.now(), woken = false; ; await sleep(50)) {
       let found = false, why = "the extension does not run";
       try {
         const { targetInfos } = await this.send("Target.getTargets", { filter: [{ type: "service_worker" }] }), worker = targetInfos.find((t: any) => String(t.url).startsWith(`chrome-extension://${EXTENSION_ID}/`));
@@ -90,15 +102,29 @@ export class Frame {
           why = "the extension does not answer";
         }
       } catch (error) { if (!this.w.alive) throw error; why = (error as Error).message; }
+      // The browser put it to sleep, and only an event of its own would wake it: loaded anew it runs.
+      if (!found && !woken && Date.now() - start > 600) { woken = true; await this.send("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000).catch(() => undefined); start = Date.now(); }
       if (Date.now() - start > (found ? 3 : 1) * WAIT_MS) throw new Error(why);
     }
   }
 
   private async ask<T>(expression: string): Promise<T> {
-    if (!this.session) await this.connect();
-    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, this.session!);
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "the extension failed");
-    return r.result?.value as T;
+    for (let n = 0; ; n++) {
+      if (!this.session) await this.connect();
+      const sessionId = this.session!;
+      let r: any;
+      try { r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId, n ? WAIT_MS : 2500); }
+      catch (error) {
+        // A worker that was put to sleep keeps its connection and says nothing: woken, and asked once more.
+        if (n || !this.w.alive) throw error;
+        if (this.session === sessionId) this.session = null;
+        void this.send("Target.detachFromTarget", { sessionId }, undefined, 1500).catch(() => undefined);
+        await this.send("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000).catch(() => undefined);
+        continue;
+      }
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "the extension failed");
+      return r.result?.value as T;
+    }
   }
 
   /** An event of the connection: true when it is about the extension or a look at a tab, and nobody else's business. */
@@ -107,10 +133,14 @@ export class Frame {
       if (e.method === "Runtime.bindingCalled" && e.params.name === "pkmSay") {
         let m: any; try { m = JSON.parse(e.params.payload); } catch { return true; }
         if (typeof m.front === "number") { this.fronts.set(m.window, [...this.ids].find(([, n]) => n === m.front)?.[0] ?? null); const at = this.fronts.get(m.window); if (at) this.w.used(at); this.w.onTabs?.(); }
-        else if (typeof m.click === "number") void this.click(m.click, m.want === "show" ? "show" : "hide");
-        else if (m.hand) void Promise.resolve(this.w.onHand?.()).catch(error => this.ask(`pkmRefuse(${JSON.stringify(String((error as Error).message).slice(0, 400))})`).catch(() => undefined));
+        else if (typeof m.choose === "string") this.chosen(m.choose);
         else this.w.label.moved();
       }
+      return true;
+    }
+    if (/^Target\.target(Created|InfoChanged)$/.test(e.method) && (e.params.targetInfo.type !== "page" || e.params.targetInfo.url.startsWith(MENU))) {
+      const { url } = e.params.targetInfo;
+      if (url.startsWith(`${MENU}#`)) this.chosen(url.slice(MENU.length + 1));
       return true;
     }
     if (e.method === "Target.attachedToTarget") {
@@ -123,6 +153,28 @@ export class Frame {
       return this.own.delete(e.params.sessionId);
     }
     return !!e.sessionId && this.own.has(e.sessionId);
+  }
+
+  private last = "";
+  /** What he chose behind the eye, `what.tab.when`: it comes in two ways, over the worker and by the address of that page. */
+  private chosen(at: string) {
+    const [, what, tab] = /^(help|blind|hand)\.(\d*)\.\d+$/.exec(at) ?? [];
+    if (!what || at === this.last) return;
+    this.last = at;
+    // Heard at once: what it leads to may take its time.
+    void this.answer(`pkmHeard(${JSON.stringify(what)})`);
+    if (what === "hand") void Promise.resolve(this.w.onHand?.()).catch(error => this.answer(`pkmRefused(${JSON.stringify(String((error as Error).message).slice(0, 400))})`));
+    else void this.click(tab ? Number(tab) : -1, what === "blind" ? "hide" : "show");
+  }
+  /** Said in the page behind the eye itself, while it is open. */
+  private async answer(expression: string) {
+    try {
+      const { targetInfos } = await this.send("Target.getTargets", { filter: [{}] }), page = targetInfos.find((t: any) => t.url.startsWith(MENU));
+      if (!page) return;
+      const { sessionId } = await this.send("Target.attachToTarget", { targetId: page.targetId, flatten: true }, undefined, 1500);
+      await this.send("Runtime.evaluate", { expression }, sessionId, 1500);
+      await this.send("Target.detachFromTarget", { sessionId }, undefined, 1500);
+    } catch { /* closed meanwhile */ }
   }
 
   private async click(id: number, want: "hide" | "show") {
@@ -201,7 +253,7 @@ export class Frame {
         if (v.group && v.state !== "none") { groups[id] = v.state; words[v.state] = v.words; }
       }
       const M = modes(), known = ask.filter(t => this.ids.has(t) && this.kinds.get(t) === "normal");
-      const r = await this.ask<{ tabs: Record<number, Look | null>; why: string | null }>(`pkmShow(${JSON.stringify({ until, all, hidden, hiddenTitle, groups, words, menu: { help: M.help, blind: M.blind, hand: this.w.canHand?.() ? M.hand : null, again: M.again, busy: M.busy } })}, ${JSON.stringify(known.map(t => this.ids.get(t)))})`);
+      const r = await this.ask<{ tabs: Record<number, Look | null>; why: string | null }>(`pkmShow(${JSON.stringify({ until, all, hidden, hiddenTitle, groups, words, menu: { help: M.help, blind: M.blind, hand: this.w.canHand?.() ? M.hand : null, again: this.w.careful?.() ? M.careful : M.again, busy: M.busy } })}, ${JSON.stringify(known.map(t => this.ids.get(t)))})`);
       for (const tab of known) {
         const v = views.get(tab)!, l = r.tabs[this.ids.get(tab)!];
         const words = v.group && v.state !== "none" ? v.words : null;

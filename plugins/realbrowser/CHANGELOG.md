@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0-beta.8
+
+- **Your pages come back when a window opens again.** On Windows only the last window's pages did: PKM closed the windows one by one, and the browser takes that for
+  your wish. PKM now ends the browser the way Windows does when you sign out, which saves all windows. Before it closes anything it waits until the browser has written
+  down what is open; afterwards it compares, and opens by its address what is missing. If something still does not come back, PKM says so and shows you the addresses.
+- As long as PKM has not seen on this computer that all pages come back, it says so *before* you choose. Private windows never come back; that is said too.
+- **The eye beside the address bar always shows its choices.** After an update it could stay an empty white square. They no longer depend on a part of the
+  browser that may be asleep, PKM hears your choice in two ways, and if it cannot answer, the menu says so and what to do.
+- *By hand only* did not stand in that menu any more after the browser had rested, and the eye could disappear altogether. Both are mended.
+- After an update of PKM with the browser open, the eye is renewed. Where that is not possible, one line on the browser's page tells you.
+- An open browser no longer holds up *Update all* (PKM 5.1.59). An agent at work, a download, a recording and a window that is just opening again do.
+
 ## 0.10.0-beta.7
 
 - **The switch is where you look for it: an eye at the browser.** Three states, by the same names everywhere: *Agents can help*, *Agents blind for this tab*,

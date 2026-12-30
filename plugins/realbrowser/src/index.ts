@@ -24,9 +24,11 @@ import { accountOf, adopt, type Program, programId, programOf, programs, signsIn
 import { appLimit, browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, judgeApp, measure, occupied, SETTLED_MS } from "./memory.js";
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
 import { BrowserWindow, languagesFile, preparePreferences, type HandedOver } from "./window.js";
-import { ByHand, byHandOnly, goesBack, inUse } from "./byhand.js";
+import { Work } from "./alive.js";
+import { ByHand, byHandOnly, clearLeft, goesBack, inUse } from "./byhand.js";
 import { Eyes } from "./eye.js";
-import { speak } from "./modes.js";
+import { MODES, modes, speak } from "./modes.js";
+import { afterClosing, missing, openNow, PageBook, pagesOf as pagesIn, type PageWindow } from "./kept.js";
 import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
@@ -72,6 +74,18 @@ const starting = new Map<string, Promise<BrowserWindow>>();
 const handoffs = new Map<string, { kind: string; reason: string; url: string; at: number }>();
 const captures = new Map<string, { capture: Capture; windowId: string; tab: string; by: By }>();
 const drivers = new Map<string, Driver>();
+/** Browsers that close and open again just now. */
+let reopening = 0;
+/** What an update of this plugin would break off. An open window is not among it. */
+const work = new Work(() => current, () => {
+  const open = [...windows.values()].filter(w => w.alive);
+  if (reopening) return { en: "A browser opens again with its pages", "zh-hans": "浏览器正在带着网页重新打开" };
+  if (captures.size) return { en: "The sound of a browser is recorded", "zh-hans": "正在录制浏览器的声音" };
+  if (open.some(w => control.working(w.id))) return { en: "An agent works in a browser", "zh-hans": "智能体正在使用浏览器" };
+  if (open.some(w => [...w.downloads.values()].some(d => d.state === "inProgress"))) return { en: "A browser downloads a file", "zh-hans": "浏览器正在下载文件" };
+  return null;
+});
+control.onChange(() => work.look());
 let sweeper: NodeJS.Timeout | null = null;
 let tender: NodeJS.Timeout | null = null;
 let tending: Promise<void> | null = null;
@@ -116,11 +130,19 @@ const hand = new ByHand({ ctx: () => current, folder: id => store.folder(id), ch
   audit.append({ actor: open ? "user:local" : "system", op: open ? "byhand.open" : "byhand.closed", identity: id, outcome: "done" });
   void current.publish(open ? "realbrowser.window.opened" : "realbrowser.window.closed", { identityId: id, byHand: true }, { durable: false }).catch(() => undefined);
   if (!open) { eyes.close(id); forgetPrivate(id); if (!hand.all().length) void current.timers.cancel(EYE_TIMER).catch(() => undefined); }
-}, shown: (h, profile) => {
-  eyes.open(h.identity, profile, h.pid);
+}, quit: id => eyes.quit(id), shown: (h, profile) => {
+  eyes.open(h.identity, profile, h.pid, careful(store.get(h.identity)) ? modes().careful : modes().again);
   // PKM may end and start again meanwhile, the browser goes on: this starts the plugin then, and with it the eye.
   void current.timers.set(EYE_TIMER, { everyMs: 15_000 }).catch(() => undefined);
 } });
+/** What was open in a browser that opens again, until all of it is back. */
+const book = new PageBook(id => store.folder(id));
+/** Whether this computer's browsers did bring all pages back, by program: `restores.json`. */
+const restoresFile = () => path.join(current.dataDir, "restores.json");
+function restores(): Record<string, boolean> { try { return JSON.parse(fs.readFileSync(restoresFile(), "utf8")); } catch { return {}; } }
+function restored(program: string, all: boolean) { const was = restores(); if (was[program] !== all) try { fs.writeFileSync(restoresFile(), JSON.stringify({ ...was, [program]: all }), { mode: 0o600 }); } catch { /* the next time */ } }
+/** Said before a window closes, as long as it is not proven here that all pages come back. Edge on Windows lost them once. */
+function careful(i: Identity): boolean { const program = programOf(current.dataDir, i).id, known = restores()[program]; return known === false || process.platform === "win32" && known !== true; }
 /** The eye at such a browser: which state it is in, and the way back. */
 const eyes = new Eyes({ pluginDir: () => current.pluginDir, warn: words => current.log.warn(words), pid: (id, pid) => hand.known(id, pid), control: id => detached.runInAsyncScope(async () => {
   try { await toControl(current, id, "user:local"); }
@@ -183,7 +205,8 @@ function identitySummary(ctx: PluginContext, i: Identity) {
   const w = [...windows.values()].find(x => x.identity.id === i.id && x.alive);
   const program = programOf(ctx.dataDir, i), usable = (() => { try { return opener(ctx, i); } catch { return null; } })(), shown = usable ?? program;
   const mine = hand.get(i.id);
-  return { ...i, byHand: mine ? { since: mine.since, program: mine.program } : null, usedBy: apps.ownerOf(i.id), opensWith: usable?.name ?? null, note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
+  const kept = book.get(i.id), pages = kept && (kept.missing?.length || kept.missing === null && Date.now() - kept.at > 25_000) ? { count: pagesIn(kept.windows).length, missing: kept.missing?.length ?? null, to: kept.to } : null;
+  return { ...i, pages, careful: careful(i), eyeOld: !!w?.label.frame?.older, byHand: mine ? { since: mine.since, program: mine.program } : null, usedBy: apps.ownerOf(i.id), opensWith: usable?.name ?? null, note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
     // The program (its path for the details), whether it signs in by itself, the account it is signed in with, and whether switching leaves sign-ins behind.
     program: { id: shown.id, name: shown.name, path: shown.path, signsIn: signsInByItself(shown.id) }, account: accountOf(store.profileDir(i.id, shown.id)),
     profiles: programs(ctx.dataDir).map(p => p.id).filter(p => used(store.profileDir(i.id, p)) && (i.profileOf || p === shown.id)),
@@ -314,6 +337,7 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
   w.access = () => accessUntil(w);
   w.onAccessOver = () => void refreshAccess();
   w.onEye = (tab, want) => { try { hideTab(w, tab, want === "hide"); } catch { /* the tab is gone */ } };
+  w.careful = () => careful(w.identity);
   w.canHand = () => hasDisplay() && !w.options.headless && !w.identity.burn && !apps.ownerOf(w.identity.id);
   w.onHand = () => detached.runInAsyncScope(async () => {
     try { await toHand(current, w.identity.id); }
@@ -321,7 +345,7 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
   });
   w.onHidden = () => noteHidden(w);
   w.onTabs = () => jobs.look();
-  w.onDownload = (d, frame) => { if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
+  w.onDownload = (d, frame) => { work.look(); if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
   if (!w.options.headless) void pidOf(w).then(() => jobs.look());
   w.label.place = placeOf(ctx) ?? w.label.place;
   w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
@@ -406,6 +430,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
 async function freeProfile(profile: string, file: string, name: string) {
   // One that was just closed may still be writing.
   for (const end = Date.now() + 4000; inUse(profile); await new Promise(r => setTimeout(r, 50))) if (Date.now() > end) throw fail("This browser is open already, but PKM does not hold it. Close its window first.", "IN_USE");
+  clearLeft(profile);
   const back = goesBack(profile, file);
   if (back) throw fail(`This browser was last opened with version ${back.had}, and ${name} here is version ${back.is}. An older version could damage what is kept in it. Update ${name} first.`, "OLDER_VERSION");
 }
@@ -431,12 +456,24 @@ async function startByHand(ctx: PluginContext, id: string, o: { restore?: boolea
   return hand.start(identity, { path: file, name }, profile, { ...o, bridge, passwordStore: passwordStore(false) });
 }
 /** From a window that agents could use to one that is his alone, with the same pages. No agent has access to it afterwards. */
-async function toHand(ctx: PluginContext, id: string) {
+/** It is not broken off: an update waits until the pages are there. */
+async function again<T>(fn: () => Promise<T>): Promise<T> { reopening++; work.look(); try { return await fn(); } finally { reopening--; work.look(); } }
+const toHand = (ctx: PluginContext, id: string) => again(() => goByHand(ctx, id));
+const toControl = (ctx: PluginContext, id: string, by: string) => again(() => goControlled(ctx, id, by));
+async function goByHand(ctx: PluginContext, id: string) {
   const identity = store.get(id), w = runningOf(id);
   if (hand.get(id)) return;
   if (apps.ownerOf(id)) throw fail("this browser belongs to a plugin", "INVALID_ARGUMENT");
   if (!hasDisplay()) throw fail("this PKM runs on a machine without a desktop, so it cannot show a browser window here", "NO_DISPLAY");
   if (w && identity.burn) throw fail("closing this browser deletes it; it cannot be opened again by hand", "INVALID_ARGUMENT");
+  // All of it is known here: written down before anything closes.
+  let was: PageWindow[] = [];
+  if (w && !w.options.headless) {
+    const byWindow = new Map<number, PageWindow>();
+    for (const p of await w.pages()) { let at = byWindow.get(p.window); if (!at) byWindow.set(p.window, at = { pages: [] }); at.pages.push({ url: p.url, ...(p.active ? { active: true } : {}) }); }
+    was = [...byWindow.values()];
+    book.write(id, { at: Date.now(), to: "hand", windows: was, missing: null });
+  }
   stopAgents({ identityId: id });
   await refreshAccess();
   const urls = w?.options.headless ? pagesOf(w).urls : null;
@@ -447,13 +484,60 @@ async function toHand(ctx: PluginContext, id: string) {
     await w.close();
     reopen.delete(id);
   }
-  await startByHand(ctx, id, { ...(urls ? { urls } : w ? { restore: true } : {}), ...(w ? { was: w.id } : {}) });
+  // What the browser itself would not bring back is opened with it.
+  const { path: file, profile } = prepared(ctx, id), kept = urls || !w ? null : afterClosing(profile, store.folder(id), false), more = kept ? missing(pagesIn(was), pagesIn(kept)) : [];
+  await startByHand(ctx, id, { ...(urls ? { urls } : w ? { restore: true, urls: more.filter(u => /^https?:/i.test(u)) } : {}), ...(w ? { was: w.id } : {}) });
+  if (w && !urls) void detached.runInAsyncScope(() => compareByHand(ctx, store.get(id), file, profile, was, !!kept && !more.length)).catch(error => ctx.log.warn(`pages after opening again: ${(error as Error).message}`));
+}
+/** By hand only: compared by the browser's own file, where that can be read while it runs; what is missing is opened once more. */
+async function compareByHand(ctx: PluginContext, identity: Identity, file: string, profile: string, was: PageWindow[], expected: boolean) {
+  const program = programOf(ctx.dataDir, identity).id;
+  let miss: string[] | null = null;
+  for (let n = 0, asked = false; n < 40 && hand.get(identity.id); n++) {
+    await new Promise(r => setTimeout(r, 500));
+    const now = openNow(profile);
+    if (!now) { if (n > 12) break; continue; }
+    miss = missing(pagesIn(was), pagesIn(now));
+    if (!miss.length) break;
+    if (n > 16 && !asked) { asked = true; hand.more(file, identity, miss); }
+  }
+  const kept = book.get(identity.id);
+  if (kept?.to !== "hand") return;
+  // (Windows: nobody can read it while the browser runs. What its file held is what it brings back, when it was seen to do so.)
+  if (miss?.length === 0 || miss === null && expected && restores()[program]) book.done(identity.id); else book.write(identity.id, { ...kept, missing: miss });
+  void ctx.publish("realbrowser.window.opened", { identityId: identity.id, byHand: true }, { durable: false }).catch(() => undefined);
+}
+/** With control: every tab is known. What is missing is opened by its address, in one more window where a whole one is missing. */
+async function compareControlled(w: BrowserWindow, was: PageWindow[] | null) {
+  const id = w.identity.id, program = programOf(current.dataDir, w.identity).id;
+  if (!was) { book.write(id, { at: Date.now(), to: "control", windows: [], missing: null }); return; }
+  const wanted = pagesIn(was), look = async () => missing(wanted, await w.pages());
+  let miss = await look();
+  for (const end = Date.now() + 5000; miss.length && Date.now() < end; miss = await look()) await new Promise(r => setTimeout(r, 200));
+  restored(program, !miss.length);
+  if (miss.length) {
+    current.log.warn(`${miss.length} of ${wanted.length} pages did not come back by themselves (${program}); opened by their addresses`);
+    const left = [...miss];
+    for (const one of was) {
+      const own = pagesIn([one]).filter(p => { const i = left.indexOf(p.url); if (i >= 0) left.splice(i, 1); return i >= 0; }), whole = was.length > 1 && own.length === pagesIn([one]).length;
+      for (const [n, p] of own.entries()) await w.newTab(p.url, n || !whole ? { background: true } : { window: true }).catch(() => undefined);
+    }
+    for (const end = Date.now() + 5000; (miss = await look()).length && Date.now() < end;) await new Promise(r => setTimeout(r, 200));
+  }
+  if (miss.length) book.write(id, { at: Date.now(), to: "control", windows: was, missing: miss }); else book.done(id);
 }
 /** Agents are let in: closed, and opened again with the same pages, so that it can be controlled. */
-async function toControl(ctx: PluginContext, id: string, by: string) {
+async function goControlled(ctx: PluginContext, id: string, by: string) {
   if (!hand.get(id)) return null;
-  await hand.close(id, true);
-  return launch(ctx, { identity: id, restore: true }, by);
+  if (store.get(id).burn) throw fail("Closing this browser deletes it, so it cannot open again. Close it yourself first.", "INVALID_ARGUMENT");
+  const profile = hand.profileOf(id)!, early: Array<PageWindow[] | null> = [], oneByOne = await hand.close(id, true, () => early.push(openNow(profile)));
+  let was = afterClosing(profile, store.folder(id), oneByOne);
+  // Where its file could be read before: nothing that stood there may be missing in what it left behind.
+  for (const list of early) if (list && (!was || missing(pagesIn(list), pagesIn(was)).length)) { const more = was ? missing(pagesIn(list), pagesIn(was)) : null; was = more ? [...was!, { pages: more.map(url => ({ url })) }] : list; }
+  if (was) book.write(id, { at: Date.now(), to: "control", windows: was, missing: null });
+  const w = await launch(ctx, { identity: id, restore: true }, by);
+  await compareControlled(w, was).catch(error => ctx.log.warn(`pages after opening again: ${(error as Error).message}`));
+  return w;
 }
 function forgetPrivate(id: string) {
   let i: Identity | null = null;
@@ -1148,7 +1232,7 @@ async function askAccess(ctx: PluginContext, needs: AccessError["needs"], actor:
   const minutes = Math.min(DEFAULT_GRANT_MINUTES, (await settingsOf(ctx)).maxGrantMinutes || DEFAULT_GRANT_MINUTES);
   const who = actor.replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
   const [en, zh] = ACCESS_WORDS[needs.kind];
-  const program = programOf(ctx.dataDir, identity), company = signsInByItself(program.id), again = hand.get(identity.id) ? { en: " Its window closes and opens again with the same pages: save what you are writing there first.", zh: "它的窗口会关闭，再带着同样的网页打开：请先保存正在填写的内容。" } : { en: "", zh: "" };
+  const program = programOf(ctx.dataDir, identity), company = signsInByItself(program.id), again = hand.get(identity.id) ? careful(identity) ? { en: ` ${MODES.en.careful}`, zh: MODES.zh.careful } : { en: " Its window closes and opens again with the same pages: save what you are writing there first.", zh: "它的窗口会关闭，再带着同样的网页打开：请先保存正在填写的内容。" } : { en: "", zh: "" };
   // The title is all a small notice shows: it says already that the sign-ins come with it.
   const title = `${who} wants to ${en} “${identity.name}” for ${minutes} min, with your sign-ins${company ? " and your Windows account" : ""}`.slice(0, 480);
   // What it means, before the user says yes.
@@ -2172,6 +2256,14 @@ function userApi() {
     /** "By hand only (whole browser)", and back: "Agents can help". */
     byhand: u("byhand", async (p, ctx) => { await toHand(ctx, store.get(p.identity).id); return { byHand: true }; }),
     control: u("control", async (p, ctx, call) => { const w = await toControl(ctx, store.get(p.identity).id, actorOf(call)); return w ? windowSummary(w, true) : { byHand: false }; }),
+    /** Pages that did not come back when the window opened again, or may not have: their addresses, for the user only. */
+    "pages.get": u("pages.get", async p => { const k = book.get(store.get(p.identity).id); return { urls: k ? k.missing ?? pagesIn(k.windows).map(x => x.url) : [], sure: !!k?.missing }; }),
+    "pages.open": u("pages.open", async (p, ctx) => {
+      const i = store.get(p.identity), w = runningOf(i.id), k = book.get(i.id), urls = (Array.isArray(p.urls) ? p.urls.map(String) : k?.missing ?? []).filter((u: string) => navigable(u));
+      if (w) for (const url of urls) await w.newTab(url, { background: true }); else if (hand.get(i.id)) hand.more(prepared(ctx, i.id).path, i, urls); else throw fail("Open this browser first.", "NO_WINDOW");
+      return { opened: urls.length };
+    }),
+    "pages.done": u("pages.done", async p => { book.done(store.get(p.identity).id); return { done: true }; }),
     close: u("close", async p => { if (p.identity) await hand.close(store.get(p.identity).id); else await windowOf(p.window).close(); return { closed: true }; }),
     mute: u("mute", async p => { const w = windowOf(p.window); await w.setMute(p.on !== false); return windowSummary(w, true); }),
     "cookies.export": u("cookies.export", async (p, ctx, call) => {
@@ -2421,7 +2513,7 @@ export default definePlugin({
     // When this version runs: PKM delivers its events only then.
     setTimeout(() => void dropOldSettings(ctx), 500).unref?.();
     await sweepLeftovers(ctx, kept).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
-    sweeper = setInterval(() => { void refreshAccess(); }, 5000);
+    sweeper = setInterval(() => { void refreshAccess(); work.look(); }, 5000);
     sweeper.unref?.();
     tender = setInterval(() => { tending ??= tendHidden(ctx).catch(error => ctx.log.warn(`hidden browsers: ${(error as Error).message}`)).finally(() => { tending = null; }); }, CHECK_MS);
     tender.unref?.();
@@ -2440,6 +2532,7 @@ export default definePlugin({
     },
   },
   async deactivate() {
+    await work.end();
     eyes.closeAll();
     apps.shutdown();
     attend.stop();

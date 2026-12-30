@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const { WINE = "wine64", PRETEND, XT, SHOT } = process.env, lang = process.argv[2] ?? "en", sleep = ms => new Promise(r => setTimeout(r, ms));
 const profile = `C:\\pretend ${Date.now()}`, browser = spawn(WINE, [PRETEND, profile], { stdio: ["pipe", "pipe", "inherit"] });
-const eye = spawn(WINE, [fileURLToPath(new URL("../../bin/win32-x64/pkm-eye.exe", import.meta.url)), profile, "0", lang], { stdio: ["pipe", "pipe", "inherit"] }), said = [];
+const eye = spawn(WINE, [fileURLToPath(new URL("../../bin/win32-x64/pkm-eye.exe", import.meta.url)), profile, "0", lang, "It opens again. Save first."], { stdio: ["pipe", "pipe", "inherit"] }), said = [];
 let ended = null; eye.on("exit", code => { ended = code; }); eye.stdout.on("data", d => said.push(...String(d).split(/\r?\n/).filter(Boolean)));
 const at = () => { const l = said.filter(x => x.startsWith("eye ")).at(-1); return l && l !== "eye none" ? l.split(" ").slice(1).map(Number) : null; };
 const until = async (f, what, ms = 8000) => { for (const end = Date.now() + ms; !f(); await sleep(30)) if (Date.now() > end) throw new Error(`${what}: ${said.slice(-4).join(" | ")}`); };
@@ -37,7 +37,7 @@ try {
   hand("click", x + 12, y + 12); await sleep(500); hand("key", "Down"); hand("key", "Return"); await until(() => said.includes("control"), "agents may help"); await sleep(400); shot("busy");
   hand("click", x + 12, y + 12); await sleep(300); hand("key", "Down"); hand("key", "Return"); await sleep(300); assert.equal(said.filter(l => l === "control").length, 1, "once");
   eye.stdin.write("error The browser is still open.\n"); await sleep(900); shot("error"); hand("key", "Return"); await until(() => at()?.[2] === wide, "as before");
-  if (lang === "zh") eye.stdin.end(); else tell("end");
+  if (lang === "zh") eye.stdin.end(); else { eye.stdin.write("end\n"); await until(() => said.includes("ends"), "asked to end"); }
   await until(() => ended !== null, lang === "zh" ? "PKM gone: it goes" : "browser gone: it goes"); assert.equal(ended, 0);
   console.log("ok");
 } finally { eye.kill(); browser.kill(); }

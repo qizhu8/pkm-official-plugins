@@ -1,29 +1,32 @@
-// Behind the eye: the three states by name, the one that is so marked. One click changes it. It decides nothing (worker.js passes it on).
-const LOOK = {
-  help: ["#7a7f87", "M1.8 8Q8 .6 14.2 8Q8 15.4 1.8 8ZM8 6.2a1.8 1.8 0 1 0 .01 0"],
-  blind: ["#15171a", "M1.8 8Q8 .6 14.2 8Q8 15.4 1.8 8ZM3 13.4L13 2.6"],
-  hand: ["#0b5cad", "M1.8 6.2Q8 13.4 14.2 6.2M3.9 9L2.5 11M8 10.2V12.7M12.1 9L13.5 11"],
-};
-const list = document.getElementById("list"), said = document.getElementById("said"), tell = words => { said.textContent = words; said.hidden = !words; };
-const NS = "http://www.w3.org/2000/svg";
-chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
-  const { menu, now } = await chrome.runtime.sendMessage({ menu: tab.id }), words = menu ?? { help: "Agents can help", blind: "Agents blind for this tab", hand: null };
-  for (const what of ["help", "blind", "hand"]) {
-    if (!words[what]) continue;
-    const b = document.createElement("button"), svg = document.createElementNS(NS, "svg"), line = document.createElementNS(NS, "path"), text = document.createElement("span");
-    svg.setAttribute("viewBox", "0 0 16 16"); svg.style.background = LOOK[what][0]; line.setAttribute("d", LOOK[what][1]); svg.append(line);
-    text.textContent = words[what]; b.append(svg, text); b.dataset.what = what;
-    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(what === now));
-    if (what === "hand") { const more = document.createElement("small"); more.textContent = words.again; b.append(more); }
-    b.onclick = () => {
-      if (what !== now) void chrome.runtime.sendMessage({ choose: what, tab: tab.id });
-      if (what !== "hand") { close(); return; }
-      // The window closes by itself. When it does not, it says here why.
-      for (const x of list.children) x.disabled = true;
-      tell(words.busy);
-    };
-    list.append(b);
+// Behind the eye: one click changes what agents may do. It decides nothing. PKM hears it in two ways: over the worker, and by the address of this
+// page, which PKM sees by itself (the worker may be asleep, or an older one). PKM answers here (pkmHeard, pkmRefused).
+const buttons = [...document.querySelectorAll("[data-what]")], said = document.getElementById("said"), tell = words => { said.textContent = words; said.hidden = !words; };
+let words = { busy: "Opening again…", deaf: "PKM does not answer. Close this browser and open it again in PKM: then the eye works." }, now = null, tab = null, heard = 0, count = 0;
+const known = m => {
+  if (!m) return;
+  if (m.now) now = m.now;
+  if (m.menu) {
+    words = { ...words, ...Object.fromEntries(Object.entries(m.menu).filter(([, v]) => v)) };
+    for (const b of buttons) { if (m.menu[b.dataset.what]) b.querySelector("span").textContent = m.menu[b.dataset.what]; b.hidden = m.menu[b.dataset.what] === null; }
+    if (m.menu.again) document.getElementById("again").textContent = m.menu.again;
   }
-  list.querySelector("[aria-checked=true]")?.focus();
-});
-chrome.runtime.onMessage.addListener(m => { if (m.refused) { for (const x of list.children) x.disabled = false; tell(m.refused); } });
+  for (const b of buttons) b.setAttribute("aria-checked", String(b.dataset.what === now));
+};
+const active = chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => { tab = t?.id ?? null; return tab; }, () => null);
+const ask = async () => known(await chrome.runtime.sendMessage({ menu: await active }));
+// What the browser itself still knows, when the worker does not answer.
+const look = async () => { const id = await active; if (now || id === null) return; known({ now: /^(Agents blind|智能体看不到)/.test(await chrome.action.getTitle({ tabId: id })) ? "blind" : "help" }); };
+void ask().catch(() => {}); setTimeout(() => void look().catch(() => {}), 300);
+
+for (const b of buttons) b.onclick = async () => {
+  const what = b.dataset.what, n = ++count;
+  if (what === now) { close(); return; }
+  for (const x of buttons) x.disabled = true;
+  tell(what === "hand" ? words.busy : "");
+  const id = await active;
+  location.hash = `${what}.${id ?? ""}.${Date.now()}`;
+  void chrome.runtime.sendMessage({ choose: what, tab: id, at: location.hash.slice(1) }).catch(() => {});
+  setTimeout(() => { if (heard < n) { for (const x of buttons) x.disabled = false; tell(words.deaf); } }, 2500);
+};
+globalThis.pkmHeard = what => { heard = count; if (what !== "hand") close(); };
+globalThis.pkmRefused = why => { heard = count; for (const x of buttons) x.disabled = false; tell(why); };

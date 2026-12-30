@@ -25,6 +25,7 @@ import { micChunks, micShim } from "./mic.js";
 import type { Bridge } from "./proxy.js";
 import { NetworkLog, type IdentityLog } from "./activity.js";
 import { asPkm, gate, newTabPage } from "./acting.js";
+import { standing } from "./alive.js";
 import { control, type Agent } from "./control.js";
 import { Frame, framePreferences, opensPagesAgain } from "./frame.js";
 import { Label } from "./label.js";
@@ -111,6 +112,8 @@ export class BrowserWindow {
   /** The same eye: from now on by hand only, all of this browser. */
   onHand: (() => Promise<void>) | null = null;
   canHand: (() => boolean) | null = null;
+  /** It is not certain that this browser brings all pages back when it opens again. */
+  careful: (() => boolean) | null = null;
   onPlace: ((place: Place) => void) | null = null;
   /** Says who drives it (not for windows opened only to read cookies). */
   labelled = false;
@@ -186,8 +189,8 @@ export class BrowserWindow {
     preparePreferences(identity, profileDir, !!options.eye);
     const keep = options.eye && (options.restore || opensPagesAgain(profileDir));
     const args = launchArgs(identity, profileDir, { ...options, bridgePort: bridge?.port, startUrl: "about:blank" });
-    const created = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!options.headless }, start: true, leaseMs: LEASE_MS });
-    const execution = { id: created.execution.id, epoch: created.lease!.epoch };
+    const held = await standing(ctx, "realbrowser-window", { identity: identity.id, headless: !!options.headless }, LEASE_MS);
+    const execution = held;
     let info: ProcessInfo;
     try {
       info = await ctx.call<ProcessInfo>("pkm.process", "spawn", {
@@ -218,8 +221,8 @@ export class BrowserWindow {
     cdp.next = h.next;
     // Its lease keeps this plugin running. It may have run out while no version ran.
     await ctx.executions.heartbeat(h.execution.id, h.execution.epoch, { leaseMs: LEASE_MS }).catch(async () => {
-      const e = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!h.options.headless }, start: true, leaseMs: LEASE_MS });
-      w.execution = { id: e.execution.id, epoch: e.lease!.epoch };
+      const held = await standing(ctx, "realbrowser-window", { identity: identity.id, headless: !!h.options.headless }, LEASE_MS);
+      w.execution = held;
     });
     fs.mkdirSync(w.dir, { recursive: true });
     w.labelled = true;
@@ -268,7 +271,7 @@ export class BrowserWindow {
       const version = await cdp.send<{ userAgent: string }>("Browser.getVersion", {}, undefined, 30_000);
       w.engineUserAgent = version.userAgent.replace("HeadlessChrome/", "Chrome/");
       cdp.on(e => w.onEvent(e));
-      await cdp.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] });
+      await cdp.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }, { type: "other" }] });
       if (options.eye) w.label.frame = new Frame(w, path.join(ctx.pluginDir, "extension"), keep);
       if (w.muted) w.hold("Page", "mute");
       if (options.tabCapture) w.hold("Page", "audio");
@@ -871,10 +874,11 @@ export class BrowserWindow {
   }
 
   async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean; /** The user's tab stays in front. */ background?: boolean;
+    /** In one more window of the user's. */ window?: boolean;
     /** In a window of its own, in sight, without taking the focus. */ apart?: { left: number; top: number; width: number; height: number } } = {}): Promise<string> {
     this.creating++;
     let targetId: string;
-    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.apart ? { newWindow: true, background: true, ...opts.apart } : opts.background ? { background: true } : {}) })); }
+    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.apart ? { newWindow: true, background: true, ...opts.apart } : opts.window ? { newWindow: true } : opts.background ? { background: true } : {}) })); }
     finally { setTimeout(() => { this.creating--; }, 200); }
     // This one is known: from no page.
     this.unsure.delete(targetId);
@@ -889,6 +893,14 @@ export class BrowserWindow {
     if (!opts.background && !opts.apart) this.activeTarget = targetId;
     if (url !== "about:blank") await this.cdp.send("Page.navigate", { url }, this.tabs.get(targetId)?.sessionId);
     return targetId;
+  }
+
+  /** Every page with what it was before in its tab, by the browser's windows. */
+  async pages(): Promise<Array<{ window: number; url: string; active: boolean; history: string[] }>> {
+    return Promise.all(this.listTabs().map(async t => {
+      const [at, h] = await Promise.all([this.cdp.send("Browser.getWindowForTarget", { targetId: t.targetId }, undefined, 3000).catch(() => null), this.cdp.send("Page.getNavigationHistory", {}, this.tabs.get(t.targetId)?.sessionId, 3000).catch(() => null)]);
+      return { window: at?.windowId ?? 0, url: h?.entries?.[h.currentIndex]?.url ?? t.url, active: t.active, history: (h?.entries ?? []).map((e: any) => String(e.url)) };
+    }));
   }
 
   async activate(targetId: string) {

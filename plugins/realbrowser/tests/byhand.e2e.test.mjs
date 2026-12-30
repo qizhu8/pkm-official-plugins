@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel } from "./support/kernel.mjs";
@@ -45,6 +45,8 @@ async function setup(t) {
   return { k, rb, id, mine, pid, agent, hits, scratch, folder, display, url: `http://127.0.0.1:${server.address().port}`, told: (...paths) => until(() => paths.every(p => hits.some(h => h.startsWith(`/told${p}`))) && hits.splice(0), `told: ${paths}`) };
 }
 
+// Each has a PKM and a browser of its own: they run side by side.
+describe("by hand only", { concurrency: true }, () => {
 test("a page sees the same in it as in the program started without PKM; with control it says so", options, async t => {
   const p = await setup(t);
   if (!p) return;
@@ -55,7 +57,7 @@ test("a page sees the same in it as in the program started without PKM; with con
   assert.deepEqual(await p.rb("open", { identity: p.id, url: site.look("mine") }), { byHand: true, identityId: p.id });
   assert.deepEqual(differs(without, await site.seen("mine")), { page: {}, frame: {} });
   const command = fs.readFileSync(`/proc/${p.pid()}/cmdline`, "utf8").replace(/\0/g, " ");
-  assert.doesNotMatch(command, /remote-debugging|enable-automation|extension|disable-|user-agent|--lang/, command);
+  assert.doesNotMatch(command, /remote-debugging|enable-automation|extension|disable-(?!background-mode)|user-agent|--lang/, command);
   await p.rb("control", { identity: p.id });
   await p.rb("view.navigate", { window: (await p.rb("state")).windows[0].windowId, url: site.look("controlled") });
   assert.deepEqual(differs(without, await site.seen("controlled")), { page: { webdriver: [false, true] }, frame: { webdriver: [false, true] } }, "that it can be controlled is not hidden, and it is all that differs");
@@ -157,4 +159,5 @@ test("it is his: it stays when this plugin is updated, and is known again", opti
   process.kill(pid, 0);
   await p.rb("close", { identity: p.id });
   assert.throws(() => process.kill(pid, 0));
+});
 });

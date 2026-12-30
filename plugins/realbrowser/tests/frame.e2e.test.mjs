@@ -209,3 +209,23 @@ test("the eye opens the three states by name: blind for this tab, and by hand on
   await p.shot("by-hand");
   await p.rb("close", { identity: p.id });
 });
+
+test("the eye's choices never depend on its worker: put to sleep, they are all there and PKM hears them; the eye is woken, not given up", options, async t => {
+  const p = await open(t);
+  if (!p) return;
+  // (PKM may wake it again at once: it is another one then.)
+  const asleep = async () => { const { targetId } = (await until(async () => (await p.eyes.targets()).filter(x => x.type === "service_worker" && x.url.includes(EXTENSION)), "the worker"))[0] ?? {}; if (targetId) { await p.eyes.send("Target.closeTarget", { targetId }); await until(async () => !(await p.eyes.targets()).some(x => x.targetId === targetId), "asleep"); } };
+  // (The page behind the eye in a tab of its own: without the worker a test cannot open it over the eye.)
+  const menu = async () => { const { targetId } = await p.eyes.send("Target.createTarget", { url: `chrome-extension://${EXTENSION}/menu.html`, background: true }); await until(() => p.eyes.evaluate(targetId, "document.querySelectorAll('button:not([hidden])').length === 3 && !!now"), "the three choices"); return { targetId, choose: what => p.eyes.evaluate(targetId, `document.querySelector("[data-what=${what}]").click(), 1`), close: () => p.eyes.send("Target.closeTarget", { targetId }).catch(() => {}) }; };
+  const hidden = async () => (await p.state()).tabs.find(x => x.targetId === p.tab).hidden;
+  await asleep();
+  const one = await menu(); await one.choose("blind"); await until(async () => await hidden(), "heard"); await one.close();
+  await asleep();
+  const two = await menu(); await two.choose("help"); await until(async () => !await hidden(), "heard again"); await two.close();
+  await shows(p, [NONE]);
+  assert.deepEqual((await p.state()).label.shown, { in: "frame" }, "the eye is still there");
+  // PKM does not answer: it says so, in words, and the choices stay.
+  const host = pluginHost(p.k), three = await menu();
+  process.kill(host, "SIGSTOP");
+  try { await three.choose("blind"); await until(() => p.eyes.evaluate(three.targetId, "/PKM does not answer/.test(document.getElementById('said').textContent) && !document.querySelector('button').disabled"), "said"); } finally { process.kill(host, "SIGCONT"); }
+});
