@@ -1,5 +1,5 @@
-//! What the self-test draws: four pictures, computed from a number, another one each time. Basic shapes; a cube, a cylinder and a sphere at a random
-//! angle in a random light, with hidden edges dashed and shade as hatching; an apple and a cup; and a signature with a pen that slows down and lifts.
+//! What the self-test draws by itself: three pictures, computed from a number, another one each time. Basic shapes; a cube, a cylinder and a sphere at a random
+//! angle in a random light, with hidden edges dashed and shade as hatching; and a signature with a pen that slows down and lifts.
 //! A picture is a list of strokes: what is drawn without letting go.
 
 use super::{Point, Rect};
@@ -242,45 +242,6 @@ fn solids(s: &mut Sheet, cell: impl Fn(usize) -> (P2, f64), dice: &mut Dice) {
     s.hatch(bounds(&shade), 0.12, 8.0, &|p| within(&shade, p) && !within(&ball, p));
 }
 
-fn still(s: &mut Sheet, r: Rect, dice: &mut Dice) {
-    let k = (r.width as f64 / 2.6).min(r.height as f64) * 0.44;
-    let c = (r.x as f64 + r.width as f64 / 2.0, r.y as f64 + r.height as f64 * 0.56);
-    let left = dice.unit() < 0.5;
-    let light = unit((if left { -1.0 } else { 1.0 } * dice.from(0.5, 1.0), -dice.from(0.6, 1.0), 0.6));
-    let (a, m) = ((c.0 - k * 1.05, c.1 + k * 0.12), (c.0 + k * 0.85, c.1 - k * 0.08));
-    // The apple: round, with a dent where the stem is.
-    let apple = ring(|t| { let q = 0.8 + 0.06 * (2.0 * t).cos() - 0.26 * (-((t + PI / 2.0) / 0.38).powi(2)).exp() - 0.07 * (-((t - PI / 2.0) / 0.3).powi(2)).exp(); (a.0 + t.cos() * q * k, a.1 + t.sin() * q * k * 0.94) }, -PI * 1.5, PI * 0.5);
-    s.line(&apple);
-    s.line(&[(a.0 - k * 0.16, a.1 - k * 0.52), (a.0, a.1 - k * 0.44), (a.0 + k * 0.17, a.1 - k * 0.53)]);
-    s.line(&ring(|t| (a.0 + k * 0.16 * t * t, a.1 - k * (0.46 + 0.5 * t)), 0.0, 1.0));
-    // The cup: its mouth, its sides that come together below, a handle.
-    let mouth = |t: f64| (m.0 + t.cos() * k * 0.62, m.1 - k * 0.55 + t.sin() * k * 0.17);
-    s.line(&ring(mouth, 0.0, TAU));
-    s.line(&ring(|t| (m.0 + t.cos() * k * 0.53, m.1 - k * 0.54 + t.sin() * k * 0.11), 0.0, TAU));
-    let side = |u: f64| (0.62 - 0.17 * u * u, -0.55 + 1.35 * u);
-    let mut cup: Vec<P2> = (0..=20).map(|i| side(i as f64 / 20.0)).map(|(x, y)| (m.0 - x * k, m.1 + y * k)).collect();
-    cup.extend((0..=20).map(|i| { let t = PI - i as f64 / 20.0 * PI; (m.0 + t.cos() * 0.45 * k, m.1 + 0.8 * k + t.sin() * 0.12 * k) }));
-    cup.extend((0..=20).rev().map(|i| side(i as f64 / 20.0)).map(|(x, y)| (m.0 + x * k, m.1 + y * k)));
-    s.line(&cup);
-    for (w, h) in [(0.42, 0.36), (0.29, 0.23)] {
-        s.line(&ring(|t| (m.0 + k * 0.56 + t.cos() * w * k, m.1 + k * 0.05 + t.sin() * h * k), -PI * 0.52, PI * 0.56));
-    }
-    // Shade: lines one way where it is dim, and across them where it is dark.
-    let round = |p: P2, o: P2, rx: f64, ry: f64| { let (x, y) = ((p.0 - o.0) / rx, (p.1 - o.1) / ry); let z = (1.0 - x * x - y * y).max(0.0).sqrt(); dot((x, y, z), light) };
-    let bent = |p: P2| { let x = ((p.0 - m.0) / (k * 0.62)).clamp(-1.0, 1.0); dot((x, 0.0, (1.0 - x * x).sqrt()), light) };
-    s.hatch(bounds(&apple), -0.8, 11.0, &|p| within(&apple, p) && round(p, a, k * 0.86, k * 0.82) < 0.42);
-    s.hatch(bounds(&apple), 0.7, 11.0, &|p| within(&apple, p) && round(p, a, k * 0.86, k * 0.82) < 0.02);
-    let on_cup = |p: P2| within(&cup, p) && { let (x, y) = ((p.0 - m.0) / (k * 0.62), (p.1 - m.1 + k * 0.55) / (k * 0.17)); x * x + y * y > 1.0 };
-    s.hatch(bounds(&cup), PI / 2.0, 11.0, &|p| on_cup(p) && bent(p) < 0.5);
-    s.hatch(bounds(&cup), 0.5, 12.0, &|p| on_cup(p) && bent(p) < 0.12);
-    // On the table, away from the light.
-    let away = if light.0 < 0.0 { 1.0 } else { -1.0 };
-    for (o, w) in [((a.0 + away * k * 0.45, a.1 + k * 0.74), 0.95), ((m.0 + away * k * 0.4, m.1 + k * 0.86), 0.85)] {
-        let shade = ring(|t| (o.0 + t.cos() * w * k, o.1 + t.sin() * 0.13 * k), 0.0, TAU);
-        s.hatch(bounds(&shade), 0.0, 8.0, &|p| within(&shade, p) && !within(&apple, p) && !within(&cup, p));
-    }
-}
-
 /// PKM by hand: slower in the bends, and the pen is lifted between the letters.
 fn signature(s: &mut Sheet, r: Rect, dice: &mut Dice) {
     let (slant, h) = (dice.from(0.12, 0.42), (r.height as f64 * 0.5).min(r.width as f64 * 0.24));
@@ -319,14 +280,13 @@ fn signature(s: &mut Sheet, r: Rect, dice: &mut Dice) {
     }
 }
 
-/// `kind`: basic, signature, solids or still.
+/// `kind`: basic, signature or solids.
 pub fn drawing(kind: &str, seed: u64, r: Rect) -> Vec<Stroke> {
     let (mut s, mut dice) = (Sheet(Vec::new(), (r.height as f64 / 620.0).clamp(0.7, 2.5)), Dice::new(seed.wrapping_mul(7).wrapping_add(kind.len() as u64)));
     let cells = |n: usize| move |i: usize| { let w = r.width as f64 / n as f64; ((r.x as f64 + w * (i as f64 + 0.5), r.y as f64 + r.height as f64 / 2.0), (w.min(r.height as f64)) * 0.42) };
     match kind {
         "basic" => basic(&mut s, cells(4), &mut dice),
         "solids" => solids(&mut s, cells(3), &mut dice),
-        "still" => still(&mut s, r, &mut dice),
         _ => signature(&mut s, r, &mut dice),
     }
     // Never outside of the paper.
@@ -341,9 +301,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_pictures_another_one_for_each_number_and_the_same_one_again() {
+    fn three_pictures_another_one_for_each_number_and_the_same_one_again() {
         let r = Rect { x: 10, y: 20, width: 1200, height: 620 };
-        for (kind, least, most) in [("basic", 200, 1200), ("signature", 200, 1200), ("solids", 1000, 8000), ("still", 1500, 4000)] {
+        for (kind, least, most) in [("basic", 200, 1200), ("signature", 200, 1200), ("solids", 1000, 8000)] {
             for seed in [1, 48213, 777] {
                 let d = drawing(kind, seed, r);
                 let n: usize = d.iter().map(|s| s.points.len()).sum();
@@ -355,7 +315,7 @@ mod tests {
         }
         // For looking at them: PKM_DRAWINGS=folder cargo test drawings
         if let Ok(to) = std::env::var("PKM_DRAWINGS") {
-            for (kind, seed) in ["basic", "signature", "solids", "still"].iter().flat_map(|k| [1u64, 48213].map(|s| (*k, s))) {
+            for (kind, seed) in ["basic", "signature", "solids"].iter().flat_map(|k| [1u64, 48213].map(|s| (*k, s))) {
                 let lines: String = drawing(kind, seed, r).iter().map(|s| format!("<polyline points='{}'/>", s.points.iter().map(|p| format!("{},{}", p.x, p.y)).collect::<Vec<_>>().join(" "))).collect();
                 std::fs::write(format!("{to}/{kind}-{seed}.svg"), format!("<svg xmlns='http://www.w3.org/2000/svg' width='1220' height='660' fill='none' stroke='#105ac0'><rect width='1220' height='660' fill='white'/>{lines}</svg>")).unwrap();
             }

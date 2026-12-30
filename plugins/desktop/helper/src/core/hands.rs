@@ -211,7 +211,7 @@ impl Test<'_> {
         with.iter().fold(self.words[k].as_str().unwrap_or("{n} / {of}").to_string(), |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
     }
     fn seconds(&self, id: &str) -> f64 {
-        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 7.0, "slow" => 3.0, "clicks" => 5.0, "pops" => 13.0, "packet" => 7.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
+        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 15.0, "slow" => 3.0, "clicks" => 5.0, "pops" => 13.0, "packet" => 7.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
     }
     /// The next one begins: `at` of `all`.
     fn begins(&mut self, all: &[&str], at: usize) -> Is<()> {
@@ -221,7 +221,8 @@ impl Test<'_> {
         let sum = |ids: &[&str]| ids.iter().map(|i| self.seconds(i)).sum::<f64>();
         let (whole, before) = (sum(all).max(0.1), sum(&all[..at]));
         let hand = matches!(id, "mouse" | "esc");
-        let state = json!({ "title": title, "line": self.word("what", id), "done": self.done, "from": before / whole, "to": (before + self.seconds(id)) / whole, "seconds": self.seconds(id), "left": whole - before,
+        // The photo and its drawing need all of the width.
+        let state = json!({ "wide": id == "still", "title": title, "line": self.word("what", id), "done": self.done, "from": before / whole, "to": (before + self.seconds(id)) / whole, "seconds": self.seconds(id), "left": whole - before,
             "huge": hand.then(|| self.word("what", id)), "count": hand.then_some(self.asks) });
         self.target.show(&state).map_err(End::Broken)
     }
@@ -652,7 +653,17 @@ impl Test<'_> {
             self.begins(&ids, n)?;
             let from = std::time::Instant::now();
             match *id {
-                "basic" | "signature" | "solids" | "still" => {
+                "still" => {
+                    let mut r = self.draws_photo()?;
+                    let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+                    // The hand drew what was planned, and that is like the photo: anyone knows cup and apple again.
+                    let fine = n("outlines") >= 99.0 && n("planned") >= 97.0 && n("lines") >= 70.0 && n("bright") >= 80.0;
+                    self.ends(id, fine, format!("{} % · {} s", n("lines").min(n("bright")), r["seconds"]));
+                    self.pictures.push(json!({ "kind": id, "size": r["size"] }));
+                    (r["name"], r["ok"]) = (json!(id), json!(fine));
+                    out["drawings"].as_array_mut().expect("a list").push(r);
+                }
+                "basic" | "signature" | "solids" => {
                     // Every stroke pressed and released, and no point more than a pixel beside it. A merged one that leaves the line where it is is no fault.
                     let off = |r: &Value| r["strokes"] != r["arrived"] || r["largest"].as_f64().is_none_or(|l| l > 1.0);
                     if self.limits && out["path"].is_null() {
@@ -801,7 +812,7 @@ impl Test<'_> {
         });
         let line = if !bad.is_empty() { bad.join(" ") } else if let (Some(l), true) = (limit, out["done"] == true) { l } else if merged > 0 && out["done"] == true { self.fill("merged", &[("n", merged.to_string())]) } else { String::new() };
         let list: Vec<String> = self.done.iter().map(|d| format!("{} {}: {}", if d[0] == true { "✓" } else { "✗" }, d[1].as_str().unwrap_or(""), d[2].as_str().unwrap_or(""))).collect();
-        let _ = self.target.show(&json!({ "title": title, "line": line, "done": self.done, "end": true, "from": 1.0, "to": 1.0, "seconds": 0, "left": 0, "buttons": self.words["buttons"], "pictures": self.pictures, "number": self.fill("number", &[("n", self.seed.to_string())]),
+        let _ = self.target.show(&json!({ "title": title, "line": line, "done": self.done, "end": true, "from": 1.0, "to": 1.0, "seconds": 0, "left": 0, "buttons": self.words["buttons"], "own": if self.pictures.iter().any(|p| p["kind"] == "still") { self.words["own"].clone() } else { Value::Null }, "pictures": self.pictures, "number": self.fill("number", &[("n", self.seed.to_string())]),
             "copy": format!("{title}\n{}\n\n{out}", list.join("\n")) }));
     }
 }
@@ -910,11 +921,13 @@ mod tests {
     }
 
     #[test]
-    fn all_four_drawings_arrive_line_by_line() {
-        let r = test(&mut SimDesktop::scene(), &json!({ "everything": true }));
+    fn all_drawings_arrive_line_by_line_and_the_photo_is_sketched_beside_itself() {
+        let (r, shown) = tests(&mut SimDesktop::scene(), &json!({ "everything": true, "own": "Take one yourself" }));
         let d = r["drawings"].as_array().unwrap();
-        assert_eq!(d.len(), 4);
-        assert!(d.iter().all(|s| s["lost"] == 0 && s["largest"] == 0.0 && s["strokes"] == s["arrived"]), "{d:?}");
+        assert_eq!(d.iter().map(|d| d["name"].as_str().unwrap()).collect::<Vec<_>>(), ["basic", "signature", "solids", "still"]);
+        assert!(d[3]["ok"] == true && d[3]["planned"].as_f64() == Some(100.0) && d[3]["bright"].as_f64() > Some(80.0) && d[3]["lines"].as_f64() > Some(80.0) && d[3]["seconds"].as_f64() <= Some(25.5), "{}", d[3]);
+        assert!(shown.iter().any(|s| s["wide"] == true && s["title"].is_string()) && shown.last().unwrap()["own"] == "Take one yourself");
+        assert!(d[..3].iter().all(|s| s["lost"] == 0 && s["largest"] == 0.0 && s["strokes"] == s["arrived"]), "{d:?}");
     }
 
     #[test]
