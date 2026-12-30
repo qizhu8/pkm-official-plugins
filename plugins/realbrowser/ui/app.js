@@ -232,6 +232,7 @@
     renderAgentBar(i, w);
     renderStart(i, w);
     renderLive(i, w);
+    renderAnswer(i);
     renderLocation(i);
     renderChecks(i, w);
     renderAudio(i);
@@ -356,9 +357,20 @@
     call("identities.program", { id: i.id, program: p.id, reopen: !!w }).then(refresh, fail);
   }
 
+  function renderAnswer(i) {
+    const box = $("cookieAnswer"), shown = `${i.id} ${i.cookieAnswer ?? "ask"} ${document.documentElement.lang}`;
+    if (box.dataset.shown === shown) return;
+    box.dataset.shown = shown;
+    box.replaceChildren(...["ask", "necessary", "all"].map(v => option(v, t(`rb.answer.${v}`), i.cookieAnswer ?? "ask")));
+    box.onchange = () => call("identities.update", { id: i.id, cookieAnswer: box.value }).then(() => { PKM.toast(t("rb.saved")); return refresh(); }, fail);
+  }
   function renderLocation(i) {
+    // What he is filling in stays when something else of this browser changes.
+    const e = i.emulation, form = $("country"), shown = JSON.stringify([i.id, e, i.proxyLabel, !!i.proxy?.hasPassword, i.lastCheck, document.documentElement.lang]);
+    if (form.dataset.shown === shown) return;
+    form.dataset.shown = "";
     if (document.activeElement?.closest?.('[data-part="privacy"]')) { formsBehind = true; return; }
-    const e = i.emulation;
+    form.dataset.shown = shown;
     $("proxyUrl").value = i.proxyLabel ?? "";
     $("proxyPassword").value = "";
     $("proxyPassword").placeholder = i.proxy?.hasPassword ? t("rb.proxy.passwordSet") : t("rb.proxy.password");
@@ -1018,7 +1030,7 @@
   const button = (iconName, label, run, extra = "") => el("button", { type: "button", className: `pkm-btn ${extra}`.trim(), onclick: run }, el("span", { className: `codicon codicon-${iconName}` }), el("span", { textContent: label }));
   const noWindow = () => el("p", { className: "pkm-empty", textContent: t("rb.in.needsWindow") });
 
-  const OPS = ["navigate", "act", "tab", "snapshot", "read", "wait", "upload", "downloads", "cookies_get", "cookies_set", "open_window", "close_window", "bookmarks", "web_search", "read_pages", "takeover",
+  const OPS = ["navigate", "act", "tab", "snapshot", "read", "wait", "upload", "downloads", "cookies_get", "cookies_set", "open_window", "close_window", "bookmarks", "web_search", "read_pages", "takeover", "cookies.answered", "cookies.answer",
     "audio_capture", "audio_inject", "audio_say", "credential_fill", "site", "cookies.reveal", "cookies.copy", "cookies.add", "cookies.edit", "cookies.delete", "cookies.export",
     "cookies.import", "site.clear", "storage.clear", "storage.reveal", "history.clear", "network.export", "permission", "bookmarks.export", "bookmarks.import", "grant", "revoke",
     "window.open", "window.closed", "window.restarted", "handoff", "identity.burned"];

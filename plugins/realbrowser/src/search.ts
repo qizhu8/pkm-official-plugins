@@ -1,9 +1,10 @@
 /**
  * Web search for agents (`web_search`, `read_pages`) in a browser the user sees: one search tab that is used again, the query typed
  * where he can read it, at a person's pace and with a limit per hour. It says which browser it is and hides nothing. A check for
- * people, a consent page or a refusal ends it: he is told (attend.ts), PKM neither answers it nor tries another way. Reading only:
+ * people, a refusal or a cookie question he gave no standing answer to (consent.ts) ends it: he is told (attend.ts), PKM tries no other way. Reading only:
  * nothing is filled in, sent or bought on the pages. Queries are kept nowhere but in the browser's own history.
  */
+import type { Answered } from "./consent.js";
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import { asPkm } from "./acting.js";
 import type { Need, Takeover } from "./attend.js";
@@ -30,6 +31,11 @@ export interface SearchHost {
   driver(w: BrowserWindow, tab: string): Driver;
   handoff(w: BrowserWindow, tab: string, kind: Need, words: string, from: string, other?: { id: string; name: string }): Promise<Takeover>;
   waiting(w: BrowserWindow, tab: string): Takeover | null;
+  /** His standing answer to cookie questions: whether he gave one, and carried out in this tab (null: nothing was asked). */
+  answers(w: BrowserWindow): boolean;
+  cookies(w: BrowserWindow, tab: string): Promise<Answered | null>;
+  /** Offered once, in one line. */
+  offerCookies(w: BrowserWindow): Promise<void>;
   /** For a site no search found: null, or what to answer (the user is asked). */
   site(w: BrowserWindow, call: CallInfo, url: string, approval?: string): Promise<object | null>;
   siteAllowed(identity: string, host: string): boolean;
@@ -155,7 +161,9 @@ export class Search {
     const his = () => { if (place.taken) { place.touch.end(); void place.marks.close(); if (this.tab === place) this.tab = null; throw fail("SEARCH_TAKEN", "the user is using the search tab; PKM let go of it. The next search gets a tab of its own"); } };
     const stop = async () => {
       his();
-      const s = await this.page(d, tab, stopsHere);
+      let s = await this.page(d, tab, stopsHere);
+      // A cookie question he answered once for all.
+      if (s?.kind === "consent" && this.host.answers(w) && (await this.host.cookies(w, tab))?.closed) s = await this.page(d, tab, stopsHere);
       if (!s) return;
       const next = id === "own" ? null : (["bing", "duckduckgo", "google"] as const).find(x => x !== id)!;
       throw new Stopped(await this.host.handoff(w, tab, s.kind === "blocked" ? "check" : s.kind, s.words, actor, next ? { id: next, name: ENGINES[next].name } : undefined));
@@ -253,14 +261,17 @@ export class Search {
       // Until its words no longer change, or something stands in front of them.
       let page = null as PageRead | null;
       const read = async () => { for (let size = -1; Date.now() < end; await wait(300)) { page = await this.page(d, tab, readPage, max); if (page.ready && page.text.length === size && (size > 0 || await this.page(d, tab, stopsHere))) break; size = page.text.length; if (Date.now() > end - PAGE_MS + 6000 && size > 200) break; } };
-      await read();
+      // Looked for while the page is read: most have none, and lose no time by it.
+      const [, cookies] = await Promise.all([read(), this.host.answers(w) ? this.host.cookies(w, tab).catch(error => { if (["ACCESS_ENDED", "TAB_HIDDEN", "NO_WINDOW", "SEARCH_TAKEN"].includes(error.code)) throw error; return null; }) : null]), told = cookies ? { cookies } : {};
+      if (cookies?.closed) await read();
       let s = await this.page(d, tab, stopsHere);
+      if (s?.kind === "consent" && !this.host.answers(w)) void this.host.offerCookies(w).catch(() => undefined);
       // Some sites look at a browser for a few seconds and then let it in by themselves. More than waiting is the user's.
       if (s?.kind === "check") { for (const till = Date.now() + 5000; s?.kind === "check" && Date.now() < till; ) { await wait(500); s = await this.page(d, tab, stopsHere); } if (!s) await read(); }
       const readAt = new Date().toISOString();
-      if (s && !(s.kind === "consent" && page && (page.products.length || page.text.length > 1500))) return { url, status: s.kind, readAt, words: s.words, hint: "only the user can do this. Open the page with open_window or tab if it is worth asking them, or read another one" };
+      if (s && !(s.kind === "consent" && page && (page.products.length || page.text.length > 1500))) return { url, status: s.kind, readAt, words: s.words, ...told, hint: "only the user can do this. Open the page with open_window or tab if it is worth asking them, or read another one" + (s.kind === "consent" && !this.host.answers(w) ? ". (The user can let PKM answer cookie questions: My browser › Privacy)" : "") };
       const { ready: _r, url: real, cut, ...rest } = page!;
-      return { url, ...(real !== url ? { finalUrl: real } : {}), status: status >= 400 ? "failed" : "ok", ...(status >= 400 ? { error: `the site answers ${status}` } : {}), readAt, ...rest, ...(cut ? { cut } : {}) };
+      return { url, ...(real !== url ? { finalUrl: real } : {}), status: status >= 400 ? "failed" : "ok", ...told, ...(status >= 400 ? { error: `the site answers ${status}` } : {}), readAt, ...rest, ...(cut ? { cut } : {}) };
     } finally {
       off();
       w.release("Page", `read:${tab}`);

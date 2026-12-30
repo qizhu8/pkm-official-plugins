@@ -125,6 +125,23 @@ your own can (free, about five minutes; Cloudflare's dummy keys always pass or a
 5. Copy the **site key** (it begins with `0x`). It is public. Leave the secret key where it is: it is not needed.
 6. `node plugins/realbrowser/tests/perf/own-check.mjs <site key>`, and open `http://localhost:8787` in each browser you want to compare.
 
+## Cookie questions, answered once for all
+
+*My browser › Privacy › Cookie questions*: **Ask me** (the default, nothing is pressed), **Only necessary** or **Allow all**, for each browser. It is the user's own answer, given in
+advance; he sees it and changes it at any time, no agent can. For the browser PKM made for searching it is offered once, in one line in Needs You. (`identity.cookieAnswer`,
+`src/consent.ts`, `src/consentpage.ts`.)
+
+- **Where**: in pages that agents open or work in (`read_pages`, `web_search`, `tab`, `open_window`, `navigate`, `act`). Never in pages he opens himself, never by hand only.
+- **How**, without a model: consent tools by their official functions where they are there (OneTrust, Cookiebot, Didomi, Usercentrics) or by their own buttons (also Sourcepoint, TrustArc, Quantcast Choice,
+  CookieYes, iubenda, Klaro, Osano, Complianz, consentmanager, Google); else by the button's whole words in PKM's languages. In frames of other sites and in open shadow roots. A dialog that only offers yes or
+  *Settings*: the settings are opened, what can be switched off is, and that is saved.
+- **Only in a cookie dialog.** Not pressed: terms, age, newsletter, orders, permissions, and any button that names a price, a subscription or a sign-in. When a dialog asks for cookies and something else in
+  one breath, or has no such answer (a mere *Got it* with "only necessary"; pay or accept), nothing is pressed and it is his: `answered: null` with `why`.
+- **Afterwards it is looked whether the dialog is gone.** The result says it: `cookies: { answered, by, pressed?, closed }`. PKM's own list says that a question was answered, not on which page.
+
+Tested on pages of our own, built after the tools' documentation; the real tools were not loaded, and sites change them. Of 100 such pages 82 needed his click; with "only necessary" 6 do, with "allow all" 5
+(`tests/perf/consent-clicks.mjs`), for half a second more a page.
+
 ## Privileges and trust
 
 `privileges: ["process", "unconfined", "approvals"]`. The browser is *you* browsing, not a plugin fetching: it must
@@ -266,7 +283,7 @@ browser's name, `realbrowser.navigate` on the host or site, `realbrowser.upload`
 kept here; `pkm.permission.changed` stops running calls. `ACCESS_REQUIRED` names the missing `line`. With an older PKM only the grants here count.
 **Web search** (`web_search`, `read_pages`; `src/search.ts`, `src/engines.ts`, `src/resultspage.ts`): a visible browser, one tab, a person's pace, a limit
 per hour. The engine is the user's choice (DuckDuckGo, Bing, Google, or an own address with `{query}`). **Some engines do not want automatic queries in their
-terms: the user decides whether to use them.** Nothing hides what the browser is. A check for people, a consent page or a sign-in ends the search and is
+terms: the user decides whether to use them.** Nothing hides what the browser is. A check for people, a sign-in, or a cookie question without a standing answer (above) ends the search and is
 the user's (`src/attend.ts`); no other engine is tried unless he says so. (Tried by hand in December 2026, from a server: DuckDuckGo and Bing answered; Google showed its check at the first query.) Results are read by structure (a linked heading, an address, some words), then by links with the
 words around them; a page that cannot be read is the error `RESULTS_NOT_READABLE`, never an empty list. The one yes is `realbrowser.search` on `web`: any query,
 and pages on hosts a search found. Another host asks (an address can carry something out); addresses of this computer and its network are refused.

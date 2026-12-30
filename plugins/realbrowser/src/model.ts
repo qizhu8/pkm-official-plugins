@@ -67,6 +67,8 @@ export interface Identity {
   permissions?: SitePermissionChoice[];
   /** Show the bookmarks bar under the address field (default true). */
   bookmarksBar?: boolean;
+  /** His standing answer to cookie questions in pages that agents open or work in; missing: he is asked (consent.ts). */
+  cookieAnswer?: "necessary" | "all";
   /** Last proxy check: exit IP and its country. */
   lastCheck?: { ok: boolean; ip?: string; country?: string; at: number; error?: string };
 }

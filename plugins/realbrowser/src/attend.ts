@@ -30,7 +30,7 @@ const siteOf = (url: string) => { try { return new URL(url).host.replace(/^www\.
 
 const WORDS: Record<Need, (site: string, reason: string, hand: boolean) => [string, string]> = {
   check: (s, _r, hand) => [`${s} wants to know that a person is here. Do it yourself${hand ? ", or continue by hand only" : ""}.`, `${s} 想确认操作的是真人。请您自己完成${hand ? "，或者改为只用手操作" : ""}。`],
-  consent: s => [`Choose what ${s} may do with cookies. PKM does not answer that for you.`, `请选择 ${s} 的 Cookie 设置，PKM 不会替你决定。`],
+  consent: s => [`Choose what ${s} may do with cookies. PKM can do that for you from now on: My browser › Privacy.`, `请选择 ${s} 的 Cookie 设置。以后可以让 PKM 代劳：我的浏览器 › 隐私。`],
   login: s => [`Sign in on ${s}.`, `请登录 ${s}。`],
   mfa: s => [`Enter the code or confirm the sign-in on ${s}.`, `请在 ${s} 输入验证码或确认登录。`],
   payment: s => [`${s} asks for a payment. Look at it and pay yourself, or close it.`, `${s} 要求付款。请自行查看并付款，或关闭页面。`],

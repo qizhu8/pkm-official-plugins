@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PKM",
   "description": "Shows whether a PKM agent uses this browser, and hides a tab from agents. It cannot read pages.",
-  "version": "1.2",
+  "version": "1.3",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvkWo1tM5blp7x/qytG0HFU0/88HgWqMtMK6UvvGCZXK82M4xhbsz1o4yDW/e9ziFBYeZewtEuLvKaK0jdmTWJdvpcGDy7DEK8Ihj11dHA9kymIMEchQrwPR0WpHf3GXW6qjixNtv3tygPa0c/9sDu4zLM7nwn60Rh7mBGw8dGt7Qo+cvZOmlTdcqFiZSUUobEHON/B/VdMxBvZfMKKGVulc30HMW6MIkEP0MkqBaEhFcoJTi94CVEF5MeOvYSRHVPSTfu6ECyGC4jJ/qvDlL4EWIkiwjhcNw6/jMPJqLjHBis2SJIj3bbIhuzspIjPLQB2hcLrGhPE/5tpwTqEEqUQIDAQAB",
   "icons": { "16": "eye16.png", "48": "eye48.png" },
   "permissions": [

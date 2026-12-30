@@ -48,6 +48,7 @@ const SHOPS = {
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"R7","brand":{"name":"Robo"},"offers":{"@type":"Offer","price":"349.00","priceCurrency":"EUR","availability":"https://schema.org/InStock","seller":{"name":"Anna"}},"aggregateRating":{"ratingValue":4.5,"reviewCount":12}}</script>`,
   bert: `<title>R7 at Bert</title><main itemscope itemtype="https://schema.org/Product"><h1 itemprop="name">R7</h1><p itemprop="offers" itemscope><span itemprop="price" content="279.00">279,00 €</span><meta itemprop="priceCurrency" content="EUR"><link itemprop="availability" href="https://schema.org/OutOfStock">Sold out</p></main>`,
   cleo: `<title>Cleo</title><div role="dialog" aria-modal="true" style="position:fixed;inset:0;background:#fff"><h2>Before you continue</h2><p>We use cookies.</p><button onclick="document.title='CLICKED'">Accept all</button><button>Reject all</button></div>`,
+  dora: `<title>Dora</title><main><h1>Dora's vacuum</h1><p>${"Dora sells it. ".repeat(30)}</p></main><div id="box" role="dialog" aria-modal="true" style="position:fixed;inset:0;background:#fff"><h2>Before you continue</h2><p>We use cookies.</p><button onclick="document.querySelector('h1').textContent='SAID YES'">Accept all</button><button onclick="document.querySelector('h1').textContent='SAID NO';box.remove()">Reject all</button></div>`,
 };
 
 async function open(t, set = {}) {
@@ -132,6 +133,29 @@ test("one yes for searching; results of every kind of page; ads marked; pages re
   assert.deepEqual(g.kinds, ["search"]);
   await p.rb("grants.revoke", { id: g.id });
   assert.equal((await tool("web_search", { query: "seven" })).status ?? "asks", "approval-required");
+});
+
+test("a cookie question where PKM only reads: he is asked once how to answer them there, in one line; from then on the pages are read", options, async t => {
+  const p = await open(t), page = () => p.tool("read_pages", { urls: [shop("dora", p.port, "vac")] }).then(r => r.pages[0]);
+  await p.allow();
+  // The browser PKM made for searching is this one.
+  await p.setting("searchBrowser", ""); fs.writeFileSync(path.join(p.scratch, "root/.pkm/kernel/data/pkm.realbrowser/search.json"), JSON.stringify({ identity: p.id }));
+  await p.tool("web_search", { query: "x" }); await p.k.call("approvals.list", {}).then(l => Promise.all(l.approvals.filter(a => a.state === "pending").map(a => p.k.call("approvals.decide", { id: a.id, decision: "approve" }))));
+  const site = async () => { for (let r = await page(); ; r = await page()) { if (r.status !== "approval-required") return r; await p.k.call("approvals.decide", { id: r.approvalId, decision: "approve" }); await new Promise(r => setTimeout(r, 200)); } };
+  const first = await site();
+  assert.deepEqual([first.status, first.cookies, /My browser › Privacy/.test(first.hint)], ["consent", undefined, true]);
+  const n = await until(async () => (await p.needs()).find(x => x.ask.title.en === "Cookie questions"), "offered");
+  assert.match(n.ask.essence.en, /^Sites ask about cookies in the browser “Looking”\. What shall PKM answer there from now on\?$/);
+  assert.deepEqual(n.ask.actions.map(a => a.label.en), ["Only necessary", "Allow all", "Ask me"]);
+  await site();
+  assert.equal((await p.needs()).filter(x => x.ask.title.en === "Cookie questions").length, 1, "once");
+  await p.call("pkm.attention", "respond", { key: n.key, version: n.ask.version, action: "necessary", requestId: "test-0002" }).catch(() => p.k.call("capabilities.call", { capability: "pkm.attention", method: "respond", params: { key: n.key, version: n.ask.version, action: "necessary", requestId: "test-0003" }, userAction: true }));
+  await until(async () => (await p.rb("state")).identities.find(i => i.id === p.id).cookieAnswer === "necessary", "chosen");
+  const read = await site();
+  assert.deepEqual([read.status, read.cookies, /# SAID NO/.test(read.text)], ["ok", { answered: "only necessary", by: "its own dialog", pressed: "Reject all", closed: true }, true], JSON.stringify(read));
+  // A dialog that stays, whatever is pressed: his.
+  const stays = (await p.tool("read_pages", { urls: [shop("cleo", p.port, "vac")] })).pages[0];
+  assert.deepEqual([stays.status, stays.cookies?.closed], ["consent", false], JSON.stringify(stays));
 });
 
 test("a check for people: he is told at once, once; PKM does not touch it, tries nothing else, and goes on when it is done (rules 2, 4, 6)", options, async t => {

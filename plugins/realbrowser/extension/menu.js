@@ -20,7 +20,6 @@ void ask().catch(() => {}); setTimeout(() => void look().catch(() => {}), 300);
 
 for (const b of buttons) b.onclick = async () => {
   const what = b.dataset.what, n = ++count;
-  if (what === now) { close(); return; }
   for (const x of buttons) x.disabled = true;
   tell(what === "hand" ? words.busy : "");
   const id = await active;

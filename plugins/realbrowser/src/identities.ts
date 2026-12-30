@@ -111,6 +111,7 @@ export class IdentityStore {
       burn: !!spec.burn, proxy: spec.proxy ? { ...spec.proxy, hasPassword: !!spec.proxy.hasPassword } : null, emulation: { ...(spec.emulation ?? {}) },
       audio: { ...DEFAULT_AUDIO, ...(spec.audio ?? {}) }, engine: spec.engine ?? "bundled", ...(spec.systemBrowser ? { systemBrowser: spec.systemBrowser } : {}),
       ...(spec.program ? { program: spec.program } : {}), ...(spec.profileOf ? { profileOf: spec.profileOf } : {}),
+      ...(spec.cookieAnswer === "necessary" || spec.cookieAnswer === "all" ? { cookieAnswer: spec.cookieAnswer } : {}),
     };
     fs.mkdirSync(this.profileDir(identity.id), { recursive: true, mode: 0o700 });
     this.write(identity);
@@ -130,6 +131,7 @@ export class IdentityStore {
       ...(patch.engine !== undefined ? { engine: patch.engine } : {}),
       ...(patch.permissions !== undefined ? { permissions: patch.permissions.map(({ origin, name, setting }) => ({ origin, name, setting })) } : {}),
       ...(patch.bookmarksBar !== undefined ? { bookmarksBar: patch.bookmarksBar } : {}),
+      ...("cookieAnswer" in patch ? { cookieAnswer: patch.cookieAnswer === "necessary" || patch.cookieAnswer === "all" ? patch.cookieAnswer : undefined } : {}),
       ...(patch.systemBrowser !== undefined ? { systemBrowser: patch.systemBrowser } : {}),
       ...(patch.program !== undefined ? { program: patch.program } : {}),
       ...(patch.profileOf !== undefined ? { profileOf: patch.profileOf } : {}),

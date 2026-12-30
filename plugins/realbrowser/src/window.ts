@@ -628,6 +628,8 @@ export class BrowserWindow {
       if (this.guardWorker && (type === "service_worker" || type === "shared_worker")) work.push(this.guardWorker(sessionId));
       const children = this.childAttach(type);
       if (children) work.push(send("Target.setAutoAttach", children));
+      // (A frame in a frame, while somebody works in them.)
+      else if (type === "iframe" && this.framesFor.has(this.rootOf(this.attached.get(sessionId)!) ?? "")) work.push(send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: "iframe" }, { exclude: true }] }));
       const kind = type === "page" ? "page" : type === "iframe" ? "iframe" : "worker";
       work.push(...targetCommands(this.identity.emulation, this.engineUserAgent, kind).map(([m, params]) => send(m, params)));
       if ((type === "page" || type === "iframe") && this.options.tabCapture) {
@@ -685,6 +687,17 @@ export class BrowserWindow {
       }
     }
     return { seconds: Math.round(seconds * 100) / 100, ...state };
+  }
+
+  /** The page's session and those of its frames of other sites, as far as they are attached. */
+  frameSessions(tab: string): string[] { const top = this.sessionOf(tab).sessionId; return [top, ...[...this.attached.values()].filter(a => a.type === "iframe" && this.rootOf(a) === top).map(a => a.sessionId)]; }
+  private framesFor = new Map<string, number>();
+  /** Frames of other sites are attached only while somebody works in them. The answer lets go of them again. */
+  async withFrames(tab: string): Promise<() => Promise<void>> {
+    const top = this.sessionOf(tab).sessionId, attach = (on: boolean) => this.cdp.send("Target.setAutoAttach", this.childAttach("page") ?? (on ? { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: "iframe" }, { exclude: true }] } : { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }), top, 3000).catch(() => undefined);
+    this.framesFor.set(top, (this.framesFor.get(top) ?? 0) + 1);
+    await attach(true);
+    return async () => { const left = (this.framesFor.get(top) ?? 1) - 1; if (left > 0) { this.framesFor.set(top, left); return; } this.framesFor.delete(top); await attach(false); };
   }
 
   private rootOf(a: Attached): string | undefined {

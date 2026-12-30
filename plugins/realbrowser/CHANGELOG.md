@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0-beta.9
+
+- **Answer cookie questions once.** My browser › Privacy › *Cookie questions*: *Only necessary*, *Allow all*, or *Ask me* as before. In pages that agents open or work in, PKM then presses the site's own
+  button for you, looks whether the dialog is gone, and the result says what was chosen.
+- Only in cookie dialogs: never another "Accept" (terms, age, newsletter, orders, subscriptions). If a dialog asks for more than cookies, or has no such button, it stays yours.
+- In the browser PKM uses for searching you are asked once, in one line, how to answer. Pages you open yourself are left to you.
+- Right after the browser had rested, a choice behind the eye could do nothing, because the menu took it for the state already set. Every click counts now.
+- A country you had picked but not yet saved is no longer reset when something else of the browser changes.
+
 ## 0.10.0-beta.8
 
 - **Your pages come back when a window opens again.** On Windows only the last window's pages did: PKM closed the windows one by one, and the browser takes that for

@@ -135,6 +135,7 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await view.locator("#mode", { hasText: "Agents can help" }).waitFor();
   // Pages that did not come back when it opened again: said at once, with their addresses, and opened on his click.
   const note = path.join(root, ".pkm/kernel/data/pkm.realbrowser/identities", made.id, "pages.json"), gone = [site.url("/env.html"), site.url("/live.html"), site.url("/store.html")];
+  await until(async () => !fs.existsSync(note), "compared, all are back"); // a slow computer still compares while the page shows the window
   fs.writeFileSync(note, JSON.stringify({ at: Date.now(), to: "control", windows: [{ pages: gone.map(url => ({ url })) }], missing: gone.slice(1) }));
   await view.locator("#lostText", { hasText: "Pages that did not come back: 2." }).waitFor();
   await view.locator("#lostShow").click(); await view.locator("#dialogBody label").nth(1).waitFor(); await shot("en-03-lost");
@@ -199,6 +200,10 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
 
   // A country is a choice, says what it is, and goes away with one click.
   await part("privacy");
+  // His standing answer to cookie questions: "ask me" until he chooses, kept at once.
+  assert.deepEqual([await view.locator("#cookieAnswer").inputValue(), await view.locator("#cookieAnswer option").allInnerTexts()], ["ask", ["Ask me", "Only necessary", "Allow all"]]);
+  await view.locator("#cookieAnswer").selectOption("necessary");
+  await until(async () => (await rb("state")).identities[0].cookieAnswer === "necessary", "kept");
   await view.locator("#country").selectOption("JP");
   await until(async () => (await view.locator("#timezone").inputValue()) === "Asia/Tokyo", "the country brings its time zone");
   await view.locator("#emulationSave").click();

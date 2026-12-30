@@ -25,6 +25,7 @@ import { appLimit, browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, judgeApp, measu
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
 import { BrowserWindow, languagesFile, preparePreferences, type HandedOver } from "./window.js";
 import { Work } from "./alive.js";
+import { answerCookies, isAnswer, type Answered } from "./consent.js";
 import { ByHand, byHandOnly, clearLeft, goesBack, inUse } from "./byhand.js";
 import { Eyes } from "./eye.js";
 import { MODES, modes, speak } from "./modes.js";
@@ -807,6 +808,41 @@ async function wasSwitchedOff(ctx: PluginContext, key: string, previous: unknown
       actions: [{ id: "ok", label: { en: "OK", "zh-hans": "好的" }, style: "plain", remote: "tap", detailsFirst: false }] } } as AttentionItem);
 }
 
+/** Pages whose cookie question was looked for: by when they were made. */
+const askedAbout = new Map<string, number>();
+/** His standing answer, where an agent opens or works in a page. Null: he gave none, or nothing was asked. */
+async function cookiesIn(w: BrowserWindow, tab: string): Promise<Answered | null> {
+  const choice = store.get(w.identity.id).cookieAnswer, session = w.tabs.get(tab)?.sessionId, call = currentCall();
+  if (!isAnswer(choice) || !session) return null;
+  const key = `${w.id}:${tab}`, made = Number((await w.cdp.send("Runtime.evaluate", { expression: "location.protocol.startsWith('http') ? performance.timeOrigin : 0", returnByValue: true }, session, 3000).catch(() => null))?.result?.value) || 0;
+  if (!made) return null;
+  const known = askedAbout.get(key) === made;
+  askedAbout.set(key, made);
+  if (askedAbout.size > 500) askedAbout.delete(askedAbout.keys().next().value!);
+  const r = await answerCookies(w, tab, choice, { once: known, check: () => call?.lease?.check() });
+  // Neither the address nor its words: they are in the result, and in the browser's own history.
+  if (r) audit.append({ actor: call?.actor ?? "system", op: "cookies.answered", identity: w.identity.id, window: w.id, tab, outcome: r.closed ? "done" : r.answered ? "failed" : "left", detail: { answer: choice, by: r.by ?? null, closed: r.closed } });
+  return r;
+}
+const COOKIES_ASK = "pkm.realbrowser/cookie-answer:";
+/** Once, for the browser that only reads: whether he wants to answer cookie questions there for good. */
+async function offerCookies(identity: Identity) {
+  let kept: any = {}; try { kept = JSON.parse(fs.readFileSync(searchFile(current), "utf8")); } catch { /* another browser was chosen */ }
+  if (identity.id !== searchIdentity() || isAnswer(identity.cookieAnswer) || kept.offered?.includes(identity.id)) return;
+  fs.writeFileSync(searchFile(current), JSON.stringify({ ...kept, offered: [...kept.offered ?? [], identity.id] }), { mode: 0o600 });
+  const en = `Sites ask about cookies in the browser “${identity.name}”. What shall PKM answer there from now on?`, zh = `在浏览器“${identity.name}”里，网站会询问 Cookie。以后 PKM 该怎么替您回答？`;
+  const plain = (id: string, a: string, b: string) => ({ id, label: { en: a, "zh-hans": b }, style: "plain" as const, remote: "tap" as const, detailsFirst: false });
+  await attentionOf(current).raise({ key: COOKIES_ASK + identity.id, view: "pkm.realbrowser/browser", severity: "info", requiresAction: true, reason: { en: en.slice(0, 200), "zh-hans": zh }, todo: { en: "You can change it at any time: My browser › Privacy.", "zh-hans": "随时可以更改：我的浏览器 › 隐私。" },
+    ask: { kind: "continue", title: { en: "Cookie questions", "zh-hans": "Cookie 询问" }, essence: { en, "zh-hans": zh }, from: { name: { en: "Real Browser", "zh-hans": "真实浏览器" } }, context: [{ type: "text", text: { en: "You can change it at any time: My browser › Privacy.", "zh-hans": "随时可以更改：我的浏览器 › 隐私。" } }],
+      actions: [plain("necessary", "Only necessary", "只允许必要的"), plain("all", "Allow all", "全部允许"), plain("ask", "Ask me", "每次问我")] } } as AttentionItem);
+}
+async function cookiesChosen(key: string, action: string) {
+  const id = key.slice(COOKIES_ASK.length);
+  await attentionOf(current).clear(key).catch(() => undefined);
+  try { store.get(id); } catch { return; }
+  if (isAnswer(action)) { store.update(id, { cookieAnswer: action }); audit.append({ actor: "user:local", op: "cookies.answer", identity: id, outcome: "done", detail: { answer: action } }); }
+}
+
 const attend = new Attend({
   ctx: () => current,
   front: async (window, tab) => { const w = windowOf(window); if (w.options.headless || !w.tabs.has(tab)) return false; await asPkm(() => w.front(tab)); return true; },
@@ -876,6 +912,7 @@ async function searchDecided(ctx: PluginContext, a: { id?: string; state?: strin
 function endSearch(actor: string) { if (!searchYes.delete(actor)) return; for (const w of windows.values()) leave(w, `search:${actor}`); search.forget(actor); void refreshAccess(); }
 
 const search = new Search(() => current, {
+  cookies: (w, tab) => cookiesIn(w, tab), offerCookies: w => offerCookies(store.get(w.identity.id)), answers: w => isAnswer(store.get(w.identity.id).cookieAnswer),
   settings: async () => settingsOf(current),
   allowed: maySearch,
   identity: async (named, make) => {
@@ -889,7 +926,8 @@ const search = new Search(() => current, {
     const there = mine.find(i => i.id === id);
     if (there || !make) return there ?? null;
     const made = store.create({ ...await engineFor(current, false), name: "Search" });
-    fs.writeFileSync(searchFile(current), JSON.stringify({ identity: made.id }), { mode: 0o600 });
+    let kept = {}; try { kept = JSON.parse(fs.readFileSync(searchFile(current), "utf8")); } catch { /* the first */ }
+    fs.writeFileSync(searchFile(current), JSON.stringify({ ...kept, identity: made.id }), { mode: 0o600 });
     audit.append({ actor: "system", op: "identity.created", identity: made.id, outcome: "done", detail: { for: "search" } });
     return made;
   },
@@ -1054,7 +1092,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
   if (!Array.isArray(actions) || !actions.length || actions.length > 50) throw fail("actions must be a list of 1-50 actions");
   const settings = await settingsOf(ctx);
   const { driver: d, key, targetId } = driverOf(w, p.tab);
-  const results: Array<{ index: number; type: string; status: string; error?: string }> = actions.map((a, index) => ({ index, type: String(a?.type), status: "skipped" }));
+  const results: Array<{ index: number; type: string; status: string; error?: string; cookies?: Answered }> = actions.map((a, index) => ({ index, type: String(a?.type), status: "skipped" }));
   if (handoffs.has(key)) return { status: "handoff", handoff: handoffs.get(key), results };
   const risky: Array<{ index: number; c: Classification }> = [];
   for (const [index, a] of actions.entries()) {
@@ -1156,6 +1194,8 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
       if (instead) return instead;
       results[index].status = "done";
       if (pageChanging) {
+        const cookies = await cookiesIn(w, targetId);
+        if (cookies) results[index].cookies = cookies;
         const found = await d.detect();
         if (found) {
           const handoff = await enterHandoff(ctx, w, key, found.kind, `${found.kind} page detected`, d);
@@ -1319,6 +1359,8 @@ async function tabFor(w: BrowserWindow, url: string): Promise<{ tab?: string; em
   if (found.match !== "same") await driverOf(w, found.tab).driver.navigate(url);
   return { tab: found.tab };
 }
+/** A tab that was just opened at an address: its cookie question, answered. */
+async function withCookies(w: BrowserWindow, tab: string): Promise<{ cookies?: Answered }> { const cookies = store.get(w.identity.id).cookieAnswer ? await cookiesIn(w, tab).catch(error => { if (refused(error)) throw error; return null; }) : null; return cookies ? { cookies } : {}; }
 async function newTab(w: BrowserWindow, url?: string) { const tab = await w.newTab(url); w.byAgents.add(tab); return tab; }
 
 const OF_WINDOW = new Set(["open_window", "close_window", "downloads", "cookies_get", "cookies_set"]);
@@ -1420,7 +1462,7 @@ function agentTools() {
       const there = p.url && p.url !== "about:blank" ? was ? await tabFor(w, p.url) : {} : null;
       // The browser was open: the tab the user is in stays as it is.
       const ask = there && was && !there.tab ? await siteCheck(ctx, w, call, p.url, p.approval) : null;
-      const first = ask ?? (!there ? null : there.tab ? { status: "completed", reused: true } : was && !there.empty ? (await newTab(w, p.url), { status: "completed" }) : await act(ctx, w, call, { actions: [{ type: "navigate", url: p.url }], approval: p.approval }));
+      const first = ask ?? (!there ? null : there.tab ? { status: "completed", reused: true } : was && !there.empty ? { status: "completed", ...await withCookies(w, await newTab(w, p.url)) } : await act(ctx, w, call, { actions: [{ type: "navigate", url: p.url }], approval: p.approval }));
       return { ...windowSummary(w, true), ...(there?.tab ? { tab: there.tab } : {}), ...(first ? { navigation: first } : {}) };
     }),
     web_search: tool("web_search", async (p, ctx, call) => search.search(p, ctx, call, askerOf(call))),
@@ -1437,7 +1479,8 @@ function agentTools() {
           if (there.tab) return { targetId: there.tab, reused: true, tabs: tabsFor(w, true) };
           const ask = p.url ? await siteCheck(ctx, w, call, p.url, p.approval) : null;
           if (ask) return ask;
-          return { targetId: await newTab(w, p.url), tabs: tabsFor(w, true) };
+          const targetId = await newTab(w, p.url), cookies = p.url ? await withCookies(w, targetId) : {};
+          return { targetId, ...cookies, tabs: tabsFor(w, true) };
         }
         case "activate": await w.activate(p.targetId); return { tabs: tabsFor(w, true) };
         case "close": await w.closeTab(p.targetId); return { closed: true, tabs: tabsFor(w, true) };
@@ -2576,7 +2619,7 @@ export default definePlugin({
     "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.realbrowser.control": controlApi(),
     "pkm.realbrowser.job": jobs.api(),
-    "pkm.attention.owner": attentionOwner<PluginContext>(async (a, ctx) => a.key === ALWAYS ? (await attentionOf(ctx).clear(ALWAYS), { state: "done" }) : attend.respond(a)),
+    "pkm.attention.owner": attentionOwner<PluginContext>(async (a, ctx) => a.key.startsWith(COOKIES_ASK) ? (await cookiesChosen(a.key, a.action), { state: "done" }) : a.key === ALWAYS ? (await attentionOf(ctx).clear(ALWAYS), { state: "done" }) : attend.respond(a)),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {
       plan: async (_p: unknown, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return cleanupPlan(ctx); },
