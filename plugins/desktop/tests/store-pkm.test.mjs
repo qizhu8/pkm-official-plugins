@@ -32,7 +32,7 @@ const steps = (a, b) => ({ steps: [`Choose “${a}”`, "Drag over the paper"], 
 /** What a run of "Learn a program" leaves behind. */
 async function learned(ctx) {
   await store.learn(ctx, "mspaint", { name: "Paint", match: ["mspaint.exe"], version: "11.2408.1.0", about: "A program to draw.", cautions: [{ kind: "loses", text: "Save writes over the picture." }], functions: [
-    { name: "Draw a free line", area: "Draw", labels: ["画线"], role: "draw", sentence: "Draws where the pointer goes.", ...steps("Pencil", "13 of 13 places have ink"), machine: { plan: { steps: [{ press: "k1" }], check: { ink: "line" } } }, sources: ["help 2026"], task: "t1" },
+    { name: "Draw a free line", area: "Draw", labels: ["画线"], role: "draw", sentence: "Draws where the pointer goes.", ...steps("Pencil", "13 of 13 places have ink"), machine: { plan: { steps: [{ press: "k1" }], check: { ink: "line" } }, elements: [{ name: "Pencil" }], back: "Ctrl+Z, 1 time" }, sources: ["help 2026"], task: "t1" },
     { name: "Choose blue", area: "Colour", sentence: "Draws in blue.", ...steps("Blue", "blue ink"), state: "partly", why: "the ink was red", unknown: ["another palette"], cautions: [{ kind: "asks", text: "Opens a window." }] },
     { name: "Draw text", area: "Draw", sentence: "Writes.", state: "new" }, { name: "Animate", area: "Draw", state: "absent" }] });
   await store.prove(ctx, "mspaint", "draw/draw-a-free-line", { saw: "13 of 13 places on the way have ink", version: "11.2408.1.0", ms: 840 });
@@ -40,7 +40,7 @@ async function learned(ctx) {
   await store.setData(ctx, "mspaint", { elements: [{ k: "k1", role: "button", name: "Pencil", group: "Tools" }], tasks: { "draw a line": [{ use: ["draw/draw-a-free-line"] }] } });
 }
 /** All that somebody can see or use of it; not when it was written. */
-const seen = m => m && { app: m.app, name: m.name, match: m.match, version: m.version, about: m.about, cautions: m.cautions, data: m.data, groups: store.groups(m), functions: m.functions.map(({ at: _a, also: _l, proof, ...f }) => ({ ...f, ...(proof ? { proof: { ...proof, digest: undefined } } : {}), again: store.again({ ...f, proof }, m.version) })).sort((a, b) => a.id.localeCompare(b.id)) };
+const seen = m => m && { app: m.app, name: m.name, match: m.match, version: m.version, about: m.about, cautions: m.cautions, data: m.data, groups: store.groups(m), functions: m.functions.map(({ at: _a, also: _l, stages: _s, proof, ...f }) => ({ ...f, ...(proof ? { proof: { ...proof, digest: undefined } } : {}), again: store.again({ ...f, proof }, m.version) })).sort((a, b) => a.id.localeCompare(b.id)) };
 
 test("an older PKM: the manuals stand in the plugin's own folder, as before", async t => {
   const w = await open(t, scratch(t), false); await learned(w.ctx);
@@ -54,7 +54,8 @@ test("PKM is updated: what was learned is in the Library once, whole; back to th
   assert.deepEqual(seen(m), before);
   // In the Library: readable, private, proven on the day it was; what only a program needs stands beside it.
   assert.match(now.page("Paint/manual.md"), /- \[x\] \[Draw a free line\]\(draw\/draw-a-free-line\.md\): Draws where the pointer goes\.\n- \[\?\] Draw text.*\n- \[-\] Animate/);
-  assert.match(now.page("Paint/draw/draw-a-free-line.md"), /## Desktop\n1\. Choose “Pencil”\n2\. Drag over the paper\n\nCheck: 13 of 13 places have ink/); assert.doesNotMatch(now.page("Paint/draw/draw-a-free-line.md"), /press/);
+  assert.match(now.page("Paint/draw/draw-a-free-line.md"), /## Desktop\nWhere: Pencil\n\n1\. Choose “Pencil”\n2\. Drag over the paper\n\nCheck: 13 of 13 places have ink\n\nUndo: Ctrl\+Z\n/); assert.doesNotMatch(now.page("Paint/draw/draw-a-free-line.md"), /press/);
+  assert.deepEqual(m.functions.find(f => f.role === "draw").stages.map(s => [s.stage, s.state, s.text]), [["where", "proven", "Pencil"], ["use", "proven", "2"], ["result", "proven", "13 of 13 places have ink"], ["undo", "proven", "Ctrl+Z"]]);
   assert.equal((await now.library("list")).manuals[0].private, true);
   // Once: the user takes a function away there, and it does not come back; the old folder is still there.
   await now.library("remove", { id: "Paint", function: "colour/choose-blue" }); assert.equal((await store.manual(now.as(true), "mspaint")).functions.length, 3);
@@ -104,6 +105,11 @@ test("what the user writes in the Library counts here, and is not written over",
   // A function he wrote himself, at another place than PKM would put it: one function, found under both.
   await w.library("function.add", { id: "Paint", title: "Turn it", area: "Picture", described: true }); m = await store.learn(w.ctx, "mspaint", { functions: [{ name: "Turn it", area: "Image", role: "turn", ...steps("Rotate", "turned") }] });
   assert.deepEqual(m.functions.filter(f => f.name === "Turn it").map(f => [f.id, f.also, f.role]), [["picture/turn-it", ["image/turn-it"], "turn"]]); m = await store.prove(w.ctx, "mspaint", "image/turn-it", { saw: "turned" }); assert.equal(m.functions.find(f => f.name === "Turn it").state, "proven");
+  // A stage he wrote there; a function made of others, in the Library and here.
+  const blue = await w.library("page.function", { id: "Paint", function: "colour/choose-blue" }); assert.equal(m.functions.find(f => f.name === "Choose blue").stages.find(s => s.stage === "undo").state, "open");
+  await w.library("save", { id: "Paint", function: blue.id, text: blue.text.replace("Check: blue ink", "Check: blue ink\n\nUndo: choose black again"), sha256: blue.sha256 });
+  m = await store.learn(w.ctx, "mspaint", { functions: [{ name: "Draw a house", area: "Draw", sentence: "A house.", parts: ["colour/choose-blue", "draw/draw-a-free-line", "The door"] }] }); assert.deepEqual(m.functions.at(-1).parts, ["colour/choose-blue", "draw/draw-a-free-line", "The door"]);
+  assert.deepEqual(m.functions.find(f => f.name === "Choose blue").stages.map(s => `${s.stage} ${s.state}`), ["where open", "use said", "result said", "undo said", "limits said"]); assert.match(w.page("Paint/draw/draw-a-house.md"), /## Parts\n- \[Choose blue\]\(\.\.\/colour\/choose-blue\.md\)\n- \[Draw by hand\]\(draw-a-free-line\.md\)\n- The door/);
   // Other manuals are not this plugin's; what other parts of it keep in the same place stays.
   await w.library("create", { name: "Azure ML", ways: ["web"] }); await store.setData(w.ctx, "mspaint", { looked: 1 }); assert.deepEqual((await store.manuals(w.ctx)).map(m => m.name), ["Paint"]);
   // His click takes it to the Trash, not back again from the old folder.
