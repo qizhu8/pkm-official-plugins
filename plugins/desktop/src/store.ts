@@ -181,6 +181,14 @@ async function tidyHere(ctx: PluginContext): Promise<void> {
 }
 /** What it is called when he chose it, and by what it is found. */
 export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match])]; });
+/** He begins anew: what PKM found by itself goes, what he showed or wrote stays. */
+export async function restart(ctx: PluginContext, app: string): Promise<void> {
+  const m = await manual(ctx, app);
+  if (!m) return;
+  const gone = m.functions.filter(f => f.by === "pkm");
+  await change(ctx, app, x => { x.functions = x.functions.filter(f => f.by !== "pkm"); delete x.data.elements; });
+  await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
+}
 export const setData = (ctx: PluginContext, app: string, data: Record<string, unknown>) => change(ctx, app, m => { m.data = { ...m.data, ...data }; });
 
 /** The user adds, changes or takes away a caution: of a function, of an area, or of the whole program. `was`: the text that stands there. */

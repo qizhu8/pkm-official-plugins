@@ -7,7 +7,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { createTestHost } from "@pkm/sdk/testing";
 import { manualStore as store } from "../dist/index.js";
-import { corePlugin, needsPkm, removeScratch } from "../../../test-support/pkm.mjs";
+import { corePlugin, needsPkm, pkmRepo, removeScratch } from "../../../test-support/pkm.mjs";
+
+/** An older PKM has no Library of manuals. */
+const skip = needsPkm || (/"pkm\.manuals"/.test(fs.readFileSync(path.join(pkmRepo, "plugins/knowledge/pkm-plugin.json"), "utf8")) ? false : "needs a PKM with pkm.manuals (5.1.62)");
 
 const manifest = JSON.parse(fs.readFileSync(new URL("../pkm-plugin.json", import.meta.url), "utf8")), USER = { actor: "user:local", userAction: true };
 /** `library`: whether this PKM keeps user manuals. `as(library)`: the plugin started again, with this PKM or an older one. */
@@ -45,7 +48,7 @@ test("an older PKM: the manuals stand in the plugin's own folder, as before", as
   assert.ok(fs.existsSync(path.join(w.own, "user-manuals/mspaint/draw/draw-a-free-line.md"))); assert.ok(!fs.existsSync(path.join(w.root, "manuals")));
 });
 
-test("PKM is updated: what was learned is in the Library once, whole; back to the older PKM and forward again loses nothing", { skip: needsPkm }, async t => {
+test("PKM is updated: what was learned is in the Library once, whole; back to the older PKM and forward again loses nothing", { skip }, async t => {
   const now = await open(t, scratch(t), true), old = now.as(false); await learned(old);
   const before = seen(await store.manual(old, "mspaint")), [m] = await store.manuals(now.ctx);
   assert.deepEqual(seen(m), before);
@@ -62,7 +65,7 @@ test("PKM is updated: what was learned is in the Library once, whole; back to th
   const last = await store.manual(now.as(true), "mspaint"); assert.deepEqual(last.functions.map(f => f.name).sort(), ["Animate", "Draw a free line", "Draw text", "Fill"]); assert.equal(last.functions.find(f => f.name === "Draw a free line").state, "proven");
 });
 
-test("both stores answer the same to the same calls", { skip: needsPkm }, async t => {
+test("both stores answer the same to the same calls", { skip }, async t => {
   const answers = [];
   for (const library of [false, true]) {
     const w = await open(t, scratch(t), library), all = []; await learned(w.ctx); all.push(seen(await store.manual(w.ctx, "mspaint")));
@@ -87,7 +90,7 @@ test("both stores answer the same to the same calls", { skip: needsPkm }, async 
   assert.deepEqual(answers[1], answers[0]);
 });
 
-test("what the user writes in the Library counts here, and is not written over", { skip: needsPkm }, async t => {
+test("what the user writes in the Library counts here, and is not written over", { skip }, async t => {
   const w = await open(t, scratch(t), true); await learned(w.ctx);
   const fn = { id: "Paint", function: "draw/draw-a-free-line" }, page = await w.library("page.function", fn), line = async () => (await store.manual(w.ctx, "mspaint")).functions.find(f => f.id === "draw/draw-a-free-line");
   await w.library("save", { ...fn, name: "Draw by hand", labels: ["画线", "pencil"], text: page.text.replace("Choose “Pencil”", "Press P").replace("## Desktop", "## Cautions\n- [final] My own caution.\n\n## Desktop"), sha256: page.sha256 });
