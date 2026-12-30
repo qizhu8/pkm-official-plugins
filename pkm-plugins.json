@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 67,
+  "sequence": 68,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -693,6 +693,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.2",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a5cccd7ff7d60b799ea8d9521f81eca074dc4fe6157d8002450238b017544de8",
+            "size": 1323140,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.2.tgz"
+          },
+          "manifestSha256": "8f79ec69d452fa539d339cb6ef280218c78bedcec7ddd98abb331936eedfc441",
+          "changelog": "- **Test of mouse and keyboard** (*Settings › Desktop Control › Test now*): PKM opens a window of its own, clicks, draws, types there and counts\n  what arrives, on each of your screens. No model, no pictures, about 2 minutes. At the end you move the mouse once and press Esc twice while it\n  draws: the table says after how many milliseconds PKM noticed it and stood still, and how many of its last points are doubtful then. *Copy\n  result* takes the table along.\n- The pace at which nothing was lost is kept for this computer. The new exact paths and exact typing use it; they are not offered to agents yet.\n- It also tries what works **without your mouse** (pen, touch, messages, buttons and fields by name), and says so for its own window only.\n- A program that Windows moved to the Store (Paint, Notepad) is started by its name also when somebody gives its old place in *System32*.",
+          "publishedAt": "2026-12-30T02:36:42.253Z"
+        },
         {
           "version": "0.7.0-beta.1",
           "channel": "prerelease",
@@ -1682,6 +1700,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.3",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.2"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.2"
+        },
+        {
           "version": "1.1.0-beta.2",
           "channel": "prerelease",
           "plugins": {
@@ -1930,5 +1956,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T01:59:17.473Z"
+  "generatedAt": "2026-12-30T02:36:42.253Z"
 }
