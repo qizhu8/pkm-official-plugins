@@ -65,7 +65,7 @@ export class Recorder {
     const front = await w.visibleTab(), at = Date.now();
     if (!front) throw fail("NO_TAB", "this window has no tab");
     const rec: Recording = { schema: "pkm.realbrowser.record/v1", privacy: "private", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
-    const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, timer: setInterval(() => void this.show(), SHOWN_MS / 3), writing: null, turn: Promise.resolve(), ended: false };
+    const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, timer: setInterval(() => { for (const t of this.live?.tabs.values() ?? []) void t.frames.mend(); void this.show(); }, SHOWN_MS / 10), writing: null, turn: Promise.resolve(), ended: false };
     live.timer.unref?.();
     // From here on the window is his alone.
     control.keep(w.id, true);
@@ -255,7 +255,7 @@ export class Recorder {
   }
 
   /** Something else is in the page now: the bar may have to step aside. */
-  private soon(live: Live, t: Tab) { t.moves ??= setTimeout(() => { t.moves = null; if (this.live === live) void this.bar(live, t); }, 150); }
+  private soon(live: Live, t: Tab) { t.moves ??= setTimeout(() => { t.moves = null; if (this.live === live) { void this.bar(live, t); void t.frames.mend(); } }, 150); }
   private async show() { const live = this.live; if (live) await Promise.all([...live.tabs.values()].map(t => this.bar(live, t))); }
   private async bar(live: Live, t: Tab) {
     const top = t.frames.top, L = WORDS[live.lang];
@@ -326,6 +326,7 @@ export class Recorder {
     join(live.rec.notes, live.rec.steps);
     this.keep(live.rec);
     void this.show();
+    void t.frames.mend();
     this.told();
     return step;
   }

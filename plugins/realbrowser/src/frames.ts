@@ -98,20 +98,42 @@ export class Frames {
     this.onEvent?.(e);
   }
 
-  /** PKM's world in a frame, and how it answers. */
+  /** PKM's world in a frame, and how it answers. Asked for again when the frame shows another page meanwhile: only the last one counts. */
+  private readonly turns = new Map<string, number>();
   private async meet(session: string, info: Info) {
-    if (this.closed) return;
+    const turn = (this.turns.get(info.id) ?? 0) + 1;
+    this.turns.set(info.id, turn);
+    for (let n = 0; n < 5 && !this.closed && this.sessions.has(session) && this.turns.get(info.id) === turn; n++) {
+      try { await this.greet(session, info, () => this.turns.get(info.id) === turn && !this.closed); return; }
+      catch (error) { if (/No frame|not found|detached/i.test((error as Error).message)) return; await new Promise(r => setTimeout(r, 40 * (n + 1))); }
+    }
+  }
+  private async greet(session: string, info: Info, last: () => boolean) {
     const { executionContextId: context } = await this.send("Page.createIsolatedWorld", { frameId: info.id, worldName: WORLD }, session), old = this.all.get(info.id);
-    if (old && old.context === context && old.session === session) return;
+    if (!last() || old && old.context === context && old.session === session) return;
     const parent = info.id === this.tab ? null : this.parents.get(info.id) ?? null;
     const frame: Frame = { id: info.id, session, context, parent, url: info.url, name: old?.name ?? [] };
     if (parent && !frame.name.length) frame.name = [...this.all.get(parent)?.name ?? [], await this.nameOf(info.id, parent, info.url).catch(() => ({ at: 0 }))];
+    if (!last()) return;
     // Known first: what it had to say comes with the binding.
     this.all.set(info.id, frame);
-    await Promise.all(["pkmTrack", "pkmUser"].map(name => this.send("Runtime.addBinding", { name, executionContextId: context }, session)));
-    await this.run(frame, `(${SOURCE}).flush()`);
-    if (!parent && this.extra) await this.run(frame, this.extra);
-    this.onFrame?.(frame);
+    try {
+      await Promise.all(["pkmTrack", "pkmUser"].map(name => this.send("Runtime.addBinding", { name, executionContextId: context }, session)));
+      await this.run(frame, `(${SOURCE}).flush()`);
+      if (!parent && this.extra) await this.run(frame, this.extra);
+    } catch (error) { if (this.all.get(info.id) === frame) this.all.delete(info.id); throw error; }
+    if (this.all.get(info.id) === frame) this.onFrame?.(frame);
+  }
+  /** Every frame there is now: one that was missed is met now. Those known already cost one question each. */
+  async mend() {
+    await Promise.all([...this.sessions.keys()].map(async session => {
+      const { frameTree } = await this.send<{ frameTree: any }>("Page.getFrameTree", {}, session), list: Info[] = [];
+      const visit = (t: any) => { list.push(t.frame); for (const c of t.childFrames ?? []) visit(c); };
+      visit(frameTree);
+      for (const f of list) { if (f.parentId) this.parents.set(f.id, f.parentId); if (!this.all.has(f.id)) await this.meet(session, f); }
+      // A page in it that was never heard of.
+      await Promise.all(list.map(async f => { const x = this.all.get(f.id); if (x && !await this.run(x, "typeof __pkmTrack === 'object'").catch(() => false)) await this.meet(session, f); }));
+    }).map(p => p.catch(() => undefined)));
   }
 
   /** What its parent calls it. */

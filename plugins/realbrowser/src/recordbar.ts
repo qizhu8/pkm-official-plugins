@@ -18,13 +18,18 @@ export function recordBar() {
   dot.style.cssText = "width: 9px; height: 9px; border-radius: 50%; background: #fff; flex: none;";
   more.style.cssText = "opacity: .88; overflow: hidden; text-overflow: ellipsis;";
   keys.style.cssText = "display: inline-flex; gap: 4px; flex: none;";
+  // Only while he draws the bar aside: else the mouse belongs to a frame of the page as soon as it is over one.
+  const sheet = make("div");
+  sheet.style.cssText = "position: fixed; inset: 0; pointer-events: auto; cursor: grabbing; display: none;";
   bar.append(dot, words, more, keys);
-  root.append(edge, bar);
+  root.append(edge, sheet, bar);
+  const over = () => { drag = null; sheet.style.display = "none"; };
   let state: BarState | null = null, spot: [number, number] | null = null, own = false, drag: { x: number; y: number; at: [number, number]; moved: boolean } | null = null, timer: any = null;
   const say = (what: string) => g.pkmTrack?.(JSON.stringify({ t: "bar", do: what }));
   const TAKES = 'a[href], button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="option"], [onclick], [contenteditable]';
   const free = (x: number, y: number, w: number, h: number) => {
     for (const dx of [4, w / 3, w * 2 / 3, w - 4]) for (const dy of [3, h - 3])
+      // What is in a frame is not known here: PKM says that (`taken`).
       for (let e = document.elementsFromPoint(x + dx, y + dy).find(e => e !== host) ?? null; e; e = e.shadowRoot?.elementFromPoint(x + dx, y + dy) ?? null) { if (e.closest(TAKES)) return false; if (!e.shadowRoot) break; }
     return true;
   };
@@ -80,11 +85,13 @@ export function recordBar() {
     if (!state || !(mine(e) || drag)) return;
     e.stopImmediatePropagation();
     if (!e.isTrusted) return;
-    if (type === "pointerdown") { if (e.button === 0) { const r = bar.getBoundingClientRect(); drag = { x: e.clientX, y: e.clientY, at: [r.left, r.top], moved: false }; host.setPointerCapture(e.pointerId); } e.preventDefault(); return; }
+    if (type === "pointerdown") { if (e.button === 0) { const r = bar.getBoundingClientRect(); sheet.style.display = "block"; drag = { x: e.clientX, y: e.clientY, at: [r.left, r.top], moved: false }; host.setPointerCapture(e.pointerId); } e.preventDefault(); return; }
     if (!drag) return;
+    // Let go somewhere else: it was not heard here.
+    if (type === "pointermove" && !(e.buttons & 1)) { over(); settle(); return; }
     if (type === "pointermove") { if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return; drag.moved = own = true; spot = [drag.at[0] + e.clientX - drag.x, drag.at[1] + e.clientY - drag.y]; place(); return; }
     const was = drag;
-    drag = null;
+    over();
     if (was.moved || type === "pointercancel") { settle(); return; }
     const what = (root.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.dataset?.do;
     if (what) say(what);
@@ -94,7 +101,7 @@ export function recordBar() {
     show(next: BarState) { state = next; draw(); settle(); timer ??= setInterval(beat, 700); const r = bar.getBoundingClientRect(); return { words: words.textContent, seen: host.isConnected && r.width > 20 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight }; },
     /** Where it could be, for PKM to ask the frames there. */
     spots() { const { width: w, height: h } = bar.getBoundingClientRect(); return own ? [] : spotsFor(w, h).map(([x, y]) => [x, y, w, h]); },
-    hide() { state = null; clearInterval(timer); timer = null; host.remove(); },
+    hide() { state = null; over(); own = false; spot = null; at = 0; clearInterval(timer); timer = null; host.remove(); },
   };
   return g.__pkmBar = api;
 }

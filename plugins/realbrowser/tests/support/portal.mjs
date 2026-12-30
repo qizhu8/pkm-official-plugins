@@ -143,7 +143,7 @@ export function person(eyes, until) {
   me.there = label => eyes.evaluate(me.tab, `window.where?.(${JSON.stringify(label)})`);
   me.press = async (p, { button = "left", count = 1, bar = false } = {}) => {
     // PKM's bar is in the way: he draws it aside.
-    if (!bar && await eyes.evaluate(me.tab, `document.elementFromPoint(${p.x}, ${p.y})?.localName === "pkm-record"`)) { const y = p.y > 200 ? p.y - 120 : p.y + 120; await mouse("mousePressed", p, { button: "left", clickCount: 1, buttons: 1 }); for (const k of [.3, .7, 1]) await mouse("mouseMoved", { x: p.x, y: p.y + (y - p.y) * k }, { button: "left", buttons: 1 }); await mouse("mouseReleased", { x: p.x, y }, { button: "left", clickCount: 1 }); }
+    if (!bar && await eyes.evaluate(me.tab, `document.elementFromPoint(${p.x}, ${p.y})?.localName === "pkm-record"`)) { const y = p.y > 200 ? p.y - 120 : p.y + 120; await mouse("mousePressed", p, { button: "left", clickCount: 1, buttons: 1 }); await sleep(60); for (const k of [.2, .4, .6, .8, 1]) { await mouse("mouseMoved", { x: p.x, y: p.y + (y - p.y) * k }, { button: "left", buttons: 1 }); await sleep(20); } await mouse("mouseReleased", { x: p.x, y }, { button: "left", clickCount: 1 }); }
     await mouse("mouseMoved", p); for (let n = 1; n <= count; n++) { await mouse("mousePressed", p, { button, clickCount: n, buttons: button === "right" ? 2 : 1 }); await sleep(15); await mouse("mouseReleased", p, { button, clickCount: n }); } };
   me.click = async (label, how) => me.press(await me.where(label), how);
   me.key = async (key, code = key, keyCode = 0, modifiers = 0) => { for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers }); };

@@ -204,6 +204,7 @@ export class Replay {
     for (;;) {
       await this.stand(f);
       frame = s.frame?.length ? f.find(s.frame) : f.top;
+      if (!found?.ref && Date.now() - start > 1500) await f.mend();
       // Not where it was: perhaps in another part of the page, when only one has it.
       if (Date.now() - start > 4000 && !(frame && found?.ref)) { const l = (await Promise.all([...f.all.values()].map(async x => (await f.track<Found>(x, "find", t).catch(() => null))?.ref ? x : null))).filter(x => !!x); if (l.length === 1) frame = l[0]; }
       if (frame) {
