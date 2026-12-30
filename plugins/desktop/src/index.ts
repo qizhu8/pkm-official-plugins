@@ -34,7 +34,7 @@ import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
 import { Loop } from "./loop.js";
 import { copyOf, Explorer, modes, type Mode } from "./explore.js";
-import { forget as forgetLearned, functionText, groups, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
+import { forget as forgetLearned, functionText, groups, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods, type Hands } from "./show/index.js";
 import { filled, type Node, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
@@ -56,6 +56,7 @@ import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
 export { mask, masked as maskAll } from "./mask.js";
+export { planned, queue as queueOf, remap } from "./goon.js";
 export { read as readPlans } from "./expect.js";
 export type { HelperLink } from "./link.js";
 
@@ -370,11 +371,13 @@ export function createPlugin(options: Options = {}) {
   async function learnProgram(args: any): Promise<{ taskId: string }> {
     const title = clean(args?.app, 80), limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
     if (!title) throw new Error("which program?");
-    if (![100, 300, 1000].includes(limit)) throw new Error("limit: 100, 300 or 1000 credits");
+    const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [];
+    if (!look && !(Number.isInteger(limit) && limit >= 1 && limit <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more");
     if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
     const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), apps = appLimit([title])!, app = apps.find(a => a !== "calculatorapp.exe") ?? apps[0];
-    const task = await open({ goal: fill(words(lang).learnGoal, { app: title, limit }), apps: [title], hands: true }, s, choice.label, undefined, false);
-    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: limit * 1e9, mode, about: clean(args?.about, 300) }, () => {
+    const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [title], hands: true }, s, choice.label, undefined, false);
+    if (args?.over === true) await restart(ctx, app);
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look }, () => {
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     });
     void (async () => {
@@ -1006,6 +1009,8 @@ export function createPlugin(options: Options = {}) {
             manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
         },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
+        /** More or less than he said first, while it runs. */
+        "learn.limit": async (args: any, _c, info) => { needUser(info, args); const n = Number(args?.limit); if (!learning || learning.session.endedAt) throw new Error("nothing is being learned now"); if (!(Number.isInteger(n) && n >= 1 && n <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more"); learning.setLimit(n * 1e9); return { limit: n }; },
         "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
         "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); return {}; },
         /** One of the past runs with all that was measured, and the small picture of a drawing. */

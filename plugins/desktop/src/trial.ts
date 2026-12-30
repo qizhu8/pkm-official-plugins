@@ -18,7 +18,9 @@ export type Check = { ink: Shape; colour?: string; filled?: boolean } | { gone: 
 export interface Plan { name: string; zh?: string; area: string; role?: string; expect: string; before?: Step[]; steps: Step[]; check: Check; undo?: Step[]; cautions?: Array<{ kind?: string; text: string }>; from?: string }
 /** `blocked`: it could not even be done, which says nothing about the function. */
 export type Verdict = "proven" | "partly" | "not-seen" | "not-tried" | "blocked" | "stopped";
-export interface Tried { verdict: Verdict; saw: string; why?: string; before: string; ms: number; /** Not needed, but true. */ note?: string; /** Whether it was brought back, and how. */ back: string; measured?: Record<string, unknown>; seen?: Record<string, unknown> }
+/** The reason for a person, as a word the page has a sentence for (tree.ts); `why` is the technical one, for Copy result. */
+export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "limit" | "taken" | "other"; name?: string }
+export interface Tried { verdict: Verdict; say?: Say; saw: string; why?: string; before: string; ms: number; /** Not needed, but true. */ note?: string; /** Whether it was brought back, and how. */ back: string; measured?: Record<string, unknown>; seen?: Record<string, unknown> }
 interface Paper { window: number[]; app: string; scale: number; paper: number[] | null; colour: number[] | null; at: Array<number[] | null> }
 export class Halt extends Error {}
 
@@ -28,6 +30,7 @@ export const mayPress = (name: string) => !!name.trim() && !NEVER.test(name) && 
 
 /** Beside the names nobody presses here: keys that save, open, print, close, send, or belong to Windows. */
 const FORBIDDEN_KEYS = /WIN|^ALT\+F4$|^F(1[0-2]|[1-9])$|^CTRL\+(SHIFT\+)?(S|O|P|N|W|T|Q|F4|ENTER|DELETE)$|^ALT\+(ENTER|SPACE|TAB)$|^SHIFT\+DELETE$|^CTRL\+(ALT|SHIFT)\+(DELETE|ESC)$|PRINT/;
+const nameIn = (why: string): { name?: string } => { const m = why.match(/“([^”]+)”/) ?? why.match(/^stale-target: (.+?) is no longer/); return m ? { name: m[1] } : {}; };
 const stale = (e: unknown) => /^stale-target/.test((e as Error).message ?? "");
 export const reasonOf = (why: string) => /^stale-target/.test(why) ? "stale-target" : why.replace(/“[^”]*”/g, "…");
 export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(/CONTROL/, "CTRL").replace(/ESCAPE/, "ESC").split("+").filter(Boolean);
@@ -155,13 +158,21 @@ export class Stage {
   }
   /** The same thing, also when its name tells its state ("Using Pencil tool on Canvas"): its id says so. */
   private like = (a: Thing, b: Thing) => this.same(a, b) || !!a.id && a.id === b.id && a.role === b.role;
+  /** The look before was good for this one, too. */
+  again = false;
   private same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");
   /** Everything with a name, and what stands in menus that only show something. */
-  async survey(said: (n: number) => void): Promise<Thing[]> {
+  async survey(said: (n: number) => void, before: Array<Partial<Thing>> = []): Promise<Thing[]> {
     let n = 0;
-    const base = await this.look(), all: Thing[] = base.map(t => ({ ...t, k: `k${++n}` }));
+    const base = await this.look();
+    // Looked at before, and still the same: the menus need not be opened again, and every control keeps its number.
+    const shown = before.filter(o => !o.via), same = base.filter(t => shown.some(o => o.role === t.role && this.like(o as Thing, t))), known = same.length >= base.length * .85 && base.length > 0;
+    this.again = known;
+    n = known ? Math.max(0, ...before.map(o => Number(o.k?.slice(1)) || 0)) : 0;
+    const took = new Set<Thing>(), old: Thing[] = known ? before.map(o => { const t = o.via ? undefined : base.find(b => !took.has(b) && this.same(b, o as Thing)) ?? base.find(b => !took.has(b) && this.like(b, o as Thing)); if (t) took.add(t); return { ...o, ...t, k: o.k!, at: t?.at ?? [0, 0], rect: t?.rect ?? [] } as Thing; }) : [];
+    const fresh: Thing[] = base.filter(t => !took.has(t)).map(t => ({ ...t, k: `k${++n}` })), all: Thing[] = [...old, ...fresh];
     this.things = all;
-    const opens = all.filter(t => t.opens || t.state === "collapsed" || t.role === "menu item").filter(t => mayPress(t.name) && !/^(system|系统)$/i.test(t.name)).slice(0, 25);
+    const opens = (known ? fresh : all).filter(t => t.opens || t.state === "collapsed" || t.role === "menu item").filter(t => mayPress(t.name) && !/^(system|系统)$/i.test(t.name)).slice(0, 25);
     for (const t of opens) {
       said(all.length);
       try {
@@ -241,7 +252,7 @@ export class Stage {
   async reach(): Promise<boolean> {
     const has = async (t: Thing) => (await this.under(t)).chain.some(y => y.name === t.name || !!t.id && y.id === t.id);
     if (!this.reachable) {
-      const all = this.things.filter(t => !t.via && !t.opens && /button/.test(t.role) && mayPress(t.name)), some = [...all.filter(t => t.id).slice(0, 2), ...all.filter(t => !t.id).slice(0, 2)].slice(0, 3), ok: Thing[] = [];
+      const all = this.things.filter(t => !t.via && !t.opens && t.at[0] + t.at[1] > 0 && /button/.test(t.role) && mayPress(t.name)), some = [...all.filter(t => t.id).slice(0, 2), ...all.filter(t => !t.id).slice(0, 2)].slice(0, 3), ok: Thing[] = [];
       for (const t of some) { const u = await this.under(t); if (u.chain.some(y => y.name === t.name || !!t.id && y.id === t.id)) ok.push(t); this.say("reach", { of: t.name, ok: ok.includes(t), there: u }); }
       this.reachable = ok;
       return true;
@@ -366,7 +377,7 @@ export class Stage {
     const now = await this.look();
     if ("selected" in c) { const t = this.thing(c.selected), x = now.find(y => this.same(y, t)); return { yes: /^(on|selected|expanded)$/.test(x?.state ?? ""), saw: x ? `“${t.name}” is ${x.state ?? "without a state"}` : `“${t.name}” is not in sight` }; }
     if ("opens" in c) { const want = c.opens.toLowerCase(), x = now.find(y => y.name.toLowerCase().includes(want)); return { yes: !!x, saw: x ? `“${x.name}” is there` : `nothing called “${c.opens}” is there` }; }
-    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, of = c.in ? this.thing(c.in) : null, x = now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : !typed || /^(edit|document|combo box)$/.test(y.role)) && (says(y.value ?? "") || says(y.name)));
+    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, /* What was typed must be all that stands in a field: behind the old text it changed nothing. */ only = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === String(c.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), of = c.in ? this.thing(c.in) : null, x = now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : true) && (!typed || /^(edit|document|combo box)$/.test(y.role)) && (typed && y.role !== "document" ? only(y.value ?? "") : says(y.value ?? "") || says(y.name)));
     return { yes: !!want && !!x, saw: x ? `“${clean(says(x.value ?? "") ? x.value : x.name, 80)}” stands in ${x.role} ${says(x.value ?? "") ? `“${x.name}”` : ""}`.trim() : `“${c.text}” stands nowhere` };
   }
 
@@ -393,10 +404,12 @@ export class Stage {
     return out;
   }
   /** As before it: by its own way, else by Ctrl+Z until no ink of it is left. */
-  private async back(plan: Plan, start: { texts: string[]; size?: number[] }): Promise<string> {
+  private async back(plan: Plan, start: { texts: string[]; size?: number[]; number?: number }): Promise<string> {
     await this.home();
     const drew = this.way(plan.steps).length > 0;
     if (plan.undo?.length) for (const s of plan.undo) await this.step(s);
+    // Its own way back is only one when the number is what it was.
+    if (plan.undo?.length && !drew && "value" in plan.check && start.number !== undefined && await this.numberOf(plan.check.value) !== start.number) return "its own way did not bring it back";
     const stuck = await this.unslide(), said = stuck.length ? `; ${stuck.join(", ")} not` : "";
     if (!drew) return plan.undo?.length ? `by its own way${said}` : `nothing to undo${said}`;
     const drawn = this.places(plan), bare = () => this.bare(drawn);
@@ -413,6 +426,9 @@ export class Stage {
     const fresh = (s: Step) => "width" in plan.check && plan.steps.some(x => "set" in x) ? "set" in s : !!this.sign(s) && !this.known.has(this.sign(s)), steps = plan.steps.filter(s => !fresh(s)), out = plan.steps.filter(fresh);
     return out.length && steps.length && !("gone" in plan.check) ? { steps, left: this.words(out).join(", ") } : null;
   }
+  private newIn(plan: Plan): { name?: string } { const s = plan.steps.find(x => "press" in x && !this.known.has(this.sign(x))) as { press: string } | undefined; return s ? { name: this.thing(s.press).name } : {}; }
+  /** These are tools now: a proven function pressed them. */
+  knows(plan: Plan) { for (const s of plan.steps) if (this.sign(s)) this.known.add(this.sign(s)); }
   /** Others of its kind beside it, the nearest first: another tool, another colour. */
   private others(plan: Plan, k: string): Thing[] {
     const t = this.thing(k), n = (x: Thing) => Number(x.k.slice(1)), kind = (x: Thing) => /^(on|off)$/.test(x.state ?? "") ? "switch" : "other", used = new Set(plan.steps.flatMap(s => "press" in s ? [this.thing(s.press).name] : []));
@@ -420,8 +436,13 @@ export class Stage {
   }
   async run(plan: Plan): Promise<Tried> {
     const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at });
-    if (no) return done({ verdict: "not-tried", why: no, saw: "", before: "", back: "" });
+    if (no) return done({ verdict: "not-tried", say: { is: "mayHarm", ...nameIn(no) }, why: no, saw: "", before: "", back: "" });
     this.byName.clear();
+    // Wider by the slider says nothing of a brush that is new as well: one new thing at a time.
+    if ("width" in plan.check && plan.steps.some(s => "set" in s)) {
+      const more = plan.steps.filter(s => "press" in s && !this.known.has(this.sign(s)));
+      if (more.length) return done({ verdict: "partly", say: { is: "notSure", ...this.newIn(plan) }, why: `two new things at once: ${this.words(more).join(", ")} and the slider. Prove what the new control does without moving a slider, or use only controls that are proven`, saw: "", before: "", back: "" });
+    }
     await this.home();
     const p = await this.paper(), start: { size?: number[]; width?: number; number?: number; texts: string[] } = { size: p.paper ?? undefined, texts: [] };
     let before = "", saw = "", note: string | undefined;
@@ -429,7 +450,7 @@ export class Stage {
       for (const s of plan.before ?? []) await this.step(s);
       if ("value" in plan.check) start.number = await this.numberOf(plan.check.value);
       const undoes = "gone" in plan.check, steps = [...plan.steps], last = undoes ? steps.pop()! : null;
-      if (!undoes) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
+      if (!undoes) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
       const less = this.without(plan);
       if (less) {
         let came = false, said = "";
@@ -448,26 +469,26 @@ export class Stage {
             if (did && !same) { other = o; break; }
           }
           if (other) before = `with “${other.name}” instead it does not come out`;
-          else if (did) return done({ verdict: "partly", why: `it comes out all the same with “${others.map(o => o.name).join("”, “")}”: this is not what makes it`, saw: said, before, back });
+          else if (did) return done({ verdict: "partly", say: { is: "notSure", ...this.newIn(plan) }, why: `it comes out all the same with “${others.map(o => o.name).join("”, “")}”: this is not what makes it`, saw: said, before, back });
           else note = `It also comes out without this: ${less.left}.`;
         }
-        else if (came) return done({ verdict: "partly", why: `it comes out all the same without this: ${less.left}. Choose something else first (before), so that this is what makes the difference`, saw: said, before, back });
+        else if (came) return done({ verdict: "partly", say: { is: "notSure", ...this.newIn(plan) }, why: `it comes out all the same without this: ${less.left}. Choose something else first (before), so that this is what makes the difference`, saw: said, before, back });
         for (const s of plan.before ?? []) await this.step(s);
       }
       for (const s of steps) await this.step(s);
       // What is to go must have been there.
-      if (last) { const b = await this.is({ ...plan, check: { ink: "drag" } }, start); before = b.saw; if (!b.yes) return done({ verdict: "not-seen", why: "nothing was drawn that could go", saw: b.saw, before, back: await this.back(plan, start) }); await this.step(last); }
+      if (last) { const b = await this.is({ ...plan, check: { ink: "drag" } }, start); before = b.saw; if (!b.yes) return done({ verdict: "not-seen", say: { is: "nothing" }, why: "nothing was drawn that could go", saw: b.saw, before, back: await this.back(plan, start) }); await this.step(last); }
       let r = await this.is(plan, start);
       for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.is(plan, start)) await new Promise(x => setTimeout(x, 250));
       saw = r.saw;
       const seen = r.yes ? undefined : { new: this.learnt(plan, await this.look()) };
-      if (r.yes) for (const s of plan.steps) if (this.sign(s)) this.known.add(this.sign(s));
-      return done({ verdict: r.yes ? "proven" : "not-seen", saw, before, back: await this.back(plan, start), ...(note || this.byName.size ? { note: [note, this.byName.size ? `Pressed by the program's own interface, not by the mouse: ${[...this.byName].join(", ")}.` : ""].filter(Boolean).join(" ") } : {}), ...(r.measured ? { measured: r.measured } : {}), ...(seen ? { seen } : {}) });
+      if (r.yes) this.knows(plan);
+      return done({ verdict: r.yes ? "proven" : "not-seen", ...(r.yes ? {} : { say: { is: "nothing" as const } }), saw, before, back: await this.back(plan, start), ...(note || this.byName.size ? { note: [note, this.byName.size ? `Pressed by the program's own interface, not by the mouse: ${[...this.byName].join(", ")}.` : ""].filter(Boolean).join(" ") } : {}), ...(r.measured ? { measured: r.measured } : {}), ...(seen ? { seen } : {}) });
     } catch (error) {
       if (error instanceof Halt || error instanceof Interrupted) throw error;
       if (this.task.final) throw new Halt("the task is over");
       const why = clean((error as Error).message, 200), back = await this.back(plan, start).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; return "not"; });
-      return done({ verdict: "blocked", why, saw, before, back });
+      return done({ verdict: "blocked", say: { is: stale(error) ? "covered" : /is not there now/.test(why) ? "gone" : "other", ...nameIn(why) }, why, saw, before, back });
     }
   }
 

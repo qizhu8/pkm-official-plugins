@@ -101,6 +101,14 @@ export async function tidy(ctx: PluginContext): Promise<void> {
     await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
   }
 }
+/** He begins anew: what PKM found by itself goes, what he showed or wrote stays. */
+export async function restart(ctx: PluginContext, app: string): Promise<void> {
+  const m = await manual(ctx, app);
+  if (!m) return;
+  const gone = m.functions.filter(f => f.by === "pkm");
+  await change(ctx, app, x => { x.functions = x.functions.filter(f => f.by !== "pkm"); delete x.data.elements; });
+  await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
+}
 export const setData = (ctx: PluginContext, app: string, data: Record<string, unknown>) => change(ctx, app, m => { m.data = { ...m.data, ...data }; });
 
 /** What the last look found: every control with a name, by the group or the menu it stands in. Read by a program, so where it is needs no other proof. */

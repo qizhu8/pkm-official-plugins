@@ -16,7 +16,7 @@ const TWO = m => { const k = n => key(m, n); return say([red(k, "Draw the upper 
 async function learned(t, script, { credits = 20, lang, usage, goal = "two red lines", change, during } = {}) {
   let first = true;
   const env = await setup(t, [m => first ? (first = false, MANUAL(m)) : assert.fail(), ...script], { usage, lang }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
-  await call("learn.start", { app: "Paint", limit: 100 });
+  await call("learn.start", { app: "Paint", limit: 1 });
   await env.helper().request("sim.scene", { show: "basics" });
   await env.click("grant", "allow");
   for (let s; !["done", "failed", "stopped"].includes(s); await new Promise(r => setTimeout(r, 30))) s = (await call("learn.get")).session.state;
