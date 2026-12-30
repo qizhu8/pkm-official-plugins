@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 80,
+  "sequence": 81,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -782,6 +782,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.11",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "4adcb5484644813a4f3c9a3c9d7e0700440ebb88966c02d1c33235083c329adb",
+            "size": 1705014,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.11.tgz"
+          },
+          "manifestSha256": "56bd78690bdc0127e77e367c4534cea0e8994a293b156879d91ff85f311c6db1",
+          "changelog": "- **Self-test: a red packet in a chat.** Messages come in and move everything upwards; at some moment one of them is a red packet. PKM opens it at once, then the\n  coin that appears, and touches nothing else: not the red message, the blue gift card or a packet that is open already. It sees only the picture of the\n  screen, without a model.\n- **The figures that pop up go on until PKM misses more than half of them**: down to one picture of your screen, then smaller, then moving faster and faster. How\n  hard it is stands large behind them. In the end you read its limit, and whether it is that of the screen.",
+          "publishedAt": "2026-12-30T12:14:47.357Z"
+        },
         {
           "version": "0.7.0-beta.10",
           "channel": "prerelease",
@@ -1955,6 +1973,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.11",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.11"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.11"
+        },
+        {
           "version": "1.1.0-beta.10",
           "channel": "prerelease",
           "plugins": {
@@ -2267,5 +2293,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T11:38:58.321Z"
+  "generatedAt": "2026-12-30T12:14:47.357Z"
 }
