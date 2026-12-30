@@ -12,7 +12,6 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await e.tab("apps");
   const app = view.locator("#learn-app");
   await app.waitFor();
-  assert.ok(await view.locator("#with-me").isHidden(), "the other way is not there yet");
   await e.picture("learn-1-empty");
   await e.fits();
   await app.fill("Paint");
@@ -21,7 +20,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   assert.match((await e.calls("learn\\.start", 1))[0], /"app":"Paint","limit":300,"mode":"own"/);
   await page.evaluate(r => { learn.session = r; event("desktop.learn.changed"); }, run);
   await view.locator("#learn-list li").nth(5).waitFor();
-  assert.match(await view.locator("#learn-now").innerText(), en ? /Trying Paint\. Move the mouse to take over\. 4 of 6 functions tried, 1 proven\. 0\.53 of 100 credits\./ : /正在试 Paint。.*6 个功能里试了 4 个，验证了 1 个。 用了 0\.53 \/ 100 点。/);
+  assert.match(await view.locator("#learn-now").innerText(), en ? /Trying Paint\. Move the mouse to take over\. 4 of 6 functions tried, 1 proven\. 0\.53 of 100 credits\./ : /正在试 Paint。.*6 个功能里试了 4 个，验证了 1 个。 用了 0\.53 \/ 100 credits。/);
   assert.match(await view.locator("#learn-list").innerText(), en ? /Draw a free line\s+proven · 9 of 9/ : /画自由线条\s+已验证/);
   assert.ok(await app.isHidden(), "one at a time");
   await e.picture("learn-2-runs");

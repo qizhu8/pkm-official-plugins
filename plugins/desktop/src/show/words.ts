@@ -73,16 +73,20 @@ export const asks = (params: Param[]): Shown => t => filled(t, params, {}, p => 
 export const then = (params: Param[]): Shown => t => filled(t.replace(/\}\}\*/g, "}}…"), params);
 
 /** The text of one function: a numbered list, his words below a step, how to see that it is done. */
-export function markdown(r: Derived, p: Part, lang: Tongue): string {
+/** The same as `markdown`, step by step. */
+export function parts(r: Derived, p: Part, lang: Tongue): { steps: string[]; check: string } {
   const w = L[lang] as Words, v = asks(r.params), md = (t: string) => t.replace(/([*_`\[\]|])/g, "\\$1").replace(/</g, "‹").replace(/>/g, "›"), warned = new Set(r.warns.filter(x => x.taken).map(x => x.note)), lines: string[] = [];
   const steps = p.steps.map(id => r.steps.find(s => s.id === id)!);
   steps.forEach((s, i) => {
     const end = outcome(s, lang, v), stop = lang === "zh" ? "。" : ".", same = i > 0 && steps[i - 1].target?.window === s.target?.window;
-    lines.push(`${i + 1}. ${md(sentence(s, lang, v, !same))}${stop}${end ? `${lang === "zh" ? "" : " "}${md(end[0].toUpperCase() + end.slice(1))}${stop}` : ""}${s.risk ? `${lang === "zh" ? "" : " "}${w.asks}` : ""}`);
-    for (const n of r.notes) if (n.step === s.id && !warned.has(n.id)) lines.push(`   ${md(n.text)}`);
+    lines.push(`${md(sentence(s, lang, v, !same))}${stop}${end ? `${lang === "zh" ? "" : " "}${md(end[0].toUpperCase() + end.slice(1))}${stop}` : ""}${s.risk ? `${lang === "zh" ? "" : " "}${w.asks}` : ""}`);
+    for (const n of r.notes) if (n.step === s.id && !warned.has(n.id)) lines[lines.length - 1] += `\n   ${md(n.text)}`;
   });
   const proof = proofOf(steps), check = p.check ?? (proof ? mark(proof.mark, lang, v) : w.none);
-  lines.push("", `${w.check}${md(check)}${/[.。!！]$/.test(check) ? "" : lang === "zh" ? "。" : "."}`);
-  return lines.join("\n");
+  return { steps: lines, check: `${md(check)}${/[.。!！]$/.test(check) ? "" : lang === "zh" ? "。" : "."}` };
+}
+export function markdown(r: Derived, p: Part, lang: Tongue): string {
+  const { steps, check } = parts(r, p, lang);
+  return [...steps.map((s, i) => `${i + 1}. ${s}`), "", `${(L[lang] as Words).check}${check}`].join("\n");
 }
 export { slot };

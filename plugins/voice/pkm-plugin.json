@@ -35,6 +35,10 @@
         "major": 1,
         "optional": true
       },
+      "pkm.desktop.record": {
+        "major": 1,
+        "optional": true
+      },
       "pkm.permissions": {
         "major": 1,
         "optional": true
@@ -656,7 +660,7 @@
     "assets/vox-m2.wav": "65f6c035e83594a69d42624cc7f6023df48c9eb23659d5d154dff1c4cd8b49a8",
     "assets/vox-m3.wav": "08679a49ffa838d79d80b0d64f00a0584dc786e4d476644cc5ca284787d7aec6",
     "dist/engine.js": "578914c1c24d7da6c69172b40fb0bf8d294d92b88b6479796daced59e21c09e6",
-    "dist/index.js": "17f201d62b4ba2438c526b36b879affe3c449ca7aef568de7d9989143e37fb27",
+    "dist/index.js": "6791cfa89372ab3c6552ac031b857fe85e7c9232394c9e2ca14faefeedc14874",
     "dist/voice.ps1": "5181032c6b1c77e8550339958da77d8600ec6e926ed80195b78fe51212ca9aa0",
     "ui/app.js": "a94539c6d5ded1e75f2167d3246654e22ea8d15539fd3b1f3eb727acdcf51805",
     "ui/call-ask.js": "34a6d6676282a1598f76867eb1dad6b46cc9f3bae6793cff2c0685303a7ea6f6",

@@ -84,7 +84,7 @@ test("nothing outside of the window, nothing secret, nothing before the start or
   for (const text of all.slice(1, 4)) assert.doesNotMatch(text, /PAUSED|SPOKEN|BEFORE/);
   assert.equal(r.steps.some(s => /BEFORE/.test(JSON.stringify(s.do))), false);
   assert.equal((fs.statSync(e.folder(id)).mode & 0o777).toString(8), "700"); assert.equal((fs.statSync(path.join(e.folder(id), "recording.json")).mode & 0o777).toString(8), "600");
-  assert.deepEqual(fs.readdirSync(e.folder(id)), ["recording.json"], "no picture where everything has a name");
+  assert.deepEqual(fs.readdirSync(e.folder(id)), ["recording.json", "told.json"], "no picture where everything has a name");
 });
 
 test("a program without names: a small part of the picture and where it stands, never the window; he says what he typed and what it is", { skip, timeout: 60_000 }, async t => {
@@ -141,5 +141,32 @@ test("only he begins and changes it; a task and a recording never have the deskt
   await e.host.call("pkm.desktop", "user.control", { taskId, op: "stop" });
   await e.rec("delete", { id: one.id });
   assert.equal(fs.existsSync(e.folder(one.id)), false);
+});
+
+test("without the kind manual in PKM it goes into the plugin's own manuals; what stands there is shown first; Copy result says why, not what he typed", { skip, timeout: 60_000 }, async t => {
+  const e = await show(t, { manuals: null });
+  await e.begin();
+  await e.h("click", { name: "Number" }); await e.h("type", { text: "6901234" }); await e.wait(250); await e.h("click", { name: "Add barcode" }); await e.wait(700);
+  await e.h("click", { name: "Show price" }); await e.wait(500); await e.rec("undo");
+  const id = await e.stop(), r = await e.rec("get", { id }), first = r.parts[0].first;
+  if (process.env.PKM_SHOW_VIEW) fs.writeFileSync(process.env.PKM_SHOW_VIEW, JSON.stringify(r));
+  await e.rec("part", { id, first, name: "Add a barcode" });
+  assert.equal((await e.rec("preview", { id, first })).there, null);
+  const { kept } = await e.rec("keep", { id, first });
+  assert.deepEqual([kept.manual, kept.function, kept.state], ["labels", "other/add-a-barcode", "partly"]);
+  const at = path.join(e.host.dataDir("pkm.desktop"), "user-manuals", "labels"), text = fs.readFileSync(path.join(at, "other", "add-a-barcode.md"), "utf8");
+  assert.match(text, /by: "you"[^]*1\. Type <Number>|by: "you"[^]*1\. Type ‹Number›/); assert.match(text, /Check: /); assert.doesNotMatch(text, /6901234/);
+  // The same again changes nothing; another recording of it is only written over the first when he saw that one.
+  await e.rec("keep", { id, first });
+  await e.begin(); await e.h("click", { name: "Add barcode" }); await e.wait(700);
+  const two = await e.stop(), begins = (await e.rec("get", { id: two })).parts[0].first;
+  await e.rec("part", { id: two, first: begins, name: "add a barcode" });
+  await assert.rejects(e.rec("keep", { id: two, first: begins }), /look at both/);
+  const { there } = await e.rec("preview", { id: two, first: begins });
+  assert.match(there.text, /Type/);
+  await e.rec("keep", { id: two, first: begins, replace: there.digest });
+  const copy = (await e.rec("copy", { id })).text;
+  assert.match(copy, /"press":"left"/); assert.match(copy, /"target":\{[^\n]*"name":"Add barcode"/); assert.match(copy, /labels\.exe/);
+  assert.doesNotMatch(copy, /6901234|Show price"[^\n]*look/, "not what he typed, nor the step he took back");
 });
 });
