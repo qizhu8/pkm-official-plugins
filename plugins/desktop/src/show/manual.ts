@@ -7,7 +7,8 @@ import type { PluginContext } from "@pkm/sdk";
 import { digestOf, functionText, idOf, learn, manual as local, manuals, prove } from "../store.js";
 import type { Showing } from "./recorder.js";
 import type { Derived, Kept, Part } from "./steps.js";
-import { markdown, parts, type Tongue } from "./words.js";
+import { planOf } from "./plan.js";
+import { markdown, parts, stages, type Tongue } from "./words.js";
 
 const fail = (code: string, words: string) => Object.assign(new Error(words), { code });
 interface Found { id: string; name: string; version?: string }
@@ -38,13 +39,22 @@ async function there(ctx: PluginContext, exe: string, p: Part): Promise<{ text: 
   }
   return found && found.digest !== p.kept?.digest ? { text: found.text, digest: found.digest, state: found.state } : null;
 }
+const UNDO = { en: "how to undo it", zh: "怎么撤销" };
+/** For programs: a plan that a task can carry out, which recording shows it, and how far each stage is known. */
+const machineOf = (r: Derived, p: Part, lang: Tongue, area: string) => { const plan = planOf(r, p, area); return { recording: r.id, first: p.first, stages: stages(r, p, lang), ...(plan ? { plan } : {}) }; };
+const unknown = (was: string[], r: Derived, p: Part, lang: Tongue) => [...was.filter(t => t !== UNDO.en && t !== UNDO.zh), ...(stages(r, p, lang).some(s => s.stage === "undo" && s.state === "open") ? [UNDO[lang]] : [])];
+/** Outside of the steps: what the manual says beside them. */
+function beside(r: Derived, p: Part, lang: Tongue) {
+  const text = (name: string) => stages(r, p, lang).find(s => s.stage === name)?.text, where = text("where"), undo = r.undos?.[p.first] === "-" ? "-" : text("undo");
+  return { ...(where ? { where } : {}), ...(undo ? { undo } : {}) };
+}
 /** The same as `pkm.manuals` `learn`, into our own. What stands there already is only replaced when he saw it. */
 async function learnHere(ctx: PluginContext, r: Derived, p: Part, o: { lang: Tongue; replace?: unknown; area?: unknown }, cautions: Array<{ kind?: "loses" | "final" | "costs" | "asks" | "sends"; text: string }>) {
   const old = await there(ctx, r.program.exe, p);
   if (old && o.replace !== old.digest) throw fail("EXISTS", "the manual says something else about it: look at both first");
   const was = await here(ctx, r.program.exe), f = was?.functions.find(named(p.name!)), its = parts(r, p, o.lang), area = f?.area ?? (typeof o.area === "string" ? o.area.trim() : ""), name = f?.name ?? p.name!;
   await learn(ctx, was?.app ?? r.program.exe, { ...(was ? {} : { name: programName(r) }), match: [r.program.exe], ...(r.program.version ? { version: r.program.version } : {}),
-    functions: [{ name, area, steps: its.steps, check: its.check, by: "you", state: "partly", machine: { recording: r.id, first: p.first }, sources: [...new Set([...f?.sources ?? [], `shown ${new Date(r.startedAt).toISOString().slice(0, 10)}`])],
+    functions: [{ name, area, steps: its.steps, check: its.check, by: "you", state: "partly", machine: machineOf(r, p, o.lang, area), unknown: unknown(f?.unknown ?? [], r, p, o.lang), sources: [...new Set([...f?.sources ?? [], `shown ${new Date(r.startedAt).toISOString().slice(0, 10)}`])],
       cautions: [...f?.cautions ?? [], ...cautions.filter(c => !f?.cautions.some(x => x.text === c.text))] }] });
   return { manual: was?.app ?? idOf(r.program.exe), function: `${idOf(area) || "other"}/${idOf(name)}`, state: "partly", digest: digestOf(its.steps, its.check) };
 }
@@ -76,7 +86,7 @@ export async function keep(ctx: PluginContext, showing: Showing, id: unknown, fi
   const cautions = its.map(w => ({ ...(w.kind ? { kind: w.kind } : {}), text: w.text })), shared = await possible(ctx);
   const done = !shared ? await learnHere(ctx, r, p, o, cautions) : await ctx.call<{ manual: string; function: string; state: string; digest: string }>("pkm.manuals", "learn", {
     ...(manual ? { id: manual.id } : { app: { name: programName(r), match: [r.program.exe], ways: ["desktop"] } }),
-    ...(typeof o.area === "string" && o.area.trim() ? { area: o.area.trim() } : {}), title: p.name, way: "desktop", steps: markdown(r, p, o.lang), source: "shown", task: `${r.id}:${p.first}`,
+    ...(typeof o.area === "string" && o.area.trim() ? { area: o.area.trim() } : {}), title: p.name, way: "desktop", steps: markdown(r, p, o.lang), source: "shown", stages: beside(r, p, o.lang), task: `${r.id}:${p.first}`,
     ...(its.length ? { cautions } : {}), ...(version ? { version } : {}), ...(typeof o.replace === "string" ? { replace: o.replace } : p.kept ? { replace: p.kept.digest } : {}), ...(o.automation ? { automation: o.automation } : {}),
   }, { deadlineMs: 20_000 });
   const kept: Kept = { manual: done.manual, function: done.function, digest: done.digest, at: Date.now(), state: done.state };
@@ -96,13 +106,14 @@ async function note(ctx: PluginContext, manual: string, fn: string, recording: s
 }
 
 /** A program saw that these steps do it. Only when the manual still has the same steps. */
-export async function proved(ctx: PluginContext, r: Derived, p: Part, saw: string, more: { version?: string; ms?: number }): Promise<boolean> {
+export async function proved(ctx: PluginContext, r: Derived, p: Part, saw: string, more: { version?: string; ms?: number; undone: boolean; lang: Tongue }): Promise<boolean> {
   const k = p.kept;
   if (!k || k.old) return false;
-  if (await possible(ctx)) return (await ctx.call<{ matched: boolean }>("pkm.manuals", "prove", { id: k.manual, function: k.function, way: "desktop", saw, digest: k.digest, ...(more.version ? { version: more.version } : {}) }, { deadlineMs: 20_000 })).matched;
+  if (await possible(ctx)) return (await ctx.call<{ matched: boolean }>("pkm.manuals", "prove", { id: k.manual, function: k.function, way: "desktop", saw, digest: k.digest, stages: ["where", "use", "result", ...(more.undone ? ["undo"] : [])], ...(more.version ? { version: more.version } : {}) }, { deadlineMs: 20_000 })).matched;
   const f = (await local(ctx, k.manual))?.functions.find(x => x.id === k.function);
   if (!f || digestOf(f.steps, f.check) !== k.digest) return false;
-  await prove(ctx, k.manual, k.function, { saw, ...more });
+  await learn(ctx, k.manual, { functions: [{ name: f.name, area: f.area, state: "partly", machine: machineOf(r, p, more.lang, f.area), unknown: unknown(f.unknown, r, p, more.lang) }] });
+  await prove(ctx, k.manual, k.function, { saw, ...(more.version ? { version: more.version } : {}), ...(more.ms ? { ms: more.ms } : {}) });
   void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
   return true;
 }

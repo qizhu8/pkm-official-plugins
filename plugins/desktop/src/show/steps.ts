@@ -146,7 +146,7 @@ export class Steps {
     if (!says) return;
     if (s.do.what === "drag" || s.do.what === "click") s.do = { what: "set", value: says };
     else if (s.do.what === "set") s.do.value = says;
-    if (s.do.what === "set") { const was = this.said.get(keyOf(now)); if (was && was !== says) s.do.from = was; delete s.do.part; }
+    if (s.do.what === "set") { const was = this.said.get(keyOf(now)); if (was && was !== says) s.do.from = was; }
     delete s.weak;
   }
 
@@ -428,12 +428,13 @@ export interface Recording {
   /** Cautions he took or did not want, by the note they come from. */ cautions?: Record<string, { kind: CautionKind | ""; text: string } | null>;
   /** How to see that a function is done, in his words, by its first step. */ checks?: Record<string, string>;
   /** What came of it when PKM did a function again, by its first step. */ tried?: Record<string, Tried>;
+  /** How it is taken back, in his words, by its first step; "-": it changes nothing or cannot be. */ undos?: Record<string, string>;
   /** Questions he does not want to answer. */ skipped?: string[];
   /** In which manual the functions are, by their first step. */ kept?: Record<string, Kept>;
   /** Asked for by the explorer or an agent. */ asked?: { id: string; function: string; why?: string };
 }
 /** `proven`: a program saw the result. `differs`: it went another way at `step`. `stopped`: he did, or said no. */
-export interface Tried { state: "running" | "proven" | "done" | "differs" | "stopped"; at: number; ms?: number; step?: string; why?: string; saw?: string; values?: Record<string, string>; /** The steps were changed since. */ old?: true }
+export interface Tried { state: "running" | "proven" | "done" | "differs" | "stopped"; at: number; ms?: number; step?: string; why?: string; saw?: string; values?: Record<string, string>; /** Taken back afterwards, and all was as before. */ undone?: boolean; /** The steps were changed since. */ old?: true }
 export interface Kept { manual: string; function: string; digest: string; at: number; state: string; /** Something was changed since. */ old?: true }
 export type { Fixed, Note };
 
@@ -531,8 +532,11 @@ export const filled = (t: string, params: Param[], values: Record<string, string
 export interface Part {
   /** Its first step. */ first: string; name: string; steps: string[]; check?: string; kept?: Kept;
   /** Nothing for the manual until he says so: he only looked, or it is the same function once more. */ folded?: "looked" | "again";
+  /** The step that took it back, when he did that, too. */ undo?: string;
 }
 const CHECKS = { en: { draw: "there is a line where it was dragged", erase: "what was there is gone", other: "the canvas has changed there" }, zh: { draw: "拖过的地方有一条线", erase: "那里原来的内容不见了", other: "画布上那里变了" } };
+/** Taking back what was done last. */
+export const undoes = (s: Step) => s.do.what === "keys" && s.do.keys.join("+").toUpperCase() === "CTRL+Z" || s.do.what === "click" && /^(undo|撤销|撤消)$/i.test(s.target?.name ?? "");
 const NEXT = /^(然后|接下来|下面|接着|现在|第[二三四五六七八九]|再来|另外)|^(next|now|then|second|third|after that|another)\b/i;
 
 const next = (steps: Step[], i: number) => steps.slice(i + 1).find(s => !s.looked);
@@ -595,6 +599,14 @@ function partsOf(r: Derived): Part[] {
   for (const s of r.steps) { if (!parts.length || cuts.has(s.id)) parts.push({ first: s.id, name: "", steps: [] }); parts.at(-1)!.steps.push(s.id); }
   const taken = new Set<string>();
   for (const p of parts) {
+    const u = p.steps.find((id, i) => i > 0 && undoes(r.steps.find(s => s.id === id)!));
+    if (u) {
+      p.undo = u;
+      // What he did and took back at once does not belong to it, unless there is nothing else.
+      const all = p.steps.map(id => r.steps.find(s => s.id === id)!);
+      all.forEach((s, i) => { if (undoes(s) && all.slice(i + 1).some(x => !undoes(x)) && all[i - 1] && !undoes(all[i - 1])) all[i - 1].looked = true; });
+      p.steps = all.filter(s => !undoes(s)).map(s => s.id);
+    }
     const steps = p.steps.map(id => r.steps.find(s => s.id === id)!);
     const his = r.names?.[p.first], auto = steps.some(s => s.target?.surface) ? toolName(steps, r.lang) : "";
     if (!his && steps.every(s => s.looked)) p.folded = "looked";

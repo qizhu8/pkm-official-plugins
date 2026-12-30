@@ -12,7 +12,7 @@ import type { HelperEvent, HelperLink } from "../link.js";
 import { command, fixedAgain, fixedIn, join, NEAR_MS, putRight, stepAt, Talk, type Deaf, type Heard, type Note } from "./hear.js";
 import { cutsOf, derive, Steps, type CautionKind, type Cut, type Derived, type Look, type Recording, type Told, type Tried, type Why } from "./steps.js";
 import { report, trace, without, type Trace } from "./report.js";
-import { how, outcome, sentence, then, type Tongue } from "./words.js";
+import { how, outcome, stages, sentence, then, type Tongue } from "./words.js";
 
 const fail = (code: string, words: string) => Object.assign(new Error(words), { code });
 const LATE_MS = 60_000, BESIDE_MS = 10_000, MOST_STEPS = 500, WAITS_MS = 120_000, QUIET_MS = 6000;
@@ -58,6 +58,8 @@ export class Showing {
     return path.join(this.root, id);
   }
   /** Something is recorded, or about to be: no task gets the desktop. */
+  /** The task that waits meanwhile for what he shows (one.ts). */ forTask: string | null = null;
+  /** Whether he talked the last time. */ talks = false;
   get now() { return !!this.live || this.starting; }
 
   // ---- begin and end ---------------------------------------------------------------------------------------------------------------
@@ -110,6 +112,7 @@ export class Showing {
       }
       this.write(rec);
       this.mics(live, "asked", { talk: typeof p.talk === "boolean" ? p.talk : null });
+      this.talks = p.talk === true;
       if (p.talk === true) { live.mic = true; this.listens(live); this.show(live); }
       this.told();
       return this.status();
@@ -350,7 +353,7 @@ export class Showing {
   /** For the page: each step as a sentence, too. */
   view(id: unknown, lang: Tongue) {
     const r = this.get(id), v = then(r.params);
-    return { ...r, says: Object.fromEntries(r.steps.map(s => [s.id, { text: sentence(s, lang, v), after: outcome(s, lang, v), how: how(s, lang, v) }])) };
+    return { ...r, says: Object.fromEntries(r.steps.map(s => [s.id, { text: sentence(s, lang, v), after: outcome(s, lang, v), how: how(s, lang, v) }])), stages: Object.fromEntries(r.parts.filter(p => !p.folded).map(p => [p.first, stages(r, p, lang)])) };
   }
   private toldOf(id: unknown): Trace[] { try { return JSON.parse(fs.readFileSync(path.join(this.folder(id), "told.json"), "utf8")); } catch { return []; } }
   /** "Copy result". */
@@ -441,6 +444,8 @@ export class Showing {
       if (typeof p.ask === "boolean") one.ask = p.ask;
     });
   }
+  /** How it is taken back, in his words; "-": it cannot be, or there is nothing to take back. */
+  undoIs(id: unknown, first: unknown, text: unknown) { return this.edit(id, r => { const t = line(text, 200), all = r.undos ??= {}; if (t) all[String(first)] = t; else delete all[String(first)]; }, false); }
   /** He does not want to answer that. */
   skip(id: unknown, question: unknown) { return this.edit(id, r => { r.skipped = [...new Set([...r.skipped ?? [], String(question)])]; }, false); }
   /** What came of it when PKM did this function again (again.ts). */

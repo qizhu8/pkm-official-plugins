@@ -35,6 +35,7 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
       else await guards.again({ id: a.id, first: p.first, ...(only ? { only } : {}), values, lang: tongue(a) });
       return seen(a);
     }),
+    "undo.is": change(a => showing.undoIs(a.id, a.first, a.text)),
     copy: page(a => ({ text: showing.copy(a.id, tongue(a), { plugin: host.version, node: process.version, lang: a.lang }) })),
     "asked.drop": his(a => { showing.answered(a.asked); return {}; }),
     /** For Voice: whether he turned the microphone on here, and what stands in the window he works in. */

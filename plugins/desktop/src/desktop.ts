@@ -25,6 +25,7 @@ import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, 
 import { harmless } from "./tries.js";
 import { saysSame } from "./guide.js";
 import { summary as inOneLine, withHow, type Shown } from "./bar.js";
+import type { doShown, One, Wanted } from "./show/one.js";
 import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
@@ -445,6 +446,10 @@ export class DesktopTask {
   private tookOver = false;
   /** Raising and clearing the item in Needs You, one after another. */
   private needs: Promise<unknown> = Promise.resolve();
+  /** He shows a part that PKM could not do (show/one.ts): the task pauses meanwhile, and stays paused. */
+  showOne?: (a: Wanted) => Promise<One | null>;
+  /** What he showed, done in this task with other values. */
+  doShown?: (a: Omit<Parameters<typeof doShown>[2], "taken">) => ReturnType<typeof doShown>;
   readonly trail = new Trail(() => { this.record.trail = this.trail.data(); this.changed(); });
   private panelPhase: PanelPhase = "looking";
   private readonly panelSender: PanelSender;

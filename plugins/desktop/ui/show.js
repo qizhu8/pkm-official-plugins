@@ -59,7 +59,7 @@
     if (!x) return null;
     if (x.state === "running") return el("div", { className: "dc-word" }, icon("loading codicon-modifier-spin"), muted(t("dc.show.again.runs")));
     const good = x.state === "proven" || x.state === "done";
-    return el("div", { className: "dc-row" }, icon(good ? "pass" : x.state === "stopped" ? "debug-stop" : "warning", good ? "dc-ok" : "dc-warn"), el("span", { textContent: `${x.state === "proven" ? t("dc.show.again.proven", { saw: x.saw }) : x.state === "done" ? t("dc.show.again.done") : t("dc.show.again.stopped", { why: REASON(x.why) })}${x.old ? ` ${t("dc.show.again.old")}` : ""}`, dir: "auto" }));
+    return el("div", { className: "dc-row" }, icon(good ? "pass" : x.state === "stopped" ? "debug-stop" : "warning", good ? "dc-ok" : "dc-warn"), el("span", { textContent: `${x.state === "proven" ? t("dc.show.again.proven", { saw: x.saw }) + (x.undone ? ` ${t("dc.show.again.undone")}` : x.undone === false ? ` ${t("dc.show.again.stays")}` : "") : x.state === "done" ? t("dc.show.again.done") : t("dc.show.again.stopped", { why: REASON(x.why) })}${x.old ? ` ${t("dc.show.again.old")}` : ""}`, dir: "auto" }));
   }
   function step(r, s, first) {
     const li = el("li", {}, ...said(r, s)), picture = s.picture && el("img", { className: "dc-cut", alt: "" });
@@ -89,6 +89,18 @@
       el("div", { className: "dc-row" }, button("dc.show.again.do", () => rec("again", { id: r.id, first: p.first, values: his })), muted(t("dc.show.again.text"))), came(r.tried?.[p.first]));
   }
   const tries = {};
+  /** How far this function is known: one segment for each stage, and what is still open. A click tells each of them. */
+  function known(r, p) {
+    const all = r.stages?.[p.first] ?? [], count = all.filter(s => ["where", "use", "result", "undo"].includes(s.stage)), n = count.filter(s => s.state === "proven").length, open = count.find(s => s.state === "open") ?? count.find(s => s.state === "said"), key = `known:${p.first}`;
+    if (!count.length) return null;
+    const bar = el("span", { className: "dc-stages", ariaHidden: "true" }, ...count.map(s => el("i", { className: s.state })));
+    const box = el("details", { className: "dc-how", open: opened.has(key) }, el("summary", {}, bar, ` ${t("dc.show.stages", { n, of: count.length })}${open ? ` · ${t(open.state === "open" ? "dc.show.stages.open" : "dc.show.stages.said", { what: t(`dc.show.stage.${open.stage}`) })}` : ""}`),
+      el("ul", { className: "dc-plain" }, ...all.map(s => el("li", {}, el("strong", { textContent: t(`dc.show.stage.${s.stage}`) }), `: ${s.stage === "use" ? t("dc.show.steps", { n: s.text }) : s.text ?? "?"} `, muted(`(${t(`dc.show.stage.is.${s.state}`)})`)))),
+      ...(count.some(s => s.stage === "undo" && s.state === "open") ? [el("div", { className: "dc-row" }, field(t("dc.show.undo.ask"), "", v => v.trim() && change1(r, "undo.is", { first: p.first, text: v })()), button("dc.show.undo.key", change1(r, "undo.is", { first: p.first, text: "Ctrl+Z" })), button("dc.show.undo.none", change1(r, "undo.is", { first: p.first, text: "-" })))] : []));
+    box.ontoggle = () => { if (box.open) opened.add(key); else opened.delete(key); };
+    return box;
+  }
+  const change1 = (r, method, args) => async () => { view = await rec(method, { id: r.id, ...args }); };
   function part(r, p) {
     const steps = p.steps.map(id => r.steps.find(s => s.id === id)), way = ways[p.first], done = r.questions.find(q => q.about === "done" && q.part === p.first), change = (method, args) => async () => { view = await rec(method, { id: r.id, ...args }); };
     const write = replace => async () => {
@@ -99,7 +111,7 @@
     };
     const values = r.params.filter(x => p.steps.some(s => x.steps.includes(s)));
     return el("section", { className: "dc-group" }, field(t("dc.show.name"), p.name, v => change("part", { first: p.first, name: v })(), { className: "pkm-input dc-title" }),
-      el("ol", { className: "dc-show" }, ...steps.map((s, i) => step(r, s, !i))),
+      known(r, p), el("ol", { className: "dc-show" }, ...steps.map((s, i) => step(r, s, !i))),
       ...(values.length ? [el("div", { className: "dc-lines" }, el("h4", { textContent: t("dc.show.varies") }), ...values.map(x => { const c = el("input", { type: "checkbox", checked: x.ask, disabled: !!x.secret }); c.onchange = () => during(c, change("input", { was: x.was, ask: c.checked })); return el("label", { className: "dc-row" }, c, el("span", { textContent: x.secret ? x.key : `${x.key}: ${x.example}`, dir: "auto" })); }))] : []),
       el("label", { className: "dc-lines" }, el("h4", { textContent: t("dc.show.when") }), field(t(done ? "dc.show.seen.ask" : "dc.show.seen"), p.check, v => change("part", { first: p.first, check: v })())),
       ...(way?.there ? [el("div", { className: "dc-asks" }, el("strong", { textContent: t("dc.show.there", { name: p.name }) }), el("p", { className: "dc-said pkm-muted", textContent: way.there.text, dir: "auto" }), el("div", { className: "dc-row" }, button("dc.show.replace", write(way.there.digest), " primary"), button("dc.show.leave", () => { delete ways[p.first]; })))] : []),
