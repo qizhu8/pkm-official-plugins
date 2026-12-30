@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-beta.13
+
+- **Test everything: the cup and the apple are drawn from a real photo**, which stands beside the pencil sketch all the time, both of the same size. Another part
+  of the photo each time, sometimes mirrored. Below the result, *Take one yourself* lets you draw a picture of your own at once. The photo is in the public
+  domain (CC0): "Cozy Christmas coffee" by Toa Heftiba, see `bin/NOTICES.txt`. Circle, square, triangle and star stay as they were.
+- **30 seconds are 30 seconds.** PKM measures how fast your computer is while it draws, and leaves out what matters least when the time gets short. Before, a slow
+  computer could take 39.
+- Dots look more like the picture: first all of it in large dots, then small ones where it differs most. A pencil sketch also has contours where only the
+  colour changes, and looks at its contours: when points were lost it draws them once more, slower, on a new sheet.
+
 ## 0.7.0-beta.12
 
 - **Draw a picture I take**, on the plugin's page. Click *Take it*, drag a frame around anything on your screen, choose how and how long (30 seconds, 1 or 2

@@ -151,7 +151,8 @@
     if (m.apart) add("window", part("inside"));
     for (const s of m.screens ?? []) rows.push([part("screen", { n: s.number, scale: Math.round(s.scale * 100) }), part("hits", { ok: s.hits.within1, of: s.hits.of }) + (s.lost ? ` ${part("lost", { n: n(s.lost), of: n(s.of) })}` : "")]);
     if (m.across) add("across", m.across.lost || !m.across.whole ? part("lost", { n: n(m.across.lost), of: n(m.across.of) }) : part("fine"));
-    for (const d of m.drawings ?? []) rows.push([part(`d.${d.name}`), d.lost || d.strokes !== d.arrived ? part("lost", { n: n(d.lost), of: n(d.points) }) : part("drawn", { strokes: n(d.strokes), points: n(d.points), seconds: n(d.seconds), largest: n(d.largest), mean: n(d.mean) }) + (d.merged ? ` ${part("merged", { n: n(d.merged) })}` : "")]);
+    for (const d of m.drawings ?? []) if (d.way === "sketch") rows.push([part("d.still"), part("sketched", { bright: n(d.bright), lines: n(d.lines), strokes: n(d.strokes), seconds: n(d.seconds) })]);
+    else rows.push([part(`d.${d.name}`), d.lost || d.strokes !== d.arrived ? part("lost", { n: n(d.lost), of: n(d.points) }) : part("drawn", { strokes: n(d.strokes), points: n(d.points), seconds: n(d.seconds), largest: n(d.largest), mean: n(d.mean) }) + (d.merged ? ` ${part("merged", { n: n(d.merged) })}` : "")]);
     if (m.long) add("line", m.long.lost || !m.long.whole ? part("lost", { n: n(m.long.lost), of: n(m.long.points) }) : part("whole", { of: n(m.long.points), rate: n(Math.round(m.long.points / Math.max(m.long.seconds, 0.1))) }));
     if (m.slow) add("slow", m.slow.perSecond ? part("rate", { rate: n(m.slow.perSecond) }) : part("never"));
     if (m.text) add("typed", m.text.wrong === 0 ? part("right", { of: n(m.text.characters), rate: n(m.text.perSecond) }) : part("wrong", { n: n(m.text.wrong), of: n(m.text.characters) }));

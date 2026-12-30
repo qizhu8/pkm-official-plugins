@@ -1,0 +1,8 @@
+What of others is in Desktop Control
+
+Photo of a cup and an apple (inside pkm-desktop-helper.exe, drawn by the test of mouse and keyboard)
+  "Cozy Christmas coffee" by Toa Heftiba, 18 April 2016
+  https://commons.wikimedia.org/wiki/File:Cozy_Christmas_coffee_(Unsplash).jpg
+  First published at https://unsplash.com/photos/WsDF95mSUsI
+  CC0 1.0, public domain dedication: https://creativecommons.org/publicdomain/zero/1.0/
+  Changed: only a part of it, made smaller and lighter. Each test shows another part of that, sometimes mirrored.

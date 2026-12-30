@@ -87,6 +87,8 @@ pub struct SimDesktop {
     /// Where boards can be, and the one that is drawn on.
     boards: Vec<Rect>,
     pub easel: Option<super::easel::Easel>,
+    /// The photo of the self-test is there, of this number.
+    photo: Option<u64>,
     pub owned: Vec<Vec<Key>>,
     /// Windows that are made small.
     pub small: Vec<SimWindow>,
@@ -139,7 +141,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -362,12 +364,23 @@ impl SimDesktop {
         let screen = |r: &Rect| Rect { x: r.x + area.x, y: r.y + area.y, ..*r };
         let numbers = |v: &Value| v.as_array().into_iter().flatten().filter_map(Value::as_i64).map(|n| n as i32).collect::<Vec<_>>();
         match what["op"].as_str().unwrap_or("") {
+            "photo" => {
+                self.photo = what["seed"].as_u64();
+                json!({})
+            }
+            "keep" => {
+                (self.photo, self.easel) = (None, None);
+                json!({})
+            }
             "room" => json!({ "area": [area.width, area.height], "scale": 1.0 }),
             "picked" => json!({ "state": "there" }),
             "cells" => {
                 let ((w, h), cells) = picture::layout((area.width, area.height), 1.0, 1.6, what["n"].as_u64().unwrap_or(1) as usize);
                 let disc = |k: i32| { let (x, y) = (k % w - w / 2, k / w - h / 2); if x * x + y * y < h * h / 9 { [240, 200, 60] } else { [60, 90, 200] } };
-                let pic = Pic::new(w as usize, h as usize, (0..w * h).map(disc).collect());
+                let pic = match self.photo.and_then(|seed| super::photo::photo(seed).ok()) {
+                    Some(p) => p.scaled(w as usize, h as usize),
+                    None => Pic::new(w as usize, h as usize, (0..w * h).map(disc).collect()),
+                };
                 self.boards = cells[1..].iter().map(screen).collect();
                 let list = |r: &[Rect]| r.iter().map(|r| json!([r.x, r.y, r.width, r.height])).collect::<Vec<_>>();
                 json!({ "size": [w, h], "picture": picture::packed(&pic), "cells": list(&cells), "boards": list(&self.boards) })

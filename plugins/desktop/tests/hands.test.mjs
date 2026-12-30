@@ -6,8 +6,8 @@ import { bin, setup, skip } from "./support/session.mjs";
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** `asked`: what the helper was told. */
-async function env(t, change = (_op, p) => p, answer = r => r()) {
-  const asked = [], e = await setup(t, [() => ({ name: "done", arguments: { status: "done", summary: "" } })], { timing: { handsAskMs: 0 }, wrap: l => { const { request } = l; l.request = (op, p, ms) => { asked.push([op, p]); return answer(() => request(op, change(op, p), ms), op); }; return l; } });
+async function env(t, change = (_op, p) => p, answer = r => r(), more = l => l) {
+  const asked = [], e = await setup(t, [() => ({ name: "done", arguments: { status: "done", summary: "" } })], { timing: { handsAskMs: 0 }, wrap: l => { const { request } = l; l.request = (op, p, ms) => { asked.push([op, p]); return answer(() => request(op, change(op, p), ms), op); }; return more(l); } });
   const call = method => e.host.call("pkm.desktop", method, {});
   const over = async () => { for (let i = 0; i < 2400; i++, await wait(50)) { const s = await call("hands.get"); if (!s.running) return s; } throw new Error("the test does not end"); };
   return { ...e, asked, call, over };
@@ -93,5 +93,20 @@ test("a picture he takes is drawn and gone: no model, no table, nothing of it ke
   for (let i = 0; i < 400 && !/How should/.test((await e.call("hands.get")).running ?? ""); i++) await wait(20);
   await e.call("hands.stop");
   assert.equal((await e.over()).failed, null, "he ended it himself: no error");
+});
+
+test("the photo is sketched and its table kept; Take one yourself below it opens the board for his own picture", { skip: skip || !bin, timeout: 120_000 }, async t => {
+  const tests = () => e.asked.filter(([op]) => op === "hands.test").map(([, p]) => !!p.picture);
+  const e = await env(t, (op, p) => op === "hands.test" && p.picture ? { ...p, pretend: ["close"] } : p, r => r(), l => {
+    const { onEvent } = l;
+    l.onEvent = heard => onEvent.call(l, m => { if (m.event === "hands.end") m = { ...m, chosen: tests().length === 1 ? "own" : "close" }; heard(m); });
+    return l;
+  });
+  await e.host.call("pkm.desktop", "hands.test", { everything: true });
+  const photo = (await e.over()).table.drawings.find(d => d.name === "still");
+  assert.deepEqual([photo.way, photo.ok, photo.planned, photo.seconds <= 15.5], ["sketch", true, 100, true], JSON.stringify(photo));
+  for (let i = 0; i < 400 && tests().length < 2; i++) await wait(20);
+  assert.deepEqual(tests(), [false, true]);
+  assert.equal((await e.over()).table.drawings.length, 4, "his own picture leaves the table as it was");
 });
 });

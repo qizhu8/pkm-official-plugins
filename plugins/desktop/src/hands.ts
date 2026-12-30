@@ -21,6 +21,8 @@ export class HandsTest {
   private rests: HelperLink | null = null;
   private running: { text: string; link?: HelperLink } | null = null;
   private failed: string | null = null;
+  /** The run that is going on, to its very end. */
+  private whole: Promise<void> = Promise.resolve();
   constructor(private readonly ctx: () => PluginContext, private readonly start: () => Promise<{ link: HelperLink; version: string }>, private readonly lang: Lang, private readonly asks = 10_000) {}
 
   get now() { return !!this.running; }
@@ -63,7 +65,7 @@ export class HandsTest {
     let helper = "";
     const { rests } = this;
     this.rests = null;
-    void Promise.resolve(rests?.close()).catch(() => undefined).then(() => this.run(v => { helper = v; }, how)).catch(async error => {
+    this.whole = Promise.resolve(rests?.close()).catch(() => undefined).then(() => this.run(v => { helper = v; }, how)).catch(async error => {
       const h: Hands = { at: Date.now(), helper, done: false, code: "helper", why: (error as Error).message };
       this.failed = this.says(h);
       await this.keep(h);
@@ -113,11 +115,14 @@ export class HandsTest {
       if (!stays) await over();
       else {
         this.rests = link;
+        const { whole } = this;
         void end.then(async chosen => {
           const mine = this.rests === link;
           if (mine) this.rests = null;
           await over();
-          if (mine && !this.running && (chosen === "again" || chosen === "same")) this.begin(chosen === "same" ? { ...how, seed: (await this.table())?.seed as number | undefined } : { ...how, seed: undefined, limits: undefined });
+          await whole;
+          if (mine && !this.running && chosen === "own") this.begin({ picture: true });
+          else if (mine && !this.running && (chosen === "again" || chosen === "same")) this.begin(chosen === "same" ? { ...how, seed: (await this.table())?.seed as number | undefined } : { ...how, seed: undefined, limits: undefined });
         });
       }
     }

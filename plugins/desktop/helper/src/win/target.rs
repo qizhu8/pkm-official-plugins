@@ -43,7 +43,7 @@ struct Window {
     /// The pale original of a drawing, in the canvas.
     original: Vec<Vec<POINT>>,
     /// Copy, again, close; which one he clicked.
-    choices: [HWND; 3],
+    choices: [HWND; 4],
     chosen: Option<String>,
 }
 thread_local!(static WINDOW: RefCell<Window> = RefCell::default());
@@ -190,6 +190,8 @@ fn parts(hwnd: HWND) -> (Rect, Rect, Rect) {
     (Rect { x: at.x, y: at.y + top, width: wide, height: high - top }, Rect { x: px(8), y: high + px(8), width: wide - px(150), height: below - px(16) }, Rect { x: wide - px(132), y: high + px(8), width: px(124), height: px(32) })
 }
 pub const HEAD: i32 = 136;
+/// How wide the button is with which he takes a picture of his own.
+const OWN: i32 = 260;
 pub fn inside(hwnd: HWND) -> (RECT, impl Fn(i32) -> i32) {
     let mut r = RECT::default();
     let dpi = unsafe {
@@ -350,6 +352,10 @@ fn canvas(hwnd: HWND, dc: HDC) {
     let (w, h) = (wide / across as i32, high / down as i32);
     for (i, p) in pictures.iter().enumerate() {
         let (x, y) = ((i % across) as i32 * w, px(HEAD) + (i / across) as i32 * h);
+        if p["kind"] == "still" {
+            easel::paint_kept(dc, Rect { x: x + px(8), y: y + px(8), width: w - px(16), height: h - px(16) });
+            continue;
+        }
         let of = |k: usize| p["size"][k].as_f64().unwrap_or(1.0).max(1.0);
         let k = ((w - px(12)) as f64 / of(0)).min((h - px(12)) as f64 / of(1));
         let all: Vec<Vec<POINT>> = p["lines"].as_array().into_iter().flatten().map(|l| l.as_array().into_iter().flatten().map(|q| POINT { x: x + px(6) + (q[0].as_f64().unwrap_or(0.0) * k) as i32, y: y + px(6) + (q[1].as_f64().unwrap_or(0.0) * k) as i32 }).collect()).collect();
@@ -362,7 +368,7 @@ fn canvas(hwnd: HWND, dc: HDC) {
             write(hwnd, dc, l[2].as_str().unwrap_or(""), RECT { left: at.x - half, top: at.y - px(9), right: at.x + (half as f64 * 0.45) as i32, bottom: at.y + px(12) }, 14, 0x0050_5050, false, true);
         }
     }
-    write(hwnd, dc, state["number"].as_str().unwrap_or(""), RECT { left: px(16), top: r.bottom - px(52), right: wide - px(16), bottom: r.bottom - px(8) }, 20, 0x0080_8080, false, false);
+    write(hwnd, dc, state["number"].as_str().unwrap_or(""), RECT { left: px(16), top: r.bottom - px(52), right: wide - px(if state["own"].is_string() { OWN + 32 } else { 16 }), bottom: r.bottom - px(8) }, 20, 0x0080_8080, false, false);
 }
 
 fn note(kind: String, x: i32, y: i32, keys: u32) {
@@ -539,7 +545,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
                     let text = sheet(|s| s.state["copy"].as_str().unwrap_or("").replace('\n', "\r\n"));
                     let _ = super::to_clipboard(Some(hwnd), 13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
                 } else {
-                    w.chosen = Some(["copy", "again", "close"][which].into());
+                    w.chosen = Some(["copy", "again", "close", "own"][which].into());
                 }
             });
             done
@@ -648,17 +654,23 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 WINDOW.with_borrow_mut(|w| w.original.clear());
                 if end {
                     let (r, px) = inside(hwnd);
-                    let (edit, button, choices, names) = WINDOW.with_borrow(|w| (w.edit, w.button, w.choices, sheet(|s| s.state["buttons"].clone())));
+                    let (edit, button, choices, names) = WINDOW.with_borrow(|w| (w.edit, w.button, w.choices, sheet(|s| (s.state["buttons"].clone(), s.state["own"].clone()))));
                     let _ = ShowWindow(edit, SW_HIDE);
                     let _ = ShowWindow(button, SW_HIDE);
                     let left = r.right - list_width(hwnd);
                     let wide = (r.right - left - px(32)) / 3;
                     let font = font_for(hwnd, 20);
                     for (i, c) in choices.into_iter().enumerate() {
-                        let name: Vec<u16> = names[i].as_str().unwrap_or(["Copy result", "Again", "Close"][i]).encode_utf16().chain([0]).collect();
+                        // A picture of his own, below the photo and its drawing.
+                        let own = i == 3;
+                        if own && !names.1.is_string() {
+                            continue;
+                        }
+                        let name: Vec<u16> = if own { &names.1 } else { &names.0[i] }.as_str().unwrap_or(["Copy result", "Again", "Close", ""][i]).encode_utf16().chain([0]).collect();
+                        let (x, wide) = if own { (left - px(OWN + 16), px(OWN)) } else { (left + px(10) + i as i32 * (wide + px(6)), wide) };
                         let _ = SetWindowTextW(c, PCWSTR(name.as_ptr()));
                         SendMessageW(c, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
-                        let _ = SetWindowPos(c, None, left + px(10) + i as i32 * (wide + px(6)), r.bottom - px(54), wide, px(44), SWP_NOZORDER | SWP_SHOWWINDOW);
+                        let _ = SetWindowPos(c, None, x, r.bottom - px(54), wide, px(44), SWP_NOZORDER | SWP_SHOWWINDOW);
                     }
                     // He reads it as long as he likes; other windows may be before it now.
                     let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -680,6 +692,13 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = ShowWindow(edit, SW_HIDE);
                 let _ = ShowWindow(button, SW_HIDE);
                 easel::answer(hwnd, ask).unwrap_or_default()
+            }
+            "keep" => {
+                let (edit, button) = WINDOW.with_borrow(|w| (w.edit, w.button));
+                let r = easel::answer(hwnd, ask).unwrap_or_default();
+                let _ = ShowWindow(edit, SW_SHOWNA);
+                let _ = ShowWindow(button, SW_SHOWNA);
+                r
             }
             "game" if ask["over"] == true => json!({ "over": report::lock(&GAME).as_ref().is_none_or(|g| g.board.over(now_ms())) }),
             "game" => {
@@ -720,7 +739,7 @@ fn make() -> Result<Made, String> {
         SendMessageW(edit, 0x00C5, Some(WPARAM(1_000_000)), None); // EM_SETLIMITTEXT
         let button = window(WS_CHILD | WS_VISIBLE, w!("BUTTON"), w!("OK"), Some(hwnd)).map_err(|e| format!("Windows did not make the button: {e}"))?;
         let other = window(WS_OVERLAPPED | WS_CAPTION, w!("STATIC"), w!("PKM · another window"), None).map_err(|e| format!("Windows did not make the other window: {e}"))?;
-        let mut choices = [HWND::default(); 3];
+        let mut choices = [HWND::default(); 4];
         for c in &mut choices {
             *c = window(WS_CHILD, w!("BUTTON"), w!(""), Some(hwnd)).map_err(|e| format!("Windows did not make a button: {e}"))?;
         }

@@ -417,7 +417,11 @@ close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to dr
 
 - **Drawings** (`core/drawings.rs`), computed from a number, another one each time: circle, square, triangle and star; a signature with changing speed and
   the pen lifted between letters; with *Test everything* also a cube, a cylinder and a sphere at a random angle in a random light (hidden edges dashed,
-  shade and shadow as hatching), and an apple and a cup. Each over a pale original; the largest and mean distance is taken from what the window received.
+  shade and shadow as hatching). Each over a pale original; the largest and mean distance is taken from what the window received.
+- **A photo as a pencil sketch**, with *Test everything*: a real photo of a cup and an apple stands beside its drawing all the time, as large as that (`core/photo.rs`;
+  whose photo it is: `bin/NOTICES.txt`). Each number shows another part of it, half of them mirrored. It takes 15 seconds. It passes when 97 % of what is on the
+  screen is where the planned strokes should have put it, contours by themselves and all together. How fine the plan could be depends on how fast the computer
+  is: brightness and contours compared with the photo are told on the page, and are no fault. *Take one yourself* below the result opens *Draw a picture I take*.
 - **A drawing is judged by its place**: every stroke pressed and let go, and no point more than a pixel beside the line. Windows gives a window that is
   busy only the last of several movements; such points are counted as a note, no fault. So the white area is drawn by a thread of its own.
 - **Each kind of input once**, always at full speed: a window that needs 3 ms for each movement; 15 kinds of clicks, wheel and held keys; 3,000
@@ -446,13 +450,16 @@ The table is kept on this computer only.
 *Draw a picture I take* (`core/picture.rs`) is no part of the test. `win/pick.rs` is the frame over the darkened screens; only what is in it goes on, scaled
 to the board. `core/art.rs` makes strokes of it by arithmetic alone:
 
-- **Dots**: 30 colours of the picture's own, rows from top to bottom, each dot as small as the time allows. What is missing afterwards is drawn again.
+- **Dots**: 30 colours of the picture's own. First the whole picture in very large dots, then twice in smaller ones, as small as the time allows, those that change most
+  first. What is missing afterwards is drawn again.
 - **Outlines, then fill**: areas of one colour, the small ones joined until there is time for all edges; each outline closed and in its own colour; then PKM
   looks at the paper and clicks the bucket into every white field; the rest of the time goes to the places that are farthest from the picture.
 - **Pencil sketch**: the main contours, long and strong ones first and firmer; then up to eight layers of hatching, crossed and firmer in the dark. Greys are
-  stretched, and dark parts get some of the difference to what is around them, so that something is seen in them. The pencil only darkens.
+  stretched, and dark parts get some of the difference to what is around them, so that something is seen in them. The pencil only darkens, so the contours are
+  looked at before the hatching; when points were lost, they are drawn once more, slower, on a new sheet. The hatching goes over the whole picture four times.
 
-First it measures how many movements arrive here in a second, and at which pace all of them do. The likeness compares what the screen shows with the
+First it measures how many movements arrive here in a second, and at which pace all of them do, and goes on measuring while it draws. It ends in the time you
+chose: what is least important comes last, and is left out when it does not fit. The likeness compares what the screen shows with the
 original: colours (0 % would be the empty paper) and the steepest 7 % of the picture, whether they are as steep there and in the same direction.
 
 What needs your pointer: anything that is drawn or dragged, and what has no name for Windows. Buttons and fields with a name work without it.
