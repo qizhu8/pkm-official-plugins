@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 83,
+  "sequence": 84,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.11",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "71e8847ff74960fcf27b967f3334b8f1196a19dc6a3b3332a5646d33b0c74f57",
+            "size": 602924,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.11.tgz"
+          },
+          "manifestSha256": "40918654d042ad77b35bd8ced56a35ed792ae850ca3dd13b0631662119dbc33a",
+          "changelog": "- **Show PKM once what you do in your browser, and it repeats it with other values.** My browser › *My steps* › *Record what I do*. Only your click starts it. The\n  page has a red frame and a small bar meanwhile: *Pause*, *Undo*, *Stop*. A browser that was by hand only is opened again for it; you are asked in one line.\n- You then see your steps in words, with a picture of each, and fields for what changes: a name you searched, a date you chose. *Repeat* does them again, without a model.\n- **It stops when something is different** and says at which step and why. It never says \"done\" without having seen the result of the last step.\n- **Passwords, codes and cards are never recorded**, nor pages for signing in or paying. The recording pauses there and says so. When you repeat, you enter them yourself.\n- What submits, sends, buys or deletes something is asked first, each time.\n- No agent can start a recording, see the window meanwhile, or bother you about it. Recordings are private: they lie in that browser's own folder on this computer, until you delete them or the browser.\n- **Keep it as a Recipe with one click.** What you typed and chose are its inputs: tick which are another one each time and give them your own names. The Recipe is private, stands in Automation,\n  and runs there with other values, without a model. Where something is yours (a password, a sign-in), it stops, and goes on at that step when you did it.\n- Write a word of explanation at any step; it stays with the step, also in the Recipe. Each picture shows only what you pressed and what stands around it.\n- What you say while you record can stand beside your steps, once Voice supports it. You can move and correct it.\n- Click into a page right after an agent worked there: your click counts at once.\n- Deleting a browser right after closing it could fail while it was still writing its last lines. PKM waits for that now, also before a window opens again.",
+          "publishedAt": "2026-12-30T14:04:51.140Z"
+        },
         {
           "version": "0.10.0-beta.10",
           "channel": "prerelease",
@@ -1728,6 +1746,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.13",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.11"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.11"
+        },
+        {
           "version": "1.13.0-beta.12",
           "channel": "prerelease",
           "plugins": {
@@ -2345,5 +2371,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T13:47:14.250Z"
+  "generatedAt": "2026-12-30T14:04:51.140Z"
 }
