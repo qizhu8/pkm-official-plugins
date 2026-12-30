@@ -80,6 +80,12 @@ const EN = {
   /** The test of mouse and keyboard (hands.ts); `window`: what its own window says. */
   hands: {
     title: "Test of mouse and keyboard", begins: "Opening the test window…", stopped: "The test stopped because you used the mouse or keyboard. Start it again when you like.", busy: "A desktop task is running. Stop it first.",
+    failed: {
+      window: "PKM could not test: Windows closed its test window, and a second try in another way did not work either. Nothing on your computer was changed. Try again. If it happens again, click Copy result and paste it into PKM Chat: it says what Windows reported.",
+      front: "PKM could not test: another window stayed in front of the test window. Close or minimize windows that are always on top, then test again.",
+      input: "PKM stopped the test because something came between: another window, or a screen that changed. Test again when nothing else is open on that screen.",
+      helper: "PKM could not test: its desktop program ended in the middle. Every key and button is let go. Try again. If it happens again, click Copy result and paste it into PKM Chat.",
+    },
     window: { speed: "PKM tests mouse and keyboard in this window.\nPlease leave them alone for about 1 minute. Esc twice stops the test.", long: "One long line, without letting go", clicks: "Clicks, wheel and keys", text: "10,000 characters",
       screens: "Is the pointer exact on this screen?", quiet: "What works without your mouse?", stop: "How fast does it stop?",
       mouse: "Now you: move your mouse while PKM draws.\nPKM has to stop at once.", esc: "And once more: press Esc twice while PKM draws." },
@@ -240,6 +246,12 @@ const ZH: typeof EN = {
   },
   hands: {
     title: "鼠标键盘测试", begins: "正在打开测试窗口……", stopped: "你动了鼠标或键盘，测试已停止。随时可以重新开始。", busy: "有桌面任务正在运行，请先停止它。",
+    failed: {
+      window: "没能测试：测试窗口被 Windows 关掉了，换了一种方式再试也没成功。你的电脑没有任何改动。请再试一次；如果还是这样，点“复制结果”，粘贴到 PKM Chat 里，里面写着 Windows 报告的原因。",
+      front: "没能测试：另一个窗口一直挡在测试窗口前面。请关闭或最小化总在最前的窗口，再测一次。",
+      input: "测试中途停了：有别的窗口插进来，或者屏幕有变化。等那块屏幕上没有别的窗口时再测一次。",
+      helper: "没能测试：PKM 的桌面程序中途退出了，按住的键和鼠标都已松开。请再试一次；如果还是这样，点“复制结果”，粘贴到 PKM Chat 里。",
+    },
     window: { speed: "PKM 正在这个窗口里测试鼠标和键盘。\n大约 1 分钟，请先别动它们。连按两次 Esc 可以停止。", long: "一笔画很长的线，中间不松手", clicks: "点击、滚轮和按键", text: "输入 10,000 个字符",
       screens: "在这块屏幕上点得准不准？", quiet: "哪些操作不用占你的鼠标？", stop: "停下来有多快？",
       mouse: "现在请你动手：PKM 画线时，动一下鼠标。\nPKM 应该马上停下。", esc: "再来一次：PKM 画线时，连按两次 Esc。" },

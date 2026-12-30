@@ -105,7 +105,7 @@ export function chooseModel(sources: ModelSource[], preferred: string): ModelCho
     const model = source?.models.find(m => m.id === id);
     if (!source || !model) {
       const why = source ? source.reason ?? "it does not offer this model" : "this source is not installed or enabled";
-      throw new Error(`the model ${preferred} chosen for desktop tasks is not available (${why}); choose another in Settings › Desktop Control`);
+      throw new Error(`the model ${preferred} chosen for desktop tasks is not available (${why}); choose another in Settings › General › Desktop Control`);
     }
     if (!sees(model)) throw new Error(`the model ${preferred} cannot see images; desktop tasks need one that can`);
     if (source.reason) throw new Error(`the model ${preferred} chosen for desktop tasks cannot be used: ${source.reason}`);

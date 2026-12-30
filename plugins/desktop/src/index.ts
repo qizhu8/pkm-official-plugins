@@ -398,9 +398,9 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** `check`: also start the helper and look for a model, as a task does before it asks the user. */
+  const possibleHere = () => !!options.link || !!options.helper || process.platform === "win32" && !!(() => { try { return helperPath(ctx); } catch { return null; } })();
   async function status(check = true) {
-    const program = (() => { try { return helperPath(ctx); } catch { return null; } })();
-    const possible = !!options.link || !!options.helper || (process.platform === "win32" && !!program);
+    const possible = possibleHere();
     const checks = possible && check ? await preflight() : null;
     const ready = possible && (!checks || (checks.model.ok && checks.helper.ok));
     return { ready, platform: `${process.platform}-${process.arch}`,
@@ -582,10 +582,25 @@ export function createPlugin(options: Options = {}) {
           const { entries } = await ctx.store.list<Concept>({ prefix: TREE, limit: 200 });
           return { jobs: entries.map(e => ({ name: e.key.slice(TREE.length), title: e.value.purpose, steps: (e.value.parts ?? []).map(p => ({ purpose: p.purpose, holds: p.holds, ways: p.forms?.length ?? 0 })) })) };
         },
+        /** The plugin's page: whether it works here; if not, which Windows computers of the user are online in Portal. */
+        page: async (_args: any, _c, info) => {
+          if (other(info)) throw new Error("only PKM's own pages show this");
+          const possible = possibleHere();
+          const mine = possible ? null : await ctx.call<{ members?: Array<{ presence?: string; identity?: { alias?: string; machine?: string; os?: string } }> }>("pkm.portal", "status", { grants: false }, { deadlineMs: 5000 }).catch(() => null);
+          return { possible, windows: (mine?.members ?? []).filter(m => m.presence === "online" && /^win/i.test(m.identity?.os ?? "")).map(m => m.identity!.alias || m.identity!.machine || "").filter(Boolean).slice(0, 5) };
+        },
+        /** What the user typed on that page. Like every task it asks for permission before anything is done. */
+        "user.start": async (args: any, _c, info) => {
+          needUser(info, args);
+          const goal = clean(args?.goal, 2000);
+          if (!goal) throw new Error("goal is required");
+          const web = await pageFor({}, goal);
+          return { taskId: (await startTask({ goal, ...(web ? { web } : {}) }, false)).id };
+        },
         /** The test of mouse and keyboard: only the user starts it, on the plugin's page. */
         "hands.get": async (_args: any, _c, info) => {
           if (other(info)) throw new Error("only PKM's own pages show this");
-          return { possible: !!options.link || !!options.helper || process.platform === "win32", ...await hands.state() };
+          return { possible: possibleHere(), ...await hands.state() };
         },
         "hands.test": (args: any, _c, info) => {
           needUser(info, args);

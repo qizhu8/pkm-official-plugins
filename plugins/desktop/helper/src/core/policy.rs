@@ -64,6 +64,16 @@ pub fn prompt(w: &WindowInfo) -> bool {
 
 /// The process of the test window (hands.rs) while the test runs: this program too, but nothing in it is the user's.
 pub static TEST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Its windows, when they are in the helper itself: the other windows of the helper stay the user's.
+static TEST_WINDOWS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn test_windows(ids: Vec<isize>) {
+    *super::report::lock(&TEST_WINDOWS) = ids;
+}
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn is_test_window(id: isize) -> bool {
+    super::report::lock(&TEST_WINDOWS).contains(&id)
+}
 
 /// Why the agent may not act on this window (None: it may).
 pub fn refusal(w: &WindowInfo, blocked: &[String], allowed: &[String]) -> Option<String> {

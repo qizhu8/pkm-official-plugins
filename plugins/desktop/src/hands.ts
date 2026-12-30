@@ -6,11 +6,11 @@ import type { PluginContext } from "@pkm/sdk";
 import type { HelperLink } from "./link.js";
 import { overlayLabels, words, type Lang } from "./text.js";
 
-const KEY = "hands";
+const KEY = "hands", LAST = "hands.last";
 /** The program of the helper, which is also that of the test window. */
 const APP = "pkm-desktop-helper.exe";
 export interface Pace { pointUs?: number | null; characterUs?: number | null }
-export interface Hands { at: number; helper: string; done: boolean; why?: string; pace?: Pace; [part: string]: unknown }
+export interface Hands { at: number; helper: string; done: boolean; why?: string; /** `window`, `front`, `input` or `helper`: what went wrong. */ code?: string; pace?: Pace; [part: string]: unknown }
 
 export class HandsTest {
   private running: { text: string; link?: HelperLink } | null = null;
@@ -24,7 +24,20 @@ export class HandsTest {
     const p = (await this.table())?.pace;
     return typeof p?.pointUs === "number" ? p : null;
   }
-  async state() { return { running: this.running?.text ?? null, failed: this.failed, table: await this.table() }; }
+  /** `last`: the newest one, when it came to nothing; the whole one before it stays. */
+  async state() {
+    const [table, last] = [await this.table(), (await this.ctx().store.get<Hands>(LAST).catch(() => null))?.value ?? null];
+    return { running: this.running?.text ?? null, failed: this.failed ?? (last ? this.says(last) : null), table, last };
+  }
+  private says(h: Hands) {
+    const w = words(this.lang).hands;
+    return h.why === "stopped" ? w.stopped : w.failed[h.code as keyof typeof w.failed] ?? w.failed.input;
+  }
+  private async keep(h: Hands) {
+    // One that came to nothing does not take the place of a whole one.
+    await this.ctx().store.commit({ changes: h.done ? [{ key: KEY, value: h }, { key: LAST, value: null }] : [{ key: LAST, value: h }] });
+    if (!h.done) this.ctx().log.warn(`the test of mouse and keyboard: ${JSON.stringify(h).slice(0, 2000)}`);
+  }
   private tell() { void this.ctx().publish("desktop.hands.changed", {}, { durable: false }).catch(() => undefined); }
 
   /** Returns at once; the page hears of the rest. */
@@ -33,19 +46,23 @@ export class HandsTest {
     const w = words(this.lang).hands;
     [this.running, this.failed] = [{ text: w.begins }, null];
     this.tell();
-    void this.run().catch(error => { this.failed = (error as Error).message; this.ctx().log.warn(`the test of mouse and keyboard: ${this.failed}`); }).finally(() => { this.running = null; this.tell(); });
+    let helper = "";
+    void this.run(v => { helper = v; }).catch(async error => {
+      const h: Hands = { at: Date.now(), helper, done: false, code: "helper", why: (error as Error).message };
+      this.failed = this.says(h);
+      await this.keep(h);
+    }).catch(error => this.ctx().log.warn(`the test of mouse and keyboard: ${(error as Error).message}`)).finally(() => { this.running = null; this.tell(); });
   }
 
-  private async run() {
+  private async run(started: (version: string) => void) {
     const { link, version } = await this.start(), w = words(this.lang).hands, running = this.running!;
     running.link = link;
+    started(version);
     const off = link.onEvent(e => { if (e.event === "hands" && typeof e.text === "string") { running.text = e.text; this.tell(); } });
     try {
       await link.request("session.begin", { blocked: [], allowed: [], only: [APP], title: w.title, continues: false, labels: overlayLabels(this.lang) });
       const r = await link.request<Omit<Hands, "helper">>("hands.test", { words: w.window, asks: this.asks }, 10 * 60_000);
-      // One that was stopped in the middle does not take the place of a whole one.
-      if (r.done || !(await this.table())?.done) await this.ctx().store.commit({ changes: [{ key: KEY, value: { ...r, helper: version } }] });
-      if (!r.done) this.failed = r.why === "stopped" ? w.stopped : String(r.why ?? "");
+      await this.keep({ ...r, helper: version } as Hands);
     } finally {
       off();
       await link.request("session.end", {}, 3000).catch(() => undefined);

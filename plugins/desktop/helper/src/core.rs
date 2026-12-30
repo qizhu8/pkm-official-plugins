@@ -2,6 +2,7 @@
 //! backend trait and the action engine. Unit-tested on every platform; the Windows backend (`win`) and the scripted
 //! fake desktop (`sim`) implement `Desktop`.
 
+pub mod apart;
 pub mod engine;
 pub mod frame;
 pub mod guard;

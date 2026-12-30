@@ -1,15 +1,19 @@
 //! The window of the test of mouse and keyboard (core/hands.rs), a program of its own (`--target`): it writes down what reaches it and
-//! tells it on request, one JSON message per line. And the other side of it in the helper.
+//! tells it on request, one JSON message per line. And the other side of it in the helper. Where that program does not come up, the same
+//! window is opened in the helper itself, so that the user gets his numbers all the same.
 
 use crate::core::hands::{Got, Place, Target};
 use crate::core::{now_ms, Desktop, Rect};
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Write};
+use crate::core::{apart::Apart, policy, report};
+use std::io::{BufRead, Write};
 use std::os::windows::process::CommandExt;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
+use std::time::Duration;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -20,7 +24,8 @@ use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WM_ASKED: u32 = WM_APP + 7;
-static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// What is asked, and who gets the answer (none: the other program, on stdout).
+static ASKED: Mutex<Vec<(Value, Option<Sender<Value>>)>> = Mutex::new(Vec::new());
 static BUSY: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
@@ -66,7 +71,15 @@ fn low(l: LPARAM) -> (i32, i32) {
     ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32)
 }
 
+/// An error in here must not end the program without a word, as Windows' own call has no way to hand it on.
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    report::guard(|| handles(hwnd, message, wparam, lparam)).unwrap_or_else(|e| {
+        report::stderr(&format!("the test window, message 0x{message:X}: {e}"));
+        LRESULT(0)
+    })
+}
+
+fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let on_screen = || {
         let (x, y) = low(lparam);
         let mut p = POINT { x, y };
@@ -76,11 +89,18 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lp
     let done = LRESULT(0);
     match message {
         WM_ASKED => {
-            for line in std::mem::take(&mut *ASKED.lock().unwrap_or_else(|e| e.into_inner())) {
-                let ask: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-                let mut out = std::io::stdout();
-                let _ = writeln!(out, "{}", answer(hwnd, &ask));
-                let _ = out.flush();
+            let asked = std::mem::take(&mut *report::lock(&ASKED));
+            for (ask, to) in asked {
+                let said = report::guard(|| answer(hwnd, &ask)).unwrap_or_else(|e| json!({ "error": e }));
+                match to {
+                    Some(to) => drop(to.send(said)),
+                    None => {
+                        let mut out = std::io::stdout();
+                        if let Err(e) = writeln!(out, "{said}").and_then(|()| out.flush()) {
+                            report::stderr(&format!("cannot answer: {e}"));
+                        }
+                    }
+                }
             }
             done
         }
@@ -178,7 +198,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lp
                 let mut r = RECT::default();
                 let _ = GetClientRect(hwnd, &mut r);
                 r.top += r.bottom / 5;
-                DrawTextW(dc, &mut text, &mut r, DT_CENTER | DT_WORDBREAK);
+                // An empty buffer has a dangling pointer, which DrawTextW reads: that ended this program at its first picture, before it
+                // had answered anything.
+                if !text.is_empty() {
+                    DrawTextW(dc, &mut text, &mut r, DT_CENTER | DT_WORDBREAK);
+                }
                 SelectObject(dc, old);
                 let _ = DeleteObject(font.into());
                 let _ = EndPaint(hwnd, &ps);
@@ -256,60 +280,144 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
     }
 }
 
-/// The program `--target`.
-pub fn run() {
+type Made = (HWND, HWND);
+
+/// The window and the small other one, on this thread.
+fn make() -> Result<Made, String> {
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let Ok(module) = GetModuleHandleW(None) else { return };
+        let module = GetModuleHandleW(None).map_err(|e| format!("GetModuleHandle: {e}"))?;
         let class = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(procedure), hInstance: module.into(), lpszClassName: w!("PkmHandsTest"), hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
-        RegisterClassW(&class);
+        // The second time in this program it is there already.
+        let registered = if RegisterClassW(&class) == 0 { Some(windows::core::Error::from_thread()) } else { None };
         let window = |style: WINDOW_STYLE, class: PCWSTR, text: PCWSTR, parent: Option<HWND>| CreateWindowExW(if parent.is_none() { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, class, text, style, 0, 0, 640, 480, parent, None, Some(module.into()), None);
-        let Ok(hwnd) = window(WS_OVERLAPPED | WS_CAPTION, w!("PkmHandsTest"), w!("PKM · Mouse and keyboard"), None) else { return };
-        let edit = window(WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32), w!("EDIT"), w!(""), Some(hwnd)).unwrap_or_default();
+        let hwnd = window(WS_OVERLAPPED | WS_CAPTION, w!("PkmHandsTest"), w!("PKM · Mouse and keyboard"), None).map_err(|e| format!("Windows did not make the window: {e}{}", registered.map(|r| format!("; its class: {r}")).unwrap_or_default()))?;
+        let edit = window(WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32), w!("EDIT"), w!(""), Some(hwnd)).map_err(|e| format!("Windows did not make the text field: {e}"))?;
         SendMessageW(edit, 0x00C5, Some(WPARAM(1_000_000)), None); // EM_SETLIMITTEXT
-        let button = window(WS_CHILD | WS_VISIBLE, w!("BUTTON"), w!("OK"), Some(hwnd)).unwrap_or_default();
-        let other = window(WS_OVERLAPPED | WS_CAPTION, w!("STATIC"), w!("PKM · another window"), None).unwrap_or_default();
-        WINDOW.with_borrow_mut(|w| (w.edit, w.button, w.other) = (edit, button, other));
-        let id = hwnd.0 as isize;
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-                ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(line);
-                let _ = PostMessageW(Some(HWND(id as _)), WM_ASKED, WPARAM(0), LPARAM(0));
-            }
-            // The helper is gone.
-            std::process::exit(0);
-        });
-        let mut message = MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&message);
-            DispatchMessageW(&message);
+        let button = window(WS_CHILD | WS_VISIBLE, w!("BUTTON"), w!("OK"), Some(hwnd)).map_err(|e| format!("Windows did not make the button: {e}"))?;
+        let other = window(WS_OVERLAPPED | WS_CAPTION, w!("STATIC"), w!("PKM · another window"), None).map_err(|e| format!("Windows did not make the other window: {e}"))?;
+        WINDOW.with_borrow_mut(|w| *w = Window { edit, button, other, ..Default::default() });
+        Ok((hwnd, other))
+    }
+}
+
+/// Until the window is gone; why, when Windows says so.
+fn messages() -> Result<(), String> {
+    let mut message = MSG::default();
+    loop {
+        match unsafe { GetMessageW(&mut message, None, 0, 0) }.0 {
+            0 => return Ok(()),
+            -1 => return Err(format!("GetMessage: {}", windows::core::Error::from_thread())),
+            _ => unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            },
         }
     }
 }
 
+/// The program `--target`. However it ends, it says why.
+pub fn run() {
+    #[cfg(feature = "pretend-screens")]
+    if let Some(code) = std::env::var("PKM_TARGET_ENDS").ok().and_then(|c| c.parse().ok()) {
+        std::process::exit(code);
+    }
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let ends = |why: String, code: i32| {
+        println!("{}", json!({ "error": why }));
+        report::stderr(&why);
+        std::process::exit(code)
+    };
+    let (hwnd, _) = match make() {
+        Ok(made) => made,
+        Err(e) => return ends(e, 3),
+    };
+    let id = hwnd.0 as isize;
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let line = match line {
+                Ok(line) => line,
+                Err(e) => {
+                    report::stderr(&format!("cannot read what is asked: {e}"));
+                    std::process::exit(4);
+                }
+            };
+            report::lock(&ASKED).push((serde_json::from_str(&line).unwrap_or(Value::Null), None));
+            if let Err(e) = unsafe { PostMessageW(Some(HWND(id as _)), WM_ASKED, WPARAM(0), LPARAM(0)) } {
+                report::stderr(&format!("the window does not hear: {e}"));
+                std::process::exit(5);
+            }
+        }
+        // The helper is gone.
+        std::process::exit(0);
+    });
+    let end = messages();
+    ends(end.err().unwrap_or_else(|| "the window was closed".into()), 6)
+}
+
+enum Way {
+    /// A program of its own.
+    Apart(Apart),
+    /// A thread of the helper: its window, and the way to it.
+    Inside(isize),
+}
+
 /// The helper's side.
 pub struct Other {
-    child: Child,
-    to: ChildStdin,
-    from: BufReader<ChildStdout>,
+    way: Way,
     id: isize,
 }
 
 impl Other {
-    pub fn start() -> Result<Other, String> {
-        let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    /// Err: all that is known about why it did not start.
+    pub fn apart() -> Result<Other, Value> {
+        let program = std::env::current_exe().map_err(|e| json!({ "step": "start", "why": e.to_string() }))?;
+        let mut command = Command::new(program);
         // CREATE_NO_WINDOW: no console.
-        let mut child = Command::new(program).arg("--target").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("the test window could not be opened: {e}"))?;
-        let (to, from) = (child.stdin.take().ok_or("no way in")?, BufReader::new(child.stdout.take().ok_or("no way out")?));
-        crate::core::policy::TEST.store(child.id(), Ordering::SeqCst);
-        Ok(Other { child, to, from, id: 0 })
+        command.arg("--target").creation_flags(0x0800_0000);
+        let child = Apart::start(command, Duration::from_secs(5))?;
+        policy::TEST.store(child.id(), Ordering::SeqCst);
+        Ok(Other { way: Way::Apart(child), id: 0 })
     }
+
+    /// The window in the helper itself.
+    pub fn inside() -> Result<Other, String> {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let made = report::guard(make).unwrap_or_else(Err);
+            if let Ok((a, b)) = &made {
+                policy::test_windows(vec![a.0 as isize, b.0 as isize]);
+            }
+            let ok = made.is_ok();
+            let _ = tx.send(made.map(|m| m.0.0 as isize));
+            if ok {
+                if let Err(e) = messages() {
+                    report::stderr(&e);
+                }
+            }
+        });
+        let window = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "the test window did not come up within 10 s".to_string())??;
+        policy::TEST.store(std::process::id(), Ordering::SeqCst);
+        Ok(Other { way: Way::Inside(window), id: 0 })
+    }
+
+    pub fn failure(&self) -> Option<Value> {
+        match &self.way { Way::Apart(a) => a.failure.clone(), Way::Inside(_) => None }
+    }
+
     fn ask(&mut self, ask: Value) -> Result<Value, String> {
-        let gone = |e: std::io::Error| format!("the test window is gone: {e}");
-        writeln!(self.to, "{ask}").and_then(|()| self.to.flush()).map_err(gone)?;
-        let mut line = String::new();
-        self.from.read_line(&mut line).map_err(gone)?;
-        serde_json::from_str(&line).map_err(|_| "the test window is gone".into())
+        let window = |e: String| format!("window: {e}");
+        match &mut self.way {
+            Way::Apart(a) => a.ask(&ask).map_err(window),
+            Way::Inside(id) => {
+                let (tx, rx) = channel();
+                report::lock(&ASKED).push((ask, Some(tx)));
+                unsafe { PostMessageW(Some(HWND(*id as _)), WM_ASKED, WPARAM(0), LPARAM(0)) }.map_err(|e| window(e.to_string()))?;
+                let v = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| window("no answer within 10 s".into()))?;
+                if v["error"].is_null() { Ok(v) } else { Err(window(v["error"].as_str().unwrap_or("an error").into())) }
+            }
+        }
     }
     fn front(desktop: &mut dyn Desktop, id: isize) -> Result<(), String> {
         for _ in 0..8 {
@@ -320,15 +428,20 @@ impl Other {
             // It asked itself; a window of another program may only be brought up by who sent the last input.
             let _ = desktop.raise(id);
         }
-        Err("Windows did not bring the test window to the front".into())
+        let w = desktop.foreground();
+        Err(format!("front: Windows did not bring the test window to the front; in front is {} (window class {})", w.app, w.class))
     }
 }
 
 impl Drop for Other {
     fn drop(&mut self) {
-        crate::core::policy::TEST.store(0, Ordering::SeqCst);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        policy::TEST.store(0, Ordering::SeqCst);
+        policy::test_windows(Vec::new());
+        if let Way::Inside(id) = self.way {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(id as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
     }
 }
 

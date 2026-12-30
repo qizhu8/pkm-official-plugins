@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0-beta.3
+
+- **The test of mouse and keyboard no longer ends at once.** Its window handed Windows a text without a letter in it (an address that leads
+  nowhere) when it drew itself for the first time. That error was found and mended under Wine, which goes on after it; that it is what ended the
+  window on real Windows fits all that is known, and the next test there shows it.
+- If that window does not come up for another reason, PKM opens one inside its own program, so that you get your numbers all the same; the table
+  says so. When neither works, the page says in plain words what happened and what you can do. *Copy result* then has all that is known: how the
+  window's program ended, its last error lines, the build of Windows, your screens and their scaling, and the limits PKM put on its own program.
+- A test that came to nothing no longer takes the place of the last whole table.
+- **Desktop Control has its place in Tools**: say what to do on this computer, see what runs (allow, pause, stop) and what was done, the jobs
+  PKM knows how to do, and the test. You can move it like every other page; a layout of your own stays as it is. Its preferences are in
+  *Settings › General*, one click on the gear away. On a computer without Windows it says so and names your Windows computers that are online.
+
 ## 0.7.0-beta.2
 
 - **Test of mouse and keyboard** (*Settings › Desktop Control › Test now*): PKM opens a window of its own, clicks, draws, types there and counts

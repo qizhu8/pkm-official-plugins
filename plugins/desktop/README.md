@@ -306,7 +306,7 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
 ## Privacy
 
 - Frames exist in the helper's memory, then as **memory-only kernel blobs** (never written to disk, deleted after the
-  model call, at most 60 s) on their way to the model you chose (Settings › Desktop Control › Model; default Copilot
+  model call, at most 60 s) on their way to the model you chose (Settings › General › Desktop Control › Model; default Copilot
   through VS Code, else another model that can see images). Nothing else leaves the machine.
 - **Most steps send no picture.** The model gets one at the first look, when a window tells nothing about its elements (games, remote
   desktops, some web pages), when it asks for one, after something went wrong, after you did a step, and before every review
@@ -398,8 +398,10 @@ administrator), such as the on-screen keyboard: they can press the buttons, as t
 
 ## Test of mouse and keyboard
 
-*Settings › Desktop Control › Test now*, only by your click. The helper starts a second copy of itself as the target, so that everything goes the
-way it goes to any other program. Measured: single clicks at 40 places on each screen (within 1 pixel?), the shortest time between two points of a
+*Tools › Desktop Control › Test mouse and keyboard*, only by your click. The helper starts a second copy of itself as the target, so that everything
+goes the way it goes to any other program. Where that copy does not come up, the same window is opened in the helper itself; the table says so, and
+*Copy result* has why (step, exit code, last error lines, what was said instead of an answer, Windows' build, the screens, the limits of PKM's job
+object). Measured: single clicks at 40 places on each screen (within 1 pixel?), the shortest time between two points of a
 path at which none of 1,000 is lost (twice), then 10,000 points in one drag, slower when one is missing; the same in a window that needs 3 ms for
 each movement; a drag from one screen to the other; 10,000 characters with Chinese, Japanese, Korean and emoji; right, middle and double clicks,
 the wheel, Ctrl, Shift, Alt and Space held, Shift pressed during a drag, a key held; that every key is up after a stop and after a helper that

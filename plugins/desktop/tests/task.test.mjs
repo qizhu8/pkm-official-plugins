@@ -27,6 +27,20 @@ async function begin(t, script, { goal = "Collect the invoices", scene, ready, .
   return { ...env, taskId, ended: ms => env.until(taskId, x => ["done", "failed", "stopped", "denied"].includes(x.state), ms), all: () => env.model.state.sent.map(p => JSON.stringify(p.messages)) };
 }
 
+test("what he types on the page is a task like any other: only his click starts it, and it asks him first", { skip, timeout: 60_000 }, async t => {
+  const env = await setup(t, [finish]), start = (goal, by) => env.host.call("pkm.desktop", "user.start", { goal }, ...(by ? [by] : []));
+  await assert.rejects(start("Sort my downloads", "test.model"), /only you can do this/);
+  await assert.rejects(start("  "), /goal is required/);
+  const { taskId } = await start("Sort my downloads");
+  const c = await card(env, "grant");
+  assert.match(texts(c), /Sort my downloads/);
+  assert.doesNotMatch(texts(c), /Asked by|undefined/);
+  assert.equal((await env.host.call("pkm.desktop", "tasks.list", {})).tasks[0].state, "needs-grant");
+  await env.host.call("pkm.desktop", "user.grant", { taskId, decision: "allow" });
+  assert.equal((await env.until(taskId, x => x.state === "done")).state, "done");
+  assert.deepEqual(await env.host.call("pkm.desktop", "page", {}), { possible: true, windows: [] });
+});
+
 // Each has a helper, a fake desktop and a host of its own, and mostly waits: sixteen run side by side.
 describe("a task to its end", { concurrency: 16 }, () => {
 // ---- the permission -------------------------------------------------------------------------------------------------

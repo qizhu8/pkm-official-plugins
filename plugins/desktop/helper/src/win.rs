@@ -82,6 +82,30 @@ fn input_desktop() -> Option<String> {
     }
 }
 
+/// What may matter when something does not work here: Windows, the job PKM put this program in, and what that job forbids.
+pub fn about() -> Value {
+    use windows::Win32::System::JobObjects::*;
+    let text = |name: PCWSTR| {
+        let (mut buf, mut size) = ([0u16; 128], 256u32);
+        unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), name, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) }.is_ok().then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)])).unwrap_or_default()
+    };
+    let mut patch = 0u32;
+    let mut size = 4u32;
+    let mut inside = windows::core::BOOL::default();
+    let (mut limits, mut ui) = (JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default(), JOBOBJECT_BASIC_UI_RESTRICTIONS::default());
+    unsafe {
+        let _ = RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), w!("UBR"), RRF_RT_REG_DWORD, None, Some(&mut patch as *mut _ as _), Some(&mut size));
+        let _ = IsProcessInJob(GetCurrentProcess(), None, &mut inside);
+        let _ = QueryInformationJobObject(None, JobObjectExtendedLimitInformation, &mut limits as *mut _ as _, std::mem::size_of_val(&limits) as u32, None);
+        let _ = QueryInformationJobObject(None, JobObjectBasicUIRestrictions, &mut ui as *mut _ as _, std::mem::size_of_val(&ui) as u32, None);
+    }
+    let basic = limits.BasicLimitInformation;
+    let has = |l: JOB_OBJECT_LIMIT| basic.LimitFlags.0 & l.0 != 0;
+    json!({ "helper": env!("CARGO_PKG_VERSION"), "windows": format!("{} {} ({}.{patch})", text(w!("ProductName")), text(w!("DisplayVersion")), text(w!("CurrentBuild"))), "admin": self_elevated(),
+        "job": inside.as_bool().then(|| json!({ "limits": format!("0x{:X}", basic.LimitFlags.0), "programs": has(JOB_OBJECT_LIMIT_ACTIVE_PROCESS).then_some(basic.ActiveProcessLimit), "ui": format!("0x{:X}", ui.UIRestrictionsClass.0),
+            "memoryMb": has(JOB_OBJECT_LIMIT_JOB_MEMORY).then_some(limits.JobMemoryLimit >> 20), "eachMb": has(JOB_OBJECT_LIMIT_PROCESS_MEMORY).then_some(limits.ProcessMemoryLimit >> 20), "mostMb": limits.PeakJobMemoryUsed >> 20 })) })
+}
+
 pub fn interactive() -> (bool, Option<String>) {
     unsafe {
         let mut session = 0u32;
@@ -188,7 +212,7 @@ fn window_info(hwnd: HWND) -> WindowInfo {
         let n = GetWindowTextW(root, &mut buf);
         let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
         let mut pid = process_of(root);
-        let own = pid == GetCurrentProcessId();
+        let own = pid == GetCurrentProcessId() && !crate::core::policy::is_test_window(root.0 as isize);
         let (mut app, mut elevated) = process_info(pid);
         if app.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
             let inside = framed_app(root);

@@ -393,6 +393,8 @@ impl Test<'_> {
             }
             Err(End::Broken(e)) => {
                 out["done"] = json!(false);
+                // `window`: the test window did not answer; `front`: it did not come to the front.
+                out["code"] = json!(["window", "front"].into_iter().find(|c| e.starts_with(&format!("{c}:"))).unwrap_or("input"));
                 out["why"] = json!(e);
             }
         }

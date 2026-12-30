@@ -1066,6 +1066,49 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
     });
 }
 
+type Tries<'a> = dyn FnMut(&mut dyn Target) -> Value + 'a;
+
+/// `pretend`: a program that stands for a test window that does not work.
+fn on_sim(test: &mut Tries, pretend: &Value) -> Value {
+    let Some(script) = pretend.as_str() else { return test(&mut SimTarget) };
+    let mut sh = std::process::Command::new("sh");
+    sh.args(["-c", script]);
+    let failure = match crate::core::apart::Apart::start(sh, std::time::Duration::from_millis(500)) {
+        Ok(mut a) => a.ask(&json!({ "op": "place" })).err().and(a.failure.clone()),
+        Err(f) => Some(f),
+    };
+    let mut r = test(&mut SimTarget);
+    r["apart"] = json!(failure);
+    r
+}
+
+#[cfg(not(windows))]
+fn in_a_window(_test: &mut Tries) -> Value {
+    json!({ "at": now_ms(), "done": false, "code": "window", "why": "only on Windows" })
+}
+
+#[cfg(windows)]
+fn in_a_window(test: &mut Tries) -> Value {
+    let failure = match win::target::Other::apart() {
+        Ok(mut o) => {
+            let r = test(&mut o);
+            match (o.failure(), r["code"].as_str()) {
+                (Some(f), _) => f,
+                (None, Some("front")) => json!({ "step": "front", "why": r["why"] }),
+                _ => return r,
+            }
+        }
+        Err(f) => f,
+    };
+    report::stderr(&format!("the test window as a program of its own: {failure}"));
+    let mut r = match win::target::Other::inside() {
+        Ok(mut o) => test(&mut o),
+        Err(e) => json!({ "at": now_ms(), "done": false, "code": "window", "why": e, "seconds": 0 }),
+    };
+    r["apart"] = failure;
+    r
+}
+
 /// The test of mouse and keyboard (hands.rs), in a session of its own.
 fn hands(shared: Arc<Shared>, id: Value, p: Value) {
     if !lock(&shared.session).active || shared.busy.swap(true, Ordering::SeqCst) {
@@ -1075,12 +1118,6 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
     std::thread::spawn(move || {
         let reply = report::guard(|| -> Result<Value, String> {
             let sim = shared.backend == "sim";
-            #[cfg(windows)]
-            let mut other = if sim { None } else { Some(win::target::Other::start()?) };
-            #[cfg(windows)]
-            let target: &mut dyn Target = match &mut other { Some(o) => o, None => &mut SimTarget };
-            #[cfg(not(windows))]
-            let target: &mut dyn Target = &mut SimTarget;
             let app = if sim { TEST_APP.into() } else { std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default() };
             lock(&shared.session).only = vec![app.clone()];
             let again = || {
@@ -1107,8 +1144,18 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             }
             again();
             let mut desktop = lock(&shared.desktop);
-            Ok(Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app, touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
-                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0) }.run())
+            let monitors = desktop.monitors();
+            let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0) }.run();
+            // Why the window of its own did not work, if it did not: then the test runs in one of the helper.
+            let mut result = if sim { on_sim(&mut test, &p["pretend"]) } else { in_a_window(&mut test) };
+            #[cfg(windows)]
+            let about = if sim { json!({}) } else { win::about() };
+            #[cfg(not(windows))]
+            let about = json!({});
+            result["about"] = about;
+            result["about"]["screens"] = screens::list(&monitors, None).into_iter().zip(&monitors).map(|(mut s, m)| { s["x"] = json!(m.bounds.x); s["y"] = json!(m.bounds.y); s["scale"] = json!(m.scale); s }).collect();
+            Ok(result)
         });
         shared.release_held();
         shared.busy.store(false, Ordering::SeqCst);
@@ -1677,6 +1724,7 @@ fn main() {
     report::install();
     #[cfg(windows)]
     if backend == "win" {
+        crash::install();
         // Before anything else: neither is a helper.
         if args.iter().any(|a| a == "--target") {
             return win::target::run();
@@ -1684,7 +1732,6 @@ fn main() {
         if args.iter().any(|a| a == "--press") {
             return win::target::press_and_end();
         }
-        crash::install();
         if args.iter().any(|a| a == "--release") {
             return win::release_down();
         }

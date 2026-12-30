@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.2",
+  "version": "0.7.0-beta.3",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -444,7 +444,7 @@
           "zh-hans": "桌面操控"
         },
         "location": "main",
-        "group": "settings",
+        "group": "tools",
         "entry": "ui/index.html",
         "icon": "device-desktop",
         "preview": true
@@ -643,12 +643,12 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "16558553191b33734db68e9e19d92bcf18d3997b3e0d76285caa9b8e4a5375eb",
-    "dist/index.js": "8412b7eec4a519cb2c9819fbd8227268ab3cf2b1aeaf2e7d99b688167c13564a",
-    "ui/app.js": "062fc826a4357eb26ddf2d6f05140c1ab65e07df9b6874058333e9e54fbe71fe",
-    "ui/index.html": "31a921acac5924d26d807169a6287a1ce4c1fba2451f05ac9fc668e1e21042ee",
-    "ui/locales/en.js": "4d53bbfd3fd266cd70d4a283fa2606a5a98859fbc3690be962b4e910a5ab00c7",
-    "ui/locales/zh-hans.js": "99398d888d3f513aa751da644f4324b04dba788eae0a5b4645369f01e7f57eea",
+    "bin/win32-x64/pkm-desktop-helper.exe": "fded1eb21e150446c4bdb96c4ce820e755a9a585b80c64a3181aa751052e65bd",
+    "dist/index.js": "acf72d812dc76646410261f70175e1af093a03753097ffb3b1f08ba4aaa55e27",
+    "ui/app.js": "2bdcd49667703c4eb85c9ba854df4fb4b3c4f523802375368b79579856a18d47",
+    "ui/index.html": "839435c7a308964273201e82e5b1fb8df3870b6166f38a3cc1f933519b2c70f5",
+    "ui/locales/en.js": "2a9f0193374b4f2872b3644700424c454948ffe74ce12676bfc261fb36dc2ff3",
+    "ui/locales/zh-hans.js": "a9468772f01b770cf63c54f5d3c73bdec5d5c53999216852cb16ddb22a9aec13",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
