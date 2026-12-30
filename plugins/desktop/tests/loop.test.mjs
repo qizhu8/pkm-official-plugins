@@ -1,7 +1,7 @@
 // A task from the User manual on the fake desktop: the real helper, a scripted model, a manual made by "Learn a program". What was done is judged from the
 // program itself (its paper, its text), never from what the task says.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { forgotten, promised } from "../dist/index.js";
 import { setup, skip } from "./support/session.mjs";
 
@@ -37,6 +37,8 @@ async function learned(t, script, { credits = 20, lang, usage, scene = {}, first
 }
 const BOTH = [[.2, .2], [.4, .2], [.6, .2], [.2, .7], [.4, .7], [.6, .7]], isRed = c => c === RED.join();
 
+// Each has a desktop of its own: side by side.
+describe("a task from the User manual", { concurrency: 14 }, () => {
 test("each part follows the manual and is checked; the same words again need no model", { skip, timeout: 90_000 }, async t => {
   const e = await learned(t, [TWO, () => assert.fail("no other question")]);
   assert.equal(e.r.state, "done", e.r.result?.summary);
@@ -152,4 +154,5 @@ test("Paint of Windows 11: a shape in the wrong colour is taken back wholly befo
   assert.equal(e.r.state, "done", e.r.result?.summary);
   assert.deepEqual([...new Set(await e.ink([[.4, .2], [.4, .7], [.2, .45], [.6, .45]]))], ["63,72,204"]);
   assert.ok(!JSON.parse((await e.call("loop.copy")).text).some(l => l.what === "could not be taken back"));
+});
 });
