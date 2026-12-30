@@ -4,7 +4,7 @@
 
 use super::ink::{self, Icon, Ink};
 use super::mark::{self, Act, FADE_MS, REST_MS};
-use super::panel::{self, near, overlap, Content, Dock, Look, Mark, Place, Screen, BUTTONS, GAP, GRIP, HANDLE, HEAD, NEAR, ROW, VEILS};
+use super::panel::{self, near, overlap, Content, Dock, Kind, Look, Mark, Place, Under, Screen, BUTTONS, GAP, GRIP, HANDLE, HEAD, NEAR, ROW, VEILS};
 use super::screens::{self, Monitor};
 use super::{Point, Rect};
 use serde_json::Value;
@@ -27,6 +27,7 @@ const WHITE: Color = 0x00FF_FFFF;
 const DIM: Color = 0x00D0_C4C8; // #c8c4d0
 const PURPLE_TEXT: Color = 0x00FF_B8D2; // #d2b8ff
 const AMBER_TEXT: Color = 0x0080_D2F2; // #f2d280
+const GREEN_TEXT: Color = 0x008B_DD6F; // #6fdd8b
 const RED_TEXT: Color = 0x00A5_A5FF; // #ffa5a5
 /// How much of the screen the open list hides: it is read, so more than the line.
 const LIST: f32 = 0.88;
@@ -584,7 +585,15 @@ impl View {
                 }
             }
             Cmd::Panel(content) => {
-                self.panel = Some(Content::read(&content));
+                let content = Content::read(&content);
+                let asks = |c: Option<&Content>| c.and_then(|c| c.trail.as_ref()).is_some_and(|t| !t.asks.is_empty());
+                let (was, now) = (asks(self.panel.as_ref()), asks(Some(&content)));
+                // A question opens it, and it folds again when it is answered.
+                if was != now {
+                    self.unfolded = now && self.place.expanded == Some(false);
+                }
+                self.place.wide = content.trail.is_some();
+                self.panel = Some(content);
                 ops.extend(self.arrange());
             }
             Cmd::Places(kept) => {
@@ -924,9 +933,12 @@ impl View {
         if self.open() {
             return self.visible();
         }
+        if self.trail().is_some() {
+            return self.head();
+        }
         let width = panel::SIDE_WIDTH - 32;
         let task = self.panel.as_ref().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
-        let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false, pic: None, bar: None }).collect::<Vec<_>>();
+        let rows = |text: &str, most, color| wrap(text, width, most).into_iter().map(move |text| Row { icon: None, x: 16, text, bold: false, color, now: false, pic: None, bar: None, ..Row::default() }).collect::<Vec<_>>();
         let mut out = rows(self.panel.as_ref().map_or("", |p| p.usage.as_str()), 2, WHITE);
         out.extend(rows(&panel::short_paths(task), 1, DIM));
         out.extend(rows(&self.now_text(), 3, self.accents().0));
@@ -1209,8 +1221,16 @@ impl View {
         Some(shape)
     }
 
+    fn trail(&self) -> Option<&panel::Trail> {
+        self.panel.as_ref()?.trail.as_ref()
+    }
+
     /// The state and what PKM does now, for the one line; a side list has up to three lines for it.
     fn now_text(&self) -> String {
+        if let Some(t) = self.trail() {
+            // Paused, or what waits for him, in the words of the task.
+            return panel::short_paths(if t.now.is_empty() || self.state == "paused" && !self.text.is_empty() { &self.text } else { &t.now });
+        }
         let now = self.panel.as_ref().and_then(Content::now);
         let what = now.map(str::to_string).unwrap_or_else(|| [self.text.as_str(), self.title.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · "));
         panel::short_paths(&what)
@@ -1219,6 +1239,9 @@ impl View {
     fn now_lines(&self, look: Look) -> Vec<String> {
         if look != Look::Line {
             return vec![self.now_text()];
+        }
+        if let Some(t) = self.trail() {
+            return wrap(&t.sum, self.place.width(&self.list_on().screen, Look::Line) - 38, 1);
         }
         // How far it is comes first.
         let short = self.panel.as_ref().map(|p| p.short.clone()).filter(|t| !t.is_empty());
@@ -1243,12 +1266,26 @@ impl View {
         let mut out = Vec::new();
         let p = self.panel.as_ref();
         let title = p.map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
+        if let Some(t) = p.and_then(|p| p.trail.as_ref()) {
+            let row = |text: String, bold, color| Row { x: 16, text, bold, color, ..Row::default() };
+            if self.floats() {
+                out.extend(wrap(&self.now_text(), width - 40, 2).into_iter().map(|t| row(t, true, if self.waits() { accent } else { WHITE })));
+                out.extend(t.how.clone().map(|b| Row { x: 16, badge: Some(b), ..Row::default() }));
+            }
+            out.extend(parted(&t.sum, width - 56, 2).into_iter().map(|s| row(s, t.news, if t.news { GREEN_TEXT } else { DIM })));
+            if !t.asks.is_empty() {
+                out.extend(wrap(&t.asks, width - 56, 5).into_iter().map(|t| row(t, true, AMBER_TEXT)));
+            } else if !self.floats() {
+                out.extend(p.into_iter().flat_map(|p| [&p.usage, &p.sees]).flat_map(|s| parted(s, width - 56, 1)).map(|s| row(s, false, NOTE)));
+            }
+            return out;
+        }
         let says = |f: fn(&Content) -> &String| p.map_or("", |p| f(p).as_str());
         for (text, most, bold, color) in [(self.text.as_str(), 1, true, accent), (says(|p| &p.usage), 2, false, WHITE), (title, if self.whole { ALL } else { 1 }, false, WHITE), (says(|p| &p.sees), 1, false, DIM)] {
-            out.extend(parted(text, width - 56, most).into_iter().map(|text| Row { icon: None, x: 16, text, bold, color, now: false, pic: None, bar: None }));
+            out.extend(parted(text, width - 56, most).into_iter().map(|text| Row { icon: None, x: 16, text, bold, color, now: false, pic: None, bar: None, ..Row::default() }));
         }
         if let Some(part) = p.and_then(|p| p.part) {
-            out.push(Row { icon: None, x: 16, text: String::new(), bold: false, color: accent, now: false, pic: None, bar: Some(part) });
+            out.push(Row { icon: None, x: 16, text: String::new(), bold: false, color: accent, now: false, pic: None, bar: Some(part), ..Row::default() });
         }
         out
     }
@@ -1256,7 +1293,7 @@ impl View {
     /// The row of the head with the task, when it says more than fits: a click shows all of it.
     fn title_row(&self) -> Option<i32> {
         let width = self.place.width(&self.list_on().screen, Look::List);
-        let p = self.panel.as_ref()?;
+        let p = self.panel.as_ref().filter(|p| p.trail.is_none())?;
         (wrap(&p.title, width - 56, 2).len() > 1).then(|| i32::from(!self.text.is_empty()) + parted(&p.usage, width - 56, 2).len() as i32)
     }
 
@@ -1265,13 +1302,13 @@ impl View {
         let screen = self.list_on().screen;
         let width = self.place.width(&screen, if self.floats() { Look::Float } else { Look::List });
         let (accent, _) = self.accents();
-        let mut out = Vec::new();
-        let mut add = |icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now| {
-            for (i, line) in wrap(text, width - x - 40, ALL).into_iter().enumerate() {
-                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, pic: None, bar: None });
+        let mut out: Vec<Row> = Vec::new();
+        let add = |out: &mut Vec<Row>, icon: Option<(Icon, Color)>, x: i32, text: &str, bold, color, now, right: &str| {
+            for (i, line) in wrap(text, width - x - 40 - if right.is_empty() { 0 } else { roomy(right) + 8 }, ALL).into_iter().enumerate() {
+                out.push(Row { icon: icon.filter(|_| i == 0), x, text: line, bold, color, now, right: if i == 0 { right.to_string() } else { String::new() }, ..Row::default() });
             }
         };
-        for panel::Entry { mark, text, inner } in self.panel.iter().flat_map(|p| &p.steps) {
+        for panel::Entry { mark, text, inner, how, right, under } in self.panel.iter().flat_map(|p| &p.steps) {
             let (icon, icon_color, color) = match mark {
                 Mark::Row => (Icon::Dot, accent, WHITE),
                 Mark::Waits => (Icon::Bang, AMBER_TEXT, AMBER_TEXT),
@@ -1281,11 +1318,17 @@ impl View {
                 Mark::Next => (Icon::Ring, DIM, DIM),
             };
             let now = matches!(mark, Mark::Now | Mark::Waits);
-            add(Some((icon, icon_color)), if *inner { 58 } else { 38 }, text, now || *mark == Mark::Row, color, now);
+            let x = if *inner { 58 } else { 38 };
+            add(&mut out, Some((icon, icon_color)), x, text, now || *mark == Mark::Row, if how.is_some() && *mark == Mark::Done { WHITE } else { color }, now, right);
+            out.extend(how.clone().map(|b| Row { x, badge: Some(b), now, ..Row::default() }));
+            for u in under {
+                let (sign, text, color, wrote) = match u { Under::Note(t) => ("", t, NOTE, false), Under::Wrote(t) => ("", t, WHITE, true), Under::Gone(t) => ("− ", t, RED_TEXT, true), Under::Came(t) => ("+ ", t, GREEN_TEXT, true) };
+                out.extend(wrap(&format!("{sign}{text}"), width - x - 50, 3).into_iter().map(|text| Row { x, text, color, now, wrote, ..Row::default() }));
+            }
         }
         // Under the step it does: the page, small.
         let mut under = Vec::new();
-        let row = |pic| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, bar: None };
+        let row = |pic| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, bar: None, ..Row::default() };
         // Not in the floating list: that one is over the program itself.
         if let Some(p) = self.picture.as_ref().filter(|_| !self.floats()) {
             // On a low screen the steps come first.
@@ -1500,12 +1543,15 @@ impl View {
         if !(self.state == "handoff" && self.card_at.is_some()) {
             row.push((id.to_string(), text.clone(), paused, wide(&text)));
         }
-        row.push(("stop".into(), stop.clone(), false, wide(&stop)));
         let float = look == Look::Float;
+        // The keys that stop everything are never hidden: here they stand on the button.
+        let stop = if self.trail().is_some() && !float { format!("{stop} · Esc Esc") } else { stop };
+        row.push(("stop".into(), stop.clone(), false, wide(&stop)));
         // In the bar there is room for the most important of the others.
         if look == Look::Line {
-            if let Some((id, label)) = self.panel.as_ref().and_then(|p| p.tools.iter().find(|(id, _)| id == "tool:show")) {
-                row.insert(0, (id.clone(), label.clone(), false, (24 + text_width(label)).clamp(70, 170)));
+            if let Some((id, label)) = self.panel.as_ref().and_then(|p| p.tools.iter().find(|(id, _)| id == "tool:show" || id == "tool:teach")) {
+                let b = (id.clone(), label.clone(), false, (24 + text_width(label)).clamp(70, 170));
+                if self.trail().is_some() { row.push(b) } else { row.insert(0, b) }
             }
         }
         if float && self.state != "waiting" {
@@ -1560,10 +1606,26 @@ impl View {
         let stop = self.stop_text();
         if floats {
             // Only its handle: the rest is in the part that lets clicks through.
+        } else if let Some(t) = self.trail() {
+            let mut end = first;
+            if t.mouse {
+                out.push(Ink::Icon { icon: Icon::MouseMiddle, rect: rect(end - 16, 14, 16, 16), color: badge_color(Kind::Action) });
+                end -= 24;
+            }
+            let words = self.now_text();
+            // The words first; the way in what is left, at least half.
+            let room = (roomy(&words) * 17 / 15).min(if t.how.is_some() { (end - 26) * 55 / 100 } else { end - 26 });
+            out.push(line(words, rect(26, 2, room, HEAD - 4), 16, true, if self.waits() { text } else { WHITE }, false));
+            if let Some(b) = &t.how {
+                badge_ink(&mut out, b, 26 + room + 6, 12, end - 32 - room);
+            }
+            if look == Look::Line {
+                out.extend(self.now_lines(look).into_iter().enumerate().map(|(i, t2)| line(t2, rect(26, HEAD - 4 + ROW * i as i32, width - 38, ROW), 14, t.news, if t.news { GREEN_TEXT } else { DIM }, false)));
+            }
         } else {
             out.push(line(stop, rect(26, 2, first - 36, HEAD - 4), 16, true, WHITE, true));
         }
-        if look == Look::Line {
+        if look == Look::Line && self.trail().is_none() {
             out.extend(self.now_lines(look).into_iter().enumerate().map(|(i, t)| line(t, rect(16, HEAD + ROW * i as i32, width - 28, ROW), 15, false, text, false)));
         }
         if look == Look::List {
@@ -1579,8 +1641,7 @@ impl View {
                     out.push(Ink::Round { rect: Rect { width: ((whole.width as f64 * part) as i32).max(6), ..whole }, radius: 3, color: r.color, alpha: 1.0 });
                     continue;
                 }
-                out.extend(r.icon.map(|(icon, color)| Ink::Icon { icon, rect: rect(r.x - 22, y + 3, 14, 14), color }));
-                out.push(line(r.text, rect(r.x, y, width - r.x - 34, ROW), 15, r.bold, r.color, false));
+                row_ink(&mut out, r, y, width - 34, 15);
             }
         }
         if look == Look::List {
@@ -1640,8 +1701,7 @@ impl View {
                         out.push(Ink::Picture { picture: p.clone(), rect: rect(16, y, width - 50, ROW), from });
                         continue;
                     }
-                    out.extend(r.icon.map(|(icon, color)| Ink::Icon { icon, rect: rect(r.x - 22, y + 3, 14, 14), color }));
-                    out.push(Ink::Line { text: r.text, rect: rect(r.x, y, width - r.x - 12, ROW), size: 14, bold: r.bold, color: r.color, keys: false, center: false });
+                    row_ink(&mut out, r, y, width - 12, 14);
                 }
                 Some((at, out, screen.scale))
             }
@@ -1730,6 +1790,7 @@ impl View {
 }
 
 /// One row of the task list.
+#[derive(Default)]
 struct Row {
     icon: Option<(Icon, Color)>,
     x: i32,
@@ -1740,6 +1801,42 @@ struct Row {
     /// Not words: a part of the picture (how far down it begins), or how much is done.
     pic: Option<i32>,
     bar: Option<f64>,
+    badge: Option<panel::Badge>,
+    /// At the right end: seconds, credits.
+    right: String,
+    /// It belongs to a change of the manual.
+    wrote: bool,
+}
+
+fn badge_color(kind: Kind) -> Color {
+    // #79b8ff, #c9a6ff, #6fdd8b, #f0b35a, #ff9bce
+    match kind { Kind::Action => 0x00FF_B879, Kind::Recipe => 0x00FF_A6C9, Kind::Manual => GREEN_TEXT, Kind::Hand => 0x005A_B3F0, Kind::Shown => 0x00CE_9BFF }
+}
+
+/// The words in a field of their own, at most `most` wide; where it ends.
+fn badge_ink(out: &mut Vec<Ink>, b: &panel::Badge, x: i32, y: i32, most: i32) -> i32 {
+    let width = (roomy(&b.text) * 13 / 15 + 14).min(most);
+    out.push(Ink::Round { rect: rect(x, y + 1, width, ROW - 2), radius: 4, color: PLAIN, alpha: 1.0 });
+    out.push(Ink::Line { text: b.text.clone(), rect: rect(x + 6, y + 1, width - 10, ROW - 2), size: 13, bold: true, color: badge_color(b.kind), keys: false, center: true });
+    x + width
+}
+
+/// A row of words, with what belongs to it.
+fn row_ink(out: &mut Vec<Ink>, r: Row, y: i32, end: i32, size: i32) {
+    out.extend(r.icon.map(|(icon, color)| Ink::Icon { icon, rect: rect(r.x - 22, y + 3, 14, 14), color }));
+    if r.wrote {
+        out.push(Ink::Round { rect: rect(r.x, y, 3, ROW), radius: 1, color: GREEN_TEXT, alpha: 1.0 });
+    }
+    if let Some(b) = &r.badge {
+        badge_ink(out, b, r.x, y, end - r.x);
+        return;
+    }
+    let side = if r.right.is_empty() { 0 } else { roomy(&r.right) + 4 };
+    if side > 0 {
+        out.push(Ink::Line { text: r.right, rect: rect(end - side, y, side, ROW), size: 13, bold: false, color: NOTE, keys: false, center: true });
+    }
+    let x = r.x + if r.wrote { 10 } else { 0 };
+    out.push(Ink::Line { text: r.text, rect: rect(x, y, end - x - side, ROW), size, bold: r.bold, color: r.color, keys: false, center: false });
 }
 
 /// Which screens there are, as a key: the same desk again finds the list where the user had it.
