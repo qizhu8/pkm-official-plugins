@@ -30,6 +30,7 @@ pub mod packet;
 pub mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod panel;
+pub mod paint;
 pub mod paper;
 pub mod photo;
 pub mod picture;
