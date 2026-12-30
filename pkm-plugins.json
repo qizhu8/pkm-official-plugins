@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 81,
+  "sequence": 82,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.10",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "762b7bd42a952156dbe355b78c95d400602b2174d2b5c789da88b0b2a189f49a",
+            "size": 549078,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.10.tgz"
+          },
+          "manifestSha256": "4acfb1824132b2b603b235a50e7193801ac2a37ea1abc6b32aa1fc76e8c44eee",
+          "changelog": "- **Read a list of pages.** My browser › *Lists*: paste many addresses or take them from a table, up to 2000. PKM opens each once, reads it and closes it. No page stops the others: one that wants to see a\n  person or asks for a sign-in is put aside, with the other addresses of that site. Do it once and they go on by themselves, or leave them out.\n- A table shows for each address: read, waits for you, refused, did not work; whether a cookie question was answered; and who protects the site (Cloudflare, Akamai, DataDome …). Save it as CSV.\n- One page of a site at a time, at an even pace, as its robots.txt allows. A site that says no three times is left alone. PKM never does a check for you and hides nothing.\n- Agents: `page_list`. You are asked once for the whole list. Everything of it stays in the browser's own private folder.\n- The eye beside the address bar could stop following on a busy computer: PKM held on to a part of it that had ended. Mended.\n- Opening a browser twice at the same moment could start it twice, and one of them failed (\"open already\"). After PKM was ended by force the same could be said of a browser that was gone. Both are mended.\n- A page that can be read is no longer taken for a check because its contact form has a captcha.",
+          "publishedAt": "2026-12-30T12:24:37.982Z"
+        },
         {
           "version": "0.10.0-beta.9",
           "channel": "prerelease",
@@ -1692,6 +1710,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.12",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.10"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.10"
+        },
+        {
           "version": "1.13.0-beta.11",
           "channel": "prerelease",
           "plugins": {
@@ -2293,5 +2319,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T12:14:47.357Z"
+  "generatedAt": "2026-12-30T12:24:37.982Z"
 }
