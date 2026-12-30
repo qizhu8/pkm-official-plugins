@@ -605,12 +605,27 @@ fn rect(r: Rect) -> Value {
     json!([r.x, r.y, r.width, r.height])
 }
 
+/// A window like any other from now on. The one he went to meanwhile stays before it.
+fn rests(hwnd: HWND) {
+    unsafe {
+        let front = GetForegroundWindow();
+        let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, keep);
+        if !front.0.is_null() && front != hwnd {
+            let _ = SetWindowPos(hwnd, Some(front), 0, 0, 0, 0, keep);
+        }
+    }
+}
+
 fn answer(hwnd: HWND, ask: &Value) -> Value {
     let n = |i: usize| ask["at"][i].as_i64().unwrap_or(0) as i32;
     let edit = WINDOW.with_borrow(|w| w.edit);
     unsafe {
         match ask["op"].as_str().unwrap_or("") {
             "place" => {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
                 // Twice: on a screen with another scale the first one may be changed on the way.
                 for _ in 0..2 {
                     let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), n(0), n(1), n(2), n(3), SWP_SHOWWINDOW | SWP_NOACTIVATE);
@@ -622,6 +637,18 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = SetForegroundWindow(hwnd);
                 let (canvas, ..) = parts(hwnd);
                 json!({ "id": hwnd.0 as isize, "canvas": rect(canvas), "field": rect(place_of(edit)), "button": rect(place_of(WINDOW.with_borrow(|w| w.button))) })
+            }
+            "front" if ask["on"] == true => {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                let _ = SetForegroundWindow(hwnd);
+                json!({})
+            }
+            "front" => {
+                rests(hwnd);
+                json!({})
             }
             "take" => {
                 let got = WINDOW.with_borrow_mut(|w| std::mem::take(&mut w.got));
@@ -674,7 +701,7 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                         let _ = SetWindowPos(c, None, x, r.bottom - px(54), wide, px(44), SWP_NOZORDER | SWP_SHOWWINDOW);
                     }
                     // He reads it as long as he likes; other windows may be before it now.
-                    let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    rests(hwnd);
                 }
                 let _ = InvalidateRect(Some(hwnd), None, true);
                 json!({})
@@ -734,8 +761,8 @@ fn make() -> Result<Made, String> {
         let class = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(procedure), hInstance: module.into(), lpszClassName: w!("PkmHandsTest"), hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         // The second time in this program it is there already.
         let registered = if RegisterClassW(&class) == 0 { Some(windows::core::Error::from_thread()) } else { None };
-        let window = |style: WINDOW_STYLE, class: PCWSTR, text: PCWSTR, parent: Option<HWND>| CreateWindowExW(if parent.is_none() { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, class, text, style, 0, 0, 640, 480, parent, None, Some(module.into()), None);
-        let hwnd = window(WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, w!("PkmHandsTest"), w!("PKM · Mouse and keyboard"), None).map_err(|e| format!("Windows did not make the window: {e}{}", registered.map(|r| format!("; its class: {r}")).unwrap_or_default()))?;
+        let window = |style: WINDOW_STYLE, class: PCWSTR, text: PCWSTR, parent: Option<HWND>| CreateWindowExW(WINDOW_EX_STYLE(0), class, text, style, 0, 0, 640, 480, parent, None, Some(module.into()), None);
+        let hwnd = window(WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, w!("PkmHandsTest"), w!("PKM · Mouse and keyboard"), None).map_err(|e| format!("Windows did not make the window: {e}{}", registered.map(|r| format!("; its class: {r}")).unwrap_or_default()))?;
         let edit = window(WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32), w!("EDIT"), w!(""), Some(hwnd)).map_err(|e| format!("Windows did not make the text field: {e}"))?;
         SendMessageW(edit, 0x00C5, Some(WPARAM(1_000_000)), None); // EM_SETLIMITTEXT
         let button = window(WS_CHILD | WS_VISIBLE, w!("BUTTON"), w!("OK"), Some(hwnd)).map_err(|e| format!("Windows did not make the button: {e}"))?;
@@ -935,6 +962,10 @@ impl Target for Other {
     }
     fn game(&mut self, _desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String> {
         self.ask(ask.map_or(json!({ "op": "game over" }), |a| { let mut a = a.clone(); a["op"] = json!("game"); a }))
+    }
+    fn front(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
+        self.ask(json!({ "op": "front", "on": on }))?;
+        if on { Self::front(desktop, self.id) } else { Ok(()) }
     }
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
         let id = self.ask(json!({ "op": "elsewhere", "on": on }))?["id"].as_i64().unwrap_or(0) as isize;

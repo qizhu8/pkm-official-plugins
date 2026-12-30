@@ -112,6 +112,8 @@ impl Test<'_> {
     }
     /// Until he clicked a button of the window. His hand is free all that time.
     fn choice(&mut self) -> Is<String> {
+        // He looks for a picture, reads, thinks: his other windows come first.
+        self.target.front(self.desktop, false).map_err(End::Broken)?;
         for _ in 0..FORGOTTEN / 60 {
             if let Some(c) = self.asks(json!({ "op": "chosen" }))?["chosen"].as_str() {
                 return Ok(c.into());
@@ -251,6 +253,7 @@ impl Test<'_> {
             let mut stopped = false;
             for (i, way) in ways.iter().enumerate() {
                 self.heads(if ways.len() > 1 { self.say("drawsOne", &[("way", self.way(way)), ("n", (i + 1).to_string()), ("of", ways.len().to_string())]) } else { self.say("draws", &[("way", self.way(way))]) }, self.say("still", &[]), choice.seconds as f64)?;
+                self.target.front(self.desktop, true).map_err(End::Broken)?;
                 let r = match self.my_turn() { Ok(()) => self.draws_way(way, i, cell(&shown["boards"][i]), &pic, choice.seconds), Err(e) => Err(e) };
                 match r {
                     Ok(r) => drawn.push(r),
@@ -690,6 +693,24 @@ mod tests {
             let last = &e.paper[e.paper.len() * 9 / 10..];
             assert!(last.iter().filter(|c| **c != [255; 3]).count() > last.len() / 8, "{way}: the lower part is empty");
         }
+    }
+
+    #[test]
+    fn the_window_is_before_all_others_only_while_the_mouse_draws() {
+        let (_, shown, _) = runs(&["take", "way:dots", "draw", "another", "take", "draw", "close"], None);
+        let (mut front, mut waits, mut draws) = (true, 0, 0);
+        for s in &shown {
+            front = s["front"].as_bool().unwrap_or(front);
+            // Whenever there is something to click it is the turn of his windows, and it draws only with nothing to click.
+            if s["buttons"].as_array().is_some_and(|b| !b.is_empty()) { waits += 1 }
+            if s["op"] == "easel" { draws += 1; assert!(front, "{s}") }
+        }
+        let flags: Vec<bool> = shown.iter().filter_map(|s| s["front"].as_bool()).collect();
+        assert!(waits >= 6 && draws >= 4, "{waits} {draws}");
+        assert_eq!(flags, [false, false, false, true, false, false, false, true, false]);
+        // His hand stops it: it does not stay before the window he went to.
+        let (_, shown, _) = runs(&["take", "way:dots", "draw", "close"], Some(420));
+        assert_eq!(shown.iter().rev().find_map(|s| s["front"].as_bool()), Some(false));
     }
 
     #[test]

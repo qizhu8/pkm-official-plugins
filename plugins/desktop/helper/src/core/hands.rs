@@ -51,6 +51,8 @@ pub trait Target {
     fn ask(&mut self, desktop: &mut dyn Desktop, what: &Value) -> Result<Value, String>;
     /// Figures begin to pop up (games.rs): when, and how long it takes; none: it is over, and what became of each.
     fn game(&mut self, desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String>;
+    /// Before all others while the mouse works in it; `false`: a window like any other, which he may cover, move and minimize.
+    fn front(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String>;
     /// Another small window comes to the front, as if the user worked there; or goes.
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String>;
 }
@@ -912,6 +914,10 @@ impl Target for SimTarget {
     }
     fn show(&mut self, state: &Value) -> Result<(), String> {
         self.0.push(state.clone());
+        Ok(())
+    }
+    fn front(&mut self, _desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
+        self.0.push(json!({ "front": on }));
         Ok(())
     }
     fn original(&mut self, _strokes: &[Vec<Point>]) -> Result<(), String> {
