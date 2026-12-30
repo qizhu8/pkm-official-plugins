@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 
 /// The list, before the user made it larger or smaller; and how small and large it may be.
 const LIST: (i32, i32) = (380, 520);
+const WIDE: i32 = 440;
 const LEAST: (i32, i32) = (300, 260);
 /// The corner where its size is changed.
 pub const GRIP: i32 = 20;
@@ -81,6 +82,58 @@ pub struct Entry {
     pub text: String,
     /// A step of the row above it.
     pub inner: bool,
+    pub how: Option<Badge>,
+    /// Seconds and credits.
+    pub right: String,
+    pub under: Vec<Under>,
+}
+
+/// How a step is done, by its kind, and in words: "Action: Crop a picture".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Badge {
+    pub kind: Kind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Action,
+    Recipe,
+    Manual,
+    Hand,
+    Shown,
+}
+
+impl Badge {
+    fn read(v: &Value) -> Option<Badge> {
+        let kind = match v["kind"].as_str()? { "action" => Kind::Action, "recipe" => Kind::Recipe, "manual" => Kind::Manual, "shown" => Kind::Shown, "hand" => Kind::Hand, _ => return None };
+        Some(Badge { kind, text: one_line(&v["text"], 120) }).filter(|b| !b.text.is_empty())
+    }
+}
+
+/// What stands under a step.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Under {
+    Note(String),
+    /// A manual was written: where; the line that went, the line that came.
+    Wrote(String),
+    Gone(String),
+    Came(String),
+}
+
+/// The list of steps with how each is done (trail.ts): two lines when folded, one question of its own.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Trail {
+    pub now: String,
+    pub how: Option<Badge>,
+    /// "3 of 7 · 0:41 · 3 credits · manual +2", or for a moment what was written into a manual.
+    pub sum: String,
+    pub news: bool,
+    /// It has the mouse now.
+    pub mouse: bool,
+    /// Esc Esc stops it: that stands on the Stop button.
+    pub keys: bool,
+    pub asks: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -100,6 +153,7 @@ pub struct Content {
     pub copy: String,
     /// More buttons, by their ids: how fast it goes, where to see the page.
     pub tools: Vec<(String, String)>,
+    pub trail: Option<Trail>,
 }
 
 /// One line: no line breaks or control characters.
@@ -113,10 +167,13 @@ impl Content {
     pub fn read(v: &Value) -> Content {
         let steps = v["steps"].as_array().into_iter().flatten().filter_map(|s| {
             let mark = match s["state"].as_str()? { "done" => Mark::Done, "failed" => Mark::Failed, "now" => Mark::Now, "next" => Mark::Next, "row" => Mark::Row, "waits" => Mark::Waits, _ => return None };
-            Some(Entry { mark, text: one_line(&s["text"], 600), inner: s["inner"] == true }).filter(|e| !e.text.is_empty())
+            let under = s["under"].as_array().into_iter().flatten().filter_map(|u| Some(match u["is"].as_str()? { "note" => Under::Note, "wrote" => Under::Wrote, "gone" => Under::Gone, "came" => Under::Came, _ => return None }(one_line(&u["text"], 300)))).take(12).collect();
+            Some(Entry { mark, text: one_line(&s["text"], 600), inner: s["inner"] == true, how: Badge::read(&s["how"]), right: one_line(&s["right"], 40), under }).filter(|e| !e.text.is_empty())
         }).take(400).collect();
         let tools = v["tools"].as_array().into_iter().flatten().filter_map(|t| Some((if t["id"] == "copy" { "copy".into() } else { format!("tool:{}", one_line(&t["id"], 20)) }, one_line(&t["label"], 24)))).filter(|(id, label)| !matches!(id.as_str(), "" | "tool:") && !label.is_empty()).take(3).collect();
-        Content { tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
+        let t = &v["trail"];
+        let trail = t.is_object().then(|| Trail { now: one_line(&t["now"], 300), how: Badge::read(&t["how"]), sum: one_line(&t["sum"], 200), news: t["news"] == true, mouse: t["mouse"] == true, keys: t["keys"] == true, asks: one_line(&t["asks"], 500) });
+        Content { trail, tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
     }
     pub fn now(&self) -> Option<&str> {
         self.steps.iter().rev().find(|e| matches!(e.mark, Mark::Now | Mark::Waits)).map(|e| e.text.as_str())
@@ -188,6 +245,8 @@ pub struct Place {
     pub veil: usize,
     /// The floating list's handle is higher by this (units): it has another row of buttons.
     pub extra: i32,
+    /// It shows how each step is done: wider, unless the user changed its size.
+    pub wide: bool,
 }
 
 /// Where the floating list goes when its place is needed: the corners, then the middle of the sides.
@@ -264,7 +323,7 @@ impl Place {
     /// Its width in units.
     pub fn width(&self, screen: &Screen, look: Look) -> i32 {
         let most = screen.units(screen.work.width) - 2 * 20;
-        match look { Look::Strip => STRIP.0, Look::Float => SIDE_WIDTH, Look::Line => LIST.0, Look::List => self.size.map_or(LIST.0, |s| s.0.max(LEAST.0)) }.min(most)
+        match look { Look::Strip => STRIP.0, Look::Float => if self.wide { LIST.0 } else { SIDE_WIDTH }, Look::Line => if self.wide { WIDE } else { LIST.0 }, Look::List => self.size.map_or(if self.wide { WIDE } else { LIST.0 }, |s| s.0.max(LEAST.0)) }.min(most)
     }
 
     /// The rows of the open list that fit in its height.
@@ -411,7 +470,7 @@ mod tests {
 
     #[test]
     fn its_place_is_kept_as_plain_data() {
-        let p = Place { dock: Dock::Right, at: Some((0.5, 0.25)), size: Some((420, 600)), expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, extra: 0, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
+        let p = Place { dock: Dock::Right, at: Some((0.5, 0.25)), size: Some((420, 600)), expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, extra: 0, wide: false, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
         assert_eq!(Place::read(&p.value()), Some(Place { squeezed: false, moved: None, aside: None, ..p }));
         let old = Place::read(&json!({ "dock": "top", "expanded": false, "screen": "a", "float": [0.5, 0.5], "veil": 1 })).unwrap();
         assert_eq!(old, Place { float: Some((0.5, 0.5)), veil: 1, ..Place::default() }, "a bar at the top, folded long ago, is open again");

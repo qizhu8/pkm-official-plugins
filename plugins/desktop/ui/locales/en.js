@@ -353,5 +353,6 @@ PKM.i18n.register("en", {
   "dc.what.still": "A pencil sketch of a photo, another part of it each time.",
   "dc.what.own": "Take a picture of anything on your screen. PKM draws it beside the original: as dots, as outlines that are filled, or as a pencil sketch. It is gone when you close the window, unless you click Keep.",
   "dc.what.pops": "Figures pop up, shorter each time, until PKM misses more than half of them.",
-  "dc.what.packet": "Messages come in. PKM opens the red packet at once and touches nothing else."
+  "dc.what.packet": "Messages come in. PKM opens the red packet at once and touches nothing else.",
+  "dc.loop.title": "With a User manual", "dc.loop.what": "What shall PKM do in this program?", "dc.loop.app": "Program", "dc.loop.note": "PKM shows the steps first in the bar on your screen, checks each one and corrects the manual when it is wrong. Nothing is saved, sent or deleted."
 });

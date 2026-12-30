@@ -272,5 +272,6 @@ PKM.i18n.register("pt-br", {
   "dc.what.still": "Um esboço a lápis de uma foto, cada vez outra parte.",
   "dc.what.own": "Capture qualquer coisa na tela. O PKM desenha ao lado do original: em pontos, em contornos preenchidos ou a lápis. Some quando você fecha a janela, a não ser que escolha guardar.",
   "dc.what.pops": "Figuras aparecem, cada vez por menos tempo, até o PKM errar mais da metade.",
-  "dc.what.packet": "Mensagens chegam. O PKM abre o envelope vermelho na hora e não toca em mais nada."
+  "dc.what.packet": "Mensagens chegam. O PKM abre o envelope vermelho na hora e não toca em mais nada.",
+  "dc.loop.title": "Com um manual de uso", "dc.loop.what": "O que o PKM deve fazer neste programa?", "dc.loop.app": "Programa", "dc.loop.note": "O PKM mostra as etapas na barra da tela, confere cada uma e corrige o manual quando está errado. Nada é salvo, enviado ou apagado."
 });

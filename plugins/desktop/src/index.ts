@@ -32,6 +32,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { Loop } from "./loop.js";
 import { copyOf, Explorer, modes, type Mode } from "./explore.js";
 import { forget as forgetLearned, functionText, manuals as learnedManuals } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods, type Hands } from "./show/index.js";
@@ -350,6 +351,17 @@ export function createPlugin(options: Options = {}) {
       setTimeout(() => own.delete(task.id), 30 * 60_000).unref?.();
     })();
     return task;
+  }
+  /** A task from the User manual (loop.ts), inside a task of its own. */
+  let working: Loop | null = null;
+  async function workFromManual(args: any): Promise<{ taskId: string }> {
+    const goal = clean(args?.goal, 2000), title = clean(args?.app, 80), credits = Math.min(300, Math.max(1, Number(args?.credits) || 20)), minutes = Math.min(60, Math.max(1, Number(args?.minutes) || 10));
+    if (!goal || !title) throw new Error("what, and in which program?");
+    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), apps = appLimit([title])!, app = apps.find(a => a !== "calculatorapp.exe") ?? apps[0];
+    const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [title], hands: true }, s, choice.label, undefined, false);
+    const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes } }, lang);
+    void (async () => { try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); } catch (error) { await task.end("failed", (error as Error).message); } })();
+    return { taskId: task.id };
   }
   /** "Learn a program" (explore.ts): one at a time, inside a task of its own. */
   let learning: Explorer | null = null;
@@ -978,6 +990,11 @@ export function createPlugin(options: Options = {}) {
           hands.begin({ ...(Array.isArray(args?.tests) ? { tests: args.tests.map(String) } : {}), ...(args?.limits === true ? { limits: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
+        // A task from the User manual: he starts it on the page.
+        "loop.start": async (args: any, _c, info) => { needUser(info, args); return workFromManual(args); },
+        "loop.copy": (_args: any, _c, info) => { pageOnly(info); if (!working) throw new Error("nothing was done yet"); return { text: JSON.stringify(working.log) }; },
+        /** An answer to the one question of a running task. */
+        "trail.answer": async (args: any, _c, info) => { needUser(info, args); return { answered: tasks.get(String(args?.taskId))?.trail.answered(String(args?.ask), String(args?.button)) ?? false }; },
         // "Learn a program": the user starts it, on the plugin's page.
         "learn.start": async (args: any, _c, info) => { needUser(info, args); return learnProgram(args); },
         "learn.get": async (_args: any, _c, info) => {
@@ -1086,6 +1103,8 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
+export { counts, Trail } from "./trail.js";
+export { stepsOf as trailSteps, summary } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";

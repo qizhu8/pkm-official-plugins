@@ -27,6 +27,14 @@ pub struct Basics {
     menu: bool,
     /// Notepad loses this character: as an editor that corrects what is typed.
     pub loses: Option<char>,
+    /// Undone, to be done again.
+    future: Vec<Vec<[u8; 3]>>,
+    notes: (Vec<String>, Vec<String>),
+    /// A button of Paint has another name than it had: (was, is).
+    pub renamed: Option<(String, String)>,
+    /// After so many more clicks Paint shows a tip nobody asked for; 0: it is there.
+    pub tip: Option<usize>,
+    from: Option<Point>,
     /// Paint's tools have other names here.
     pub nameless: bool,
 }
@@ -36,9 +44,17 @@ impl SimDesktop {
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
         self.basics = Some(Basics { sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
-            history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless });
+            history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
+        self.basics_draw();
+    }
+
+    pub fn paint_changes(&mut self, renamed: Option<(&str, &str)>, tip: Option<usize>) {
+        if let Some(b) = self.basics.as_mut() {
+            b.renamed = renamed.map(|(was, is)| (was.into(), is.into()));
+            b.tip = tip;
+        }
         self.basics_draw();
     }
 
@@ -128,6 +144,13 @@ impl SimDesktop {
                     w.elements.push(el("text", "640 × 340px", x + 20, y + 610, 120, 20));
                     // As the real one: the drawing itself is one thing, and its name says which tool is on.
                     if !b.nameless { w.elements.push(crate::core::Element { automation_id: Some("image".into()), ..el("group", &format!("Using {} tool on Canvas", b.tool), x + PAPER.x, y + PAPER.y, PAPER.width, PAPER.height) }); }
+                    if let Some((was, is)) = &b.renamed {
+                        w.elements.iter_mut().filter(|e| e.name == *was).for_each(|e| e.name = is.clone());
+                    }
+                    if b.tip == Some(0) {
+                        w.elements.push(el("text", "Tip of the day: you can zoom with the wheel.", x + 300, y + 250, 360, 30));
+                        w.elements.push(el("button", "Got it", x + 430, y + 300, 90, 30));
+                    }
                 }
                 _ => {}
             }
@@ -138,6 +161,14 @@ impl SimDesktop {
         self.basics_keep();
         let front = self.windows[0].app.clone();
         let Some(b) = self.basics.as_mut() else { return };
+        let was = b.renamed.as_ref().filter(|(_, is)| is == name).map(|(was, _)| was.clone());
+        let name = was.as_deref().unwrap_or(name);
+        if front == PAINT && b.tip == Some(0) {
+            if name == "Got it" { b.tip = None; }
+            self.basics_draw();
+            return;
+        }
+        if front == PAINT { b.tip = b.tip.map(|n| n.saturating_sub(1)); }
         match (front.as_str(), name) {
             (NOTE, "Add New Tab") => {
                 b.tabs.push(("Untitled".into(), String::new()));
@@ -168,7 +199,9 @@ impl SimDesktop {
     /// Whether it took the text.
     pub(super) fn basics_text(&mut self, text: &str) -> bool {
         let front = self.windows.first().map(|w| w.app.clone()).unwrap_or_default();
+        if front == NOTE { self.basics_keep(); }
         let Some(b) = self.basics.as_mut() else { return false };
+        if front == NOTE { b.notes.0.push(b.tabs[b.tab].1.clone()); b.notes.1.clear(); }
         if front != CALC {
             if let (NOTE, Some(c)) = (front.as_str(), b.loses.filter(|c| text.contains(*c))) {
                 b.loses = None;
@@ -196,7 +229,10 @@ impl SimDesktop {
             (NOTE, "CTRL+W" | "CTRL+VK87") => {
                 if b.tabs[b.tab].1.is_empty() { b.tabs.remove(b.tab); b.tab = b.tab.saturating_sub(1) } else { b.asks = true }
             }
-            (PAINT, "CTRL+Z" | "CTRL+VK90") => if let Some(p) = b.history.pop() { b.paper = p },
+            (PAINT, "CTRL+Z" | "CTRL+VK90") => if let Some(p) = b.history.pop() { b.future.push(std::mem::replace(&mut b.paper, p)) },
+            (PAINT, "CTRL+Y" | "CTRL+VK89") => if let Some(p) = b.future.pop() { b.history.push(std::mem::replace(&mut b.paper, p)) },
+            (NOTE, "CTRL+Z" | "CTRL+VK90") => if let Some(t) = b.notes.0.pop() { b.notes.1.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
+            (NOTE, "CTRL+Y" | "CTRL+VK89") => if let Some(t) = b.notes.1.pop() { b.notes.0.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
             (PAINT, "ESC") => b.menu = false,
             (CALC, "ENTER") => b.calculate('='),
             (CALC, "ESC") => (b.sum, b.display, b.fresh) = (Default::default(), "0".into(), true),
@@ -221,13 +257,14 @@ impl SimDesktop {
     pub(super) fn paper_down(&mut self, p: Point) {
         let at = self.on_paper(p);
         let Some(b) = self.basics.as_mut() else { return };
-        let Some(q) = at else { return };
+        let Some(q) = at.filter(|_| b.tip != Some(0)) else { return };
         // The first click only closes the menu.
         if std::mem::take(&mut b.menu) {
             self.basics_draw();
             return;
         }
         b.history.push(b.paper.clone());
+        b.future.clear();
         match b.tool.as_str() {
             "Fill" => {
                 let i = |q: Point| (q.y * PAPER.width + q.x) as usize;
@@ -242,13 +279,16 @@ impl SimDesktop {
                 }
             }
             "Pencil" | "Brushes" => { b.last = Some(q); b.dot(q) }
+            "Line" | "Oval" | "Rectangle" => { b.from = Some(q); b.last = Some(q) }
             _ => {}
         }
     }
     pub(super) fn paper_move(&mut self, p: Point) {
         let at = self.on_paper(p);
         let Some(b) = self.basics.as_mut() else { return };
-        if let (Some(from), Some(to)) = (b.last, at) {
+        if b.from.is_some() {
+            b.last = at.or(b.last);
+        } else if let (Some(from), Some(to)) = (b.last, at) {
             let n = (to.x - from.x).abs().max((to.y - from.y).abs()).max(1);
             (0..=n).for_each(|i| b.dot(Point { x: from.x + (to.x - from.x) * i / n, y: from.y + (to.y - from.y) * i / n }));
             b.last = Some(to);
@@ -256,6 +296,18 @@ impl SimDesktop {
     }
     pub(super) fn paper_up(&mut self) {
         if let Some(b) = self.basics.as_mut() {
+            // A shape comes when the button is let go.
+            if let (Some(a), Some(c)) = (b.from.take(), b.last) {
+                let mix = |x: f64, y: f64| Point { x: (a.x as f64 + (c.x - a.x) as f64 * x).round() as i32, y: (a.y as f64 + (c.y - a.y) as f64 * y).round() as i32 };
+                for i in 0..=2000 {
+                    let t = i as f64 / 2000.0;
+                    match b.tool.as_str() {
+                        "Line" => b.dot(mix(t, t)),
+                        "Oval" => b.dot(mix(0.5 + 0.5 * (t * std::f64::consts::TAU).cos(), 0.5 + 0.5 * (t * std::f64::consts::TAU).sin())),
+                        _ => [mix(t, 0.0), mix(t, 1.0), mix(0.0, t), mix(1.0, t)].into_iter().for_each(|p| b.dot(p)),
+                    }
+                }
+            }
             b.last = None;
         }
     }
@@ -296,5 +348,15 @@ impl Basics {
             }
             _ => {}
         }
+    }
+}
+
+impl Basics {
+    /// The colour at a part of the paper, for whoever judges what was drawn: what is least white four pixels around it, for a line of one pixel.
+    pub fn at(&self, x: f64, y: f64) -> [u8; 3] {
+        let i = |v: f64, n: i32| (v * n as f64) as i32;
+        let (x, y) = (i(x, PAPER.width), i(y, PAPER.height));
+        (-4..=4).flat_map(|dx| (-4..=4).map(move |dy| (x + dx, y + dy))).filter(|(x, y)| *x >= 0 && *y >= 0 && *x < PAPER.width && *y < PAPER.height)
+            .map(|(x, y)| self.paper[(y * PAPER.width + x) as usize]).min_by_key(|c| c.iter().map(|v| *v as u32).sum::<u32>()).unwrap_or([255; 3])
     }
 }

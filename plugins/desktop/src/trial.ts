@@ -75,7 +75,10 @@ export class Stage {
     if (r.status !== "completed") throw new Error(r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status);
   }
   async windows() { return (await this.ask<{ windows: Array<{ window?: number; app: string; title?: string; front?: boolean; minimized?: boolean }> }>("own.windows", {}, 15_000)).windows.filter(w => w.window !== undefined); }
-  async paper(points: number[][] = []): Promise<Paper> { const none: Paper = { window: [], app: "", scale: 1, paper: null, colour: null, at: [] }; return this.flat ? none : this.ask<Paper>("paper", { points }).catch(() => none); }
+  /** Where the paper was before anything was on it: a line over all of it, or a fill, makes two of it to the eye. It goes along with its window. */
+  private kept: { window: number[]; paper: number[]; colour: number[] | null } | null = null;
+  async keepPaper() { this.kept = null; const p = await this.paper(); this.kept = p.paper ? { window: p.window, paper: p.paper, colour: p.colour } : null; }
+  async paper(points: number[][] = []): Promise<Paper> { const none: Paper = { window: [], app: "", scale: 1, paper: null, colour: null, at: [] }; if (this.flat) return none; const p = await this.ask<Paper>("paper", { points }).catch(() => none), k = this.kept; return k && p.window.length && p.window[2] === k.window[2] && p.window[3] === k.window[3] ? { ...p, paper: [k.paper[0] + p.window[0] - k.window[0], k.paper[1] + p.window[1] - k.window[1], k.paper[2], k.paper[3]], colour: k.colour } : p; }
   /** A calm part of a window looks like paper; with buttons on it, it is none. */
   private flat = false;
   private async isPaper() {
@@ -176,7 +179,7 @@ export class Stage {
   }
 
   /** The last thing done on the paper by these steps. */
-  private way(steps: Step[]): Spot[] { const s = steps.findLast(x => "drag" in x || "point" in x); return !s ? [] : "drag" in s ? s.drag : "point" in s ? [s.point] : []; }
+  way(steps: Step[]): Spot[] { const s = steps.findLast(x => "drag" in x || "point" in x); return !s ? [] : "drag" in s ? s.drag : "point" in s ? [s.point] : []; }
   /** The colours at the places a check will look at, to be taken before the steps. */
   async was(plan: Plan): Promise<Array<number[] | null>> { const c = plan.check, way = this.way(plan.steps), p = await this.paper(); if (!p.paper || !way.length || !("ink" in c)) return []; const w = wanted(c.ink, way, c.filled === true); return (await this.paper([...w.ink, ...w.bare].map(s => this.spot(p, s)))).at; }
   /** Whether it is so now, and in words what was read. */

@@ -9,7 +9,7 @@ import { clean } from "./request.js";
 const MOST_LINES = 260;
 export const lines = (things: Thing[]) => things.filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
 
-const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "functions": [ ... ]}.
+export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "functions": [ ... ]}.
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:
 {"name": short English name, "zh": the same in Chinese, "area": group, "role": one of tool|size|colour|draw|fill|erase|undo|zoom|text|calculate or omit, "expect": one sentence what it does,
  "before": [steps that make the check false first, if needed], "steps": [steps], "check": one check, "undo": [steps back, omit when Ctrl+Z does it], "cautions": [{"kind": loses|final|asks|costs|sends, "text": ...}] or omit}
