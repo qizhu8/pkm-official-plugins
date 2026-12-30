@@ -16,11 +16,25 @@ const PIECES: usize = 8;
 const SILENT: usize = 40;
 
 struct On { off: Arc<AtomicBool>, thread: Option<std::thread::JoinHandle<()>> }
-impl Mic for On {}
+impl Mic for On { fn device(&self) -> String { device() } }
 impl Drop for On {
     fn drop(&mut self) {
         self.off.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() { let _ = t.join(); }
+    }
+}
+
+/// What Windows calls the microphone it chose: the one he can change in its settings.
+fn device() -> String {
+    unsafe {
+        let (mut id, mut flags) = (u32::MAX, 0u32);
+        // DRVM_MAPPER_PREFERRED_GET
+        let _ = waveInMessage(Some(HWAVEIN(WAVE_MAPPER as usize as _)), 0x2015, Some(std::ptr::addr_of_mut!(id) as usize), Some(std::ptr::addr_of_mut!(flags) as usize));
+        let mut caps = WAVEINCAPSW::default();
+        let id = if id == u32::MAX { 0 } else { id as usize };
+        if waveInGetDevCapsW(id, &mut caps, std::mem::size_of::<WAVEINCAPSW>() as u32) != 0 { return String::new(); }
+        let name = std::ptr::read_unaligned(std::ptr::addr_of!(caps.szPname));
+        String::from_utf16_lossy(&name[..name.iter().position(|c| *c == 0).unwrap_or(name.len())])
     }
 }
 

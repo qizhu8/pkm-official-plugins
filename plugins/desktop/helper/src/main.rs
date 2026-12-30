@@ -684,6 +684,10 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         // Where to point at it, exactly: the middle of what shows of it (a long document reaches beyond its window).
         let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect).center();
         v["at"] = json!({ "x": at.x, "y": at.y });
+        if tree["places"] == true {
+            // For what he showed: a point in a drawing, or beside a thing without a name, needs all of the place.
+            v["on"] = json!(n.element.rect);
+        }
         v
     }).collect();
     for (i, e) in marks.iter().enumerate() {

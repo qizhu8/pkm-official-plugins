@@ -23,7 +23,7 @@ test("two functions in one recording: steps he can read, his words beside them, 
   await e.say("Now export the picture"); await e.wait(100); await e.h("click", { name: "Export…" }); await e.wait(500); await e.h("type", { text: "old.png" }); await e.wait(500);
   await e.say("Careful, this overwrites the file"); await e.wait(100); await e.h("click", { name: "Save" }); await e.wait(500); await e.h("click", { name: "Yes" }); await e.wait(2400);
   const id = await e.stop();
-  assert.deepEqual(await e.says(id), ["Type “6901234” into “Number”", "Choose “QR” in “Type”", "Turn “Show price” on", "Set “Size” to 80", "Click “Add barcode” → “QR 6901234” appears", "Click “Export…” → “Save as” opens",
+  assert.deepEqual(await e.says(id), ["Type “6901234” into “Number”", "Choose “QR” in “Type”", "Turn “Show price” on", "Set “Size” from 20 to 80", "Click “Add barcode” → “QR 6901234” appears", "Click “Export…” → “Save as” opens",
     "Type “old.png” into “File name” in “Save as”", "Click “Save” in “Save as” → “Replace?” opens, “Save as” closes", "Click “Yes” in “Replace?” → “Replace?” closes, “Exported old.png” appears"]);
   const r = await e.rec("get", { id });
   assert.deepEqual([r.privacy, r.program.exe, r.program.version, r.parts.map(p => p.name), r.steps.filter(s => s.risk).map(s => s.risk), r.questions], ["private", "labels.exe", "4.2.0.1", ["Add barcode", "Export"], ["overwrite", "overwrite"], []]);
@@ -95,7 +95,7 @@ test("a program without names: a small part of the picture and where it stands, 
   let r = await e.rec("get", { id });
   assert.deepEqual([r.steps.map(s => [s.do.what, s.weak]), r.questions.map(q => q.about)], [[["click", "nameless"], ["click", "nameless"], ["drag", "drag"], ["type", "unread"]], ["unread", "done"]]);
   assert.match(r.says.s1.text, /^Click this place \(left, 7 % from the left and 34 % from the top\)$/);
-  for (const s of r.steps.slice(0, 3)) assert.ok(s.picture.width <= 80 && s.picture.height <= 80 && (await e.rec("picture", { id, step: s.id })).data.length > 200);
+  assert.equal(r.steps[2].picture, undefined, "an empty place shows nothing"); for (const s of r.steps.slice(0, 2)) assert.ok(s.picture.width <= 80 && s.picture.height <= 80 && (await e.rec("picture", { id, step: s.id })).data.length > 200);
   assert.doesNotMatch(kept(e.folder(id)), /WORDS/, "letters are counted, not kept");
   assert.equal(r.steps[3].do.unread, 5);
   await assert.rejects(e.rec("keep", { id, first: "s1" }), /give it a name/);

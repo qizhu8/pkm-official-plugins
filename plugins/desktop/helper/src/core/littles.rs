@@ -14,6 +14,8 @@ const SLOW_MS: u64 = 900;
 
 #[derive(Default)]
 pub struct Littles {
+    /// The slider was pressed last: the arrow keys move it.
+    slides: bool,
     number: String,
     kind: usize,
     price: bool,
@@ -151,6 +153,7 @@ impl SimDesktop {
         if b != Button::Left { return false; }
         let home = self.windows.iter().find(|w| w.app == top.1 && w.owner.is_none()).map(|w| w.rect).unwrap_or(top.3);
         let l = self.littles.as_mut().expect("there");
+        l.slides = name == "Size";
         let mut opens: Option<SimWindow> = None;
         let mut closes = false;
         let mut focus: Option<(&str, &str)> = None;
@@ -212,6 +215,9 @@ impl SimDesktop {
         let press = match (chord, front.1.as_str()) { ("ENTER", "Save as") => Some("Save"), ("ENTER", "Change amount") => Some("OK"), ("ENTER", "Replace?") => Some("Yes"), ("ESC", _) if !front.1.is_empty() => Some(if front.1 == "Replace?" { "No" } else { "Cancel" }), _ => None };
         let at = press.and_then(|n| self.windows[0].elements.iter().find(|e| e.name == n)).map(|e| e.rect.center());
         if let Some(p) = at { self.littles_up(Button::Left, p); }
+        if let (Some(l), "LEFT" | "RIGHT" | "VK25" | "VK27") = (self.littles.as_mut().filter(|l| l.slides), chord) {
+            l.size = (l.size + if matches!(chord, "RIGHT" | "VK27") { 1 } else { -1 }).clamp(0, 100);
+        }
         if chord == "TAB" {
             let names: Vec<String> = self.windows[0].elements.iter().filter(|e| e.role == "edit").map(|e| e.name.clone()).collect();
             let i = self.focus.as_ref().and_then(|f| names.iter().position(|n| *n == f.1)).map_or(0, |i| (i + 1) % names.len());

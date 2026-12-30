@@ -301,6 +301,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "survey" => sim.show_survey(p["turned"] == true),
         "basics" => {
             sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
+            // Open already: he works in it.
+            if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }
             // He left another colour in Paint.
             if let (Some(b), true) = (sim.basics.as_mut(), p["colour"] == "Red") { b.colour = [237, 28, 36] }
         }

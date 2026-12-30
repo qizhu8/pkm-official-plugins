@@ -147,13 +147,13 @@
       ...over.map(p => { const run = runs.find(r => r.task === p.id), look = p.task?.job?.items?.some(i => i.state === "check"); return { key: p.id, fixed: !run, icon: look ? "eye" : ICON[p.task?.state] ?? "device-camera", label: p.task ? stateText(p.task) : "", title: p.title, meta: [date(p.at), run?.asks ? t("dc.saw.wants") : ""].filter(Boolean).join(" · ") }; })] };
   };
   const inApps = () => {
-    const all = [...(guides ?? []).map(g => ({ key: `app:${g.app}`, icon: "book", title: g.title || g.app, meta: g.of ? t("dc.manual.count", { described: g.described, of: g.of, proven: g.proven }) : "" })), ...(jobs ?? []).map(j => ({ key: `job:${j.name}`, icon: "checklist", title: j.title, group: t("dc.jobs.title") }))];
+    const all = [...(guides ?? []).map(g => ({ key: `app:${g.app}`, icon: "book", title: g.title || g.app, meta: g.of ? t("dc.manual.count", { described: g.described, of: g.of, proven: g.proven }) : "" })), ...(jobs ?? []).map(j => ({ key: `job:${j.name}`, icon: "checklist", title: j.title, group: t("dc.jobs.title") })), ...WithMe.items().map(x => ({ ...x, group: t("dc.show.list") }))];
     app = all.find(x => x.key === at.apps)?.key ?? all[0]?.key ?? null;
     return { title: "dc.manual.programs", n: guides?.length ?? 0, items: all.map(x => ({ ...x, fixed: true })) };
   };
   function side() {
     const { title, n, items } = part === "room" ? Room.side() : part === "apps" ? inApps() : inTasks(), now = part === "room" ? Room.at : part === "apps" ? app : at[part];
-    const pick = key => { if (part === "room") Room.pick(key); else at[part] = key; };
+    const pick = key => { if (part === "room") Room.pick(key); else at[part] = key; if (part === "apps") WithMe.show(key.startsWith("rec:") ? key.slice(4) : null); };
     $("side-title").textContent = t(title);
     $("side-n").textContent = String(n);
     PKM.keep($("nav"), () => $("side").replaceChildren(...items.flatMap((x, i) => [...(x.group && x.group !== items[i - 1]?.group ? [el("li", { className: "pkm-tree-divider", textContent: x.group })] : []), row(x, x.key === now, pick)])));
@@ -242,7 +242,7 @@
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
   // "With me" (show.js): while he is at it, the rest of this tab waits.
-  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => $("learn-app").value, changed: possible => show("with-me-here", possible), busy: on => { for (const id of ["learn-text", "learn-form", "learn-manuals", "app"]) $(id).style.display = on ? "none" : ""; } });
+  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => $("learn-app").value, changed: possible => show("with-me-here", possible), busy: on => { for (const id of ["learn-manuals", "app"]) $(id).style.display = on ? "none" : ""; }, opens: id => { at.apps = id && `rec:${id}`; render(); } });
 
   addEventListener("pkm:locale", render);
   PKM.onShow(() => { page = null; void refresh(); void Room.refresh(); });
