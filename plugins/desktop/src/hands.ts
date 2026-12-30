@@ -1,6 +1,6 @@
 /**
  * The test of mouse and keyboard, started by the user's click on the plugin's page. It runs in a window of the helper's own (helper
- * core/hands.rs), without a model and without a picture. Its table is kept on this computer; the pace in it is what tasks use from then on.
+ * core/hands.rs), without a model and without a picture. Its table is kept on this computer; how it types best is what tasks use from then on.
  */
 import type { PluginContext } from "@pkm/sdk";
 import type { HelperLink } from "./link.js";
@@ -10,7 +10,7 @@ const DRAWINGS = ["basic", "signature", "solids", "still"];
 const KEY = "hands", LAST = "hands.last";
 /** The program of the helper, which is also that of the test window. */
 const APP = "pkm-desktop-helper.exe";
-export interface Pace { pointUs?: number | null; characterUs?: number | null }
+export interface Pace { pointUs?: number | null; characterUs?: number | null; /** Long texts at full speed. */ bursts?: boolean }
 export interface Hands { at: number; helper: string; done: boolean; why?: string; /** `window`, `front`, `input` or `helper`: what went wrong. */ code?: string; pace?: Pace; [part: string]: unknown }
 
 /** `limits`: look for the fastest paces anew. `everything`: also the large drawings. `seed`: only the drawings of that number again. */
@@ -25,15 +25,18 @@ export class HandsTest {
 
   get now() { return !!this.running; }
   async table(): Promise<Hands | null> { return (await this.ctx().store.get<Hands>(KEY).catch(() => null))?.value ?? null; }
-  /** Null: never measured, or something was lost at every pace. */
+  /** How this computer is typed and drawn on. Null: never measured. One helper took the pace its own busy window needed for that of the computer: that
+   *  one is forgotten. */
   async pace(): Promise<Pace | null> {
-    const p = (await this.table())?.pace;
-    return typeof p?.pointUs === "number" ? p : null;
+    const t = await this.table(), p = t?.pace;
+    return typeof p?.pointUs === "number" ? { ...p, ...(t!.helper === "0.6.9" ? { pointUs: 0, bursts: true } : {}) } : null;
   }
-  /** What lost nothing within the last month: a shorter test confirms it. */
-  private async known(): Promise<{ point: number; slow: number; character: number; seconds?: unknown } | null> {
-    const t = await this.table() as (Hands & { slow?: { gapUs?: unknown } }) | null, point = t?.pace?.pointUs, slow = t?.slow?.gapUs, character = t?.pace?.characterUs;
-    return t && Date.now() - t.at < 30 * 86_400_000 && typeof point === "number" && typeof slow === "number" && typeof character === "number" ? { point, slow, character, ...(t.tests ? { seconds: t.tests } : {}) } : null;
+  /** What was right within the last month: a shorter test confirms it. */
+  private async known(): Promise<Record<string, unknown> | null> {
+    const t = await this.table() as (Hands & { slow?: { gapUs?: unknown }; text?: { evenPerSecond?: unknown } }) | null, slow = t?.slow?.gapUs, character = t?.pace?.characterUs, even = t?.text?.evenPerSecond;
+    if (!t || Date.now() - t.at > 30 * 86_400_000 || typeof slow !== "number" || typeof character !== "number") return null;
+    // How long each part takes: not from a run that had to look for a pace.
+    return { slow, character, ...(typeof even === "number" ? { even } : {}), ...(t.tests && t.helper !== "0.6.9" ? { seconds: t.tests } : {}) };
   }
   /** `last`: the newest one, when it came to nothing; the whole one before it stays. */
   async state() {

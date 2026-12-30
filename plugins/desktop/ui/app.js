@@ -151,10 +151,14 @@
     if (m.apart) add("window", part("inside"));
     for (const s of m.screens ?? []) rows.push([part("screen", { n: s.number, scale: Math.round(s.scale * 100) }), part("hits", { ok: s.hits.within1, of: s.hits.of }) + (s.lost ? ` ${part("lost", { n: n(s.lost), of: n(s.of) })}` : "")]);
     if (m.across) add("across", m.across.lost || !m.across.whole ? part("lost", { n: n(m.across.lost), of: n(m.across.of) }) : part("fine"));
-    for (const d of m.drawings ?? []) rows.push([part(`d.${d.name}`), d.lost || d.strokes !== d.arrived ? part("lost", { n: n(d.lost), of: n(d.points) }) : part("drawn", { strokes: n(d.strokes), points: n(d.points), seconds: n(d.seconds), largest: n(d.largest), mean: n(d.mean) })]);
+    for (const d of m.drawings ?? []) rows.push([part(`d.${d.name}`), d.lost || d.strokes !== d.arrived ? part("lost", { n: n(d.lost), of: n(d.points) }) : part("drawn", { strokes: n(d.strokes), points: n(d.points), seconds: n(d.seconds), largest: n(d.largest), mean: n(d.mean) }) + (d.merged ? ` ${part("merged", { n: n(d.merged) })}` : "")]);
     if (m.long) add("line", m.long.lost || !m.long.whole ? part("lost", { n: n(m.long.lost), of: n(m.long.points) }) : part("whole", { of: n(m.long.points), rate: n(Math.round(m.long.points / Math.max(m.long.seconds, 0.1))) }));
     if (m.slow) add("slow", m.slow.perSecond ? part("rate", { rate: n(m.slow.perSecond) }) : part("never"));
     if (m.text) add("typed", m.text.wrong === 0 ? part("right", { of: n(m.text.characters), rate: n(m.text.perSecond) }) : part("wrong", { n: n(m.text.wrong), of: n(m.text.characters) }));
+    const names = new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language" }), tongue = l => ["emoji", "rare", "code"].includes(l.name) ? part(`l.${l.name}`) : names.of(l.name);
+    const right = l => `${tongue(l)} ${n(l.right)}/${n(l.of)}`, wrong = l => part("place", { name: tongue(l), at: n(l.at ?? 1), wanted: l.wanted ?? "", got: l.got ?? "" });
+    if (m.text?.tongues) add("languages", [m.text.tongues.map(right).join(", "), ...m.text.tongues.filter(l => l.right !== l.of).map(wrong)].join(". "));
+    for (const [key, r] of [["caps", m.text?.caps], ["method", m.text?.method]]) if (r) add(key === "caps" ? key : r.on ? "method-on" : "method-off", r.wrong ? [part("wrong", { n: n(r.wrong), of: n(r.of) }), ...r.bad.map(wrong)].join(" ") : part("nothing-wrong", { of: n(r.of) }));
     if (m.kinds) add("kinds", m.kinds.wrong.length ? part("not", { names: m.kinds.wrong.map(k => part(`k.${k.toLowerCase().replace(/\W+/g, "-")}`)).join(", ") }) : part("all", { of: m.kinds.of }));
     if (m.kinds?.taken?.length) add("shortcut", part("taken", { names: m.kinds.taken.join(", ") }));
     for (const by of ["mouse", "esc"]) if (m.stop?.[by]) add(by, m.stop[by].tried ? part("ms", { noticed: n(m.stop[by].noticed), ms: n(m.stop[by].ms), n: n(m.stop[by].doubtful) }) + (m.stop[by].down.length ? ` ${part("down", { names: m.stop[by].down.join(", ") })}` : "") : part("untried"));

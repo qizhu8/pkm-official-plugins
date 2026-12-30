@@ -34,6 +34,7 @@ pub mod sim;
 pub mod stretch;
 pub mod survey;
 pub mod teams;
+pub mod tongues;
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod tree;
@@ -240,6 +241,10 @@ pub trait Desktop: Send + open::Shell {
     /// Whether an input method would take a letter now; and whether another program owns this shortcut.
     fn composes(&self) -> bool {
         false
+    }
+    /// Caps Lock, and whether the input method writes its own language: set where given. What they were; `None`: no input method here.
+    fn writes(&mut self, _caps: Option<bool>, _native: Option<bool>) -> (bool, Option<bool>) {
+        (false, None)
     }
     fn taken(&self, _keys: &[keys::Key]) -> bool {
         false

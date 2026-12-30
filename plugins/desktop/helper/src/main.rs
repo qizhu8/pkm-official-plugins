@@ -1421,7 +1421,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 begin_on(shared, desktop.as_ref(), p["screen"].as_u64().map(|n| n as u32));
             }
             if let Some(point) = p["pace"]["pointUs"].as_u64() {
-                *lock(&shared.pace) = engine::Pace { point, character: p["pace"]["characterUs"].as_u64().unwrap_or(4000) };
+                *lock(&shared.pace) = engine::Pace { point, character: p["pace"]["characterUs"].as_u64().unwrap_or(4000), bursts: p["pace"]["bursts"] != false };
             }
             shared.overlay.quiet(false);
             shared.interrupt.clear();

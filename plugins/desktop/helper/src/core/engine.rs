@@ -87,12 +87,14 @@ pub struct Context<'a> {
 pub struct Pace {
     pub point: u64,
     pub character: u64,
+    /// Long texts at full speed, as much as the program's queue takes; false: with that pause, where the test found it faster.
+    pub bursts: bool,
 }
 
 impl Default for Pace {
     /// Slow enough for every computer measured so far; the test of mouse and keyboard finds a better one.
     fn default() -> Self {
-        Pace { point: 8000, character: 4000 }
+        Pace { point: 8000, character: 4000, bursts: true }
     }
 }
 
@@ -404,7 +406,9 @@ impl Run<'_, '_> {
             }
             if i > 0 {
                 self.desktop.move_to(*p);
-                self.pause(gaps.as_ref().and_then(|g| g.get(i).copied()).unwrap_or(gap))?;
+                let gap = gaps.as_ref().and_then(|g| g.get(i).copied()).unwrap_or(gap);
+                // Where a line turns or ends its point must not be merged with the next one: there the program gets the time to take it.
+                self.pause(if !a["gapUs"].is_u64() && turns_at(&points, i) { gap.max(3000) } else { gap })?;
             }
             self.at = i + 1;
             // Another window came between: asked again only then, since that takes much longer than a point. Without a button held the
@@ -534,7 +538,7 @@ impl Run<'_, '_> {
                 // A field as large as a page is no place to stand beside.
                 let field = self.desktop.focused().map(|e| e.rect).filter(|r| r.width > 0 && r.height > 0 && r.height < 200);
                 (self.ctx.on_act)(Act::typed(text, field, false), (delay * text.chars().count() as u64).max(250));
-                if a["gapUs"].is_null() && (exact || delay <= 1) && self.bursts(text, &was, &mut seen)? {
+                if a["gapUs"].is_null() && self.ctx.pace.bursts && (exact || delay <= 1) && self.bursts(text, &was, &mut seen)? {
                     return self.read_back(was, text);
                 }
                 if delay == 0 && !exact && !self.limited() {
@@ -632,40 +636,44 @@ impl Run<'_, '_> {
     }
 
     /// At full speed, as far as a program's queue goes: Windows keeps some two thousand characters for a program that is slower, and drops what
-    /// comes then. So never more than this at once, and the next ones when the field has them. False: a long text in a field that does not
-    /// tell what is in it; nothing was typed.
+    /// comes then. So never more than `MOST` wait there: the field is read, and as soon as there is room the next ones follow; the program never
+    /// waits for them. False: a long text in a field that does not tell what is in it; nothing was typed.
     fn bursts(&mut self, text: &str, was: &Option<String>, seen: &mut WindowInfo) -> Result<bool, Halt> {
-        const MOST: usize = 1500;
+        const MOST: usize = 1400;
+        const AT_ONCE: usize = 25;
         let all: Vec<char> = text.chars().collect();
-        let long = |s: &str| s.chars().filter(|c| *c != '\r').count();
+        // A line break is one character, however the field writes it.
+        let long = |s: &str| s.chars().filter(|c| *c != '\n').count() + s.chars().filter(|c| *c == '\n').count() - s.matches("\r\n").count();
         if all.len() > MOST && was.is_none() {
             return Ok(false);
         }
-        let there = was.as_deref().map_or(0, long);
-        let mut buf = [0u8; 4];
-        for (k, part) in all.chunks(MOST).enumerate() {
-            for c in part {
-                self.check()?;
-                self.focus_ok(seen, true)?;
-                self.sent = true;
-                self.desktop.text(c.encode_utf8(&mut buf));
-                self.at += 1;
-                self.pause(0)?;
-            }
-            let sent = (k * MOST + part.len()).min(all.len());
-            if sent == all.len() {
-                break;
-            }
-            // Until it has caught up; one that replaced what was selected has less than before.
-            let mut last = 0;
-            for round in 0..200 {
-                self.wait(25)?;
-                let now = self.desktop.field_text().map_or(0, |t| long(&t));
-                if now >= there + sent || now >= sent && now == last && round > 8 {
-                    break;
+        // What the field had without ours; how much of ours it has.
+        let (mut before, mut has) = (was.as_deref().map_or(0, long), 0);
+        let (mut buf, mut sent) = (String::new(), 0);
+        for part in all.chunks(AT_ONCE) {
+            if sent + part.len() > has + MOST {
+                let (mut last, mut still) = (usize::MAX, 0);
+                while sent + part.len() > has + MOST / 2 {
+                    self.wait(10)?;
+                    let now = self.desktop.field_text().map_or(0, |t| long(&t));
+                    still = if now == last { still + 1 } else { 0 };
+                    last = now;
+                    has = now.saturating_sub(before).min(sent);
+                    // It stands still: all it will take is there. It had less than thought, as what was selected is gone.
+                    if still >= 25 {
+                        (before, has) = (now.saturating_sub(sent), sent);
+                    }
                 }
-                last = now;
             }
+            self.check()?;
+            self.focus_ok(seen, true)?;
+            self.sent = true;
+            buf.clear();
+            buf.extend(part);
+            self.desktop.text(&buf);
+            sent += part.len();
+            self.at += part.len();
+            self.pause(0)?;
         }
         Ok(true)
     }
@@ -751,6 +759,14 @@ impl Run<'_, '_> {
         }
         self.desktop.letters_end();
     }
+}
+
+/// Whether the line changes its direction there by more than 40°, or ends. Looked at over three points on each side: what trembles is no corner.
+fn turns_at(points: &[Point], i: usize) -> bool {
+    let (a, p, b) = (points[i.saturating_sub(3)], points[i], points[(i + 3).min(points.len() - 1)]);
+    let (u, v) = (((p.x - a.x) as f64, (p.y - a.y) as f64), ((b.x - p.x) as f64, (b.y - p.y) as f64));
+    let long = u.0.hypot(u.1) * v.0.hypot(v.1);
+    i + 1 == points.len() || long > 0.0 && (u.0 * v.0 + u.1 * v.1) / long < 0.766
 }
 
 /// The screen point an action names: a pixel of the picture the model saw, or (an element's middle, `space: "screen"`) a
@@ -1148,5 +1164,16 @@ mod tests {
         run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300, "button": "right" }), json!({ "type": "double_click", "x": 300, "y": 300 }), json!({ "type": "scroll", "x": 300, "y": 300, "dy": 200 }),
             json!({ "type": "type", "text": "C:\\work\\list.csv" }), json!({ "type": "type", "text": "hello" }), json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c);
         assert_eq!(log.borrow().join(" "), "to 300,300 right-click to 300,300 double-click to 300,300 scroll file type keys", "each kind says what it is, a double click once");
+    }
+
+    #[test]
+    fn a_line_takes_its_time_only_where_it_turns() {
+        let p = |v: &[(i32, i32)]| v.iter().map(|(x, y)| Point { x: *x, y: *y }).collect::<Vec<_>>();
+        let square = p(&[(0, 0), (4, 0), (8, 0), (12, 0), (12, 4), (12, 8), (12, 12)]);
+        assert_eq!((1..7).filter(|i| turns_at(&square, *i)).collect::<Vec<_>>(), [2, 3, 4, 6]);
+        let trembles = p(&(0..40).map(|i| (i * 3, i % 3)).collect::<Vec<_>>());
+        assert_eq!((3..37).filter(|i| turns_at(&trembles, *i)).count(), 0);
+        let round: Vec<Point> = (0..120).map(|i| { let a = i as f64 / 119.0 * std::f64::consts::TAU; Point { x: (a.cos() * 200.0) as i32, y: (a.sin() * 200.0) as i32 } }).collect();
+        assert_eq!((1..119).filter(|i| turns_at(&round, *i)).count(), 0);
     }
 }
