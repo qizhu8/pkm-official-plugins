@@ -321,7 +321,7 @@ fn current_element(e: &IUIAutomationElement) -> Element {
     unsafe {
         let password = e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
         let role = role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0));
-        let value = if password || !matches!(role, "edit" | "combo box" | "document") { None } else {
+        let value = if role == "slider" { slider_value(e) } else if password || !matches!(role, "edit" | "combo box" | "document") { None } else {
             e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()
                 .and_then(|p| p.CurrentValue().ok()).map(|v| v.to_string().chars().take(200).collect())
         };
@@ -354,6 +354,14 @@ fn cached_state(e: &IUIAutomationElement, role: &str) -> Option<&'static str> {
         (_, Some(0), _) => Some("collapsed"),
         (_, Some(1 | 2), _) => Some("expanded"),
         _ => None,
+    }
+}
+
+/// What a slider says ("24 pixels"), else its number.
+fn slider_value(e: &IUIAutomationElement) -> Option<String> {
+    unsafe {
+        e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentValue().ok()).map(|v| v.to_string().chars().take(60).collect::<String>()).filter(|v| !v.trim().is_empty())
+            .or_else(|| e.GetCurrentPatternAs::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId).ok().and_then(|p| p.CurrentValue().ok()).filter(|v| v.is_finite()).map(|v| format!("{}", (v * 100.0).round() / 100.0)))
     }
 }
 
@@ -413,6 +421,9 @@ fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
             if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document" | "slider") && texts.get() < 40 {
                 texts.set(texts.get() + 1);
                 element.value = text_of(e);
+            } else if element.role == "slider" && texts.get() < 40 {
+                texts.set(texts.get() + 1);
+                element.value = slider_value(e);
             }
             element
         })

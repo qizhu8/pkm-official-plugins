@@ -693,6 +693,10 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb") {
             v["size"] = json!(size);
         }
+        if tree["places"] == true {
+            // For what he showed: a point in a drawing, or beside a thing without a name, needs all of the place.
+            v["on"] = json!(n.element.rect);
+        }
         v
     }).collect();
     for (i, e) in marks.iter().enumerate() {

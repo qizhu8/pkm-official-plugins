@@ -1,12 +1,13 @@
 /** "My steps": what the page, Voice and the explorer ask (`pkm.desktop.record`). Only the user begins, ends and changes a recording. */
 import type { CallInfo, PluginContext } from "@pkm/sdk";
+import { cannot, type Reason } from "./again.js";
 import { keep, manualOf, possible, preview, programName } from "./manual.js";
 import { Showing, type ShowHost } from "./recorder.js";
 import type { Tongue } from "./words.js";
 
 export const RECORD = "pkm.desktop.record";
 export { Showing } from "./recorder.js";
-interface Guards { /** Throws unless it is his click. */ user(info: CallInfo, args: any): unknown; /** Throws unless it is a page of PKM. */ page(info: CallInfo): void; possible(): boolean }
+interface Guards { /** Throws unless it is his click. */ user(info: CallInfo, args: any): unknown; /** Throws unless it is a page of PKM. */ page(info: CallInfo): void; possible(): boolean; /** PKM does it once more (index.ts of the plugin). */ again(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> }
 
 export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
   const ctx = () => host.ctx(), tongue = (a: any): Tongue => /^zh/i.test(String(a?.lang ?? "")) ? "zh" : "en";
@@ -24,10 +25,21 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
     caution: change(a => showing.caution(a.id, a.note, a)), input: change(a => showing.input(a.id, a.was, a)), skip: change(a => showing.skip(a.id, a.question)), delete: his(a => showing.delete(a.id)),
     preview: page(a => preview(ctx(), showing, a.id, a.first, tongue(a))),
     keep: his(async a => { const { kept } = await keep(ctx(), showing, a.id, a.first, { lang: tongue(a), replace: a.replace, area: a.area }); return { kept, recording: seen(a) }; }),
+    /** PKM does this function once more, with these values. */
+    again: his(async a => {
+      const r = showing.get(a.id), p = r.parts.find(x => x.first === a.first), values: Record<string, string> = {};
+      if (!p) throw Object.assign(new Error("no such function"), { code: "NOT_FOUND" });
+      for (const x of r.params) if (!x.secret && typeof a.values?.[x.key] === "string" && a.values[x.key].trim()) values[x.key] = a.values[x.key].slice(0, 2000);
+      const only = p.steps.includes(a.only) ? String(a.only) : undefined, no = only ? null : cannot(r, p);
+      if (no) showing.triedIs(a.id, p.first, { state: "differs", at: Date.now(), step: no.step, why: JSON.stringify(no.reason satisfies Reason) });
+      else await guards.again({ id: a.id, first: p.first, ...(only ? { only } : {}), values, lang: tongue(a) });
+      return seen(a);
+    }),
     copy: page(a => ({ text: showing.copy(a.id, tongue(a), { plugin: host.version, node: process.version, lang: a.lang }) })),
     "asked.drop": his(a => { showing.answered(a.asked); return {}; }),
     /** For Voice: whether he turned the microphone on here, and what stands in the window he works in. */
     listening: async (_a: any, _c: PluginContext, info: CallInfo) => { if (info.caller !== "pkm.voice") throw new Error("only PKM's Voice asks this"); return { on: showing.hears(), names: showing.names() }; },
   };
 }
-export { manualOf, programName };
+export { manualOf, programName, proved } from "./manual.js";
+export { again, type Hands } from "./again.js";

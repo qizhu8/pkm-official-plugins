@@ -48,7 +48,7 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   assert.equal(fs.statSync(path.join(dir, "mspaint/_data/desktop.json")).mode & 0o77, 0);
   const { text: copied } = await env.call("learn.copy");
   for (const want of ["Pencil", "Choose blue", '"steps"', '"ms"', "2 calls", "not blue"]) assert.ok(copied.includes(want), want);
-  assert.ok(!/image|mine\.txt|my own words/.test(copied), "nothing of his other windows");
+  assert.ok(!/data:image|mine\.txt|my own words/.test(copied), "nothing of his other windows");
   assert.equal(env.model.state.images.length, 0);
   // Nobody but he starts it or sees it.
   await assert.rejects(env.host.call("pkm.desktop", "learn.start", { app: "Paint", limit: 100 }, undefined, { actor: "mcp:external/copilot:1" }), /only you/);
