@@ -118,6 +118,7 @@ pub fn test_on(test: &mut Tries, pretend: &Value) -> Value {
 struct SimBox(SimDesktop, Arc<Ways>);
 
 impl Desktop for SimBox {
+    fn version(&self, app: &str) -> String { self.0.version(app) }
     fn real_browsers(&self) -> Vec<u32> {
         self.0.real_browsers()
     }
@@ -192,8 +193,12 @@ impl Shell for SimBox {
 
 fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
     let sim = desktop.as_sim().ok_or("not the fake desktop")?;
+    if let Some(v) = p["version"].as_str() {
+        sim.version = v.into();
+    }
     let show = p["show"].as_str().unwrap_or("");
     match show {
+        "" if p["version"].is_string() => {}
         "browser" => {
             sim.show_browser(p["app"].as_str());
             // Started by Real Browser.

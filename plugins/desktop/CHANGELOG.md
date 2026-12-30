@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0-beta.16
+
+- **The page has tabs: Tasks, Showroom, User manuals**, with a list at the left as in Real Browser: past tasks, past test runs, programs. It opens where you
+  left it.
+- **Showroom: every test on one line.** *Test all*, a group, or one alone with ▶. A line shows ✓ or ✗ and one number; with ✗ also why. A click opens what was
+  measured, with the picture of a drawing. First what was done, then the cost (none), then the time beside its limit.
+- **Results are kept for each test**, with the best and the last time, and the last fifty runs stay at the left: look at one, copy it, delete it (ten seconds to
+  undo), or run what failed again with the same number. Results you have now become the first run.
+- *Drag between screens* is a test of its own; your mouse and Esc are one thing and come last.
+- A picture you take yourself is still gone when you close its window, unless you click *Keep in PKM*.
+- **User manuals** instead of *Programs PKM knows*: what to be careful about first, then each function on a line: proven, described, or to check again because the
+  program has another version now. Nothing of what was known is lost. A task writes down what it found out, and of a large manual it is told only what its goal
+  needs: of 96 functions about 1,000 instead of 7,000 tokens.
+- The page speaks all 11 languages of PKM. The test window itself speaks English and Chinese.
+
 ## 0.7.0-beta.15
 
 - **No white specks in a drawing any more.** The whole paper gets one colour first, so that no paper is left white however short the time is, also when you

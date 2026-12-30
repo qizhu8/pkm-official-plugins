@@ -42,6 +42,8 @@ pub struct SimDesktop {
     pub pages: Vec<(String, String, bool)>,
     /// Programs that count as started by Real Browser.
     pub marked: Vec<String>,
+    /// What every program says its version is.
+    pub version: String,
     /// What was captured: only ever the agent's screen.
     pub captured: Vec<Rect>,
     /// Top-level windows, the first is in front (foreground).
@@ -146,7 +148,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
@@ -391,7 +393,7 @@ impl SimDesktop {
                 };
                 self.boards = cells[1..].iter().map(screen).collect();
                 let list = |r: &[Rect]| r.iter().map(|r| json!([r.x, r.y, r.width, r.height])).collect::<Vec<_>>();
-                json!({ "size": [w, h], "picture": picture::packed(&pic), "cells": list(&cells), "boards": list(&self.boards) })
+                json!({ "size": [w, h], "picture": picture::packed(&pic), "cells": list(&cells), "boards": list(&self.boards), "places": list(&cells.iter().map(screen).collect::<Vec<_>>()) })
             }
             "easel" => {
                 let palette = what["palette"].as_array().into_iter().flatten().map(|c| { let c = numbers(c); [c[0] as u8, c[1] as u8, c[2] as u8] }).collect();
@@ -495,6 +497,10 @@ impl Desktop for SimDesktop {
     fn front(&self) -> Option<Front> {
         let all = self.pieces();
         self.windows.first().map(|w| Front { id: w.id, rect: w.rect, area: super::pieces::area(&super::pieces::group(&all, w.id)), main: super::pieces::main(&all, w.id) })
+    }
+
+    fn version(&self, _app: &str) -> String {
+        self.version.clone()
     }
 
     fn real_browsers(&self) -> Vec<u32> {

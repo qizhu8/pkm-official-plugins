@@ -34,7 +34,7 @@ test("each picture with the step before it and what was read there; the same pic
   // Made private at once: no other user of this computer, and nothing outside the plugin's folder.
   if (process.platform !== "win32") assert.deepEqual([fs.statSync(path.join(folder, taskId)).mode & 0o777, fs.statSync(path.join(folder, taskId, files[0])).mode & 0o777, fs.statSync(path.join(folder, taskId, "run.json")).mode & 0o777], [0o700, 0o600, 0o600]);
   const own = env.definition.capabilities["pkm.desktop"];
-  for (const who of [agent("a1"), { caller: "pkm.chat", actor: "agent:chat" }, { caller: "pkm.portal-network", actor: "plugin:pkm.portal-network", client: { peer: "h1" } }, { caller: "some.plugin", actor: "plugin:some.plugin", origin: "user:local" }, { caller: null, actor: "program:x" }]) for (const method of ["seen.runs", "seen.list", "seen.picture", "seen.page", "seen.copy", "seen.delete", "seen.undo", "seen.keep", "seen.share", "guides.list", "guides.forget"])
+  for (const who of [agent("a1"), { caller: "pkm.chat", actor: "agent:chat" }, { caller: "pkm.portal-network", actor: "plugin:pkm.portal-network", client: { peer: "h1" } }, { caller: "some.plugin", actor: "plugin:some.plugin", origin: "user:local" }, { caller: null, actor: "program:x" }]) for (const method of ["seen.runs", "seen.list", "seen.picture", "seen.page", "seen.copy", "seen.delete", "seen.undo", "seen.keep", "seen.share", "manuals.list", "manuals.page", "hands.run", "hands.picture", "manuals.forget", "hands.forget"])
     await assert.rejects(async () => own[method]({ taskId, n: 1 }, null, who), /only the user looks at this/, `${method} ${JSON.stringify(who)}`);
 });
 
