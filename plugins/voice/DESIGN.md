@@ -62,6 +62,8 @@ Chinese, and a change inside the sentence would sound like two people.
 - **No event leads to a sound.** The plugin subscribes only to what a call needs (the reply of the manager, a room's messages) and is not woken by it. A test sends the other
   events of PKM and counts the sounds: none.
 - **Models** start with a call, a dictation, a microphone test or a click on a loudspeaker. Each program asks itself whether somebody talks (`wanted`, `needed`); if not, it ends after 15 s.
+- **A step of a Recipe** makes or reads a file, whoever began the Recipe: `automations.*` accept the caller `pkm.workflows` (the kernel's word, after it decided by the card's effects),
+  everybody else goes through `started` like `synthesize`. No path leads from there to a loudspeaker. The models end after 15 s here too.
 - **The graphics card** is asked by one `nvidia-smi` for all programs, whose answer counts for ten seconds (`natural/card.ts`), and never because a page is looked at. beta.7 asked
   once for each time a window repainted Settings.
 

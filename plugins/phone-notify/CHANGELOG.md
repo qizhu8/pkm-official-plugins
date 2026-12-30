@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- **A push as a step of a Recipe** (PKM 5.1.56 and later, page Automation): *Notify my phone*. Only ever to your own phone.
+
 ## 0.4.2
 
 - What you muted in Needs You no longer comes to your phone, also not in the count of *PKM needs you* and not as an approval

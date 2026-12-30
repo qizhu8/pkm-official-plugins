@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- **The web as steps of a Recipe** (PKM 5.1.56 and later, page Automation): *Search the web* and *Read a web page*. The same question to you, once, and the same
+  limits as for agents.
+
 ## 0.10.0
 
 - **Agents can search the web**, in a browser of its own named "Search", without your sign-ins (or one you choose). You are asked once for searching;

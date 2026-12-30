@@ -174,6 +174,10 @@ speak the language.
 `synthesize` and `transcribe` work only for what the user started: his click behind the call (also a recipe he ran), or a call he is in. Else they fail with `not-asked`: an
 agent, a schedule or a plugin by itself gets no sound. `pkm.voice` is for the user and PKM's windows; its old `announce` says nothing and answers `off`.
 
+**In a Recipe** (PKM 5.1.56 and later): *Write down a recording* (`transcribe_audio`: a WAV file of the PKM folder → text) and *Make a sound file of a text*
+(`speak_text`: → a WAV file in `automations/.files/`). The file is never played by itself and no microphone is used. PKM decides before each step, as for every Action: his click
+on the Recipe covers it; an agent or a schedule asks him, unless he allowed it. The two methods behind them take calls only from there.
+
 What is downloaded, by whom, and its licence (also in **Details** of each row): sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); X-ASR zh-en
 (Apache-2.0); SenseVoice Small by FunAudioLLM, Alibaba Group (FunASR Model License 1.1); Parakeet TDT 0.6B v3 by NVIDIA (CC-BY-4.0);
 Nemotron 3.5 ASR Streaming 0.6B by NVIDIA ([OpenMDW-1.1](https://openmdw.ai/license/1-1/)), converted for sherpa-onnx by csukuangfj;

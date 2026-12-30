@@ -208,7 +208,10 @@ test("a call with a Chat and with a room, in the browser's own page", { skip, ti
     await talk();
     await until("the question", async () => (await pending()).length);
     await k.call("approvals.decide", { id: (await pending())[0].id, decision: "deny" });
-    await page.locator(".pkm-message", { hasText: "Left." }).waitFor();
+    // His No ends the reply since PKM 5.1.57 ("Stopped: you did not allow …"); before, the model had the last word.
+    const end = /^Left\.|^Stopped: you did not allow/;
+    await until("the end of that reply", async () => end.test((await cap("pkm.chat", "get", { chatId: chat.id })).messages.at(-1).content));
+    await page.locator(".pkm-message", { hasText: /Left\.|Stopped: you did not allow/ }).last().waitFor();
     await page.getByRole("button", { name: "Hang up" }).click();
   } else {
     await page.getByRole("button", { name: "Call again" }).click();

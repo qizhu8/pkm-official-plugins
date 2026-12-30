@@ -9,6 +9,7 @@
  * - `phone_sync`: internal, between the user's Mine machines (through pkm.portal plugin.call).
  */
 import { definePlugin, PkmCallError, requestPermission, setupProvider, SetupError, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
+import { notifyMe } from "./automations.js";
 import { isMuted, lookAtNeeds, lookSoon, noteApproval } from "./needs.js";
 import { isLevel, normalizeServer, egressOf, PUBLIC_SERVER, type Level } from "./bark.js";
 import { validWindow } from "./limits.js";
@@ -277,6 +278,8 @@ export default definePlugin({
 
   capabilities: {
     "pkm.notify.phone": {
+      // The Action `notify_me` (`contributes.automations`, automations.ts).
+      "automations.notify_me": async (p, ctx, call) => { const phone = phoneOf(ctx), caller = await phone.callerOf(call).catch(fail); return notifyMe(a => phone.send(sendInput(a, "pkm.notify.phone", false), caller), p); },
       describe: async (_p, ctx, call) => {
         const phone = phoneOf(ctx);
         const caller = await phone.callerOf(call).catch(fail);
@@ -418,4 +421,4 @@ import * as limitsLib from "./limits.js";
 import * as syncLib from "./sync.js";
 import * as rulesLib from "./rules.js";
 /** For tests only: the pure parts and the service. */
-export const internals = { lookAtNeeds, bark: barkLib, limits: limitsLib, sync: syncLib, rules: rulesLib, Phone, canonical, validWindow, usePhone, phoneOf };
+export const internals = { notifyMe, lookAtNeeds, bark: barkLib, limits: limitsLib, sync: syncLib, rules: rulesLib, Phone, canonical, validWindow, usePhone, phoneOf };
