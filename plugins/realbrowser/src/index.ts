@@ -429,7 +429,7 @@ async function toHand(ctx: PluginContext, id: string) {
 /** Agents are let in: closed, and opened again with the same pages, so that it can be controlled. */
 async function toControl(ctx: PluginContext, id: string, by: string) {
   if (!hand.get(id)) return null;
-  await hand.close(id);
+  await hand.close(id, true);
   return launch(ctx, { identity: id, restore: true }, by);
 }
 function forgetPrivate(id: string) {
@@ -716,6 +716,7 @@ const attend = new Attend({
   },
   over: (window, tab) => { if (handoffs.get(`${window}:${tab}`)?.kind !== "user") handoffs.delete(`${window}:${tab}`); },
   other: id => search.use(id),
+  canByHand: window => { const w = windows.get(window); return hasDisplay() && !!w && !w.identity.burn && !apps.ownerOf(w.identity.id); },
   byHand: async window => { const w = windowOf(window); await withDeadline(null, () => toHand(current, w.identity.id)); },
   audit: e => { const w = windows.get(e.window); audit.append({ actor: "system", op: e.op, identity: w?.identity.id, window: e.window, tab: e.tab, outcome: e.outcome, detail: e.detail }); },
 });
@@ -1124,7 +1125,7 @@ async function askAccess(ctx: PluginContext, needs: AccessError["needs"], actor:
   const minutes = Math.min(DEFAULT_GRANT_MINUTES, (await settingsOf(ctx)).maxGrantMinutes || DEFAULT_GRANT_MINUTES);
   const who = actor.replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
   const [en, zh] = ACCESS_WORDS[needs.kind];
-  const program = programOf(ctx.dataDir, identity), company = signsInByItself(program.id), again = hand.get(identity.id) ? { en: " Its window closes and opens again with the same pages.", zh: "它的窗口会关闭，再带着同样的网页打开。" } : { en: "", zh: "" };
+  const program = programOf(ctx.dataDir, identity), company = signsInByItself(program.id), again = hand.get(identity.id) ? { en: " Its window closes and opens again with the same pages: save what you are writing there first.", zh: "它的窗口会关闭，再带着同样的网页打开：请先保存正在填写的内容。" } : { en: "", zh: "" };
   // The title is all a small notice shows: it says already that the sign-ins come with it.
   const title = `${who} wants to ${en} “${identity.name}” for ${minutes} min, with your sign-ins${company ? " and your Windows account" : ""}`.slice(0, 480);
   // What it means, before the user says yes.

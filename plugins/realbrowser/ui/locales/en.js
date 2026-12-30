@@ -497,10 +497,10 @@ PKM.i18n.register("en", {
   "rb.hand.title": "Open, by hand only",
   "rb.hand.text": "Agents cannot use this window.",
   "rb.hand.go": "Continue by hand only",
-  "rb.hand.go.text": "The window closes and opens again with the same pages. Then only you can use it: no agent, and no part of PKM, is connected to it.",
+  "rb.hand.go.text": "The window closes and opens again with the same pages; save what you are writing first. Then only you can use it: no agent, and no part of PKM, is connected to it.",
   "rb.hand.back": "Let agents help",
-  "rb.hand.back.text": "The window closes and opens again with the same pages. Agents still ask you before they use it.",
-  "rb.hand.allow": "The window closes and opens again with the same pages, so that agents can use it.",
+  "rb.hand.back.text": "The window closes and opens again with the same pages; save what you are writing first. Agents still ask you before they use it.",
+  "rb.hand.allow": "The window closes and opens again with the same pages, so that agents can use it. Save what you are writing first.",
   "rb.hand.usual": "Open in my usual browser",
   "rb.hand.testing": "{name} is a test build, and some sites refuse it. With {to} they see a normal browser: choose it above.",
   "rb.hand.noPretend": "It does not pretend to be in {country} meanwhile."

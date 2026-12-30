@@ -1257,7 +1257,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "ad32f470f5f136e1d715984ab51b7fb869a6fd29b92d1289ac47c138b81fd365",
+    "dist/index.js": "9b4e0113bbc4e373bffb191f3f6a2621d87df3a0ce6b43b909b05d2d4bcba625",
     "dist/launcher.js": "ca4e7b12cf7c0fb7477016a4092ca5106c5fe0fbc740fd76d37ec85e0f2bea81",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
@@ -1272,7 +1272,7 @@
     "ui/index.html": "9f4f817ce09d401a695c4245add064b0f24c72524ef162662199915cd64ac8d8",
     "ui/locales/ar.js": "1be16bae0fd468c671e44522e0f426ea3586810cf23f4c9c7aaafbe493efb8be",
     "ui/locales/de.js": "92b4541dafa0f703b522943c274741a6fbe4305c087b1af219389e1898151681",
-    "ui/locales/en.js": "fd64daa75df758ce4472dcffadbf03fcbda785028b02d76e845f6978f112fba5",
+    "ui/locales/en.js": "2e6498669f33e7d4b02dd0d89612bc230fb65f249292a240dc847a66db3aeb96",
     "ui/locales/es.js": "1cac8bbd85f4fcabc62bb60e986cd4a552c952f8d63416f2988beda9831786c4",
     "ui/locales/fr.js": "fd41be8d9d6d19f4e6c5888126d35e9dcd9c9aa0a17ff5fa7844a78ae902f561",
     "ui/locales/it.js": "8a093d9abbb4092584f851ef780d3565b652f244caf5d783a89132d4ff9292ea",
@@ -1280,7 +1280,7 @@
     "ui/locales/ko.js": "7b6340f34b56c7e0f90b0f6ea109205733fc86c987bb18f2b3a946ed32f17748",
     "ui/locales/pt-br.js": "a8d098537779489d93e1f527d151997044bbb2ca229f91cb37316326db445f16",
     "ui/locales/ru.js": "8a533cb92cf168a01c8f70529c6b14d19f574d8129fcb95dfe590ce3a0f6358c",
-    "ui/locales/zh-hans.js": "ff62cdee38c4c547380d279daace740d796a41c88a75e54a843e1e1c5e4fd68a",
+    "ui/locales/zh-hans.js": "8a83c568c0d08b12103a4ca84a97f541019c3361a984821b5ae329aa0cd8c370",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

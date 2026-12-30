@@ -38,13 +38,18 @@ test("matrix", { timeout: 1_200_000 }, async t => {
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 });
   /** Through the plugin itself, as he opens it. `more`: settings of the identity. */
-  const real = async (exe, more = {}, how = {}) => { const id = `r${++n}`, i = await rb("identities.create", { name: id, engine: "system", systemBrowser: exe, ...more }); const w = await rb("launch", { identity: i.id, url: site.look(id), ...how }); try { return await site.seen(id); } finally { await rb("close", { window: w.windowId }); } };
+  const real = async (exe, more = {}, how = {}) => { const id = `r${++n}`, i = await rb("identities.create", { name: id, engine: "system", systemBrowser: wrap(exe), ...more });
+    if (how.byHand) { await rb("open", { identity: i.id, url: site.look(id) }); try { return await site.seen(id); } finally { await rb("close", { identity: i.id }); } }
+    const w = await rb("launch", { identity: i.id, url: site.look(id), ...how }); try { return await site.seen(id); } finally { await rb("close", { window: w.windowId }); } };
+  // The program itself; only that it does not wait for this machine's key store, as in every other row.
+  const wrap = exe => { const file = path.join(scratch, `${path.basename(path.dirname(exe))}-${path.basename(exe)}`); fs.writeFileSync(file, `#!/bin/bash\nexec "${exe}" --password-store=basic "$@"\n`, { mode: 0o755 }); return file; };
   const programs = { chrome: process.env.CHROME, edge: process.env.EDGE, testing: process.env.TESTING ?? (await cachedEngine()).executable };
   for (const [name, exe] of Object.entries(programs)) {
     if (!exe) continue;
     const plain = await start(exe, BASE), rows = out[name] = { plain }, row = async (what, f) => { try { rows[what] = differs(plain, await f()); } catch (error) { rows[what] = { error: error.message }; } const d = rows[what]; console.log(name, "|", what, "|", d.error ?? (["page", "frame"].map(p => `${p}: ${Object.entries(d[p]).map(([k, [a, b]]) => `${k}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`).join("; ") || "same"}`).join("  ||  "))); };
     await row("started the normal way, a second time", () => start(exe, BASE));
-    await row("REAL BROWSER as it is", () => real(exe));
+    await row("REAL BROWSER, by hand only", () => real(exe, {}, { byHand: true }));
+    await row("REAL BROWSER with control", () => real(exe));
     await row("its start options without anybody connected", () => start(exe, AS_IS));
     for (const [what, args] of [["without the pipe", AS_IS.filter(a => a !== PIPE)], ["without --disable-sync", AS_IS.filter(a => a !== "--disable-sync")], ["without --disable-features", AS_IS.filter(a => !a.startsWith("--disable-features"))], ["without the option for our extension", AS_IS.filter(a => !a.startsWith("--enable-unsafe"))]]) await row(`its start options ${what}`, () => start(exe, args));
     await row("normal + only the pipe, nobody connected", () => start(exe, [...BASE, PIPE]));

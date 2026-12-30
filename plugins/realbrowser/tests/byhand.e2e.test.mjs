@@ -114,6 +114,8 @@ test("a check for people in a controlled window: agents wait, he is told in one 
   assert.equal(again.status, "handoff", JSON.stringify([r, again]));
   const asked = await until(async () => (await p.rb("state")).windows[0].tabs.find(x => x.handoff)?.handoff, "told");
   assert.equal(asked.kind, "captcha");
+  // In one line, with both ways; no agent gets the second one.
+  await assert.rejects(p.k.call("capabilities.call", { capability: "pkm.realbrowser", method: "byhand", params: { identity: p.id }, actor: "mcp:external/copilot:1a2b" }), /for the user only/);
   p.hits.length = 0;
   await p.rb("byhand", { identity: p.id });
   assert.deepEqual(await p.told("/check"), ["/told/check?control=false&kept=true"]);

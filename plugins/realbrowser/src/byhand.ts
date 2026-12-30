@@ -19,7 +19,7 @@ import type { Bridge } from "./proxy.js";
 const fail = (message: string, code: string) => Object.assign(new Error(message), { code });
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const apart = new AsyncResource("pkm.realbrowser.byhand");
-const START_MS = 15_000, CLOSE_MS = 10_000, LEASE_MS = 60_000;
+const START_MS = 15_000, CLOSE_MS = 10_000, /** The browser writes down which pages are open 2.5 s after the last change, and not when it is asked to end. */ WRITTEN_MS = 3000, LEASE_MS = 60_000;
 
 /** For agents, instead of anything about it. */
 export const byHandOnly = (name: string) => fail(`the user uses the browser "${name}" by hand only; agents cannot see or use this window. Ask for access (open_window) and wait, or use another browser`, "BY_HAND");
@@ -152,12 +152,13 @@ export class ByHand {
     this.host.changed(identity, false);
   }
 
-  /** Closed as if he did it himself: the pages may ask him whether he wants to leave. Never by force. */
-  async close(identity: string): Promise<void> {
+  /** Closed by asking it to, never by force. `again`: it will be opened with the same pages, so they have to be written down first. */
+  async close(identity: string, again = false): Promise<void> {
     const h = this.open.get(identity), profile = this.profiles.get(identity);
     if (!h || !profile) return;
+    if (again) await sleep(WRITTEN_MS);
     const no = () => fail("The browser is still open: perhaps a page asks whether you want to leave it. Close the window yourself, then try again.", "STILL_OPEN");
-    const pid = h.pid ?? inUse(profile)?.pid;
+    const pid = inUse(profile)?.pid ?? h.pid;
     if (!pid) throw no();
     try { if (process.platform === "win32") runProcessSync("taskkill", ["/PID", String(pid)], { timeoutMs: 5000 }); else process.kill(pid, "SIGTERM"); } catch { /* gone meanwhile */ }
     for (const end = Date.now() + CLOSE_MS; inUse(profile); await sleep(50)) if (Date.now() > end) throw no();
@@ -169,7 +170,7 @@ export class ByHand {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     const again: string[] = [];
-    for (const h of this.all()) if (h.bridge) { again.push(h.identity); await this.close(h.identity).catch(() => undefined); }
+    for (const h of this.all()) if (h.bridge) { again.push(h.identity); await this.close(h.identity, true).catch(() => undefined); }
     return again;
   }
 }

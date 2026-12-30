@@ -21,13 +21,15 @@ export interface AttendHost {
   other(id: string): void;
   /** This window for the user alone, without any control. */
   byHand(window: string): Promise<void>;
+  /** Whether that is possible here: there is a screen, and the browser is his. */
+  canByHand(window: string): boolean;
   audit(entry: { op: string; window: string; tab: string; outcome: string; detail?: unknown }): void;
 }
 const LOOK_MS = 1000, PREFIX = "pkm.realbrowser/handoff:";
 const siteOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return "this page"; } };
 
-const WORDS: Record<Need, (site: string, reason: string) => [string, string]> = {
-  check: s => [`${s} wants to know that a person is here. Do it yourself, or continue by hand only.`, `${s} 想确认操作的是真人。请您自己完成，或者改为只用手操作。`],
+const WORDS: Record<Need, (site: string, reason: string, hand: boolean) => [string, string]> = {
+  check: (s, _r, hand) => [`${s} wants to know that a person is here. Do it yourself${hand ? ", or continue by hand only" : ""}.`, `${s} 想确认操作的是真人。请您自己完成${hand ? "，或者改为只用手操作" : ""}。`],
   consent: s => [`Choose what ${s} may do with cookies. PKM does not answer that for you.`, `请选择 ${s} 的 Cookie 设置，PKM 不会替你决定。`],
   login: s => [`Sign in on ${s}.`, `请登录 ${s}。`],
   mfa: s => [`Enter the code or confirm the sign-in on ${s}.`, `请在 ${s} 输入验证码或确认登录。`],
@@ -48,7 +50,7 @@ export class Attend {
   async needed(n: { window: string; tab: string; url: string; kind: Need; reason?: string; from: string; knownAt?: number; other?: { id: string; name: string } }): Promise<Takeover> {
     const key = `${n.window}:${n.tab}`, was = this.open.get(key);
     if (was?.kind === n.kind) return this.view(was);
-    const [en, zh] = WORDS[n.kind](siteOf(n.url), (n.reason ?? "").replace(/\s+/g, " ").trim());
+    const [en, zh] = WORDS[n.kind](siteOf(n.url), (n.reason ?? "").replace(/\s+/g, " ").trim(), this.host.canByHand(n.window));
     const o: Open = { id: was?.id ?? randomUUID().slice(0, 13), kind: n.kind, window: n.window, tab: n.tab, url: n.url, en, zh, from: n.from, knownAt: n.knownAt ?? Date.now(), ...(n.other ? { other: n.other } : {}) };
     this.open.set(key, o);
     this.timer ??= setInterval(() => void this.look(), LOOK_MS);
@@ -57,7 +59,7 @@ export class Attend {
     await attentionOf(this.host.ctx()).raise({ key: PREFIX + o.id, view: "pkm.realbrowser/browser", severity: "warn", requiresAction: true, reason: { en: en.slice(0, 200), "zh-hans": zh.slice(0, 200) },
       todo: { en: "PKM goes on by itself when it is done. If you do nothing, nothing happens there.", "zh-hans": "完成后 PKM 会自动继续。如果你不处理，那里不会发生任何事。" },
       ask: { kind: n.kind === "login" || n.kind === "mfa" ? "sign-in" : "continue", state: o.id, title: { en: `${site} needs you`, "zh-hans": `${site} 需要你处理` }, essence: { en, "zh-hans": zh }, from: { name: n.from }, canWait: false,
-        actions: [{ id: "show", label: { en: "Show me", "zh-hans": "带我去" }, style: "plain", remote: "computer", detailsFirst: false }, ...(o.kind === "check" ? [{ id: "by-hand", label: { en: "Continue by hand only", "zh-hans": "改为只用手操作" }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }] : [{ id: "done", label: { en: "Done, go on", "zh-hans": "已完成，继续" }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }]),
+        actions: [{ id: "show", label: { en: "Show me", "zh-hans": "带我去" }, style: "plain", remote: "computer", detailsFirst: false }, ...(o.kind === "check" && this.host.canByHand(o.window) ? [{ id: "by-hand", label: { en: "Continue by hand only", "zh-hans": "改为只用手操作" }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }] : [{ id: "done", label: { en: "Done, go on", "zh-hans": "已完成，继续" }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }]),
           ...(o.other ? [{ id: "other", label: { en: `Use ${o.other.name} instead`, "zh-hans": `改用 ${o.other.name}` }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }] : [])] } } as AttentionItem).catch(() => undefined);
     o.notifiedAt = Date.now();
     this.host.audit({ op: "takeover", window: o.window, tab: o.tab, outcome: "asked", detail: { kind: o.kind, site, toldAfterMs: o.notifiedAt - o.knownAt } });

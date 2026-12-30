@@ -60,8 +60,8 @@ documentation says that automated browsers are not supported for its challenges.
 **A browser the user opens himself is started by hand only** (`src/byhand.ts`, `open`, setting `ownByHand`): the program with its profile
 folder and, if he set one, his proxy; no pipe or port, no connection, script, extension or emulation. PKM knows its process and
 whether it runs, nothing of what is in it. Agents cannot see or use it (`BY_HAND`); Desktop Control gets it as hidden. When he lets an agent in
-(`open_window` asks him, *Allow agents*, *Let agents help* = `control`) it is closed as he would close it, never by force, and started with control and
-`--restore-last-session`: the same pages, and sign-ins that last until the browser closes. *Continue by hand only* (`byhand`) is the way
+(`open_window` asks him, *Allow agents*, *Let agents help* = `control`) it is asked to close, never ended by force (Windows: a close message to its windows, so
+pages may still ask him; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes. *Continue by hand only* (`byhand`) is the way
 back; agents' access ends with it. Started with control from the beginning: browsers that pretend to be somewhere else, that use the agents'
 sound, that an agent may use already, those of other plugins, those without a window, and the Search browser.
 
@@ -71,7 +71,7 @@ whether a person is there. An answer by a program would be a lie to the site, wo
 able to rely on PKM not to do. In a window with control a check makes the agents wait, and he is told: do it yourself, or continue by hand only.
 
 **Measured** with a page of our own (`tests/perf/plain-matrix.mjs`; Chrome 159, Edge 159, Chrome for Testing 159 on Linux), as a page and as a frame of
-another site in it, about 45 properties each, against the same program started without PKM:
+another site in it, 39 properties each, against the same program started without PKM. (Not compared: graphics, this computer had none.)
 
 | Started as | What a page sees differently |
 |---|---|
