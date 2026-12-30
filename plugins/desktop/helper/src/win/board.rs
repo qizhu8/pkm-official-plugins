@@ -121,7 +121,7 @@ pub fn answer(hwnd: HWND, ask: &Value) -> Option<Value> {
             let count = n("n").max(1) as usize;
             let ((w, h), cells) = picture::layout((r.right, r.bottom - px(HEAD) - px(STRIP)), px(100) as f64 / 100.0, whole.w as f64 / whole.h as f64, count);
             let pic = fit(whole, (w, h));
-            let out = json!({ "size": [pic.w, pic.h], "picture": picture::packed(&pic), "cells": cells.iter().map(|c| list(c, 0, 0)).collect::<Vec<_>>(), "boards": cells[1..].iter().map(|c| list(c, at.x, at.y + px(HEAD))).collect::<Vec<_>>() });
+            let out = json!({ "size": [pic.w, pic.h], "picture": picture::packed(&pic), "cells": cells.iter().map(|c| list(c, 0, 0)).collect::<Vec<_>>(), "places": cells.iter().map(|c| list(c, at.x, at.y + px(HEAD))).collect::<Vec<_>>(), "boards": cells[1..].iter().map(|c| list(c, at.x, at.y + px(HEAD))).collect::<Vec<_>>() });
             e.cells = cells.iter().map(|c| Rect { y: c.y + px(HEAD), ..*c }).collect();
             (e.shown, e.boards, e.now, e.view, e.grey, e.mix, e.differs) = (Some(pic), (0..count).map(|_| (None, String::new())).collect(), 0, View::Plain, false, 0.5, None);
             drop(all);

@@ -925,7 +925,12 @@ impl View {
 
     /// The rows of the floating list: the stop key first.
     fn float_rows(&self) -> i32 {
-        1 + self.float_body().len() as i32
+        i32::from(!self.keys_on_stop()) + self.float_body().len() as i32
+    }
+
+    /// The keys that stop everything are never hidden: beside how a step is done they stand on the button.
+    fn keys_on_stop(&self) -> bool {
+        self.trail().is_some_and(|t| t.keys)
     }
 
     /// What the floating list says: closed the task and what PKM does now, open as much of everything as fits.
@@ -1344,7 +1349,10 @@ impl View {
         if self.floats() {
             // It is over what the user looks at: a third of the screen.
             let screen = self.list_on().screen;
-            return self.all_rows().min((screen.units(screen.work.height) / 3 - HANDLE - self.place.extra) / ROW).max(3);
+            // With how each step is done half of it, once he opened it, and a question is never cut.
+            let trail = self.trail();
+            let least = if trail.is_some_and(|t| !t.asks.is_empty()) { self.head().len() as i32 + 2 } else { 3 };
+            return self.all_rows().min((screen.units(screen.work.height) / if trail.is_some() { 2 } else { 3 } - HANDLE - self.place.extra) / ROW).max(least);
         }
         self.place.rows(&self.list_on().screen, self.all_rows())
     }
@@ -1371,7 +1379,9 @@ impl View {
         let body = self.body();
         let (all, shown) = (body.len() as i32, self.step_rows());
         let last = body.iter().rposition(|r| r.now).map_or(all, |i| i as i32 + 1);
-        self.row.unwrap_or(last - shown + 1).clamp(0, (all - shown).max(0))
+        // What stands under the step it does may be long: the step itself stays in sight.
+        let from = body.iter().position(|r| r.now).filter(|_| self.trail().is_some()).map_or(all, |i| i as i32);
+        self.row.unwrap_or((last - shown + 1).min(from)).clamp(0, (all - shown).max(0))
     }
 
     /// How much of the list is shown now: as the user wants, as far as it leaves a card free and the agent's way.
@@ -1405,7 +1415,7 @@ impl View {
         }
         self.place.extra = 0;
         if self.floats() && self.state != "ended" {
-            self.place.extra = self.tool_boxes(panel::SIDE_WIDTH - 14).last().map_or(0, |b| b.rect.y + BUTTON + 4);
+            self.place.extra = self.tool_boxes(self.place.width(&self.list_on().screen, Look::Float) - 14).last().map_or(0, |b| b.rect.y + BUTTON + 4);
         } else if self.open() && self.state != "ended" {
             // The buttons for how it goes stand above Pause and Stop.
             let width = self.place.width(&self.list_on().screen, Look::List);
@@ -1544,8 +1554,7 @@ impl View {
             row.push((id.to_string(), text.clone(), paused, wide(&text)));
         }
         let float = look == Look::Float;
-        // The keys that stop everything are never hidden: here they stand on the button.
-        let stop = if self.trail().is_some() && !float { format!("{stop} · Esc Esc") } else { stop };
+        let stop = if self.keys_on_stop() { format!("{stop} · Esc Esc") } else { stop };
         row.push(("stop".into(), stop.clone(), false, wide(&stop)));
         // In the bar there is room for the most important of the others.
         if look == Look::Line {
@@ -1693,10 +1702,13 @@ impl View {
             Win::Strip if self.list_look() == Look::Float => {
                 let (at, screen) = (self.float_says()?, self.list_on().screen);
                 let (width, height) = (screen.units(at.width), screen.units(at.height));
-                let mut out = vec![Ink::Round { rect: rect(0, 0, width, height), radius: 10, color: DARK, alpha: VEILS[self.place.veil] },
-                    Ink::Line { text: self.stop_text(), rect: rect(16, 2, width - 28, ROW), size: 14, bold: true, color: WHITE, keys: true, center: false }];
+                let mut out = vec![Ink::Round { rect: rect(0, 0, width, height), radius: 10, color: DARK, alpha: VEILS[self.place.veil] }];
+                let first = i32::from(!self.keys_on_stop());
+                if first == 1 {
+                    out.push(Ink::Line { text: self.stop_text(), rect: rect(16, 2, width - 28, ROW), size: 14, bold: true, color: WHITE, keys: true, center: false });
+                }
                 for (i, r) in self.float_body().into_iter().enumerate() {
-                    let y = 2 + ROW * (i as i32 + 1);
+                    let y = 2 + ROW * (i as i32 + first);
                     if let (Some(from), Some(p)) = (r.pic, &self.picture) {
                         out.push(Ink::Picture { picture: p.clone(), rect: rect(16, y, width - 50, ROW), from });
                         continue;

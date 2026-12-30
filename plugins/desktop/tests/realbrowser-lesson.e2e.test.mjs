@@ -29,14 +29,16 @@ async function begin(t, html, script) {
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const k = await startKernel(path.join(scratch, "root"));
-  atEnd(t, async () => { await k.stop().catch(() => undefined); server.closeAllConnections(); server.close(); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
+  // A task still says goodbye to Real Browser while the kernel stops already: that is no fault of the test.
+  let over = false;
+  atEnd(t, async () => { over = true; await k.stop().catch(() => undefined); server.closeAllConnections(); server.close(); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
   await (await firstParty(k, scratch))(real);
   await fixture(k, scratch, "desktop");
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 60_000 }), url = `http://127.0.0.1:${server.address().port}/`;
   const identity = await rb("identities.create", { name: "Work", engine: "system", systemBrowser: engine.executable }), { windowId } = await rb("launch", { identity: identity.id, headless: true, url });
   // Desktop Control runs beside the kernel with a simulated screen; what it asks of Real Browser goes to the real one.
   const calls = [], methods = ["windows", "pages", "begin", "allow", "renew", "resume", "end", "open", "allowSite", "see", "point", "places", "picture", "show", "value", "watch", "do", "upload", "wait", "blind"];
-  const forward = Object.fromEntries(methods.map(method => [method, async params => { calls.push([method, params]); return k.call("capabilities.call", { capability: "pkm.desktop", method: "job", params: { method, params }, deadlineMs: 90_000 }); }]));
+  const forward = Object.fromEntries(methods.map(method => [method, async params => { if (over) throw new Error("the kernel is stopped"); calls.push([method, params]); return k.call("capabilities.call", { capability: "pkm.desktop", method: "job", params: { method, params }, deadlineMs: 90_000 }); }]));
   const plugin = { manifest: { schema: "pkm.plugin/v3", id: "pkm.realbrowser", name: "Real Browser", description: "the real one", version: "0.9.2", apiVersion: 3, runtime: "node", entry: "index.js", provides: { capabilities: { "pkm.realbrowser.job": 1 } }, files: {} }, definition: { capabilities: { "pkm.realbrowser.job": forward } } };
   const env = await setup(t, script, { plugins: [plugin], timing: { noticeMs: 0 } });
   const run = async (rows, more = {}) => {

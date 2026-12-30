@@ -58,6 +58,8 @@ export class Trail {
     this.said({ type: "plan", steps });
     return steps.map(s => s.id);
   }
+  /** The step that runs now: what the hand does while it runs belongs to it. */
+  get open(): string | undefined { return this.steps.findLast(s => s.state === "now" || s.state === "waits")?.id; }
   /** A step begins; `planned`: the id `plan` gave it. */
   begin(b: Begin, planned?: string): string {
     const was = planned ? this.steps.find(s => s.id === planned) : undefined, made = this.made(b, "now"), step = was ? Object.assign(was, { ...made, id: was.id, turns: was.turns }) : made;
@@ -81,7 +83,7 @@ export class Trail {
     this.said({ type: "ended", step: s });
   }
   /** What a write to a manual gave back (store.ts `learn`, `prove`, `link`). Without `step` it belongs to the step that runs now. */
-  wrote(changes: ManualChange[], step = this.steps.findLast(s => s.state === "now")?.id) {
+  wrote(changes: ManualChange[], step = this.open) {
     for (const c of changes) { const change = { ...c, ...(step ? { step } : {}) }; this.manual.push(change); this.said({ type: "manual", change }); }
   }
   /** One question, with its buttons in the bar and on the page. Null: it was closed without an answer (the end of the run). */

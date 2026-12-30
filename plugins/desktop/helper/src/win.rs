@@ -37,7 +37,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::Storage::FileSystem::SearchPathW;
+use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, SearchPathW, VerQueryValueW, VS_FIXEDFILEINFO};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::*;
@@ -191,6 +191,27 @@ fn process_info(pid: u32) -> (String, bool) {
         }
         let _ = CloseHandle(h);
         (name, elevated)
+    }
+}
+
+/// As its file says it: 11.2410.28.0.
+fn version_of(pid: u32) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut path, mut size) = ([0u16; 1024], 1023u32);
+        let named = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut size);
+        let _ = CloseHandle(h);
+        named.ok()?;
+        let path = PCWSTR(path.as_ptr());
+        let mut data = vec![0u64; GetFileVersionInfoSizeW(path, None) as usize / 8 + 1];
+        GetFileVersionInfoW(path, None, data.len() as u32 * 8, data.as_mut_ptr() as _).ok()?;
+        let (mut found, mut len) = (std::ptr::null_mut(), 0u32);
+        if !VerQueryValueW(data.as_ptr() as _, w!("\\"), &mut found, &mut len).as_bool() || (len as usize) < std::mem::size_of::<VS_FIXEDFILEINFO>() {
+            return None;
+        }
+        let v = &*(found as *const VS_FIXEDFILEINFO);
+        let all = [v.dwFileVersionMS >> 16, v.dwFileVersionMS & 0xFFFF, v.dwFileVersionLS >> 16, v.dwFileVersionLS & 0xFFFF];
+        all.iter().any(|n| *n > 0).then(|| all.map(|n| n.to_string()).join("."))
     }
 }
 
@@ -882,6 +903,10 @@ impl Desktop for WinDesktop {
                 usable: IsWindowEnabled(h).as_bool(), tip: class_of(h).to_lowercase().contains("tooltip"), alone: titled && root == h && style & WS_MINIMIZEBOX.0 != 0 || matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow"),
                 through: more & WS_EX_TRANSPARENT.0 != 0 || clear }
         }).filter(|p| p.rect.width > 0 && p.rect.height > 0).collect()
+    }
+
+    fn version(&self, app: &str) -> String {
+        self.windows().into_iter().find(|(_, w, _)| w.app.eq_ignore_ascii_case(app)).and_then(|(_, w, _)| version_of(w.pid)).unwrap_or_default()
     }
 
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {

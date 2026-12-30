@@ -85,6 +85,8 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
             Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.tabs.clone()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
+        // How the list looks: every stroke of it, in units.
+        "sim.ink" => Ok(shared.overlay.inks()),
         "sim.fault" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
                 report::stderr(p["stderr"].as_str().unwrap_or(""));
@@ -118,6 +120,7 @@ pub fn test_on(test: &mut Tries, pretend: &Value) -> Value {
 struct SimBox(SimDesktop, Arc<Ways>);
 
 impl Desktop for SimBox {
+    fn version(&self, app: &str) -> String { self.0.version(app) }
     fn real_browsers(&self) -> Vec<u32> {
         self.0.real_browsers()
     }
@@ -192,8 +195,12 @@ impl Shell for SimBox {
 
 fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
     let sim = desktop.as_sim().ok_or("not the fake desktop")?;
+    if let Some(v) = p["version"].as_str() {
+        sim.version = v.into();
+    }
     let show = p["show"].as_str().unwrap_or("");
     match show {
+        "" if p["version"].is_string() => {}
         "browser" => {
             sim.show_browser(p["app"].as_str());
             // Started by Real Browser.
@@ -414,6 +421,17 @@ impl Overlay for Recorded {
         self.apply(Cmd::DragTo(at));
         self.apply(Cmd::Drop(at));
         lock(&self.view).0.place_value()
+    }
+    fn inks(&self) -> Value {
+        use crate::core::ink::Ink;
+        let v = lock(&self.view);
+        let one = |win: Win| v.0.ink(win).map(|(at, inks, scale)| json!({ "at": [at.x, at.y, at.width, at.height], "scale": scale, "ink": inks.iter().map(|i| match i {
+            Ink::Round { rect: r, radius, color, alpha } => json!({ "is": "round", "at": [r.x, r.y, r.width, r.height], "radius": radius, "color": color, "alpha": alpha }),
+            Ink::Icon { icon, rect: r, color } => json!({ "is": "icon", "icon": format!("{icon:?}"), "at": [r.x, r.y, r.width, r.height], "color": color }),
+            Ink::Line { text, rect: r, size, bold, color, center, .. } => json!({ "is": "line", "text": text, "at": [r.x, r.y, r.width, r.height], "size": size, "bold": bold, "color": color, "center": center }),
+            _ => Value::Null,
+        }).collect::<Vec<_>>() }));
+        json!({ "panel": one(Win::Panel), "strip": one(Win::Strip) })
     }
     fn snapshot(&self) -> Value {
         let mut s = lock(&self.state).clone();

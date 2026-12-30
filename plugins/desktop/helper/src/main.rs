@@ -102,6 +102,10 @@ pub trait Overlay: Send + Sync {
     fn options(&self) -> Value {
         Value::Null
     }
+    /// For pictures of it: every stroke, on the fake desktop.
+    fn inks(&self) -> Value {
+        Value::Null
+    }
     fn snapshot(&self) -> Value {
         Value::Null
     }
@@ -1118,7 +1122,7 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             let mut desktop = lock(&shared.desktop);
             let monitors = desktop.monitors();
             let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms,
-                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, everything: p["everything"] == true, only: strings(&p["only"]), pictures: Vec::new() }.does_all(p["picture"] == true);
+                pause: &Shared::exactly, progress: &|mut p| { p["event"] = json!("hands"); shared.emit(p) }, dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, only: strings(&p["only"]), pictures: Vec::new() }.does_all(p["picture"] == true);
             // Why the window of its own did not work, if it did not: then the test runs in one of the helper.
             let (mut result, window) = if sim { (on_fake(&mut test, &p["pretend"]), None) } else { in_a_window(&mut test) };
             drop(desktop);
@@ -1315,7 +1319,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"] })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
@@ -1443,7 +1447,11 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "tries.tip" => tries::tip(shared),
         "tries.sheet" => tries::sheet(shared, p),
         "tries.end" => { *lock(&shared.tries) = None; Ok(json!({})) }
-        "marks.learn" => Ok(tries::learn(shared, p)),
+        "marks.learn" => {
+            let mut r = tries::learn(shared, p);
+            r["version"] = json!(lock(&shared.desktop).version(p["app"].as_str().unwrap_or("")));
+            Ok(r)
+        }
         "own.windows" => Ok(own::windows(shared)),
         "own.look" => own::look(shared, p),
         "stretch.load" => own::load(shared, p),

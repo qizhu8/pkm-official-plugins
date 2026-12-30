@@ -24,6 +24,8 @@ import { Seen } from "./seen.js";
 import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, type Check, typedIn } from "./checks.js";
 import { harmless } from "./tries.js";
 import { saysSame } from "./guide.js";
+import { summary } from "./bar.js";
+import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
@@ -50,6 +52,8 @@ export interface StepRecord {
   at: number;
   intent: string;
   actions: string[];
+  /** A part of this step of the trail. */
+  part?: string;
   status: ActV2Result["status"] | "running";
   review?: { level: Review["level"]; kind?: SensitiveKind | "save"; decided?: "proceed" | "stop" | "timeout"; by?: string };
   error?: string;
@@ -147,6 +151,12 @@ export interface TaskRecord {
   request?: UserRequest | null;
   step: number;
   steps: StepRecord[];
+  /** What was done and how: the bar and the page show it (trail.ts). */
+  trail?: TrailData;
+  /** In one line, when it is over: how many steps, how they were done, what it cost, what was written into manuals. */
+  how?: string;
+  /** "Let me show you" leads somewhere. */
+  teaches?: boolean;
   confirm: ConfirmView | null;
   banner: Banner | null;
   steering: string[];
@@ -433,6 +443,7 @@ export class DesktopTask {
   private tookOver = false;
   /** Raising and clearing the item in Needs You, one after another. */
   private needs: Promise<unknown> = Promise.resolve();
+  readonly trail = new Trail(() => { this.record.trail = this.trail.data(); this.changed(); });
   private panelPhase: PanelPhase = "looking";
   private readonly panelSender: PanelSender;
 
@@ -453,6 +464,7 @@ export class DesktopTask {
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     if (timing.wholeScreen !== undefined) this.record.whole = timing.wholeScreen;
     this.seen = new Seen(ctx, settings.keepSeen !== false, { task: this.record.id, title: clean(goal.job?.title ?? goal.goal, 200), goal: goal.goal, at: this.record.createdAt, ...(around.who?.key ? { asker: around.who.key, askerName: around.who.name } : {}) });
+    this.record.trail = this.trail.data();
     this.blind = new Blind(ctx, link);
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -716,6 +728,8 @@ export class DesktopTask {
         void this.end("stopped", `you stopped it (${String(e.reason ?? "stop")})`);
         break;
       case "tool":
+        if (String(e.id).startsWith("ask:")) { if (this.trail.asks) this.trail.answered(this.trail.asks.id, String(e.id).slice(4)); break; }
+        if (e.id === "teach") { this.onTeach?.(); break; }
         void this.watch?.clicked(String(e.id ?? ""), "user:screen");
         break;
       case "notify":
@@ -834,9 +848,12 @@ export class DesktopTask {
     this.calls.over();
     // Not when they stopped it: then they are there.
     if (state === "failed" && now?.state === "check" && this.askedOf !== this.item) this.sayUnclear();
+    this.trail.close();
     this.confirmDecision?.({ decision: "stop", by: "end" });
     this.sendDecision?.({ answer: "end", by: "end" });
     this.open?.settle({ action: "end", by: "end" });
+    const line = summary(this.record, this.lang, this.workedMs);
+    if (line) this.record.how = line;
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
       result: state === "denied" ? undefined : { status: state === "done" ? job && job.only === undefined && job.items.some(i => i.state !== "done") ? "partly" : "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
     await this.link.request("control", { action: "stop" }, 3000).catch(() => undefined);
@@ -880,11 +897,13 @@ export class DesktopTask {
         return;
       }
     }
-    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : [])].map(text => ({ style: "note", text })),
+    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.how ? [r.how] : []), ...(r.usage.calls ? [used(r, this.lang).line] : [])].map(text => ({ style: "note", text })),
       buttons: [{ id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
     if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
     await this.link.request("card.hide", { card: "*" }, 2000).catch(() => undefined);
   }
+  /** He clicked "Let me show you". */
+  onTeach: (() => void) | null = null;
   /** The list of a job that is over goes. */
   closeList: () => void = () => undefined;
   /** Whether the user can see the list, asked again and again: written down when it changes. */
@@ -1371,7 +1390,7 @@ export class DesktopTask {
   }
 
   private newStep(intent: string, actions: string[]): StepRecord {
-    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent, actions, status: "running", ...(this.item >= 0 ? { item: this.item } : {}), app: this.frame?.foreground.app,
+    const step: StepRecord = { n: ++this.record.step, at: Date.now(), intent, actions, status: "running", ...(this.trail.open ? { part: this.trail.open } : {}), ...(this.item >= 0 ? { item: this.item } : {}), app: this.frame?.foreground.app,
       ...(this.spent.calls ? { usage: { tokens: total(this.spent), picture: this.pictured, about: this.spent.about } } : {}) };
     this.spent = { ...NOTHING };
     this.record.steps.push(step);
