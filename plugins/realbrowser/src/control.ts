@@ -19,6 +19,7 @@ export const WORDS: Record<State, string> = { controlled: "Agent Controlled", no
 
 const fail = (message: string, code: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), { code }, extra);
 export const tabHidden = () => fail("the user hides this tab; do not ask or work around it; use another tab or wait", "TAB_HIDDEN");
+export const userRecords = () => fail("the user records his own steps in this window now; nobody else works in it until he stops; do not ask, use another browser or wait", "USER_RECORDS");
 export const accessEnded = () => fail("the user ended the access to this window", "ACCESS_ENDED");
 
 export type By = "grant" | "plugin" | "rule" | `search:${string}` | `permission:${string}` | `job:${string}`;
@@ -164,12 +165,22 @@ export class Control {
     this.changed(window);
     return true;
   }
+  /** The user records what he does in this window: it is his alone meanwhile. Only the plugin calls this, for the user. */
+  keep(window: string, on: boolean) {
+    if (!on) { this.kept.delete(window); this.changed(window); return; }
+    this.kept.add(window);
+    const e = this.entries.get(window);
+    for (const lease of e?.leases ?? []) { lease.stop(userRecords()); e!.leases.delete(lease); }
+    this.changed(window);
+  }
+  isKept(window: string) { return this.kept.has(window); }
+  private readonly kept = new Set<string>();
   isHidden(window: string, tab: string) { return !!this.entries.get(window)?.hidden.has(tab); }
   hiddenTabs(window: string): string[] { return [...this.entries.get(window)?.hidden ?? []]; }
 
   /** The tab, or the window, is gone. */
   forget(window: string, tab?: string) {
-    if (tab === undefined) { for (const l of this.entries.get(window)?.leases ?? []) l.stop(fail("the window was closed", "NO_WINDOW")); this.entries.delete(window); return; }
+    if (tab === undefined) { this.kept.delete(window); for (const l of this.entries.get(window)?.leases ?? []) l.stop(fail("the window was closed", "NO_WINDOW")); this.entries.delete(window); return; }
     const e = this.entries.get(window);
     e?.hidden.delete(tab);
     e?.last.delete(tab);

@@ -1,0 +1,13 @@
+{
+  "schema": "pkm.plugin/v3",
+  "id": "pkm.voice",
+  "name": "Voice",
+  "description": "Test fixture: adds sentences to a recording and passes on spoken commands, as Voice does.",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "node",
+  "entry": "index.mjs",
+  "provides": { "capabilities": { "pkm.voice": 1 } },
+  "requires": { "capabilities": { "pkm.realbrowser.record": 1 } },
+  "files": {}
+}

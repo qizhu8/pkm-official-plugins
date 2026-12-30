@@ -31,6 +31,8 @@ import { browserSetup, engineFor } from "./setup.js";
 import { checkUpload, UploadFolders } from "./uploads.js";
 import { appApi, PluginApps, type Host } from "./apps.js";
 import { asAgent, asPkm, currentCall, newTabPage, orElse, refused, type Call } from "./acting.js";
+import { Recorder } from "./record.js";
+import { Repeats } from "./repeats.js";
 import { control, tabHidden, WORDS, type By, type Permit } from "./control.js";
 import { Jobs, type JobHost } from "./job.js";
 import { openPages as openTabs, protectedBy } from "./pages.js";
@@ -99,12 +101,20 @@ const jobHost: JobHost = {
   windows: () => [...windows.values()].filter(w => w.alive),
   owned: w => !!apps.ownerOf(w.identity.id),
   driver: (w, tab) => driverOf(w, tab).driver,
-  taken: (w, tab) => handoffs.get(`${w.id}:${tab}`)?.kind === "user",
+  taken: (w, tab) => recorder.on(w) || handoffs.get(`${w.id}:${tab}`)?.kind === "user",
   handBack: (w, tab) => { if (handoffs.get(`${w.id}:${tab}`)?.kind === "user") handoffs.delete(`${w.id}:${tab}`); },
   audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
   changed: () => { void current.publish("realbrowser.access.changed", {}, { durable: false }).catch(() => undefined); },
 };
 const jobs = new Jobs(() => current, jobHost);
+/** The user's own steps, recorded and done again. */
+const recorder = new Recorder({ ctx: () => current, audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]) });
+const repeats = new Repeats(recorder, {
+  ctx: () => current, windows: windowOf, driver: (w, tab) => driverOf(w, tab).driver,
+  ask: (w, tab, url, risk, approval) => askStep(current, w, { actor: "user:local", caller: null }, tab, url, [risk], approval),
+  files: async (w, url, files, approval) => mayGive(current, w, { actor: "user:local", caller: null } as CallInfo, url, files.map(f => ({ path: f })), approval),
+  audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
+});
 
 function logOf(id: string): IdentityLog {
   let l = logs.get(id);
@@ -288,9 +298,10 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
   w.access = () => accessUntil(w);
   w.onAccessOver = () => void refreshAccess();
   w.onEye = (tab, want) => { try { hideTab(w, tab, want === "hide"); } catch { /* the tab is gone */ } };
-  w.onHidden = () => noteHidden(w);
-  w.onTabs = () => jobs.look();
-  w.onDownload = (d, frame) => { if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
+  w.onHidden = () => { noteHidden(w); void recorder.hidden(w); };
+  w.onTabs = () => { jobs.look(); recorder.tabs(w); };
+  w.onTab = tab => recorder.tab(w, tab);
+  w.onDownload = (d, frame) => { recorder.download(w, d, frame); if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
   if (!w.options.headless) void pidOf(w).then(() => jobs.look());
   w.label.place = placeOf(ctx) ?? w.label.place;
   w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
@@ -503,6 +514,8 @@ async function tendApp(ctx: PluginContext, w: BrowserWindow) {
 
 function onWindowClosed(ctx: PluginContext, w: BrowserWindow) {
   windows.delete(w.id);
+  void recorder.gone(w, "the browser was closed");
+  repeats.gone(w);
   jobs.look();
   if (!restarting.has(w.id)) memory.delete(w.id);
   for (const key of [...handoffs.keys()]) if (key.startsWith(`${w.id}:`)) handoffs.delete(key);
@@ -861,6 +874,22 @@ function notForAgents(w: BrowserWindow, d: { tab?: string; hidden?: boolean; job
   return !!d.hidden || !!d.job || !!d.aside || (d.tab ? hidden.includes(d.tab) : hidden.length > 0);
 }
 
+/** The usual question before something submits, sends, buys or deletes. Null: the user allowed exactly this. */
+async function askStep(ctx: PluginContext, w: BrowserWindow, call: Pick<CallInfo, "actor" | "caller">, tab: string, url: string, risky: Classification[], approval?: string) {
+  const actor = actorOf(call as CallInfo), host = (() => { try { return new URL(url).host || url; } catch { return url; } })();
+  const preview = risky.map(c => ({ kind: c.kind, label: c.label, url: c.url, form: c.form }));
+  // What the page itself says is in the fields now. A yes to other values is none for this: PKM compares them.
+  const values = risky.flatMap(c => c.form?.fields ?? []).filter(f => f.type !== "password").map(f => ({ label: f.name, value: f.value }));
+  const decision = await ctx.call<AuthorizeResult>("pkm.authorize", "check", {
+    action: "realbrowser.submit", resource: host, readOnly: false, arguments: { url, actions: preview, ...(values.length ? { values } : {}) }, ...(approval ? { approval } : {}),
+    request: { title: `${risky[0].kind} on ${host}: "${risky[0].label ?? ""}"`, detail: { windowId: w.id, identity: w.identity.name, actor, url, actions: preview } },
+    details: { windowId: w.id, actor },
+  });
+  if (decision.decision === "allow") return null;
+  audit.append({ actor, op: "act", identity: w.identity.id, window: w.id, tab, outcome: decision.decision === "deny" ? "denied" : "approval-required", detail: preview });
+  return { status: decision.decision === "deny" ? "denied" as const : "approval-required" as const, reason: decision.reasons?.join("; "), ...(decision.approval ? { approvalId: decision.approval.id } : {}) };
+}
+
 async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, p: { tab?: string; actions?: AgentAction[]; approval?: string }) {
   const actions = p.actions;
   if (!Array.isArray(actions) || !actions.length || actions.length > 50) throw fail("actions must be a list of 1-50 actions");
@@ -882,23 +911,7 @@ async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, 
     }
     if (c?.risky && c.kind) risky.push({ index, c });
   }
-  const refusedStep = async (risky: Array<{ index: number; c: Classification }>) => {
-    const { url } = await d.info();
-    const host = (() => { try { return new URL(url).host || url; } catch { return url; } })();
-    const preview = risky.map(r => ({ kind: r.c.kind, label: r.c.label, url: r.c.url, form: r.c.form }));
-    // What the page itself says is in the fields now. A yes to other values is none for this: PKM compares them.
-    const values = risky.flatMap(r => r.c.form?.fields ?? []).filter(f => f.type !== "password").map(f => ({ label: f.name, value: f.value }));
-    const decision = await ctx.call<AuthorizeResult>("pkm.authorize", "check", {
-      action: "realbrowser.submit", resource: host, readOnly: false, arguments: { url, actions: preview, ...(values.length ? { values } : {}) }, ...(p.approval ? { approval: p.approval } : {}),
-      request: { title: `${risky[0].c.kind} on ${host}: "${risky[0].c.label ?? ""}"`, detail: { windowId: w.id, identity: w.identity.name, actor: actorOf(call), url, actions: preview } },
-      details: { windowId: w.id, actor: actorOf(call) },
-    });
-    if (decision.decision !== "allow") {
-      audit.append({ actor: actorOf(call), op: "act", identity: w.identity.id, window: w.id, tab: targetId, outcome: decision.decision === "deny" ? "denied" : "approval-required", detail: preview });
-      return { status: decision.decision === "deny" ? "denied" : "approval-required", reason: decision.reasons?.join("; "), ...(decision.approval ? { approvalId: decision.approval.id } : {}), results };
-    }
-    return null;
-  };
+  const refusedStep = async (risky: Array<{ index: number; c: Classification }>) => { const r = await askStep(ctx, w, call, targetId, (await d.info()).url, risky.map(x => x.c), p.approval); return r && { ...r, results }; };
   const no = risky.length ? await refusedStep(risky) : null;
   if (no) return no;
   const before = new Set(w.downloads.keys());
@@ -1085,15 +1098,26 @@ async function accessDecided(ctx: PluginContext, approval: { id?: string; state?
 
 /** Files of the user's, by path: the browser reads them itself. A folder is allowed once for this browser and site, for an hour. */
 async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo, d: Driver, selector: string, files: Array<{ path?: unknown }>, approval?: string) {
+  const may = await mayGive(ctx, w, call, (await d.info()).url, files, approval);
+  if ("status" in may) return may;
+  await d.setFiles(selector, may.files);
+  const got = await d.filesOf(selector);
+  if (got.length !== may.files.length) throw fail("the page's file field did not take the files");
+  if (got.some(f => f.size === 0)) throw fail(`the browser could not read ${got.filter(f => f.size === 0).map(f => f.name).join(", ")}: is it there, and not empty?`);
+  audit.append({ actor: actorOf(call), op: "upload", identity: w.identity.id, window: w.id, outcome: "done", detail: { site: may.site, files: got.map(f => f.name) } });
+  return { status: "completed", uploaded: got.map(f => f.name), files: got };
+}
+/** Whether these files may go to the site of this address: the user is asked for their folder, unless he chose them himself. */
+async function mayGive(ctx: PluginContext, w: BrowserWindow, call: CallInfo, url: string, files: Array<{ path?: unknown }>, approval?: string) {
   const checked = files.map(f => checkUpload(f?.path)), bad = checked.find(c => !c.ok);
   if (bad && !bad.ok) throw fail(bad.why);
-  const good = checked as Array<{ ok: true; file: string; folder: string }>, folder = good[0].folder, { url } = await d.info(), site = siteOf(url);
+  const good = checked as Array<{ ok: true; file: string; folder: string }>, folder = good[0].folder, site = siteOf(url);
   if (good.some(c => c.folder !== folder)) throw fail("path: files of one folder at a time");
   if (!site) throw fail("upload by path works on a web page only");
   // A link that leads elsewhere: judged by where it leads. (Not readable for this plugin: the browser says below what it got.)
   for (const c of good) { let real: string; try { real = fs.realpathSync(c.file); } catch { continue; } const at = checkUpload(real); if (!at.ok) throw fail(at.why); if (path.dirname(real) !== folder && fs.realpathSync(folder) !== path.dirname(real)) throw fail("path: a link to another folder"); }
   const [named] = namesOf(w.identity), host = new URL(url).host.toLowerCase();
-  let allowed = uploadFolders.has(w.identity.id, site, folder);
+  let allowed = isUser(call) || uploadFolders.has(w.identity.id, site, folder);
   for (const at of new Set([host, site])) allowed ||= !approval && !!await permissions.covers("realbrowser.upload", at, { identity: named, site: at, folder });
   if (!allowed) {
     const who = actorOf(call).replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
@@ -1113,12 +1137,7 @@ async function uploadByPath(ctx: PluginContext, w: BrowserWindow, call: CallInfo
       permissions.keeps(a.asker, () => uploadFolders.end(w.identity.id, site, folder));
     }
   }
-  await d.setFiles(selector, good.map(c => c.file));
-  const got = await d.filesOf(selector);
-  if (got.length !== good.length) throw fail("the page's file field did not take the files");
-  if (got.some(f => f.size === 0)) throw fail(`the browser could not read ${got.filter(f => f.size === 0).map(f => f.name).join(", ")}: is it there, and not empty?`);
-  audit.append({ actor: actorOf(call), op: "upload", identity: w.identity.id, window: w.id, outcome: "done", detail: { site, files: got.map(f => f.name) } });
-  return { status: "completed", uploaded: got.map(f => f.name), files: got };
+  return { files: good.map(c => c.file), site };
 }
 
 /** Tools that concern the window, not one tab. */
@@ -1481,7 +1500,7 @@ function cleanupPlan(ctx: PluginContext) {
   return { items: [
     { id: "engine", bytes: engine.status(ctx.dataDir).onDiskBytes },
     { id: "identities", bytes: dirSize(store.dir), count: list.length },
-    { id: "recordings", bytes: dirSize(recordingsDir(ctx)) },
+    { id: "recordings", bytes: dirSize(recordingsDir(ctx)) + dirSize(recorder.root) },
   ] };
 }
 
@@ -1496,7 +1515,7 @@ async function purge(ctx: PluginContext, items: string[]) {
     fs.rmSync(path.join(ctx.dataDir, "windows"), { recursive: true, force: true });
     for (const g of grants.active()) grants.revoke({ id: g.id });
   }
-  if (items.includes("recordings")) { freed.recordings = dirSize(recordingsDir(ctx)); fs.rmSync(recordingsDir(ctx), { recursive: true, force: true }); }
+  if (items.includes("recordings")) { await recorder.gone(null, "deleted"); freed.recordings = dirSize(recordingsDir(ctx)) + dirSize(recorder.root); for (const dir of [recordingsDir(ctx), recorder.root]) fs.rmSync(dir, { recursive: true, force: true }); }
   return { freed };
 }
 
@@ -2214,6 +2233,24 @@ function userApi() {
       const { targetId } = w.sessionOf(p.tab);
       return { text: String(await inPage(w, targetId, () => String(getSelection?.() ?? "").slice(0, 100_000)).catch(() => "")) };
     }),
+    // His own steps: begun by his click only, never by an agent or another plugin.
+    "record.start": u("record.start", async p => { const w = windowOf(p.window); apps.refuseAgents(w.identity.id); return recorder.start(w, p); }),
+    "record.state": u("record.state", async () => ({ ...recorder.status(), run: repeats.now() })),
+    "record.pause": u("record.pause", () => recorder.pause()),
+    "record.resume": u("record.resume", () => recorder.resume()),
+    "record.undo": u("record.undo", () => recorder.undo()),
+    "record.stop": u("record.stop", () => recorder.stop()),
+    "record.list": u("record.list", async () => ({ recordings: recorder.list() })),
+    "record.get": u("record.get", async p => recorder.get(p.id)),
+    "record.picture": u("record.picture", async (p, ctx) => { const b = recorder.picturesOf(p.id, p.step); return b ? { blob: await ctx.blobs.create(b), mime: "image/jpeg", ...(b.length < 400_000 ? { data: b.toString("base64") } : {}) } : { blob: null }; }),
+    "record.rename": u("record.rename", async p => recorder.rename(p.id, p.title)),
+    "record.step.remove": u("record.step.remove", async p => recorder.removeStep(p.id, p.step)),
+    "record.note": u("record.note", async p => recorder.setNote(p.id, p.note, p)),
+    "record.delete": u("record.delete", async p => recorder.delete(p.id)),
+    // The steps again, with other values: runs on by itself; `record.run` says how far it is.
+    "record.replay": u("record.replay", async p => repeats.start(p)),
+    "record.run": u("record.run", async p => repeats.state(String(p.run), Math.min(Number(p.waitMs) || 0, 20_000))),
+    "record.run.stop": u("record.run.stop", async p => repeats.stop(String(p.run))),
     ...inspectorApi(u),
     ...bookmarksApi(u),
     "portal.targets": u("portal.targets", async (_p, ctx) => ({ display: hasDisplay(), peers: await portalPeers(ctx) })),
@@ -2276,6 +2313,22 @@ function controlApi() {
   };
 }
 
+/**
+ * `pkm.realbrowser.record` v1, for Voice: what the user says while he records, and his spoken commands. They are the functions of the
+ * buttons. To begin a recording is not among them: that takes his click. No agent gets here, not through Voice either.
+ */
+function recordApi() {
+  const m = <T>(fn: (p: any) => T | Promise<T>) => async (p: any, _ctx: PluginContext, call: CallInfo) => {
+    if (call.caller !== "pkm.voice") throw fail("this is for PKM's Voice", "VOICE_ONLY");
+    if (/^(mcp|agent):/.test(call.origin ?? call.actor ?? "")) throw fail("only the user himself says this", "USER_ONLY");
+    return fn(p ?? {});
+  };
+  return {
+    status: m(() => recorder.status()), note: m(p => recorder.addNote(p)),
+    pause: m(() => recorder.pause()), resume: m(() => recorder.resume()), undo: m(() => recorder.undo()), drop: m(p => recorder.drop(p.at === undefined ? undefined : Number(p.at))), stop: m(() => recorder.stop()),
+  };
+}
+
 export { readWebPage, searchWeb } from "./automations.js";
 export default definePlugin({
   async activate(ctx) {
@@ -2289,6 +2342,7 @@ export default definePlugin({
     const kept = await takeOver(ctx);
     // When this version runs: PKM delivers its events only then.
     setTimeout(() => void dropOldSettings(ctx), 500).unref?.();
+    recorder.sweep();
     await sweepLeftovers(ctx, kept).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
     sweeper = setInterval(() => { void refreshAccess(); }, 5000);
     sweeper.unref?.();
@@ -2305,13 +2359,15 @@ export default definePlugin({
       if (event.payload?.owner !== ctx.id) return;
       await accessDecided(ctx, event.payload);
       await searchDecided(ctx, event.payload);
-      if (event.payload.state !== "pending") await apps.decided(event.payload.id);
+      if (event.payload.state !== "pending") { repeats.decided(event.payload.id, event.payload.state); await apps.decided(event.payload.id); }
     },
   },
   async deactivate() {
     apps.shutdown();
     attend.stop();
     await jobs.closeAll();
+    repeats.stopAll();
+    await recorder.gone(null, "PKM was updated or ended");
     if (sweeper) clearInterval(sweeper);
     if (tender) clearInterval(tender);
     if (viewSweeper) clearInterval(viewSweeper);
@@ -2349,6 +2405,7 @@ export default definePlugin({
     "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.realbrowser.control": controlApi(),
     "pkm.realbrowser.job": jobs.api(),
+    "pkm.realbrowser.record": recordApi(),
     "pkm.attention.owner": attentionOwner<PluginContext>(async (a, ctx) => a.key === ALWAYS ? (await attentionOf(ctx).clear(ALWAYS), { state: "done" }) : attend.respond(a)),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {

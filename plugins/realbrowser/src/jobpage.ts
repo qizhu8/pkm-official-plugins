@@ -395,7 +395,9 @@ export function jobPage(classify: typeof classifyElement, draw: typeof drawn) {
     /** Until the page changed since the last look, or `ms` passed. */
     moved: (ms: number) => changes !== seen ? true : new Promise<boolean>(done => { const t = setTimeout(() => { woken = null; done(false); }, ms); woken = () => { woken = null; clearTimeout(t); done(true); }; }),
   };
-  return g.__pkmJob = { ...job, see: read(job.see), text: read(job.text), value: read(job.value), around: read(job.around) };
+  /** For what else finds elements by the same names (trackpage.ts). */
+  const parts = { FIELD, SELECTOR, QUIET, flat, up, shown, custom, roleOf, nameOf, nearOf, fieldOf, surroundings, valueOf, all, looksPressed, plain, target, refOf, at, classify };
+  return g.__pkmJob = { ...job, see: read(job.see), text: read(job.text), value: read(job.value), around: read(job.around), parts };
 
   /** Whether a click there is a click on it. */
   function hits(e: Element, p: { x: number; y: number }): boolean {

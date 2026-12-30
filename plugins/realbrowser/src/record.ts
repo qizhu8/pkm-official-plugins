@@ -1,0 +1,424 @@
+/**
+ * Recording what the user himself does in a window of this browser. He starts and ends it by his own click; an agent can do
+ * neither, and as long as it runs no agent gets into this window (control.ts). Nothing is recorded in a tab that does not show the red frame.
+ * It pauses itself on a page for signing in, for a code or for paying, and in a tab he hides from agents. What is recorded stays on
+ * this computer, in one folder for each recording, until he deletes it.
+ *
+ * Another plugin may add what he says meanwhile (`notes`) and pass on his spoken commands; they are the same functions as the
+ * buttons. All times are on this computer's clock, in milliseconds since 1970.
+ */
+import type { PluginContext } from "@pkm/sdk";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { control } from "./control.js";
+import { Frames, type Frame } from "./frames.js";
+import { recordBar, type BarState } from "./recordbar.js";
+import { changed, derive, join, NEAR_MS, safeUrl, stepAt, type Derived, type Mark, type Note, type Pause, type Recording, type Step, type Why } from "./recordmodel.js";
+import type { Kind, Told } from "./trackpage.js";
+import type { BrowserWindow, Download } from "./window.js";
+
+const fail = (code: string, words: string) => Object.assign(new Error(words), { code });
+const BAR = `(${recordBar.toString()})()`, SHOWN_MS = 30_000, LATE_MS = 60_000, MOST_STEPS = 500, SHOT_MS = 120, EDGE = 720;
+
+interface Shot { data: string; at: number }
+interface Tab {
+  id: string; key: string | null; frames: Frames; kinds: Map<string, Kind>; marks: Map<string, { marks: Mark[]; secret: boolean }>; shots: Shot[];
+  /** The page itself asked for the address that comes. */ asked: number; since: number; opened: "before" | "step" | "user"; index: number; shown: boolean; ready: Promise<void>;
+}
+interface Live {
+  rec: Recording; w: BrowserWindow; tabs: Map<string, Tab>; front: string; byUser: boolean; lang: "en" | "zh"; count: number; notes: number;
+  /** The step that is not over, and how the page was before. */ open: { step: Step; tab: Tab; before: Mark[]; url: string } | null;
+  /** The page's own numbers of steps. */ ids: Map<string, string>; /** The next one is left out, said then. */ skip: number | null; timer: NodeJS.Timeout; writing: NodeJS.Timeout | null; turn: Promise<unknown>; ended: boolean;
+}
+
+const WORDS = {
+  en: { recording: "Recording", step: (n: number, name: string) => name ? `Step ${n}: ${name}` : `Step ${n}`, none: "Do it as you always do", weak: (n: number) => `Step ${n}: PKM may not find this again`, you: "Paused", "sign-in": "Not recorded: sign-in page", code: "Not recorded: page for a code", payment: "Not recorded: page for paying", check: "Not recorded: check for people", hidden: "Not recorded: you hide this tab from agents",
+    pause: ["Pause", "Record nothing until you go on"], resume: ["Go on", "Record again"], undo: ["Undo", "Take the last step out of the recording. The page stays as it is."], stop: ["Stop", "End the recording"], secret: "not recorded" },
+  zh: { recording: "正在记录", step: (n: number, name: string) => name ? `第 ${n} 步：${name}` : `第 ${n} 步`, none: "照常操作即可", weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, you: "已暂停", "sign-in": "登录页面，不记录", code: "验证码页面，不记录", payment: "付款页面，不记录", check: "人机验证，不记录", hidden: "您对智能体隐藏了这个标签页，不记录",
+    pause: ["暂停", "暂停期间什么都不记录"], resume: ["继续", "继续记录"], undo: ["撤销", "从记录里去掉最后一步，网页保持不变"], stop: ["结束", "结束记录"], secret: "未记录" },
+};
+
+export interface RecordHost {
+  ctx(): PluginContext;
+  audit(entry: { actor: string; op: string; identity?: string; window?: string; outcome: string; detail?: unknown }): void;
+}
+
+export class Recorder {
+  private live: Live | null = null;
+  /** Ended a moment ago: what was said then still comes. */
+  private late: { rec: Recording; until: number } | null = null;
+  constructor(private readonly host: RecordHost) {}
+
+  private get dir() { return path.join(this.host.ctx().dataDir, "shown"); }
+  private folder(id: unknown) { if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) throw fail("NO_RECORDING", "no such recording"); return path.join(this.dir, id); }
+  on(w: BrowserWindow) { return this.live?.w === w; }
+
+  // ---- begin and end --------------------------------------------------------------------------------------------------------
+
+  async start(w: BrowserWindow, p: { title?: unknown; lang?: unknown }) {
+    if (this.live) throw fail("RECORDING", "one recording at a time: end the other one first");
+    if (w.identity.burn) throw fail("PRIVATE", "this browser forgets everything when it closes, so nothing is recorded in it");
+    const s = control.state(w.id);
+    if ([...s.tabs.values()].some(t => t.busy)) throw fail("BUSY", "PKM is working in this browser; stop it first");
+    const front = await w.visibleTab(), at = Date.now();
+    if (!front) throw fail("NO_TAB", "this window has no tab");
+    const rec: Recording = { schema: "pkm.realbrowser.record/v1", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
+    const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, timer: setInterval(() => void this.show(), SHOWN_MS / 3), writing: null, turn: Promise.resolve(), ended: false };
+    live.timer.unref?.();
+    // From here on the window is his alone.
+    control.keep(w.id, true);
+    try {
+      fs.mkdirSync(this.folder(rec.id), { recursive: true, mode: 0o700 });
+      const first = this.follow(front, "before");
+      await first.ready;
+      if (!first.shown) throw fail("NOT_SHOWN", "this page cannot show that it is recorded; open a web page first");
+      this.keyOf(first);
+      const size = await first.frames.run<Recording["size"]>(first.frames.top!, "({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio })").catch(() => null);
+      if (size) rec.size = size;
+      for (const id of w.tabs.keys()) if (id !== front) this.follow(id, "before");
+    } catch (error) { await this.end("not begun"); fs.rmSync(this.folder(rec.id), { recursive: true, force: true }); throw error; }
+    this.note("record.start", { title: rec.title });
+    this.told();
+    return this.status();
+  }
+
+  /** `why` when it was not he who ended it. */
+  async stop(why?: string) {
+    const live = this.live;
+    if (!live) throw fail("NOT_RECORDING", "nothing is recorded now");
+    // What the last step did is looked at once more.
+    await Promise.race([this.settle(live), new Promise(r => setTimeout(r, 1500))]);
+    await this.end(why);
+    this.write(live.rec);
+    this.note("record.stop", { steps: live.rec.steps.length, ...(why ? { why } : {}) }, live);
+    return { id: live.rec.id, steps: live.rec.steps.length };
+  }
+  private async settle(live: Live) {
+    const tab = live.open?.tab;
+    if (tab) await Promise.all([...tab.frames.all.values()].map(async f => { const n = await tab.frames.track<{ marks: Mark[]; secret: boolean }>(f, "now").catch(() => null); if (n) tab.marks.set(f.id, n); }));
+    this.close(live);
+  }
+  private async end(why?: string) {
+    const live = this.live;
+    if (!live || live.ended) return;
+    live.ended = true;
+    clearInterval(live.timer);
+    if (live.writing) clearTimeout(live.writing);
+    this.close(live);
+    this.pausedFor(live, null);
+    live.rec.endedAt = Date.now();
+    if (why) live.rec.ended = why;
+    this.live = null;
+    this.late = { rec: live.rec, until: Date.now() + LATE_MS };
+    control.keep(live.w.id, false);
+    await Promise.all([...live.tabs.values()].map(t => this.leave(t)));
+    this.told();
+  }
+  private async leave(t: Tab) {
+    await Promise.all([...t.frames.all.values()].map(f => t.frames.run(f, `__pkmTrack.record(false), globalThis.__pkmBar?.hide()`, 1500).catch(() => undefined)));
+    await t.frames.close();
+  }
+  /** The window, or this version of the plugin, is going. */
+  async gone(w: BrowserWindow | null, why: string) { if (this.live && (!w || this.live.w === w)) await this.stop(why).catch(() => undefined); }
+
+  // ---- his buttons, and the same said aloud ---------------------------------------------------------------------------------
+
+  private running() { if (!this.live) throw fail("NOT_RECORDING", "nothing is recorded now"); return this.live; }
+  async pause() { const l = this.running(); if (!l.byUser) { l.byUser = true; this.close(l); await this.switch(); } return this.status(); }
+  async resume() { const l = this.running(); if (l.byUser) { l.byUser = false; await this.switch(); } return this.status(); }
+  /** The last step out of the recording. The page stays as it is. */
+  async undo() { const l = this.running(), s = l.rec.steps.at(-1); if (s) this.remove(l.rec, s.id); await this.show(); this.told(); return { ...this.status(), removed: s?.id ?? null }; }
+  /** "Not this one": the step nearest to when it was said; if there is none yet, the one that comes right after. */
+  async drop(at = Date.now()) {
+    const l = this.running(), s = stepAt(l.rec.steps, at);
+    if (s) this.remove(l.rec, s.id); else l.skip = at;
+    await this.show();
+    this.told();
+    return { ...this.status(), removed: s?.id ?? null };
+  }
+
+  status() {
+    const l = this.live;
+    if (!l) return { recording: null, now: Date.now(), clock: "epoch-ms" as const };
+    const s = l.rec.steps.at(-1), why = this.why(l);
+    return { recording: { id: l.rec.id, window: l.w.id, title: l.rec.title, state: why ? "paused" as const : "recording" as const, ...(why ? { why } : {}), startedAt: l.rec.startedAt, steps: l.rec.steps.length, notes: l.rec.notes.length,
+      ...(s ? { last: { id: s.id, from: s.from, to: s.to, what: s.do.tool === "act" ? s.do.action.type : s.do.tool, name: s.target?.name ?? "" } } : {}) }, now: Date.now(), clock: "epoch-ms" as const };
+  }
+
+  // ---- what he says ---------------------------------------------------------------------------------------------------------
+
+  /** A sentence, with when it was said. Also a moment after the end: to understand it takes time. */
+  addNote(p: { recording?: unknown; from?: unknown; to?: unknown; text?: unknown }) {
+    const rec = this.live?.rec ?? (this.late && this.late.until > Date.now() ? this.late.rec : null), from = Number(p.from), to = Number(p.to), text = String(p.text ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+    if (!rec || p.recording !== undefined && p.recording !== rec.id) throw fail("NOT_RECORDING", "this is not recorded now");
+    if (!text || !(from > 0) || !(to >= from)) throw fail("INVALID_ARGUMENT", "from, to (milliseconds since 1970) and text are needed");
+    // Said before, after, or while nothing was to be recorded: perhaps a password read aloud.
+    if (from < rec.startedAt - NEAR_MS || rec.endedAt && from > rec.endedAt || rec.pauses.some(x => from < (x.to ?? Infinity) && to > x.from)) return { kept: false as const };
+    const note: Note = { id: `n${1 + Math.max(0, ...rec.notes.map(n => Number(n.id.slice(1))))}`, from, to, text };
+    if (rec.notes.length < 2000) rec.notes.push(note);
+    rec.notes.sort((a, b) => a.from - b.from);
+    join(rec.notes, rec.steps);
+    this.keep(rec);
+    this.told();
+    return { kept: true as const, id: note.id, step: note.step ?? null };
+  }
+  /** He says where a sentence belongs, or what it is, or that it goes. */
+  setNote(id: unknown, note: unknown, p: { step?: unknown; text?: unknown; remove?: unknown }) {
+    return this.edit(id, rec => {
+      const n = rec.notes.find(x => x.id === note);
+      if (!n) throw fail("NOT_FOUND", "no such sentence");
+      if (p.remove === true) { rec.notes = rec.notes.filter(x => x !== n); return; }
+      if (typeof p.text === "string" && p.text.trim()) n.text = p.text.trim().slice(0, 2000);
+      if (p.step === null) { n.chosen = true; delete n.step; }
+      else if (p.step !== undefined) { if (!rec.steps.some(s => s.id === p.step)) throw fail("NOT_FOUND", "no such step"); n.chosen = true; n.step = String(p.step); }
+    });
+  }
+
+  // ---- tabs and frames ------------------------------------------------------------------------------------------------------
+
+  private follow(id: string, opened: Tab["opened"]): Tab {
+    const live = this.live!, old = live.tabs.get(id);
+    if (old) return old;
+    const frames = new Frames(live.w, id, BAR), t: Tab = { id, key: null, frames, kinds: new Map(), marks: new Map(), shots: [], asked: 0, since: Date.now(), opened, index: -1, shown: false, ready: Promise.resolve() };
+    live.tabs.set(id, t);
+    frames.onSay = (f, payload) => { if (this.live === live && live.tabs.get(id) === t) this.said(live, t, f, payload); };
+    frames.onFrame = f => { t.kinds.delete(f.id); t.marks.delete(f.id); if (f.id === id) void this.bar(live, t).then(() => { for (const x of frames.all.values()) void this.listen(live, t, x); }); else void this.listen(live, t, f); };
+    frames.onEvent = e => { if (this.live === live) this.event(live, t, e); };
+    t.ready = frames.open().then(async () => {
+      await this.bar(live, t);
+      await Promise.all([...frames.all.values()].map(f => this.listen(live, t, f)));
+      await frames.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: EDGE, maxHeight: EDGE, everyNthFrame: 1 }).catch(() => undefined);
+      void this.placed(t);
+    });
+    t.ready.catch(() => { if (live.tabs.get(id) === t) live.tabs.delete(id); });
+    return t;
+  }
+  private keyOf(t: Tab): string {
+    const live = this.live!;
+    if (!t.key) { t.key = `t${live.rec.tabs.length + 1}`; live.rec.tabs.push({ key: t.key, url: t.kinds.size ? "" : safeUrl(live.w.tabs.get(t.id)?.url ?? ""), opened: t.opened }); }
+    return t.key;
+  }
+  private listen(live: Live, t: Tab, f: Frame) { return t.frames.track(f, "record", t.shown && !live.byUser && !live.ended && !control.isHidden(live.w.id, t.id)).catch(() => undefined); }
+  private async placed(t: Tab) { const h = await t.frames.send<{ currentIndex: number }>("Page.getNavigationHistory").catch(() => null); const was = t.index; if (h) t.index = h.currentIndex; return h ? h.currentIndex - was : 0; }
+
+  /** A tab came. */
+  tab(w: BrowserWindow, id: string) {
+    const live = this.live;
+    if (!live || live.w !== w || live.tabs.has(id)) return;
+    const s = live.rec.steps.at(-1), now = Date.now(), byPage = s && now - s.to < 5000 && s.do.tool === "act" && s.tab !== undefined && !w.isNew(id);
+    const t = this.follow(id, byPage ? "step" : "user");
+    if (byPage && !s.opens) s.opens = this.keyOf(t);
+    else if (!byPage && !live.byUser) this.add(live, t, { from: now, to: now, do: { tool: "tab", action: "new" } }, [], false);
+    void t.ready.then(() => this.show()).catch(() => undefined);
+  }
+  /** Tabs went, or another one is in front. */
+  tabs(w: BrowserWindow) {
+    const live = this.live;
+    if (!live || live.w !== w) return;
+    for (const [id, t] of live.tabs) if (!w.tabs.has(id)) {
+      const s = live.rec.steps.at(-1), now = Date.now();
+      // A page that closes itself was asked to by what he did in it.
+      if (t.key && !live.byUser && !(s && s.tab === t.key && now - s.to < 1500)) this.add(live, t, { from: now, to: now, do: { tool: "tab", action: "close" } }, [], false);
+      live.tabs.delete(id);
+      void t.frames.close();
+    }
+    const front = w.activeTarget;
+    if (front && live.tabs.has(front) && front !== live.front) { live.front = front; this.pausedFor(live, this.why(live)); }
+  }
+  /** He hides a tab from agents, or shows it again: hidden, nothing of it is recorded. */
+  async hidden(w: BrowserWindow) { if (this.live?.w === w) await this.switch(); }
+
+  private why(live: Live, t = live.tabs.get(live.front)): Why | null {
+    if (live.byUser) return "you";
+    if (!t) return null;
+    if (control.isHidden(live.w.id, t.id)) return "hidden";
+    for (const [f, kind] of t.kinds) if (t.frames.all.has(f)) return kind;
+    return null;
+  }
+  private pausedFor(live: Live, why: Why | null) {
+    const open = live.rec.pauses.at(-1), now = Date.now();
+    if (open && open.to === undefined) { if (open.why === why) return; open.to = now; }
+    if (why) live.rec.pauses.push({ from: now, why } satisfies Pause);
+  }
+  private async switch() {
+    const live = this.live;
+    if (!live) return;
+    this.pausedFor(live, this.why(live));
+    await this.show();
+    await Promise.all([...live.tabs.values()].flatMap(t => [...t.frames.all.values()].map(f => this.listen(live, t, f))));
+    this.keep(live.rec);
+    this.told();
+  }
+
+  private async show() { const live = this.live; if (live) await Promise.all([...live.tabs.values()].map(t => this.bar(live, t))); }
+  private async bar(live: Live, t: Tab) {
+    const top = t.frames.top, L = WORDS[live.lang];
+    if (!top || live.ended) return;
+    const why = this.why(live, t), n = live.rec.steps.length, s = live.rec.steps.at(-1), name = s ? s.target?.name || s.target?.near || (s.do.tool === "navigate" ? s.do.url ?? "" : "") : "", button = (what: "pause" | "resume" | "undo" | "stop") => ({ do: what, text: L[what][0], title: L[what][1] });
+    const state: BarState = { state: why ? "paused" : "recording", words: why ? L[why] : L.recording, more: why && why !== "you" ? "" : s ? (s.weak ? L.weak(n) : L.step(n, name.length > 40 ? `${name.slice(0, 39)}…` : name)) : why ? "" : L.none,
+      buttons: [...(why === "you" ? [button("resume")] : [button("pause")]), ...(n ? [button("undo")] : []), button("stop")], until: Date.now() + SHOWN_MS };
+    const r = await t.frames.run<{ seen: boolean } | null>(top, `(${BAR})?.show(${JSON.stringify(state)}) ?? null`).catch(() => null);
+    const shown = !!r;
+    if (shown !== t.shown) { t.shown = shown; await Promise.all([...t.frames.all.values()].map(f => this.listen(live, t, f))); }
+  }
+
+  // ---- what happens ---------------------------------------------------------------------------------------------------------
+
+  private said(live: Live, t: Tab, f: Frame, payload: string) {
+    let m: Told | { t: "bar"; do: string };
+    try { m = JSON.parse(payload); } catch { return; }
+    if (m.t === "bar") {
+      if (f.id !== t.id) return;
+      const what = { pause: () => this.pause(), resume: () => this.resume(), undo: () => this.undo(), stop: () => this.stop() }[m.do];
+      void what?.().catch(() => undefined);
+      return;
+    }
+    if (m.t === "kind") {
+      if (m.kind) t.kinds.set(f.id, m.kind); else t.kinds.delete(f.id);
+      this.pausedFor(live, this.why(live));
+      void this.bar(live, t);
+      return;
+    }
+    if (m.t === "marks") { t.marks.set(f.id, { marks: m.marks, secret: m.secret }); return; }
+    if (live.byUser || this.why(live, t)) return;
+    const id = m.t === "user" ? "" : `${f.id} ${m.id}`;
+    if (m.t === "more") {
+      const s = live.rec.steps.find(s => s.id === live.ids.get(id));
+      if (!s) return;
+      s.to = Math.max(s.to, m.to);
+      if (m.do) s.do = m.do;
+      this.keep(live.rec);
+      return;
+    }
+    if (m.t !== "step") return;
+    if (live.front !== t.id) live.front = t.id;
+    if (m.drop) { const s = live.ids.get(`${f.id} ${m.drop}`); if (s && live.rec.steps.at(-1)?.id === s) this.remove(live.rec, s); }
+    t.marks.set(f.id, { marks: m.marks, secret: m.secret });
+    const step = this.add(live, t, { from: m.from, to: m.to, do: m.do, ...(f.name.length ? { frame: f.name } : {}), ...(m.target ? { target: m.target } : {}), ...(m.makes ? { makes: m.makes } : {}), ...(m.risk ? { risk: m.risk } : {}), ...(m.weak ? { weak: m.weak } : {}) }, [...t.marks].flatMap(([id, x]) => t.frames.all.has(id) ? x.marks : []), [...t.marks.values()].some(x => x.secret));
+    if (step) { live.ids.set(id, step.id); this.picture(live, t, f, step, m.box); }
+  }
+
+  private add(live: Live, t: Tab, s: Omit<Step, "id" | "tab">, before: Mark[], secret: boolean): Step | null {
+    this.close(live);
+    if (live.skip !== null && s.from >= live.skip - NEAR_MS && s.from <= live.skip + NEAR_MS) { live.skip = null; return null; }
+    if (live.rec.steps.length >= MOST_STEPS) return null;
+    const step: Step = { id: `s${++live.count}`, tab: this.keyOf(t), ...s, ...(secret ? { noPicture: "secret" as const } : {}) };
+    live.rec.steps.push(step);
+    // In order of when they happened: what a frame says may come a little later than another's.
+    live.rec.steps.sort((a, b) => a.from - b.from);
+    live.open = { step, tab: t, before, url: live.w.tabs.get(t.id)?.url ?? "" };
+    join(live.rec.notes, live.rec.steps);
+    this.keep(live.rec);
+    void this.show();
+    this.told();
+    return step;
+  }
+  /** The next one begins: what the last one changed is known now. */
+  private close(live: Live) {
+    const o = live.open;
+    live.open = null;
+    if (!o || !live.rec.steps.includes(o.step)) return;
+    const to = o.step.opens ? [...live.tabs.values()].find(t => t.key === o.step.opens) ?? o.tab : o.tab, info = live.w.tabs.get(to.id);
+    if (this.why(live, to) && this.why(live, to) !== "you") return;
+    const now = [...to.marks].flatMap(([id, x]) => to.frames.all.has(id) ? x.marks : []), marks = changed(o.before, now), gone = to === o.tab ? changed(now, o.before, 40).filter(m => m.kind === "dialog").slice(0, 2) : [], url = info && info.url !== o.url ? safeUrl(info.url) : "";
+    if (marks.length || gone.length || url) o.step.after = { ...(url ? { url, ...(info!.title && !info!.url.includes(info!.title) ? { title: info!.title.slice(0, 160) } : {}) } : {}), marks, ...(gone.length ? { gone } : {}) };
+  }
+
+  private event(live: Live, t: Tab, e: { method: string; params: any; sessionId?: string }) {
+    const p = e.params;
+    if (e.sessionId !== t.frames.session) return;
+    if (e.method === "Page.screencastFrame") {
+      t.shots.push({ data: p.data, at: Math.round((p.metadata?.timestamp ?? Date.now() / 1000) * 1000) });
+      if (t.shots.length > 4) t.shots.shift();
+      setTimeout(() => void t.frames.send("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => undefined), SHOT_MS).unref?.();
+      return;
+    }
+    if (p?.frameId !== t.id && p?.frame?.id !== t.id) return;
+    switch (e.method) {
+      case "Page.frameRequestedNavigation": t.asked = Date.now(); break;
+      case "Page.frameStartedNavigating": {
+        const past = String(p.navigationType).startsWith("history"), s = live.rec.steps.at(-1), now = Date.now(), url = safeUrl(String(p.url ?? ""));
+        const byPage = now - t.asked < 10_000 || t.opened === "step" && now - t.since < 4000 || past && s?.tab === t.key && now - s!.to < 1500 || p.navigationType === "sameDocument";
+        t.asked = 0;
+        if (byPage || live.byUser || !/^https?:/.test(url) || control.isHidden(live.w.id, t.id)) break;
+        // He opened it himself: an address, a bookmark, back, again.
+        const step = this.add(live, t, { from: now, to: now, do: past ? { tool: "navigate", action: "back" } : p.navigationType === "reload" ? { tool: "navigate", action: "reload" } : { tool: "navigate", url } }, [], false);
+        if (past && step) setTimeout(() => void this.placed(t).then(by => { if (by > 0) step.do = { tool: "navigate", action: "forward" }; }), 400).unref?.();
+        break;
+      }
+      case "Page.frameNavigated": t.shots = []; setTimeout(() => void this.placed(t), 600).unref?.(); break;
+    }
+  }
+  download(w: BrowserWindow, d: Download, frame: string | null) {
+    const live = this.live, s = live?.w === w ? live.rec.steps.at(-1) : null;
+    if (!live || !s || frame === null || live.byUser || Date.now() - s.to > 15_000) return;
+    s.download = String(d.suggestedFilename).slice(0, 200);
+    this.keep(live.rec);
+  }
+
+  /** How the page looked right before: from what the browser showed anyway, so nothing flickers. */
+  private picture(live: Live, t: Tab, f: Frame, step: Step, box?: [number, number, number, number]) {
+    if (step.noPicture) return;
+    const shot = t.shots.filter(s => s.at <= step.from + 30).at(-1) ?? t.shots[0];
+    if (!shot) { step.noPicture = "none"; return; }
+    const file = `${step.id}.jpg`;
+    try { fs.writeFileSync(path.join(this.folder(live.rec.id), file), Buffer.from(shot.data, "base64"), { mode: 0o600 }); } catch { step.noPicture = "none"; return; }
+    step.picture = { file };
+    if (box) void (async () => {
+      const [at, view] = await Promise.all([t.frames.corner(f), t.frames.run<[number, number]>(t.frames.top!, "[innerWidth, innerHeight]")]);
+      if (at && step.picture) step.picture.box = [(at.x + box[0]) / view[0], (at.y + box[1]) / view[1], box[2] / view[0], box[3] / view[1]].map(n => Math.round(n * 1000) / 1000) as [number, number, number, number];
+      this.keep(live.rec);
+    })().catch(() => undefined);
+  }
+
+  // ---- kept -----------------------------------------------------------------------------------------------------------------
+
+  private remove(rec: Recording, id: string) {
+    const s = rec.steps.find(x => x.id === id);
+    if (!s) return;
+    rec.steps = rec.steps.filter(x => x !== s);
+    if (s.picture) fs.rmSync(path.join(this.folder(rec.id), s.picture.file), { force: true });
+    if (this.live?.open?.step === s) this.live.open = null;
+    join(rec.notes, rec.steps);
+    this.keep(rec);
+  }
+  private keep(rec: Recording) {
+    const live = this.live;
+    if (live?.rec !== rec) { this.write(rec); return; }
+    live.writing ??= setTimeout(() => { live.writing = null; this.write(rec); }, 300);
+  }
+  private write(rec: Recording) {
+    const file = path.join(this.folder(rec.id), "recording.json"), tmp = `${file}.tmp`;
+    if (!fs.existsSync(path.dirname(file))) return;
+    fs.writeFileSync(tmp, JSON.stringify(rec, null, 1), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
+  private read(id: unknown): Recording {
+    for (const x of [this.live, this.late]) if (x && x.rec.id === id) return x.rec;
+    try { return JSON.parse(fs.readFileSync(path.join(this.folder(id), "recording.json"), "utf8")); } catch { throw fail("NO_RECORDING", "no such recording"); }
+  }
+  private edit(id: unknown, fn: (rec: Recording) => void): Derived { const rec = this.read(id); fn(rec); this.keep(rec); return derive(rec); }
+
+  list() {
+    let ids: string[] = [];
+    try { ids = fs.readdirSync(this.dir); } catch { /* none yet */ }
+    return ids.flatMap(id => { try { const r = this.read(id); return [{ id: r.id, title: r.title, identity: r.identity, startedAt: r.startedAt, endedAt: r.endedAt ?? null, steps: r.steps.length, site: r.tabs[0]?.url ? new URL(r.tabs[0].url).host : "" }]; } catch { return []; } }).sort((a, b) => b.startedAt - a.startedAt);
+  }
+  get(id: unknown): Derived { return derive(this.read(id)); }
+  picturesOf(id: unknown, step: unknown): Buffer | null { const s = this.read(id).steps.find(x => x.id === step); return s?.picture ? fs.readFileSync(path.join(this.folder(id), path.basename(s.picture.file))) : null; }
+  removeStep(id: unknown, step: unknown) { return this.edit(id, rec => this.remove(rec, String(step))); }
+  rename(id: unknown, title: unknown) { return this.edit(id, rec => { rec.title = String(title ?? "").replace(/\s+/g, " ").trim().slice(0, 120); }); }
+  delete(id: unknown) {
+    if (this.live?.rec.id === id) throw fail("RECORDING", "end the recording first");
+    fs.rmSync(this.folder(id), { recursive: true, force: true });
+    if (this.late?.rec.id === id) this.late = null;
+    return { deleted: true };
+  }
+  get root() { return this.dir; }
+  /** PKM ended in the middle of one: it is kept as far as it came. */
+  sweep() { for (const { id, endedAt } of this.list()) if (endedAt === null) { const r = this.read(id); r.endedAt = r.steps.at(-1)?.to ?? r.startedAt; r.ended = "PKM ended"; this.write(r); } }
+
+  private note(op: string, detail: unknown, live = this.live!) { this.host.audit({ actor: "user:local", op, identity: live.w.identity.id, window: live.w.id, outcome: "done", detail }); }
+  private told() { const s = this.status().recording; void this.host.ctx().publish("realbrowser.record.changed", s ? { id: s.id, state: s.state, steps: s.steps } : { id: null, state: "none", steps: 0 }, { durable: false }).catch(() => undefined); }
+}

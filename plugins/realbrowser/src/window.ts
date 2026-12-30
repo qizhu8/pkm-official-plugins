@@ -560,8 +560,12 @@ export class BrowserWindow {
     for (const t of r?.targetInfos ?? []) if (this.tabs.has(t.targetId)) this.tabInfo(t);
   }
 
+  /** Connections of frames.ts: what they say is not about a tab of ours. */
+  readonly foreign = new Set<string>();
+  /** A tab is there and can be worked with. */
+  onTab: ((tab: string) => void) | null = null;
   private onEvent(e: CdpEvent) {
-    if (this.label.frame?.event(e)) return;
+    if (e.sessionId && this.foreign.has(e.sessionId) || this.label.frame?.event(e)) return;
     // Target events of a tab's session are about its frames and workers, which wait for us: never drop them.
     const page = e.method.startsWith("Target.") ? null : this.pageOf(e.sessionId);
     if (page) { this.onPageEvent(e, page); return; }
@@ -632,7 +636,7 @@ export class BrowserWindow {
       // (Chrome holds a page that window.open opened, and the page that opened it, even when it says that it does not.)
     } finally { if (waitingForDebugger || type === "page" && targetInfo.openerId) work.push(send("Runtime.runIfWaitingForDebugger")); }
     await Promise.all(work);
-    if (type === "page") void this.label.changed();
+    if (type === "page") { void this.label.changed(); this.onTab?.(targetInfo.targetId); }
   }
 
   /** Per-site microphone/camera choices of the identity, as browser permission overrides. */
@@ -797,6 +801,8 @@ export class BrowserWindow {
   }
   onHidden: (() => void) | null = null;
   /** The tab is (not) for agents. Only the plugin calls this, for the user. */
+  /** Opened by the user himself or by PKM, not by a page. */
+  isNew(tab: string) { const t = this.tabs.get(tab); return !!t && newTabPage(t.url); }
   hide(tab: string, on: boolean) { if (this.tabs.has(tab) && control.hide(this.id, tab, on)) this.onHidden?.(); }
 
   /** A tab is gone (closed by us, the page or the browser): remember it for "reopen closed tab". */
