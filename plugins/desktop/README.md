@@ -427,6 +427,7 @@ of the program is written beside it, and a newer one (first two numbers) makes i
 gave as the check, and every number and quoted text of the task must be in a part. Why a check said no decides what follows: something in between is closed when it only tells something; your hand is waited for;
 a control that is gone is looked for again, and the manual is corrected; else once more, then another way. What a part did is undone exactly before the next try. The same words a second time need no model.
 
+- `src/his.ts`: his own Actions and Recipes that fit (`automations.find`, asked for each part of the sentence) are offered to the model first and run by *Automation* under one key. Those that need his permission first, or the desktop, are left out.
 - `src/made.ts`: a proven function is an Action by itself. Inputs: places, texts, another control of the same kind. It is not in *Automation*; its runs are counted beside the function.
 - `src/trail.ts` and `src/bar.ts`: the list of steps in the bar and on the page. It is written by the code that runs a step: an Action needs the id of its run, a step from a manual the function; else it is *Worked out*.
 - `tests/loop-real.mjs`: random tasks with faults put in, on the fake Paint and Notepad with a real model, beside `desktop_task`; judged from the program, stopped by its credits.

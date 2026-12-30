@@ -2,7 +2,7 @@
 // program itself (its paper, its text), never from what the task says.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { forgotten, promised } from "../dist/index.js";
+import { clauses, forgotten, promised } from "../dist/index.js";
 import { setup, skip } from "./support/session.mjs";
 
 const USER = { actor: "user:local", userAction: true }, say = functions => ({ text: JSON.stringify({ about: "A program to draw.", functions }) });
@@ -14,9 +14,9 @@ const MANUAL = m => { const k = n => key(m, n); return say([
 const red = (k, name, a, b) => ({ name, use: ["colour/draw-in-red"], area: "Colour", steps: [{ press: k("Pencil") }, { press: k("Red") }, drag(a, b)], check: { ink: "line", colour: "red" } });
 const TWO = m => { const k = n => key(m, n); return say([red(k, "Draw the upper line", [.1, .2], [.7, .2]), red(k, "Draw the lower line", [.1, .7], [.7, .7])]); };
 
-async function learned(t, script, { credits = 20, lang, usage, scene = {}, first: plans = MANUAL, goal = "two red lines", change, during } = {}) {
+async function learned(t, script, { credits = 20, lang, usage, stubs, scene = {}, first: plans = MANUAL, goal = "two red lines", change, during } = {}) {
   let first = true;
-  const env = await setup(t, [m => first ? (first = false, plans(m)) : assert.fail(), ...script], { usage, lang }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+  const env = await setup(t, [m => first ? (first = false, plans(m)) : assert.fail(), ...script], { usage, lang, ...(stubs ? { stubs } : {}) }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   await call("learn.start", { app: "Paint", limit: 1 });
   await env.helper().request("sim.scene", { show: "basics", ...scene });
   await env.click("grant", "allow");
@@ -138,6 +138,7 @@ test("what a part says it does is what is checked, and what the task names must 
   assert.deepEqual(forgotten(g, [part([{ drag: [[.2, .92], [.045, .07]] }])]), []);
   assert.deepEqual(forgotten(g, [part([{ drag: [[.2, .85], [.045, .07]] }])]), ["92"]);
   assert.deepEqual(forgotten("Write “Room 214, second floor” and then “8:42”", [part([{ type: "Room 214, second floor\n8:42" }])]), []);
+  assert.deepEqual([clauses("back up this folder, then draw a line"), clauses("先备份文件夹，然后画一条线")], [["back up this folder, then draw a line", "back up this folder", "draw a line"], ["先备份文件夹，然后画一条线", "先备份文件夹", "画一条线"]]);
   assert.deepEqual(forgotten("写“你好，世界”", [part([{ type: "你好世界" }])]), ["你好，世界"]);
 });
 test("a colour that was left from before is no success; a number that was changed is asked for again", { skip, timeout: 90_000 }, async t => {
@@ -154,5 +155,29 @@ test("Paint of Windows 11: a shape in the wrong colour is taken back wholly befo
   assert.equal(e.r.state, "done", e.r.result?.summary);
   assert.deepEqual([...new Set(await e.ink([[.4, .2], [.4, .7], [.2, .45], [.6, .45]]))], ["63,72,204"]);
   assert.ok(!JSON.parse((await e.call("loop.copy")).text).some(l => l.what === "could not be taken back"));
+});
+
+const automation = (end, calls = []) => ({ "pkm.workflows": {
+  "automations.find": ({ task }) => { calls.push(["find", task]); return { found: [{ name: "save_backup", when: "Copies the folder first.", inputs: { folder: "text" }, state: "ready" }, { name: "draw_it", when: "Draws.", inputs: {}, state: "ready" }, { name: "send_all", when: "Sends.", inputs: {}, state: "waits until the user allows it once" }] }; },
+  "automations.cards": ({ names }) => ({ cards: names.map(name => ({ name, kind: name === "save_backup" ? "recipe" : "action", card: { title: { en: name === "save_backup" ? "Back up a folder" : name }, ...(name === "draw_it" ? { use: "pkm.desktop/run_stretch" } : {}) } })) }),
+  "automations.call": p => { calls.push(["call", p]); return { status: "waiting", run: "run_7", waiting: { for: "user", what: "Allow it?" } }; },
+  "automations.wait": () => end } });
+const OWN = m => parts([{ name: "Back up first", run: "save_backup", with: { folder: "Pictures" } }, ACTION([[.1, .2], [.7, .2]])]);
+test("his own Recipe comes first: Automation runs it, once, and the list names it with its run; what is not ready or needs the desktop is not offered", { skip, timeout: 90_000 }, async t => {
+  const calls = [], e = await learned(t, [m => { const q = JSON.stringify(m); assert.match(q, /save_backup \(recipe\): Copies the folder first/); assert.ok(!/draw_it|send_all/.test(q)); return OWN(m); }, () => assert.fail("no other question")], { goal: "back up Pictures, then one red line", stubs: automation({ status: "done", run: "run_7", summary: "12 files copied" }, calls) });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual(e.steps.map(s => [s.how, s.name, s.state]), [["recipe", "Back up a folder", "done"], ["action", "Draw in red", "done"]]);
+  assert.deepEqual([e.steps[0].run, e.steps[0].saw, e.steps[0].turns], ["run_7", "12 files copied", ["", "waits for your answer in PKM: Allow it?"].filter(Boolean)]);
+  const [call, ...more] = calls.filter(c => c[0] === "call");
+  assert.deepEqual([more.length, call[1].name, call[1].inputs, call[1].key.startsWith("desktop:")], [0, "save_backup", { folder: "Pictures" }, true]);
+  assert.match(e.r.how, /^2 steps: 1 Action, 1 Recipe/);
+});
+test("his own Recipe that fails is not tried again: he is asked", { skip, timeout: 90_000 }, async t => {
+  const calls = [], e = await learned(t, [OWN, () => assert.fail("no other question")], { goal: "back up Pictures, then one red line", stubs: automation({ status: "failed", run: "run_7", failed: { message: "the disk is full" } }, calls), during: async ({ call, taskId, task }) => {
+    let asks; while (!(asks = (await task(taskId)).trail?.asks)) await new Promise(r => setTimeout(r, 30));
+    assert.match(asks.text, /the disk is full/);
+    await call("trail.answer", { taskId, ask: asks.id, button: "skip" });
+  } });
+  assert.deepEqual([e.r.state, e.steps.map(s => s.state), calls.filter(c => c[0] === "call").length], ["failed", ["failed", "done"], 1]);
 });
 });

@@ -13,6 +13,7 @@ import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
 import { follows, forgotten, measured, promised, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
+import { fitting, runHis, type HisRun } from "./his.js";
 import { ran } from "./made.js";
 import { change1, type Fn, learn, type Manual, manual, prove, setData } from "./store.js";
 import { fill, words, type Lang } from "./text.js";
@@ -84,7 +85,8 @@ export class Loop {
         this.note("gone", { part: part.plan.name });
         if (await this.part(part, ids[i]) !== "done") { done--; left.push(part.plan.name); }
       }
-      if (!left.length && !this.missed.length) await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: this.did } });
+      // With one of his own in it the same words may mean something new the next time.
+      if (!left.length && !this.missed.length && !parts.some(p => p.his)) await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: this.did } });
       const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
     } catch (error) {
@@ -115,24 +117,27 @@ export class Loop {
   private async parts(): Promise<Part[]> {
     const before = (this.m.data.tasks as Record<string, Part[]> | undefined)?.[this.key()];
     if (before?.length) { this.note("as before"); return structuredClone(before); }
+    const his = await fitting(this.ctx, this.o.goal);
+    if (his.length) this.note("his own", { names: his.map(h => h.name) });
     let missed: string[] = [];
-    const ask = () => this.think(splitQuestion(this.o.goal, missed, this.m, this.stage.things, this.paper, words(this.lang).loop.language, { gone: this.gone, fresh: this.gone.length ? this.stage.things.filter(t => !(this.m.data.elements as Thing[]).some(e => e.k === t.k)).slice(0, 30) : [] }), 4000);
-    let r = readParts(await ask(), this.m);
-    if (!r.parts.length && !r.cannot.length || r.odd.length) { this.note("odd", { odd: r.odd }); r = readParts(await ask(), this.m); }
+    const ask = () => this.think(splitQuestion(this.o.goal, missed, his, this.m, this.stage.things, this.paper, words(this.lang).loop.language, { gone: this.gone, fresh: this.gone.length ? this.stage.things.filter(t => !(this.m.data.elements as Thing[]).some(e => e.k === t.k)).slice(0, 30) : [] }), 4000);
+    let r = readParts(await ask(), this.m, his);
+    if (!r.parts.length && !r.cannot.length || r.odd.length) { this.note("odd", { odd: r.odd }); r = readParts(await ask(), this.m, his); }
     // Not known is not the same as not there: looked at once, with what its buttons open.
-    if (r.cannot.length && await this.survey(r.look.slice(0, 4))) { this.note("looked again", { cannot: r.cannot }); r = readParts(await ask(), this.m); }
+    if (r.cannot.length && await this.survey(r.look.slice(0, 4))) { this.note("looked again", { cannot: r.cannot }); r = readParts(await ask(), this.m, his); }
     // Whether it is this task at all: a program compares the numbers and words.
     missed = forgotten(this.o.goal, r.parts);
-    if (missed.length && !r.cannot.length) { this.note("left out", { missed }); const other = readParts(await ask(), this.m), still = forgotten(this.o.goal, other.parts); if (other.parts.length && !other.odd.length && !other.cannot.length && still.length <= missed.length) [r, missed] = [other, still]; }
+    if (missed.length && !r.cannot.length) { this.note("left out", { missed }); const other = readParts(await ask(), this.m, his), still = forgotten(this.o.goal, other.parts); if (other.parts.length && !other.odd.length && !other.cannot.length && still.length <= missed.length) [r, missed] = [other, still]; }
     this.missed = missed;
     if (r.cannot.length) throw new Error(fill(this.w.cannot, { what: r.cannot.join(", ") }));
     if (!r.parts.length || r.odd.length) throw new Error(this.w.noPlan);
     return r.parts;
   }
   /** Which way it is, from what it presses; never from what the model says. */
-  private how(part: Part, run?: string): { how: "action" | "manual" | "shown" | "hand"; run?: string; name?: string; ref?: { app: string; function: string }; why?: string } {
+  private how(part: Part, run?: string): { how: "action" | "recipe" | "manual" | "shown" | "hand"; run?: string; name?: string; ref?: { app?: string; function?: string; automation?: string }; why?: string } {
+    if (part.his) return { how: part.his.kind, name: part.his.title, ref: { automation: part.his.name }, ...(run ? { run } : {}) };
     const does = part.way ? this.m.functions.find(x => x.does?.some(w => w.name === part.way)) : undefined;
-    if (does) return { how: "action", name: this.nameOf(does), ref: { automation: part.way!, app: this.m.app, function: does.id } as never, ...(run ? { run } : {}) };
+    if (does) return { how: "action", name: this.nameOf(does), ref: { automation: part.way!, app: this.m.app, function: does.id }, ...(run ? { run } : {}) };
     const fns = follows(part, this.m), f = fns[0];
     return f ? { how: f.by === "you" ? "shown" : "manual", name: `${this.title} › ${fns.map(x => this.nameOf(x)).join(" + ")}`, ref: { app: this.m.app, function: f.id } } : { how: "hand", why: this.w.notKnown };
   }
@@ -144,6 +149,7 @@ export class Loop {
 
   private async part(part: Part, id: string): Promise<"done" | "left" | "stop"> {
     const { trail } = this.task, nano = this.spent;
+    if (part.his) return this.runHis(part, id);
     const run = this.runs = randomUUID(), at = Date.now();
     trail.begin({ words: part.plan.name, ...this.how(part, run) }, id);
     const failed: Array<{ plan: Plan; tried: Tried }> = [];
@@ -191,10 +197,24 @@ export class Loop {
     return "done";
   }
   private async still(part: Part): Promise<boolean> {
-    if (!("ink" in part.plan.check || "text" in part.plan.check)) return true;
+    if (part.his || !("ink" in part.plan.check || "text" in part.plan.check)) return true;
     const r = await this.stage.is({ ...part.plan, steps: part.aim.length ? part.aim : part.plan.steps }, { texts: [] }), m = r.measured as { on?: number; of?: number } | undefined;
     // Other parts lie beside it now: only its own places count.
     return r.yes || !!m?.of && (m.on ?? 0) >= m.of * .8;
+  }
+  /** One of his own: Automation runs, checks and records it. It is never tried twice by itself; it may have changed something. */
+  private async runHis(part: Part, id: string): Promise<"done" | "left" | "stop"> {
+    const { trail } = this.task, h = part.his!;
+    let told = "";
+    trail.begin({ words: part.plan.name, how: "hand" }, id);
+    const r = await runHis(this.ctx, h.name, h.with, `desktop:${this.task.id}:${id}`, run => trail.turn(id, "", this.how(part, run)), what => { if (what && what !== told) trail.turn(id, fill(this.w.inPkm, { what: told = what })); }, () => this.task.final, this.from + this.o.limits.minutes * 60_000)
+      .catch((error): HisRun => ({ status: "failed", failed: { message: clean((error as Error).message, 200) } }));
+    this.note("his", { name: h.name, with: h.with, status: r.status, run: r.run, summary: r.summary, failed: r.failed });
+    if (this.task.final) return "stop";
+    if (r.status === "done") { trail.end(id, { state: "done", saw: clean(r.summary, 160) }); return "done"; }
+    const why = clean(r.failed?.message ?? r.summary ?? r.status, 160), answer = await trail.ask(fill(this.w.stuck, { what: part.plan.name, saw: why }), [{ id: "skip", label: this.w.skip, main: true }, { id: "stop", label: this.w.stop }]);
+    trail.end(id, { state: "failed", why });
+    return answer === "skip" ? "left" : "stop";
   }
   /** How well an Action does, from its runs: the better one comes first the next time. */
   private async ran(part: Part, ok: boolean, ms: number) { const f = this.m.functions.find(x => x.does?.some(w => w.name === part.way)); if (f) this.m = await change1(this.ctx, this.o.app, f.id, f => { f.does = ran(f.does ?? [], part.way!, ok, ms); }); }

@@ -1181,6 +1181,7 @@ export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
 export { forgotten, promised } from "./split.js";
+export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
 export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
