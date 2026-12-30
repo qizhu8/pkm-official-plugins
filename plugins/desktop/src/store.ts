@@ -17,7 +17,8 @@ import * as pkm from "./store-pkm.js";
 
 /** Loses data, cannot be undone, costs money, asks something, sends data out. */
 export type Danger = "loses" | "final" | "costs" | "asks" | "sends";
-export interface Caution { kind?: Danger; text: string }
+/** `area`: of a whole area of the program. */
+export interface Caution { kind?: Danger; text: string; by?: By; area?: string }
 /** `new`: only the name is known. `partly`: from help, a model, or tried without proof. `proven`: a program read the result back. `absent`: looked for, not there. */
 export type State = "new" | "partly" | "proven" | "absent";
 export type By = "pkm" | "you" | "together";
@@ -30,6 +31,7 @@ export interface Fn {
   /** What a program needs to do it again: element signs, places, checks. Never given to a model as it is, never shared. */
   machine?: unknown; tasks?: string[]; does?: Way[];
   /** Other ids it was learned under; the Library had it at another place. */ also?: string[];
+  /** The functions it is made of (ids), or only names. */ parts?: string[];
 }
 export interface Manual { app: string; name: string; match: string[]; version?: string; at: number; about: string; cautions: Caution[]; functions: Fn[]; data: Record<string, unknown> }
 
@@ -175,7 +177,20 @@ async function tidyHere(ctx: PluginContext): Promise<void> {
     await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
   }
 }
+/** What it is called when he chose it, and by what it is found. */
+export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match])]; });
 export const setData = (ctx: PluginContext, app: string, data: Record<string, unknown>) => change(ctx, app, m => { m.data = { ...m.data, ...data }; });
+
+/** The user adds, changes or takes away a caution: of a function, of an area, or of the whole program. `was`: the text that stands there. */
+export const careIs = (ctx: PluginContext, app: string, at: { fn?: string; area?: string }, was: string | null, now: { kind?: Danger; text: string } | null) => change(ctx, app, m => {
+  const f = at.fn ? m.functions.find(x => x.id === at.fn) : null;
+  if (at.fn && !f) throw new Error(`no function ${at.fn}`);
+  const list = (f ?? m).cautions, i = was === null ? -1 : list.findIndex(c => c.text === was && (f || (c.area ?? "") === (at.area ?? "")));
+  if (was !== null && i < 0) throw new Error("this caution is no longer there");
+  const next: Caution[] = now ? [{ text: clean(now.text, 300), by: "you", ...(now.kind ? { kind: now.kind } : {}), ...(at.area && !f ? { area: at.area } : {}) }] : [];
+  if (now && !next[0].text) throw new Error("what is to be careful about?");
+  if (i < 0) list.push(...next); else list.splice(i, 1, ...next);
+});
 
 /** What the last look found: every control with a name, by the group or the menu it stands in. Read by a program, so where it is needs no other proof. */
 export interface Seen { role: string; name: string; id?: string; k?: string; via?: string; group?: string }
@@ -194,7 +209,7 @@ export function groups(m: Manual): Array<{ name: string; menu: boolean; names: s
 // ---- as text ----
 
 const MARK: Record<State, string> = { new: "[ ]", partly: "[/]", proven: "[x]", absent: "[-]" };
-const care = (c: Caution) => `- ${c.kind ? `[${c.kind}] ` : ""}${c.text}`;
+const care = (c: Caution) => `- ${c.kind ? `[${c.kind}] ` : ""}${c.area ? `${c.area}: ` : ""}${c.text}`;
 const front = (o: Record<string, unknown>) => ["---", ...Object.entries(o).map(([k, v]) => `${k}: ${JSON.stringify(v)}`), "---"].join("\n");
 const sorted = (m: Manual) => { const areas = [...new Set(m.functions.map(f => f.area))]; return areas.map(a => ({ area: a, functions: m.functions.filter(f => f.area === a) })); };
 export function functionText(m: Manual, f: Fn): string {

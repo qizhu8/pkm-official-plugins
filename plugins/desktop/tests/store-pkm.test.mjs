@@ -72,6 +72,14 @@ test("both stores answer the same to the same calls", { skip: needsPkm }, async 
     m = await store.learn(w.ctx, "mspaint", { functions: [{ name: "Draw text", area: "Draw", sentence: "Writes.", ...steps("Text", "the text"), task: "t9" }] }); await store.learn(w.ctx, "mspaint", { functions: [{ name: "Draw text", area: "Draw", steps: ["wrong"], task: "t9" }] }); all.push(seen(await store.manual(w.ctx, "mspaint")));
     m = await store.learn(w.ctx, "mspaint", { version: "11.2510.1.0", functions: [{ name: "Newest", area: "Draw", ...steps("New", "new") }] }); assert.equal(m.functions.at(-1).name, "Newest", "the last one learned is the last one"); all.push(seen(m));
     assert.equal(store.again(m.functions.find(f => f.name === "Draw a free line"), m.version), true);
+    // His cautions: of a function, an area, the program; changed, taken away. His names for the program.
+    await store.careIs(w.ctx, "mspaint", { fn: "colour/choose-blue" }, "Opens a window.", { kind: "loses", text: "Forgets the colour before." }); await store.careIs(w.ctx, "mspaint", { area: "Draw" }, null, { text: "Slowly." }); await store.careIs(w.ctx, "mspaint", {}, "Save writes over the picture.", null);
+    m = await store.called(w.ctx, "mspaint", "Paint", ["paint-again.exe"]); m = await store.setData(w.ctx, "mspaint", { names: ["画图", "the drawing thing"] }); all.push(seen(m));
+    assert.deepEqual([m.cautions, m.functions.find(f => f.name === "Choose blue").cautions.map(c => [c.kind, c.text, c.by])], [[{ text: "Slowly.", by: "you", area: "Draw" }], [["loses", "Forgets the colour before.", "you"]]]);
+    m = await store.careIs(w.ctx, "mspaint", { fn: "colour/choose-blue" }, "Forgets the colour before.", null); assert.deepEqual(m.functions.find(f => f.name === "Choose blue").cautions, []); all.push(seen(m));
+    if (library) assert.deepEqual((await w.library("page", { id: "Paint" })).labels, ["画图", "the drawing thing"]);
+    // A program he chose before anything is learned.
+    await store.called(w.ctx, "notes.exe", "Notes", ["notes.exe"]); m = await store.manual(w.ctx, "notes"); all.push(seen(m)); assert.deepEqual([m.name, m.functions], ["Notes", []]);
     answers.push(JSON.parse(JSON.stringify(all)));
   }
   for (const f of answers.flat().flatMap(a => a.functions)) if (f.proof) delete f.proof.at;
