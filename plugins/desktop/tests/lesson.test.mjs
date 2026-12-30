@@ -242,8 +242,10 @@ test("another value than expected is said at once with both values and shown in 
   const point = j.browser.calls.filter(([m]) => m === "point").at(-1)[1];
   assert.deepEqual([point.kind, point.say], ["different", ["Lines read: 190", "expected 250"]]);
   assert.ok(j.browser.calls.some(([m, p]) => m === "show" && p.by === "task:problem"));
-  const s = (await j.helper().request("sim.state")).overlay;
-  assert.ok(s.panel.steps.some(l => l.state === "failed" && /Lines read: 190, expected 250/.test(l.text)), JSON.stringify(s.panel.steps));
+  // The list is drawn a moment after the question is there.
+  let steps, said = false;
+  for (let i = 0; i < 100 && !said; i++, await wait(20)) said = (steps = (await j.helper().request("sim.state")).overlay.panel.steps).some(l => l.state === "failed" && /Lines read: 190, expected 250/.test(l.text));
+  assert.ok(said, JSON.stringify(steps));
   await j.click(q.request.id, "choice-0");
   const again = await j.next(taskId);
   assert.deepEqual(j.lines(again)[0], ["Lines (planned: 250)", "190"], "OK for the rest does not cover it");

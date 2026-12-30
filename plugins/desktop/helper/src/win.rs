@@ -439,6 +439,7 @@ fn button_event(b: Button, down: bool) -> INPUT {
 }
 
 const IMC_GETCONVERSIONMODE: usize = 1;
+const IMC_SETOPENSTATUS: usize = 6;
 const IMC_SETCONVERSIONMODE: usize = 2;
 const IMC_GETOPENSTATUS: usize = 5;
 
@@ -449,13 +450,37 @@ fn ask_ime(ime: HWND, what: usize, value: isize) -> Option<isize> {
     (ok.0 != 0).then_some(said as isize)
 }
 
-/// The input method of what has the keyboard now, whether it is on, and its mode.
-fn input_method() -> Option<(HWND, bool, isize)> {
+/// The window that has the keyboard now, also one inside of the window in front.
+fn with_keyboard() -> HWND {
     unsafe {
         let front = GetForegroundWindow();
         let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        let focus = GetGUIThreadInfo(GetWindowThreadProcessId(front, None), &mut info).ok().map(|()| info.hwndFocus).filter(|h| !h.0.is_null()).unwrap_or(front);
-        let ime = windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd(focus);
+        GetGUIThreadInfo(GetWindowThreadProcessId(front, None), &mut info).ok().map(|()| info.hwndFocus).filter(|h| !h.0.is_null()).unwrap_or(front)
+    }
+}
+
+/// The text of an ordinary field of Windows (Edit, RichEdit; also Notepad's), asked by a message: faster than by UI Automation, and no program takes it
+/// for a screen reader. `None`: it is another kind of field; `Some(None)`: it does not say, as a password does not.
+fn plain_field() -> Option<Option<String>> {
+    let field = with_keyboard();
+    let class = class_of(field).to_lowercase();
+    if !class.starts_with("edit") && !class.starts_with("richedit") {
+        return None;
+    }
+    if unsafe { GetWindowLongPtrW(field, GWL_STYLE) } & ES_PASSWORD as isize != 0 {
+        return Some(None);
+    }
+    let ask = |what: u32, n: usize, to: isize| { let mut said = 0usize; let ok = unsafe { SendMessageTimeoutW(field, what, WPARAM(n), LPARAM(to), SMTO_ABORTIFHUNG, 1000, Some(&mut said)) }; (ok.0 != 0).then_some(said) };
+    Some(ask(WM_GETTEXTLENGTH, 0, 0).and_then(|n| {
+        let mut text = vec![0u16; n + 1];
+        ask(WM_GETTEXT, n + 1, text.as_mut_ptr() as isize).map(|n| String::from_utf16_lossy(&text[..n.min(text.len())]))
+    }))
+}
+
+/// The input method of what has the keyboard now, whether it is on, and its mode.
+fn input_method() -> Option<(HWND, bool, isize)> {
+    unsafe {
+        let ime = windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd(with_keyboard());
         if ime.0.is_null() {
             return None;
         }
@@ -681,6 +706,7 @@ impl Shell for WinDesktop {
 }
 
 /// The pixels of a part of the desktop.
+static LEFT_OUT: AtomicBool = AtomicBool::new(false);
 fn shoot(area: Rect) -> Result<Bgra, String> {
     let (w, h) = (area.width, area.height);
     unsafe {
@@ -709,8 +735,33 @@ impl Desktop for WinDesktop {
         if input_desktop().as_deref() != Some("Default") {
             return Err("secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".into());
         }
+        if LEFT_OUT.load(Ordering::SeqCst) {
+            return shoot(area);
+        }
         let curtain = CURTAIN.get();
         unseen::picture(curtain.map(|c| c as &dyn Curtain), || shoot(area))?
+    }
+
+    fn refresh(&self, p: Point) -> u32 {
+        let name = monitors().into_iter().find(|m| m.bounds.contains(p)).map(|m| m.name.encode_utf16().chain([0]).collect::<Vec<u16>>());
+        let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+        let ok = unsafe { EnumDisplaySettingsW(name.map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr())), ENUM_CURRENT_SETTINGS, &mut mode) }.as_bool();
+        // 0 and 1 mean: whatever the screen does by itself.
+        if ok && mode.dmDisplayFrequency > 1 { mode.dmDisplayFrequency } else { 60 }
+    }
+
+    fn leave_out(&mut self, on: bool) {
+        let Some(c) = CURTAIN.get() else { return };
+        if on {
+            // Where Windows cannot, each picture takes them off the screen for itself, as always.
+            let can = c.exclude().is_ok();
+            LEFT_OUT.store(can, Ordering::SeqCst);
+            if can {
+                return c.drawn();
+            }
+        }
+        LEFT_OUT.store(false, Ordering::SeqCst);
+        c.include();
     }
 
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&Bgra) -> bool) -> Result<Bgra, String> {
@@ -719,7 +770,7 @@ impl Desktop for WinDesktop {
         if secure() {
             return Err(words());
         }
-        let curtain = CURTAIN.get();
+        let curtain = CURTAIN.get().filter(|_| !LEFT_OUT.load(Ordering::SeqCst));
         unseen::picture(curtain.map(|c| c as &dyn Curtain), || loop {
             let shot = shoot(area)?;
             if enough(&shot) {
@@ -952,8 +1003,13 @@ impl Desktop for WinDesktop {
     }
 
     fn field_text(&self) -> Option<String> {
-        if !self.may_ask_front() {
+        // The window of the self-test is PKM's own, which is not read otherwise.
+        let test = crate::core::policy::TEST.load(Ordering::SeqCst);
+        if !self.may_ask_front() && (test == 0 || process_of(unsafe { GetForegroundWindow() }) != test) {
             return None;
+        }
+        if let Some(said) = plain_field() {
+            return said;
         }
         unsafe {
             let e = uia()?.GetFocusedElement().ok()?;
@@ -1018,6 +1074,21 @@ impl Desktop for WinDesktop {
     fn composes(&self) -> bool {
         // On, and set to its own language (IME_CMODE_NATIVE).
         input_method().is_some_and(|(_, on, mode)| on && mode & 1 != 0)
+    }
+    fn writes(&mut self, caps: Option<bool>, native: Option<bool>) -> (bool, Option<bool>) {
+        let method = input_method();
+        let was = (unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 != 0, method.map(|(_, on, mode)| on && mode & 1 != 0));
+        if caps.is_some_and(|c| c != was.0) {
+            key_event(Key::Vk(VK_CAPITAL.0), true);
+            key_event(Key::Vk(VK_CAPITAL.0), false);
+        }
+        if let (Some(on), Some((ime, _, mode))) = (native, method) {
+            if on {
+                ask_ime(ime, IMC_SETOPENSTATUS, 1);
+            }
+            ask_ime(ime, IMC_SETCONVERSIONMODE, if on { mode | 1 } else { mode & !1 });
+        }
+        was
     }
     fn taken(&self, keys: &[Key]) -> bool {
         let (mut with, mut key) = (HOT_KEY_MODIFIERS(0), 0u32);

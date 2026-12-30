@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "pkm-desktop-helper"
-version = "0.6.9"
+version = "0.6.12"
 dependencies = [
  "base64",
  "jpeg-encoder",

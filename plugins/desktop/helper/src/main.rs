@@ -349,6 +349,8 @@ pub struct Shared {
     stretch_stop: AtomicBool,
     /// What this computer takes (hands.rs).
     pace: Mutex<engine::Pace>,
+    /// The paper before the piece that is being drawn; gone with the session.
+    paper: Mutex<Option<core::frame::Bgra>>,
     /// Why the user's own mouse and keyboard cannot be watched: they could not take over, so no session may start.
     pub(crate) unwatched: Option<String>,
 }
@@ -1256,7 +1258,7 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             again();
             let mut desktop = lock(&shared.desktop);
             let monitors = desktop.monitors();
-            let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+            let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms,
                 pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, everything: p["everything"] == true, only: strings(&p["only"]), pictures: Vec::new() }.run();
             // Why the window of its own did not work, if it did not: then the test runs in one of the helper.
             let (mut result, window) = if sim { (on_sim(&mut test, &p["pretend"]), None) } else { in_a_window(&mut test) };
@@ -1421,7 +1423,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 begin_on(shared, desktop.as_ref(), p["screen"].as_u64().map(|n| n as u32));
             }
             if let Some(point) = p["pace"]["pointUs"].as_u64() {
-                *lock(&shared.pace) = engine::Pace { point, character: p["pace"]["characterUs"].as_u64().unwrap_or(4000) };
+                *lock(&shared.pace) = engine::Pace { point, character: p["pace"]["characterUs"].as_u64().unwrap_or(4000), bursts: p["pace"]["bursts"] != false };
             }
             shared.overlay.quiet(false);
             shared.interrupt.clear();
@@ -1566,7 +1568,15 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             // A thin line on a screen of 150 % may be a pixel beside: what is least like the paper counts.
             let paper = found.map_or([255; 3], |f| f.1);
             let colour = |x: i64, y: i64| (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))).filter_map(|(dx, dy)| one(x + dx, y + dy)).max_by_key(|c| c.iter().zip(paper).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>());
-            Ok(json!({ "window": n(front.rect), "app": info.app, "scale": screen.map(|m| m.scale), "paper": found.map(|(r, _)| n(Rect { x: r.x + area.x, y: r.y + area.y, ..r })), "colour": found.map(|f| f.1),
+            // `keep`: this is how it looks before something is drawn; `figures`: what is on it, `new`: since then.
+            let crop = found.map(|(r, _)| crate::core::frame::Bgra { width: r.width as usize, height: r.height as usize, data: (0..r.height as usize).flat_map(|y| { let i = ((r.y as usize + y) * shot.width + r.x as usize) * 4; shot.data[i..i + r.width as usize * 4].iter().copied() }).collect() });
+            let mut kept = lock(&shared.paper);
+            let figures = p["figures"].as_str().and_then(|what| crop.as_ref().map(|c| crate::core::figures::figures(c, if what == "new" { kept.as_ref() } else { None }, paper)));
+            if p["keep"] == true {
+                *kept = crop;
+            }
+            drop(kept);
+            Ok(json!({ "figures": figures, "window": n(front.rect), "app": info.app, "scale": screen.map(|m| m.scale), "paper": found.map(|(r, _)| n(Rect { x: r.x + area.x, y: r.y + area.y, ..r })), "colour": found.map(|f| f.1),
                 "at": p["points"].as_array().into_iter().flatten().map(|q| colour(q[0].as_i64().unwrap_or(-1), q[1].as_i64().unwrap_or(-1))).collect::<Vec<_>>() }))
         })(),
         "tries.tip" => tries::tip(shared),
@@ -1647,6 +1657,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "session.end" => {
             // `putBack`: PKM's own end of the task. After an emergency stop nothing on the screen moves any more, nor while the
             // user has the computer.
+            *lock(&shared.paper) = None;
             let back = p["putBack"] == true && { let s = lock(&shared.session); s.active && (!s.paused || s.handed) };
             {
                 let mut s = lock(&shared.session);
@@ -1839,7 +1850,11 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         }
         "nothing" => sim.windows.clear(),
         "survey" => sim.show_survey(p["turned"] == true),
-        "basics" => sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true),
+        "basics" => {
+            sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
+            // He left another colour in Paint.
+            if let (Some(b), true) = (sim.basics.as_mut(), p["colour"] == "Red") { b.colour = [237, 28, 36] }
+        }
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),
@@ -2023,7 +2038,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
-        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), unwatched: None,
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {

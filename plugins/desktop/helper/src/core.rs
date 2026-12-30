@@ -7,7 +7,9 @@ pub mod basics;
 pub mod canvas;
 pub mod drawings;
 pub mod engine;
+pub mod figures;
 pub mod frame;
+pub mod games;
 pub mod guard;
 pub mod hands;
 pub mod held;
@@ -18,6 +20,7 @@ pub mod keys;
 pub mod mark;
 pub mod motion;
 pub mod open;
+pub mod packet;
 // Only the Windows backend draws.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod overlay;
@@ -27,6 +30,7 @@ pub mod paper;
 pub mod pieces;
 pub mod placement;
 pub mod policy;
+pub mod pops;
 pub mod reads;
 pub mod report;
 pub mod screens;
@@ -34,6 +38,7 @@ pub mod sim;
 pub mod stretch;
 pub mod survey;
 pub mod teams;
+pub mod tongues;
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod tree;
@@ -167,6 +172,12 @@ pub trait Desktop: Send + open::Shell {
     /// A part of the virtual desktop as top-down BGRA; the agent's screen is the only one ever asked for.
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String>;
     /// Pictures of `area`, `pause` ms apart, until `enough`; the last one. The overlay is left out once for all of them.
+    /// While it is on, PKM's own windows stay out of pictures: for whoever takes one after the other, as leaving them out takes some frames each time.
+    fn leave_out(&mut self, _on: bool) {}
+    /// How often in a second the screen at this place is drawn.
+    fn refresh(&self, _p: Point) -> u32 {
+        60
+    }
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> {
         loop {
             let shot = self.capture(area)?;
@@ -240,6 +251,10 @@ pub trait Desktop: Send + open::Shell {
     /// Whether an input method would take a letter now; and whether another program owns this shortcut.
     fn composes(&self) -> bool {
         false
+    }
+    /// Caps Lock, and whether the input method writes its own language: set where given. What they were; `None`: no input method here.
+    fn writes(&mut self, _caps: Option<bool>, _native: Option<bool>) -> (bool, Option<bool>) {
+        (false, None)
     }
     fn taken(&self, _keys: &[keys::Key]) -> bool {
         false

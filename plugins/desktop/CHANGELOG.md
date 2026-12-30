@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.7.0-beta.11
+
+- **Self-test: a red packet in a chat.** Messages come in and move everything upwards; at some moment one of them is a red packet. PKM opens it at once, then the
+  coin that appears, and touches nothing else: not the red message, the blue gift card or a packet that is open already. It sees only the picture of the
+  screen, without a model.
+- **The figures that pop up go on until PKM misses more than half of them**: down to one picture of your screen, then smaller, then moving faster and faster. How
+  hard it is stands large behind them. In the end you read its limit, and whether it is that of the screen.
+
+## 0.7.0-beta.10
+
+- **Self-test: figures that pop up**, each shorter than the one before, from 0.7 down to 0.03 seconds. PKM sees them only in the picture of the screen, without a
+  model, and clicks them. A pale trace stays where it hit one (blue) or missed one (red). The result says how short a figure it still hits every time, and on
+  the plugin's page how long it takes to see one, to find its place and to click.
+- While PKM watches the screen, its own marks are left out of the pictures once and not for every picture: it sees a change some frames sooner.
+
+## 0.7.0-beta.9
+
+- **Paint is proven by its pixels.** `circle`, `square` and `rectangle` with a colour for the line and one for the inside. PKM sets the colours itself before
+  each piece, then measures what is there: how round or how square, closed, which colours, where. If that is not what was wanted, it undoes it and draws it
+  once more. A check like "a circle and a red filled square" is judged in the same way, without a model.
+- **One call for each program.** With a step the model can say what has to stand there afterwards, what to do then (close it), and that the task is done.
+  PKM closes and ends only when it found the proof. Three small jobs in Calculator, Notepad and Paint take three calls instead of 26.
+- A longer task keeps its conversation, which costs less than starting it again.
+- A task begins in the first program that was named for it, not in one of your windows that happens to be open.
+- **Self-test**: the white area no longer slows down the window it is in, so points are no longer lost to PKM's own drawing. A point that Windows merged with
+  the next one is a note, not a ✗, as long as the line is in place. A slower pace that only the test window needed is not used for your drawings; the
+  one that 0.7.0-beta.8 found is forgotten.
+- **Typing is tested in 16 languages**, with emoji, rare signs, code, Caps Lock and your input method on and off. The table shows each language.
+- **Long texts are typed several times faster** in ordinary fields and in Notepad: PKM reads the field by a plain message and goes on before the program has to wait.
+- Corners and ends of a line get the time they need, also in a program that is busy.
+
 ## 0.7.0-beta.8
 
 - **The self-test shows everything on its white area**, large: what it does now, what comes next, what passed with ✓ or ✗ and one number, the seconds left.

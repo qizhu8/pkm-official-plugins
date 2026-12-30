@@ -2,6 +2,8 @@
 //! tells it on request, one JSON message per line. And the other side of it in the helper. Where that program does not come up, the same
 //! window is opened in the helper itself, so that the user gets his numbers all the same.
 
+use crate::core::games::{self, Piece, Play};
+use crate::core::pops::LEVEL;
 use crate::core::hands::{Got, Place, Target};
 use crate::core::{now_ms, Desktop, Point, Rect};
 use serde_json::{json, Value};
@@ -10,9 +12,9 @@ use crate::core::{apart::Apart, policy, report};
 use std::io::{BufRead, Write};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -24,6 +26,7 @@ use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WM_ASKED: u32 = WM_APP + 7;
+const WM_GAME: u32 = WM_APP + 8;
 /// What is asked, and who gets the answer (none: the other program, on stdout).
 static ASKED: Mutex<Vec<(Value, Option<Sender<Value>>)>> = Mutex::new(Vec::new());
 static BUSY: AtomicU64 = AtomicU64::new(0);
@@ -34,10 +37,8 @@ struct Window {
     edit: HWND,
     button: HWND,
     other: HWND,
-    last: Option<POINT>,
-    /// What the white area says (`Test::begins`, `shows_end`), and since when.
-    state: Value,
-    since: u64,
+    /// The last movement of a stroke: on the screen, and when.
+    last: (i32, i32, u32),
     /// The pale original of a drawing, in the canvas.
     original: Vec<Vec<POINT>>,
     /// Copy, again, close; which one he clicked.
@@ -45,6 +46,128 @@ struct Window {
     chosen: Option<&'static str>,
 }
 thread_local!(static WINDOW: RefCell<Window> = RefCell::default());
+
+/// What is on the white area. A thread of its own draws it: as long as this window's thread draws, Windows keeps only the last movement of the pointer for it.
+#[derive(Default)]
+struct Sheet {
+    /// What it says (`Test::begins`, `shows_end`), and since when.
+    state: Value,
+    since: u64,
+    /// All of it is drawn again; else only what the time changes.
+    all: bool,
+    /// The strokes since it last looked; the end of the last one stays, the next piece begins there.
+    ink: Vec<Vec<POINT>>,
+}
+static SHEET: Mutex<Option<Sheet>> = Mutex::new(None);
+static CHANGED: Condvar = Condvar::new();
+fn sheet<T>(with: impl FnOnce(&mut Sheet) -> T) -> T {
+    with(report::lock(&SHEET).get_or_insert_default())
+}
+fn draw_all() {
+    sheet(|s| s.all = true);
+    CHANGED.notify_one();
+}
+fn at_the_end() -> bool {
+    sheet(|s| s.state["end"] == true)
+}
+
+/// A game: where in the window, and what is on the screen of it now.
+struct Game {
+    board: Box<dyn Play>,
+    at: Rect,
+    shown: Option<(String, Vec<Piece>)>,
+    count: String,
+    counted: (usize, usize),
+}
+static GAME: Mutex<Option<Game>> = Mutex::new(None);
+static TURN: AtomicBool = AtomicBool::new(false);
+
+/// Every 4 ms, which no timer of Windows does: the window looks what is to be seen now.
+fn turns(window: isize) {
+    let hwnd = HWND(window as _);
+    while report::lock(&GAME).is_some() && unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        if !TURN.swap(true, Ordering::SeqCst) {
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_GAME, WPARAM(0), LPARAM(0)) };
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+fn plays(hwnd: HWND) {
+    TURN.store(false, Ordering::SeqCst);
+    let now = {
+        let mut game = report::lock(&GAME);
+        let Some(g) = game.as_mut() else { return };
+        let scene = g.board.scene(now_ms());
+        let now = Some((g.board.level(), scene));
+        if now != g.shown {
+            let (level, scene) = now.as_ref().expect("just made");
+            unsafe {
+                let dc = GetDC(Some(hwnd));
+                // Put there at once, so that nobody sees half of it.
+                let (sheet, bitmap) = (CreateCompatibleDC(Some(dc)), CreateCompatibleBitmap(dc, g.at.width, g.at.height));
+                let old = (SelectObject(sheet, bitmap.into()), SelectObject(sheet, GetStockObject(NULL_PEN)), SelectObject(sheet, GetStockObject(DC_BRUSH)));
+                let all = RECT { left: 0, top: 0, right: g.at.width, bottom: g.at.height };
+                FillRect(sheet, &all, HBRUSH(GetStockObject(WHITE_BRUSH).0));
+                let colour = |c: [u8; 3]| COLORREF(c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16);
+                if !level.is_empty() {
+                    write(hwnd, sheet, level, RECT { left: g.at.width / 12, top: g.at.height / 3, ..all }, 120, colour(LEVEL).0, true, false);
+                }
+                for p in scene {
+                    SetDCBrushColor(sheet, colour(p.colour));
+                    let _ = Polygon(sheet, &p.edge.iter().map(|p| POINT { x: p.x, y: p.y }).collect::<Vec<_>>());
+                }
+                let _ = BitBlt(dc, g.at.x, g.at.y, g.at.width, g.at.height, Some(sheet), 0, 0, SRCCOPY);
+                (SelectObject(sheet, old.0), SelectObject(sheet, old.1), SelectObject(sheet, old.2));
+                let _ = DeleteObject(bitmap.into());
+                let _ = DeleteDC(sheet);
+                let _ = GdiFlush();
+                ReleaseDC(Some(hwnd), dc);
+            }
+            g.shown = now;
+        }
+        g.board.drawn(now_ms());
+        let count = g.board.count();
+        (std::mem::replace(&mut g.counted, count) != count).then(|| g.count.replace("{hit}", &count.0.to_string()).replace("{of}", &count.1.to_string()))
+    };
+    if let Some(line) = now {
+        sheet(|s| s.state["line"] = json!(line));
+        draw_all();
+    }
+}
+
+/// Draws the white area until the window is gone.
+fn paints(window: isize) {
+    let hwnd = HWND(window as _);
+    let mut shown = (-1, -1.0);
+    while unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        let (state, since, all, ink) = {
+            let mut guard = report::lock(&SHEET);
+            let s = guard.get_or_insert_default();
+            if !s.all && s.ink.iter().all(|l| l.len() < 2) {
+                let wait = Duration::from_millis(if s.state["end"] == true { 5000 } else { 200 });
+                guard = CHANGED.wait_timeout(guard, wait).map(|g| g.0).unwrap_or_else(|e| e.into_inner().0);
+            }
+            let s = guard.get_or_insert_default();
+            let rest = s.ink.last().and_then(|l| l.last()).map(|p| vec![*p]);
+            (s.state.clone(), s.since, std::mem::take(&mut s.all), std::mem::replace(&mut s.ink, rest.into_iter().collect()))
+        };
+        unsafe {
+            let dc = GetDC(Some(hwnd));
+            let old = SelectObject(dc, GetStockObject(DC_PEN));
+            SetDCPenColor(dc, COLORREF(0x00c0_5a10));
+            for l in ink.iter().filter(|l| l.len() > 1) {
+                let _ = Polyline(dc, l);
+            }
+            SelectObject(dc, old);
+            if all || state["end"] != true {
+                board(hwnd, dc, &state, since, all, &mut shown);
+            }
+            ReleaseDC(Some(hwnd), dc);
+        }
+        // What comes meanwhile is drawn together.
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
 
 fn place_of(hwnd: HWND) -> Rect {
     let mut r = RECT::default();
@@ -107,10 +230,10 @@ fn write(hwnd: HWND, dc: HDC, text: &str, mut r: RECT, size: i32, colour: u32, b
     0
 }
 
-/// The head and the list, on a sheet of their own that is then put there at once.
-fn board(hwnd: HWND, dc: HDC) {
+/// The head and the list, on a sheet of their own that is then put there at once. Without `all` only what the time changed, `shown`: how far the
+/// bar is, and the seconds.
+fn board(hwnd: HWND, dc: HDC, state: &Value, since: u64, all: bool, shown: &mut (i32, f64)) {
     let (r, px) = inside(hwnd);
-    let (state, since) = WINDOW.with_borrow(|w| (w.state.clone(), w.since));
     let text = |k: &str| state[k].as_str().unwrap_or("").to_string();
     let gone = now_ms().saturating_sub(since) as f64 / 1000.0;
     let end = state["end"] == true;
@@ -136,24 +259,41 @@ fn board(hwnd: HWND, dc: HDC) {
     };
     const DARK: u32 = 0x0020_2020;
     const BLUE: u32 = 0x00c0_5a10;
-    draw(RECT { left: 0, top: 0, right: r.right, bottom: px(HEAD) }, &|dc| {
-        let huge = text("huge");
+    let huge = text("huge");
+    let n = |k: &str| state[k].as_f64().unwrap_or(0.0);
+    let part = if n("seconds") > 0.0 { n("from") + (n("to") - n("from")) * (gone / n("seconds")).min(1.0) } else { n("to") };
+    let bar = (r.right as f64 * part) as i32;
+    let of = if huge.is_empty() { n("left") } else { n("count") / 1000.0 };
+    let seconds = (of - gone).ceil().max(0.0);
+    let (bar_moved, ticked) = (all || bar != shown.0, all || seconds != shown.1);
+    *shown = (bar, seconds);
+    if all || ticked && !huge.is_empty() {
+        draw(RECT { left: 0, top: 0, right: r.right, bottom: px(HEAD - 6) }, &|dc| {
         let line = RECT { left: px(16), top: px(6), right: r.right - px(16), bottom: px(HEAD - 14) };
         if huge.is_empty() {
             let used = write(hwnd, dc, &text("title"), RECT { bottom: px(52), ..line }, 34, DARK, true, false);
             write(hwnd, dc, &text("line"), RECT { top: line.top + used + px(4), ..line }, 28, 0x0050_5050, false, false);
         } else {
             // From his place he has to see that it is his turn.
-            let left = state["count"].as_f64().map(|ms| (ms / 1000.0 - gone).ceil().max(0.0) as i64).unwrap_or(0);
             write(hwnd, dc, &huge, RECT { right: r.right - px(150), ..line }, 64, 0x0020_20c0, true, false);
-            write(hwnd, dc, &left.to_string(), RECT { left: r.right - px(140), ..line }, 84, 0x0020_20c0, true, true);
+            write(hwnd, dc, &seconds.to_string(), RECT { left: r.right - px(140), ..line }, 84, 0x0020_20c0, true, true);
         }
-        let n = |k: &str| state[k].as_f64().unwrap_or(0.0);
-        let part = if n("seconds") > 0.0 { n("from") + (n("to") - n("from")) * (gone / n("seconds")).min(1.0) } else { n("to") };
-        fill(dc, RECT { left: 0, top: px(HEAD - 6), right: r.right, bottom: px(HEAD) }, 0x00e6_e6e6);
-        fill(dc, RECT { left: 0, top: px(HEAD - 6), right: (r.right as f64 * part) as i32, bottom: px(HEAD) }, BLUE);
-    });
-    draw(RECT { left: wide, top: px(HEAD), right: r.right, bottom: r.bottom - if end { px(64) } else { 0 } }, &|dc| {
+        });
+    }
+    if bar_moved {
+        draw(RECT { left: 0, top: px(HEAD - 6), right: r.right, bottom: px(HEAD) }, &|dc| {
+            fill(dc, RECT { left: 0, top: px(HEAD - 6), right: r.right, bottom: px(HEAD) }, 0x00e6_e6e6);
+            fill(dc, RECT { left: 0, top: px(HEAD - 6), right: bar, bottom: px(HEAD) }, BLUE);
+        });
+    }
+    if ticked && !end && state["left"].is_number() && huge.is_empty() {
+        let area = RECT { left: wide + px(16), top: r.bottom - px(46), right: r.right - px(14), bottom: r.bottom - px(4) };
+        draw(area, &|dc| drop(write(hwnd, dc, &format!("{seconds} s"), area, 28, 0x0080_8080, false, true)));
+    }
+    if !all {
+        return;
+    }
+    draw(RECT { left: wide, top: px(HEAD), right: r.right, bottom: r.bottom - if end { px(64) } else { px(46) } }, &|dc| {
         fill(dc, RECT { left: wide, top: px(HEAD), right: wide + px(1), bottom: r.bottom }, 0x00d8_d8d8);
         let done: Vec<Value> = state["done"].as_array().cloned().unwrap_or_default();
         let room = (r.bottom - px(HEAD) - px(if end { 72 } else { 56 })) / (done.len().max(9) as i32);
@@ -179,17 +319,13 @@ fn board(hwnd: HWND, dc: HDC) {
             write(hwnd, dc, d[1].as_str().unwrap_or(""), RECT { left: line.left + px(36), right: middle, ..line }, 28, DARK, false, false);
             write(hwnd, dc, d[2].as_str().unwrap_or(""), RECT { left: middle, ..line }, 28, 0x0050_5050, false, true);
         }
-        if !end && state["left"].is_number() {
-            let left = (state["left"].as_f64().unwrap_or(0.0) - gone).ceil().max(0.0);
-            write(hwnd, dc, &format!("{left} s"), RECT { left: wide + px(16), top: r.bottom - px(46), right: r.right - px(14), bottom: r.bottom - px(4) }, 28, 0x0080_8080, false, true);
-        }
     });
 }
 
 /// The canvas: a pale original, or at the end what was drawn.
 fn canvas(hwnd: HWND, dc: HDC) {
     let (r, px) = inside(hwnd);
-    let (state, original) = WINDOW.with_borrow(|w| (w.state.clone(), w.original.clone()));
+    let (state, original) = (sheet(|s| s.state.clone()), WINDOW.with_borrow(|w| w.original.clone()));
     let wide = r.right - list_width(hwnd);
     let lines = |lines: &[Vec<POINT>], colour: u32| unsafe {
         let old = SelectObject(dc, GetStockObject(DC_PEN));
@@ -213,6 +349,13 @@ fn canvas(hwnd: HWND, dc: HDC) {
         let k = ((w - px(12)) as f64 / of(0)).min((h - px(12)) as f64 / of(1));
         let all: Vec<Vec<POINT>> = p["lines"].as_array().into_iter().flatten().map(|l| l.as_array().into_iter().flatten().map(|q| POINT { x: x + px(6) + (q[0].as_f64().unwrap_or(0.0) * k) as i32, y: y + px(6) + (q[1].as_f64().unwrap_or(0.0) * k) as i32 }).collect()).collect();
         lines(&all, 0x00c0_5a10);
+        let place = |q: &Value| POINT { x: x + px(6) + (q[0].as_f64().unwrap_or(0.0) * k) as i32, y: y + px(6) + (q[1].as_f64().unwrap_or(0.0) * k) as i32 };
+        let red: Vec<Vec<POINT>> = p["red"].as_array().into_iter().flatten().map(|l| l.as_array().into_iter().flatten().map(place).collect()).collect();
+        lines(&red, 0x0020_20c0);
+        for l in p["labels"].as_array().into_iter().flatten() {
+            let (at, half) = (place(l), px(30));
+            write(hwnd, dc, l[2].as_str().unwrap_or(""), RECT { left: at.x - half, top: at.y - px(9), right: at.x + (half as f64 * 0.45) as i32, bottom: at.y + px(12) }, 14, 0x0050_5050, false, true);
+        }
     }
     write(hwnd, dc, state["number"].as_str().unwrap_or(""), RECT { left: px(16), top: r.bottom - px(52), right: wide - px(16), bottom: r.bottom - px(8) }, 20, 0x0080_8080, false, false);
 }
@@ -221,6 +364,19 @@ fn note(kind: String, x: i32, y: i32, keys: u32) {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let mods = (down(VK_SHIFT) as u32) << 2 | (down(VK_CONTROL) as u32) << 3 | (down(VK_MENU) as u32) << 5 | (down(VK_SPACE) as u32) << 6;
     WINDOW.with_borrow_mut(|w| w.got.push(Got { ms: now_ms(), kind, x, y, flags: keys & 31 | mods }));
+}
+
+/// Where the pointer was since the last movement that came here: Windows keeps it, also when it hands on only the last one.
+fn between(x: i32, y: i32) {
+    let time = unsafe { GetMessageTime() } as u32;
+    let from = WINDOW.with_borrow_mut(|w| std::mem::replace(&mut w.last, (x, y, time)));
+    let now = MOUSEMOVEPOINT { x: x & 0xffff, y: y & 0xffff, time, dwExtraInfo: 0 };
+    let mut were = [MOUSEMOVEPOINT::default(); 64];
+    let n = unsafe { GetMouseMovePointsEx(std::mem::size_of::<MOUSEMOVEPOINT>() as u32, &now, &mut were, GMMP_USE_DISPLAY_POINTS) };
+    let signed = |v: i32| if v >= 0x8000 { v - 0x1_0000 } else { v };
+    let mut missed: Vec<(i32, i32)> = were.iter().take(n.max(0) as usize).skip(1).map(|p| (signed(p.x), signed(p.y), p.time)).take_while(|p| *p != from && p.2 >= from.2).map(|p| (p.0, p.1)).collect();
+    missed.reverse();
+    WINDOW.with_borrow_mut(|w| w.got.extend(missed.into_iter().map(|(x, y)| Got { ms: now_ms(), kind: "merged".into(), x, y, flags: 0 })));
 }
 
 fn low(l: LPARAM) -> (i32, i32) {
@@ -260,22 +416,29 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             }
             done
         }
+        WM_GAME => {
+            plays(hwnd);
+            done
+        }
         WM_MOUSEMOVE => {
             let (x, y) = on_screen();
+            if wparam.0 & 1 != 0 {
+                between(x, y);
+            }
             note("move".into(), x, y, wparam.0 as u32);
-            if wparam.0 & 1 != 0 && WINDOW.with_borrow(|w| w.state["end"] != true) {
+            if wparam.0 & 1 != 0 {
                 let (cx, cy) = low(lparam);
-                unsafe {
-                    let dc = GetDC(Some(hwnd));
-                    let old = SelectObject(dc, GetStockObject(DC_PEN));
-                    SetDCPenColor(dc, COLORREF(0x00c0_5a10));
-                    let from = WINDOW.with_borrow(|w| w.last).unwrap_or(POINT { x: cx, y: cy });
-                    let _ = MoveToEx(dc, from.x, from.y, None);
-                    let _ = LineTo(dc, cx, cy);
-                    SelectObject(dc, old);
-                    ReleaseDC(Some(hwnd), dc);
+                let first = sheet(|s| {
+                    if s.state["end"] == true {
+                        return false;
+                    }
+                    let first = s.ink.iter().all(|l| l.len() < 2);
+                    match s.ink.last_mut() { Some(l) => l.push(POINT { x: cx, y: cy }), None => s.ink.push(vec![POINT { x: cx, y: cy }]) }
+                    first
+                });
+                if first {
+                    CHANGED.notify_one();
                 }
-                WINDOW.with_borrow_mut(|w| w.last = Some(POINT { x: cx, y: cy }));
                 let until = std::time::Instant::now() + std::time::Duration::from_micros(BUSY.load(Ordering::SeqCst));
                 while std::time::Instant::now() < until {
                     std::hint::spin_loop();
@@ -295,8 +458,15 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
                 _ => "up:middle",
             };
             note(kind.into(), x, y, wparam.0 as u32);
+            if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+                if let Some(g) = report::lock(&GAME).as_mut() {
+                    let (cx, cy) = low(lparam);
+                    g.board.down(Point { x: cx - g.at.x, y: cy - g.at.y }, now_ms());
+                }
+                plays(hwnd);
+            }
             // The number under the drawings: the same ones again.
-            if message == WM_LBUTTONUP && WINDOW.with_borrow(|w| w.state["end"] == true) {
+            if message == WM_LBUTTONUP && at_the_end() {
                 let ((r, px), (cx, cy)) = (inside(hwnd), low(lparam));
                 if cy > r.bottom - px(60) && cx < r.right - list_width(hwnd) {
                     WINDOW.with_borrow_mut(|w| w.chosen = Some("same"));
@@ -304,7 +474,9 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             }
             unsafe {
                 if message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK {
-                    WINDOW.with_borrow_mut(|w| w.last = None);
+                    WINDOW.with_borrow_mut(|w| w.last = (x, y, GetMessageTime() as u32));
+                    let (cx, cy) = low(lparam);
+                    sheet(|s| s.ink.push(vec![POINT { x: cx, y: cy }]));
                     SetCapture(hwnd);
                     let _ = SetFocus(Some(hwnd));
                 } else if message == WM_LBUTTONUP {
@@ -339,7 +511,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             WINDOW.with_borrow_mut(|w| {
                 let which = w.choices.iter().position(|c| c.0 as isize == lparam.0).unwrap_or(2);
                 if which == 0 {
-                    let text = w.state["copy"].as_str().unwrap_or("").replace('\n', "\r\n");
+                    let text = sheet(|s| s.state["copy"].as_str().unwrap_or("").replace('\n', "\r\n"));
                     let _ = super::to_clipboard(Some(hwnd), 13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
                 } else {
                     w.chosen = Some(["copy", "again", "close"][which]);
@@ -347,16 +519,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             });
             done
         }
-        // The head and the time go on while it works; only what changes there is drawn.
-        WM_TIMER => {
-            unsafe {
-                let dc = GetDC(Some(hwnd));
-                board(hwnd, dc);
-                ReleaseDC(Some(hwnd), dc);
-            }
-            done
-        }
-        WM_CLOSE if WINDOW.with_borrow(|w| w.state["end"] == true) => {
+        WM_CLOSE if at_the_end() => {
             WINDOW.with_borrow_mut(|w| w.chosen = Some("close"));
             done
         }
@@ -378,9 +541,13 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             unsafe {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
-                board(hwnd, dc);
                 canvas(hwnd, dc);
                 let _ = EndPaint(hwnd, &ps);
+            }
+            draw_all();
+            // The game was wiped away with the rest.
+            if let Some(g) = report::lock(&GAME).as_mut() {
+                g.shown = None;
             }
             done
         }
@@ -444,18 +611,19 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
             "show" => {
                 let new = ask["state"].clone();
                 let end = new["end"] == true;
-                WINDOW.with_borrow_mut(|w| {
+                sheet(|s| {
                     if new["title"].is_string() || end {
-                        (w.state, w.since) = (new, now_ms());
+                        (s.state, s.since) = (new, now_ms());
                     } else {
                         // Only the sentence is another one.
-                        w.state["line"] = new["line"].clone();
+                        s.state["line"] = new["line"].clone();
                     }
-                    w.original.clear();
+                    s.ink.clear();
                 });
+                WINDOW.with_borrow_mut(|w| w.original.clear());
                 if end {
                     let (r, px) = inside(hwnd);
-                    let (edit, button, choices, names) = WINDOW.with_borrow(|w| (w.edit, w.button, w.choices, w.state["buttons"].clone()));
+                    let (edit, button, choices, names) = WINDOW.with_borrow(|w| (w.edit, w.button, w.choices, sheet(|s| s.state["buttons"].clone())));
                     let _ = ShowWindow(edit, SW_HIDE);
                     let _ = ShowWindow(button, SW_HIDE);
                     let left = r.right - list_width(hwnd);
@@ -469,9 +637,6 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                     }
                     // He reads it as long as he likes; other windows may be before it now.
                     let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    let _ = KillTimer(Some(hwnd), 1);
-                } else {
-                    SetTimer(Some(hwnd), 1, 250, None);
                 }
                 let _ = InvalidateRect(Some(hwnd), None, true);
                 json!({})
@@ -485,6 +650,17 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = UpdateWindow(hwnd);
                 json!({})
             }
+            "game" if ask["over"] == true => json!({ "over": report::lock(&GAME).as_ref().is_none_or(|g| g.board.over(now_ms())) }),
+            "game" => {
+                let mut at = POINT::default();
+                let _ = ClientToScreen(hwnd, &mut at);
+                let began = now_ms();
+                *report::lock(&GAME) = Some(Game { board: games::game(ask, began), at: Rect { x: n(0) - at.x, y: n(1) - at.y, width: n(2), height: n(3) }, shown: None, count: ask["count"].as_str().unwrap_or("").into(), counted: (0, 0) });
+                let id = hwnd.0 as isize;
+                std::thread::spawn(move || turns(id));
+                json!({ "began": began })
+            }
+            "game over" => report::lock(&GAME).take().map(|g| g.board.report()).unwrap_or_default(),
             "chosen" => json!({ "chosen": WINDOW.with_borrow_mut(|w| w.chosen.take()) }),
             "elsewhere" => {
                 let other = WINDOW.with_borrow(|w| w.other);
@@ -518,6 +694,8 @@ fn make() -> Result<Made, String> {
             *c = window(WS_CHILD, w!("BUTTON"), w!(""), Some(hwnd)).map_err(|e| format!("Windows did not make a button: {e}"))?;
         }
         WINDOW.with_borrow_mut(|w| *w = Window { edit, button, other, choices, ..Default::default() });
+        let id = hwnd.0 as isize;
+        std::thread::spawn(move || if let Err(e) = report::guard(|| paints(id)) { report::stderr(&format!("the white area is not drawn any more: {e}")) });
         Ok((hwnd, other))
     }
 }
@@ -698,6 +876,9 @@ impl Target for Other {
     }
     fn original(&mut self, strokes: &[Vec<Point>]) -> Result<(), String> {
         self.ask(json!({ "op": "original", "strokes": strokes.iter().map(|s| s.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()).collect::<Vec<_>>() })).map(drop)
+    }
+    fn game(&mut self, _desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String> {
+        self.ask(ask.map_or(json!({ "op": "game over" }), |a| { let mut a = a.clone(); a["op"] = json!("game"); a }))
     }
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
         let id = self.ask(json!({ "op": "elsewhere", "on": on }))?["id"].as_i64().unwrap_or(0) as isize;
