@@ -72,6 +72,11 @@
     .dc-measured dd { margin: 0; user-select: text; }
     @container pkm-content (max-width: 420px) { .dc-measured { grid-template-columns: 1fr; gap: 2px; } .dc-measured dd { margin-bottom: 8px; } }
     [hidden] { display: none !important; }
+      .dc-learned { list-style: none; margin: var(--pkm-gap-s) 0; padding: 0; display: grid; gap: 4px; }
+    .dc-learned li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; align-items: start; }
+    .dc-learned .ok { color: var(--pkm-ok); }
+    .dc-learned .pkm-muted { display: block; }
+    .dc-manual pre { white-space: pre-wrap; font: inherit; margin: 4px 0; }
   </style>
 </head>
 <body>
@@ -85,6 +90,19 @@
           <div class="dc-row"><span class="pkm-muted" data-i18n="dc.ask.note"></span><button id="begin" class="pkm-btn primary" type="submit" data-i18n="dc.ask.start"></button></div>
         </form>
         <p id="problem" class="pkm-error" role="alert" hidden></p>
+        <section id="learn" hidden>
+          <h3 data-i18n="dc.learn.title"></h3>
+          <p class="pkm-muted" data-i18n="dc.learn.text"></p>
+          <form id="learn-form" class="dc-row">
+            <input id="learn-app" class="pkm-input" list="learn-apps" maxlength="80" autocomplete="off" dir="auto"><datalist id="learn-apps"><option value="Paint"><option value="Notepad"><option value="Calculator"></datalist>
+            <select id="learn-limit" class="pkm-select"></select>
+            <button id="learn-own" class="pkm-btn primary" type="submit"></button><button id="learn-with" class="pkm-btn" type="button" data-i18n="dc.learn.with" hidden></button>
+          </form>
+          <p id="learn-now" role="status" hidden></p>
+          <ul id="learn-list" class="dc-learned" hidden></ul>
+          <div class="dc-row"><button id="learn-stop" class="pkm-btn" type="button" data-i18n="dc.learn.stop" hidden></button><button id="learn-copy" class="pkm-btn" type="button" data-i18n="dc.learn.copy" hidden></button></div>
+          <div id="learn-manuals" class="dc-items"></div>
+        </section>
         <section id="now" hidden><h3 data-i18n="dc.now"></h3><div id="running" class="dc-items"></div></section>
         <section id="before" hidden><h3 data-i18n="dc.before"></h3><div id="past" class="dc-items"></div><button id="more" class="pkm-btn" type="button" hidden></button></section>
         <p id="empty" class="pkm-muted" data-i18n="dc.empty" hidden></p>
@@ -126,6 +144,7 @@
     <img alt="">
   </dialog>
   <script src="seen.js"></script>
+  <script src="learn.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

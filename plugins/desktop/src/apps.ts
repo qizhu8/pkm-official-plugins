@@ -7,7 +7,7 @@
 /** Everyday names whose program is called something else. Any other name is taken as `<name>.exe`. */
 const PROGRAMS: Record<string, string[]> = {
   word: ["winword.exe"], powerpoint: ["powerpnt.exe"], outlook: ["outlook.exe", "olk.exe"], teams: ["ms-teams.exe", "teams.exe"],
-  edge: ["msedge.exe"], "file explorer": ["explorer.exe"], paint: ["mspaint.exe"],
+  edge: ["msedge.exe"], "file explorer": ["explorer.exe"], paint: ["mspaint.exe"], 画图: ["mspaint.exe"], 记事本: ["notepad.exe"], 写字板: ["wordpad.exe"],
 };
 /** What is started is not what the window belongs to: both are the same program for the user. */
 const CALCULATOR = ["calculatorapp.exe", "calc.exe"];
