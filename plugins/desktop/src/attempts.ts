@@ -55,7 +55,7 @@ export function fromTask(r: TaskRecord): Session | null {
     if (item.state !== "proven") { item.state = s.status === "completed" ? "proven" : /^stale-target/.test(s.error ?? "") ? "blocked" : "partly"; if (s.error && item.state !== "proven") item.why = s.error; else delete item.why; }
     if (!was) items.push(item);
   }
-  return { id: r.id, app: r.apps?.[0] ?? title, title, mode: "own", state: r.state === "done" ? "done" : r.state === "failed" ? "failed" : "stopped", ...(r.reason ? { why: r.reason } : {}), startedAt: r.createdAt, ...(r.endedAt ? { endedAt: r.endedAt } : {}), taskId: r.id, limit: 0, spent: r.usage?.copilotNanoAiu ?? 0, calls: r.usage?.calls ?? 0, ...(r.usage?.copilotNanoAiu === undefined ? { unpriced: true as const } : {}), things: 0, items, log: [] };
+  return { id: r.id, app: r.apps?.[0] ?? title, title, mode: "own", state: r.state === "done" ? "done" : r.state === "failed" ? "failed" : "stopped", ...(r.reason ? { why: r.reason } : {}), startedAt: r.createdAt, ...(r.endedAt ? { endedAt: r.endedAt } : {}), taskId: r.id, limit: 0, spent: r.usage?.copilotNanoAiu ?? 0, calls: r.usage?.calls ?? 0, ...(r.usage?.copilotNanoAiu === undefined ? { unpriced: true as const } : {}), things: 0, before: 0, fresh: 0, confirmed: 0, items, log: [] };
 }
 
 const TRIED = (i: Item) => !["expected", "trying"].includes(i.state);

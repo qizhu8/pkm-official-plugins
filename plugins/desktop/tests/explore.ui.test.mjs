@@ -19,10 +19,10 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await view.locator("#learn-app").waitFor();
   await e.picture("learn-1-empty"); await e.fits();
   await view.locator("#learn-app").fill("Paint");
-  await view.locator("#learn-limit").selectOption("300");
+  await view.locator("#learn-limit").fill("250");
   await page.evaluate(([a, b, c]) => { window.trees = [a]; window.tries = b; window.runsOf = c; }, [tree(PAINT), list(RUN), one(RUN, PAINT)]);
   await view.locator("#learn-own").click();
-  assert.match((await e.calls("learn\\.start", 1))[0], /"app":"Paint","limit":300,"mode":"own"/);
+  assert.match((await e.calls("learn\\.start", 1))[0], /"app":"Paint","limit":250,"mode":"own"/);
   await page.evaluate(r => { learn.session = r; event("desktop.learn.changed"); }, RUN);
   await app.locator(".dc-node.now").waitFor();
   await view.locator("#learn-app").waitFor({ state: "hidden" });
@@ -37,13 +37,17 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await view.locator("[role=tooltip]").waitFor({ state: "detached" });
   assert.equal(await app.locator(".dc-node.now .dc-n").innerText(), en ? "Draw in red" : "用红色画");
   await e.picture("learn-2-runs"); await e.fits();
+  const more = async name => { await app.getByRole("button", { name: en ? "More" : "更多", exact: true }).click(); await view.locator(".pkm-context").getByText(name, { exact: true }).click(); };
+  await more(en ? "Change the limit" : "修改上限");
+  await view.locator(".pkm-dialog input").fill("40");
+  await page.keyboard.press("Enter");
+  assert.match((await e.calls("learn\\.limit", 1))[0], /"limit":40/);
   await app.getByRole("button", { name: en ? "Stop" : "停止", exact: true }).click();
   assert.equal((await e.calls("learn\\.stop", 1)).length, 1);
 
   const over = { ...RUN, state: "failed", endedAt: AT + 40_000, why: "PKM could not do its steps, twice for the same reason: stale-target: Pencil is no longer there. It stopped, so that no more credits are spent.", items: RUN.items.map((i, n) => n === 1 ? { ...i, state: "blocked", why: "stale-target: Pencil is no longer there" } : i) };
   await page.evaluate(([b, c, r]) => { window.tries = b; window.runsOf = c; learn.session = r; event("desktop.learn.changed"); }, [list(over), one(over, PAINT), over]);
   await app.getByRole("button", { name: en ? "Copy result" : "复制结果" }).click();
-  const more = async name => { await app.getByRole("button", { name: en ? "More" : "更多", exact: true }).click(); await view.locator(".pkm-context").getByText(name, { exact: true }).click(); };
   await page.waitForFunction(() => copied.includes("all of it"));
   assert.match(await app.locator(".dc-state").innerText(), en ? /^Stopped: PKM couldn’t press Pencil, twice\. 0 of 3$/ : /^停下了: PKM 两次都点不到“Pencil”。/);
   await app.locator('[data-key="mspaint/colors/draw-in-red"]').click();
@@ -69,6 +73,12 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await view.locator('#known-list [data-key="mspaint"]').click();
   await app.locator('[data-key="mspaint/#tools"]').click();
   assert.match(await app.innerText(), en ? /Also there: Bucket[\s\S]*Buttons found: 1/ : /还有： Bucket[\s\S]*找到 1 个按钮/);
+  await line.hover();
+  await line.getByRole("button", { name: en ? "Learn this one" : "只学这一个" }).click();
+  assert.match((await e.calls("learn\\.start", 2))[1], /"app":"Paint","limit":250,"mode":"own","want":\["tools\/draw-a-line"\]/);
+  await side();
+  await view.locator('#known-pages [data-value="programs"]').click();
+  await view.locator('#known-list [data-key="mspaint"]').click();
   await line.hover();
   await line.getByRole("button", { name: en ? "Add a caution" : "添加注意事项" }).click();
   await app.locator("form select").selectOption("loses");

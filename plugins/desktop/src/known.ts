@@ -10,7 +10,7 @@ import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } fro
 export type StageName = "where" | "use" | "result" | "undo" | "settings" | "limits";
 export interface Stage { stage: StageName; state: "open" | "said" | "proven"; text?: string; at?: number; saw?: string; version?: string }
 /** Why something did not work, as a code with a name; the words are the page's. The technical reason stands beside it, for "Copy result" only. */
-export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "limit" | "you" | "ended" | "noPlan" | "other"; name?: string; /** It ended the run. */ twice?: true }
+export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "limit" | "you" | "ended" | "taken" | "noPlan" | "other"; name?: string; /** It ended the run. */ twice?: true }
 export interface Known {
   id: string; kind: "app" | "area" | "fn" | "part"; name: string; zh?: string; stages?: Stage[]; done?: { proven: number; of: number };
   cautions: Caution[]; /** In it and under it. */ warns: number; does: Way[]; autos: number;
@@ -72,7 +72,7 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
     let n = byId.get(i.id) ?? [...byId.values()].find(x => low(x.name) === low(i.name));
     if (!n) { n = count(node(`${key}/${i.id}`, "fn", i.name, { ...(i.zh ? { zh: i.zh } : {}), stages: (["where", "use", "result", "undo"] as const).map(stage => ({ stage, state: "open" as const })) })); byId.set(i.id, n); area(i.area || "Other").children.push(n); }
     const proof = fns.find(f => `${key}/${f.id}` === n.id)?.proof?.at ?? 0, why = i.why && i.state !== "proven" ? i.why : "";
-    n.run = { state: i.state, is: i.state === "expected" ? "next" : i.state === "proven" || proof >= (run?.startedAt ?? Infinity) ? "added" : "tried", ...(why ? { say: sayOf(why), tech: why } : {}), ...(i.saw && i.state === "proven" ? { saw: i.saw } : {}) };
+    n.run = { state: i.state, is: i.state === "expected" ? "next" : i.state === "proven" || proof >= (run?.startedAt ?? Infinity) ? "added" : "tried", ...(why ? { say: i.say ?? sayOf(why), tech: why } : {}), ...(i.saw && i.state === "proven" ? { saw: i.saw } : {}) };
   }
 
   if (m) {
