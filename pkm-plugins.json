@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 72,
+  "sequence": 73,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -728,6 +728,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.5",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "3932b0024b7396968f2e8cb36be696a5d2a94419169cb5ca5626c26c3b3df7ac",
+            "size": 1684706,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.5.tgz"
+          },
+          "manifestSha256": "b5d0386da494246fd54b572c0c64ce64162a1797167c5d9e20a80a832b04da53",
+          "changelog": "- **PKM sees the whole program again.** Many programs are several windows: bars that float over a drawing, flyouts, dialogs. After a click on such a\n  bar Windows calls the bar the window in front, and PKM looked only at that strip: the rest of the program was missing in the picture, no button\n  had a name, and each step waited 10 seconds for one. Now everything of the program belongs to it, at its place; other programs stay black.\n- **What it saw**: under each task you can look at the pictures and texts the model got, and save them as one file. They stay on this computer for 3\n  days (*Settings* turns it off).\n- The pointer rests on an icon for a moment, so that its tip with the name shows. In a program that tells no names PKM stops waiting for one after 2\n  seconds. When Copilot answers through VS Code, the card says so also for a model you chose yourself.\n- **PKM looks much faster.** After each step it waited until nothing moved on the whole screen, up to 2 seconds each time when anything beside the\n  program moved, such as a chat that is being written. Now only the program's window counts and only it is copied, and a small part of it that never\n  stops is not waited for. When the elements say too little, the picture is added to them instead of looking at everything a second time. On a\n  pretended 4K screen a look took 3.0 seconds before and 0.5 now; how long it takes on yours stands in the task's details (`usage.looks`).",
+          "publishedAt": "2026-12-30T07:56:48.607Z"
+        },
         {
           "version": "0.7.0-beta.4",
           "channel": "prerelease",
@@ -1787,6 +1805,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.6",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.5"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.5"
+        },
+        {
           "version": "1.1.0-beta.5",
           "channel": "prerelease",
           "plugins": {
@@ -2059,5 +2085,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T07:36:29.833Z"
+  "generatedAt": "2026-12-30T07:56:48.607Z"
 }

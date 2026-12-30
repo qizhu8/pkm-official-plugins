@@ -1242,7 +1242,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "9f1fc144982d49254146230c56bc770597fbf524a79fe013c7cf16e9f5b1a893",
-    "dist/index.js": "e8a8ce01c7d4c92d7491bb361b845b639c7ca4245dceceb83f619f9b817930e0",
+    "dist/index.js": "21a859e723cdd2e191b69d1aaad4f0e33a9ae1d913d81a9355416e4ac76586e4",
     "ui/app.js": "b019fc689ebff124da62483b0d86e149b76f1dca84aef269c1142b3faa3e5e67",
     "ui/index.html": "a7dbad48493329af8d949502590edbc233df22b88b4c880639afb97d08c354bd",
     "ui/locales/en.js": "fc3ffab343a020ea5ff62a1804aefe11c80885d0f330a010bd8729fb45772b0d",
