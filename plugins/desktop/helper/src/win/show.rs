@@ -185,7 +185,13 @@ fn show(t: Told) {
         let round = CreateRoundRectRgn(0, 0, size.0 + 1, size.1 + 1, size.1, size.1);
         SetWindowRgn(hwnd, Some(round), true);
         if BAR.with_borrow(|b| b.held.is_none()) {
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), p.x, p.y, size.0, size.1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            if t.here {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), p.x, p.y, size.0, size.1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            } else {
+                // He works in another program: the bar is no longer before all others, and stands behind the window he went to.
+                let _ = SetWindowPos(hwnd, None, p.x, p.y, size.0, size.1, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+                rests(hwnd);
+            }
         }
         let _ = InvalidateRect(Some(hwnd), None, false);
         let mut r = RECT::default();
@@ -193,6 +199,14 @@ fn show(t: Told) {
         areas.push(rect_of(r));
     }
     *lock(&AREAS) = areas;
+}
+/// Without its flag alone it would come before what he has just opened.
+unsafe fn rests(hwnd: HWND) {
+    let (front, keep) = (GetForegroundWindow(), SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, keep);
+    if !front.0.is_null() && front != hwnd {
+        let _ = SetWindowPos(hwnd, Some(front), 0, 0, 0, 0, keep);
+    }
 }
 fn inside(r: Rect, at: Rect, e: i32) -> Rect {
     let on = monitors().iter().any(|m| m.bounds.contains(r.center()));
