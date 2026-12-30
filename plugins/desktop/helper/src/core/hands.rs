@@ -68,7 +68,8 @@ pub struct Test<'a> {
     pub sleep: &'a dyn Fn(u64),
     pub now: &'a dyn Fn() -> u64,
     pub pause: &'a dyn Fn(u64),
-    pub progress: &'a dyn Fn(&str),
+    /// `{text}`: what it does now, for the page; with `test, n, of` when another one begins, and `ended, ok` when one is over.
+    pub progress: &'a dyn Fn(Value),
     /// Lets a helper end with a key down and lets go of it as the plugin does: whether it was down, and still is.
     pub dies: &'a dyn Fn() -> Option<(bool, bool)>,
     pub words: &'a Value,
@@ -81,13 +82,20 @@ pub struct Test<'a> {
     pub done: Vec<Value>,
     /// Which drawing it is: the same number draws the same.
     pub seed: u64,
-    /// The large drawings, too.
-    pub everything: bool,
-    /// Only these; none: all of the run.
+    /// Only these; none: all of them.
     pub only: Vec<String>,
     /// What was drawn, as the window received it: it stays to be looked at.
     pub pictures: Vec<Value>,
 }
+
+/// In the order in which they are done: what needs the user comes last.
+const ALL: [&str; 15] = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "solids", "still", "pops", "packet", "stop", "mouse", "esc"];
+/// Stopping by itself, by his mouse and by Esc is one thing to him.
+fn item(id: &str) -> &str {
+    if matches!(id, "mouse" | "esc") { "stop" } else { id }
+}
+/// How wide a picture is that is kept of a drawing.
+pub(super) const SHOT: usize = 640;
 
 const GAPS: [u64; 9] = [0, 100, 250, 500, 1000, 2000, 4000, 8000, 16000];
 pub const QUIET: &str = "quiet 安静";
@@ -220,24 +228,49 @@ impl Test<'_> {
     /// The next one begins: `at` of `all`.
     fn begins(&mut self, all: &[&str], at: usize) -> Is<()> {
         let id = all[at];
-        let title = self.fill("now", &[("n", (at + 1).to_string()), ("of", all.len().to_string()), ("what", self.word("names", id))]);
-        (self.progress)(&title);
+        let count = |ids: &[&str]| ids.iter().map(|i| item(i)).collect::<std::collections::BTreeSet<_>>().len();
+        let (n, of) = (count(&all[..=at]), count(all));
+        let title = self.fill("now", &[("n", n.to_string()), ("of", of.to_string()), ("what", self.word("names", item(id)))]);
+        (self.progress)(json!({ "text": self.word("names", item(id)), "test": item(id), "n": n, "of": of }));
         let sum = |ids: &[&str]| ids.iter().map(|i| self.seconds(i)).sum::<f64>();
         let (whole, before) = (sum(all).max(0.1), sum(&all[..at]));
         let hand = matches!(id, "mouse" | "esc");
         // The photo and its drawing need all of the width.
-        let state = json!({ "wide": id == "still", "title": title, "line": self.word("what", id), "done": self.done, "from": before / whole, "to": (before + self.seconds(id)) / whole, "seconds": self.seconds(id), "left": whole - before,
+        let state = json!({ "wide": id == "still", "title": title, "line": self.word("what", id), "done": self.lines(), "from": before / whole, "to": (before + self.seconds(id)) / whole, "seconds": self.seconds(id), "left": whole - before,
             "huge": hand.then(|| self.word("what", id)), "count": hand.then_some(self.asks) });
         self.target.show(&state).map_err(End::Broken)
     }
     fn ends(&mut self, id: &str, ok: bool, number: String) {
-        let name = self.word("names", id);
+        let name = self.word("names", item(id));
         self.done.push(json!([ok, name, number, id]));
+    }
+    /// What is done, one line for each thing.
+    fn lines(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = Vec::new();
+        for d in &self.done {
+            match out.last_mut().filter(|l| l[1] == d[1]) {
+                // The number of the one that failed, else the latest: his own hand comes last.
+                Some(l) if l[0] == true => *l = d.clone(),
+                Some(_) => {}
+                None => out.push(d.clone()),
+            }
+        }
+        out
+    }
+    /// What is drawn there now, small, to be looked at later. None: there is no picture, which is no fault of the drawing.
+    pub(super) fn shot(&mut self, at: Rect, wide: usize) -> Value {
+        use base64::Engine;
+        let Ok(b) = self.desktop.capture(at) else { return Value::Null };
+        let p = super::picture::of_screen(&b);
+        let by = (wide as f64 / p.w.max(1) as f64).min(1.0);
+        let p = if by < 1.0 { p.scaled((p.w as f64 * by) as usize, (p.h as f64 * by) as usize) } else { p };
+        let rgb = super::frame::Rgb { width: p.w, height: p.h, data: p.px.iter().flatten().copied().collect() };
+        super::frame::encode_jpeg(&rgb, 78).map_or(Value::Null, |j| json!(base64::engine::general_purpose::STANDARD.encode(j)))
     }
     /// It takes longer now, and why.
     fn searches(&mut self) -> Is<()> {
         let text = self.fill("search", &[]);
-        (self.progress)(&text);
+        (self.progress)(json!({ "text": text }));
         self.target.show(&json!({ "line": text })).map_err(End::Broken)
     }
     pub(super) fn place(&mut self, at: Rect) -> Is<Place> {
@@ -569,8 +602,10 @@ impl Test<'_> {
             self.act(&[action], pace)
         };
         let (why, noticed) = (self.interrupt.get(), self.interrupt.since());
+        // From the movement or key that counted. A hand on the mouse trembles before it moves: that is told, and is not PKM's time.
+        let touched = (self.touched)();
         if by.is_some() {
-            raised.set((self.touched)());
+            raised.set(Some(self.interrupt.happened()).filter(|h| *h > 0).unwrap_or(touched));
         }
         let got = self.got()?;
         let down = self.desktop.pressed();
@@ -583,7 +618,7 @@ impl Test<'_> {
         // What was sent and did not arrive, or arrived after his hand was there: nobody can say that it did what it should.
         let sent = o.results.last().and_then(|r| r["at"].as_u64()).unwrap_or(0) as usize;
         let sure = arrived(&points[..sent.min(points.len())], &got.into_iter().filter(|g| g.ms < raised.get()).collect::<Vec<_>>());
-        Ok(json!({ "tried": true, "why": format!("{why:?}").to_lowercase(), "noticed": after(noticed, raised.get()), "ms": last.saturating_sub(raised.get()), "at": sent, "doubtful": sent - sure.min(sent), "down": down }))
+        Ok(json!({ "tried": true, "why": format!("{why:?}").to_lowercase(), "noticed": after(noticed, raised.get()), "hand": by.map(|_| raised.get().saturating_sub(touched)), "ms": last.saturating_sub(raised.get()), "at": sent, "doubtful": sent - sure.min(sent), "down": down }))
     }
 
     /// Ways that may leave his pointer and his window alone, tried while another window is in front.
@@ -650,12 +685,16 @@ impl Test<'_> {
     fn all(&mut self, out: &mut Value) -> Is<()> {
         let monitors = self.desktop.monitors();
         let home = monitors.iter().find(|m| m.primary).or(monitors.first()).cloned().ok_or_else(|| End::Broken("no screen is on".into()))?;
-        let mut ids = vec!["basic", "signature"];
-        ids.extend(["solids", "still"].into_iter().filter(|_| self.everything));
-        ids.extend(self.limits.then_some("long"));
-        ids.extend(["slow", "clicks", "pops", "packet", "text", "screens", "quiet", "stop"]);
-        ids.extend(["mouse", "esc"].into_iter().filter(|_| self.asks > 0));
-        ids.retain(|i| self.only.is_empty() || self.only.iter().any(|o| o == i));
+        let mut ids: Vec<&str> = ALL.into_iter().filter(|i| self.asks > 0 || !matches!(*i, "mouse" | "esc")).filter(|i| self.only.is_empty() || self.only.iter().any(|o| o == i)).collect();
+        if let (Some(at), true) = (ids.iter().position(|i| *i == "slow"), self.limits) {
+            ids.insert(at, "long");
+        }
+        // There is nothing between one screen and none.
+        if monitors.len() < 2 && ids.contains(&"across") {
+            ids.retain(|i| *i != "across");
+            out["skipped"] = json!({ "across": "one-screen" });
+        }
+        out["shots"] = json!({});
         out["seed"] = json!(self.seed);
         out["drawings"] = json!([]);
         let slow = self.known["slow"].as_u64();
@@ -670,7 +709,8 @@ impl Test<'_> {
             let from = std::time::Instant::now();
             match *id {
                 "still" => {
-                    let mut r = self.draws_photo()?;
+                    let (mut r, shot) = self.draws_photo()?;
+                    out["shots"][*id] = shot;
                     let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
                     // The hand drew what was planned, and that is like the photo: anyone knows cup and apple again.
                     let fine = n("outlines") >= 99.0 && n("planned") >= 97.0 && n("lines") >= 70.0 && n("bright") >= 80.0;
@@ -703,6 +743,7 @@ impl Test<'_> {
                         r["gapUs"] = json!(slower.max(pace.point));
                     }
                     let fine = !off(&r);
+                    out["shots"][*id] = self.shot(place.canvas, SHOT);
                     self.ends(id, fine, format!("{} px · {} s", r["largest"], r["seconds"]));
                     out["drawings"].as_array_mut().expect("a list").push(r);
                 }
@@ -752,7 +793,8 @@ impl Test<'_> {
                     out["pace"] = json!({ "pointUs": if really { pace.point } else { 0 }, "characterUs": r["gapUs"], "bursts": r["way"] == "bursts" });
                     out["text"] = r;
                 }
-                "screens" => self.on_screens(&monitors, &home, pace, out)?,
+                "screens" => self.on_screens(&monitors, pace, out)?,
+                "across" => self.across(&monitors, &home, pace, out)?,
                 "quiet" => {
                     let r = self.quiet(place)?;
                     let n = r.as_array().map_or(0, |a| a.iter().filter(|q| q["works"] == true).count());
@@ -772,18 +814,23 @@ impl Test<'_> {
                     (self.sleep)(1500);
                     (self.again)();
                     let r = self.stops(place, pace, Some(by))?;
-                    self.ends(by, r["tried"] == true && r["noticed"].as_u64().is_some_and(|n| n < 200), if r["tried"] == true { format!("{} ms", r["noticed"]) } else { "–".into() });
+                    self.ends(by, r["tried"] == true && r["noticed"].as_u64().is_some_and(|n| n <= 100) && r["ms"].as_u64().is_some_and(|n| n <= 100), if r["tried"] == true { format!("{} ms", r["noticed"]) } else { "–".into() });
                     out["stop"][by] = r;
                     (self.sleep)(1200);
                     (self.again)();
                 }
             }
             out["tests"][*id] = json!((from.elapsed().as_secs_f64() * 10.0).round() / 10.0);
+            // The page shows each figure as soon as it is there. Of what is one thing to him the first mistake counts.
+            let ok = self.done.iter().filter(|d| d[3].as_str().is_some_and(|i| item(i) == item(id))).all(|d| d[0] == true);
+            let mut so = out.clone();
+            so["shots"].take();
+            (self.progress)(json!({ "ended": item(id), "ok": ok, "so": so }));
         }
         Ok(())
     }
 
-    fn on_screens(&mut self, monitors: &[Monitor], home: &Monitor, pace: Pace, out: &mut Value) -> Is<()> {
+    fn on_screens(&mut self, monitors: &[Monitor], pace: Pace, out: &mut Value) -> Is<()> {
         let mut screens = Vec::new();
         for m in monitors {
             let place = self.place(Self::window_on(m))?;
@@ -793,29 +840,32 @@ impl Test<'_> {
         }
         let sum = |k: &str| screens.iter().map(|s| s["hits"][k].as_u64().unwrap_or(0)).sum::<u64>();
         let (ok, of) = (sum("within1"), sum("of"));
-        let screens_lost = screens.iter().map(|s| s["lost"].as_u64().unwrap_or(0)).sum::<u64>();
-        let mut fine = ok == of && screens.iter().all(|s| s["lost"] == 0);
+        let gone = screens.iter().map(|s| s["lost"].as_u64().unwrap_or(0)).sum::<u64>();
+        let fine = ok == of && gone == 0;
         out["screens"] = json!(screens);
-        if let Some(other) = monitors.iter().find(|m| m.name != home.name) {
-            // Pressed on one screen, released on the other, without letting go between.
-            let place = self.place(Self::window_on(home))?;
-            self.fresh()?;
-            let (a, b) = (place.canvas.center(), other.work.center());
-            let points: Vec<Point> = (0..=400).map(|i| Point { x: a.x + (b.x - a.x) * i / 400, y: a.y + (b.y - a.y) * i / 400 }).filter(|p| monitors.iter().any(|m| m.bounds.contains(*p))).collect();
-            self.does(&[path(&points, json!({ "leaves": true }))], pace)?;
-            let got = self.got()?;
-            let (merged, lost) = gone(&points, &got);
-            fine &= lost == 0;
-            out["across"] = json!({ "of": points.len(), "lost": lost, "merged": merged, "whole": got.iter().filter(|g| g.kind == "up:left").count() == 1 });
-        }
-        let gone = screens_lost + out["across"]["lost"].as_u64().unwrap_or(0);
         self.ends("screens", fine, if gone > 0 { format!("{ok} / {of} · −{gone}") } else { format!("{ok} / {of}") });
+        Ok(())
+    }
+    /// Pressed on one screen, released on the other, without letting go between.
+    fn across(&mut self, monitors: &[Monitor], home: &Monitor, pace: Pace, out: &mut Value) -> Is<()> {
+        let Some(other) = monitors.iter().find(|m| m.name != home.name) else { return Ok(()) };
+        let place = self.place(Self::window_on(home))?;
+        self.fresh()?;
+        let (a, b) = (place.canvas.center(), other.work.center());
+        let points: Vec<Point> = (0..=400).map(|i| Point { x: a.x + (b.x - a.x) * i / 400, y: a.y + (b.y - a.y) * i / 400 }).filter(|p| monitors.iter().any(|m| m.bounds.contains(*p))).collect();
+        self.does(&[path(&points, json!({ "leaves": true }))], pace)?;
+        let got = self.got()?;
+        let (merged, lost) = gone(&points, &got);
+        let whole = got.iter().filter(|g| g.kind == "up:left").count() == 1;
+        out["across"] = json!({ "of": points.len(), "lost": lost, "merged": merged, "whole": whole });
+        self.ends("across", lost == 0 && whole, format!("{} / {}", points.len() - lost, points.len()));
         Ok(())
     }
 
     /// The whole result stays on the white area until he closes it.
     fn shows_end(&mut self, out: &Value) {
-        let bad: Vec<String> = self.done.iter().filter(|d| d[0] == false).filter_map(|d| d[3].as_str()).map(|id| self.word("bad", id)).collect();
+        let lines = self.lines();
+        let bad: Vec<String> = lines.iter().filter(|d| d[0] == false).filter_map(|d| d[3].as_str()).map(|id| self.word("bad", id)).collect();
         let title = if out["done"] != true { self.fill("stopped", &[]) } else if bad.is_empty() { self.fill("passed", &[]) } else { self.fill("failed", &[("n", bad.len().to_string())]) };
         // What Windows merged is told, and is no fault.
         let drawn = out["drawings"].as_array().into_iter().flatten().chain(out["screens"].as_array().into_iter().flatten()).chain([&out["across"], &out["long"]]);
@@ -827,8 +877,11 @@ impl Test<'_> {
             [self.fill(if p["screen"] == true { "screenLimit" } else { "limit" }, &[("ms", ms), ("frame", n("frame").unwrap_or_default())])].into_iter().chain(more).collect::<Vec<_>>().join(" ")
         });
         let line = if !bad.is_empty() { bad.join(" ") } else if let (Some(l), true) = (limit, out["done"] == true) { l } else if merged > 0 && out["done"] == true { self.fill("merged", &[("n", merged.to_string())]) } else { String::new() };
-        let list: Vec<String> = self.done.iter().map(|d| format!("{} {}: {}", if d[0] == true { "✓" } else { "✗" }, d[1].as_str().unwrap_or(""), d[2].as_str().unwrap_or(""))).collect();
-        let _ = self.target.show(&json!({ "title": title, "line": line, "done": self.done, "end": true, "from": 1.0, "to": 1.0, "seconds": 0, "left": 0, "buttons": self.words["buttons"], "own": if self.pictures.iter().any(|p| p["kind"] == "still") { self.words["own"].clone() } else { Value::Null }, "pictures": self.pictures, "number": self.fill("number", &[("n", self.seed.to_string())]),
+        let list: Vec<String> = lines.iter().map(|d| format!("{} {}: {}", if d[0] == true { "✓" } else { "✗" }, d[1].as_str().unwrap_or(""), d[2].as_str().unwrap_or(""))).collect();
+        // What is copied is for reading: without pictures.
+        let mut out = out.clone();
+        out["shots"].take();
+        let _ = self.target.show(&json!({ "title": title, "line": line, "done": lines, "end": true, "from": 1.0, "to": 1.0, "seconds": 0, "left": 0, "buttons": self.words["buttons"], "own": if self.pictures.iter().any(|p| p["kind"] == "still") { self.words["own"].clone() } else { Value::Null }, "pictures": self.pictures, "number": self.fill("number", &[("n", self.seed.to_string())]),
             "copy": format!("{title}\n{}\n\n{out}", list.join("\n")) }));
     }
 }
@@ -893,14 +946,14 @@ mod tests {
         let add = |us: u64| drop(clock.fetch_add(us.max(20), std::sync::atomic::Ordering::SeqCst));
         desktop.reads.begin(Vec::new(), &[TEST_APP.into()]);
         let mut target = SimTarget::default();
-        let r = Test { desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(std::sync::atomic::Ordering::SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0, known: &words["known"], limits: words["limits"] == true, done: Vec::new(), seed: 48213, everything: words["everything"] == true, only: if words["games"] == true { Vec::new() } else { ["basic", "signature", "solids", "still", "long", "slow", "clicks", "text", "screens", "quiet", "stop"].map(String::from).to_vec() }, pictures: Vec::new() }.run();
+        let r = Test { desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(std::sync::atomic::Ordering::SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0, known: &words["known"], limits: words["limits"] == true, done: Vec::new(), seed: 48213, only: words["only"].as_array().map_or_else(|| ["basic", "signature", "slow", "clicks", "text", "screens", "across", "quiet", "stop"].map(String::from).to_vec(), |o| o.iter().map(|o| o.as_str().unwrap_or("").into()).collect()), pictures: Vec::new() }.run();
         (r, target.0)
     }
 
     #[test]
     fn one_clean_run_at_the_known_pace_is_enough_and_the_window_shows_how_far_it_is() {
         let mut d = SimDesktop::scene();
-        let (r, shown) = tests(&mut d, &json!({ "games": true, "known": { "even": 1 }, "now": "{n} of {of} · {what}", "passed": "All passed", "names": { "text": "Typing" } }));
+        let (r, shown) = tests(&mut d, &json!({ "only": ["basic", "signature", "slow", "clicks", "pops", "packet", "text", "screens", "across", "quiet", "stop"], "known": { "even": 1 }, "now": "{n} of {of} · {what}", "passed": "All passed", "names": { "text": "Typing" } }));
         assert_eq!(r["done"], true, "{r}");
         assert_eq!((r["path"].is_null(), r["slow"]["tried"].as_array().map(Vec::len), &r["text"]["way"], r["text"]["even"].is_null()), (true, Some(1), &json!("bursts"), true), "nothing is looked for: {r}");
         assert_eq!((&r["kinds"]["wrong"], &r["text"]["wrong"], &r["down"], &r["pace"]["pointUs"]), (&json!([]), &json!(0), &json!([]), &json!(0)), "{r}");
@@ -910,9 +963,11 @@ mod tests {
         assert_eq!((&r["screens"][0]["hits"]["within1"], &r["screens"][0]["lost"]), (&json!(20), &json!(0)));
         let stop = &r["stop"]["itself"];
         assert_eq!((&stop["tried"], &stop["down"], &stop["at"]), (&json!(true), &json!([]), &json!(298)), "{r}");
-        assert!(shown.iter().any(|s| s["title"] == "7 of 10 · Typing" && s["done"].as_array().map(Vec::len) == Some(6) && s["left"].as_f64() > Some(0.0)), "{shown:?}");
+        assert!(shown.iter().any(|s| s["title"] == "2 of 10 · Typing" && s["done"].as_array().map(Vec::len) == Some(1) && s["left"].as_f64() > Some(0.0)), "{shown:?}");
         let end = shown.last().unwrap();
         assert_eq!((&end["end"], end["done"].as_array().map(Vec::len)), (&json!(true), Some(10)));
+        assert_eq!((&r["skipped"], r["shots"]["basic"].as_str().is_some_and(|s| s.starts_with("/9j/"))), (&json!({ "across": "one-screen" }), true));
+        assert!(!end["copy"].as_str().unwrap().contains("/9j/"), "the text to copy has no pictures in it");
         assert_eq!((r["text"]["tongues"].as_array().map(Vec::len), &r["text"]["caps"]["wrong"], &r["text"]["method"]["wrong"]), (Some(19), &json!(0), &json!(0)), "{}", r["text"]);
         assert_eq!((d.caps, d.ime), (false, false), "as it was");
         assert_eq!(end["pictures"].as_array().map(Vec::len), Some(3));
@@ -940,7 +995,7 @@ mod tests {
 
     #[test]
     fn all_drawings_arrive_line_by_line_and_the_photo_is_sketched_beside_itself() {
-        let (r, shown) = tests(&mut SimDesktop::scene(), &json!({ "everything": true, "own": "Take one yourself" }));
+        let (r, shown) = tests(&mut SimDesktop::scene(), &json!({ "only": ["basic", "signature", "solids", "still"], "own": "Take one yourself" }));
         let d = r["drawings"].as_array().unwrap();
         assert_eq!(d.iter().map(|d| d["name"].as_str().unwrap()).collect::<Vec<_>>(), ["basic", "signature", "solids", "still"]);
         assert!(d[3]["ok"] == true && d[3]["planned"].as_f64() == Some(100.0) && d[3]["bright"].as_f64() > Some(80.0) && d[3]["lines"].as_f64() > Some(80.0) && d[3]["seconds"].as_f64() <= Some(25.5), "{}", d[3]);
@@ -951,10 +1006,11 @@ mod tests {
     #[test]
     fn a_program_that_drops_what_comes_too_fast_gets_bursts_and_loses_nothing() {
         let mut d = SimDesktop::scene();
+        let everything = ["basic", "slow", "text"];
         d.queue = Some((2200, 1000));
         let r = test(&mut d, &json!({ "known": { "even": 1 } }));
         assert_eq!((&r["text"]["way"], &r["text"]["wrong"]), (&json!("bursts"), &json!(0)), "{}", r["text"]);
-        let r = test(&mut d, &json!({ "limits": true, "known": { "character": 1000 } }));
+        let r = test(&mut d, &json!({ "only": everything, "limits": true, "known": { "character": 1000 } }));
         let even = &r["text"]["even"];
         assert!(even["tried"][0]["lost"].as_u64() > Some(0) && even["gapUs"].as_u64().is_some_and(|g| (600..=1100).contains(&g)) && r["long"]["lost"] == 0, "{r}");
     }
@@ -982,6 +1038,24 @@ mod tests {
         // Three times one after the other is no accident any more.
         d.lets_go = (3, true);
         assert_eq!(test(&mut d, &json!({}))["kinds"]["wrong"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn his_part_is_one_thing_the_last_one_and_as_good_as_its_worst() {
+        let (mut d, seen) = (SimDesktop::scene(), std::cell::RefCell::new(Vec::new()));
+        let (clock, interrupt, mut target) = (d.clock.clone(), Interrupt::default(), SimTarget::default());
+        let add = |us: u64| drop(clock.fetch_add(us.max(20), std::sync::atomic::Ordering::SeqCst));
+        d.reads.begin(Vec::new(), &[TEST_APP.into()]);
+        let words = json!({ "now": "{n} of {of} · {what}", "names": { "stop": "Stops" } });
+        let r = Test { desktop: &mut d, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| 0, pause: &add, progress: &|p| seen.borrow_mut().push(p), dies: &|| None, words: &words, asks: 1, known: &Value::Null, limits: false,
+            done: Vec::new(), seed: 1, only: ["mouse", "basic", "esc", "stop"].map(String::from).to_vec(), pictures: Vec::new() }.run();
+        let seen = seen.into_inner();
+        let begun: Vec<(&str, u64, u64)> = seen.iter().filter(|p| p["n"].is_u64()).map(|p| (p["test"].as_str().unwrap(), p["n"].as_u64().unwrap(), p["of"].as_u64().unwrap())).collect();
+        assert_eq!(begun, [("basic", 1, 2), ("stop", 2, 2), ("stop", 2, 2), ("stop", 2, 2)]);
+        // Nobody moved the mouse: that part was not shown, and the whole of it is no ✓.
+        assert_eq!((r["list"].as_array().map(Vec::len), &seen.last().unwrap()["ok"]), (Some(4), &json!(false)));
+        let end = target.0.last().unwrap()["done"].clone();
+        assert_eq!((end.as_array().map(Vec::len), &end[1][0], &end[1][1]), (Some(2), &json!(false), &json!("Stops")), "{end}");
     }
 
     #[test]

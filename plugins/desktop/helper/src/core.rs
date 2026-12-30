@@ -209,6 +209,10 @@ pub trait Desktop: Send + open::Shell {
     fn real_browsers(&self) -> Vec<u32>;
     /// The open windows, front to back.
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
+    /// Which version of this program is open: four numbers, or nothing when it says none.
+    fn version(&self, _app: &str) -> String {
+        String::new()
+    }
     /// Everything on the screens that is a window, also without a title, front first.
     fn pieces(&self) -> Vec<pieces::Piece>;
     /// The title of one of them, or the text of a tip.

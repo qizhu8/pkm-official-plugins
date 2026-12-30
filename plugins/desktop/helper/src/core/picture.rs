@@ -67,6 +67,8 @@ struct Board {
     /// Points of lines that were sent, and the pause after each, so that all of them arrive.
     points: u64,
     gap: u64,
+    /// Which part of them may get lost before it goes slower: in a contour it shows, a dot is simply drawn again.
+    may_lose: f64,
     /// How many movements (`size`) go through in a second, as it was lately.
     rate: f64,
 }
@@ -86,6 +88,13 @@ fn cell(v: &Value) -> Rect {
     Rect { x: n(0, 0), y: n(1, 0), width: n(2, 100), height: n(3, 100) }
 }
 
+/// The original and what is drawn beside it, on the screen.
+fn both(shown: &Value) -> Rect {
+    let all: Vec<Rect> = shown["places"].as_array().into_iter().flatten().map(cell).collect();
+    let (x, y) = (all.iter().map(|r| r.x).min().unwrap_or(0), all.iter().map(|r| r.y).min().unwrap_or(0));
+    Rect { x, y, width: all.iter().map(|r| r.x + r.width).max().unwrap_or(1) - x, height: all.iter().map(|r| r.y + r.height).max().unwrap_or(1) - y }
+}
+
 impl Test<'_> {
     fn asks(&mut self, what: Value) -> Is<Value> {
         self.target.ask(self.desktop, &what).map_err(End::Broken)
@@ -98,7 +107,7 @@ impl Test<'_> {
     }
     /// The head of the window, over all of its width.
     fn heads(&mut self, title: String, line: String, seconds: f64) -> Is<()> {
-        (self.progress)(&title);
+        (self.progress)(json!({ "text": title }));
         self.target.show(&json!({ "title": title, "line": line, "wide": true, "done": [], "from": 0.0, "to": if seconds > 0.0 { 1.0 } else { 0.0 }, "seconds": seconds, "left": if seconds > 0.0 { json!(seconds) } else { Value::Null } })).map_err(End::Broken)
     }
     /// Until he clicked a button of the window. His hand is free all that time.
@@ -256,20 +265,27 @@ impl Test<'_> {
             let last = drawn.last().filter(|_| !stopped && ways.len() == 1);
             let line = last.map_or_else(|| self.say(if stopped { "touched" } else { "compare" }, &[]), |r| self.result(r));
             self.heads(self.say(if stopped { "stopped" } else { "ready" }, &[]), line, 0.0)?;
+            // As it stands there now, whatever he looks at afterwards; it is only given on when he says so.
+            let shot = if drawn.is_empty() || stopped { Value::Null } else { self.shot(both(&shown), super::hands::SHOT * 2) };
             // What he can look at in another way, then what comes next.
             let mut ids = Vec::new();
             if ways.len() == 1 {
                 ids.extend(["over", "differences"]);
                 ids.extend((ways[0] == "sketch").then_some("grey"));
             }
+            ids.extend((!shot.is_null()).then_some("keep"));
             ids.extend(["another", "other", "close"]);
             let (gap, high) = (px(6.0), px(46.0));
             let wide = ((area.0 - px(24.0) - gap * (ids.len() as i32 - 1)) / ids.len() as i32).min(px(300.0));
             let left = (area.0 - (wide + gap) * ids.len() as i32 + gap) / 2;
-            let buttons: Vec<Value> = ids.iter().enumerate().map(|(i, id)| json!({ "id": id, "text": self.say(id, &[]), "at": [left + i as i32 * (wide + gap), area.1 - high - px(6.0), wide, high], "size": 20, "toggle": matches!(*id, "over" | "differences" | "grey") })).collect();
-            self.asks(json!({ "op": "buttons", "buttons": buttons, "end": true }))?;
             loop {
+                let buttons: Vec<Value> = ids.iter().enumerate().map(|(i, id)| json!({ "id": id, "text": self.say(id, &[]), "at": [left + i as i32 * (wide + gap), area.1 - high - px(6.0), wide, high], "size": 20, "toggle": matches!(*id, "over" | "differences" | "grey") })).collect();
+                self.asks(json!({ "op": "buttons", "buttons": buttons, "end": true }))?;
                 match self.choice()?.as_str() {
+                    "keep" => {
+                        if let Some(d) = drawn.last_mut() { d["shot"] = shot.clone() }
+                        ids.iter_mut().filter(|i| **i == "keep").for_each(|i| *i = "kept");
+                    }
                     "another" => return Ok(true),
                     "other" => break,
                     "close" => return Ok(false),
@@ -304,7 +320,7 @@ impl Test<'_> {
                 let s = &all[at];
                 at += 1;
                 sent += size(s);
-                let mut choose = |i: usize| lines.push(vec![[b.tools[i].x, b.tools[i].y]]);
+                let mut choose = |i: usize| { sent += 3.0; lines.push(vec![[b.tools[i].x, b.tools[i].y]]) };
                 if s.colour != b.colour {
                     choose(s.colour);
                     b.colour = s.colour;
@@ -337,9 +353,9 @@ impl Test<'_> {
                 let points = n["points"].as_u64().unwrap_or(0);
                 let off = b.points.abs_diff(points);
                 b.points = points;
-                // One of a hundred is no reason: the line stays where it is, and a mouse on the table trembles. It never becomes faster again: a long line
-                // whose points were lost cannot be taken back.
-                let lost = if off * 100 > new { off } else { 0 };
+                // A few are no reason: Windows puts one of a hundred together with the next at any pace, and a mouse on the table trembles. In a contour it
+                // never becomes faster again: a long line whose points were lost cannot be taken back.
+                let lost = if off as f64 > new as f64 * b.may_lose { off } else { 0 };
                 if lost > 0 {
                     b.gap = (b.gap * 3 / 2).clamp(150, 4000);
                 }
@@ -366,6 +382,43 @@ impl Test<'_> {
         Ok((short, long, wrong + also))
     }
 
+    /// The whole paper in one colour: whatever happens then, none of it is left white.
+    fn covers(&mut self, b: &mut Board, p: &art::Painter, pic: &Pic, at: Rect) -> Is<()> {
+        self.strokes(b, &p.whole(pic, None), u64::MAX)?;
+        for _ in 0..3 {
+            let missing = p.whole(pic, Some(&self.paper(at)?));
+            if missing.is_empty() || p.ground == 0 {
+                break;
+            }
+            self.strokes(b, &missing, u64::MAX)?;
+        }
+        Ok(())
+    }
+    /// Until `end` the strokes that bring it nearest to the picture, each time by what is there now; then a look whether any paper is left.
+    fn paints(&mut self, b: &mut Board, p: &art::Painter, pic: &Pic, at: Rect, end: u64) -> Is<usize> {
+        let (mut count, last) = (0, end.saturating_sub(900));
+        loop {
+            let left = last.saturating_sub((self.now)()) as f64 / 1000.0;
+            if left < 0.15 {
+                break;
+            }
+            let seen = self.paper(at)?;
+            // About a third of what is left, as the next look knows more.
+            let next = p.next(pic, &seen, (b.rate * if left < 1.5 { left } else { left * 0.3 }) as usize);
+            if next.is_empty() {
+                break;
+            }
+            count += self.strokes(b, &next, last)?;
+        }
+        // Also the last strokes are looked at: a click on a colour that did not arrive leaves dots in the wrong one, and those are the worst there are.
+        for of in [0.4, 0.15, 0.0] {
+            let seen = self.paper(at)?;
+            let rest = [p.next(pic, &seen, (b.rate * of) as usize), p.last(pic, &seen)].concat();
+            count += self.strokes(b, &rest, end)?;
+        }
+        Ok(count)
+    }
+
     fn draws_way(&mut self, way: &str, i: usize, at: Rect, pic: &Pic, seconds: u64) -> Is<Value> {
         let now = self.now;
         let easel = |t: &mut Self, palette: &[[u8; 3]], pens: &[i32], ink: Ink, gap: u64| -> Is<Board> {
@@ -374,7 +427,7 @@ impl Test<'_> {
             if tools.len() != palette.len() + pens.len() + 1 {
                 return Err(End::Broken("window: it has no palette".into()));
             }
-            Ok(Board { at, tools, colours: palette.len(), colour: usize::MAX, pen: Some(usize::MAX), sent: 0, points: 0, gap, rate: 300.0 })
+            Ok(Board { at, tools, colours: palette.len(), colour: usize::MAX, pen: Some(usize::MAX), sent: 0, points: 0, gap, may_lose: match way { "dots" => 0.2, "outlines" => 0.03, _ => 0.03 }, rate: 300.0 })
         };
         // At a pace at which exactly what was sent arrives. On the palette, where it draws nothing.
         let mut b = easel(self, &[[255; 3]], &[1], Ink::Flat, 0)?;
@@ -398,34 +451,20 @@ impl Test<'_> {
             "outlines" => {
                 let a = art::outlines(pic, most(rate));
                 b = Board { rate, ..easel(self, &a.plan.palette, &a.plan.pens, a.plan.ink, gap)? };
-                count += self.strokes(&mut b, &a.plan.strokes, part(0.6))?;
-                // From here on by what is really on the paper.
-                let fills = a.fills(&self.paper(at)?);
-                count += self.strokes(&mut b, &fills, part(0.85))?;
-                let touches = a.touches(pic, &self.paper(at)?, most(b.rate));
-                count += self.strokes(&mut b, &touches, part(0.93))?;
-                // What the lines cut off, and what was between them; as long as there is time, where it is farthest off then.
-                for _ in 0..4 {
-                    let seen = self.paper(at)?;
-                    let rest = [a.fills(&seen), a.touches(pic, &seen, most(b.rate))].concat();
-                    if rest.is_empty() || now() >= end {
-                        break;
-                    }
-                    count += self.strokes(&mut b, &rest, end)?;
+                self.covers(&mut b, &a.painter, pic, at)?;
+                count += self.strokes(&mut b, &a.plan.strokes, part(0.55))?;
+                // From here on by what is really on the paper. The second time what the lines cut off.
+                for until in [0.7, 0.75] {
+                    let fills = a.fills(&self.paper(at)?);
+                    count += self.strokes(&mut b, &fills, part(until))?;
                 }
+                count += self.paints(&mut b, &a.painter, pic, at, end)?;
             }
             "dots" => {
-                let d = art::dots(pic, most(rate));
-                b = Board { rate, ..easel(self, &d.plan.palette, &d.plan.pens, d.plan.ink, gap)? };
-                count += self.strokes(&mut b, &d.plan.strokes, end)?;
-                // Each time by what is there: so what did not arrive is drawn again.
-                for pen in [1, 2, 2, 2] {
-                    let finer = d.finer(pic, &self.paper(at)?, pen);
-                    if finer.is_empty() && pen == 2 {
-                        break;
-                    }
-                    count += self.strokes(&mut b, &finer, end)?;
-                }
+                let p = art::Painter::dots(pic);
+                b = Board { rate, ..easel(self, &p.palette, &p.pens, Ink::Smooth, gap)? };
+                self.covers(&mut b, &p, pic, at)?;
+                count += self.paints(&mut b, &p, pic, at, end)?;
             }
             _ => {
                 let p = art::sketch(pic, most(rate));
@@ -477,15 +516,16 @@ impl Test<'_> {
         Ok(r)
     }
     /// The self-test: the photo of a cup and an apple as a pencil sketch, the photo beside it all the time. Both stay in the window until the end.
-    pub(super) fn draws_photo(&mut self) -> Is<Value> {
+    pub(super) fn draws_photo(&mut self) -> Is<(Value, Value)> {
         self.asks(json!({ "op": "room", "name": self.say("photo", &[]) }))?;
         self.asks(json!({ "op": "photo", "seed": self.seed }))?;
         let shown = self.asks(json!({ "op": "cells", "n": 1 }))?;
         let pic = unpacked(&shown).ok_or_else(|| End::Broken("window: the photo did not arrive".into()))?;
         let r = self.draws_way("sketch", 0, cell(&shown["boards"][0]), &pic, PHOTO);
+        let shot = if r.is_ok() { self.shot(both(&shown), super::hands::SHOT * 2) } else { Value::Null };
         // Also after a stop: the window is as it was, and what is drawn stays to be looked at.
         self.asks(json!({ "op": "keep" }))?;
-        r
+        r.map(|r| (r, shot))
     }
     /// What is on the paper now, as the screen shows it.
     fn paper(&mut self, at: Rect) -> Is<Pic> {
@@ -537,8 +577,92 @@ mod tests {
         desktop.reads.begin(Vec::new(), &[TEST_APP.into()]);
         let mut target = SimTarget(Vec::new(), clicks.iter().map(|c| c.to_string()).collect());
         let r = Test { desktop: &mut desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(std::sync::atomic::Ordering::SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None,
-            words: &json!({}), asks: 0, known: &json!({}), limits: false, done: Vec::new(), seed: 7, everything: false, only: Vec::new(), pictures: Vec::new() }.picture();
+            words: &json!({}), asks: 0, known: &json!({}), limits: false, done: Vec::new(), seed: 7, only: Vec::new(), pictures: Vec::new() }.picture();
         (r, target.0, desktop)
+    }
+
+    /// On a computer as his: 0.81 ms for each event, one movement of ninety put together with the next, a screen of 2560 × 1600.
+    pub(super) fn on_his(pic: &Pic, way: &str, seconds: u64, stop_at_ms: Option<u64>) -> (Value, Pic, Pic) {
+        use super::super::{guard::Interrupt, hands::SimTarget, sim::{SimDesktop, TEST_APP}};
+        use std::sync::atomic::Ordering::SeqCst;
+        let (mut desktop, interrupt) = (SimDesktop::scene(), Interrupt::default());
+        let all = Rect { x: 0, y: 0, width: 2560, height: 1600 };
+        (desktop.monitors[0].bounds, desktop.monitors[0].work) = (all, all);
+        (desktop.way, desktop.taken) = ((810, 90), Some(pic.clone()));
+        let clock = desktop.clock.clone();
+        let from = std::cell::Cell::new(None);
+        let add = |us: u64| {
+            let t = clock.fetch_add(us, SeqCst) + us;
+            if us == 0 || us < 20_000 {
+                let began = from.get().unwrap_or(t);
+                from.set(Some(began));
+                if stop_at_ms.is_some_and(|ms| t - began > ms * 1000) {
+                    interrupt.raise(Stop::Takeover);
+                }
+            }
+        };
+        desktop.reads.begin(Vec::new(), &[TEST_APP.into()]);
+        let clicks = ["take".to_string(), format!("way:{way}"), format!("time:{seconds}"), "draw".into(), "close".into()];
+        let mut target = SimTarget(Vec::new(), clicks.into_iter().collect());
+        let r = Test { desktop: &mut desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None,
+            words: &json!({}), asks: 0, known: &json!({}), limits: false, done: Vec::new(), seed: 7, only: Vec::new(), pictures: Vec::new() }.picture();
+        let e = desktop.easel.as_ref().unwrap();
+        let (w, h) = (e.board.width as usize, e.board.height as usize);
+        (r, pic.scaled(w, h), Pic::new(w, h, e.paper.clone()))
+    }
+    /// Blobs of any colour over a gradient, with details of all sizes.
+    fn anything(seed: u64, w: usize, h: usize) -> Pic {
+        let mut dice = super::super::hands::Dice::new(seed);
+        let blobs: Vec<([f64; 3], [u8; 3])> = (0..60).map(|i| ([dice.next(w as i32) as f64, dice.next(h as i32) as f64, w as f64 / (3.0 + i as f64)], [0; 3].map(|_| dice.next(240) as u8))).collect();
+        Pic::new(w, h, (0..w * h).map(|k| {
+            let (x, y) = ((k % w) as f64, (k / w) as f64);
+            blobs.iter().rev().find(|(b, _)| (x - b[0]).hypot(y - b[1]) < b[2]).map_or([(x * 200.0 / w as f64) as u8, (y * 200.0 / h as f64) as u8, 120], |b| b.1)
+        }).collect())
+    }
+
+    #[test]
+    fn no_paper_is_left_at_his_pace_whatever_the_picture_the_size_and_the_time_also_when_he_stops_it_early() {
+        // As wide as the paper is at 100, 125, 150 and 175 percent, and tall ones.
+        for (i, (w, h)) in [(640, 400), (801, 503), (961, 747), (1123, 702), (430, 760), (377, 251)].into_iter().enumerate() {
+            // The first one is the photo; the others are harder than any photo.
+            let pic = if i == 0 { super::super::photo::photo(701).unwrap() } else { anything(i as u64, w, h) };
+            for way in ["dots", "outlines"] {
+                let (r, want, got) = on_his(&pic, way, 30, None);
+                let d = &r["drawn"][0];
+                assert_eq!(art::bare(&want, &got), 0, "{w} x {h} {way}: {d}");
+                assert!(d["like"].as_f64() >= Some(if i == 0 { 85.0 } else { 78.0 }) && d["seconds"].as_f64() <= Some(30.3) && d["perSecond"].as_f64() > Some(1000.0), "{w} x {h}: {d}");
+                // He moves the mouse after a second.
+                let (_, want, got) = on_his(&pic, way, 30, Some(1000));
+                assert_eq!(art::bare(&want, &got), 0, "{w} x {h} {way}, stopped early");
+            }
+        }
+    }
+
+    fn ppm(at: &str) -> Pic {
+        let b = std::fs::read(at).unwrap();
+        let ends: Vec<usize> = b.iter().enumerate().filter(|x| *x.1 == b'\n').map(|x| x.0).take(3).collect();
+        let n: Vec<usize> = String::from_utf8_lossy(&b[ends[0] + 1..ends[1]]).split(' ').map(|v| v.parse().unwrap()).collect();
+        Pic::new(n[0], n[1], b[ends[2] + 1..].chunks(3).map(|c| [c[0], c[1], c[2]]).collect())
+    }
+    /// To look at: PICS=a.ppm,b.ppm WAYS=dots TIMES=30 OUT=folder cargo test --release drawn_on_his -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn drawn_on_his() {
+        let v = |k: &str, or: &str| std::env::var(k).unwrap_or(or.into()).split(',').map(String::from).collect::<Vec<_>>();
+        for at in v("PICS", "") {
+            for way in v("WAYS", "dots") {
+                for s in v("TIMES", "30") {
+                    let pic = ppm(&at);
+                    let (r, want, got) = on_his(&pic, &way, s.parse().unwrap(), None);
+                    let name = std::path::Path::new(&at).file_stem().unwrap().to_string_lossy().into_owned();
+                    let bare = art::bare(&want, &got);
+                    println!("{name} {way} {s} s: bare {bare} {}", r["drawn"][0]);
+                    let mut out = format!("P6\n{} {}\n255\n", got.w, got.h).into_bytes();
+                    out.extend(got.px.iter().flatten());
+                    std::fs::write(format!("{}/{name}-{way}-{s}.ppm", v("OUT", ".")[0]), out).unwrap();
+                }
+            }
+        }
     }
 
     #[test]
@@ -569,11 +693,20 @@ mod tests {
     }
 
     #[test]
+    fn his_own_picture_is_given_on_only_when_he_keeps_it() {
+        let (r, ..) = runs(&["take", "way:dots", "draw", "close"], None);
+        assert!(r["drawn"][0]["shot"].is_null() && !r.to_string().contains("/9j/"));
+        let (r, shown, _) = runs(&["take", "way:dots", "draw", "keep", "close"], None);
+        assert!(r["drawn"][0]["shot"].as_str().is_some_and(|s| s.starts_with("/9j/")), "{r}");
+        assert!(shown.iter().any(|s| s["buttons"].as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "kept"))));
+    }
+
+    #[test]
     fn his_hand_stops_it_what_is_drawn_stays_and_he_decides() {
         let (r, shown, d) = runs(&["take", "way:dots", "draw", "close"], Some(420));
         assert_eq!((&r["done"], &r["drawn"]), (&json!(true), &json!([])), "{r}");
         assert!(shown.iter().any(|s| s["title"] == "stopped" && s["line"] == "touched"), "{shown:?}");
         let e = d.easel.unwrap();
-        assert!(e.paper.iter().any(|c| *c != [255; 3]) && e.paper.iter().any(|c| *c == [255; 3]), "half of it");
+        assert!(e.paper.iter().all(|c| *c != [255; 3]), "it is not finished, and no paper is left");
     }
 }

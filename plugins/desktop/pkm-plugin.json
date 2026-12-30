@@ -3,10 +3,19 @@
   "id": "pkm.desktop",
   "name": "Desktop Control",
   "names": {
-    "zh-hans": "桌面操控"
+    "zh-hans": "桌面操控",
+    "ar": "التحكم بسطح المكتب",
+    "de": "Desktopsteuerung",
+    "es": "Control del escritorio",
+    "fr": "Contrôle du bureau",
+    "it": "Controllo del desktop",
+    "ja": "デスクトップ操作",
+    "ko": "데스크톱 제어",
+    "pt-br": "Controle da área de trabalho",
+    "ru": "Управление рабочим столом"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.14",
+  "version": "0.7.0-beta.16",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -112,14 +121,32 @@
         "id": "status",
         "title": "Desktop Control: status",
         "titles": {
-          "zh-hans": "桌面操控：状态"
+          "zh-hans": "桌面操控：状态",
+          "ar": "التحكم بسطح المكتب: الحالة",
+          "de": "Desktopsteuerung: Status",
+          "es": "Control del escritorio: estado",
+          "fr": "Contrôle du bureau : état",
+          "it": "Controllo del desktop: stato",
+          "ja": "デスクトップ操作：状態",
+          "ko": "데스크톱 제어: 상태",
+          "pt-br": "Controle da área de trabalho: estado",
+          "ru": "Управление рабочим столом: состояние"
         }
       },
       {
         "id": "stop-all",
         "title": "Desktop Control: stop every session now",
         "titles": {
-          "zh-hans": "桌面操控：立即停止所有会话"
+          "zh-hans": "桌面操控：立即停止所有会话",
+          "ar": "التحكم بسطح المكتب: أوقف كل الجلسات الآن",
+          "de": "Desktopsteuerung: alle Sitzungen jetzt anhalten",
+          "es": "Control del escritorio: parar todas las sesiones ahora",
+          "fr": "Contrôle du bureau : arrêter toutes les sessions maintenant",
+          "it": "Controllo del desktop: ferma subito tutte le sessioni",
+          "ja": "デスクトップ操作：すべてのセッションを今すぐ停止",
+          "ko": "데스크톱 제어: 모든 세션을 지금 중지",
+          "pt-br": "Controle da área de trabalho: parar todas as sessões agora",
+          "ru": "Управление рабочим столом: остановить все сеансы сейчас"
         }
       }
     ],
@@ -402,7 +429,7 @@
             },
             "guide": {
               "type": "string",
-              "maxLength": 8000,
+              "maxLength": 40000,
               "description": "What you know of the program: shortcuts, where things are, what goes wrong. Its model reads it before it begins; it is kept on this computer for the next task there"
             },
             "checks": {
@@ -885,8 +912,13 @@
             },
             "guide": {
               "type": "string",
-              "maxLength": 8000,
+              "maxLength": 40000,
               "description": "What you know of this program, to keep with it"
+            },
+            "page": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "Instead of trying: reads this page of the program's manual (guide names them)"
             }
           }
         },
@@ -1003,7 +1035,16 @@
         "id": "desktop",
         "title": "Desktop Control",
         "titles": {
-          "zh-hans": "桌面操控"
+          "zh-hans": "桌面操控",
+          "ar": "التحكم بسطح المكتب",
+          "de": "Desktopsteuerung",
+          "es": "Control del escritorio",
+          "fr": "Contrôle du bureau",
+          "it": "Controllo del desktop",
+          "ja": "デスクトップ操作",
+          "ko": "데스크톱 제어",
+          "pt-br": "Controle da área de trabalho",
+          "ru": "Управление рабочим столом"
         },
         "location": "main",
         "group": "tools",
@@ -1017,7 +1058,16 @@
         "key": "workMinutes",
         "title": "A task may work this long before PKM asks you whether to keep going (minutes; waiting for you does not count)",
         "titles": {
-          "zh-hans": "任务操作多久后，PKM 先问你再继续（分钟；等你的时间不算）"
+          "zh-hans": "任务操作多久后，PKM 先问你再继续（分钟；等你的时间不算）",
+          "de": "So lange darf eine Aufgabe arbeiten, bevor PKM fragt, ob es weitergehen soll (Minuten; Warten auf Sie zählt nicht)",
+          "fr": "Durée de travail d’une tâche avant que PKM vous demande s’il faut continuer (minutes ; l’attente de votre réponse ne compte pas)",
+          "es": "Cuánto puede trabajar una tarea antes de que PKM te pregunte si sigue (minutos; esperarte no cuenta)",
+          "it": "Quanto può lavorare un’attività prima che PKM ti chieda se continuare (minuti; l’attesa di una tua risposta non conta)",
+          "pt-br": "Quanto uma tarefa pode trabalhar antes de o PKM perguntar se continua (minutos; esperar por você não conta)",
+          "ru": "Сколько может работать задача, прежде чем PKM спросит, продолжать ли (минуты; ожидание вас не считается)",
+          "ja": "続けるかどうか PKM が尋ねるまでに、タスクが作業できる時間（分。あなたを待つ時間は数えません）",
+          "ko": "계속할지 PKM이 묻기 전까지 작업이 일할 수 있는 시간(분, 당신을 기다리는 시간은 제외)",
+          "ar": "المدة التي تعملها المهمة قبل أن يسألك PKM هل يتابع (بالدقائق؛ انتظارك لا يُحسب)"
         },
         "type": "integer",
         "default": 30,
@@ -1028,7 +1078,16 @@
         "key": "maxCredits",
         "title": "A task may use this many Copilot credits before PKM asks you whether to keep going",
         "titles": {
-          "zh-hans": "任务用满多少 Copilot credits 后，PKM 先问你再继续"
+          "zh-hans": "任务用满多少 Copilot credits 后，PKM 先问你再继续",
+          "de": "So viele Copilot-Credits darf eine Aufgabe verbrauchen, bevor PKM fragt, ob es weitergehen soll",
+          "fr": "Crédits Copilot qu’une tâche peut utiliser avant que PKM vous demande s’il faut continuer",
+          "es": "Cuántos créditos de Copilot puede gastar una tarea antes de que PKM te pregunte si sigue",
+          "it": "Quanti crediti Copilot può usare un’attività prima che PKM ti chieda se continuare",
+          "pt-br": "Quantos créditos do Copilot uma tarefa pode usar antes de o PKM perguntar se continua",
+          "ru": "Сколько кредитов Copilot может потратить задача, прежде чем PKM спросит, продолжать ли",
+          "ja": "続けるかどうか PKM が尋ねるまでに、タスクが使える Copilot クレジット",
+          "ko": "계속할지 PKM이 묻기 전까지 작업이 쓸 수 있는 Copilot 크레딧",
+          "ar": "رصيد Copilot الذي تستخدمه المهمة قبل أن يسألك PKM هل يتابع"
         },
         "type": "integer",
         "default": 20,
@@ -1039,7 +1098,16 @@
         "key": "maxPictures",
         "title": "A task may send this many pictures of its window to the model before PKM asks you whether to keep going",
         "titles": {
-          "zh-hans": "任务把多少张窗口画面发给模型后，PKM 先问你再继续"
+          "zh-hans": "任务把多少张窗口画面发给模型后，PKM 先问你再继续",
+          "de": "So viele Bilder ihres Fensters darf eine Aufgabe an das Modell senden, bevor PKM fragt, ob es weitergehen soll",
+          "fr": "Images de sa fenêtre qu’une tâche peut envoyer au modèle avant que PKM vous demande s’il faut continuer",
+          "es": "Cuántas imágenes de su ventana puede enviar una tarea al modelo antes de que PKM te pregunte si sigue",
+          "it": "Quante immagini della sua finestra può inviare un’attività al modello prima che PKM ti chieda se continuare",
+          "pt-br": "Quantas imagens da sua janela uma tarefa pode enviar ao modelo antes de o PKM perguntar se continua",
+          "ru": "Сколько снимков своего окна задача может отправить модели, прежде чем PKM спросит, продолжать ли",
+          "ja": "続けるかどうか PKM が尋ねるまでに、タスクがモデルに送れるウィンドウの画像の数",
+          "ko": "계속할지 PKM이 묻기 전까지 작업이 모델에 보낼 수 있는 창 그림 수",
+          "ar": "عدد صور النافذة التي ترسلها المهمة إلى النموذج قبل أن يسألك PKM هل يتابع"
         },
         "type": "integer",
         "default": 40,
@@ -1050,7 +1118,16 @@
         "key": "maxTokens",
         "title": "A task may use this many tokens before PKM asks you whether to keep going",
         "titles": {
-          "zh-hans": "任务用满多少 token 后，PKM 先问你再继续"
+          "zh-hans": "任务用满多少 token 后，PKM 先问你再继续",
+          "de": "So viele Tokens darf eine Aufgabe verbrauchen, bevor PKM fragt, ob es weitergehen soll",
+          "fr": "Jetons qu’une tâche peut utiliser avant que PKM vous demande s’il faut continuer",
+          "es": "Cuántos tokens puede usar una tarea antes de que PKM te pregunte si sigue",
+          "it": "Quanti token può usare un’attività prima che PKM ti chieda se continuare",
+          "pt-br": "Quantos tokens uma tarefa pode usar antes de o PKM perguntar se continua",
+          "ru": "Сколько токенов может потратить задача, прежде чем PKM спросит, продолжать ли",
+          "ja": "続けるかどうか PKM が尋ねるまでに、タスクが使えるトークン数",
+          "ko": "계속할지 PKM이 묻기 전까지 작업이 쓸 수 있는 토큰 수",
+          "ar": "عدد الرموز (tokens) التي تستخدمها المهمة قبل أن يسألك PKM هل يتابع"
         },
         "type": "integer",
         "default": 200000,
@@ -1061,7 +1138,16 @@
         "key": "grantMinutes",
         "title": "How long you allow an agent that has no fixed task, unless you choose another time on the card (minutes)",
         "titles": {
-          "zh-hans": "没有固定任务的智能体默认允许使用多久（分钟；卡片上可以另选）"
+          "zh-hans": "没有固定任务的智能体默认允许使用多久（分钟；卡片上可以另选）",
+          "de": "Wie lange Sie einen Agenten ohne feste Aufgabe zulassen, wenn Sie auf der Karte nichts anderes wählen (Minuten)",
+          "fr": "Durée pendant laquelle vous autorisez un agent sans tâche fixe, sauf autre choix sur la carte (minutes)",
+          "es": "Cuánto tiempo permites a un agente sin tarea fija, si no eliges otro en la tarjeta (minutos)",
+          "it": "Per quanto tempo permetti un agente senza attività fissa, se non scegli altro sulla scheda (minuti)",
+          "pt-br": "Por quanto tempo você permite um agente sem tarefa fixa, se não escolher outro no cartão (minutos)",
+          "ru": "На сколько вы разрешаете агента без определённой задачи, если не выбрали другое на карточке (минуты)",
+          "ja": "決まったタスクのないエージェントを許可する時間。カードで別の時間も選べます（分）",
+          "ko": "정해진 작업이 없는 에이전트를 허용하는 시간. 카드에서 다른 시간을 고를 수 있음(분)",
+          "ar": "مدة السماح لوكيل بلا مهمة محددة، ما لم تختر غيرها في البطاقة (بالدقائق)"
         },
         "type": "integer",
         "default": 30,
@@ -1072,7 +1158,16 @@
         "key": "continueByItself",
         "title": "When you use the mouse or keyboard during a task, PKM waits and goes on by itself when you stop. Off: it goes on only after you click Resume",
         "titles": {
-          "zh-hans": "任务进行中你用鼠标或键盘时，PKM 先等着，你停下后自动继续。关闭：点“继续”后才接着做"
+          "zh-hans": "任务进行中你用鼠标或键盘时，PKM 先等着，你停下后自动继续。关闭：点“继续”后才接着做",
+          "de": "Wenn Sie während einer Aufgabe Maus oder Tastatur benutzen, wartet PKM und macht von selbst weiter, wenn Sie aufhören. Aus: erst nach einem Klick auf „Weiter“",
+          "fr": "Quand vous utilisez la souris ou le clavier pendant une tâche, PKM attend et reprend seul quand vous arrêtez. Désactivé : il reprend après un clic sur « Reprendre »",
+          "es": "Si usas el ratón o el teclado durante una tarea, PKM espera y sigue solo cuando paras. Desactivado: sigue solo tras pulsar «Seguir»",
+          "it": "Se usi il mouse o la tastiera durante un’attività, PKM aspetta e riprende da solo quando smetti. Disattivato: riprende solo dopo un clic su «Riprendi»",
+          "pt-br": "Quando você usa o mouse ou o teclado durante uma tarefa, o PKM espera e continua sozinho quando você para. Desligado: só continua depois de clicar em “Continuar”",
+          "ru": "Если вы пользуетесь мышью или клавиатурой во время задачи, PKM ждёт и сам продолжает, когда вы закончите. Выключено: только после нажатия «Продолжить»",
+          "ja": "タスク中にあなたがマウスやキーボードを使うと、PKM は待ち、使い終わると自分で続けます。オフ：「再開」を押してから続けます",
+          "ko": "작업 중에 마우스나 키보드를 쓰면 PKM이 기다렸다가, 멈추면 스스로 계속합니다. 끔: ‘계속’을 눌러야 계속합니다",
+          "ar": "عندما تستخدم الفأرة أو لوحة المفاتيح أثناء مهمة، ينتظر PKM ثم يتابع وحده عندما تتوقف. عند الإيقاف: لا يتابع إلا بعد نقر «تابع»"
         },
         "type": "boolean",
         "default": true
@@ -1081,7 +1176,16 @@
         "key": "showPage",
         "title": "When the page is not open yet, a job works in Real Browser in: window, one of its own that you can watch; tab, one behind yours",
         "titles": {
-          "zh-hans": "页面还没打开时，任务在真实浏览器的哪里进行：window，单独的窗口，可以看着它做；tab，在你的标签页后面"
+          "zh-hans": "页面还没打开时，任务在真实浏览器的哪里进行：window，单独的窗口，可以看着它做；tab，在你的标签页后面",
+          "de": "Wenn die Seite noch nicht offen ist, arbeitet eine Aufgabe in Real Browser in: window, einem eigenen Fenster, dem Sie zusehen können; tab, einem Tab hinter Ihrem",
+          "fr": "Si la page n’est pas encore ouverte, la tâche travaille dans Real Browser dans : window, une fenêtre à part que vous pouvez regarder ; tab, un onglet derrière le vôtre",
+          "es": "Si la página aún no está abierta, la tarea trabaja en Real Browser en: window, una ventana propia que puedes mirar; tab, una pestaña detrás de la tuya",
+          "it": "Se la pagina non è ancora aperta, l’attività lavora in Real Browser in: window, una finestra propria che puoi guardare; tab, una scheda dietro la tua",
+          "pt-br": "Se a página ainda não está aberta, a tarefa trabalha no Real Browser em: window, uma janela própria que você pode ver; tab, uma aba atrás da sua",
+          "ru": "Если страница ещё не открыта, задача работает в Real Browser в: window — отдельном окне, за которым можно следить; tab — вкладке позади вашей",
+          "ja": "ページがまだ開いていないとき、Real Browser のどこで作業するか：window は見ていられる専用ウィンドウ、tab はあなたのタブの後ろのタブ",
+          "ko": "페이지가 아직 열려 있지 않을 때 Real Browser에서 일하는 곳: window는 지켜볼 수 있는 별도 창, tab은 당신의 탭 뒤에 있는 탭",
+          "ar": "إذا لم تكن الصفحة مفتوحة بعد، تعمل المهمة في Real Browser في: window نافذة خاصة يمكنك مشاهدتها؛ tab لسان خلف لسانك"
         },
         "type": "string",
         "enum": [
@@ -1094,7 +1198,16 @@
         "key": "keepWays",
         "title": "Remember how a job was done, so that the next table of the same kind goes without a model. Only on this computer",
         "titles": {
-          "zh-hans": "记住任务是怎么做的，下次同类表格不用模型就能做。只保存在这台电脑上"
+          "zh-hans": "记住任务是怎么做的，下次同类表格不用模型就能做。只保存在这台电脑上",
+          "de": "Merken, wie eine Arbeit erledigt wurde, damit die nächste Tabelle dieser Art ohne Modell geht. Nur auf diesem Computer",
+          "fr": "Retenir comment un travail a été fait, pour que le prochain tableau du même genre se passe de modèle. Seulement sur cet ordinateur",
+          "es": "Recordar cómo se hizo un trabajo, para que la siguiente tabla del mismo tipo no necesite modelo. Solo en este ordenador",
+          "it": "Ricordare come è stato fatto un lavoro, così la prossima tabella dello stesso tipo non richiede un modello. Solo su questo computer",
+          "pt-br": "Lembrar como um trabalho foi feito, para a próxima tabela do mesmo tipo não precisar de modelo. Só neste computador",
+          "ru": "Помнить, как сделана работа, чтобы следующая таблица того же вида обошлась без модели. Только на этом компьютере",
+          "ja": "作業のやり方を覚え、次の同じ種類の表をモデルなしで行います。このパソコンにだけ保存",
+          "ko": "일을 어떻게 했는지 기억해, 다음 같은 종류의 표는 모델 없이 처리합니다. 이 컴퓨터에만 저장",
+          "ar": "تذكّر كيف أُنجز العمل، كي لا يحتاج الجدول التالي من النوع نفسه إلى نموذج. على هذا الكمبيوتر فقط"
         },
         "type": "boolean",
         "default": true
@@ -1103,7 +1216,16 @@
         "key": "keepSeen",
         "title": "Keep the pictures and texts that the model saw, so that you can look at them later. Only on this computer",
         "titles": {
-          "zh-hans": "保留模型看到的截图和文字，方便以后查看。只保存在这台电脑上"
+          "zh-hans": "保留模型看到的截图和文字，方便以后查看。只保存在这台电脑上",
+          "de": "Bilder und Texte behalten, die das Modell gesehen hat, damit Sie sie später ansehen können. Nur auf diesem Computer",
+          "fr": "Garder les images et textes vus par le modèle, pour les regarder plus tard. Seulement sur cet ordinateur",
+          "es": "Guardar las imágenes y textos que vio el modelo, para verlos después. Solo en este ordenador",
+          "it": "Conservare immagini e testi visti dal modello, per guardarli dopo. Solo su questo computer",
+          "pt-br": "Guardar as imagens e textos que o modelo viu, para você olhar depois. Só neste computador",
+          "ru": "Хранить снимки и тексты, которые видела модель, чтобы вы могли посмотреть их позже. Только на этом компьютере",
+          "ja": "モデルが見た画像と文章を残し、あとで見られるようにします。このパソコンにだけ保存",
+          "ko": "모델이 본 그림과 글을 보관해 나중에 볼 수 있게 합니다. 이 컴퓨터에만 저장",
+          "ar": "الاحتفاظ بالصور والنصوص التي رآها النموذج لتراجعها لاحقًا. على هذا الكمبيوتر فقط"
         },
         "type": "boolean",
         "default": true
@@ -1112,7 +1234,16 @@
         "key": "seenDays",
         "title": "Keep them for this many days",
         "titles": {
-          "zh-hans": "保留多少天"
+          "zh-hans": "保留多少天",
+          "de": "So viele Tage behalten",
+          "fr": "Les garder pendant ce nombre de jours",
+          "es": "Guardarlos este número de días",
+          "it": "Conservarli per questo numero di giorni",
+          "pt-br": "Guardar por este número de dias",
+          "ru": "Хранить столько дней",
+          "ja": "残す日数",
+          "ko": "보관할 일수",
+          "ar": "عدد أيام الاحتفاظ بها"
         },
         "type": "integer",
         "default": 3,
@@ -1123,7 +1254,16 @@
         "key": "seenMegabytes",
         "title": "Keep at most this many MB of them; the oldest go first",
         "titles": {
-          "zh-hans": "最多占用多少 MB，超过后先删最早的"
+          "zh-hans": "最多占用多少 MB，超过后先删最早的",
+          "de": "Höchstens so viele MB davon behalten; die ältesten gehen zuerst",
+          "fr": "En garder au plus ce nombre de Mo ; les plus anciens partent d’abord",
+          "es": "Guardar como máximo estos MB; primero se van los más antiguos",
+          "it": "Conservarne al massimo questi MB; i più vecchi vanno via per primi",
+          "pt-br": "Guardar no máximo estes MB; os mais antigos saem primeiro",
+          "ru": "Хранить не больше стольких МБ; старые удаляются первыми",
+          "ja": "残す最大の MB 数。古いものから消えます",
+          "ko": "최대 이만큼의 MB만 보관하며, 오래된 것부터 지움",
+          "ar": "أقصى حجم يُحتفظ به (م.ب)؛ يُحذف الأقدم أولًا"
         },
         "type": "integer",
         "default": 200,
@@ -1134,7 +1274,16 @@
         "key": "idleMinutes",
         "title": "Pause when you have not touched the mouse or keyboard for this long (minutes)",
         "titles": {
-          "zh-hans": "你多久没碰鼠标或键盘就暂停（分钟）"
+          "zh-hans": "你多久没碰鼠标或键盘就暂停（分钟）",
+          "de": "Pausieren, wenn Sie Maus und Tastatur so lange nicht berührt haben (Minuten)",
+          "fr": "Mettre en pause quand vous n’avez touché ni souris ni clavier depuis ce temps (minutes)",
+          "es": "Pausar cuando no hayas tocado el ratón ni el teclado durante este tiempo (minutos)",
+          "it": "Mettere in pausa quando non tocchi mouse o tastiera da questo tempo (minuti)",
+          "pt-br": "Pausar quando você não tocar no mouse nem no teclado por este tempo (minutos)",
+          "ru": "Приостанавливать, если вы столько времени не трогали мышь и клавиатуру (минуты)",
+          "ja": "マウスとキーボードにこの時間触れなければ一時停止（分）",
+          "ko": "마우스나 키보드를 이 시간 동안 만지지 않으면 일시 정지(분)",
+          "ar": "إيقاف مؤقت إذا لم تلمس الفأرة أو لوحة المفاتيح هذه المدة (بالدقائق)"
         },
         "type": "integer",
         "default": 10,
@@ -1145,7 +1294,16 @@
         "key": "waitMinutes",
         "title": "When only you can do or answer something: end the task after this long without you (minutes)",
         "titles": {
-          "zh-hans": "需要你操作或回答时，多久没有回应就结束任务（分钟）"
+          "zh-hans": "需要你操作或回答时，多久没有回应就结束任务（分钟）",
+          "de": "Wenn nur Sie etwas tun oder beantworten können: Aufgabe nach so langer Zeit ohne Sie beenden (Minuten)",
+          "fr": "Quand vous seul pouvez agir ou répondre : terminer la tâche après ce temps sans vous (minutes)",
+          "es": "Cuando solo tú puedes hacer o responder algo: terminar la tarea tras este tiempo sin ti (minutos)",
+          "it": "Quando solo tu puoi fare o rispondere qualcosa: terminare l’attività dopo questo tempo senza di te (minuti)",
+          "pt-br": "Quando só você pode fazer ou responder algo: encerrar a tarefa após este tempo sem você (minutos)",
+          "ru": "Когда сделать или ответить можете только вы: завершать задачу через столько времени без вас (минуты)",
+          "ja": "あなたにしかできない操作や回答があるとき、応答がないままこの時間がたったらタスクを終了（分）",
+          "ko": "당신만 할 수 있거나 답할 수 있을 때, 응답 없이 이 시간이 지나면 작업 종료(분)",
+          "ar": "عندما لا يستطيع غيرك فعل شيء أو الإجابة: إنهاء المهمة بعد هذه المدة من دونك (بالدقائق)"
         },
         "type": "integer",
         "default": 30,
@@ -1156,7 +1314,16 @@
         "key": "speed",
         "title": "Cursor speed",
         "titles": {
-          "zh-hans": "光标速度"
+          "zh-hans": "光标速度",
+          "de": "Tempo des Mauszeigers",
+          "fr": "Vitesse du pointeur",
+          "es": "Velocidad del puntero",
+          "it": "Velocità del puntatore",
+          "pt-br": "Velocidade do ponteiro",
+          "ru": "Скорость указателя",
+          "ja": "ポインターの速さ",
+          "ko": "포인터 속도",
+          "ar": "سرعة المؤشر"
         },
         "type": "string",
         "enum": [
@@ -1171,7 +1338,16 @@
         "key": "blockedApps",
         "title": "Apps PKM may never use (exe name like powershell.exe, or words of the window title); it hands them to you",
         "titles": {
-          "zh-hans": "PKM 永远不能使用的应用（如 powershell.exe 这样的程序名，或窗口标题中的词）；遇到时交给你"
+          "zh-hans": "PKM 永远不能使用的应用（如 powershell.exe 这样的程序名，或窗口标题中的词）；遇到时交给你",
+          "de": "Programme, die PKM nie benutzen darf (Name wie powershell.exe oder Wörter des Fenstertitels); es übergibt sie Ihnen",
+          "fr": "Applications que PKM ne doit jamais utiliser (nom comme powershell.exe, ou mots du titre de la fenêtre) ; il vous les laisse",
+          "es": "Programas que PKM nunca puede usar (nombre como powershell.exe o palabras del título de la ventana); te los deja a ti",
+          "it": "App che PKM non può mai usare (nome come powershell.exe o parole del titolo della finestra); le lascia a te",
+          "pt-br": "Programas que o PKM nunca pode usar (nome como powershell.exe ou palavras do título da janela); ele os deixa para você",
+          "ru": "Программы, которыми PKM никогда не пользуется (имя вроде powershell.exe или слова из заголовка окна); их он оставляет вам",
+          "ja": "PKM が決して使ってはいけないアプリ（powershell.exe のような名前、またはウィンドウのタイトルの言葉）。あなたに任せます",
+          "ko": "PKM이 절대 쓰면 안 되는 앱(powershell.exe 같은 이름이나 창 제목의 단어). 당신에게 맡깁니다",
+          "ar": "تطبيقات لا يجوز لـ PKM استخدامها أبدًا (اسم مثل powershell.exe أو كلمات من عنوان النافذة)؛ يتركها لك"
         },
         "type": "array",
         "items": {
@@ -1206,7 +1382,16 @@
         "key": "allowedApps",
         "title": "Apps you allow although they are on the block list (Windows security and sign-in windows can never be allowed)",
         "titles": {
-          "zh-hans": "虽在屏蔽列表中但你允许的应用（Windows 安全和登录窗口永远不能允许）"
+          "zh-hans": "虽在屏蔽列表中但你允许的应用（Windows 安全和登录窗口永远不能允许）",
+          "de": "Programme, die Sie trotz Sperrliste erlauben (Sicherheits- und Anmeldefenster von Windows nie)",
+          "fr": "Applications que vous autorisez malgré la liste de blocage (jamais les fenêtres de sécurité et de connexion de Windows)",
+          "es": "Programas que permites aunque estén en la lista de bloqueo (nunca las ventanas de seguridad e inicio de sesión de Windows)",
+          "it": "App che permetti anche se sono nell’elenco di blocco (mai le finestre di sicurezza e di accesso di Windows)",
+          "pt-br": "Programas que você permite mesmo na lista de bloqueio (nunca as janelas de segurança e de login do Windows)",
+          "ru": "Программы, которые вы разрешаете вопреки списку запретов (окна безопасности и входа Windows — никогда)",
+          "ja": "禁止リストにあっても許可するアプリ（Windows のセキュリティとサインインのウィンドウは許可できません）",
+          "ko": "차단 목록에 있어도 허용하는 앱(Windows 보안 및 로그인 창은 허용할 수 없음)",
+          "ar": "تطبيقات تسمح بها رغم قائمة الحظر (لا يمكن أبدًا السماح بنوافذ أمان Windows وتسجيل الدخول)"
         },
         "type": "array",
         "items": {
@@ -1218,7 +1403,16 @@
         "key": "model",
         "title": "Model for desktop tasks (provider/model id); empty: a small one with a name that can see images, from Copilot directly if you are signed in there",
         "titles": {
-          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：选一个能看图、有明确名称的小模型；已登录 Copilot 时直接使用 Copilot"
+          "zh-hans": "桌面任务使用的模型（提供方/模型 ID）；留空：选一个能看图、有明确名称的小模型；已登录 Copilot 时直接使用 Copilot",
+          "de": "Modell für Desktop-Aufgaben (Anbieter/Modell-ID); leer: ein kleines benanntes, das Bilder sehen kann, direkt von Copilot, wenn Sie dort angemeldet sind",
+          "fr": "Modèle pour les tâches du bureau (fournisseur/identifiant) ; vide : un petit modèle nommé qui voit les images, directement de Copilot si vous y êtes connecté",
+          "es": "Modelo para tareas de escritorio (proveedor/id del modelo); vacío: uno pequeño con nombre que vea imágenes, directo de Copilot si has iniciado sesión allí",
+          "it": "Modello per le attività sul desktop (fornitore/id del modello); vuoto: uno piccolo con nome che vede le immagini, direttamente da Copilot se hai effettuato l’accesso",
+          "pt-br": "Modelo para tarefas na área de trabalho (provedor/id do modelo); vazio: um pequeno com nome que vê imagens, direto do Copilot se você estiver conectado",
+          "ru": "Модель для задач на рабочем столе (поставщик/идентификатор); пусто: небольшая модель с именем, видящая изображения, напрямую из Copilot, если вы там вошли",
+          "ja": "デスクトップのタスクに使うモデル（提供元/モデル ID）。空欄：画像を見られる名前付きの小さなモデル。サインイン済みなら Copilot を直接使用",
+          "ko": "데스크톱 작업에 쓸 모델(제공자/모델 ID). 비워 두면 그림을 볼 수 있는 이름 있는 작은 모델을 쓰며, 로그인되어 있으면 Copilot을 직접 사용",
+          "ar": "النموذج لمهام سطح المكتب (المزوّد/معرّف النموذج)؛ فارغ: نموذج صغير معروف يرى الصور، ومن Copilot مباشرةً إذا كنت مسجّل الدخول"
         },
         "type": "string",
         "default": "",
@@ -1228,7 +1422,16 @@
         "key": "maxSteps",
         "title": "A task may do this many steps before PKM asks you whether to keep going",
         "titles": {
-          "zh-hans": "任务做满多少步后，PKM 先问你再继续"
+          "zh-hans": "任务做满多少步后，PKM 先问你再继续",
+          "de": "So viele Schritte darf eine Aufgabe machen, bevor PKM fragt, ob es weitergehen soll",
+          "fr": "Étapes qu’une tâche peut faire avant que PKM vous demande s’il faut continuer",
+          "es": "Cuántos pasos puede dar una tarea antes de que PKM te pregunte si sigue",
+          "it": "Quanti passi può fare un’attività prima che PKM ti chieda se continuare",
+          "pt-br": "Quantos passos uma tarefa pode dar antes de o PKM perguntar se continua",
+          "ru": "Сколько шагов может сделать задача, прежде чем PKM спросит, продолжать ли",
+          "ja": "続けるかどうか PKM が尋ねるまでに、タスクが行える手順の数",
+          "ko": "계속할지 PKM이 묻기 전까지 작업이 할 수 있는 단계 수",
+          "ar": "عدد الخطوات التي تنفذها المهمة قبل أن يسألك PKM هل يتابع"
         },
         "type": "integer",
         "default": 60,
@@ -1467,16 +1670,26 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "72863da1817cabe6a4a60c93f89f3c03140cd391434bb31bcc9a9b2315875a39",
-    "dist/index.js": "d2c9b1011fea0fa7695191cb6e01bd98d7525458c7f763632681f14b27156ca0",
-    "ui/app.js": "2770c4d8f0381f8f81543262c985125430b105816ca618b6b663a32646a25a72",
-    "ui/index.html": "0609c61b0fe239735cb1f92e5747926f3812f95c831476a5389fed9f09e0e244",
-    "ui/locales/en.js": "49a6f4c6325b2fc64330f368c5a8460de7205d70032fadaa39c998d08dab8772",
-    "ui/locales/zh-hans.js": "849d7a86307614ff933ebe86080914aa860a43e9219d5874863dbb547b15b3b2",
+    "bin/win32-x64/pkm-desktop-helper.exe": "7f22c779afe18c8ad81dd6aebe54ae5c1f9e8251770625ea8b7293a7096b8457",
+    "dist/index.js": "24c3ec2e44a8a7fff37256da0c8f23e6ce65b619496b685b3bd5dcff79a4b886",
+    "ui/app.js": "6eaac188231ba0ef5c2e594b6bcb5451b9ca0cf8ca49549c0d9c210dc66694c4",
+    "ui/index.html": "638dd4b2fa2ce1105c268da7ef9bc52592e08c59de64cc54d557295cda02f5fc",
+    "ui/locales/ar.js": "00e08ea7f41cf8fc35ba9c8f2c9cf7bfac70db76029b4e2b5f8c85d47d63aed0",
+    "ui/locales/de.js": "8971ca9d6014ed8f0992fcf82831beef802a86129c5d380671a9fd2d22f5d58b",
+    "ui/locales/en.js": "681fd550d4b5381cf26a2a8d904664b3eb982ec83cf5ca61d88e9f999ab67976",
+    "ui/locales/es.js": "7ecd67f2275ffa595994b12e558d4b96dfc9d10e4a912c1cba55df9772e3dc3c",
+    "ui/locales/fr.js": "eebd93c1e597e24bd8e8815a7dab2f75707b7b15e5d8b97a762a78711b607bd6",
+    "ui/locales/it.js": "0306e5ca2f9b61772a58ea32133f7f1c09431d66e37df5beae2ea37a6536572d",
+    "ui/locales/ja.js": "f5394ed9d6d2c1966d25d59ecd7635510ddab2417c5ed9f46f26b50c6f707e6c",
+    "ui/locales/ko.js": "33f103f291d9c35cd97d45e8da4a538ca0db5b5e227b9e4e9803107d8dd9306e",
+    "ui/locales/pt-br.js": "d63193dc6e0365213dd0ff171aefef4614f8c30a5a61e887aee05cd77568b27a",
+    "ui/locales/ru.js": "f33b173c26b3d9c9fe30895e9cfb9b3d1cb4773a97bf354eb3daf3b916296ae0",
+    "ui/locales/zh-hans.js": "f000de57da2220c9a2700d6ce87379a18f58b471bbbcff9ad67813e16d3a3af2",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/seen.js": "1ac1daef871c942e9031ce83af2a15b572d5f950564717a3ed8cfa4c4ab2537d"
+    "ui/room.js": "81c9590daf7e109350fda77a1abb8d4460bb2206d561b1157466091a41960196",
+    "ui/seen.js": "7a52416bbebf696cfac423107cea26ac78e788c569473a7f39e313d25f257060"
   }
 }

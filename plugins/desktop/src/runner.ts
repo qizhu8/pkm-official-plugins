@@ -30,7 +30,8 @@ import { answerWithout } from "./seen.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
 import { draw, drawnText, onPaper, type Shape } from "./draw.js";
 import { readWanted } from "./figures.js";
-import { addTo, asText, type Guide, guideOf } from "./guide.js";
+import { addTo, type Guide, guideOf, keyOf } from "./guide.js";
+import { index as manualFor, learned, lookUp, readLearned, seen as versionSeen } from "./manual.js";
 import { surveyText, Tries } from "./tries.js";
 import { fill, words as textOf } from "./text.js";
 import { tidyActions } from "./tidy.js";
@@ -165,7 +166,8 @@ export const TOOLS: ToolDefinition[] = [
     actions: { type: "array", items: ACTION_SCHEMA, minItems: 1, maxItems: 15 },
     expect: { type: "array", items: { type: "object" }, description: 'Checks, e.g. [{"windowTitle":"Notepad"}]' } }, required: ["intent", "actions"] } },
   { name: "look", description: "See the screen.", parameters: { type: "object", properties: { what: { enum: ["window", "screen", "area"] }, x: N, y: N, width: N, height: N, screen: { type: "integer" }, why: { type: "string", description: "screen: the reason; the user is asked" } }, required: ["what"] } },
-  { name: "done", description: "Finished, or it cannot be done.", parameters: { type: "object", properties: { status: { enum: ["done", "failed", "check"], description: "check: it may have worked, the user has to look" }, summary: S }, required: ["status", "summary"] } },
+  { name: "done", description: "Finished, or it cannot be done.", parameters: { type: "object", properties: { status: { enum: ["done", "failed", "check"], description: "check: it may have worked, the user has to look" }, summary: S,
+    learned: { type: "string", description: "for the program's manual, a line each: Crop a picture | Home > Crop, drag | careful: …" } }, required: ["status", "summary"] } },
   { name: "ask_user", description: "Ask the user and wait.", parameters: { type: "object", properties: { question: { type: "string", maxLength: 200 }, seen: { type: "string", maxLength: 120 },
     choices: { type: "array", items: S, maxItems: 4 }, about: { enum: [...ABOUT] } }, required: ["question", "about"] } },
   { name: "handoff", description: "The user does a step; wait.", parameters: { type: "object", properties: { kind: { enum: [...DO_KINDS] }, app: { type: "string", maxLength: 60 },
@@ -190,7 +192,7 @@ const LESSON_ACT: ToolDefinition = (() => {
   return { ...act, parameters: { ...act.parameters, properties: { ...p, resume: { type: "integer", description: "the number of the recorded step where PKM goes on by itself" }, actions: { ...p.actions, items: { ...item, properties: { ...item.properties, type: { enum: [...item.properties.type.enum, "submit"], description: "submit: press what sends, saves for good or pays" },
     fixed: { type: "boolean", description: "this value is the same for every row, though it is in the table" }, shows: { type: "array", items: { type: "object", properties: { label: S, name: S, after: S, is: S } }, description: "submit: each line that must be right; name: a field, after: words before the value" } } } } } } };
 })();
-const DONE_ROW: ToolDefinition = { name: "done", description: "This row is finished, or cannot be done.", parameters: { type: "object", properties: { ...props(TOOLS.find(t => t.name === "done")!), proof: { type: "string", description: "after a submit: the words of the page that say it worked, as they stand there" } }, required: ["status", "summary"] } };
+const DONE_ROW: ToolDefinition = { name: "done", description: "This row is finished, or cannot be done.", parameters: { type: "object", properties: { status: props(TOOLS.find(t => t.name === "done")!).status, summary: S, proof: { type: "string", description: "after a submit: the words of the page that say it worked, as they stand there" } }, required: ["status", "summary"] } };
 
 /** Why the next look comes with a picture; null: the elements are enough. */
 export type Want = { why: "first" | "asked" | "went-wrong" | "review" | "unclear" | "user" | "habit"; glance: Glance; screen?: number };
@@ -206,7 +208,7 @@ const DRAWN = { type: "array", items: { type: "object", properties: { shape: { e
 /** The whole work in one program with one call: done, proven, closed, and the task ended when that was all. */
 const AFTER = { prove: { type: "array", items: { type: "object", properties: { n: { type: "integer" }, shows: S }, required: ["n", "shows"] }, description: "checks this proves: the words or number that will stand there then" },
   then: { type: "array", items: ACTION_SCHEMA, maxItems: 15, description: "only after all of prove is proven, e.g. close it" }, done: { type: "string", description: "summary, when this reaches the goal" } };
-const withAfter = (tools: ToolDefinition[], proves: boolean) => tools.map(t => t.name !== "act" && t.name !== "draw" ? t : { ...t, parameters: { ...t.parameters as object, properties: { ...(t.parameters as { properties: object }).properties, ...(proves ? AFTER : { done: AFTER.done }) } } } as ToolDefinition);
+const withAfter = (tools: ToolDefinition[], proves: boolean) => tools.map(t => t.name !== "act" && t.name !== "draw" ? t : { ...t, parameters: { ...t.parameters as object, properties: { ...(t.parameters as { properties: object }).properties, ...(proves ? AFTER : { done: AFTER.done }), learned: S } } } as ToolDefinition);
 /** Only in a task that has something to prove. */
 const CHECK_TOOL: ToolDefinition = { name: "check", description: "Proves check n: shows are the words or the number that stand on the screen now and answer it, exactly. PKM looks for them itself. drawn: for what is drawn in Paint, judged from its pixels.", parameters: { type: "object", properties: { n: { type: "integer" }, shows: S, drawn: DRAWN }, required: ["n"] } };
 /** Only in a paint program. */
@@ -216,6 +218,8 @@ const DRAW_TOOL: ToolDefinition = { name: "draw", description: "Draws in Paint, 
 const PAINTS = /^(mspaint(\.exe)?|(microsoft )?paint|画图)$/i;
 /** In a program without names each message has a picture, which is gone after it: what was read in it is written down at once. */
 const SEEN = { type: "string", description: "what here answers the goal (point 2 of it: \"2: …\")" };
+/** Only in a program whose manual is too long to be told whole. */
+const MANUAL_TOOL: ToolDefinition = { name: "manual", description: "Read a page of this program's manual.", parameters: { type: "object", properties: { page: { type: "string", description: "its id, or area:<name>" } }, required: ["page"] } };
 const withSeen = (tools: ToolDefinition[]) => tools.map(t => t.name === "act" || t.name === "look" ? { ...t, parameters: { ...t.parameters as object, properties: { seen: SEEN, ...(t.parameters as { properties: object }).properties } } } as ToolDefinition : t);
 const textOfMessage = (m: { content: string | ContentPart[] }) => typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : "").join("\n");
 const argsOf = (text: string | undefined): unknown => { try { return JSON.parse(text || "{}"); } catch { return {}; } };
@@ -311,7 +315,9 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   let want: Want | null = { why: "first", glance: WINDOW };
   let noTool = 0, looks = 0, wasThere = "";
   /** What is known of the program in front, and whether the model has read it. */
-  let program = "", guide = null as Guide | null, read = "", tries = null as Tries | null;
+  let program = "", guide = null as Guide | null, manual = null as { text: string; more: boolean } | null, version = "", read = "", tries = null as Tries | null;
+  /** The programs in which something was done. */
+  const usedIn = new Map<string, string>(), used = (app: string) => { if (!app) return; const v = app === program ? version : usedIn.get(app) ?? ""; usedIn.delete(app); usedIn.set(app, v); };
   /** How often the survey was offered in a program: whoever does not want it need not read about it in every call. */
   const offers = new Set<string>();
   /** The buttons by number: the picture that comes instead of the window's, and what is said to it. */
@@ -319,9 +325,12 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   const knows = async (app: string): Promise<boolean> => {
     if (app !== program) tries = null;
     [program, guide] = [app, await guideOf(ctx, app)];
-    if (guide && task.record.given && !guide.given) guide = await addTo(ctx, app, { given: task.record.given });
+    // Handed over for this program: it is known already, or the task names it.
+    if (task.record.given && !guide?.given && (guide || task.record.apps?.some(a => keyOf(a).length > 2 && (keyOf(app).includes(keyOf(a)) || keyOf(a).includes(keyOf(app)))))) guide = await addTo(ctx, app, { given: task.record.given });
     const marks = guide?.buttons.flatMap(b => b.look ? [{ name: b.name, look: b.look }] : []) ?? [];
-    await task.link.request("marks.learn", { marks }, 10_000).catch(() => undefined);
+    version = (await task.link.request<{ version?: string }>("marks.learn", { marks, app }, 10_000).catch(() => null))?.version ?? "";
+    await versionSeen(ctx, app, version).catch(() => undefined);
+    manual = await manualFor(ctx, app, [task.record.goal, task.record.context].filter(Boolean).join("\n")).catch(() => null);
     return marks.length > 0;
   };
   const trying = async (work: (t: Tries, said: (n: number, of: number) => void) => Promise<Awaited<ReturnType<Tries["survey"]>>>): Promise<string> => {
@@ -378,7 +387,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       wasThere = "";
     }
     if (typeof args.done === "string" && args.done.trim() && !lesson && !task.record.job) {
-      const over = await common("done", { status: "done", summary: args.done });
+      const over = await common("done", { status: "done", summary: args.done, learned: args.learned });
       if (over === "ended" || over === "next") return over;
       out.push(over);
     }
@@ -460,6 +469,16 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       return r.text;
     } catch (error) { return `not done: ${(error as Error).message}`; }
   };
+  /** What the model found out goes into the program's manual. Proven only when the program itself read every check of the task. */
+  let found: ReturnType<typeof readLearned> = [];
+  const writeDown = async (all: typeof found) => {
+    const checks = task.record.checks ?? [], sure = checks.length > 0 && checks.every(c => c.proof && c.by === "code");
+    for (const l of all) {
+      // "Calculator: Multiply": of which of the programs it speaks.
+      const [, name, title] = /^([^:：]{2,40})[:：]\s*(.+)$/.exec(l.title) ?? [], of = name && [...usedIn.keys()].find(a => programName(a).toLowerCase() === name.toLowerCase()), app = of || [...usedIn.keys()].at(-1);
+      if (app) await learned(ctx, app, { ...l, title: of ? title : l.title, ...(task.record.ways?.only.length === 1 ? { way: task.record.ways.only[0] } : {}) }, sure ? { saw: checks.map(c => `${c.what}: ${c.proof}`).join("; "), ...(usedIn.get(app) ? { version: usedIn.get(app) } : {}) } : undefined);
+    }
+  };
   /** What is the same on the screen and in a page. Its outcome for the model; `next`: another item begins; `ended`. */
   const common = async (name: string, args: any): Promise<string | "ended" | "next"> => {
     let outcome = "";
@@ -475,6 +494,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             talk = t;
             return "next";
           }
+          if (args.status === "done" && args.learned && !inPage && !task.record.job) found = readLearned(args.learned);
           if (args.status === "done" && task.record.checks) {
             task.prove();
             const left = openChecks(task.record.checks);
@@ -495,9 +515,13 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             want = { why: "first", glance: WINDOW };
             return "next";
           }
+          if (args.status === "done") await writeDown(found).catch(error => ctx.log.warn(`the manual: ${(error as Error).message}`));
           if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
           await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
           return "ended";
+        case "manual":
+          outcome = await lookUp(ctx, program, String(args.page ?? ""));
+          break;
         case "handoff": {
           const spec = readHandoff(args), at = await task.inFront();
           if (task.state !== "running") { outcome = `not handed over: the task is ${task.state}`; break; }
@@ -637,12 +661,12 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       const extra = ids ? await ctx.blobs.create(ids.jpeg, { memory: true, ttlMs: 60_000 }) : null;
       const picture: ContentPart | undefined = extra ? { type: "image", image: { ...extra, mime: "image/jpeg" } as never, mime: "image/jpeg" } : frame.ref ? { type: "image", image: frame.ref, mime: "image/jpeg" } : undefined;
       if (extra) task.noPlaces();
-      if (guide && read !== program) { read = program; told.push(`What is known of ${programName(w.app)}, from earlier tasks and its help (it may have changed since):\n${asText(guide)}`); }
+      if (manual && read !== program) { read = program; told.push(`What is known of ${programName(w.app)}, from earlier tasks and its help (it may have changed since):\n${manual.text}`); }
       const strange = !guide?.buttons.length && !tree.readable && !!w.app && !w.refused && !frame.unread && !frame.elsewhere && !tries && !lesson;
       const newly = strange && !offers.has(w.app);
       if (newly) { offers.add(w.app); told.push("This program tells no names and is new to PKM: call survey first, unless one click is all you need."); }
       const own = tree.readable && !strange && !guide?.buttons.some(b => b.look) ? tools : withSeen(tools);
-      const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(PAINTS.test(w.app) || task.record.apps?.some(a => PAINTS.test(a.trim())) ? [DRAW_TOOL] : [])];
+      const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(PAINTS.test(w.app) || task.record.apps?.some(a => PAINTS.test(a.trim())) ? [DRAW_TOOL] : []), ...(manual?.more ? [MANUAL_TOOL] : [])];
       const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only);
       const messages = talk.look({
         window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
@@ -682,7 +706,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       let outcome = "";
       looks = call.name === "look" ? looks + 1 : 0;
       switch (call.name) {
-        case "done": case "handoff": case "ask_user": {
+        case "done": case "handoff": case "ask_user": case "manual": {
           const over = await common(call.name, args);
           if (over === "ended") return;
           if (over === "next") continue;
@@ -713,6 +737,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (r.ok) {
             task.stood.push(...r.done);
             acted = true;
+            used("mspaint.exe");
             const more = await after(args, tree);
             if (more === "ended") return;
             if (more) outcome += `\n${more}`;
@@ -762,6 +787,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (went) { acted = true; wasThere = ""; outcome = (went as { text: string }).text; break; }
           }
           const text = tree.full(), was = task.submitted, from = place(frame), what = deed(intent, actions);
+          if (actions.some(a => a.type !== "open" && a.type !== "focus_app")) used(program);
           if (again(what, frame, from)) {
             if (guide?.buttons.length || tries) void addTo(ctx, program, { lines: [{ text: `“${clean(intent, 120)}” led back to the same screen`, from: "failed" }] }).catch(() => undefined);
             if (++circles >= 3) { await task.end("failed", "went round in circles", [fill(textOf(lang).circles, { what: intent }), ...(task.found.length ? [fill(textOf(lang).more.found, { found: task.found.map(f => f.text).join("; ") })] : [])].join(lang === "en" ? " " : "")); return; }

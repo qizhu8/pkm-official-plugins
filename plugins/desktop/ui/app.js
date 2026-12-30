@@ -1,5 +1,5 @@
-// Tools › Desktop Control: say what to do on this computer, what runs now, what was done, what PKM knows how to do by itself, and the
-// test of mouse and keyboard. The plugin does and keeps all of it; this page only shows it and passes the user's clicks on.
+// Tools › Desktop Control: Tasks (say what to do, what runs, what was done), Showroom (room.js: the tests) and User manuals (what PKM knows of
+// programs, and the jobs it does by itself). The list at the side belongs to the tab. The plugin does and keeps all of it; this page only shows it and passes the clicks on.
 (() => {
   const $ = id => document.getElementById(id);
   const t = (key, vars) => PKM.t(key, vars);
@@ -12,9 +12,13 @@
   const show = (id, on) => { $(id).hidden = !on; };
 
   // ---- tasks ----
-  const FINAL = ["done", "failed", "stopped", "denied"], SHOWN = 5;
+  const FINAL = ["done", "failed", "stopped", "denied"];
   const ICON = { done: "pass", failed: "error", stopped: "circle-slash", denied: "circle-slash" };
-  let page = null, tasks = null, problem = "", all = false, jobs = null, guides = null, banner = {}, kept = new Set();
+  let page = null, tasks = null, problem = "", jobs = null, guides = null, banner = {}, runs = [];
+  /** What is chosen at the side, for each tab; and the tab, which stays when he comes back. */
+  const at = { tasks: "now", apps: null }, asked = new Set();
+  let part = "tasks", app = null;
+  try { part = localStorage.getItem("pkm.desktop.tab") || part; } catch { /* a sandboxed frame may have no storage */ }
 
   const nameOf = task => task.job?.title ?? task.goal;
   /** A job: "12 of 45, 1 to check". */
@@ -41,74 +45,161 @@
       el("div", {}, el("span", { className: "dc-name dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [approval ? "" : stateText(task), rows(task)].filter(Boolean).join(" · ") }),
         ...(step ? [el("span", { textContent: step })] : []), ...(approval ? [banner.at] : []), ...(buttons.length ? [el("div", { className: "dc-row" }, ...buttons)] : [])));
   }
-  function past(task) {
-    const steps = (task.steps ?? []).filter(s => s.intent), said = task.result?.summary || (task.state === "done" ? "" : task.state === "denied" ? "" : task.reason ?? "");
-    const lines = [el("span", { className: "dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [stateText(task), rows(task), date(task.endedAt ?? task.createdAt)].filter(Boolean).join(" · ") })];
-    const inside = [...(said ? [el("p", { textContent: said, dir: "auto" })] : []), ...(steps.length ? [el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))] : [])];
-    if (kept.has(task.id)) { const b = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.saw") }); b.onclick = () => Saw.open(task.id); inside.push(el("div", { className: "dc-row" }, b)); }
-    const mark = icon(task.job?.items?.some(i => i.state === "check") ? "eye" : ICON[task.state] ?? "circle-outline");
-    const turn = icon("chevron-right dc-turn");
-    if (!inside.length) return el("div", { className: "dc-item" }, mark, el("div", {}, ...lines));
-    return el("div", { className: "dc-item" }, mark, el("details", { className: "dc-past" }, el("summary", {}, ...lines, turn), ...inside));
+  /** Everything that is over, also what only its pictures are left of. */
+  function past() {
+    const over = (tasks ?? []).filter(x => FINAL.includes(x.state)), ids = new Set((tasks ?? []).map(x => x.id));
+    return [...over.map(x => ({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x })), ...runs.filter(r => !ids.has(r.task)).map(r => ({ id: r.task, title: r.title, at: r.at }))].sort((a, b) => b.at - a.at);
+  }
+  function one({ id, title, at, task }) {
+    const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
+    const list = steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
+    return [
+      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...Saw.buttons(id)),
+      // With pictures the results stand above them, check by check.
+      ...(said && !pictures ? [el("p", { className: "dc-said", textContent: said, dir: "auto" })] : []), ...(pictures ? [pictures] : []), ...(list ? [list] : []),
+    ];
   }
 
-  /** What is known of a program: its buttons and what they do, how it behaves, what somebody gave. */
-  function program(g) {
-    const does = b => {
-      const d = b.does;
-      if (!d) return b.not ? t("dc.guides.not") : "";
-      const what = t(`dc.guides.${d.what}`, { side: d.side ? t(`dc.guides.${d.side}`) : "", title: d.title ?? "" });
-      return d.back === null ? `${what} ${t("dc.guides.stays")}` : what;
-    };
+  // ---- user manuals ----
+  let page1 = null;
+  /** The manual of a program: what to be careful about, then its functions by area, one line each; a click opens how it goes. */
+  function manual(m) {
     const remove = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.jobs.delete") });
-    remove.setAttribute("aria-label", t("dc.jobs.deleteOne", { name: g.app }));
+    remove.setAttribute("aria-label", t("dc.jobs.deleteOne", { name: m.title ?? m.app }));
     remove.onclick = async () => {
-      if (!(await PKM.confirm({ title: t("dc.guides.ask", { name: g.app }), ok: t("dc.jobs.delete"), danger: true }))) return;
+      if (!(await PKM.confirm({ title: t("dc.manual.ask", { name: m.title ?? m.app }), ok: t("dc.jobs.delete"), danger: true }))) return;
       const restore = PKM.busy(remove);
-      try { await call("guides.forget", { app: g.app }); await refresh(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); }
+      try { await call("manuals.forget", { app: m.app }); await refresh(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); }
     };
-    const from = l => t(`dc.guides.from.${l.from}`);
-    return el("div", { className: "dc-item dc-job" }, el("details", {}, el("summary", { textContent: g.app, dir: "auto" }),
-      ...(g.lines.length ? [el("ul", {}, ...g.lines.map(l => el("li", {}, el("span", { textContent: l.text, dir: "auto" }), el("span", { className: "pkm-muted", textContent: ` · ${from(l)}` }))))] : []),
-      ...(g.buttons.length ? [el("ul", {}, ...g.buttons.map(b => el("li", {}, el("strong", { textContent: b.name, dir: "auto" }), el("span", { textContent: does(b) ? `: ${does(b)}` : "" }))))] : []),
-      ...(g.given ? [el("p", { className: "dc-given", textContent: g.given, dir: "auto" })] : [])), remove);
+    const areas = new Map();
+    for (const e of m.entries) { const area = e.area || t("dc.manual.general"); areas.set(area, [...(areas.get(area) ?? []), e]); }
+    return [head(m.title || m.app, [m.title && m.title !== m.app ? m.app : "", m.version ? t("dc.manual.version", { v: m.version }) : "", m.of ? t("dc.manual.count", { described: m.described, of: m.of, proven: m.proven }) : ""].filter(Boolean).join(" · "), remove),
+      ...(m.about ? [el("p", { className: "dc-said", textContent: m.about, dir: "auto" })] : []),
+      ...(m.cautions.length ? [el("section", { className: "dc-lines" }, el("h4", { textContent: t("dc.manual.cautions") }), cautions(m.cautions))] : []),
+      ...[...areas].map(([area, some]) => el("section", { className: "dc-group" }, el("h4", { textContent: area, dir: "auto" }), el("ul", { className: "dc-list" }, ...some.map(e => line(m, e))))),
+      el("p", { className: "pkm-muted", textContent: t("dc.manual.text") })];
   }
+  const cautions = all => el("ul", { className: "dc-care" }, ...all.map(c => el("li", {}, icon("warning"), el("span", { dir: "auto" }, ...(c.kind ? [el("strong", { textContent: t(`dc.manual.kind.${c.kind}`) }), " · "] : []), c.text))));
+  const STATE = { proven: ["pass", "dc-ok"], again: ["question", "dc-warn"], described: ["circle-outline", "pkm-muted"], new: ["circle-large-outline", "pkm-muted"] };
+  const titleOf = e => ["behaves", "buttons", "notes"].includes(e.facts) ? t(`dc.manual.${e.facts}`) : e.title;
+  function line(m, e) {
+    const key = `${m.app}/${e.id}`, open = page1?.key === key, [name, cls] = e.facts ? ["info", "pkm-muted"] : STATE[e.state], said = e.facts ? "" : t(`dc.manual.is.${e.state}`), mark = el("span", { className: `codicon codicon-${name} ${cls}` });
+    if (said) { mark.setAttribute("role", "img"); mark.setAttribute("aria-label", said); } else mark.setAttribute("aria-hidden", "true");
+    const b = el("button", { type: "button", className: "dc-line dc-alone" }, mark, el("strong", { textContent: titleOf(e), dir: "auto" }), el("span", { className: "dc-figure pkm-muted", textContent: e.state === "proven" ? t("dc.manual.on", { date: day(e.proven.at) }) : e.state === "again" ? t("dc.manual.with", { v: e.proven.version }) : said }));
+    b.setAttribute("aria-expanded", String(open));
+    b.onclick = async () => {
+      if (open) { page1 = null; render(); return; }
+      try { page1 = { key, page: await call("manuals.page", { app: m.app, id: e.id }) }; } catch (error) { PKM.toast(words(error), { icon: "error" }); }
+      render();
+    };
+    const li = el("li", { className: open ? "open" : "" }, b);
+    li.dataset.key = e.id;
+    if (open) li.append(inside(m, page1.page));
+    return li;
+  }
+  const day = at => new Date(at).toLocaleDateString(document.documentElement.lang || undefined, { day: "numeric", month: "short" });
+  function inside(m, p) {
+    const does = b => { const d = b.does, what = t(`dc.guides.${d.what}`, { side: d.side ? t(`dc.guides.${d.side}`) : "", title: d.title ?? "" }); return d.back === null ? `${what} ${t("dc.guides.stays")}` : what; };
+    const remove = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.manual.forget") });
+    remove.onclick = async () => { const restore = PKM.busy(remove); try { await call("manuals.forget", { app: m.app, id: p.id }); page1 = null; await refresh(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); } };
+    const part = (key, ...rest) => el("div", { className: "dc-lines" }, el("h4", { textContent: t(key) }), ...rest);
+    return el("div", { className: "dc-more" }, p.how ? el("p", { className: "dc-said", textContent: p.how, dir: "auto" }) : el("p", { className: "pkm-muted", textContent: t("dc.manual.empty") }),
+      ...(p.cautions.length ? [cautions(p.cautions)] : []),
+      ...(p.buttons.length ? [part("dc.manual.named", el("ul", { className: "dc-plain" }, ...p.buttons.map(b => el("li", {}, el("strong", { textContent: b.name, dir: "auto" }), `: ${does(b)}`))))] : []),
+      ...(p.unknown.length ? [part("dc.manual.unknown", el("ul", { className: "dc-plain" }, ...p.unknown.map(u => el("li", { textContent: u, dir: "auto" }))))] : []),
+      ...(p.proof ? [el("p", { className: "pkm-muted", textContent: [t("dc.manual.saw", { date: date(p.proof.at) }), p.proof.version ? t("dc.manual.version", { v: p.proof.version }) : "", p.proof.saw].filter(Boolean).join(" · "), dir: "auto" })] : []),
+      el("p", { className: "pkm-muted", textContent: t(`dc.manual.from.${p.from}`) }), el("div", { className: "dc-row" }, remove));
+  }
+  const head = (title, more, ...buttons) => el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), ...(more ? [el("span", { className: "pkm-muted", textContent: more, dir: "auto" })] : [])), ...buttons);
+  /** A job it can do by itself: its steps and how it knows that one is done. */
+  function job(j) {
+    const remove = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.jobs.delete") });
+    remove.setAttribute("aria-label", t("dc.jobs.deleteOne", { name: j.title }));
+    remove.onclick = () => forget(remove, t("dc.jobs.ask", { name: j.title }), { name: j.name });
+    const all = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.jobs.all") });
+    all.onclick = () => forget(all, t("dc.jobs.askAll", { n: jobs.length }), {});
+    return [head(j.title, "", remove), el("ol", {}, ...j.steps.map(s => el("li", { textContent: s.holds ? t("dc.jobs.step", { step: s.purpose, sign: s.holds }) : s.purpose }))), el("p", { className: "pkm-muted", textContent: t("dc.jobs.text") }), ...(jobs.length > 1 ? [el("div", { className: "dc-row" }, all)] : [])];
+  }
+
+  // ---- the list at the side ----
+  const chosen = PKM.multiSelect($("side"), { rows: "[data-key]:not([data-fixed])", onChange: () => bar() });
+  function bar() {
+    const n = chosen.keys.length;
+    show("chosen", chosen.mode);
+    $("chosen").firstElementChild.textContent = t("dc.saw.chosen", { n });
+    for (const id of ["saw-pictures", "saw-tasks"]) $(id).disabled = !n;
+  }
+  /** `key`, `icon`, `title`, `meta`; `fixed`: not one of those that can be chosen together. */
+  function row({ key, icon: name, cls = "", label = "", title, meta, fixed }, active, pick) {
+    const mark = icon(`${name} ${cls}`), item = el("li", { className: `pkm-tree-item${active ? " active" : ""}`, tabIndex: 0 }, ...(fixed ? [] : [el("input", { type: "checkbox", className: "pkm-select-check", tabIndex: -1, ariaLabel: title })]), mark, el("span", { className: "pkm-title", textContent: title, title, dir: "auto" }), ...(meta ? [el("span", { className: "pkm-meta", textContent: meta })] : []));
+    if (label) { mark.removeAttribute("aria-hidden"); mark.setAttribute("role", "img"); mark.setAttribute("aria-label", label); }
+    if (active) item.setAttribute("aria-current", "true");
+    item.dataset.key = key;
+    if (fixed) item.dataset.fixed = "";
+    item.onclick = () => { pick(key); render(); };
+    item.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.onclick(); } };
+    return item;
+  }
+  const inTasks = () => {
+    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), over = past();
+    if (at.tasks !== "now" && !over.some(p => p.id === at.tasks)) at.tasks = "now";
+    return { title: "dc.before", n: over.length, items: [{ key: "now", fixed: true, ...(live.length ? { icon: live.some(asks) ? "bell" : "loading", cls: live.some(asks) ? "" : "codicon-modifier-spin", title: t("dc.now"), meta: nameOf(live[0]) } : { icon: "add", title: t("dc.new") }) },
+      ...over.map(p => { const run = runs.find(r => r.task === p.id), look = p.task?.job?.items?.some(i => i.state === "check"); return { key: p.id, fixed: !run, icon: look ? "eye" : ICON[p.task?.state] ?? "device-camera", label: p.task ? stateText(p.task) : "", title: p.title, meta: [date(p.at), run?.asks ? t("dc.saw.wants") : ""].filter(Boolean).join(" · ") }; })] };
+  };
+  const inApps = () => {
+    const all = [...(guides ?? []).map(g => ({ key: `app:${g.app}`, icon: "book", title: g.title || g.app, meta: g.of ? t("dc.manual.count", { described: g.described, of: g.of, proven: g.proven }) : "" })), ...(jobs ?? []).map(j => ({ key: `job:${j.name}`, icon: "checklist", title: j.title, group: t("dc.jobs.title") }))];
+    app = all.find(x => x.key === at.apps)?.key ?? all[0]?.key ?? null;
+    return { title: "dc.manual.programs", n: guides?.length ?? 0, items: all.map(x => ({ ...x, fixed: true })) };
+  };
+  function side() {
+    const { title, n, items } = part === "room" ? Room.side() : part === "apps" ? inApps() : inTasks(), now = part === "room" ? Room.at : part === "apps" ? app : at[part];
+    const pick = key => { if (part === "room") Room.pick(key); else at[part] = key; };
+    $("side-title").textContent = t(title);
+    $("side-n").textContent = String(n);
+    PKM.keep($("nav"), () => $("side").replaceChildren(...items.flatMap((x, i) => [...(x.group && x.group !== items[i - 1]?.group ? [el("li", { className: "pkm-tree-divider", textContent: x.group })] : []), row(x, x.key === now, pick)])));
+    show("choose", part === "tasks" && items.filter(x => !x.fixed).length > 1);
+    chosen.sync();
+    bar();
+  }
+
   function render() {
-    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), over = (tasks ?? []).filter(x => FINAL.includes(x.state));
-    show("ask", page?.possible && !live.length);
-    show("not-here", page && !page.possible);
+    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), has = { tasks: true, room: Room.possible, apps: !!(guides?.length || jobs?.length) };
+    // Not known yet: the tab he was on waits; not there any more: the first one.
+    const here = has[part] || !tasks || part === "room" && Room.possible === null ? part : "tasks";
+    if (here !== part) part = here;
+    for (const b of $("parts").children) { b.hidden = !has[b.dataset.value]; b.setAttribute("aria-selected", String(b.dataset.value === part)); }
+    show("parts", has.room || has.apps);
+    for (const s of document.querySelectorAll("[data-part]")) s.hidden = s.dataset.part !== part;
+    side();
+    const past1 = at.tasks === "now" ? null : past().find(p => p.id === at.tasks), now = !past1;
+    show("ask", now && page?.possible && !live.length);
+    show("not-here", now && page && !page.possible);
     if (page && !page.possible) {
       $("not-here-text").textContent = page.windows.length ? t("dc.else.online", { names: page.windows.join(", ") }) : t("dc.else.none");
       show("ask-chat", page.windows.length > 0);
     }
     $("problem").textContent = problem;
-    show("problem", problem);
-    show("now", live.length);
+    show("problem", now && problem);
+    show("running", now && live.length);
     $("running").replaceChildren(...live.map(running));
-    // What is open stays open while the list is drawn again.
-    const opened = new Set([...$("past").querySelectorAll("details[open]")].map(d => d.closest("[data-id]").dataset.id));
-    $("past").replaceChildren(...over.slice(0, all ? undefined : SHOWN).map(x => { const n = past(x); n.dataset.id = x.id; if (opened.has(x.id) && n.querySelector("details")) n.querySelector("details").open = true; return n; }));
-    show("before", over.length);
-    $("more").textContent = t("dc.more", { n: over.length - SHOWN });
-    show("more", !all && over.length > SHOWN);
-    show("empty", page?.possible && tasks && !tasks.length);
-    show("programs", guides?.length);
-    $("programs-n").textContent = guides?.length ? String(guides.length) : "";
-    $("guides").replaceChildren(...(guides ?? []).map(program));
-    show("known", jobs?.length);
-    $("known-n").textContent = jobs?.length ? String(jobs.length) : "";
-    show("all", jobs?.length > 1);
-    $("jobs").replaceChildren(...(jobs ?? []).map(job => {
-      const remove = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.jobs.delete") });
-      remove.setAttribute("aria-label", t("dc.jobs.deleteOne", { name: job.title }));
-      remove.onclick = () => forget(remove, t("dc.jobs.ask", { name: job.title }), { name: job.name });
-      return el("div", { className: "dc-item dc-job" }, el("details", {}, el("summary", { textContent: job.title }),
-        el("ol", {}, ...job.steps.map(s => el("li", { textContent: s.holds ? t("dc.jobs.step", { step: s.purpose, sign: s.holds }) : s.purpose })))), remove);
-    }));
+    show("empty", now && page?.possible && tasks && !live.length);
+    $("saw-n").textContent = Saw.all();
+    show("saw", now && runs.length && !live.length);
+    show("saw-all", runs.some(r => !r.keep && !r.running));
+    show("one", past1);
+    if (past1) {
+      // What he opened stays open while it is drawn again.
+      const was = $("one").dataset.id === past1.id && !!$("one").querySelector("details[open]");
+      PKM.keep($("one"), () => $("one").replaceChildren(...one(past1)));
+      $("one").dataset.id = past1.id;
+      if (was && $("one").querySelector("details")) $("one").querySelector("details").open = true;
+    }
+    if (part === "apps") { const [kind, name] = [app?.slice(0, 3), app?.slice(4)]; PKM.keep($("app"), () => $("app").replaceChildren(...(kind === "app" ? manual(guides.find(g => g.app === name)) : kind === "job" ? job(jobs.find(j => j.name === name)) : []))); }
+    if (part === "room") Room.render();
     const goal = $("goal");
     goal.placeholder = t("dc.ask.placeholder");
     goal.setAttribute("aria-label", goal.placeholder);
-    for (const [id, key] of [["settings", "dc.settings"]]) { $(id).title = t(key); $(id).setAttribute("aria-label", t(key)); }
+    for (const [id, key] of [["settings", "dc.settings"], ["choose", "dc.saw.choose"], ["saw-pictures", "dc.saw.pictures"], ["saw-tasks", "dc.saw.tasks"], ["unchoose", "dc.saw.close"]]) { $(id).title = t(key); $(id).setAttribute("aria-label", t(key)); }
     $("begin").disabled = !goal.value.trim();
   }
   async function forget(button, question, args) {
@@ -118,10 +209,12 @@
   }
   async function refresh() {
     try {
-      const [a, b, c, d] = await Promise.all([page ?? call("page"), call("tasks.list"), call("ways.list"), call("guides.list")]);
-      [page, tasks, jobs, guides] = [a, b.tasks, c.jobs, d.guides];
+      const [a, b, c, d] = await Promise.all([page ?? call("page"), call("tasks.list"), call("ways.list"), call("manuals.list")]);
+      [page, tasks, jobs, guides] = [a, b.tasks, c.jobs, d.manuals];
     } catch (error) { problem = words(error); }
-    kept = await Saw.refresh();
+    runs = await Saw.refresh();
+    // Somebody asks to see them: that is why the page was opened.
+    for (const r of runs) if (r.asks && !asked.has(r.task)) { asked.add(r.task); [part, at.tasks] = ["tasks", r.task]; }
     render();
   }
   $("goal").oninput = () => { $("begin").disabled = !$("goal").value.trim(); };
@@ -132,9 +225,8 @@
     if (!goal || $("begin").disabled) return;
     const restore = PKM.busy($("begin"));
     problem = "";
-    try { await call("user.start", { goal }); $("goal").value = ""; } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
+    try { await call("user.start", { goal }); $("goal").value = ""; at.tasks = "now"; } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
   };
-  $("more").onclick = () => { all = true; render(); };
   $("settings").onclick = () => open("pkm.settings/settings", "pkm.desktop");
   $("ask-chat").onclick = () => open("pkm.chat/chat");
   document.addEventListener("dc:changed", () => void refresh());
@@ -142,77 +234,16 @@
   let soon = null;
   PKM.events(["desktop.task.changed", "desktop.task.ended"], () => { soon ??= setTimeout(() => { soon = null; void refresh(); }, 400); });
 
-  // ---- the test of mouse and keyboard ----
-  let hands = null;
-  const n = value => Number(value).toLocaleString(document.documentElement.lang || undefined);
-  /** The table in words: what was measured, and what came of it. */
-  function measured(m) {
-    const rows = [], add = (key, text) => text && rows.push([t(`dc.hands.${key}`), text]), part = (key, vars) => t(`dc.hands.${key}`, vars);
-    if (m.apart) add("window", part("inside"));
-    for (const s of m.screens ?? []) rows.push([part("screen", { n: s.number, scale: Math.round(s.scale * 100) }), part("hits", { ok: s.hits.within1, of: s.hits.of }) + (s.lost ? ` ${part("lost", { n: n(s.lost), of: n(s.of) })}` : "")]);
-    if (m.across) add("across", m.across.lost || !m.across.whole ? part("lost", { n: n(m.across.lost), of: n(m.across.of) }) : part("fine"));
-    for (const d of m.drawings ?? []) if (d.way === "sketch") rows.push([part("d.still"), part("sketched", { bright: n(d.bright), lines: n(d.lines), strokes: n(d.strokes), seconds: n(d.seconds) })]);
-    else rows.push([part(`d.${d.name}`), d.lost || d.strokes !== d.arrived ? part("lost", { n: n(d.lost), of: n(d.points) }) : part("drawn", { strokes: n(d.strokes), points: n(d.points), seconds: n(d.seconds), largest: n(d.largest), mean: n(d.mean) }) + (d.merged ? ` ${part("merged", { n: n(d.merged) })}` : "")]);
-    if (m.long) add("line", m.long.lost || !m.long.whole ? part("lost", { n: n(m.long.lost), of: n(m.long.points) }) : part("whole", { of: n(m.long.points), rate: n(Math.round(m.long.points / Math.max(m.long.seconds, 0.1))) }));
-    if (m.slow) add("slow", m.slow.perSecond ? part("rate", { rate: n(m.slow.perSecond) }) : part("never"));
-    if (m.text) add("typed", m.text.wrong === 0 ? part("right", { of: n(m.text.characters), rate: n(m.text.perSecond) }) : part("wrong", { n: n(m.text.wrong), of: n(m.text.characters) }));
-    const names = new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language" }), tongue = l => ["emoji", "rare", "code"].includes(l.name) ? part(`l.${l.name}`) : names.of(l.name);
-    const right = l => `${tongue(l)} ${n(l.right)}/${n(l.of)}`, wrong = l => part("place", { name: tongue(l), at: n(l.at ?? 1), wanted: l.wanted ?? "", got: l.got ?? "" });
-    if (m.text?.tongues) add("languages", [m.text.tongues.map(right).join(", "), ...m.text.tongues.filter(l => l.right !== l.of).map(wrong)].join(". "));
-    for (const [key, r] of [["caps", m.text?.caps], ["method", m.text?.method]]) if (r) add(key === "caps" ? key : r.on ? "method-on" : "method-off", r.wrong ? [part("wrong", { n: n(r.wrong), of: n(r.of) }), ...r.bad.map(wrong)].join(" ") : part("nothing-wrong", { of: n(r.of) }));
-    if (m.kinds) add("kinds", m.kinds.wrong.length ? part("not", { names: m.kinds.wrong.map(k => part(`k.${k.toLowerCase().replace(/\W+/g, "-")}`)).join(", ") }) : part("all", { of: m.kinds.of }));
-    if (m.kinds?.taken?.length) add("shortcut", part("taken", { names: m.kinds.taken.join(", ") }));
-    if (m.pops) {
-      const p = m.pops, all = { ...p, ms: p.limit ?? p.shortest, px: p.small, v: p.speed }, vars = Object.fromEntries(Object.entries(all).filter(([, v]) => typeof v === "number").map(([k, v]) => [k, n(v)]));
-      add("pops", [...(vars.ms ? [part(p.screen ? "pops-screen" : "pops-limit", { frame: "?", ...vars })] : []), ...(vars.px ? [part("pops-small", vars)] : []), ...(vars.v ? [part("pops-fast", vars)] : []), part("pops-hits", vars), ...(vars.see ? [part("pops-parts", { find: 0, click: 0, ...vars })] : []), ...(p.beside ? [part("pops-beside", { n: n(p.beside) })] : [])].join(" "));
-    }
-    if (m.packet) { const p = m.packet; add("packet", [part("packet-is", { opened: n(p.opened), of: n(p.of), messages: n(p.messages), click: n(p.click ?? 0), open: n(p.open ?? 0) }), ...(p.wrong ? [part("packet-wrong", { n: n(p.wrong) })] : [])].join(" ")); }
-    for (const by of ["mouse", "esc"]) if (m.stop?.[by]) add(by, m.stop[by].tried ? part("ms", { noticed: n(m.stop[by].noticed), ms: n(m.stop[by].ms), n: n(m.stop[by].doubtful) }) + (m.stop[by].down.length ? ` ${part("down", { names: m.stop[by].down.join(", ") })}` : "") : part("untried"));
-    if (m.dies) add("dies", m.dies.isDown ? part("down", { names: "Shift" }) : part("free"));
-    for (const q of m.quiet ?? []) add(q.way, !q.works ? part("no") : [part("yes"), q.movesPointer ? part("moves") : part("stays"), ...(q.takesFocus ? [part("focus")] : [])].join(" "));
-    return rows;
-  }
-  function renderHands() {
-    const h = hands, m = h?.table, failed = !h?.running && h?.failed;
-    show("hands", h?.possible);
-    $("test").textContent = t(h?.running ? "dc.hands.stop" : m || h?.last ? "dc.hands.again" : "dc.hands.start");
-    $("tested").textContent = m ? t("dc.hands.when", { date: date(m.at) }) : t("dc.hands.never-tested");
-    $("testing").textContent = h?.running ?? h?.failed ?? "";
-    show("testing", $("testing").textContent);
-    $("testing").classList.toggle("pkm-error", !!failed && h.last?.why !== "stopped");
-    if (h?.running || failed) $("hands").open = true;
-    show("copy", (m || h?.last) && !h.running);
-    show("everything", h?.possible && !h.running);
-    show("picture", h?.possible && !h.running);
-    show("limits", m && !h.running);
-    show("same", m?.seed !== undefined && !h.running);
-    $("same").textContent = t("dc.hands.same", { n: m?.seed ?? "" });
-    for (const id of ["measured", "honest"]) show(id, m && !h.running);
-    $("measured").replaceChildren(...(m ? measured(m) : []).flatMap(([what, text]) => [el("dt", { textContent: what }), el("dd", { textContent: text })]));
-  }
-  async function refreshHands() {
-    try { hands = await call("hands.get"); } catch { hands = null; }
-    renderHands();
-  }
-  $("test").onclick = async () => {
-    const restore = PKM.busy($("test"));
-    try { await call(hands?.running ? "hands.stop" : "hands.test"); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refreshHands(); }
-  };
-  const starts = (id, how) => { $(id).onclick = async () => { const restore = PKM.busy($(id)); try { await call("hands.test", how()); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refreshHands(); } }; };
-  starts("everything", () => ({ everything: true }));
-  starts("limits", () => ({ limits: true }));
-  starts("picture", () => ({ picture: true }));
-  starts("same", () => ({ seed: hands.table.seed, everything: hands.table.drawings?.length > 2 }));
-  $("copy").onclick = async () => {
-    const { table, last, failed } = hands;
-    await PKM.copy([...(table ? [measured(table).map(r => r.join(": ")).join("\n"), JSON.stringify(table)] : []), ...(last ? [failed, JSON.stringify(last)] : [])].join("\n\n"));
-  };
-  PKM.events(["desktop.hands.changed"], () => void refreshHands());
+  PKM.tabs($("parts"), value => { part = value; chosen.setMode(false); try { localStorage.setItem("pkm.desktop.tab", part); } catch { /* as above */ } render(); });
+  $("choose").onclick = () => chosen.setMode(!chosen.mode);
+  $("unchoose").onclick = () => chosen.setMode(false);
+  const away = what => async e => { const keys = chosen.keys; chosen.setMode(false); await Saw.away(e.currentTarget, what, keys); };
+  $("saw-pictures").onclick = away("pictures");
+  $("saw-tasks").onclick = away("run");
+  Room.changed = render;
 
-  addEventListener("pkm:locale", () => { render(); renderHands(); });
-  PKM.onShow(() => { page = null; void refresh(); void refreshHands(); });
+  addEventListener("pkm:locale", render);
+  PKM.onShow(() => { page = null; void refresh(); void Room.refresh(); });
   void refresh();
-  void refreshHands();
-
-  $("all").onclick = () => forget($("all"), t("dc.jobs.askAll", { n: jobs.length }), {});
+  void Room.refresh();
 })();

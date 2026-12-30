@@ -307,7 +307,7 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
 
 - **What the model saw** (`src/seen.ts`): each picture, the list of elements sent with it, the answer without what it types, and what came of it are
   kept in the plugin's own folder on this computer (`seen/<task>`), readable by you only: three days and 200 MB at most, the oldest go first
-  (*Settings*; a pin keeps one). *What it saw* on the page begins with the results as text; beneath them the pictures, small, with the step before
+  (*Settings*; a pin keeps one). A task on the page (*Tasks*, at the left) begins with the results as text; beneath them the pictures, small, with the step before
   each and what was read in it, sorted by the numbered checks of the goal; those with nothing new are folded, and the same picture is stored once.
   Copy (one picture, through the helper: a page cannot), save or delete some of them, all of a task, or the task; ten seconds to undo.
   Methods for this answer PKM's own pages only.
@@ -404,9 +404,29 @@ Windows' definition *hardware* includes trusted assistive programs with UIAccess
 administrator), such as the on-screen keyboard: they can press the buttons, as they can everywhere. Movements under 6 px
 (tools that keep the PC awake) do not count; for a tool that presses keys for that PKM waits two seconds each time.
 
-## Test of mouse and keyboard
+## User manuals
 
-*Tools › Desktop Control › Test mouse and keyboard*, only by your click. The helper starts a second copy of itself as the target, so that everything
+*Tools › Desktop Control › User manuals*: for each program what it is, **what to be careful about** (loses data, cannot be undone, costs money, asks, sends), and
+its functions, each one thing you may want to do. A function is *proven* only when the program itself read back every check of a task that did it; the version
+of the program is written beside it, and a newer one (first two numbers) makes it *check again*. *Described* means that somebody said or did it.
+
+- A finished task writes down what it found out (`learned` of `done`). Text that was handed over (`guide`) is divided at its headings; what was tried out by
+  program stands beside the functions that speak of it. All behind one module, `src/manual.ts`.
+- A task is told a small manual whole. Of a large one it gets the cautions, the contents and the pages its goal is about, at most about 1,100 tokens, and
+  asks for others one by one (tool `manual`, or `page` of `try_steps`).
+
+## Showroom: the tests of mouse and keyboard
+
+*Tools › Desktop Control › Showroom*, only by your click: *Test all*, a group, or one line with ▶. Each line has its state, its name and the one number that
+matters; a click opens what was measured, and beside a drawing its picture. First comes what was done, then the cost (always none), then the time, each
+beside its limit (`BUDGET` in `src/hands.ts`); what took longer says so, also when it passed. Only *Stops when you take over* needs you, and comes last.
+*A picture I take* is not part of *Test all*.
+
+Results are kept for each test (last and best), so one alone does not wipe the others. At the left are the last fifty runs, read-only: *Copy result*, delete
+(ten seconds to undo), and ▶ on what failed, with the same number. Small pictures of drawings are kept for the last ten runs in `showroom/<run>`. A picture you
+took yourself is kept only when you click *Keep in PKM* in its window; else only its figures. All of it is on this computer only.
+
+The helper starts a second copy of itself as the target, so that everything
 goes the way it goes to any other program. Where that copy does not come up, the same window is opened in the helper itself; the table says so, and
 *Copy result* has why (step, exit code, last error lines, what was said instead of an answer, Windows' build, the screens, the limits of PKM's job
 object). No model and no picture is used.
@@ -416,9 +436,9 @@ left; the test draws and clicks only in its own part. When it is your turn, one 
 close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to draw the same ones again.
 
 - **Drawings** (`core/drawings.rs`), computed from a number, another one each time: circle, square, triangle and star; a signature with changing speed and
-  the pen lifted between letters; with *Test everything* also a cube, a cylinder and a sphere at a random angle in a random light (hidden edges dashed,
+  the pen lifted between letters; a cube, a cylinder and a sphere at a random angle in a random light (hidden edges dashed,
   shade and shadow as hatching). Each over a pale original; the largest and mean distance is taken from what the window received.
-- **Photos as a pencil sketch**, with *Test everything*: a real photo of an apple and one of a cup (`core/photo.rs`; whose they are: `bin/NOTICES.txt`) stand
+- **Photos as a pencil sketch**: a real photo of an apple and one of a cup (`core/photo.rs`; whose they are: `bin/NOTICES.txt`) stand
   beside their drawing all the time, as large as that. Each number puts them together in another way. It takes 25 seconds at most. It passes when 99 % of the
   outlines and 97 % of all lines are where they were planned and the sketch is like the photo: at least 70 % of its contours and 80 % of its brightness (below). *Take one yourself*
   below the result opens *Draw a picture I take*.
@@ -527,7 +547,7 @@ the view), goes back (Esc, the same again, *Reset*) and proves by comparing that
 a tip come in one picture with numbers; the model names them, then the rest is tried.
 
 - **Never pressed here**: what by its name saves, opens, prints, sends, deletes, buys, signs in, closes or writes, and what nobody can name.
-- **What was found is kept** as a guide for this program (`guides/<program>.json`, on this computer only, *Programs PKM knows* on the page): the next
+- **What was found is kept** in this program's user manual (`guides/<program>.json`, on this computer only; see *User manuals*): the next
   task finds these buttons by what they look like and clicks them by name, wherever they are. Before such a click PKM reads the tip again: another name,
   no click. Two buttons that look the same are neither. `guide` of `desktop_task` adds what the caller knows; each line says where it is from
   (help, tried, failed).

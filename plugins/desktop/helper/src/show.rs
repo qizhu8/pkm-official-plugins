@@ -50,8 +50,10 @@ pub fn button(shared: &Shared, what: &str) {
         shared.show.still.store(true, Ordering::SeqCst);
         *lock(&shared.show.mic) = None;
     }
-    if what == "pause" || what == "resume" { pause(shared, what == "pause"); }
+    // The first look after a pause comes after the word that it is over, so that nothing seems to be told during it.
+    if what == "pause" { pause(shared, true); }
     shared.emit(json!({ "event": "show.button", "do": what }));
+    if what == "resume" { pause(shared, false); }
 }
 
 fn pause(shared: &Shared, on: bool) {
