@@ -121,3 +121,18 @@ export function how(s: Step, lang: Tongue, v: Shown): string {
   const finds = !t || d.what === "keys" ? "" : t.surface ? w.surface(t.name, id) : t.like ? w.row(v(t.like)) : t.name ? w.name(v(t.name), id) : t.near ? w.near(t.near) : t.beside ? w.beside(t.beside.name) : w.nameless;
   return finds + (d.what === "type" && d.secret ? w.secret : d.what === "check" ? w.click : w[d.what]) + (s.risk ? w.guess : "");
 }
+
+export type StageName = "where" | "use" | "result" | "undo" | "settings" | "limits";
+/** How far a function is known (STAGES.md of the user manuals): open, said by him, or proven by a repeat that a program read back. */
+export interface Stage { stage: StageName; state: "open" | "said" | "proven"; text?: string }
+export function stages(r: Derived, p: Part, lang: Tongue): Stage[] {
+  const v = asks(r.params), t = r.tried?.[p.first], seen = t?.state === "proven" && !t.old, steps = p.steps.map(id => r.steps.find(s => s.id === id)!).filter(s => !s.looked), { check } = parts(r, p, lang);
+  const known = !!p.check || !!proofOf(steps), its = steps.filter(s => s.target && !s.target.surface && s.do.what === "click" && !s.target.window).slice(0, 3).map(s => s.target!.name), named = its.filter(Boolean);
+  const where = its.length ? its.length === named.length ? named.map(v).join(" › ") : "" : steps[0]?.target ? v(steps[0].target.name || steps[0].target.near || "") : steps[0] ? sentence(steps[0], lang, v) : "";
+  const took = p.undo ? r.steps.find(s => s.id === p.undo) : undefined, undo = r.undos?.[p.first] ?? (took ? sentence(took, lang, v) : t?.undone && !t.old ? "Ctrl+Z" : "");
+  const is = (stage: StageName, text: string, proven = false): Stage => ({ stage, state: !text ? "open" : proven ? "proven" : "said", ...(text ? { text } : {}) });
+  const warns = r.warns.filter(w => w.taken && p.steps.includes(r.notes.find(n => n.id === w.note)?.step ?? "")), final = warns.some(w => w.kind === "final");
+  const others = steps.some(s => s.target?.surface) && !steps.some(s => s.do.what === "set") ? r.parts.filter(x => x !== p && !x.folded && x.steps.some(id => r.steps.find(s => s.id === id)?.do.what === "set")).map(x => x.name) : [];
+  return [is("where", where, seen), is("use", steps.length ? String(steps.length) : "", seen), is("result", known ? check : "", seen), ...(undo === "-" || final ? [] : [is("undo", undo, seen && t!.undone === true)]),
+    ...(others.length ? [is("settings", others.join(", "))] : []), ...(warns.length ? [is("limits", warns.map(w => w.text).join(" "))] : [])];
+}

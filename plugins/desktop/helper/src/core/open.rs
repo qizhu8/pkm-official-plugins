@@ -17,6 +17,21 @@ pub trait Shell {
     fn installed(&self, path: &str) -> bool;
 }
 
+/// The programs the user chose himself from Windows' list, by the name of their file: started by exactly that entry, never by a guess. They come
+/// with the task (`session.begin`), so nothing a model says gets here.
+static CHOSEN: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(Vec::new());
+pub fn choose(programs: &Value, more: bool) {
+    let ok = |id: &str| id.len() < 1000 && !id.contains(['"', '<', '>', '|']) && !id.chars().any(char::is_control) && (local(id) && extension(id) == "exe" || !id.contains([':', '/']));
+    let mut all = CHOSEN.write().unwrap_or_else(|e| e.into_inner());
+    if !more { all.clear(); }
+    all.extend(programs.as_object().into_iter().flatten()
+        .filter_map(|(exe, id)| Some((exe.to_lowercase(), id.as_str().filter(|id| ok(id))?.to_string()))));
+}
+fn chosen(exe: &str) -> Option<String> {
+    let all = CHOSEN.read().unwrap_or_else(|e| e.into_inner());
+    all.iter().rev().find(|(e, _)| *e == exe).map(|(_, id)| if local(id) { id.clone() } else { format!("shell:AppsFolder\\{id}") })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
     Yes,
@@ -38,10 +53,6 @@ pub struct Start {
     pub verdict: Verdict,
 }
 
-/// Everyday names whose program is called something else.
-const KNOWN: &[(&str, &str)] = &[("edge", "msedge.exe"), ("microsoft edge", "msedge.exe"), ("chrome", "chrome.exe"), ("google chrome", "chrome.exe"), ("firefox", "firefox.exe"), ("word", "winword.exe"),
-    ("excel", "excel.exe"), ("powerpoint", "powerpnt.exe"), ("outlook", "outlook.exe"), ("onenote", "onenote.exe"), ("teams", "ms-teams.exe"), ("notepad", "notepad.exe"),
-    ("paint", "mspaint.exe"), ("calculator", "calc.exe"), ("file explorer", "explorer.exe"), ("explorer", "explorer.exe")];
 const DOCUMENTS: &[&str] = &["txt", "md", "log", "csv", "tsv", "json", "xml", "yaml", "yml", "html", "htm", "pdf", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "one", "vsdx",
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "heic", "mp3", "wav", "m4a", "mp4", "mov", "mkv", "avi", "eml", "msg", "ics", "vcf", "epub", "tex", "zip"];
 /// These run something, or can.
@@ -116,9 +127,9 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
         app = file_name(&app).to_string();
     }
     // The path of a program that Windows installed and that is allowed by its name, or known by it, is that name said longer.
-    let same = |p: &str| { let exe = KNOWN.iter().find(|(n, _)| *n == app.to_lowercase()).map_or(app.as_str(), |(_, e)| e); app.is_empty() || file_name(exe).trim_end_matches(".exe").eq_ignore_ascii_case(file_name(p).to_lowercase().trim_end_matches(".exe")) };
+    let same = |p: &str| { let exe = app.as_str(); app.is_empty() || file_name(exe).trim_end_matches(".exe").eq_ignore_ascii_case(file_name(p).to_lowercase().trim_end_matches(".exe")) };
     if local(&target) && extension(&target) == "exe" && shell.installed(&target.replace('/', "\\")) && same(&target)
-        && (only.iter().any(|o| o.eq_ignore_ascii_case(file_name(&target))) || KNOWN.iter().any(|(_, e)| e.eq_ignore_ascii_case(file_name(&target)))) {
+        && (only.iter().any(|o| o.eq_ignore_ascii_case(file_name(&target))) || !app.is_empty()) {
         app = std::mem::take(&mut target);
     }
     let mut start = Start { app: String::new(), file: String::new(), argument: None, shown: String::new(), verdict: Verdict::Yes };
@@ -128,6 +139,7 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
     }
     let mut review: Option<String> = None;
     let mut folder = false;
+    let entry = if target.is_empty() { chosen(&app.to_lowercase()) } else { None };
     if !target.is_empty() && !address(&target) {
         if target.contains("://") {
             return no(start, format!("only https addresses can be opened, not {target}"));
@@ -159,11 +171,16 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
         Some(app.replace('/', "\\"))
     } else {
         let name = app.to_lowercase();
-        let exe = KNOWN.iter().find(|(n, _)| *n == name).map(|(_, e)| e.to_string()).unwrap_or_else(|| if name.ends_with(".exe") { name.clone() } else { format!("{name}.exe") });
+        // What a word means is not guessed here: the plugin looks it up in Windows' list (programs.ts).
+        let exe = name.clone();
+        if !exe.ends_with(".exe") {
+            return no(start, format!("{app} is not the file name of a program; which one is meant?"));
+        }
         if exe.contains(['\\', '/', '"', ':', '*', '?', '<', '>', '|']) {
             return no(start, format!("{app} is not the name of a program"));
         }
-        match shell.program(&exe) {
+        match if entry.is_some() { None } else { shell.program(&exe) } {
+            None if entry.is_some() => Some(exe),
             Some(path) => {
                 if !shell.installed(&path) {
                     review = Some(format!("{exe} is not one of the ordinary installed programs"));
@@ -193,7 +210,7 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
                 (true, q) => Some(format!("{}new-window {}", if start.app == "firefox.exe" { "-" } else { "--" }, q.unwrap_or_default()).trim_end().into()),
                 (false, q) => q,
             };
-            start.file = path;
+            start.file = entry.unwrap_or(path);
         }
         _ => start.file = target,
     }
@@ -252,12 +269,12 @@ mod tests {
     #[test]
     fn a_page_a_program_and_an_address_are_opened() {
         let page = r"C:\Users\someone\Local\pkm-desktop-test.html";
-        let s = ask(json!({ "app": "Microsoft Edge", "target": page, "newWindow": true }));
+        let s = ask(json!({ "app": "msedge.exe", "target": page, "newWindow": true }));
         assert_eq!((s.app.as_str(), s.verdict.clone(), s.argument.as_deref()), ("msedge.exe", Verdict::Yes, Some(format!("--new-window \"{page}\"").as_str())));
         assert!(s.file.ends_with("msedge.exe") && s.shown == format!("{page} in msedge.exe"));
         let s = ask(json!({ "target": "file:///C:/Users/me/my%20page.html" }));
         assert_eq!((s.file.as_str(), s.argument, s.verdict), (r"C:\Users\me\my page.html", None, Verdict::Yes), "with the program Windows opens it with");
-        assert_eq!(ask(json!({ "app": "notepad" })).verdict, Verdict::Yes);
+        assert_eq!(ask(json!({ "app": "notepad.exe" })).verdict, Verdict::Yes);
         assert_eq!(ask(json!({ "target": "https://github.com/qizhu8" })).app, "msedge.exe");
         assert_eq!(ask(json!({ "target": r"C:\Users\me\Documents" })).app, "explorer.exe");
     }
@@ -279,7 +296,7 @@ mod tests {
         assert!(no(ask(json!({ "app": "powershell" }))) && no(ask(json!({ "app": "code.exe" }))));
         assert!(no(ask(json!({ "target": r"C:\a\readme.md" }))), "it would open in a blocked program");
         let limited = |a: Value| decide(&a, &Pc, &[], &[], &["notepad.exe".into()]);
-        assert_eq!(limited(json!({ "app": "Notepad", "target": r"C:\a\b.txt" })).verdict, Verdict::Yes);
+        assert_eq!(limited(json!({ "app": "notepad.exe", "target": r"C:\a\b.txt" })).verdict, Verdict::Yes);
         assert!(no(limited(json!({ "target": "https://example.com" }))) && no(limited(json!({ "target": r"C:\a\b.pdf" }))), "also when nobody knows what would open it");
     }
 
@@ -288,11 +305,11 @@ mod tests {
         for target in [r"C:\Users\me\Downloads\setup.exe", r"C:\a\b.PS1", r"C:\a\b.bat", r"C:\a\b.msi", r"C:\a\b.lnk", r"C:\a\report.docm", r"C:\a\setup.exe. "] {
             assert!(matches!(ask(json!({ "target": target })).verdict, Verdict::Review(_)), "{target}");
         }
-        assert!(matches!(ask(json!({ "app": "game" })).verdict, Verdict::Review(_)), "not where programs are installed");
+        assert!(matches!(ask(json!({ "app": "game.exe" })).verdict, Verdict::Review(_)), "not where programs are installed");
         assert!(matches!(ask(json!({ "app": r"D:\stuff\game.exe" })).verdict, Verdict::Review(_)));
         for a in [json!({}), json!({ "target": "http://example.com" }), json!({ "target": "javascript:alert(1)" }), json!({ "target": r"\\server\share\a.txt" }), json!({ "target": "//server/a.txt" }), json!({ "target": "notes.txt" }),
             json!({ "target": r"C:\missing.txt" }), json!({ "target": r"C:\a\b.xyz" }), json!({ "target": r"C:\a\b.txt:hidden" }), json!({ "app": r"C:\Program Files\..\stuff\game.exe" }), json!({ "target": "https://bank.com@evil.example/" }), json!({ "target": "https://a.com/\" --x" }),
-            json!({ "app": "nothing" }), json!({ "app": "cmd /c calc" }), json!({ "app": "notepad", "target": "C:\\a\\\" --flag.txt" }), json!({ "target": "ms-settings:" })] {
+            json!({ "app": "nothing" }), json!({ "app": "cmd /c calc" }), json!({ "app": "notepad.exe", "target": "C:\\a\\\" --flag.txt" }), json!({ "target": "ms-settings:" })] {
             assert!(matches!(ask(a.clone()).verdict, Verdict::No(_)), "{a}");
         }
     }

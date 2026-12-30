@@ -1,0 +1,66 @@
+// Which program is meant: Windows' own list, found while he types, his own names, and a question where it is not sure.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { findPrograms as search, meantProgram as meant } from "../dist/index.js";
+import { setup, skip } from "./support/session.mjs";
+
+const p = (name, exe, more = {}) => ({ id: more.path || `${name}!App`, name, exe, path: "", store: true, ...more });
+const FEW = [p("画图", "mspaint.exe", { id: "Microsoft.Paint_8wekyb3d8bbwe!App" }), p("计算器", "CalculatorApp.exe", { id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }), p("Visual Studio Code", "Code.exe", { never: "blocked" }), p("Label Maker", "labels.exe", { path: "C:\\Labels\\labels.exe", store: false, window: 7, title: "Label Maker - sample.lbl" }),
+  p("Label Maker", "labels.exe", { id: "old", path: "D:\\old\\labels.exe", store: false }), p("Photos", "Photos.exe", { manual: { app: "photos", proven: 9, of: 34 }, names: ["Bilder"] })];
+const names = l => l.map(x => `${x.name}|${x.exe}`), MANY = [...FEW, ...Array.from({ length: 200 }, (_, i) => p(`Tool ${i}`, `tool${i}.exe`))];
+
+test("found by any of its names, also with a slip of the finger; open ones first, then what has a manual", () => {
+  for (const q of ["画", "画图", "paint", "mspaint", "mspaint.exe", "piant"]) assert.equal(search(MANY, q)[0].exe, "mspaint.exe", q);
+  for (const q of ["calc", "calculator", "计算", "Calculater"]) assert.equal(search(MANY, q)[0].exe, "CalculatorApp.exe", q);
+  assert.equal(search(MANY, "bilder")[0].exe, "Photos.exe"); assert.equal(search(MANY, "vsc")[0].exe, "Code.exe");
+  assert.deepEqual(names(search(FEW, "")), ["Label Maker|labels.exe", "Photos|Photos.exe", ...names(search(FEW, "").slice(2))]);
+  assert.deepEqual([search(FEW, "").length, search(MANY, "qqqq").length, search(MANY, "tool 19")[0].name], [6, 0, "Tool 19"]);
+  const at = Date.now(); for (let i = 0; i < 20; i++) search(MANY, "calculater"); assert.ok(Date.now() - at < 1500, "quick enough to follow his fingers");
+});
+test("only what is exactly the name of one program is taken; anything else is asked, never guessed", () => {
+  assert.equal(meant(FEW, "画图").program.exe, "mspaint.exe"); assert.equal(meant(FEW, "label maker").program.window, 7);
+  assert.deepEqual([meant(FEW, "Paint").program, names(meant(FEW, "Paint").ask)], [undefined, ["画图|mspaint.exe"]]);
+  assert.equal(meant(FEW, "BILDER").program.exe, "Photos.exe", "his own name");
+  assert.deepEqual(meant(FEW, "Photoshop").ask.length < 2, true); assert.deepEqual(meant(FEW, "zzz").ask, []);
+  // A file name is what it says, also when Windows' list has no such program.
+  assert.deepEqual([meant(FEW, "C:\\x\\Foo.exe").program.exe, meant(FEW, "calc.exe").program.id], ["foo.exe", ""]);
+  const two = [p("Mail", "a.exe"), p("Mail", "b.exe")];
+  assert.deepEqual([meant(two, "Mail").program, meant(two, "Mail").ask.length], [undefined, 2], "the same name twice");
+  assert.equal(meant(FEW, "visual studio").ask.length, 0, "what PKM never works in is not offered");
+});
+
+const USER = { actor: "user:local", userAction: true };
+test("a name in a task that is not exact is asked once on his screen; his Yes makes it a name of that program, and the card says the real one", { skip, timeout: 60_000 }, async t => {
+  const e = await setup(t, []), call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER), list = [{ id: "Microsoft.Paint_8wekyb3d8bbwe!App", name: "画图", exe: "mspaint.exe", store: true }, { id: "x", name: "Painter Pro", exe: "painter.exe", path: "C:\\P\\painter.exe" }];
+  const cards = async () => JSON.stringify((await e.helper().request("sim.state")).overlay), wait = async (check, what) => { for (const end = Date.now() + 8000; ;) { const v = await check().catch(() => null); if (v) return v; if (Date.now() > end) { console.log(await cards(), JSON.stringify((await e.host.call("pkm.desktop", "tasks.list")).tasks[0])); throw new Error(`never: ${what}`); }; await new Promise(r => setTimeout(r, 30)); } };
+  const begin = async apps => { const old = e.helper(), started = e.start("Draw", { apps, hands: true }); await wait(async () => e.helper() !== old, "helper"); return (await started).taskId; };
+  // The list of the first task is that of the simulated computer until the scene is set; so it is set by the chooser before.
+  await call("programs.find", { q: "" }); await e.helper().request("sim.scene", { show: "programs", programs: list }); await call("programs.fresh");
+  const found = await call("programs.find", { q: "pain" });
+  assert.deepEqual(found.programs.map(x => x.name), ["Painter Pro", "画图"]);
+  assert.ok((await call("programs.icon", { id: "x" })).data.length > 50); assert.equal((await call("programs.icon", { id: "NoIcon" })).data, null);
+  const id = await begin(["Paint"]);
+  await wait(async () => /Which program is “Paint”/.test(await cards()), "the question");
+  assert.equal((await e.task(id)).state, "needs-grant");
+  assert.match(await cards(), /Painter Pro/); assert.doesNotMatch(await cards(), /Apps: only/, "nothing is allowed yet");
+  await e.helper().request("sim.physical", { kind: "card", card: "which", button: "option:program:1" }); await e.click("which", "yes");
+  await wait(async () => /Apps: only Paint \(mspaint\.exe\)/.test(await cards()), "the card with the real program");
+  await e.click("grant", "deny"); await e.until(id, x => x.state === "denied");
+  // From now on it is known; it stands in the manual of that program, and another program gets it only when he says so.
+  const m = JSON.parse(fs.readFileSync(path.join(e.host.dataDir("pkm.desktop"), "user-manuals", "mspaint", "_data", "desktop.json"), "utf8"));
+  assert.deepEqual([m.name, m.data.names, m.data.program.id, m.functions], ["画图", ["Paint"], list[0].id, []]);
+  const again = await begin(["paint"]);
+  await wait(async () => /Apps: only Paint \(mspaint\.exe\)/.test(await cards()), "no second question"); await e.click("grant", "deny"); await e.until(again, x => x.state === "denied");
+  await assert.rejects(call("programs.named", { program: { id: "x" }, name: "Paint" }), /already/);
+  await call("programs.named", { program: { id: "x" }, name: "Paint", move: true });
+  const { manuals } = await call("learn.get");
+  assert.deepEqual(Object.fromEntries(manuals.map(x => [x.app, x.names])), { mspaint: [], painter: ["Paint"] });
+  await call("programs.names", { app: "painter", names: ["Mal", " mal ", "P"] });
+  assert.deepEqual((await call("learn.get")).manuals.find(x => x.app === "painter").names, ["mal", "P"]);
+  // Nothing like it: said, not guessed.
+  const none = await begin(["Kalender"]);
+  assert.match((await e.until(none, x => x.state === "failed")).reason, /No program called “Kalender”/);
+  for (const actor of ["mcp:external", "agent:x"]) await assert.rejects(e.host.call("pkm.desktop", "programs.find", { q: "" }, undefined, { actor }), /./, "the list is only for his page");
+});

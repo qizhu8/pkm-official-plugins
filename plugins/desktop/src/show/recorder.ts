@@ -12,18 +12,18 @@ import type { HelperEvent, HelperLink } from "../link.js";
 import { command, fixedAgain, fixedIn, join, NEAR_MS, putRight, stepAt, Talk, type Deaf, type Heard, type Note } from "./hear.js";
 import { cutsOf, derive, Steps, type CautionKind, type Cut, type Derived, type Look, type Recording, type Told, type Tried, type Why } from "./steps.js";
 import { report, trace, without, type Trace } from "./report.js";
-import { how, outcome, sentence, then, type Tongue } from "./words.js";
+import { how, outcome, stages, sentence, then, type Tongue } from "./words.js";
 
 const fail = (code: string, words: string) => Object.assign(new Error(words), { code });
 const LATE_MS = 60_000, BESIDE_MS = 10_000, MOST_STEPS = 500, WAITS_MS = 120_000, QUIET_MS = 6000;
 const line = (t: unknown, most: number) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, most);
 
 const WORDS = {
-  en: { recording: "Recording", none: "Waiting for you: do it as you always do", heard: (t: string) => `Heard: “${t}”`, quiet: (d: string) => d ? `No sound from ${d}. Right one?` : "I hear nothing. Is it the right microphone?", step: (n: number, t: string) => `Step ${n}: ${t}`, weak: (n: number) => `Step ${n}: PKM may not find this again`, unread: (n: number) => `Step ${n}: PKM could not read what you typed`, you: "Paused", locked: "Paused: the screen was locked", away: "Not recorded: another window",
+  en: { recording: "Recording", asked: (t: string) => `Show me: ${t}`, skip: ["Skip", "Not this one"], nobody: ["I don't know either", "PKM looks for it elsewhere and does not ask you again"], finished: ["Done", "That was it"], none: "Waiting for you: do it as you always do", heard: (t: string) => `Heard: “${t}”`, quiet: (d: string) => d ? `No sound from ${d}. Right one?` : "I hear nothing. Is it the right microphone?", step: (n: number, t: string) => `Step ${n}: ${t}`, weak: (n: number) => `Step ${n}: PKM may not find this again`, unread: (n: number) => `Step ${n}: PKM could not read what you typed`, you: "Paused", locked: "Paused: the screen was locked", away: "Not recorded: another window",
     pause: ["Pause F8", "Record nothing until you go on (F8)"], resume: ["Go on F8", "Record again (F8)"], undo: ["Undo", "Take the last step out of the recording. The program stays as it is."], stop: ["Stop", "End the recording"],
     micOff: ["Mic off", "Turn the microphone on and talk while you work. Your words are written down beside the step, on your own computers. The sound is not kept."], micOn: ["Mic on", "Turn the microphone off"], starting: "Getting ready to listen…",
     deaf: { none: "To talk here, install Voice: Plugins › Voice", setup: "Voice cannot listen yet: Settings › Voice", old: "To talk here, update Voice: Plugins", denied: "Windows does not let PKM use the microphone: Settings › Privacy › Microphone", "no-microphone": "No microphone was found", window: "This computer cannot listen", failed: "Listening stopped. Click the microphone to try again" } },
-  zh: { recording: "正在记录", none: "等你操作：像平时一样做就行", heard: (t: string) => `听到：“${t}”`, quiet: (d: string) => d ? `没有声音，选对了吗？${d}` : "没有听到声音。麦克风选对了吗？", step: (n: number, t: string) => `第 ${n} 步：${t}`, weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, unread: (n: number) => `第 ${n} 步：PKM 读不到你输入了什么`, you: "已暂停", locked: "已暂停：屏幕锁定过", away: "不记录：这是别的窗口",
+  zh: { recording: "正在记录", asked: (t: string) => `请演示：${t}`, skip: ["跳过", "这个先不演示"], nobody: ["我也不会", "PKM 会从别处找，不再问你"], finished: ["做完了", "就是这样"], none: "等你操作：像平时一样做就行", heard: (t: string) => `听到：“${t}”`, quiet: (d: string) => d ? `没有声音，选对了吗？${d}` : "没有听到声音。麦克风选对了吗？", step: (n: number, t: string) => `第 ${n} 步：${t}`, weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, unread: (n: number) => `第 ${n} 步：PKM 读不到你输入了什么`, you: "已暂停", locked: "已暂停：屏幕锁定过", away: "不记录：这是别的窗口",
     pause: ["暂停 F8", "暂停期间什么都不记录（F8）"], resume: ["继续 F8", "继续记录（F8）"], undo: ["撤销", "从记录里去掉最后一步，程序保持不变"], stop: ["结束", "结束记录"],
     micOff: ["麦克风已关", "打开麦克风，边做边说。你的话会写在对应步骤旁边，只在你自己的电脑上处理，声音不保存。"], micOn: ["麦克风已开", "关闭麦克风"], starting: "正在准备听你说话…",
     deaf: { none: "要在这里说话，请先安装 Voice：插件 › Voice", setup: "Voice 还不能听：设置 › Voice", old: "要在这里说话，请更新 Voice：插件", denied: "Windows 不允许 PKM 使用麦克风：设置 › 隐私 › 麦克风", "no-microphone": "没有找到麦克风", window: "这台电脑不能听", failed: "已停止听你说话。点麦克风可以重试" } },
@@ -58,6 +58,9 @@ export class Showing {
     return path.join(this.root, id);
   }
   /** Something is recorded, or about to be: no task gets the desktop. */
+  /** The task that waits meanwhile for what he shows (one.ts). */ forTask: string | null = null;
+  /** How he ended what he was asked for without showing it. */ said: "skip" | "nobody" | null = null;
+  /** Whether he talked the last time. */ talks = false;
   get now() { return !!this.live || this.starting; }
 
   // ---- begin and end ---------------------------------------------------------------------------------------------------------------
@@ -87,6 +90,7 @@ export class Showing {
     this.free();
     if (typeof p.window !== "number") throw fail("INVALID_ARGUMENT", "which window?");
     this.starting = true;
+    this.said = null;
     let link: HelperLink | null = null;
     try {
       link = await this.helper();
@@ -110,6 +114,7 @@ export class Showing {
       }
       this.write(rec);
       this.mics(live, "asked", { talk: typeof p.talk === "boolean" ? p.talk : null });
+      this.talks = p.talk === true;
       if (p.talk === true) { live.mic = true; this.listens(live); this.show(live); }
       this.told();
       return this.status();
@@ -195,6 +200,7 @@ export class Showing {
   // ---- his buttons, and the same said aloud ----------------------------------------------------------------------------------------
 
   private async button(live: Live, what: string) {
+    if (what === "skip" || what === "nobody") { this.said = what; live.steps.steps.length = 0; await this.stop(); return; }
     // The helper paused or stopped already; here it is written down.
     if (what === "pause") this.paused(live, "you");
     else if (what === "resume") this.paused(live, null);
@@ -296,12 +302,12 @@ export class Showing {
 
   private bar(live: Live) {
     const L = WORDS[live.lang], { rec } = live, s = rec.steps.at(-1), n = rec.steps.length, paused = live.byUser, talk = live.talk, words = talk?.words ?? "";
-    const button = (what: "pause" | "resume" | "undo" | "stop") => ({ do: what, text: L[what][0], title: L[what][1] });
+    const button = (what: "pause" | "resume" | "undo" | "stop" | "skip" | "nobody") => ({ do: what, text: L[what][0], title: L[what][1] });
     const said = s ? sentence(s, live.lang, t => then(derive(rec).params)(t)) : "", notice = live.notice && live.notice.until > Date.now() ? L.deaf[live.notice.why] : talk?.state === "starting" ? L.starting : words ? `“${words.length > 34 ? `…${words.slice(-33)}` : words}”` : live.heard && live.heard.until > Date.now() ? L.heard(live.heard.text.length > 34 ? `${live.heard.text.slice(0, 33)}…` : live.heard.text)
       : talk?.state === "on" && live.listened && Date.now() - live.listened.since > QUIET_MS && !talk.voiced.parts.length && !live.listened.partials ? L.quiet(live.device) : "";
-    return { state: paused ? "paused" : "recording", words: paused ? L[rec.pauses.at(-1)?.why ?? "you"] : L.recording, away: L.away, wide: !!talk,
+    return { state: paused ? "paused" : "recording", words: paused ? L[rec.pauses.at(-1)?.why ?? "you"] : rec.asked ? L.asked(rec.asked.function) : L.recording, away: L.away, wide: !!talk,
       more: notice || (s ? s.weak === "unread" ? L.unread(n) : s.weak ? L.weak(n) : L.step(n, said.length > 44 ? `${said.slice(0, 43)}…` : said) : paused ? "" : L.none),
-      buttons: [talk?.state === "on" ? { do: "mic", text: L.micOn[0], title: L.micOn[1], on: true, level: Math.ceil(Math.sqrt(talk.voiced.level) * 5) / 5 } : { do: "mic", text: L.micOff[0], title: L.micOff[1] }, button(paused ? "resume" : "pause"), ...(n ? [button("undo")] : []), button("stop")] };
+      buttons: [talk?.state === "on" ? { do: "mic", text: L.micOn[0], title: L.micOn[1], on: true, level: Math.ceil(Math.sqrt(talk.voiced.level) * 5) / 5 } : { do: "mic", text: L.micOff[0], title: L.micOff[1] }, ...(rec.asked && !paused ? [] : [button(paused ? "resume" : "pause")]), ...(n ? [button("undo")] : rec.asked ? [button("skip"), button("nobody")] : []), { ...button("stop"), ...(rec.asked ? { text: L.finished[0], title: L.finished[1] } : {}) }] };
   }
   private show(live: Live) {
     if (live.ended || this.live !== live) return;
@@ -350,7 +356,7 @@ export class Showing {
   /** For the page: each step as a sentence, too. */
   view(id: unknown, lang: Tongue) {
     const r = this.get(id), v = then(r.params);
-    return { ...r, says: Object.fromEntries(r.steps.map(s => [s.id, { text: sentence(s, lang, v), after: outcome(s, lang, v), how: how(s, lang, v) }])) };
+    return { ...r, says: Object.fromEntries(r.steps.map(s => [s.id, { text: sentence(s, lang, v), after: outcome(s, lang, v), how: how(s, lang, v) }])), stages: Object.fromEntries(r.parts.filter(p => !p.folded).map(p => [p.first, stages(r, p, lang)])) };
   }
   private toldOf(id: unknown): Trace[] { try { return JSON.parse(fs.readFileSync(path.join(this.folder(id), "told.json"), "utf8")); } catch { return []; } }
   /** "Copy result". */
@@ -441,6 +447,8 @@ export class Showing {
       if (typeof p.ask === "boolean") one.ask = p.ask;
     });
   }
+  /** How it is taken back, in his words; "-": it cannot be, or there is nothing to take back. */
+  undoIs(id: unknown, first: unknown, text: unknown) { return this.edit(id, r => { const t = line(text, 200), all = r.undos ??= {}; if (t) all[String(first)] = t; else delete all[String(first)]; }, false); }
   /** He does not want to answer that. */
   skip(id: unknown, question: unknown) { return this.edit(id, r => { r.skipped = [...new Set([...r.skipped ?? [], String(question)])]; }, false); }
   /** What came of it when PKM did this function again (again.ts). */

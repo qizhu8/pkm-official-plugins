@@ -35,7 +35,7 @@ const tried = r => r.log.filter(x => x.what === "tried").map(x => x.name);
 
 test("three runs: nothing proven is tried twice, what failed gets another way, the menus are not opened again, and it says when there is nothing new", { skip, timeout: 240_000 }, async t => {
   const env = await start(t, [
-    m => answer(ALL(m).slice(0, 4)), () => answer([]),
+    m => answer(ALL(m).slice(0, 4)),
     m => answer([ALL(m).find(f => f.name === "Draw a box"), ...ALL(m).slice(4, 6)]),
     m => answer(ALL(m).slice(6)),
     () => answer([]),
@@ -48,8 +48,8 @@ test("three runs: nothing proven is tried twice, what failed gets another way, t
   assert.deepEqual([two.s.state, tried(two), two.s.known, two.s.calls], ["done", ["Draw a box", "Draw an oval", "Fill"], true, 1], two.s.why);
   assert.deepEqual([two.s.before, two.s.fresh, two.s.confirmed], [3, 3, 0]);
   // The model gets what is proven as tools, what failed with what was seen, and no more.
-  assert.match(env.asked[2], /Proven already[\s\S]*- Draw a line: \[\{"press":"k\d+"/);
-  assert.match(env.asked[2], /ANOTHER way[\s\S]*"name":"Draw a box"[\s\S]*"saw":/);
+  assert.match(env.asked[1], /Proven already[\s\S]*- Draw a line: \[\{"press":"k\d+"/);
+  assert.match(env.asked[1], /ANOTHER way[\s\S]*"name":"Draw a box"[\s\S]*"saw":/);
   const three = await env.run();
   assert.deepEqual([tried(three), three.s.fresh, three.s.before], [["Wider", "Zoom in"], 2, 6]);
   const four = await env.run();

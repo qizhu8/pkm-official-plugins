@@ -205,8 +205,8 @@
   $("saw-pictures").onclick = away("pictures");
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
-  // "With me" (show.js): while he is at it, the rest of this tab waits.
-  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => $("learn-app").value, changed: possible => show("with-me-here", possible), busy: on => { $("app").style.display = on ? "none" : ""; }, opens: id => { if (id) Known.pick(`rec:${id}`); else void Known.follow(); } });
+  // "I'll show it" (show.js): while he is at it, the rest of this tab waits.
+  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => Chooser.sure(), changed: possible => show("with-me-here", possible), busy: on => { $("app").style.display = on ? "none" : ""; $("learn-own").classList.toggle("primary", !on); }, opens: id => { if (id) Known.pick(`rec:${id}`); else void Known.follow(); } });
   Known.mount({ changed: render, jobs: () => jobs ?? [], job, page: (app, p) => inside({ app }, p), undo: Saw.undo, task: x => one({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x }),
     /** The same once more: he reads it and presses Start himself. */
     again: x => { document.querySelector('#parts [data-value="tasks"]').click(); at.tasks = "now"; $("goal").value = x.goal; render(); $("goal").focus(); } });

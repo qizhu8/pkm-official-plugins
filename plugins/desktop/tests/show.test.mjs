@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { skip } from "./support/session.mjs";
-import { fakeManuals, fakeVoice, show } from "./support/show.mjs";
+import { anyOther, fakeVoice, show } from "./support/show.mjs";
 
 const until = async (check, ms = 8000) => { for (const end = Date.now() + ms; ;) { const v = await check(); if (v) return v; if (Date.now() > end) throw new Error(`never: ${check}`); await new Promise(r => setTimeout(r, 30)); } };
 /** Everything that is kept of a recording, as text; pictures by their number. */
@@ -38,25 +38,21 @@ test("two functions in one recording: steps he can read, his words beside them, 
   assert.equal((await e.rec("preview", { id, first: one.first })).there, null);
   await e.rec("keep", { id, first: one.first, lang: "en" });
   const after = await e.rec("keep", { id, first: two.first, lang: "en" });
-  const [m] = e.manuals.manuals.values();
-  assert.deepEqual([m.match, m.version, m.functions.map(f => [f.title, f.state])], [["labels.exe"], "4.2.0.1", [["Add barcode", "described"], ["Export", "described"]]]);
-  assert.equal(m.functions[0].steps, "1. Type ‹Number› into “Number”.\n2. Choose “QR” in “Type”.\n3. Turn “Show price” on.\n4. Set “Size” to 80.\n5. Click “Add barcode”. “QR ‹Number›” appears.\n   this button adds it\n\nCheck: “QR ‹Number›” appears.");
-  assert.match(m.functions[1].steps, /3\. Click “Save”\. .*Ask before this step\.\n4\. Click “Yes” in “Replace\?”.*Ask before this step\.\n\nCheck: “Exported ‹File name›” appears\.$/s);
-  assert.deepEqual(m.functions[1].cautions, [{ kind: "loses", text: "This overwrites the file" }]);
-  assert.doesNotMatch(JSON.stringify(e.manuals.calls), /6901234|old\.png/, "his values stay in the recording");
-  assert.deepEqual([m.data.recordings, after.recording.parts.every(p => p.kept && !p.kept.old), (await e.rec("list")).recordings[0].kept], [{ "add-barcode": id, export: id }, true, 2]);
+  const book = () => JSON.parse(fs.readFileSync(path.join(e.host.dataDir("pkm.desktop"), "user-manuals", "labels", "_data", "desktop.json"), "utf8")), m = book();
+  assert.deepEqual([m.match, m.version, m.functions.map(f => [f.name, f.state, f.by])], [["labels.exe"], "4.2.0.1", [["Add barcode", "partly", "you"], ["Export", "partly", "you"]]]);
+  assert.deepEqual([m.functions[0].steps, m.functions[0].check], [["Type ‹Number› into “Number”.", "Choose “QR” in “Type”.", "Turn “Show price” on.", "Set “Size” to 80.", "Click “Add barcode”. “QR ‹Number›” appears.\n   this button adds it"], "“QR ‹Number›” appears."]);
+  assert.match(m.functions[1].steps.join("\n"), /Click “Save”\. .*Ask before this step\.\nClick “Yes” in “Replace\?”.*Ask before this step\.$/s); assert.match(m.functions[1].check, /^“Exported ‹File name›” appears\.$/);
+  assert.deepEqual(m.functions[1].cautions.map(c => [c.kind, c.text]), [["loses", "This overwrites the file"]]);
+  for (const f of m.functions) assert.doesNotMatch(JSON.stringify([f.steps, f.check, f.cautions, f.machine.stages]), /6901234|old\.png/, "his values stay in the recording");
+  assert.deepEqual([m.functions.map(f => f.machine.recording), after.recording.parts.every(p => p.kept && !p.kept.old), (await e.rec("list")).recordings[0].kept], [[id, id], true, 2]);
   const said = e.host.published.find(x => x.topic === "desktop.shown" && x.payload.functions.length === 2).payload;
-  assert.deepEqual(said.functions.map(f => f.function), ["add-barcode", "export"]);
+  assert.deepEqual(said.functions.map(f => f.function), ["other/add-barcode", "other/export"]);
 
-  // Changed afterwards: the manual is behind, and his own words there are shown before anything takes their place.
+  // Another recording says it differently: what stands there is shown before anything takes its place.
   await e.rec("input", { id, was: "Type", ask: true });
   assert.equal((await e.rec("get", { id })).parts[0].kept.old, true);
-  m.functions[0].steps += "\nMy own line.";
-  const p = await e.rec("preview", { id, first: one.first });
-  assert.match(p.there.text, /My own line/);
-  await assert.rejects(e.rec("keep", { id, first: one.first }), /changed meanwhile/);
-  await e.rec("keep", { id, first: one.first, replace: p.there.digest });
-  assert.match(m.functions[0].steps, /Choose ‹Type› in “Type”/);
+  await e.rec("keep", { id, first: one.first });
+  assert.match(book().functions[0].steps[1], /Choose ‹Type› in “Type”/);
 });
 
 test("nothing outside of the window, nothing secret, nothing before the start or in a pause is kept, told or asked for", { skip, timeout: 60_000 }, async t => {
@@ -103,7 +99,7 @@ test("a program without names: a small part of the picture and where it stands, 
   r = await e.rec("get", { id });
   assert.deepEqual([r.questions, r.says.s1.text, r.params.map(p => p.example)], [[], "Click “Grid” (left, 7 % from the left and 34 % from the top)", ["Kitchen"]]);
   await e.rec("keep", { id, first: "s1" });
-  assert.match([...e.manuals.manuals.values()][0].functions[0].steps, /Check: The line is there\.$/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(e.host.dataDir("pkm.desktop"), "user-manuals", "icons", "_data", "desktop.json"), "utf8")).functions[0].check, "The line is there.");
 });
 
 test("his spoken buttons, Undo, taking a step out, cutting elsewhere, and a row that is found by what he looked for", { skip, timeout: 60_000 }, async t => {
@@ -125,9 +121,9 @@ test("his spoken buttons, Undo, taking a step out, cutting elsewhere, and a row 
 });
 
 test("only he begins and changes it; a task and a recording never have the desktop together; the program closed ends it, and what there was stays", { skip, timeout: 60_000 }, async t => {
-  const e = await show(t);
-  for (const [method, args] of [["start", { window: 1 }], ["stop", {}], ["mic", { on: true }], ["list", {}], ["get", { id: "x" }], ["keep", {}]]) await assert.rejects(e.host.call("pkm.desktop.record", method, args, "pkm.knowledge"), /only (you|the user)/, method);
-  await assert.rejects(e.host.call("pkm.desktop.record", "listening", {}, "pkm.knowledge"), /only PKM's Voice/);
+  const e = await show(t, { plugins: [anyOther] });
+  for (const [method, args] of [["start", { window: 1 }], ["stop", {}], ["mic", { on: true }], ["list", {}], ["get", { id: "x" }], ["keep", {}]]) await assert.rejects(e.host.call("pkm.desktop.record", method, args, "pkm.other"), /only (you|the user)/, method);
+  await assert.rejects(e.host.call("pkm.desktop.record", "listening", {}, "pkm.other"), /only PKM's Voice/);
   await e.begin();
   await assert.rejects(e.start("Do something"), /USER_RECORDS/);
   await assert.rejects(e.rec("start", { window: 1 }), /one recording at a time/);
@@ -144,7 +140,7 @@ test("only he begins and changes it; a task and a recording never have the deskt
 });
 
 test("without the kind manual in PKM it goes into the plugin's own manuals; what stands there is shown first; Copy result says why, not what he typed", { skip, timeout: 60_000 }, async t => {
-  const e = await show(t, { manuals: null });
+  const e = await show(t, {});
   await e.begin();
   await e.h("click", { name: "Number" }); await e.h("type", { text: "6901234" }); await e.wait(250); await e.h("click", { name: "Add barcode" }); await e.wait(700);
   await e.h("click", { name: "Show price" }); await e.wait(500); await e.rec("undo");

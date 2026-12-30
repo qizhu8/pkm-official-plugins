@@ -106,16 +106,25 @@
     .dc-how { all: unset; box-sizing: border-box; max-width: 100%; font-size: var(--pkm-fs-s); padding: 1px 7px; border-radius: var(--pkm-radius-s, 4px); background: var(--pkm-hover); overflow-wrap: anywhere; }
     button.dc-how { cursor: pointer; } button.dc-how:hover { text-decoration: underline; } button.dc-how:focus-visible { outline: 1px solid var(--pkm-accent); }
     .dc-wrote { border-inline-start: 3px solid var(--pkm-ok); padding-inline-start: 8px; } .dc-wrote.gone { text-decoration: line-through; color: var(--pkm-muted); } .dc-wrote.came { color: var(--pkm-ok); }
+    /* Which program. */
+    .dc-which-field { position: relative; flex: 1 1 200px; min-width: 0; display: grid; } .dc-which-note { margin: 4px 0 0; }
+    .dc-which-box { position: absolute; z-index: 5; top: calc(100% + 2px); inset-inline: 0; min-width: min(420px, 90cqw); max-height: 340px; overflow: auto; background: var(--pkm-bg, Canvas); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); }
+    .dc-which { list-style: none; margin: 0; padding: 4px; } .dc-which > li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: var(--pkm-radius-s); cursor: pointer; overflow-wrap: anywhere; }
+    .dc-which > li.on, .dc-which > li[role]:hover { background: var(--pkm-hover); } .dc-which > li.on { outline: 1px solid var(--pkm-accent); outline-offset: -1px; } .dc-which > li.never { opacity: .55; cursor: default; }
+    .dc-which > .dc-say { display: block; cursor: default; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-small { display: block; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-icon > img { display: block; }
     /* He shows it. */
-    .dc-show { display: grid; gap: 2px; }
-    .dc-show > li { position: relative; padding: 5px 64px 5px 4px; border-radius: var(--pkm-radius-s); }
-    [dir="rtl"] .dc-show > li { padding: 5px 4px 5px 64px; }
+    .dc-show { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .dc-show > li { position: relative; padding: 4px 84px 4px 4px; border-radius: var(--pkm-radius-s); }
+    [dir="rtl"] .dc-show > li { padding: 4px 4px 4px 84px; }
     .dc-show > li:hover, .dc-show > li:focus-within { background: var(--pkm-hover); }
-    .dc-tools { position: absolute; top: 2px; inset-inline-end: 2px; display: flex; opacity: .45; }
+    .dc-tools { position: absolute; top: 2px; inset-inline-end: 2px; display: flex; opacity: 0; }
+    @media (hover: none) { .dc-tools { opacity: .6; } }
     .dc-show > li:hover > .dc-tools, .dc-tools:focus-within { opacity: 1; }
     .dc-show > li > .dc-row { margin-top: 4px; } .dc-fill { flex: 1 1 180px; min-width: 0; }
     .dc-word { display: flex; gap: 6px; align-items: flex-start; font-style: italic; margin-top: 2px; } .dc-word > .codicon { flex: none; margin-top: 2px; font-style: normal; }
     .dc-how { margin-top: 2px; } .dc-how > summary { cursor: pointer; color: var(--pkm-muted); font-size: var(--pkm-fs-s); width: fit-content; } .dc-how > p { margin: 4px 0; }
+    .dc-fn { flex-wrap: nowrap; } .dc-came { display: inline-flex; gap: 6px; align-items: center; margin-inline-start: 6px; } .dc-show span:focus-visible, .dc-fn h3:focus-visible, .dc-seg:focus-visible, .dc-came:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: 2px; }
+    .dc-ticks { display: flex; flex-wrap: wrap; gap: 4px 14px; } .dc-ticks > label { display: inline-flex; gap: 6px; align-items: center; min-height: 26px; } .dc-lesson { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .dc-lesson > li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .dc-title { font-weight: 600; } .dc-cut { border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); max-width: 80px; max-height: 80px; }
     [hidden] { display: none !important; }
     /* The tree of a program. */
@@ -139,6 +148,7 @@
     .dc-tree.small .dc-seg > i { width: 8px; }
     .dc-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; padding-block: 2px 10px; padding-inline: calc(26px + var(--d) * 18px) 10px; user-select: text; }
     .dc-in > .dc-care, .dc-in > .dc-stages, .dc-in > form { width: 100%; }
+    @media (hover: none) { .dc-tools { opacity: .6; } }
     .dc-care > li:has(> .dc-care-act) { grid-template-columns: 16px minmax(0, 1fr) auto; } .dc-care-act { display: flex; opacity: .45; } .dc-node > .dc-care-act { opacity: 0; margin-block: -4px; } .dc-node:hover > .dc-care-act, .dc-node:focus-within > .dc-care-act, .dc-care > li:hover > .dc-care-act, .dc-care-act:focus-within { opacity: 1; }
     .dc-stages { display: grid; gap: 5px; } .dc-stages > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--pkm-gap-s); align-items: start; } .dc-stages > li > div { overflow-wrap: anywhere; } .dc-stages > li > .codicon { margin-top: 1px; } .dc-stages strong { font-weight: 600; }
     .dc-add { all: unset; box-sizing: border-box; cursor: pointer; color: var(--pkm-accent); font-size: var(--pkm-fs-s); padding: 2px 0; } .dc-add:hover { text-decoration: underline; } .dc-add:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: 2px; } .dc-add[aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
@@ -203,7 +213,7 @@
         <section class="dc-part" id="apps" data-part="apps" hidden>
         <section id="learn" class="dc-part" hidden>
           <form id="learn-form" class="dc-row">
-            <input id="learn-app" class="pkm-input" list="learn-apps" maxlength="80" autocomplete="off" dir="auto"><datalist id="learn-apps"><option value="Paint"><option value="Notepad"><option value="Calculator"></datalist>
+            <input id="learn-app" class="pkm-input" maxlength="80" autocomplete="off" dir="auto">
             <label class="dc-row dc-credits"><input id="learn-limit" class="pkm-input" type="number" min="1" max="1000000" step="1" value="100" inputmode="numeric"><span class="pkm-muted" data-i18n="dc.tree.unit"></span></label>
             <button id="learn-own" class="pkm-btn primary" type="submit"></button><button id="with-me" class="pkm-btn" type="button" data-i18n="dc.learn.with" hidden></button>
           </form>
@@ -220,8 +230,10 @@
   <script src="seen.js"></script>
   <script src="room.js"></script>
   <script src="loop.js"></script>
+  <script src="hint.js"></script>
   <script src="show.js"></script>
   <script src="tip.js"></script>
+  <script src="programs.js"></script>
   <script src="tree.js"></script>
   <script src="known.js"></script>
   <script src="learn.js"></script>

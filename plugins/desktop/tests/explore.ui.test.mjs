@@ -18,11 +18,12 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await e.tab("apps");
   await view.locator("#learn-app").waitFor();
   await e.picture("learn-1-empty"); await e.fits();
-  await view.locator("#learn-app").fill("Paint");
+  await page.evaluate(() => { window.programs = m => m === "programs.find" ? { programs: [{ id: "p!App", name: "Paint", exe: "mspaint.exe" }], more: 0 } : { data: null }; });
+  await view.locator("#learn-app").fill("Paint"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
   await view.locator("#learn-limit").fill("250");
   await page.evaluate(([a, b, c]) => { window.trees = [a]; window.tries = b; window.runsOf = c; }, [tree(PAINT), list(RUN), one(RUN, PAINT)]);
   await view.locator("#learn-own").click();
-  assert.match((await e.calls("learn\\.start", 1))[0], /"app":"Paint","limit":250,"mode":"own"/);
+  assert.match((await e.calls("learn\\.start", 1))[0], /"program":\{"id":"p!App"\},"limit":250,"mode":"own"/);
   await page.evaluate(r => { learn.session = r; event("desktop.learn.changed"); }, RUN);
   await app.locator(".dc-node.now").waitFor();
   await view.locator("#learn-app").waitFor({ state: "hidden" });

@@ -31,6 +31,8 @@ pub struct SimWindow {
 }
 
 pub struct SimDesktop {
+    /// What Windows' list of programs says.
+    pub programs: Vec<super::programs::Program>,
     pub monitors: Vec<Monitor>,
     /// Windows' own windows that cannot be brought to another screen: their app names.
     pub fixed: Vec<String>,
@@ -152,7 +154,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { programs: installed(), monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
@@ -742,6 +744,9 @@ impl Desktop for SimDesktop {
         super::pieces::joined(windows.iter().filter_map(|id| self.windows.iter().find(|w| w.id == *id)).filter(|w| self.ask(w)).map(|w| self.nodes_of(w)).collect(), max_nodes)
     }
 
+    fn programs(&self) -> Vec<super::programs::Program> { self.programs.clone() }
+    fn program_icon(&self, id: &str) -> Option<super::frame::Bgra> { (!id.contains("NoIcon")).then(|| super::frame::Bgra { width: 32, height: 32, data: [200, 120, 40, 255].repeat(32 * 32) }) }
+    fn program_file(&self) -> Option<super::programs::Program> { self.programs.iter().find(|p| p.id.starts_with("C:")).cloned() }
     fn about(&self, pid: u32) -> Option<Value> {
         let w = self.windows.iter().find(|w| Self::pid(&w.app) == pid)?;
         Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": if self.version.is_empty() { "4.2.0.1" } else { self.version.as_str() }, "maker": "Nobody" }))
@@ -988,6 +993,9 @@ impl Desktop for SimDesktop {
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
         let name = |p: &str| p.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_string();
         self.log.push(format!("start {} {}", name(file), argument.unwrap_or("")).trim_end().into());
+        // An entry of the list, as Windows starts it.
+        let entry = file.strip_prefix("shell:AppsFolder\\").and_then(|id| self.programs.iter().find(|p| p.id == id)).map(|p| p.exe.clone());
+        let file = entry.as_deref().unwrap_or(file);
         let is_app = file.to_lowercase().ends_with(".exe");
         let app = if is_app { name(file) } else { self.handler_of(file) };
         if self.basics_start(&app) {
@@ -1023,6 +1031,15 @@ impl Desktop for SimDesktop {
         self.windows.insert(0, w);
         Ok(())
     }
+}
+
+/// What Windows' list says on the fake computer.
+fn installed() -> Vec<super::programs::Program> {
+    [("Microsoft.Paint_8wekyb3d8bbwe!App", "Paint", "mspaint.exe", ""), ("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad", "Notepad.exe", ""), ("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Calculator", "CalculatorApp.exe", ""),
+        ("MSEdge", "Microsoft Edge", "msedge.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), ("Microsoft.Office.WINWORD.EXE.15", "Word", "WINWORD.EXE", r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"),
+        ("Microsoft.Office.EXCEL.EXE.15", "Excel", "EXCEL.EXE", r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"), ("Microsoft.Windows.Explorer", "File Explorer", "explorer.exe", r"C:\Windows\explorer.exe"),
+        ("Microsoft.VisualStudioCode", "Visual Studio Code", "Code.exe", r"C:\Program Files\Microsoft VS Code\Code.exe"), ("Microsoft.Windows.RegistryEditor", "Registry Editor", "regedit.exe", r"C:\Windows\regedit.exe")]
+        .map(|(id, name, exe, path)| super::programs::Program { id: id.into(), name: name.into(), exe: exe.into(), path: path.into(), store: path.is_empty() }).to_vec()
 }
 
 impl super::open::Shell for SimDesktop {
