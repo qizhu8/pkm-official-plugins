@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 92,
+  "sequence": 93,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.19",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "1ff4f23000bdc9f6376485d8d5dcdc0645092a2b4a9257efa408681acfd0f3ff",
+            "size": 2053752,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.19.tgz"
+          },
+          "manifestSha256": "35e9d537eb93791be0ae1f17be07b98b2eeb108efd33ef543d06e33f9cfaf948",
+          "changelog": "- **The buttons of newer Windows programs are really pressed now.** The repair of beta.18 was missing in the program for Windows that came with it. PKM looks through everything that lies at a\n  place, takes away what covers a button, and when the mouse cannot reach it, presses it through the program's own interface and says so. A test now keeps that program as new as its source.\n- Learn on its own: a try that PKM could not carry out is no result any more. The buttons it saw stay in the manual, also when no try worked. When something cannot be pressed, *Copy result*\n  says what was there.\n- With me: the microphone shows that it is on and hears you, and says when it hears nothing. Lines are drawn \"on the canvas\" with a tool, sliders have their numbers, and each tool is a function\n  of its own. PKM can do a step or a whole function again and prove it that way. Recordings are in the list at the left, and *Learn a program* stays on top.",
+          "publishedAt": "2026-12-30T22:06:33.223Z"
+        },
         {
           "version": "0.7.0-beta.18",
           "channel": "prerelease",
@@ -2257,6 +2275,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.19",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.19"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.19"
+        },
+        {
           "version": "1.1.0-beta.18",
           "channel": "prerelease",
           "plugins": {
@@ -2657,5 +2683,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T21:30:44.029Z"
+  "generatedAt": "2026-12-30T22:06:33.223Z"
 }
