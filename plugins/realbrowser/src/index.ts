@@ -39,6 +39,7 @@ import { appApi, PluginApps, type Host } from "./apps.js";
 import { asAgent, asPkm, currentCall, newTabPage, orElse, refused, type Call } from "./acting.js";
 import { Recorder } from "./record.js";
 import { recipeName, recipeOf } from "./recipe.js";
+import { wroteAll } from "./lock.js";
 import { Repeats } from "./repeats.js";
 import { control, userRecords, tabHidden, WORDS, type By, type Permit } from "./control.js";
 import { Jobs, type JobHost } from "./job.js";
@@ -513,6 +514,7 @@ async function goByHand(ctx: PluginContext, id: string) {
     await w.label.changed().catch(() => undefined);
     await w.close();
     reopen.delete(id);
+    await wroteAll(prepared(ctx, id).profile);
   }
   // What the browser itself would not bring back is opened with it.
   const { path: file, profile } = prepared(ctx, id), kept = urls || !w ? null : afterClosing(profile, store.folder(id), false), more = kept ? missing(pagesIn(was), pagesIn(kept)) : [];
@@ -2416,6 +2418,7 @@ function userApi() {
       for (const w of [...windows.values()]) if (w.identity.id === p.id) await w.close().catch(() => undefined);
       await hand.close(p.id);
       lists.forget(p.id);
+      for (const name of store.profiles(p.id)) await wroteAll(path.join(store.folder(p.id), name));
       store.delete(p.id);
       await apps.forget(p.id);
       logs.delete(p.id);

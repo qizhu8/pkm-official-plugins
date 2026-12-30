@@ -27,7 +27,8 @@ test("My steps in My browser: he starts it there, sees his steps in words, and r
   await rb("view.tab", { window: w.windowId, action: "new", url: web.url });
   me.tab = await until(async () => (await p.eyes.targets()).find(x => x.type === "page" && x.url.startsWith(web.url))?.targetId, "PKM's page");
   await new Promise(r => setTimeout(r, 800)); await me.press({ x: 300, y: 200 }); await new Promise(r => setTimeout(r, 400));
-  assert.deepEqual((await rb("record.get", { id: (await rb("record.state")).recording.id })).steps.slice(steps).filter(s => s.do.tool === "act"), []);
+  // (A busy computer learns a moment later that it is PKM: then it is taken out again.)
+  await until(async () => !(await rb("record.get", { id: (await rb("record.state")).recording.id })).steps.slice(steps).some(s => s.do.tool === "act"), "no step of it");
   await p.eyes.send("Target.closeTarget", { targetId: me.tab }); me.tab = first;
   // What he says beside it, from Voice: he can move and correct it afterwards.
   await p.fixture("voice");

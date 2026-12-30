@@ -50,7 +50,7 @@ test("only his click begins it; it is seen, and no agent gets in; pause, undo, s
   await (await look()).press("Undo"); await until(async () => (await state()).steps === 1, "taken out");
   assert.equal(await eyes.evaluate(me.tab, "document.querySelector('h1').innerText"), "Models", "the page stays");
   await (await look()).press("Pause"); await until(async () => (await state()).state === "paused", "paused");
-  assert.match((await look()).frame, /dashed/);
+  await until(async () => /dashed/.test((await look()).frame), "the frame says that it rests");
   await me.click("Endpoints"); await me.click("Home");
   await (await look()).press("Go on"); await until(async () => (await state()).state === "recording", "on");
   await me.click("Jobs"); await until(async () => (await state()).steps === 2, "only what came after");

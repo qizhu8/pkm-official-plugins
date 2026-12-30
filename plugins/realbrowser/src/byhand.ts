@@ -8,7 +8,7 @@
  * control, with the same pages (the browser's own "continue where you left off", which also keeps sign-ins that last until it closes; kept.ts
  * sees to it that none is missing).
  */
-import { clearLeft, inUse } from "./lock.js";
+import { clearLeft, inUse, wroteAll } from "./lock.js";
 import type { PluginContext } from "@pkm/sdk";
 import { runProcessSync, spawnProcess } from "@pkm/sdk/process";
 import { AsyncResource } from "node:async_hooks";
@@ -180,6 +180,7 @@ export class ByHand {
     if (!saved && again && await this.host.quit(identity)) { for (const end = Date.now() + CLOSE_MS; !(saved = !inUse(profile)) && Date.now() < end; await sleep(50)); }
     if (!saved || process.platform !== "win32") try { if (process.platform === "win32") runProcessSync("taskkill", ["/PID", String(pid)], { timeoutMs: 5000 }); else process.kill(pid, "SIGTERM"); } catch { /* gone meanwhile */ }
     for (const end = Date.now() + CLOSE_MS; inUse(profile); await sleep(50)) if (Date.now() > end) throw no();
+    if (again) await wroteAll(profile);
     await this.gone(identity);
     return !saved;
   }

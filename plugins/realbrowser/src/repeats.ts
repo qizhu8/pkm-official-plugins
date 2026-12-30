@@ -123,10 +123,17 @@ export class Repeats {
     while (this.left.size > KEPT) this.left.delete(this.left.keys().next().value!);
     const code = HIS.has(o.why) || o.status === "denied" || o.why === "asks" ? "permission" : VALUES.has(o.why) ? "input" : o.why === "unproven" ? "not-proven" : o.reason === "you stopped it" ? "stopped" : ["closed", "no_window"].includes(o.why) ? "interrupted" : "changed";
     return failed(code, `Step ${o.index + 1} of ${of}, “${p.steps[o.index]?.say ?? ""}”: ${o.reason}.`.replace(/\.\.$/, "."), HIS.has(o.why) ? "Do this step yourself in the browser, then go on from there." : code === "changed" ? "Look at the page. Do the step yourself and go on after it, or show PKM the steps once more." : undefined,
-      { done: o.index, of, seen: "", address: "", $next: [...(o.choices.includes("again") || HIS.has(o.why) ? [{ choice: "go_on", with: { from: o.index + 1 } }] : []), ...(o.index + 2 <= of ? [{ choice: "did_it", with: { from: o.index + 2 } }] : [])] });
+      { done: o.index, of, seen: "", address: "", $next: [...(o.choices.includes("again") || HIS.has(o.why) ? [{ choice: "go-on", with: { from: o.index + 1 } }] : []), ...(o.index + 2 <= of ? [{ choice: "did-it", with: { from: o.index + 2 } }] : [])] });
   }
-  private answer(id: string) { return new Promise<string>(done => { const t = setTimeout(() => { this.answers.delete(id); done("none"); }, ASKS_MS); t.unref?.(); this.answers.set(id, s => { clearTimeout(t); this.answers.delete(id); done(s); }); }); }
-  decided(id: unknown, state: unknown) { this.answers.get(String(id))?.(String(state)); }
+  /** Answered before anybody waited for it: the question is there a moment earlier. */
+  private readonly early = new Map<string, string>();
+  private answer(id: string) { const was = this.early.get(id); this.early.delete(id); return was ? Promise.resolve(was) : new Promise<string>(done => { const t = setTimeout(() => { this.answers.delete(id); done("none"); }, ASKS_MS); t.unref?.(); this.answers.set(id, s => { clearTimeout(t); this.answers.delete(id); done(s); }); }); }
+  decided(id: unknown, state: unknown) {
+    const waits = this.answers.get(String(id));
+    if (waits) return waits(String(state));
+    this.early.set(String(id), String(state));
+    while (this.early.size > KEPT) this.early.delete(this.early.keys().next().value!);
+  }
 
   private tell(run: Run) { for (const f of run.changed.splice(0)) f(); void this.host.ctx().publish("realbrowser.record.changed", { run: run.id, state: run.state, step: run.index }, { durable: false }).catch(() => undefined); }
   private shown(run: Run) { return { run: run.id, window: run.window, recording: run.recording, state: run.state, step: run.step, index: run.index, steps: run.steps, ...(run.asked ? { approvalId: run.asked } : {}), outcome: run.state === "over" ? run.outcome : null }; }

@@ -27,7 +27,7 @@ async function privately({ k, rb, id }, names, secret) {
   const privacy = await k.call("capabilities.call", { capability: "pkm.knowledge", method: "privacy.get", params: {} });
   assert.deepEqual((privacy.shared?.automations ?? []).filter(n => names.includes(n)), []);
   if (secret) for (const f of files) if (fs.statSync(f).size < 5e6 && !/[\\/]profile[\\/]/.test(f)) assert.ok(!fs.readFileSync(f).includes(secret), `the password is in ${f}`);
-  await rb("identities.delete", { id });
+  await until(async () => { await rb("identities.delete", { id }); return true; }, "deleted", 40_000); // (one that is just opening says so, and is asked again)
   assert.ok(!fs.existsSync(shown[0]), "gone with the browser");
 }
 
@@ -65,6 +65,7 @@ test("one he only looks at: kept with its input, run by Automation with another 
   const none = await over((await au("call", { wait: 0, name: made.name, inputs: { job: "nothing-like-it" } })).run);
   assert.deepEqual([none.status, none.failed.code], ["failed", "changed"], JSON.stringify(none));
   assert.match(none.failed.message, /^Step 3 of \d+, “Do 3”/);
+  assert.deepEqual(none.next.map(x => [x.choice, x.with.from]), [["go-on", 3], ["did-it", 4]], "what he can do now");
 
   // By hand only it is his: not opened again behind his back, and said in words.
   await rb("byhand", { identity: p.id });
@@ -99,7 +100,7 @@ test("one that saves, with a password among its fields: he enters it, it goes on
   assert.match(stop.failed.message, /password|yourself|enter/i);
   me.tab = (await rb("state")).windows[0].tabs.find(x => x.active).targetId; // it runs in a tab of its own, in front
   await me.enter("access key", "mine-now-22");
-  await au("resume", { run: run.run });
+  await au("resume", { run: run.run, with: stop.next[0].with });
   // Before it saves he is asked, each time.
   const asked = await until(async () => (await k.call("approvals.list", { state: "pending" })).approvals?.find(x => /Save/.test(JSON.stringify(x))), "asked before it saves", 60_000);
   assert.equal(site.did.filter(d => d.saved).length, 0);

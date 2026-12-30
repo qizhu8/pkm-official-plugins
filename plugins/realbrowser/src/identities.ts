@@ -156,7 +156,8 @@ export class IdentityStore {
 
   delete(id: string): void {
     this.get(id);
-    fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
+    // A browser that was just closed may write its last lines meanwhile.
+    fs.rmSync(path.join(this.dir, id), { recursive: true, force: true, maxRetries: 8, retryDelay: 50 });
   }
 
   /** The identity's own folder (settings, bookmarks, activity), next to its profile. */

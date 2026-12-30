@@ -22,3 +22,19 @@ export function clearLeft(profile: string): void {
   if (process.platform === "win32" || inUse(profile)) return;
   for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) try { fs.unlinkSync(path.join(profile, name)); } catch { /* none */ }
 }
+
+/**
+ * A browser that ended has helpers that write its last sign-ins a moment longer. Waits, at most `mostMs`, until none of them is left (where that can be seen)
+ * and the file is quiet. Before the same profile is opened again.
+ */
+export async function wroteAll(profile: string, mostMs = 4000): Promise<void> {
+  const files = ["Default/Network/Cookies", "Default/Network/Cookies-journal", "Default/Cookies", "Default/Cookies-journal"].map(f => path.join(profile, f));
+  const state = () => files.map(f => { try { const s = fs.statSync(f); return `${s.size} ${s.mtimeMs}`; } catch { return ""; } }).join("|");
+  const helpers = () => {
+    if (process.platform !== "linux") return false;
+    try { return fs.readdirSync("/proc").some(p => /^\d+$/.test(p) && Number(p) !== process.pid && (() => { try { return fs.readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0").includes(`--user-data-dir=${profile}`); } catch { return false; } })()); } catch { return false; }
+  };
+  const end = Date.now() + mostMs;
+  while (helpers() && Date.now() < end) await new Promise(r => setTimeout(r, 50));
+  for (let was = state(), quiet = Date.now(); Date.now() - quiet < 300 && Date.now() < end;) { await new Promise(r => setTimeout(r, 50)); const now = state(); if (now !== was) { was = now; quiet = Date.now(); } }
+}
