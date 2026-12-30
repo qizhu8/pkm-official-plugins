@@ -7,7 +7,8 @@
  *
  * A model that streams (`along`) gets each piece of sound once instead, and has the words while one speaks.
  */
-import { NO_SPACES } from "../core/language.js";
+import { EchoGate } from "../core/echo-gate.js";
+import { join } from "../core/language.js";
 import { TURN, TurnTaker, type TurnOptions } from "../core/turns.js";
 
 export const RATE = 16_000;
@@ -17,7 +18,7 @@ const WINDOW_MS = WINDOW / RATE * 1000;
 const PREROLL = Math.ceil(400 / WINDOW_MS), RUNUP = Math.ceil(1500 / WINDOW_MS), LIVE_MS = 700, COMMIT_MS = 18_000, MAX_MS = 40_000;
 
 /** What the recognizer read; some also tell the language. */
-export interface Read { text: string; lang?: string }
+export interface Read { text: string; lang?: string; /** The word it was least sure of, 0 to 1. */ sure?: number; /** What a short answer may have been, the likeliest first, when that is not sure. */ readings?: string[] }
 export interface Heard extends Read { /** Length of the sentence, the pause that ended it, and what the recognizer still took after that. */ audioMs: number; pauseMs: number; asrMs: number }
 /** One sentence, read while it is spoken. `settle`: everything up to now is read, as if silence came next; more may still come. */
 export interface Along { feed(samples: Float32Array): void; settle(): Promise<Read>; close(): void }
@@ -26,6 +27,8 @@ export interface ListenDeps {
   /** Only for a model that streams; `on` gets the words each time there are more. */
   along?(on: (text: string) => void): Along;
   recognize(samples: Float32Array): Promise<Read>;
+  /** Somebody who reads a finished sentence better (a model on the graphics card). null: not now, `first` counts. It never throws and never takes long. */
+  second?(samples: Float32Array, first: Read): Promise<Read | null>;
   on(event: { ev: "start" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard)): void;
   now?(): number;
 }
@@ -38,6 +41,8 @@ export class Listener {
   private done = "";
   private read: Read & { windows: number } = { windows: 0, text: "" };
   private stream: Along | null = null;
+  /** What the second reader makes of the sentence, asked early in the pause. */
+  private better: { windows: number; read: Promise<Read | null> } | null = null;
   private lang: string | undefined;
   private busy: Promise<void> | null = null;
   private sinceLive = 0;
@@ -46,12 +51,13 @@ export class Listener {
   /** Raised when a turn ends or is dropped: late results of the old one are ignored. */
   private turn = 0;
   speaking = false;
+  private readonly gate = new EchoGate();
   readonly taker: TurnTaker;
   constructor(private readonly deps: ListenDeps, private mode: "free" | "hold" = "free", options: TurnOptions = TURN) { this.taker = new TurnTaker(options); }
 
   setMode(mode: "free" | "hold") { if (mode !== this.mode) { this.mode = mode; this.drop(); } }
   /** Forget what was heard so far (mute, mode change, hang up). */
-  drop() { this.turn++; this.line = []; this.stream?.close(); this.stream = null; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
+  drop() { this.turn++; this.line = []; this.stream?.close(); this.stream = null; this.better = null; this.taker.reset(); this.sound = []; this.pre = []; this.left = new Float32Array(0); this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = this.held = false; this.sinceLive = 0; }
 
   push(samples: Float32Array) {
     if (this.mode === "hold" && !this.held) return;
@@ -90,14 +96,16 @@ export class Listener {
       if (!this.stream && this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
       return;
     }
-    const was = this.taker.talking, event = this.taker.frame(voice, WINDOW_MS, this.speaking);
-    if (event === "start") { for (const p of [...this.pre, w]) this.take(p); this.pre = []; this.deps.on({ ev: "start" }); return; }
+    const was = this.taker.talking, his = this.gate.passes(w, WINDOW_MS, this.speaking), event = this.taker.frame(voice && (was || his), WINDOW_MS, this.speaking);
+    if (voice && was) this.gate.talks(w, this.speaking);
+    if (event === "end") this.gate.ends();
+    if (event === "start") { this.gate.begins(); for (const p of [...this.pre, w]) this.take(p); this.pre = []; this.deps.on({ ev: "start" }); return; }
     if (!was) { this.pre.push(w); this.pre = this.pre.slice(-(this.deps.along && !this.speaking ? RUNUP : PREROLL)); return; }
     this.take(w);
     if (event === "end") return void this.finish(this.pauseBefore);
     this.pauseBefore = this.taker.pause;
     if (event === "peek") {
-      if (this.sound.length * WINDOW_MS >= COMMIT_MS) this.commit(); else this.look();
+      if (this.sound.length * WINDOW_MS >= COMMIT_MS) this.commit(); else void this.look(true);
     } else if (voice) this.live();
     // A model that streams has no longest sentence: no need to cut in a word.
     if (!this.stream && this.sound.length * WINDOW_MS >= MAX_MS) this.commit();
@@ -125,14 +133,15 @@ export class Listener {
   }
 
   /** Read what is there now (live text, and the words that decide how long the pause must be). */
-  private look(): Promise<void> {
+  private look(pause = false): Promise<void> {
     const turn = this.turn, before = this.busy ?? Promise.resolve();
     const work = before.then(async () => {
       if (turn !== this.turn) return;
-      const windows = this.sound.length, { text, lang } = await (this.stream ? this.stream.settle() : this.deps.recognize(this.samples(windows)));
+      const windows = this.sound.length, { text, lang, sure } = await (this.stream ? this.stream.settle() : this.deps.recognize(this.samples(windows)));
       if (turn !== this.turn || windows < this.read.windows) return;
-      this.read = { windows, text, lang };
+      this.read = { windows, text, lang, sure };
       this.words(text);
+      if (pause && this.deps.second && text.trim()) this.better = { windows, read: this.deps.second(this.samples(windows), this.read) };
     }).catch(() => undefined).finally(() => { if (this.busy === work) this.busy = null; });
     return this.busy = work;
   }
@@ -141,10 +150,11 @@ export class Listener {
   private commit() {
     const turn = this.turn, sound = this.samples(), stream = this.stream;
     this.stream = null;
-    this.sound = []; this.read = { windows: 0, text: "" }; this.sinceLive = 0;
+    this.sound = []; this.read = { windows: 0, text: "" }; this.better = null; this.sinceLive = 0;
     const work = (this.busy ?? Promise.resolve()).then(async () => {
-      const { text, lang } = await (stream ? stream.settle() : this.deps.recognize(sound));
+      const first = await (stream ? stream.settle() : this.deps.recognize(sound));
       stream?.close();
+      const { text, lang } = first.text.trim() && await this.deps.second?.(sound, first) || first;
       if (turn !== this.turn) return;
       this.done = join(this.done, text); this.lang ??= lang;
       this.deps.on({ ev: "partial", text: this.done });
@@ -161,17 +171,20 @@ export class Listener {
     await this.busy;
     if (turn !== this.turn) return stream?.close();
     // Everything up to the pause was read during the pause: that is the text.
-    const { text, lang } = quiet && this.read.windows >= windows - quiet ? this.read : await (stream ? stream.settle() : this.deps.recognize(sound)).catch(() => this.read);
+    const first: Read = quiet && this.read.windows >= windows - quiet ? this.read : await (stream ? stream.settle() : this.deps.recognize(sound)).catch(() => this.read);
     stream?.close();
+    if (turn !== this.turn) return;
+    const early = this.better;
+    this.better = null;
+    const { text, lang, sure, readings } = first.text.trim() && this.deps.second && await (early && quiet && early.windows >= windows - quiet ? early.read : this.deps.second(sound, first)) || first;
     if (turn !== this.turn) return;
     const words = join(this.done, text), language = this.lang ?? lang;
     this.turn++;
     this.done = ""; this.lang = undefined; this.read = { windows: 0, text: "" }; this.spoke = false; this.sinceLive = 0;
-    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
+    this.deps.on({ ev: "final", text: words, ...(language ? { lang: language } : {}), ...(sure !== undefined ? { sure } : {}), ...(readings ? { readings } : {}), audioMs, pauseMs: Math.round(pauseMs), asrMs: Math.round(this.now() - began) });
   }
   private now() { return this.deps.now?.() ?? performance.now(); }
 }
 
-const join = (a: string, b: string) => !a ? b.trim() : !b.trim() ? a : NO_SPACES.test(a.slice(-1)) ? a + b.trim() : `${a} ${b.trim()}`;
 /** Some recognizers write a space after Chinese punctuation, an English comma between Chinese words, or in the middle of a Japanese sentence. */
 export const tidy = (text: string) => text.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])\s+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：])/gu, "$1").replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]),(?:\s+|$)/gu, "，").replace(/([，。！？、；：])\s+/g, "$1").replace(/\s+([，。！？、；：])/g, "$1").replace(/\s{2,}/g, " ").trim();

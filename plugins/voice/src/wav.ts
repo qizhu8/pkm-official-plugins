@@ -1,5 +1,5 @@
 /** WAV in and out: PCM 16 bit, one channel. */
-export interface Pcm { pcm: Buffer; rate: number }
+export interface Pcm { pcm: Buffer; rate: number; /** Who spoke: an id of `pkm.speech voices`. */ voice?: string }
 export function toWav({ pcm, rate }: Pcm): Buffer {
   const h = Buffer.alloc(44);
   h.write("RIFF", 0); h.writeUInt32LE(36 + pcm.length, 4); h.write("WAVEfmt ", 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);

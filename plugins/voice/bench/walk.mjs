@@ -35,6 +35,16 @@ async function pkm(b, view, { width = 1100, height = 900 } = {}) {
   await page.waitForFunction(() => document.getElementById("connection")?.dataset.status === "connected");
   return { page, view: page.frameLocator(`iframe[data-view="${view}"]`), shot: async name => { await wait(300); await page.screenshot({ path: path.join(shots, `${name}.png`) }); console.log("picture", name); } };
 }
+/** What is not here yet is behind one line, as soon as something is here. */
+async function unfold(s) {
+  for (const fold of ["#voices .vm-rest", "#listens .vm-rest", "#more"]) if (await s.view.locator(fold).count() && !await s.view.locator(fold).evaluate(e => e.open)) await s.view.locator(`${fold} > summary`).click();
+}
+async function settings(b, size) {
+  const s = await pkm(b, "pkm.voice/voice", size);
+  await s.view.locator("#listens li").first().waitFor();
+  await unfold(s);
+  return s;
+}
 const said = [];
 /** A hands-free call: what was heard, how long the answer took. `during`: called when the page is ready. */
 async function talk(name, list, answers, { gap = 8, during } = {}) {
@@ -62,10 +72,10 @@ try {
   await k.call("plugins.install", { path: model, allowUnsigned: true });
   const b = await browser();
   if (process.env.WALK === "first-steps") {
-    // What a new user does: both default models at once, the offer, the volume, one sentence into the microphone.
+    // What a new user does: both default models at once, the switch, the volume, one sentence into the microphone.
     for (const [lang, names] of [["en", { get: /Get it/, use: "In use", yes: "Switch on", open: "Test the microphone", say: "Say one sentence", hear: "Hear it", understood: /PKM understood in/ }], ["zh-hans", { use: "使用中", yes: "打开", open: "测试麦克风", say: "说一句话", hear: "听一下", understood: /秒听懂了/ }]]) {
       uiLanguage(lang);
-      const s = await pkm(b, "pkm.voice/voice", { width: lang === "en" ? 1100 : 420, height: 1700 }), row = id => s.view.locator(`li[data-model="${id}"]`);
+      const s = await settings(b, { width: lang === "en" ? 1100 : 420, height: 1700 }), row = id => s.view.locator(`li[data-model="${id}"]`);
       await row("matcha").waitFor();
       if (names.get) {
         await row("matcha").getByRole("button", { name: names.get }).click();
@@ -74,10 +84,7 @@ try {
       }
       for (const id of ["matcha", "x-asr"]) await row(id).getByText(names.use, { exact: true }).waitFor({ timeout: 300_000 });
       if (names.get) {
-        await s.view.locator("#offer").waitFor();
-        await s.shot("first-offer");
-        await s.view.locator("#offer").getByRole("button", { name: names.yes }).click();
-        await s.view.locator("#offer").waitFor({ state: "hidden" });
+        await s.view.locator("#on").check();
       }
       await cap("pkm.voice", "set", { quiet: null });
       const slider = s.view.locator("#volume");
@@ -103,7 +110,7 @@ try {
   }
   if (process.env.WALK === "many-languages") {
     // One model for many languages: fetched by a click, its words while one speaks in the test, a hands-free call, removed again.
-    const s = await pkm(b, "pkm.voice/voice", { height: 1700 }), row = s.view.locator('li[data-model="nemotron"]');
+    const s = await settings(b, { height: 1700 }), row = s.view.locator('li[data-model="nemotron"]');
     await row.getByRole("button", { name: /Get it/ }).click();
     await row.getByText("In use").waitFor({ timeout: 900_000 });
     await row.locator("summary").click();
@@ -123,7 +130,7 @@ try {
     await talk("many-languages", list, ["Tamam.", "Tamam.", "Tamam.", "Tamam."]);
     console.table(said);
     uiLanguage("zh-hans");
-    const n = await pkm(b, "pkm.voice/voice", { width: 420, height: 1900 });
+    const n = await settings(b, { width: 420, height: 1900 });
     await n.view.getByText("使用中").first().waitFor();
     await n.shot("many-settings-zh");
     await row.getByRole("button", { name: "Remove" }).click();
@@ -132,24 +139,25 @@ try {
     console.log("after Remove:", fs.readdirSync(path.join(root, ".pkm/kernel/data/pkm.voice/voice")), "page errors:", errors);
     throw new Error("many languages: done");
   }
-  // Talk, nothing there yet: the list is open. Get the default from here.
+  // Talk, nothing there yet: it leads to Settings.
   uiLanguage("en");
   const t = await pkm(b, "pkm.voice/talk");
   const row = (v, id) => v.locator(`li[data-model="${id}"]`);
-  await row(t.view, "x-asr").waitFor();
+  await t.view.getByRole("button", { name: "Get a language" }).waitFor();
   await t.shot("talk-first");
-  await row(t.view, "sense-voice").getByRole("button", { name: /Get it/ }).click();
-  await row(t.view, "sense-voice").getByText(/of 2\d\d MB/).waitFor();
-  await t.shot("talk-downloading");
+  const s = await settings(b, { height: 1500 });
+  await row(s.view, "sense-voice").getByRole("button", { name: /Get it/ }).click();
+  await row(s.view, "sense-voice").getByText(/of 2\d\d MB/).waitFor();
+  await s.shot("settings-downloading");
   // Stopped in the middle: nothing stays, and it can be fetched again.
-  await row(t.view, "sense-voice").getByRole("button", { name: "Stop" }).click();
-  await row(t.view, "sense-voice").getByRole("button", { name: /Get it/ }).waitFor();
+  await row(s.view, "sense-voice").getByRole("button", { name: "Stop" }).click();
+  await row(s.view, "sense-voice").getByRole("button", { name: /Get it/ }).waitFor();
   console.log("after Stop:", fs.readdirSync(path.join(root, ".pkm/kernel/data/pkm.voice/voice")));
-  await row(t.view, "sense-voice").getByRole("button", { name: /Get it/ }).click();
-  await row(t.view, "sense-voice").getByText("In use").waitFor({ timeout: 300_000 });
+  await row(s.view, "sense-voice").getByRole("button", { name: /Get it/ }).click();
+  await row(s.view, "sense-voice").getByText("In use").waitFor({ timeout: 300_000 });
   await t.shot("talk-ready");
-  // Settings: the other voice, with its rules.
-  const s = await pkm(b, "pkm.voice/voice", { height: 1500 });
+  // The other voice, with its rules.
+  await unfold(s);
   await row(s.view, "supertonic").getByRole("button", { name: /Get it/ }).click();
   await s.view.getByText("I agree, get it").waitFor();
   await s.shot("settings-rules");
@@ -169,6 +177,7 @@ try {
   // Parakeet, fetched and chosen during a call; then another language is understood in the same call.
   await talk("switched", [clip("ja", 2), clip("fr")], [answers.ja, answers.fr], { gap: 75, during: async (page, heard) => {
     await until("the Japanese sentence", () => heard.length, 60_000);
+    await unfold(s);
     await row(s.view, "parakeet").getByRole("button", { name: /Get it/ }).click();
     await row(s.view, "parakeet").getByText("In use").waitFor({ timeout: 300_000 });
     await s.shot("settings-switched");
@@ -183,14 +192,14 @@ try {
   } });
   // A narrow window, Chinese.
   uiLanguage("zh-hans");
-  const n = await pkm(b, "pkm.voice/voice", { width: 420, height: 1500 });
+  const n = await settings(b, { width: 420, height: 1500 });
   await n.view.getByText("使用中").first().waitFor();
   await n.view.locator("#listens").scrollIntoViewIfNeeded();
   await n.shot("settings-zh-narrow");
   const m = await pkm(b, "pkm.voice/talk", { width: 420, height: 900 });
-  await m.view.locator("#hearingText").click();
+  await m.view.locator("#set-row").waitFor();
   await m.shot("talk-zh-narrow");
-  const w = await pkm(b, "pkm.voice/voice", { height: 1500 });
+  const w = await settings(b, { height: 1500 });
   await w.view.getByText("使用中").first().waitFor();
   await w.shot("settings-zh");
   console.table(said);

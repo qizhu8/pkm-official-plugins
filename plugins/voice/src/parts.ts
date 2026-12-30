@@ -12,7 +12,7 @@ import type { Lang } from "./core/language.js";
 import type { Paths } from "./engine/main.js";
 
 export interface PartFile { name: string; url: string; bytes: number; sha256: string; /** A package (.tgz): these files are taken out of it, the package itself is not kept. */ unpack?: RegExp }
-export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "nemotron" | "tts" | "supertonic"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
+export interface Part { id: "runtime" | "vad" | "asr" | "sensevoice" | "parakeet" | "nemotron" | "tts" | "supertonic" | "natural" | "qwen3tts" | "voxcpm2" | "qwen3asr" | "writer" | "gemma4" | "qwen4"; /** Changes with the files: another version is another folder. */ version: string; name: string; licence: string; source: string; files: PartFile[] }
 
 const hf = (repo: string, revision: string) => (name: string, bytes: number, sha256: string, from = name): PartFile => ({ name, bytes, sha256, url: `https://huggingface.co/${repo}/resolve/${revision}/${from}` });
 const RUNTIME = "2.0.4";
@@ -24,6 +24,22 @@ const RUNTIMES: Record<string, [bytes: number, sha256: string]> = {
   "darwin-arm64": [10_822_267, "a282cf279c5e437dc66646508952131da7f98c791bdd7c73f7031dcc406c1be0"],
   "darwin-x64": [12_045_255, "59357df99ecbb1ce6a665fd6e848ef8c73336e7c934e8b0078b64dbe2f5df05f"],
 };
+/** Our own build of audio.cpp for the graphics card (`native/`), from this repository. */
+const NATURAL: Record<string, [bytes: number, sha256: string]> = {
+  "linux-x64": [14_174_229, "9e546406aa43fb7e2a34f2c419e395ca70e0b7b02c9a1b929d39600f0e3a6904"],
+  "win-x64": [14_188_814, "459f431d8f51dea35ad5ff264fe20339c7266175f0cd0ac8059ec699cb866670"],
+};
+/** Our own build of llama.cpp, for the clean-up. */
+const WRITER: Record<string, [bytes: number, sha256: string]> = {
+  "linux-x64": [4_971_278, "fe2e87ace3e058bf8265338d2e5260bac60fcf01283515f0423486e8cc16e568"],
+  "win-x64": [4_858_467, "1fec14e47f4e06867bcd35c3c2dd9dcaa198ed8a5996ca6aa09decec32e23688"],
+};
+const WRITER_VERSION = "2";
+/** The first one can put right, but not think. */
+const WRITER_BEFORE = ["1"];
+export const NATURAL_VERSION = "2";
+/** The programs that can do it too: the first one can speak, but not listen. */
+const NATURAL_BEFORE = ["1"];
 const asr = hf("csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", "ce812cc05d858539a68dd42e86f4fd7a9ce1acf0");
 const sensevoice = hf("csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", "2365baeacb507f821a0c8120fcee3d484dba7a07");
 const parakeet = hf("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "1b9656b62082e659d631466eedad15e7fa75b2e0");
@@ -33,11 +49,14 @@ const supertonic = hf("csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
 const silero = hf("onnx-community/silero-vad", "e71cae966052b992a7eca6b17738916ce0eca4ec");
 const matcha = hf("csukuangfj/matcha-icefall-zh-en", "fbe59d77057428c32111d5f3ea4ed67a7d440c61");
 const vocoder = hf("csukuangfj/sherpa-onnx-vocoders", "ba83e216a24b2b756cccd01291cbd9953ba46079");
+const gguf = hf("audio-cpp/audio.cpp-gguf", "b0cc520b36ebcf0434a97184224a670677379895");
+const gemma = hf("unsloth/gemma-4-E4B-it-qat-GGUF", "8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265");
+const qwen4 = hf("unsloth/Qwen4-35B-A3B-GGUF", "e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda");
 const words = hf("csukuangfj/kokoro-multi-lang-v1_1", "ab6064781289267ddf04cba00aeb701911449da0");
 
 export const platformOf = (platform = process.platform, arch = process.arch) => `${platform === "win32" ? "win" : platform}-${arch}`;
 export function catalog(platform = platformOf()): Part[] {
-  const runtime = RUNTIMES[platform];
+  const runtime = RUNTIMES[platform], natural = NATURAL[platform], writer = WRITER[platform], ours = (name: string) => `https://raw.githubusercontent.com/qizhu8/pkm-official-plugins/main/binaries/${name}-${platform}.tgz`;
   return [
     ...(runtime ? [{ id: "runtime" as const, version: `${RUNTIME}-${platform}`, name: `sherpa-onnx ${RUNTIME}`, licence: "Apache-2.0", source: "https://github.com/k2-fsa/sherpa-onnx",
       files: [{ name: "runtime.tgz", url: `https://registry.npmjs.org/sherpa-onnx-${platform}/-/sherpa-onnx-${platform}-${RUNTIME}.tgz`, bytes: runtime[0], sha256: runtime[1], unpack: /\.(?:node|dll|so|dylib)$/ }] }] : []),
@@ -73,19 +92,39 @@ export function catalog(platform = platformOf()): Part[] {
       supertonic("tts.json", 8_253, "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"),
       supertonic("unicode_indexer.bin", 262_144, "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"),
       supertonic("voice.bin", 517_168, "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8")] },
+    ...(natural ? [{ id: "natural" as const, version: `${NATURAL_VERSION}-${platform}`, name: "audio.cpp 0.9.9, built by PKM", licence: "Apache-2.0", source: "https://github.com/0xShug0/audio.cpp",
+      files: [{ name: "natural.tgz", url: ours(`pkm-natural-${NATURAL_VERSION}`), bytes: natural[0], sha256: natural[1], unpack: /pkm-natural(?:\.exe)?$|LICENSE/ }] },
+    // Never the 4-bit file of this model: it did not stop at the end of a sentence (35 s for 7 s).
+    { id: "qwen3tts" as const, version: "1.7b-q8-2026-12-24", name: "Qwen3-TTS 1.7B CustomVoice (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", files: [
+      gguf("model.gguf", 2_817_055_200, "c8ac3f94b6e73f137c0e7ecc9270bc8faec7a476ff799b87e48844d1d0987ac3", "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf")] },
+    { id: "voxcpm2" as const, version: "q8-2026-12-24", name: "VoxCPM2 (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/openbmb/VoxCPM2", files: [
+      gguf("model.gguf", 2_955_007_488, "8df1faf274e1bdeedef1fd9ddd6aba6632536f66f2e080991d2352af35ceef72", "VoxCPM2-GGUF/voxcpm2-q8_0.gguf")] },
+    { id: "qwen3asr" as const, version: "1.7b-q8-2026-12-24", name: "Qwen3-ASR 1.7B (8 bit)", licence: "Apache-2.0", source: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B", files: [
+      gguf("model.gguf", 2_473_017_600, "3bc2462eca3a3a8f56abcd860d0943ffdc0546547dde55a9d08589607d6f3936", "Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf")] }] : []),
+    ...(writer ? [{ id: "writer" as const, version: `${WRITER_VERSION}-${platform}`, name: "llama.cpp b13793, built by PKM", licence: "MIT", source: "https://github.com/ggml-org/llama.cpp",
+      files: [{ name: "writer.tgz", url: ours(`pkm-writer-${WRITER_VERSION}`), bytes: writer[0], sha256: writer[1], unpack: /pkm-writer(?:\.exe)?$|LICENSE/ }] },
+    { id: "gemma4" as const, version: "e4b-qat-2026-06", name: "Gemma 4 E4B (4 bit)", licence: "Apache-2.0", source: "https://huggingface.co/google/gemma-4-E4B-it", files: [
+      gemma("model.gguf", 4215695776, "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3", "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf")] },
+    // The second file is found by its name.
+    { id: "qwen4" as const, version: "35b-a3b-q4-2026-12", name: "Qwen4 35B-A3B (4 bit)", licence: "Apache-2.0", source: "https://huggingface.co/Qwen/Qwen4-35B-A3B", files: [
+      qwen4("model-00001-of-00002.gguf", 23_664_328_800, "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"),
+      qwen4("model-00002-of-00002.gguf", 11_520_258_240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf")] }] : []),
     { id: "vad", version: "silero-5", name: "Silero VAD", licence: "MIT", source: "https://github.com/snakers4/silero-vad", files: [
       silero("model.onnx", 2_243_022, "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808", "onnx/model.onnx")] },
   ];
 }
-export type Use = "voice" | "listen";
+/** `write`: puts right what was heard. `think`: answers as the manager. */
+export type Use = "voice" | "listen" | "write" | "think";
 /** A model the user can choose. The first of each use is the default. */
 export interface Model {
-  id: "x-asr" | "sense-voice" | "parakeet" | "nemotron" | "matcha" | "supertonic"; use: Use;
+  id: "x-asr" | "sense-voice" | "parakeet" | "nemotron" | "qwen3-asr" | "gemma-4" | "qwen4-35b" | "matcha" | "supertonic" | "qwen3-tts" | "voxcpm2"; use: Use;
   /** What it understands or speaks, the most asked for first. */
   languages: Lang[];
   part: Part["id"]; by: string; licenceUrl: string;
   /** The licence limits what it may be used for, and whoever passes it on has to say so: shown before the download. */
   limits?: boolean;
+  /** Runs on a graphics card, in our program: what it needs there, and its fixed settings. */
+  card?: { family: string; /** Memory of the card, measured. */ needMb: number; options: Record<string, string>; session?: Record<string, string> };
   /** Others make fewer mistakes in the languages they have too (measured in DESIGN.md): said before the download. */
   rough?: boolean;
 }
@@ -97,20 +136,49 @@ export const MODELS: readonly Model[] = [
   // Only what NVIDIA calls ready without more training; Greek, Thai, Hebrew and others are in it, but not usable yet.
   { id: "nemotron", use: "listen", part: "nemotron", by: "NVIDIA", licenceUrl: "https://openmdw.ai/license/1-1/", rough: true,
     languages: ["ar", "hi", "tr", "vi", "nb", "en", "ja", "ko", "fr", "es", "de", "it", "pt", "ru", "nl", "uk", "zh", "pl", "sv", "cs", "da", "bg", "fi", "hr", "sk", "hu", "ro", "et"] },
+  // Reads the finished sentence again, for one of the others: they find the pauses, show the words at once and take over when the card is busy.
+  { id: "qwen3-asr", use: "listen", part: "qwen3asr", by: "Qwen, Alibaba Group", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en"], card: { family: "qwen3_asr", needMb: 3300, options: {} } },
   { id: "matcha", use: "voice", part: "tts", languages: ["zh", "en"], by: "dengcunqin", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0" },
   { id: "supertonic", use: "voice", part: "supertonic", by: "Supertone", licenceUrl: "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE", limits: true,
     languages: ["ja", "ko", "fr", "es", "de", "en", "it", "pt", "ru", "ar", "hi", "nl", "pl", "uk", "sv", "da", "fi", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "et", "lv", "lt", "tr", "vi", "id"] },
+  { id: "qwen3-tts", use: "voice", part: "qwen3tts", by: "Qwen, Alibaba Group", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"],
+    card: { family: "qwen3_tts", needMb: 2600, options: {} } },
+  { id: "voxcpm2", use: "voice", part: "voxcpm2", by: "OpenBMB", licenceUrl: "https://huggingface.co/openbmb/VoxCPM2#limitations", limits: true, languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"],
+    card: { family: "voxcpm2", needMb: 4000, options: { retry_badcase: "false" } } },
+  { id: "gemma-4", use: "write", part: "gemma4", by: "Google", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en"], card: { family: "gemma4", needMb: 3000, options: {} } },
+  { id: "qwen4-35b", use: "think", part: "qwen4", by: "Qwen, Alibaba Group", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", languages: ["zh", "en"], card: { family: "qwen4", needMb: 22_700, options: {} } },
 ];
+/** The models there are for this kind of computer. */
+export const offered = (platform = platformOf()) => { const parts = catalog(platform); return MODELS.filter(m => parts.some(p => p.id === m.part)); };
+/** Our program that runs it on the card. */
+const programOf = (m: Model): Part["id"] => m.use === "write" || m.use === "think" ? "writer" : "natural";
 export const modelOf = (id: unknown) => MODELS.find(m => m.id === id);
-export const partsOf = (m: Model, platform = platformOf()) => catalog(platform).filter(p => p.id === "runtime" || p.id === m.part || m.use === "listen" && p.id === "vad");
+export const partsOf = (m: Model, platform = platformOf()) => catalog(platform).filter(p => m.card ? p.id === programOf(m) || p.id === m.part : p.id === "runtime" || p.id === m.part || m.use === "listen" && p.id === "vad");
 /** Whether there is a runtime for this kind of computer at all. */
 export const possible = (platform = platformOf()) => catalog(platform).some(p => p.id === "runtime");
 /** Where the parts are, when all are there. */
 export function pathsFor(ctx: PluginContext, m: Model): Paths | null {
   const parts = partsOf(m), at = (id: Part["id"]) => folderOf(ctx, parts.find(p => p.id === id)!);
-  if (!possible() || !parts.every(p => installed(ctx, p))) return null;
+  if (m.card || !possible() || !parts.every(p => installed(ctx, p))) return null;
   return m.use === "voice" ? { runtime: at("runtime"), tts: { kind: m.id as "matcha", dir: at(m.part) } } : { runtime: at("runtime"), vad: at("vad"), asr: { kind: m.id as "x-asr", dir: at(m.part) } };
 }
+/** The program and the weights of a voice for the graphics card, when both are there. */
+export function naturalFor(ctx: PluginContext, m: Model): { program: string; model: string } | null {
+  const own = partsOf(m).find(p => p.id === m.part), program = programFor(ctx, m);
+  return m.card && own && program && installed(ctx, own) ? { program, model: path.join(folderOf(ctx, own), own.files[0].name) } : null;
+}
+/** The program for it that is here. */
+export function programFor(ctx: PluginContext, m: Model): string | null {
+  const now = partsOf(m).find(p => p.id === programOf(m));
+  if (!now) return null;
+  const all = [now, ...(m.use === "voice" ? NATURAL_BEFORE : m.use === "write" ? WRITER_BEFORE : []).map(v => ({ ...now, version: now.version.replace(/^\d+/, v) }))], here = all.find(p => installed(ctx, p));
+  return here ? programIn(ctx, here) : null;
+}
+/** What has to be fetched for it. */
+export const missingFor = (ctx: PluginContext, m: Model, parts = partsOf(m)) => parts.filter(p => p.id === programOf(m) ? !programFor(ctx, m) : !installed(ctx, p));
+export const programIn = (ctx: PluginContext, program: Part) => path.join(folderOf(ctx, program), `pkm-${program.id}${process.platform === "win32" ? ".exe" : ""}`);
+/** Whether everything of this model is there. */
+export const complete = (ctx: PluginContext, m: Model) => m.card ? !!naturalFor(ctx, m) : !!pathsFor(ctx, m);
 export const bytesOf = (parts: Part[]) => parts.reduce((n, p) => n + p.files.reduce((m, f) => m + f.bytes, 0), 0);
 export const mb = (bytes: number) => Math.round(bytes / 1e6);
 
@@ -134,7 +202,7 @@ export function* untar(tar: Buffer): Generator<{ name: string; data: Buffer }> {
   }
 }
 
-export interface Fetched { signal: AbortSignal; report(done: number, total: number): void; fetch?: typeof fetch }
+export interface Fetched { signal: AbortSignal; report(done: number, total: number): void; fetch?: typeof fetch; /** Without a byte for so long, it asks again. */ stallMs?: number }
 let installing: Promise<unknown> = Promise.resolve();
 /** Fetch what is missing. A part is there completely, or not at all. One after the other: two models share parts. */
 export function install(ctx: PluginContext, parts: Part[], how: Fetched): Promise<void> {
@@ -142,7 +210,7 @@ export function install(ctx: PluginContext, parts: Part[], how: Fetched): Promis
   installing = work.catch(() => undefined);
   return work;
 }
-async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch }: Fetched): Promise<void> {
+async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch, stallMs = 30_000 }: Fetched): Promise<void> {
   const missing = parts.filter(p => !installed(ctx, p)), total = bytesOf(missing);
   if (!missing.length) return;
   fs.mkdirSync(home(ctx), { recursive: true });
@@ -157,19 +225,30 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
     fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
     try {
       for (const file of part.files) {
-        const response = await get(file.url, { signal, redirect: "follow" });
-        // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
-        if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
-        if (!response.ok || !response.body) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
         const to = path.join(stage, file.name), out = fs.openSync(to, "w", 0o600), hash = createHash("sha256");
         let size = 0;
         try {
-          for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-            signal.throwIfAborted();
-            size += chunk.byteLength; done += chunk.byteLength;
-            if (size > file.bytes) break;
-            hash.update(chunk); fs.writeSync(out, chunk);
-            report(done, total);
+          // A file of some GB: when the connection breaks, it goes on from there instead of from the beginning.
+          for (let tries = 0; ;) {
+            const stalled = new AbortController(), timer = setTimeout(() => stalled.abort(Object.assign(new Error("No answer, the network is silent."), { code: "ETIMEDOUT" })), stallMs);
+            try {
+              const response = await get(file.url, { signal: AbortSignal.any([signal, stalled.signal]), redirect: "follow", ...(size ? { headers: { Range: `bytes=${size}-` } } : {}) });
+              // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
+              if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
+              if (!response.ok || !response.body || size && response.status !== 206) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
+              for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+                signal.throwIfAborted(); timer.refresh();
+                size += chunk.byteLength; done += chunk.byteLength; tries = 0;
+                if (size > file.bytes) break;
+                hash.update(chunk); fs.writeSync(out, chunk);
+                report(done, total);
+              }
+              break;
+            } catch (error) {
+              const code = (error as { code?: string }).code ?? "";
+              if (signal.aborted || !size && !stalled.signal.aborted || size >= file.bytes || ["BLOCKED", "HTTP", "ENOSPC"].includes(code) || ++tries > (size ? 5 : 2)) throw error;
+              await new Promise(r => setTimeout(r, 1000 * tries));
+            } finally { clearTimeout(timer); }
           }
         } finally { fs.closeSync(out); }
         if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw Object.assign(new Error(`${file.name} is not the published file. It was thrown away.`), { code: "DAMAGED" });
@@ -189,14 +268,14 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
 /** Older versions of the parts, after a newer one is there. */
 function sweep(ctx: PluginContext, parts: Part[]) {
   const keep = new Set(parts.map(p => path.basename(folderOf(ctx, p))));
-  for (const name of fs.readdirSync(home(ctx))) if (!keep.has(name) && parts.some(p => name.startsWith(`${p.id}-`))) fs.rmSync(path.join(home(ctx), name), { recursive: true, force: true });
+  for (const name of fs.readdirSync(home(ctx))) if (!keep.has(name) && parts.some(p => name.startsWith(`${p.id}-`))) try { fs.rmSync(path.join(home(ctx), name), { recursive: true, force: true }); } catch { /* A program of it still runs (Windows): the next time. */ }
 }
 /** Removes what only this model needs. */
 export async function remove(ctx: PluginContext, m: Model): Promise<void> {
-  const others = MODELS.filter(x => x !== m && pathsFor(ctx, x)).flatMap(x => partsOf(x).map(p => p.id));
-  for (const part of partsOf(m)) {
+  const others = MODELS.filter(x => x !== m && complete(ctx, x)).flatMap(x => partsOf(x).map(p => p.id));
+  for (const part of partsOf(m)) for (const name of fs.existsSync(home(ctx)) ? fs.readdirSync(home(ctx)).filter(n => n.startsWith(`${part.id}-`)) : []) {
     if (others.includes(part.id)) continue;
-    const folder = folderOf(ctx, part);
+    const folder = path.join(home(ctx), name);
     await ctx.call("pkm.gc", "release", { path: `voice/${path.basename(folder)}` }).catch(() => undefined);
     // On Windows a file is locked until the process that had it is really gone.
     fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

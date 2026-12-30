@@ -5,25 +5,31 @@ import { spawnProcess } from "@pkm/sdk/process";
 import os from "node:os";
 import { Decoder, encode } from "./frames.js";
 import type { Paths } from "./main.js";
-import type { Heard } from "./listen.js";
+import type { Heard, Read } from "./listen.js";
+import type { Speaker } from "../speakers.js";
 
 export interface Sound { pcm: Buffer; rate: number; ms: number; madeMs: number }
 export type EarEvent = { ev: "start" } | /** The process ended: no more from this one. */ { ev: "gone" } | /** All that was said before `flush` has its text. */ { ev: "flushed" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
 export interface Ear { push(pcm16: Uint8Array): void; mode(mode: "free" | "hold"): void; hold(down: boolean): void; /** PKM's own voice is playing. */ speaking(on: boolean): void; drop(): void; /** The end, without waiting for a pause: answered by `flushed`. */ flush(): void; /** What to expect from now on; "auto": the model finds out. For all ears of this model. */ language(lang: string): void; close(): void }
-/** The models take about two seconds to load: worth keeping for the next sentence, not for the next hour. */
-const IDLE_MS = 90_000;
+/** The models take about two seconds to load: worth keeping for the next sentence. */
+const IDLE_MS = 15_000;
 const outside = new AsyncResource("pkm.voice.engine");
+/** Reads a sentence again, better; null: it cannot now. */
+export type Second = (pcm: Buffer, first: Read) => Promise<Read | null>;
 export const threadsHere = (cores = os.availableParallelism?.() ?? os.cpus().length) => Math.min(4, Math.max(2, Math.floor(cores / 2)));
 
 export class Engine {
   state: "off" | "starting" | "ready" | "failed" = "off";
   problem: string | null = null;
   readyMs = 0;
+  /** Somebody is in a call: it stays although nothing is said for a while. */
+  wanted: () => boolean = () => false;
   private child: ChildProcess | null = null;
   private ready: Promise<void> | null = null;
   private next = 1;
   private readonly waiting = new Map<string, { resolve(v: any): void; reject(e: Error): void; on?(sound: Sound): void }>();
   private readonly ears = new Map<string, (event: EarEvent) => void>();
+  private readonly seconds = new Map<string, Second>();
   private idle: NodeJS.Timeout | null = null;
   private last = "";
   constructor(private readonly script: string, private readonly paths: () => Paths | null, private readonly log: (line: string) => void = () => undefined, private readonly threads = threadsHere()) {}
@@ -60,10 +66,14 @@ export class Engine {
     for (const w of this.waiting.values()) w.reject(error);
     this.waiting.clear();
     const ears = [...this.ears.values()];
-    this.ears.clear();
+    this.ears.clear(); this.seconds.clear();
     if (!wanted) for (const ear of ears) ear({ ev: "gone" });
   }
   private message(m: any, bytes: Buffer) {
+    if (m.ev === "second") {
+      const back = (read: Read | null) => this.send({ op: "second", second: m.second, read });
+      return void (this.seconds.get(m.id)?.(Buffer.from(bytes), m.first) ?? Promise.resolve(null)).then(back, () => back(null));
+    }
     if (m.id !== undefined) return void this.ears.get(m.id)?.(m);
     const w = this.waiting.get(m.ev === "ready" || m.ev === "failed" ? "ready" : m.n);
     if (!w) return;
@@ -85,20 +95,21 @@ export class Engine {
   /** Used now: stop only after a while without use, and never during a call. */
   private touch() {
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => { if (this.ears.size || this.waiting.size) return this.touch(); this.stop(); }, IDLE_MS);
+    this.idle = setTimeout(() => { if (this.ears.size || this.waiting.size || this.wanted()) return this.touch(); this.stop(); }, IDLE_MS);
     this.idle.unref?.();
   }
 
-  listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object): Ear {
+  listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object, second?: Second): Ear {
     const id = `ear-${this.next++}`;
     this.ears.set(id, on);
-    this.send({ op: "open", id, mode, turn: options });
+    if (second) this.seconds.set(id, second);
+    this.send({ op: "open", id, mode, turn: options, second: !!second });
     return {
       push: pcm => this.send({ op: "sound", id }, pcm), mode: m => this.send({ op: "mode", id, mode: m }), hold: down => this.send({ op: "hold", id, down }),
-      speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), flush: () => this.send({ op: "flush", id }), language: lang => this.send({ op: "language", id, lang }), close: () => { this.ears.delete(id); this.send({ op: "close", id }); this.touch(); },
+      speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), flush: () => this.send({ op: "flush", id }), language: lang => this.send({ op: "language", id, lang }), close: () => { this.ears.delete(id); this.seconds.delete(id); this.send({ op: "close", id }); this.touch(); },
     };
   }
-  async say(text: string, options: { group?: string; speed?: number; lang?: string; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang }, undefined, options.on); }
+  async say(text: string, options: { group?: string; speed?: number; lang?: string; who?: Speaker; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang, who: options.who }, undefined, options.on); }
   hush(group: string) { this.send({ op: "hush", group }); }
   async read(pcm16: Uint8Array) { await this.start(); return this.ask({ op: "read" }, pcm16); }
   async memory(): Promise<number> { return (await this.ask({ op: "memory" })).rss; }

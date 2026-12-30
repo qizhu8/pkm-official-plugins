@@ -7,13 +7,9 @@ import { fileURLToPath } from "node:url";
 import { needsBrowser, openView, overflow } from "../../../test-support/view.mjs";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../ui");
-const settings = { on: true, silent: false, needs: true, done: true, others: true, machines: true, quiet: { from: "22:00", to: "08:00" }, speed: 1, volume: 0.6, voice: "auto", where: "auto", chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }] };
+const settings = { lend: true, speed: 1, volume: 0.6, voice: "auto" };
 const listening = { active: null, last: null, listens: [] };
-const STATES = {
-  server: { settings, now: null, problem: null, needsClick: false, here: null, noVoice: [], machines: [], sources: [{ id: "plugin:pkm.teams", label: "pkm.teams", state: "allowed" }, { id: "mcp:external", label: "external", state: "pending" }], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: null },
-  linked: { settings, now: { id: "v", text: "语气研究问：目标对吗？", kind: "announcement", index: 0, total: 1, paused: false, where: "machine:DESKTOP" }, problem: null, needsClick: false, here: null, noVoice: [], machines: [{ hostId: "pc", alias: "DESKTOP", os: "win32", online: true }], sources: [], call: listening, quietNow: false, microphone: "unknown", firstSoundMs: 300 },
-  windows: { settings: { ...settings, silent: true, chats: [] }, now: null, problem: null, needsClick: false, here: { voices: [{ name: "Huihui", langs: ["zh-CN"] }], problem: null }, noVoice: [], machines: [], sources: [], call: listening, quietNow: false, microphone: "known", firstSoundMs: 700 },
-};
+const NOW = { settings, now: null, problem: null, needsClick: false, here: null, noVoice: [], call: listening, firstSoundMs: null }, STATES = { server: NOW, windows: { ...NOW, here: { problem: null } } };
 async function shots(page, name, width, height = 1500) {
   if (!process.env.PKM_UI_SHOTS) return;
   await page.setViewportSize({ width, height });
@@ -27,19 +23,17 @@ async function shots(page, name, width, height = 1500) {
     await page.screenshot({ path: path.join(process.env.PKM_UI_SHOTS, `${name}-${kind}.png`), fullPage: true });
   }
 }
-for (const [name, state, locale, width, where] of [["server", STATES.server, "en-US", 900, /from an open PKM window/], ["linked", STATES.linked, "zh-CN", 340, /声音从 DESKTOP 出来/], ["windows", STATES.windows, "en-US", 340, /from this computer, even when no PKM window is open/], ["off", { ...STATES.windows, settings: { ...settings, on: false } }, "zh-CN", 900, /声音从这台电脑出来/]])
-  test(`the page: ${name}, ${width} px`, { skip: needsBrowser }, async t => {
-    const calls = [], page = await openView(t, ui, { width, locale, capability: (_c, method, args) => { calls.push([method, args]); return method === "chats" ? { chats: [{ id: "c1", title: "x" }, { id: "c2", title: "Diary" }] } : state; } });
-    await page.waitForFunction(() => document.getElementById("where").textContent);
-    assert.match(await page.locator("#where").innerText(), where);
+for (const [locale, width] of [["en-US", 900], ["zh-CN", 340]])
+  test(`the page, ${width} px: when PKM speaks and listens, and nothing that would let it speak by itself`, { skip: needsBrowser }, async t => {
+    const calls = [], page = await openView(t, ui, { width, locale, capability: (_c, method, args) => { calls.push([method, args]); return NOW; } });
+    await page.locator("#more > summary").click();
+    const text = await page.locator("body").innerText();
+    assert.match(text, width > 600 ? /speaks and listens only in a call, and when you click a microphone/ : /只在通话中说话和听你说/);
+    assert.doesNotMatch(text, /Let PKM speak|Say something|Silence|Quiet hours|needs you|让 PKM 说话|说一句|静音|安静时段/);
+    await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight"); await page.waitForTimeout(100);
+    assert.deepEqual([calls.filter(c => c[0] === "set").map(c => c[1]), calls.filter(c => !["set", "state", "models", "vscode.state", "status"].includes(c[0]))].map(x => JSON.stringify(x)), ['[{"speed":1.1}]', "[]"], "a slider makes no sound");
     assert.equal(await overflow(page), 0);
-    assert.equal(await page.locator("#machinesRow").isVisible(), !!state.here);
-    if (name === "server") {
-      await page.locator("#addChat").selectOption("c2");
-      await page.locator("#needs").click();
-      assert.deepEqual(calls.filter(c => c[0] === "set").map(c => c[1]), [{ chat: { id: "c2", title: "Diary", on: true } }, { needs: false }]);
-    }
-    await shots(page, name, width);
+    await shots(page, `page-${width}`, width);
   });
 
 const partners = { chats: [{ id: "c1", title: "Weekly report of the retrieval research with a rather long title" }], rooms: [{ id: "r1", name: "Design", members: [{ name: "Bob", agent: false }, { name: "Ada", agent: true }] }] };
@@ -58,6 +52,29 @@ for (const [width, locale] of [[900, "en-US"], [340, "zh-CN"]])
     assert.equal(await overflow(page), 0);
     await shots(page, `talk-${width}`, width, 640);
   });
+
+test("talking is always reachable: from Settings where PKM lists no Talk and has no Manager; else it is not shown twice", { skip: needsBrowser }, async t => {
+  for (const [talk, manager, shown] of [[false, false, true], [true, false, false], [false, true, false]]) {
+    const calls = [], page = await openView(t, ui, { width: 420, locale: talk ? "en-US" : "zh-CN", call: name => name === "speak" ? { available: true, talk } : {}, capability: (_c, method, args) => { calls.push([method, args]); return method === "chats" ? { chats: [] } : method === "call.partners" ? { ...partners, manager } : method === "call.open" ? { url: "http://127.0.0.1:47880/#c=abc" } : STATES.server; } });
+    await page.locator("#farCard").waitFor({ state: "attached" });
+    if (!shown) { await page.waitForTimeout(400); assert.equal(await page.locator("#talkCard").isVisible(), false, `${talk} ${manager}`); continue; }
+    await page.locator("#who").selectOption("chat:c1");
+    await page.locator("#open").click();
+    await page.locator("#link", { hasText: "47880" }).waitFor();
+    assert.deepEqual(calls.find(c => c[0] === "call.open")[1].target, { kind: "chat", id: "c1" });
+    assert.equal(await overflow(page), 0);
+    await shots(page, "settings-talk", 420, 1100);
+  }
+});
+
+test("Talk: what is not here yet is fetched in Settings; the manager comes first", { skip: needsBrowser }, async t => {
+  const page = await openView(t, ui, { width: 420, file: "talk.html", capability: (_c, method) => method === "models" ? { possible: true, system: null, models: [{ ...MODEL, installed: false }] } : method === "call.partners" ? { ...partners, manager: true } : { active: null } });
+  await page.waitForFunction(() => document.getElementById("who").value === "manager:");
+  assert.equal(await page.locator("#who").inputValue(), "manager:");
+  await page.evaluate(() => addEventListener("message", e => { if (e.data?.type === "pkm.open") window.went = e.data.route; }));
+  await page.getByRole("button", { name: "Get a language" }).click();
+  await page.waitForFunction(() => window.went === "pkm.voice/voice");
+});
 
 test("Talk with a Chat that has Allow All: one question in PKM before anything opens", { skip: needsBrowser }, async t => {
   const calls = [], page = await openView(t, ui, { width: 900, locale: "en-US", file: "talk.html", capability: (_c, method, args) => method === "call.partners" ? partners : method === "call.open" ? (calls.push(args), args.askFirst ? { url: "http://127.0.0.1:47880/#c=abc" } : { ask: "allow-all", name: "Diary" }) : { active: null, listen: listening.listen } });
@@ -108,8 +125,90 @@ test("Get it: a page older than what is there goes on by itself; only much more 
   assert.deepEqual(more.runs, [400_000_000]);
 });
 
-test("the sliders: the number moves along, letting go saves and then plays one sample; a hint instead; no raw error; the offer is one click", { skip: needsBrowser }, async t => {
+const natural = (more = {}, card = {}) => [["qwen3-tts", "Qwen3-TTS 1.7B CustomVoice (8 bit)", 2831, 3, ["Serena", "Vivian", "Uncle Fu", "Ryan", "Aiden"]], ["voxcpm2", "VoxCPM2 (8 bit)", 2969, 5, ["Lin", "Hua", "Chen", "Yu", "Qin"]]].map(([id, name, megabytes, needGb, names]) => ({ id, use: "voice", languages: ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"], installed: false, inUse: false, bytes: megabytes * 1e6, megabytes, name, by: "Qwen, Alibaba Group", licence: "Apache-2.0", licenceUrl: "https://www.apache.org/licenses/LICENSE-2.0", source: "https://huggingface.co/x", limits: id === "voxcpm2",
+  card: { there: true, needGb, ...card }, speakers: names.map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, warm, gentle", "zh-hans": "女声，温柔" } })), speaker: names[0].toLowerCase(), ...more[id] }));
+/** Settings › Voice with the two natural voices; `answer` says what the plugin tells about the card. */
+async function withNatural(t, { more, card, answer = { ok: true }, locale = "en-US", width = 900 } = {}) {
+  const w = { calls: [], models: natural(more, card) }, matcha = { ...MODEL, id: "matcha", use: "voice", installed: true, inUse: !w.models.some(m => m.inUse), name: "Matcha-TTS", speakers: ["Mei", "Lan", "Bo", "Xi"].map(n => ({ id: n.toLowerCase(), name: n, sounds: { en: "female, low, calm", "zh-hans": "女声，低沉从容" } })), speaker: "mei" }, all = () => ({ possible: true, system: null, models: [matcha, ...w.models] });
+  w.page = await openView(t, ui, { width, locale, capability: (c, method, args) => {
+    if (c === "pkm.setup") { if (method === "run") w.calls.push(["run", args.choice]); return { steps: [] }; }
+    if (["card", "hear", "speaker"].includes(method)) w.calls.push([method, args.id, args.speaker]);
+    if (method === "card") return answer;
+    if (method === "hear") return { ended: "done" };
+    if (method === "speaker") { w.models.find(m => m.id === args.id).speaker = args.speaker; return all(); }
+    return method === "models" ? all() : method === "chats" ? { chats: [] } : { ...STATES.server, ...all() };
+  } });
+  w.box = w.page.locator('#voices li[data-model="natural"]'); const fold = w.page.locator("#voices .vm-rest > summary"); await fold.waitFor(); assert.equal(await w.box.isVisible(), false, "offered, not pushed"); if (!(await w.page.locator("#voices .vm-rest").evaluate(e => e.open))) await fold.click(); await w.box.waitFor();
+  return w;
+}
+test("understanding with a graphics card: one short row that is recommended, one for the clean-up with the user's wishes; without a card neither", { skip: needsBrowser }, async t => {
+  const card = { by: "Qwen", licence: "Apache-2.0", licenceUrl: "https://x.example/l", source: "https://x.example/s", languages: ["zh", "en"], bytes: 2.5e9, megabytes: 2487, card: { there: true, needGb: 4 } }, sets = [], used = [];
+  const open = (there, installed, more = {}) => openView(t, ui, { width: 420, ...more, capability: (c, method, args) => {
+    if (c === "pkm.setup") return { steps: [] };
+    if (method === "set") { sets.push(args); return { ...STATES.windows, settings: { ...STATES.windows.settings, ...args } }; }
+    if (method === "models.use") used.push(args);
+    const models = { possible: true, system: null, models: [{ ...MODEL, installed: true, inUse: !installed, helps: installed }, { ...MODEL, id: "sense-voice", installed: true, inUse: false }, { ...card, id: "qwen3-asr", use: "listen", name: "Qwen3-ASR 1.7B (8 bit)", installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "gemma-4", use: "write", name: "Gemma 4 E4B (4 bit)", megabytes: 4221, installed, inUse: installed, card: { there, needGb: 4 } }, { ...card, id: "qwen4-35b", use: "think", name: "Qwen4 35B-A3B (4 bit)", megabytes: 35_190, installed, inUse: installed, card: { there, needGb: 23 } }] };
+    return method === "models" ? models : method === "chats" ? { chats: [] } : { ...STATES.windows, ...models };
+  } });
+  const fresh = await open(true, false), row = fresh.locator('#listens li[data-model="qwen3-asr"]');
+  await row.waitFor();
+  assert.equal(await fresh.locator("#listens > li").first().getAttribute("data-model"), "qwen3-asr", "seen at once");
+  assert.match(await row.innerText(), /Better at Chinese with English words[\s\S]*Recommended[\s\S]*Get it \(2\.5 GB\)/);
+  assert.equal(await fresh.getByRole("button", { name: "Hear it" }).count(), 0, "there is nothing to hear");
+  assert.match(await fresh.locator("#writes").innerText(), /Put right what was heard[\s\S]*Nothing leaves this computer[\s\S]*Get it \(4\.2 GB\)/);
+  assert.equal(await fresh.locator("#wishesRow").isVisible(), false);
+  assert.match(await fresh.locator("#thinks").innerText(), /Think on this computer[\s\S]*Only what PKM passes on for you leaves this computer[\s\S]*Get it \(35\.2 GB\)/);
+  const here = await open(true, true);
+  assert.deepEqual(await here.locator("#listens > li[data-model]").evaluateAll(all => all.map(e => e.dataset.model)), ["qwen3-asr", MODEL.id], "the two that work together; the rest is behind one line");
+  await here.locator("#more > summary").click();
+  await here.locator("#wishes").fill("Write pkm as PKM."); await here.locator("#wishes").blur();
+  await here.waitForTimeout(50);
+  assert.deepEqual(sets, [{ wishes: "Write pkm as PKM." }]);
+  assert.equal(await here.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await here.locator("#thinks").getByRole("button", { name: "Stop using it" }).click();
+  await here.waitForTimeout(50);
+  assert.deepEqual(used, [{ id: "qwen4-35b", on: false }]);
+  const none = await open(false, false);
+  await none.locator("#listens li").first().waitFor();
+  assert.doesNotMatch(await none.locator("body").innerText(), /Better at Chinese|Put right what was heard|Think on this computer/);
+});
+
+test("natural voices, before the download: heard first; a card that cannot do it is one sentence and no download", { skip: needsBrowser }, async t => {
+  const w = await withNatural(t, { answer: { ok: false, problem: "busy", text: { en: "Another program is using the graphics card. Try again when it is finished.", "zh-hans": "x" } } }), qwen = w.box.locator('li[data-model="qwen3-tts"]');
+  await qwen.getByRole("button", { name: "Hear it" }).click();
+  await qwen.getByRole("button", { name: "Get it (2.8 GB)" }).click();
+  await qwen.getByText("Another program is using the graphics card.").waitFor();
+  assert.deepEqual(w.calls, [["hear", "qwen3-tts", undefined], ["card", "qwen3-tts", undefined]]);
+  assert.equal(await overflow(w.page), 0);
+  await shots(w.page, "natural-busy", 900);
+  const none = await withNatural(t, { card: { there: false }, locale: "zh-CN", width: 340 });
+  await none.box.getByText("至少 3 GB 显存").waitFor();
+  assert.equal(await none.box.locator("button").count(), 0, "nothing is offered that cannot work");
+  await shots(none.page, "natural-none", 340);
+});
+test("natural voices, after the download: who speaks, each with its own Hear it; the licence of VoxCPM2 is agreed to first", { skip: needsBrowser }, async t => {
+  for (const [locale, width, hear] of [["en-US", 900, "Hear Ryan"], ["zh-CN", 340, "试听 Ryan"]]) {
+    const w = await withNatural(t, { more: { "qwen3-tts": { installed: true, inUse: true } }, locale, width });
+    const qwen = w.page.locator('#voices > li[data-model="qwen3-tts"]');
+    await qwen.getByRole("button", { name: hear }).click();
+    await qwen.getByText("Uncle Fu").click();
+    await w.page.waitForFunction(() => document.querySelector('input[name="speaker-qwen3-tts"]:checked')?.parentElement.textContent.includes("Uncle Fu"));
+    assert.deepEqual(w.calls, [["hear", "qwen3-tts", "ryan"], ["speaker", "qwen3-tts", "uncle fu"]]);
+    assert.equal(await overflow(w.page), 0);
+    assert.equal(await w.page.locator('#voices li[data-model="matcha"] input[type="radio"]').count(), 4, "without a graphics card there is a choice too");
+    await qwen.locator("details").first().locator("summary").click();
+    await shots(w.page, `natural-${width}`, width);
+    if (width === 340) continue;
+    await w.box.locator('li[data-model="voxcpm2"]').getByRole("button", { name: "Get it (3 GB)" }).click();
+    await w.page.getByText("This voice has rules for its use").waitFor();
+    await w.page.getByRole("button", { name: "Cancel" }).click();
+    assert.ok(!w.calls.some(c => c[0] === "run"));
+  }
+});
+
+test("the sliders: the number moves along, letting go saves, without a sound; no raw error", { skip: needsBrowser }, async t => {
   const w = await changed(t, MODEL.bytes, { order: [] }), { page } = w, slider = page.locator("#volume");
+  await page.locator("#more > summary").click();
   await slider.scrollIntoViewIfNeeded();
   const box = await slider.boundingBox();
   assert.equal(await page.locator("#volumeNow").innerText(), "60 %");
@@ -119,14 +218,10 @@ test("the sliders: the number moves along, letting go saves and then plays one s
   assert.deepEqual(w.order, [], "nothing while dragging");
   await page.mouse.up();
   await page.waitForTimeout(200);
-  assert.deepEqual(w.order, ["set", "sample"]);
-  w.hint = "silent"; await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight");
-  await page.getByText("Silence is on").waitFor();
+  assert.deepEqual(w.order, ["set"]);
+  await page.locator("#speed").focus(); await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator("#speedNow").innerText(), "1.1×");
-  await page.locator("#offer").getByRole("button", { name: "Switch on" }).click();
-  await page.locator("#offer").waitFor({ state: "hidden" });
-  assert.deepEqual(w.sets.at(-1), { on: true });
-  w.fail = "ENOENT: no such file or directory, open 'C:\\\\x'"; await page.locator("#needs").click();
+  w.fail = "ENOENT: no such file or directory, open 'C:\\\\x'"; await page.locator("#speed").press("ArrowRight");
   await page.getByText("That did not work. Try again.").waitFor();
   assert.doesNotMatch(await page.locator("body").innerText(), /ENOENT/);
 });
@@ -135,4 +230,59 @@ test("the word for the microphone: only when somebody talks; loud only when it i
   const window = {}; new Function("window", fs.readFileSync(path.join(ui, "call-level.js"), "utf8"))(window);
   const said = db => Array.from({ length: 90 }, (_, i) => i % 10 < 5 ? db : -70 + i % 3), { judge } = window.MicLevel;
   assert.deepEqual([judge(said(-70), 0), judge(said(-50), 0), judge(said(-30), 0), judge(said(-15), 20), judge(said(-4), 50), judge(said(-20).slice(0, 5), 0)], [null, "quiet", "good", "good", "loud", null]);
+});
+
+const lines = `    "agents.voice.backendUrl": "ws://127.0.0.1:47885/Zk3vQm8sT1xYpL0aWcRf7uNdHgJ2eB4i/realtime/voice",`;
+const vs = { on: true, talk: false, open: true, connected: false, problem: null, used: {}, place: "missing", cleanup: false, version: { is: "1.151.1", checked: true }, line: lines };
+for (const [name, state, locale, width, says, more] of [
+  ["vs-off", { ...vs, on: false, line: undefined }, "en-US", 700, null, async p => { assert.equal(await p.locator("[data-vs='inside']").isVisible(), false); }],
+  ["vs-paste", vs, "en-US", 700, /One step is left/, async p => { assert.equal(await p.locator("[data-vs='block']").innerText(), lines); assert.equal(await p.locator("[data-vs='steps']").isVisible(), true); }],
+  ["vs-ready", { ...vs, talk: true, place: "ready", used: { dictation: Date.UTC(2026, 11, 29, 9) } }, "en-US", 340, /It works\. Last used/, async p => { assert.equal(await p.locator("[data-vs='block']").isVisible(), false); assert.match(await p.locator("[data-vs='plan']").innerText(), /your Copilot plan does not have Voice Mode/); }],
+  ["vs-zh", { ...vs, talk: true, profiles: 2, place: "partly", version: { is: "1.152.0", checked: false } }, "zh-CN", 340, /把语音关掉了/, async p => { assert.equal(await p.locator("[data-vs='again']").isVisible(), true); assert.match(await p.locator("[data-vs='version']").innerText(), /1\.152\.0/); assert.match(await p.locator("[data-vs='profiles']").innerText(), /配置文件/); }],
+  ["vs-away", { ...vs, on: false, place: "away" }, "en-US", 700, /runs on another computer/, async p => { assert.equal(await p.locator("[data-vs='on']").isDisabled(), true); }],
+]) test(`talk in VS Code's own Chat: ${name}, ${width} px`, { skip: needsBrowser }, async t => {
+  const calls = [], page = await openView(t, ui, { width, locale, capability: (_c, method, args) => { if (method.startsWith("vscode.")) { calls.push([method, args]); return method === "vscode.set" ? { ...state, ...args } : state; } return method === "chats" ? { chats: [] } : { ...STATES.windows, call: { ...listening, listens: ["zh", "en"] } }; } });
+  await page.locator("#vscodeCard").waitFor();
+  if (says) assert.match(await page.locator("[data-vs='status']").innerText(), says);
+  await more(page);
+  assert.equal(await overflow(page), 0);
+  await page.locator("#vscodeCard").scrollIntoViewIfNeeded();
+  await shots(page, name, width, 1300);
+  if (name === "vs-off") { await page.locator("[data-vs='on']").click(); assert.deepEqual(calls.at(-1), ["vscode.set", { on: true }]); }
+  if (name === "vs-paste") { await page.locator("[data-vs='talk']").click(); assert.deepEqual(calls.at(-1), ["vscode.set", { talk: true }]); }
+});
+
+test("his other computer with a graphics card: one switch, where he is heard, what happens without it", { skip: needsBrowser }, async t => {
+  const offer = { hostId: "srv", alias: "A6000-CG2", ear: true, speaker: "Mia" }, chosen = { ...offer, voice: true, up: true, changed: false }, none = { chosen: null, offers: [], empty: [] };
+  for (const [locale, width] of [["en-US", 900], ["zh-CN", 340]]) {
+    const zh = locale === "zh-CN", asked = [];
+    let far = { ...none, offers: [offer] };
+    const page = await openView(t, ui, { width, locale, capability: (c, method, args) => {
+      if (c === "pkm.setup") return { steps: [] };
+      if (method === "far") { asked.push(args); far = args.on === false ? { ...none, offers: [offer] } : { ...none, chosen: { ...chosen, voice: args.voice ?? true } }; }
+      return method === "models" ? { possible: true, system: null, models: [] } : method === "chats" ? { chats: [] } : { ...STATES.windows, far };
+    } }), box = page.locator("#farCard"), again = async f => { far = f; await page.evaluate(() => dispatchEvent(new Event("pkm:locale"))); };
+    await box.waitFor();
+    assert.match(await box.innerText(), zh ? /用 A6000-CG2 来听和说[\s\S]*全程加密/ : /Listen and speak with A6000-CG2[\s\S]*encrypted/);
+    await shots(page, `far-offer-${width}`, width);
+    await box.getByRole("switch").click();
+    await box.getByRole("status").waitFor();
+    assert.match(await box.innerText(), zh ? /由 A6000-CG2 来听，也用它的声音说/ : /You are heard on A6000-CG2, and its voice speaks/);
+    await shots(page, `far-on-${width}`, width);
+    await page.locator("#far-voice").click();
+    await page.waitForFunction(() => !document.getElementById("far-voice").checked);
+    assert.doesNotMatch(await box.getByRole("status").innerText(), /and its voice|也用它/);
+    assert.deepEqual(asked, [{ hostId: "srv" }, { voice: false }]);
+    await again({ ...none, chosen: { ...chosen, up: false } });
+    await page.waitForFunction(re => new RegExp(re).test(document.getElementById("farCard").innerText), zh ? "现在连不上 A6000-CG2" : "A6000-CG2 cannot be reached now");
+    await shots(page, `far-away-${width}`, width);
+    await again({ ...none, chosen: { ...chosen, up: false, changed: true } });
+    await box.getByRole("button").click();
+    assert.deepEqual(asked.at(-1), { hostId: "srv" });
+    await again({ ...none, empty: ["A6000-CG2"] });
+    await page.waitForFunction(() => !document.getElementById("far-on"));
+    assert.match(await box.innerText(), zh ? /A6000-CG2 有显卡/ : /A6000-CG2 has a graphics card/);
+    assert.equal(await overflow(page), 0);
+    await again(none); await box.waitFor({ state: "hidden" });
+  }
 });

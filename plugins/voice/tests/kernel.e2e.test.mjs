@@ -16,7 +16,7 @@ const { startKernel, uiShell } = await import("../../realbrowser/tests/support/k
 const skip = needsPkm || needsBrowser || (process.platform !== "linux" && "Linux harness");
 const until = async (what, check, ms = 20_000) => { let v; for (const end = Date.now() + ms; ;) { v = await check(); if (v) return v; if (Date.now() > end) assert.fail(`no ${what} in time`); await new Promise(r => setTimeout(r, 50)); } };
 
-test("the page switches it on; a PKM window speaks after one click, shows it, and stops", { skip, timeout: 180_000 }, async t => {
+test("a text he clicked is read in one PKM window, which shows it, pauses and stops", { skip, timeout: 180_000 }, async t => {
   const base = path.join(here, "tests/.scratch");
   fs.mkdirSync(base, { recursive: true });
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(base, "k-"))), root = path.join(scratch, "root"), copy = path.join(scratch, "voice");
@@ -29,7 +29,6 @@ test("the page switches it on; a PKM window speaks after one click, shows it, an
   await k.call("plugins.install", { path: path.join(pkmRepo, "plugins/settings"), bundled: true });
   await k.call("plugins.install", { path: copy, bundled: true });
   const cap = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.voice", method, params, deadlineMs: 60_000 });
-  assert.equal((await cap("state")).settings.on, false);
   // The parts as if they were downloaded.
   const data = path.join(root, ".pkm/kernel/data/pkm.voice");
   for (const p of catalog()) if (["runtime", "vad", "asr", "tts"].includes(p.id)) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
@@ -43,15 +42,13 @@ test("the page switches it on; a PKM window speaks after one click, shows it, an
   await page.evaluate(() => { location.hash = "#view=pkm.voice/voice"; location.reload(); });
   await page.waitForFunction(() => document.getElementById("connection")?.dataset.status === "connected");
   const view = page.frameLocator('iframe[data-view="pkm.voice/voice"]');
-  await view.locator("#on").check();
-  await until("switch", async () => (await cap("state")).settings.on);
-  await cap("set", { quiet: null });
-  assert.match(await view.locator("#where").innerText(), /open PKM window/);
+  assert.match(await view.locator("body").innerText(), /speaks and listens only in a call/);
+  assert.equal(await view.locator("#on, #try, #silence, #needs").count(), 0);
 
   if (!fs.existsSync(path.join(uiShell, "voice.js"))) return void t.diagnostic("this PKM's shell cannot speak yet (ui-shell/voice.js): only the page was tested");
-  await view.locator("#try").click();
-  await until("bar", () => page.locator("#voice-bar").count());
-  await until("said", async () => /Said by a PKM window/.test(await view.locator("#said").innerText()));
+  // A page makes sound only after a click in it.
+  await view.locator("h2").first().click();
+  await page.mouse.click(500, 700);
   // A long one: seen in the bar, stopped there.
   await cap("read", { text: "One sentence. ".repeat(30), title: "Report" });
   await until("second sentence", async () => /Report: One sentence\.|2\/|3\//.test(await page.locator("#voice-bar").innerText().catch(() => "")));
@@ -70,7 +67,7 @@ test("the page switches it on; a PKM window speaks after one click, shows it, an
   await second.mouse.click(300, 300);
   const count = async p => p.evaluate(() => { window.started ??= 0; const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window.started++; return start.apply(this, a); }; });
   await count(page); await count(second);
-  await cap("announce", { text: "The report is finished.", key: "once" });
+  await cap("read", { text: "The report is finished." });
   await until("sentence", async () => (await cap("now")).now);
   await until("end", async () => !(await cap("now")).now);
   assert.equal(await page.evaluate(() => window.started) + await second.evaluate(() => window.started), 1, "one window said it");

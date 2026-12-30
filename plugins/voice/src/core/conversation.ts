@@ -8,7 +8,7 @@
  */
 import { type Lang, languageOf, weigh } from "./language.js";
 import { phrase } from "./phrases.js";
-import { Sentences, type Spoken } from "./text.js";
+import { Sentences, type Spoken, withoutMachine } from "./text.js";
 
 export type MindEvent =
   | { type: "text"; text: string }
@@ -39,7 +39,7 @@ export type ConversationEvent =
   | { type: "needs-you" }
   | { type: "problem"; text: string; /** A word for it, when there is one. */ reason?: string };
 
-const HOLD_MS = 2500, ENOUGH = 150, MOST = 6, WAIT_ROOM_MS = 180_000;
+const HOLD_MS = 2000, ENOUGH = 150, MOST = 6, WAIT_ROOM_MS = 180_000;
 const FILLER = /^(?:嗯+|呃+|啊+|哦+|唔+|额+|诶+|えっと|えーと|あの|うーん|ええ|음+|어+|euh+|eh+|äh+|ähm+|э+|эм+|um+|uh+|hm+|mm+|mhm|uh-?huh|er+|ah+|oh+)$/i;
 const STOP = /^(?:ストップ|止めて|やめて|止まって|그만|멈춰|중지|arrête|arrêtez|stoppe|para|pare|basta|alto|halt|stopp|aufhören|fermo|fermati|ferma|стоп|хватит|停|停下|停一下|别说了|不用说了|安静|好了好了|stop|stop it|be quiet|quiet|enough|shut up)$/i;
 const bare = (text: string) => text.replace(/[\s。，！？、.!?,…]+/g, " ").trim();
@@ -52,6 +52,7 @@ export function echo(heard: string, saying: string): boolean {
   return same / (a.length - 1) >= 0.8 && b.includes(a.slice(0, 3));
 }
 
+interface Said { id: string; text: string; line: string; lang?: Lang; /** It was heard to its end. */ heard?: () => void }
 export interface ConversationOptions { holdMs?: number; setTimer?: (work: () => void, ms: number) => { cancel(): void } }
 
 export class Conversation {
@@ -61,8 +62,8 @@ export class Conversation {
   /** What the user speaks, for PKM's own sentences and as the context of short ones. */
   private lang: Lang = "en";
   /** Said or being said, in order, until the page says it was heard: what is left after a false alarm is said again. */
-  private queue: Array<{ id: string; text: string; line: string }> = [];
-  private cut: Array<{ id: string; text: string; line: string }> = [];
+  private queue: Said[] = [];
+  private cut: Said[] = [];
   private lastWho = "";
   private hold: { cancel(): void } | null = null;
   private ended = false;
@@ -101,13 +102,23 @@ export class Conversation {
     void this.answer(text);
   }
   /** A noise only: say the rest of what was interrupted. */
-  private goOn() { const left = this.cut; this.cut = []; for (const s of left) this.speak(s.text, s.line); }
+  private goOn() { const left = this.cut; this.cut = []; for (const s of left) this.speak(s.text, s.line, s.lang, s.heard); }
+  /** What was heard is no message (`readback.ts`): the rest of what it cut off. */
+  resume(): void { if (!this.ended) this.goOn(); }
+  /** PKM itself says this, whole: not an answer, so nothing of it is left out. */
+  tell(text: string, lang: Lang, heard?: () => void): void {
+    if (this.ended || !text.trim()) return;
+    this.cut = [];
+    const line = this.id("told"), parts = text.match(/[^。！？.!?]+[。！？.!?]*[”"’)）]*\s*/g) ?? [text];
+    this.show({ id: line, who: "pkm", text, final: true });
+    parts.forEach((part, i) => this.speak(part.trim(), line, lang, i === parts.length - 1 ? heard : undefined));
+  }
   /** Not a word more of the running answer; its text still arrives on the screen. */
   silence(): void { this.muted = this.turn; this.hold?.cancel(); this.hold = null; this.queue = []; this.mouth.quiet(); }
   private muted = -1;
 
   /** The page played this sentence to its end. */
-  played(id: string): void { const at = this.queue.findIndex(s => s.id === id); if (at >= 0) this.queue.splice(0, at + 1); }
+  played(id: string): void { const at = this.queue.findIndex(s => s.id === id); if (at >= 0) for (const s of this.queue.splice(0, at + 1)) s.heard?.(); }
 
   /** Somebody else says something (a member of a room). */
   incoming(who: string, text: string, aloud = true): void {
@@ -117,7 +128,7 @@ export class Conversation {
     if (!aloud) return;
     const sentences = new Sentences(), all = [...sentences.push(text.replace(/^(?:@\S+[\s,，:：]+)+/, "")), ...sentences.end()], lang = languageOf(text, this.lang);
     const budget = { said: 0, count: 0, rest: false };
-    if (who !== this.lastWho) { const name = who.replace(/[^\p{L}\p{N} .'-]/gu, " ").trim(); if (name) this.speak(lang === "zh" ? `${name}说，` : lang === "en" ? `${name} says:` : `${name}.`, line); this.lastWho = who; }
+    if (who !== this.lastWho && who !== "pkm") { const name = who.replace(/[^\p{L}\p{N} .'-]/gu, " ").trim(); if (name) this.speak(lang === "zh" ? `${name}说，` : lang === "en" ? `${name} says:` : `${name}.`, line); this.lastWho = who; }
     for (const s of all) this.say(s, line, budget);
     this.close(budget, line, lang);
   }
@@ -126,12 +137,13 @@ export class Conversation {
 
   private id(kind: string) { return `${kind}-${++this.count}`; }
   private show(line: Line) {
+    if (line.who !== "you") line = { ...line, text: withoutMachine(line.text) };
     const at = this.lines.findIndex(l => l.id === line.id);
     if (at >= 0) this.lines[at] = line; else this.lines.push(line);
     if (this.lines.length > 400) this.lines.shift();
     this.emit({ type: "line", line });
   }
-  private speak(text: string, line: string) { const id = this.id("s"); this.queue.push({ id, text, line }); this.mouth.say(id, text, line, this.lang); }
+  private speak(text: string, line: string, lang?: Lang, heard?: () => void) { const id = this.id("s"); this.queue.push({ id, text, line, ...(lang ? { lang } : {}), ...(heard ? { heard } : {}) }); this.mouth.say(id, text, line, lang ?? this.lang); }
 
   /** Two or three sentences are said; the rest is for the eyes. */
   private say(s: Spoken, line: string, budget: { said: number; count: number; rest: boolean }): boolean {

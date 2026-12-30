@@ -10,6 +10,7 @@
   try { session = sessionStorage.getItem("pkm.call"); } catch { /* no storage in this browser: a reload ends the call */ }
 
   const send = (message, bytes) => { if (S.ws?.readyState === 1) S.ws.send(bytes ?? JSON.stringify(message)); };
+  const asks = CallAsk(m => send(m), t);
   const problem = text => { $("problem").textContent = text ?? ""; $("problem").hidden = !text; };
 
   // ---- sound out ------------------------------------------------------------------------------------------------------
@@ -148,7 +149,9 @@
   function render() {
     const on = S.state !== "off", idle = S.state === "listening" && (S.mode === "hold" || S.muted || !stream), only = S.who?.kind === "test";
     document.title = `${on ? "● " : ""}${S.who?.name || "PKM"}`;
-    $("title").textContent = S.who ? only ? t("mt.open") : t(S.who.kind === "room" ? "ca.title.room" : "ca.title", { name: S.who.name }) : "PKM";
+    $("title").textContent = S.who ? only ? t("mt.open") : t({ room: "ca.title.room", manager: "ca.title.pkm" }[S.who.kind] ?? "ca.title", { name: S.who.name, me: t("tk.me") }) : "PKM";
+    // The same drawing as in PKM (ui-kit/icons/pkm-helper.svg there). Its `hidden` is an attribute only: it is no HTML element.
+    $("me").toggleAttribute("hidden", S.who?.kind !== "manager" || only);
     $("ring").dataset.state = idle ? "off" : S.state;
     $("icon").className = `codicon codicon-${S.muted && S.state === "listening" ? "mute" : ICON[S.state]}`;
     $("state").textContent = !on ? "" : S.state === "listening" ? !stream ? t("ca.is.typing") : S.muted ? t("ca.is.muted") : S.mode === "hold" ? t("ca.is.ready") : t("ca.is.listening") : t(`ca.is.${S.state}`);
@@ -194,6 +197,7 @@
   function behind() {
     const s = S.setup, m = s && s.member === undefined && s.label;
     $("setup").hidden = !m; $("member").hidden = !s?.member;
+    $("goes").hidden = !m; $("goes").textContent = m ? t(s.here ? S.heard ? "ca.goes.here.other" : "ca.goes.here" : S.heard ? "ca.goes.other" : "ca.goes", { name: S.heard, model: s.source && s.source !== s.label ? t("ca.goes.model", { name: s.label, source: s.source }) : s.label }) : "";
     if (s?.member) $("member").textContent = s.member;
     if (!m) return;
     const name = s.model ? s.label : t("ca.auto", { name: s.label }), more = [s.effort ? effort(s.effort) : "", s.context ? t("ca.context", { n: window_(s.context) }) : ""].filter(Boolean), share = full(s);
@@ -207,7 +211,7 @@
   function menu(m) {
     const s = m.setup ?? S.setup, share = full(s), sources = new Set(m.models.map(x => x.source)).size;
     const model = x => ({ label: x.key ? x.label : t("ca.auto", { name: x.label }), checked: x.inUse, run: () => { if (!x.inUse) choose({ model: x.key }); },
-      hint: [sources > 1 ? x.source : "", x.context ? t("ca.context", { n: window_(x.context) }) : "", price(x.cost), x.more ? t("ca.cost.more") : ""].filter(Boolean).join(" · ") });
+      hint: [sources > 1 ? x.source : "", x.here ? t("ca.here") : "", x.context ? t("ca.context", { n: window_(x.context) }) : "", price(x.cost), x.more ? t("ca.cost.more") : ""].filter(Boolean).join(" · ") });
     const size = n => ({ label: n === s.most ? t("ca.context.all", { n: window_(n) }) : window_(n), checked: n === s.context, run: () => { if (n !== s.context) choose({ context: n }); }, hint: n > s.context ? t("ca.context.more") : "" });
     const level = l => { const on = l.id === (s.effort ?? ""); return { label: effort(l.id || "default"), checked: on, run: () => { if (!on) choose({ effort: l.id }); }, hint: l.more ? t("ca.effort.more") : "" }; };
     const sizes = m.sizes.includes(s.context) || !s.context ? m.sizes : [...m.sizes, s.context].sort((a, b) => a - b);
@@ -262,21 +266,22 @@
     if (m.t === "sound") sound(m.id, m.rate, new Uint8Array(data.slice(8 + json)));
   }
   const language = code => { try { return new Intl.DisplayNames([PKM.i18n.locale], { type: "language" }).of(code) ?? code; } catch { return code; } };
-  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", model: "ca.modelFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor" };
-  const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "" }) : t("ca.failed");
+  const WHY = { ear: "ca.earStopped", voice: "ca.voiceFailed", chat: "ca.chatFailed", model: "ca.modelFailed", "no-room": "ca.noRoom", "allow-all": "ca.allowAll", "old-pkm": "ca.oldPkm", "no-voice": "ca.noVoiceFor", "not-known": "ca.notKnown", "other-voice": "ca.otherVoice" };
+  const why = m => WHY[m.reason] ? t(WHY[m.reason], { name: m.lang ? language(m.lang) : "", me: t("tk.me") }) : t("ca.failed");
   function hear(m) {
     switch (m.t) {
       case "hello":
         code = null; session = m.session; tries = 0; problem("");
         try { sessionStorage.setItem("pkm.call", session); } catch { /* as above */ }
-        S.who = { name: m.name, kind: m.kind }; S.ear = m.ear; S.voice = m.voice;
+        S.who = { name: m.name, kind: m.kind }; S.ear = m.ear; S.voice = m.voice; S.free = m.free === true; if (!audio) S.resume = m.on === true;
         window.postMessage({ type: "pkm.theme", kind: m.look.kind, vars: m.look.vars, locale: m.locale }, "*");
         if (!m.voice && m.kind !== "test") problem(t("ca.noVoice"));
         // The page was loaded again in a call: a browser wants one click before it gives sound back.
         break;
       case "call":
         for (const l of m.lines) line(l);
-        S.who = { name: m.name, kind: m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
+        // (Only the call with PKM itself joins phrases; to the call it is a Chat like the others.)
+        S.who = { name: m.name, kind: m.joins ? "manager" : m.kind }; S.mode = m.mode; S.muted = m.muted; S.usage = m.usage; S.joins = m.joins === true; asks.ask(m.ask); S.began = Date.now() - m.seconds * 1000; S.stopped = 0;
         if (!audio) { S.resume = true; return render(); }
         S.state = "listening"; S.ended = false; $("needs").hidden = !m.waits; tell();
         break;
@@ -289,10 +294,12 @@
       case "say": if (!S.voice || !audio) { said.set(m.id, { left: 0, made: false, started: false }); } return;
       case "said": { const e = said.get(m.id) ?? { left: 0, started: false }; e.made = true; said.set(m.id, e); over(m.id, e); return; }
       case "quiet": quiet(); return;
-      case "pending": $("pending").hidden = !m.text; $("pendingText").textContent = m.text ? t("ca.pending", { text: m.text }) : ""; return;
+      case "pending": asks.pending(m, S.joins); return;
+      case "ask": asks.ask(m.ask); return down();
       case "needs-you": $("needs").hidden = !m.on; return down();
       case "usage": S.usage = m; return cost();
       case "setup": S.setup = m; return behind();
+      case "heard": S.heard = m.on; return behind();
       case "choices": return openMenu(m);
       case "ear":
         // Another model was chosen, or the last one removed. A page that had no microphone asks for it now.
@@ -310,7 +317,7 @@
     }
     render();
   }
-  function finish() { S.stopped = Date.now(); S.ended = true; S.held = false; S.state = "off"; quiet(); closeMic(); void audio?.close(); audio = null; $("partial").textContent = ""; $("pending").hidden = $("needs").hidden = true; }
+  function finish() { S.stopped = Date.now(); S.ended = true; S.resume = false; S.held = false; S.state = "off"; quiet(); closeMic(); void audio?.close(); audio = null; $("partial").textContent = ""; $("needs").hidden = true; asks.pending({}); asks.ask(null); }
 
   // ---- the user -------------------------------------------------------------------------------------------------------
   $("call").onclick = async () => {
@@ -323,8 +330,8 @@
     if (S.ear) try { await openMic(); } catch (error) { closeMic(); problem(whyNoMic(error)); }
     restore();
     if (S.resume) { S.resume = false; S.state = "listening"; tell(); return render(); }
-    S.lines.clear(); $("lines").replaceChildren(); S.usage = null; S.muted = false; S.mode = "hold";
-    send({ t: "start", mode: "hold" });
+    S.lines.clear(); $("lines").replaceChildren(); S.usage = null; S.muted = false; S.mode = S.free ? "free" : "hold";
+    send({ t: "start", mode: S.mode });
     $("callText").textContent = t("ca.wait");
   };
   $("setup").onclick = () => { $("setup").setAttribute("aria-busy", "true"); send({ t: "choices" }); };

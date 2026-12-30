@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 59,
+  "sequence": 65,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1040,9 +1040,117 @@
     {
       "id": "pkm.voice",
       "name": "Voice",
-      "description": "Optional (Preview): PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads a reply or a note aloud. And you can talk instead of type: click the microphone in PKM Chat's input and your words appear in it, or, with an older PKM, call a Chat or a Chatroom room on a page in your browser. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
+      "description": "Optional (Preview): talk with PKM. Call it from PKM Chat: a page opens in your browser, and it speaks and listens there. Or click the microphone in an input and your words appear in it. It reads a reply aloud when you click for it, and by itself it says nothing. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.4.0-beta.8",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "a3c7f2829062bbef54702ee7cf8105959efa28508a13079c1cbad485db0ae9e2",
+            "size": 962365,
+            "path": "artifacts/pkm.voice-0.4.0-beta.8.tgz"
+          },
+          "manifestSha256": "423f394505ae0d1eb1fe8be52b543cf680723245d73018f10e83cd99a44b0a84",
+          "changelog": "**PKM speaks and listens only in a call**\n- By itself it says nothing any more: no \"needs you\", no \"finished\", no reports outside of a call. \"Let PKM speak\", quiet hours and the rest of it are gone from Settings › Voice, and what was\n  switched on is switched off with this update. All of it is still on the screen, as before.\n- It listens only in a call and while you have clicked a microphone. A reply or a note is read aloud only when you click its loudspeaker.\n- Outside of that nothing runs: the models end about 15 seconds after a call. Other plugins and agents get no voice without your click.\n\n**Your short answers**\n- While PKM waits for your yes or no, it listens for exactly that: \"发送\" is no longer \"Psome.\". Of 300 recorded yeses 252 count at once instead of 210, and 6 instead of 40 are lost. If it is\n  not sure, it says so to PKM instead of a wrong word.\n\n**Fixed**\n- Voice started `nvidia-smi` many times a second. Now once in ten seconds at most, only while somebody talks.",
+          "publishedAt": "2026-12-29T19:33:59.712Z"
+        },
+        {
+          "version": "0.4.0-beta.7",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "a7a442084ab01f8abbb53b3c68ac510c654a75638181260c40d4257c15a452df",
+            "size": 972005,
+            "path": "artifacts/pkm.voice-0.4.0-beta.7.tgz"
+          },
+          "manifestSha256": "0b56293987005046c2e909b0def585c8ed4cecb8f684ede99c4eaf615e64d4cb",
+          "changelog": "**Your other computer listens and speaks for this one**\n- **Settings › Voice › Listen and speak with …**: when another computer of yours has a graphics card and the better models, one click lets it hear you and speak for this one. In\n  dictation, in calls, and in VS Code's own Chat. Both computers must be marked Mine in Portal.\n- When the connection is gone, this computer goes on at once with its own recognizer and voice. No sentence is lost.\n- Your voice goes only to that computer, encrypted all the way. The call page and the dictation line say where you are heard.\n- The computer with the card can say no: **More settings › My other computers may use this graphics card**.\n\n**Think on this computer** (computers with a very big graphics card: 23 GB of its memory free; 35 GB to fetch)\n- **Settings › Voice › Think on this computer**: a language model on your graphics card answers when you talk with PKM, instead of one in the cloud. Only what PKM passes on for\n  you leaves the computer. It makes a few more mistakes. PKM still reads back everything before it sends it.\n- When the card is busy, PKM says so. No model in the cloud takes over.\n- Best with PKM after 5.1.51: the manager then never passes on a number you did not say.\n\n**With PKM after 5.1.51**: dictation has a moving line that shows how loud you are heard, and a choice of the microphone.",
+          "publishedAt": "2026-12-29T13:46:33.744Z"
+        },
+        {
+          "version": "0.4.0-beta.6",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "0fc51cb1ace0f89e2c9bade7d812a8dc99177442273720b57812e5f0e8502209",
+            "size": 958096,
+            "path": "artifacts/pkm.voice-0.4.0-beta.6.tgz"
+          },
+          "manifestSha256": "8a1a588c49ee168d18efb340b1545c8f9521d6e1fbb024f5ee7b8595bc68d3c2",
+          "changelog": "**PKM understands Chinese with English technical words far better**\n- **Settings › Voice › Better at Chinese with English words** (computers with a graphics card, 4 GB of its memory free; 2.5 GB to fetch). Technical words were wrong in\n  4 of 100 instead of 41, all words in 3 of 100 instead of 14 (60 test sentences; with noise 15 instead of 56, and 5 instead of 19). It knows the names of your Chats, their\n  folders and rooms. It works together with the recognizer you have: that one shows the words at once and takes over when the card is busy, so no sentence is lost.\n- **Put right what was heard** (second row, 4.2 GB to fetch, 3 GB of the card's memory): a small language model on your graphics card takes out \"um\" and words said twice, and\n  puts misheard words and punctuation right, in a call and in dictation. PKM checks each of its changes: only words PKM knows, that sound alike; never another number.\n  **More settings** has a field for how things are to be written. After at most 1.5 seconds in a call and 3 in dictation the text is taken as it was heard.\n- **Numbers are digits**: \"端口三七零一零\" is 端口37010, \"五点一点四六\" is 5.1.46, \"百分之三十五\" is 35%. With every recognizer.\n- Known words are put right with every recognizer: \"coppi\" is Copilot, \"dbu\" is debug, \"P P M\" is PKM. Never an absurd word where a known one sounds the same.\n- What a model writes for the machine by mistake (tool-call syntax) is not read aloud any more, and not shown on the call page.\n- Nothing you say leaves your computer, as before.\n\n**In a call** (with PKM 5.1.51)\n- When somebody you told something is done, asks or failed, PKM says it in the call, between two sentences.\n- If you chose no model, the call page names the small, quick one that PKM takes for itself.\n\n**VS Code's own Chat, with PKM behind its microphone** (preview, off until you switch it on)\n- Voice Mode and dictation of VS Code's Chat can use PKM on this computer: **Settings › Voice** has one line to paste. They understand as well as PKM does. What you say goes\n  to no cloud: PKM hears and speaks here.",
+          "publishedAt": "2026-12-29T12:25:41.464Z"
+        },
+        {
+          "version": "0.4.0-beta.5",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "c3e320c7bc0cbadb0600925d0f10174687f82076ac16eabb1f54752aec14377b",
+            "size": 913860,
+            "path": "artifacts/pkm.voice-0.4.0-beta.5.tgz"
+          },
+          "manifestSha256": "c47bbc3b3e369dace431cfbb6af5c91e1a6ecccca7e7749b4a34b5dfa05651e7",
+          "changelog": "**PKM answers sooner** (with PKM 5.1.50)\n- A finished sentence goes to PKM at once; before, it waited three seconds. Only a sentence that is plainly not over is waited for. If you go on,\n  PKM stops and takes both parts as one.\n- \"One moment\" comes after two seconds instead of two and a half, and only when there is no answer yet.\n- When PKM put a misheard word right before passing it on, the page shows both: what goes out and what was heard.\n\n**You see where your words go**\n- The call page says it before and during a call: \"Your voice stays here. The text goes to …\", with the name of the model.\n- A model on your own computer can be chosen for calls and is marked in the list. Then the text does not leave it either.\n\n**Fixed**\n- On a narrow page the title no longer stands letter below letter.",
+          "publishedAt": "2026-12-29T11:13:39.637Z"
+        },
+        {
+          "version": "0.4.0-beta.4",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "47468e0a45daeec6c6386238cc7e8c4fe5e564904ca3805cf19130d33cd19d29",
+            "size": 912929,
+            "path": "artifacts/pkm.voice-0.4.0-beta.4.tgz"
+          },
+          "manifestSha256": "29c8f6aef21402e701192c81d128e2840a9948c44a7341bbb956ef8f047160d0",
+          "changelog": "- You talk with **PKM** itself: what was called \"PKM's Manager\" is now simply PKM, in Chinese \"PKM 管家\". It has the same small icon as in PKM.",
+          "publishedAt": "2026-12-29T10:17:13.954Z"
+        },
+        {
+          "version": "0.4.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "4a1dc6d68105c41fbf09d81551b763dd41b80355731cce4dec341a6bf43ab09e",
+            "size": 912446,
+            "path": "artifacts/pkm.voice-0.4.0-beta.3.tgz"
+          },
+          "manifestSha256": "786d32944d50ca5ca5c4e5c5702eebcbdef246eb511fba255543ac6635f3dee2",
+          "changelog": "**Speak instead of type**\n- Click the microphone in PKM Chat's or a room's input and speak. The words appear at the cursor while you speak, grey until final. Enter, Esc or another\n  click stops; nothing is sent by it. Needs PKM 5.1.45.\n- **Auto · 中 · EN** beside the microphone, also in the middle of a sentence. It is remembered.\n- No sentence is lost when the model is slow or still loading. A quiet microphone is made louder.\n\n**Talk with PKM's Manager** (PKM 5.1.46)\n- One click, no choice of Chats. What you say in one go is one message, also with pauses. PKM reads back to whom and what it would send, and only your\n  clear yes, or a click, sends it. Failures are said at once, results in between.\n- With a PKM that has no Manager you call a Chat or a room as before. Where such a PKM does not list the page Talk, the same is in Settings › Voice.\n- The model's effort can be chosen in a call too, where PKM Chat offers it.\n- When the call page is loaded again or the connection changes in the middle of an answer, the call no longer stays at \"Speaking\".\n- PKM no longer takes its own voice from the loudspeaker for you. A single short word that was read as nothing is read once more.\n\n**Choose who speaks**\n- Every voice has a few persons with fixed names, each with a play button: Mei, Lan, Bo and Xi for Chinese and English, Ada, Eva, Leo and Max for the\n  other languages. A name always sounds the same. Nothing new has to be fetched for it.\n- **Natural voices, if the computer has a graphics card**: Qwen3-TTS or VoxCPM2 (3 GB each), each with five persons and ten languages, free, on your own\n  computer. They are only offered. You can hear a sample first. If the card is missing, too small or busy, PKM says so and downloads nothing.\n- When the card is busy or too slow while PKM speaks, the voice from before goes on without a gap. The card's memory is free again 90 seconds after the\n  last sentence, or a few seconds after another program begins to use it.\n- A download that breaks off goes on where it stopped. One that gets no answer is asked for again after 30 seconds; before, it could wait for minutes.\n- **Settings › Voice is shorter**: what you have, the rest behind More voices, More languages and More settings.\n- **For other plugins**: `pkm.speech voices` lists everybody with name, languages and how they sound, and `synthesize` takes a `voice`.\n- **PKM asks for one more permission with this update**: to start programs through PKM's own process service. The graphics card is only visible to\n  such a program, and only after your click on a natural voice.",
+          "publishedAt": "2026-12-29T09:26:48.974Z"
+        },
         {
           "version": "0.4.0-beta.2",
           "channel": "prerelease",
@@ -1535,6 +1643,54 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.12",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.8"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.8"
+        },
+        {
+          "version": "1.3.0-beta.11",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.7"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.7"
+        },
+        {
+          "version": "1.3.0-beta.10",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.6"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.6"
+        },
+        {
+          "version": "1.3.0-beta.9",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.5"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.5"
+        },
+        {
+          "version": "1.3.0-beta.8",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.4"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.4"
+        },
+        {
+          "version": "1.3.0-beta.7",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.3"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.3"
+        },
+        {
           "version": "1.3.0-beta.6",
           "channel": "prerelease",
           "plugins": {
@@ -1606,5 +1762,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T08:15:09.675Z"
+  "generatedAt": "2026-12-29T19:33:59.712Z"
 }

@@ -1,0 +1,13 @@
+# pkm-writer: llama.cpp with Vulkan, as one program that puts a heard sentence right. It talks over stdin and stdout.
+cmake_minimum_required(VERSION 3.24)
+project(pkm_writer LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_subdirectory(${LLAMA} llama EXCLUDE_FROM_ALL)
+add_executable(pkm-writer main.cpp ../loader.cpp)
+target_compile_definitions(pkm-writer PRIVATE PKM_WRITER)
+target_include_directories(pkm-writer PRIVATE .. ${LLAMA}/vendor ${Vulkan_INCLUDE_DIR})
+target_link_libraries(pkm-writer PRIVATE llama ggml)
+if(WIN32)
+  target_link_libraries(pkm-writer PRIVATE ${UTF8_RESOURCE})
+endif()

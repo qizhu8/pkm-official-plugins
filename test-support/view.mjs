@@ -7,17 +7,18 @@ const playwright = await import(process.env.PKM_PLAYWRIGHT ?? "playwright").catc
 if (!playwright && process.env.PKM_TEST_STRICT) throw new Error("PKM_TEST_STRICT: Playwright is needed (PKM_PLAYWRIGHT)");
 export const needsBrowser = playwright ? false : "needs Playwright (PKM_PLAYWRIGHT)";
 
-/** Open `<dir>/<file>` (index.html) in a pane of `width` pixels; `capability(name, method, args)` answers the view. */
-export async function openView(t, dir, { width, locale = "en-US", capability, file: name = "index.html" }) {
+/** Open `<dir>/<file>` (index.html) in a pane of `width` pixels; `capability(name, method, args)` answers the view, `call(kind)` stands for the shell (none without it). */
+export async function openView(t, dir, { width, locale = "en-US", capability, call, file: name = "index.html" }) {
   const browser = await playwright.chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width, height: 900 }, locale });
   await page.exposeFunction("testCapability", capability);
+  if (call) await page.exposeFunction("testCall", call);
   await page.route("http://view.test/**", async route => {
     const file = path.join(dir, new URL(route.request().url()).pathname);
     if (!fs.existsSync(file)) return route.fulfill({ status: 404 });
     if (path.basename(file) !== name) return route.fulfill({ path: file });
-    const bridge = "<script>window.PKM = { ...PKM, capability: (...args) => window.testCapability(...args), call: () => Promise.reject(new Error('no shell here')) };</script>";
+    const bridge = "<script>window.PKM = { ...PKM, capability: (...args) => window.testCapability(...args), call: (...args) => window.testCall ? window.testCall(...args) : Promise.reject(new Error('no shell here')) };</script>";
     return route.fulfill({ contentType: "text/html", body: fs.readFileSync(file, "utf8").replace("</head>", `${bridge}</head>`) });
   });
   await page.goto(`http://view.test/${name}`);

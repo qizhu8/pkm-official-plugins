@@ -2,7 +2,7 @@
 // never happens by voice.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Brain, Call, ChatCallee, Conversation, dearer, delays, echo, Listener, lookOf, NoVoice, pauseFor, tidy, TurnTaker, WINDOW } from "../dist/index.js";
+import { Brain, Call, ChatCallee, Conversation, dearer, delays, echo, Listener, lookOf, NoVoice, onThisComputer, pauseFor, tidy, TurnTaker, WINDOW } from "../dist/index.js";
 
 const settle = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 /** A conversation with a scripted partner: `answers` are lists of events, or functions. */
@@ -60,6 +60,16 @@ test("the ear with a model that streams: each sound once, words while one speaks
   ear.setMode("hold"); ear.hold(true); sound(1, 1400); out.length = 0; ear.hold(false); await settle();
   assert.deepEqual([out.map(e => e.ev), streams.length, streams[3].windows, streams[3].settled], [["final"], 4, 1400, 1]);
   ear.hold(true); sound(1, 5); ear.drop(); assert.equal(streams[4].closed, true);
+});
+
+test("PKM's own voice from the loudspeaker, much quieter than he is, is not heard as him; he can still talk over it", async () => {
+  const out = [], l = new Listener({ voice: w => w[0] > 0, recognize: async () => ({ text: "one two three four five." }), on: e => { if (e.ev !== "partial") out.push(e.ev); } });
+  const sound = async (v, n) => { for (let i = 0; i < n; i++) l.push(new Float32Array(WINDOW).fill(v)); await settle(); }, heard = () => out.splice(0);
+  l.speaking = true; await sound(0.05, 20); assert.deepEqual(heard(), ["start"], "nothing is known yet: everything counts"); l.drop();
+  l.speaking = false; await sound(0, 30); await sound(0.5, 30); await sound(0, 50); assert.deepEqual(heard(), ["start", "final"]);
+  l.speaking = true; await sound(0.05, 40); l.speaking = false; await sound(0.05, 10); assert.deepEqual(heard(), [], "the echo, and what is late of it");
+  await sound(0, 20); await sound(0.1, 20); await sound(0, 50); assert.deepEqual(heard(), ["start", "final"], "quietly said, when PKM is silent");
+  l.speaking = true; await sound(0.4, 12); assert.deepEqual(heard(), ["start"]);
 });
 
 test("two or three sentences are said, the rest is on the screen; no code, lists or links; what came before the tools is not the answer", async () => {
@@ -195,10 +205,27 @@ function chatPlugin(chat, usage = []) {
   return w;
 }
 
+test("where the text of a call goes: a model on his own computer can be chosen and says so, any other address does not", async () => {
+  assert.deepEqual(["http://127.0.0.1:8080/v1", "http://localhost:11434", "http://[::1]:1/v1", "https://api.example.com/v1", "https://127.0.0.1.example.com", "http://192.168.0.7/v1", null].map(onThisComputer), [true, true, true, false, false, false, false]);
+  const w = chatPlugin({ id: "c" }), call = w.ctx.call;
+  w.ctx.call = async (c, method, p) => { const r = await call(c, method, p); if (method === "models") r.providers.push({ provider: "own", description: { label: "My model", auth: "ok", endpoint: "http://127.0.0.1:8080/v1", setup: { state: "ready" } }, models: [{ id: "tiny", contextWindow: 32_000, status: "unknown", capabilities: { tools: null }, pricing: { tier: "unknown" } }] }); return r; };
+  assert.equal((await w.brain.setup()).here, undefined);
+  assert.deepEqual((await w.brain.choices()).models.filter(m => m.here).map(m => m.key), [{ provider: "own", id: "tiny" }]);
+  await w.brain.choose({ model: { provider: "own", id: "tiny" } });
+  const { here, source, label } = await w.brain.setup();
+  assert.deepEqual([here, source, label, w.chat.model], [true, "My model", "tiny", { provider: "own", id: "tiny" }]);
+});
+
+test("PKM itself has an Auto of its own: the call names that one, in the menu too, and it is not taken for his choice", async () => {
+  const w = chatPlugin({ id: "c", model: { provider: "p", id: "big" }, autoModel: { provider: "p", id: "big" } });
+  const { model, label, context } = await w.brain.setup(), { models } = await w.brain.choices();
+  assert.deepEqual([model, label, context, models[0].key, models[0].label, models[0].inUse, models.filter(m => m.inUse).length], [null, "BIG", 1_000_000, null, "BIG", true, 1]);
+});
+
 test("the model behind a call: the Chat's own setting, never more context than the model has, remembered for new Chats", async () => {
   const w = chatPlugin({ id: "c" });
   w.replies = [{ rounds: [{ inputTokens: 1 }, { inputTokens: 32_000 }] }, { rounds: [] }];
-  assert.deepEqual(await w.brain.setup(), { model: null, label: "SMALL", context: 128_000, most: 128_000, used: 32_000 });
+  assert.deepEqual(await w.brain.setup(), { model: null, label: "SMALL", source: "Source", context: 128_000, most: 128_000, used: 32_000 });
   const { models, sizes } = await w.brain.choices();
   assert.deepEqual(models.map(m => [m.key?.id ?? null, m.cost?.kind, m.more === true, m.inUse]), [[null, "included", false, true], ["small", "included", false, false], ["big", "times", true, false]]);
   assert.deepEqual(sizes, [32_000, 64_000, 128_000]);

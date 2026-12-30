@@ -3,7 +3,7 @@ import { type PkmEvent, type PluginContext } from "@pkm/sdk";
 import type { Wanted } from "./brain.js";
 import type { Mind, MindEvent } from "./core/conversation.js";
 
-export type Target = { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
+export type Target = /** The one Chat that is always there (`manager.ts`). */ { kind: "manager" } | { kind: "chat"; id?: string } | { kind: "room"; id: string; member?: string };
 /** Tokens and Copilot credits as PKM Chat counts them. `about`: some of the tokens are PKM's estimate. Credits are null when nobody reported them. */
 export interface Used { input: number; output: number; cached: number; credits: number | null; about: boolean }
 export interface Usage { call: Used; chat: Used }
@@ -40,10 +40,10 @@ export class ChatCallee implements Callee {
   private tools = false;
   private stopping: Promise<unknown> | null = null;
   private before: Used & { guessed: number } | null = null;
-  private constructor(private readonly ctx: PluginContext, readonly id: string, readonly name: string, readonly link: string | null, private readonly native: boolean, private readonly asks: boolean) {}
+  private constructor(private readonly ctx: PluginContext, readonly id: string, readonly name: string, readonly link: string | null, private readonly native: boolean, private readonly asks: boolean, readonly joins: boolean) {}
 
   static async open(ctx: PluginContext, id: string | undefined, title: string, wanted?: () => Promise<Wanted>): Promise<ChatCallee> {
-    const features: { spoken?: boolean; spokenAsks?: boolean } = await ctx.call<object>("pkm.chat", "config.get", {}).catch(() => ({}));
+    const features: { spoken?: boolean; spokenAsks?: boolean; spokenJoins?: boolean } = await ctx.call<object>("pkm.chat", "config.get", {}).catch(() => ({}));
     let chat: any;
     if (id) {
       chat = (await ctx.call<any>("pkm.chat", "get", { chatId: id, light: true })).chat;
@@ -54,7 +54,7 @@ export class ChatCallee implements Callee {
       chat = (await ctx.call<any>("pkm.chat", "create", { title, permissionMode: "protective", ...(model ? { model } : {}) })).chat;
       if (context) await ctx.call("pkm.chat", "configure", { chatId: chat.id, contextWindow: context });
     }
-    const callee = new ChatCallee(ctx, chat.id, String(chat.title ?? title), typeof chat.url === "string" ? chat.url : null, features.spoken === true, features.spokenAsks === true);
+    const callee = new ChatCallee(ctx, chat.id, String(chat.title ?? title), typeof chat.url === "string" ? chat.url : null, features.spoken === true, features.spokenAsks === true, features.spokenJoins === true);
     callee.before = await callee.total();
     return callee;
   }

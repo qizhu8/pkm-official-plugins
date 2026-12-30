@@ -83,5 +83,7 @@ export function languageName(lang: Lang, ui = "en"): string {
 }
 /** Characters that are written without spaces between words. */
 export const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー，。！？、；：]/u;
+/** Phrases said one after the other are one text: the parts of a long sentence, and what was said with pauses between. */
+export const join = (a: string | undefined, b: string): string => !a ? b.trim() : !b.trim() ? a : NO_SPACES.test(a.slice(-1)) ? a + b.trim() : `${a} ${b.trim()}`;
 /** The length of a text as the ear counts it: a character of Chinese, Japanese or Korean is one, any other word about two. */
 export const weigh = (text: string) => count(text, HAN) + count(text, KANA) + count(text, HANGUL) + count(text.replace(HAN, " ").replace(KANA, " ").replace(HANGUL, " "), /[\p{L}\p{M}'’]+|\p{N}+/gu) * 2;
