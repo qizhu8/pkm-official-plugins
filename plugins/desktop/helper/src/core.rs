@@ -20,6 +20,8 @@ pub mod held;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ink;
 pub mod keys;
+#[cfg(any(test, feature = "fake"))]
+pub mod littles;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod mark;
 pub mod motion;
@@ -40,6 +42,7 @@ pub mod pops;
 pub mod reads;
 pub mod report;
 pub mod screens;
+pub mod show;
 #[cfg(any(test, feature = "fake"))]
 pub mod sim;
 pub mod stretch;
@@ -240,6 +243,14 @@ pub trait Desktop: Send + open::Shell {
     fn field_text(&self) -> Option<String>;
     /// None: the window in front is no window of the task and was not asked.
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
+    /// What is in these windows, the first one first (core/show.rs). Only those that may be asked.
+    fn tree_in(&self, _windows: &[isize], _max_nodes: usize, _depth: usize) -> Vec<Node> {
+        Vec::new()
+    }
+    /// What a program says of itself: `{exe, product, version, maker}`.
+    fn about(&self, _pid: u32) -> Option<serde_json::Value> {
+        None
+    }
     /// The outermost window at a point: only its number, which is quick.
     fn root_at(&self, p: Point) -> isize;
     /// A way that may leave the user's pointer and the window in front alone: `pen`, `touch` and `messages` along `points`, `element`

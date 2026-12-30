@@ -1001,6 +1001,8 @@ export { panel, result, PanelSender } from "./panel.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
+export { Steps, derive, cutsOf } from "./show/steps.js";
+export { sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";

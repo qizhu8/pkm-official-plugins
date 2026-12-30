@@ -1,0 +1,216 @@
+//! The user shows PKM a job in one program (core/show.rs): the requests `show.*`, the thread that follows what he does, and the frame
+//! and bar he sees meanwhile (`Stage`; win/show.rs draws them).
+
+use crate::core::report::{self, lock};
+use crate::core::show::{Got, Show};
+use crate::core::{frame, now_ms, policy, Rect};
+use crate::{Desktop, Shared};
+use base64::Engine as _;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
+
+/// The frame and the bar.
+pub trait Stage: Send {
+    /// `at`: the program's window; None: it is not on the screen. `here`: he works in it. What the bar says is in `bar`.
+    fn show(&mut self, at: Option<Rect>, here: bool, bar: &Value) -> Result<(), String>;
+    /// Where they are, so that no picture has them.
+    fn areas(&self) -> Vec<Rect>;
+}
+
+#[derive(Default)]
+pub struct Stand {
+    pub on: AtomicBool,
+    to: Mutex<Option<mpsc::Sender<(u64, Got)>>>,
+    rec: Mutex<Option<Show>>,
+    bar: Mutex<Value>,
+    pub mic: Mutex<Option<Box<dyn Mic>>>,
+}
+
+/// A microphone that is on. It is off when this is dropped.
+pub trait Mic: Send {}
+
+/// From the thread that watches the user's mouse and keyboard. It never waits.
+pub fn input(shared: &Shared, got: Got) {
+    if shared.show.on.load(Ordering::SeqCst) {
+        if let Some(to) = lock(&shared.show.to).as_ref() {
+            let _ = to.send((now_ms(), got));
+        }
+    }
+}
+
+/// A button of the bar, or F8. What stops something does so here, at once; the plugin hears of it.
+pub fn button(shared: &Shared, what: &str) {
+    if !shared.show.on.load(Ordering::SeqCst) { return; }
+    let paused = lock(&shared.show.rec).as_ref().is_some_and(|s| s.paused);
+    let what = if what == "pause" && paused { "resume" } else { what };
+    if what == "pause" || what == "stop" { *lock(&shared.show.mic) = None; }
+    if what == "pause" || what == "resume" { pause(shared, what == "pause"); }
+    shared.emit(json!({ "event": "show.button", "do": what }));
+}
+
+fn pause(shared: &Shared, on: bool) {
+    // What he did until now is still recorded.
+    with(shared, |s, d, out| s.pause(d, on, now_ms(), out));
+}
+
+fn with(shared: &Shared, f: impl FnOnce(&mut Show, &mut dyn Desktop, &mut Vec<Value>)) {
+    let mut out = Vec::new();
+    {
+        let mut rec = lock(&shared.show.rec);
+        let Some(s) = rec.as_mut() else { return };
+        let mut d = lock(&shared.desktop);
+        f(s, d.as_mut(), &mut out);
+    }
+    for e in out { shared.emit(e) }
+}
+
+/// How often it is looked whether something changed.
+const TICK: Duration = Duration::from_millis(20);
+
+fn follow(shared: &Arc<Shared>, from: mpsc::Receiver<(u64, Got)>, mut stage: Box<dyn Stage>) {
+    let mut shown = (None, Value::Null);
+    loop {
+        match from.recv_timeout(TICK) {
+            Ok((at, got)) => with(shared, |s, d, out| s.got(d, got, at, out)),
+            Err(mpsc::RecvTimeoutError::Timeout) => with(shared, |s, d, out| s.idle(d, now_ms(), out)),
+            Err(_) => return,
+        }
+        let mut now = None;
+        with(shared, |s, d, _| now = Some((s.place(d), s.at_work(d))));
+        let (Some((at, here)), bar) = (now, lock(&shared.show.bar).clone()) else { return };
+        if shown != (Some((at, here)), bar.clone()) {
+            if let Err(e) = stage.show(at, here, &bar) {
+                // He would not see that he is recorded.
+                shared.show.on.store(false, Ordering::SeqCst);
+                shared.emit(json!({ "event": "show.ended", "why": "unseen", "error": e }));
+                return;
+            }
+            let areas = stage.areas();
+            with(shared, |s, _, _| s.own = areas);
+            shown = (Some((at, here)), bar);
+        }
+    }
+}
+
+fn stage(shared: &Arc<Shared>) -> Result<Box<dyn Stage>, String> {
+    #[cfg(windows)]
+    if shared.backend == "win" { return crate::win::show::stage(shared.clone()); }
+    let _ = shared;
+    #[cfg(any(test, feature = "fake"))]
+    return Ok(Box::new(Told::default()));
+    #[cfg(not(any(test, feature = "fake")))]
+    Err("nothing can be shown here".into())
+}
+fn microphone(shared: &Arc<Shared>) -> Result<Box<dyn Mic>, String> {
+    #[cfg(windows)]
+    if shared.backend == "win" { return crate::win::mic::open(shared.clone()); }
+    let _ = shared;
+    #[cfg(any(test, feature = "fake"))]
+    return Ok(Box::new(()));
+    #[cfg(not(any(test, feature = "fake")))]
+    Err("no-microphone".into())
+}
+impl Mic for () {}
+
+/// The fake desktop only notes it.
+#[cfg(any(test, feature = "fake"))]
+#[derive(Default)]
+pub struct Told(Vec<Rect>);
+#[cfg(any(test, feature = "fake"))]
+pub static SHOWN: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+#[cfg(any(test, feature = "fake"))]
+impl Stage for Told {
+    fn show(&mut self, at: Option<Rect>, here: bool, bar: &Value) -> Result<(), String> {
+        if bar["fails"] == true { return Err("nobody can see it".into()); }
+        self.0 = at.map(|r| Rect { x: r.x + r.width / 2 - 200, y: r.y + r.height - 40, width: 400, height: 32 }).into_iter().collect();
+        lock(&SHOWN).push(json!({ "at": at, "here": here, "bar": bar }));
+        Ok(())
+    }
+    fn areas(&self) -> Vec<Rect> { self.0.clone() }
+}
+
+pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String> {
+    match op {
+        // The windows he can choose from, front first.
+        "windows" => {
+            let d = lock(&shared.desktop);
+            let all = d.pieces();
+            Ok(json!({ "windows": d.windows().into_iter().filter(|(id, w, _)| !w.own && !w.title.is_empty() && w.pid != 0 && !policy::everywhere(w) && !policy::fixed(w) && !policy::prompt(w) && !policy::blind(w.pid)
+                && all.iter().any(|p| p.id == *id && p.root == *id)).map(|(id, w, _)| json!({ "id": id, "app": w.app, "title": w.title, "elevated": w.elevated })).collect::<Vec<_>>() }))
+        }
+        "begin" => {
+            if lock(&shared.session).active { return Err("busy: PKM works on the desktop".into()); }
+            if lock(&shared.show.rec).is_some() { return Err("busy: something is recorded already".into()); }
+            if let Some(why) = &shared.unwatched { return Err(format!("unwatched: {why}")); }
+            let window = p["window"].as_i64().ok_or("which window?")? as isize;
+            let mut stage = stage(shared)?;
+            *lock(&shared.show.bar) = p["bar"].clone();
+            let (at, about, said) = {
+                let mut d = lock(&shared.desktop);
+                let at = d.pieces().iter().find(|x| x.id == window).map(|x| x.rect);
+                // He sees it before anything is recorded.
+                stage.show(at, true, &p["bar"])?;
+                if p["raise"] != false { let _ = d.raise(window); }
+                let (mut s, said) = Show::begin(d.as_mut(), window, now_ms())?;
+                s.own = stage.areas();
+                let about = said["pid"].as_u64().and_then(|pid| d.about(pid as u32));
+                *lock(&shared.show.rec) = Some(s);
+                (at, about, said)
+            };
+            let (tx, rx) = mpsc::channel();
+            *lock(&shared.show.to) = Some(tx);
+            shared.show.on.store(true, Ordering::SeqCst);
+            let me = shared.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = report::guard(|| follow(&me, rx, stage)) {
+                    me.show.on.store(false, Ordering::SeqCst);
+                    me.emit(json!({ "event": "show.ended", "why": "error", "error": e }));
+                }
+            });
+            Ok(json!({ "app": said["app"], "title": said["title"], "about": about, "at": at, "look": said["look"] }))
+        }
+        "bar" => { *lock(&shared.show.bar) = p["bar"].clone(); Ok(json!({})) }
+        "pause" => { if p["on"] != false { *lock(&shared.show.mic) = None; } pause(shared, p["on"] != false); Ok(json!({})) }
+        "mic" => {
+            // Off before a new one is on.
+            *lock(&shared.show.mic) = None;
+            if p["on"] == true {
+                if !shared.show.on.load(Ordering::SeqCst) { return Err("nothing is recorded now".into()); }
+                *lock(&shared.show.mic) = Some(microphone(shared)?);
+            }
+            Ok(json!({ "on": p["on"] == true }))
+        }
+        "cut" => {
+            let r: Rect = rect(&p["rect"]).ok_or("which part?")?;
+            let rec = lock(&shared.show.rec);
+            let part = rec.as_ref().and_then(|s| s.cut(p["look"].as_u64().unwrap_or(0), r));
+            let Some(part) = part else { return Ok(Value::Null) };
+            let (rgb, _) = frame::downscale(&part, 480);
+            let jpeg = frame::encode_jpeg(&rgb, 82)?;
+            Ok(json!({ "data": base64::engine::general_purpose::STANDARD.encode(jpeg), "width": rgb.width, "height": rgb.height }))
+        }
+        "end" => {
+            shared.show.on.store(false, Ordering::SeqCst);
+            *lock(&shared.show.mic) = None;
+            *lock(&shared.show.to) = None;
+            with(shared, |s, d, out| s.end(d, now_ms(), out));
+            *lock(&shared.show.rec) = None;
+            Ok(json!({}))
+        }
+        other => Err(format!("unknown op show.{other}")),
+    }
+}
+
+fn rect(v: &Value) -> Option<Rect> {
+    let n = |k: &str| v[k].as_i64().map(|n| n as i32);
+    Some(Rect { x: n("x")?, y: n("y")?, width: n("width")?, height: n("height")? })
+}
+
+/// `about {pid | window}`: what a program says of itself.
+pub fn about(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let d = lock(&shared.desktop);
+    let pid = p["pid"].as_u64().map(|n| n as u32).or_else(|| { let w = p["window"].as_i64()? as isize; d.windows().into_iter().find(|(id, ..)| *id == w).map(|(_, w, _)| w.pid) }).ok_or("which program?")?;
+    d.about(pid).ok_or_else(|| "this program says nothing of itself".into())
+}

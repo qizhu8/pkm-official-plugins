@@ -75,6 +75,10 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             }
             Ok(json!({ "ok": true }))
         }
+        // The user's own hand: it does something on the fake desktop, and the helper hears of it as from Windows.
+        "sim.hand" => hand(shared, p),
+        "sim.littles" => Ok(lock(&shared.desktop).as_sim().map(|s| s.littles_state()).unwrap_or_default()),
+        "sim.stage" => Ok(json!(lock(&crate::show::SHOWN).clone())),
         "sim.scene" => {
             let mut desktop = lock(&shared.desktop);
             sim_scene(desktop.as_mut(), p)
@@ -93,6 +97,74 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             _ => panic!("a test asked for this"),
         },
         other => Err(format!("unknown op {other}")),
+    }
+}
+
+/// `{do: click|double|right|drag|type|key|move|wait|sound, name | x, y, …}`. `quick`: without the moment a hand rests before it clicks.
+fn hand(shared: &Arc<Shared>, p: &Value) -> Result<Value, String> {
+    use crate::core::show::Got;
+    use crate::core::{keys, Button};
+    let rest = |ms: u64| std::thread::sleep(std::time::Duration::from_millis(if p["quick"] == true { ms / 10 } else { ms }));
+    let n = |k: &str| p[k].as_i64().map(|n| n as i32);
+    let told = |g: Got| crate::show::input(shared, g);
+    let find = |name: &str| -> Result<Point, String> {
+        let app = p["app"].as_str();
+        let mut d = lock(&shared.desktop);
+        let sim = d.as_sim().ok_or("not the fake desktop")?;
+        let at = sim.windows.iter().filter(|w| app.is_none_or(|a| w.app == a)).find_map(|w| w.elements.iter().find(|e| e.name == name)).map(|e| e.rect.center());
+        at.ok_or_else(|| format!("no {name} there"))
+    };
+    let go = |q: Point| { lock(&shared.desktop).move_to(q); told(Got::Moved(q)); };
+    let press = |b: Button, down: bool, q: Point| {
+        // As on Windows: the program has it when the helper hears of it.
+        lock(&shared.desktop).button(b, down);
+        told(if down { Got::Down(b, q) } else { Got::Up(b, q) });
+    };
+    let what = p["do"].as_str().unwrap_or("");
+    let at = match (p["name"].as_str(), n("x"), n("y")) { (Some(name), ..) => Some(find(name)?), (None, Some(x), Some(y)) => Some(Point { x, y }), _ => None };
+    match what {
+        "click" | "double" | "right" | "move" | "drag" => {
+            let q = at.ok_or("where?")?;
+            go(q);
+            rest(120);
+            if what == "move" { return Ok(json!({ "at": q })); }
+            let b = if what == "right" { Button::Right } else { Button::Left };
+            press(b, true, q);
+            rest(40);
+            let mut to = q;
+            if what == "drag" {
+                to = match p["to"].as_str() { Some(name) => find(name)?, None => Point { x: q.x + n("dx").unwrap_or(0), y: q.y + n("dy").unwrap_or(0) } };
+                for i in 1..=5 { go(Point { x: q.x + (to.x - q.x) * i / 5, y: q.y + (to.y - q.y) * i / 5 }); rest(20); }
+            }
+            press(b, false, to);
+            if what == "double" { rest(60); press(b, true, q); rest(40); press(b, false, q); }
+            Ok(json!({ "at": q }))
+        }
+        "type" => {
+            for c in p["text"].as_str().unwrap_or("").chars() {
+                lock(&shared.desktop).text(&c.to_string());
+                told(Got::Key { vk: if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() as u16 } else if c == ' ' { 0x20 } else { 0xE5 }, ctrl: false, alt: false, shift: c.is_ascii_uppercase(), win: false });
+                rest(30);
+            }
+            Ok(json!({}))
+        }
+        "key" => {
+            let names = strings(&p["keys"]);
+            rest(120);
+            let all: Vec<keys::Key> = names.iter().map(|k| keys::parse(k).ok_or_else(|| format!("no key {k}"))).collect::<Result<_, _>>()?;
+            let mut d = lock(&shared.desktop);
+            for k in &all { let _ = d.key(*k, true); }
+            for k in all.iter().rev() { let _ = d.key(*k, false); }
+            drop(d);
+            let has = |vk: u16| all.contains(&keys::Key::Vk(vk));
+            let vk = match all.last() { Some(keys::Key::Vk(v)) => *v, Some(keys::Key::Char(c)) => c.to_ascii_uppercase() as u16, None => return Err("which key?".into()) };
+            told(Got::Key { vk, ctrl: has(keys::VK_CONTROL), alt: has(keys::VK_MENU), shift: has(keys::VK_SHIFT), win: has(keys::VK_LWIN) });
+            Ok(json!({}))
+        }
+        "button" => { crate::show::button(shared, p["which"].as_str().unwrap_or("")); Ok(json!({})) }
+        "close" => { if let Some(s) = lock(&shared.desktop).as_sim() { let app = p["app"].as_str().unwrap_or(""); s.windows.retain(|w| w.app != app) } Ok(json!({})) }
+        "wait" => { std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(0))); Ok(json!({})) }
+        other => Err(format!("a hand cannot {other}")),
     }
 }
 
@@ -143,6 +215,8 @@ impl Desktop for SimBox {
     fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
     fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
     fn root_at(&self, p: Point) -> isize { self.0.root_at(p) }
+    fn tree_in(&self, w: &[isize], m: usize, d: usize) -> Vec<crate::core::Node> { self.0.tree_in(w, m, d) }
+    fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
         if self.1.sends(Sent::Move, 1) { self.0.move_to(p) }
@@ -212,6 +286,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             sim.moving = p["at"].is_array().then(|| Rect { x: n(0), y: n(1), width: n(2), height: n(3) });
         }
         "nothing" => sim.windows.clear(),
+        "littles" => sim.show_littles(p["front"].as_str().unwrap_or(crate::core::littles::LABELS)),
         "survey" => sim.show_survey(p["turned"] == true),
         "basics" => {
             sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
