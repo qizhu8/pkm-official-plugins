@@ -1,44 +1,99 @@
-// "Learn a program" as he meets it (Desktop Control › User manuals): choose, watch the list fill, stop, copy, read the manual.
+// "Learn a program" as he meets it (Desktop Control › User manuals): choose, watch the tree fill, stop, read what came of it, and find it again.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { attempts, known } from "../dist/index.js";
 import { set, shown } from "./support/page.mjs";
 
-const FN = (id, name, zh, area, state, more = {}) => ({ id, name, labels: [zh], area, state, sentence: name, steps: [], check: "", cautions: [], text: `---\nname: "${name}"\n---\n\n# ${name}\n\n## Desktop\n\n1. Press **Pencil** (button)\n2. Drag on the paper\n\nCheck: a straight line between both ends\n`, ...more });
-const learn = { possible: true, modes: ["own"], session: null, manuals: [] }, item = (name, zh, state, more = {}) => ({ id: name, name, zh, area: "Draw", expect: name, state, tries: 1, ...more });
-const run = { id: "s", app: "mspaint.exe", title: "Paint", mode: "own", state: "tries", startedAt: 1, taskId: "t", limit: 100, spent: 0.53, calls: 1, things: 60, items: [item("Draw a free line", "画自由线条", "proven", { saw: "9 of 9 places on the way have ink, 0 of 6 beside it" }), item("Draw in red", "用红色画", "trying"), item("Fill a closed shape", "填充封闭图形", "expected"), item("Pick a colour", "取色", "partly", { why: "it comes out all the same without this: Press Color picker" }), item("Crop", "裁剪", "absent", { why: "no control for it" }), item("Save", "保存", "not-tried", { why: "Ctrl+S may save, open, close or send something" })] };
+const AT = 1798654800000, item = (area, name, zh, state, more = {}) => ({ id: `${area.toLowerCase()}/${name.toLowerCase().replace(/ /g, "-")}`, name, zh, area, expect: name, state, tries: 1, ...more });
+const FN = (area, name, zh, state, more = {}) => ({ id: `${area.toLowerCase()}/${name.toLowerCase().replace(/ /g, "-")}`, name, labels: [zh], area, state, sentence: "", steps: ["Press **Pencil** (button)", "Drag on the paper"], check: "a line between both ends", cautions: [], unknown: [], sources: [], by: "pkm", at: AT, ...more });
+const PAINT = { app: "mspaint", name: "Paint", match: [], at: AT, about: "", cautions: [], data: { elements: [{ role: "button", name: "Pencil", k: "k1", group: "Tools" }, { role: "button", name: "Bucket", k: "k2", group: "Tools" }, { role: "button", name: "Mirror", k: "k3", group: "Turn" }] },
+  functions: [FN("Tools", "Draw a line", "画线", "partly", { machine: { elements: [{ name: "Pencil" }], back: "Ctrl+Z, 1 time" }, cautions: [{ kind: "final", text: "gone <b>for good</b>" }] })] };
+const RUN = { id: "s", app: "mspaint.exe", title: "Paint", mode: "own", state: "tries", startedAt: AT, taskId: "t", limit: 100, spent: 0.53, calls: 1, things: 60, log: [], items: [item("Tools", "Draw a line", "画线", "partly", { why: "it comes out all the same with “Fill”: this is not what makes it" }), item("Colors", "Draw in red", "用红色画", "trying"), item("Shapes", "Draw a box", "画方框", "expected")] };
+const tree = (m, run) => ({ ...known.knownTree("mspaint", "Paint", m, null, run), tried: 1, learned: 1, at: AT, app: "mspaint", names: [], mine: !!m, told: false });
+const list = run => attempts({ sessions: [{ ...run, spent: run.spent * 1e9 }], recordings: [], tasks: [{ id: "t9", goal: "Write the report", state: "done", createdAt: AT - 2e8, endedAt: AT - 2e8 + 5000, steps: [], usage: {} }], name: () => undefined });
+const one = (run, m) => ({ "learn:s": { live: !run.endedAt, session: { ...run, ...(run.why ? { say: known.sayOf(run.why) } : {}) }, tree: tree(m, run) } });
 
-for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) test(`learn a program (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
-  const e = await shown(t, { lang, width, before: `window.learn = ${JSON.stringify(learn)};` }), { view, page } = e, en = lang === "en";
+for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) test(`learn a program (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang, width, before: `window.learn = { possible: true, modes: ["own"], session: null, manuals: [] };` }), { view, page } = e, en = lang === "en", app = view.locator("#app");
   await e.tab("apps");
-  const app = view.locator("#learn-app");
-  await app.waitFor();
-  await e.picture("learn-1-empty");
-  await e.fits();
-  await app.fill("Paint");
+  await view.locator("#learn-app").waitFor();
+  await e.picture("learn-1-empty"); await e.fits();
+  await view.locator("#learn-app").fill("Paint");
   await view.locator("#learn-limit").selectOption("300");
+  await page.evaluate(([a, b, c]) => { window.trees = [a]; window.tries = b; window.runsOf = c; }, [tree(PAINT), list(RUN), one(RUN, PAINT)]);
   await view.locator("#learn-own").click();
   assert.match((await e.calls("learn\\.start", 1))[0], /"app":"Paint","limit":300,"mode":"own"/);
-  await page.evaluate(r => { learn.session = r; event("desktop.learn.changed"); }, run);
-  await view.locator("#learn-list li").nth(5).waitFor();
-  assert.match(await view.locator("#learn-now").innerText(), en ? /Trying Paint\. Move the mouse to take over\. 4 of 6 functions tried, 1 proven\. 0\.53 of 100 credits\./ : /正在试 Paint。.*6 个功能里试了 4 个，验证了 1 个。 用了 0\.53 \/ 100 credits。/);
-  assert.match(await view.locator("#learn-list").innerText(), en ? /Draw a free line\s+proven · 9 of 9/ : /画自由线条\s+已验证/);
-  assert.ok(await app.isHidden(), "one at a time");
-  await e.picture("learn-2-runs");
-  await e.fits();
-  await view.locator("#learn-stop").click();
+  await page.evaluate(r => { learn.session = r; event("desktop.learn.changed"); }, RUN);
+  await app.locator(".dc-node.now").waitFor();
+  assert.match(await app.locator(".dc-state").innerText(), en ? /Trying Paint\..*1 of 3 tried · 0 proven · 0\.53 of 100 credits/s : /正在试 Paint。.*3 个功能试了 1 个 · 验证了 0 个 · 0\.53 \/ 100 credits/s);
+  assert.equal(await app.locator(".dc-node.now .dc-n").innerText(), en ? "Draw in red" : "用红色画");
+  await view.locator("#learn-app").waitFor({ state: "hidden" });
+  await e.picture("learn-2-runs"); await e.fits();
+  await app.getByRole("button", { name: en ? "Stop" : "停止", exact: true }).click();
   assert.equal((await e.calls("learn\\.stop", 1)).length, 1);
-  await page.evaluate(m => { Object.assign(learn.session, { state: "done" }); learn.manuals = [m]; event("desktop.learn.changed"); }, { app: "mspaint", name: "Paint", version: "11.2", about: "A program to draw.", places: [{ name: "Tools", menu: false, names: ["Pencil", "Eraser", "Fill"] }, { name: "File", menu: true, names: ["New", "Open"] }], at: 1, cautions: [], functions: [FN("draw/line", "Draw a free line", "画自由线条", "Draw", "proven"), FN("draw/crop", "Crop", "裁剪", "Draw", "absent")] });
-  await view.locator("#learn-copy").click();
+
+  const over = { ...RUN, state: "failed", endedAt: AT + 40_000, why: "PKM could not do its steps, twice for the same reason: stale-target: Pencil is no longer there. It stopped, so that no more credits are spent.", items: RUN.items.map((i, n) => n === 1 ? { ...i, state: "blocked", why: "stale-target: Pencil is no longer there" } : i) };
+  await page.evaluate(([b, c, r]) => { window.tries = b; window.runsOf = c; learn.session = r; event("desktop.learn.changed"); }, [list(over), one(over, PAINT), over]);
+  await app.getByRole("button", { name: en ? "Copy result" : "复制结果" }).click();
   await page.waitForFunction(() => copied.includes("all of it"));
-  const book = view.locator("#learn-manuals details").first();
-  await book.locator("summary").first().click();
-  await book.locator(".dc-manual summary").first().click();
-  assert.match(await book.innerText(), /1\. Press Pencil \(button\)/);
-  assert.ok(!/---|\*\*|##/.test(await book.innerText()), "only what he reads");
-  await set(e, () => event("desktop.learn.changed"));
-  await page.waitForTimeout(500);
-  assert.ok(await book.locator(".dc-manual pre").first().isVisible(), "what is open stays open");
-  await e.picture("learn-3-manual");
+  assert.match(await app.locator(".dc-state").innerText(), en ? /^Stopped: PKM couldn’t press Pencil, twice\. 2 of 3 tried/ : /^停下了: PKM 两次都点不到“Pencil”。/);
+  assert.match(await app.innerText(), en ? /Couldn’t press Pencil: something lay over it\./ : /点不到“Pencil”，被别的东西挡住了。/);
+  // The whole tree is there; what this run did not touch stands back, or goes with one click.
+  const box = app.locator('[data-key="mspaint/shapes/draw-a-box"]');
+  assert.match(await box.getAttribute("class"), /pale/);
+  await app.getByRole("button", { name: en ? "Only this run" : "只看这一次" }).click();
+  await box.waitFor({ state: "detached" });
+  const line = app.locator('[data-key="mspaint/tools/draw-a-line"]');
+  await line.click();
+  const text = await app.innerText();
+  assert.match(text, /Pencil[\s\S]*1\. ?Press Pencil \(button\)|1\.?\s*Press Pencil \(button\)|Press Pencil \(button\)/);
+  assert.ok(text.includes("gone <b>for good</b>"), "text, never markup");
+  assert.doesNotMatch(text, /\*\*|stale-target|all the same|dc\./, "only what he reads");
+  await e.picture("learn-3-over"); await e.fits();
+
+  // The program's own page, from the list; a caution of his own is written where it belongs.
+  const side = async () => { if (!await view.locator("#known-pages").isVisible()) await view.locator(".pkm-divider > button").click(); };
+  await side();
+  await view.locator('#known-pages [data-value="programs"]').click();
+  await view.locator('#known-list [data-key="mspaint"]').click();
+  await view.locator("#app .dc-prog").waitFor();
+  assert.match(await app.innerText(), en ? /Buttons found: 3[\s\S]*Also there: Bucket/ : /找到 3 个按钮[\s\S]*这里还有： Bucket/);
+  if (!await line.locator("xpath=following-sibling::*").count()) await line.click();
+  await app.locator(".dc-in").getByRole("button", { name: en ? "Add a caution" : "添加注意事项" }).last().click();
+  await app.locator("form select").selectOption("loses");
+  await app.locator("form input").fill("Save first");
+  await app.locator("form input").press("Enter");
+  assert.match((await e.calls("known\\.care", 1))[0], /"app":"mspaint","fn":"tools\/draw-a-line","was":null,"now":\{"kind":"loses","text":"Save first"\}/);
   await e.fits();
+
+  // Everything that was done, by day; deleted, and back again.
+  await side();
+  await view.locator('#known-pages [data-value="attempts"]').click();
+  assert.deepEqual(await view.locator("#known-list [data-key]").evaluateAll(a => a.map(x => x.dataset.key)), ["learn:s", "task:t9"]);
+  await e.picture("learn-4-attempts");
+  await view.locator("#known-kind").selectOption("task");
+  assert.equal(await view.locator("#known-list [data-key]").count(), 1);
+  await view.locator("#known-kind").selectOption("");
+  await view.locator('#known-list [data-key="learn:s"]').click();
+  await app.getByRole("button", { name: en ? "Delete" : "删除", exact: true }).click();
+  await side();
+  await view.locator('#known-list [data-key="learn:s"]').waitFor({ state: "detached" });
+  if (width < 600) await page.keyboard.press("Escape");
+  await view.locator("#undo button").click();
+  await side();
+  await view.locator('#known-list [data-key="learn:s"]').waitFor();
+  assert.deepEqual(e.errors, []);
+});
+
+test("a program that was tried and of which nothing is known stands there, never an empty list; more than fifteen can be searched", { timeout: 60_000 }, async t => {
+  const none = { ...tree(null), learned: 2 }, many = Array.from({ length: 16 }, (_, i) => ({ ...known.knownTree(`p${i}`, `Program ${i}`, null, null), tried: 0, learned: 0, at: 1, app: `p${i}`, names: [] }));
+  const e = await shown(t, { width: 900, before: `window.trees = ${JSON.stringify([none])};` }), { view, page } = e;
+  await e.tab("apps");
+  assert.match(await view.locator("#known-list").innerText(), /Paint\s+tried 2 times, nothing proven yet/);
+  assert.ok(await view.locator("#known-find").isHidden());
+  await set(e, `window.trees = ${JSON.stringify([tree(PAINT), ...many])}; event("desktop.learn.changed")`);
+  await view.locator("#known-find").waitFor();
+  await view.locator("#known-find").fill("draw a l");
+  assert.deepEqual(await view.locator("#known-list .dc-n").allInnerTexts(), ["Paint", "Tools", "Draw a line"], "with the way to it");
   assert.deepEqual(e.errors, []);
 });

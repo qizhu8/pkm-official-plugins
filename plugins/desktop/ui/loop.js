@@ -7,9 +7,7 @@ const Loop = (() => {
   /** To the function in its manual. */
   function open({ app, function: fn }) {
     document.querySelector('#parts [data-value="apps"]').click();
-    const at = $(`manual:${app}:${fn}`);
-    for (let d = at; d; d = d.parentElement?.closest("details")) d.open = true;
-    at?.scrollIntoView({ block: "center" });
+    Known.open(app, fn);
   }
   const how = s => { const b = el(s.ref?.function ? "button" : "span", { className: `dc-how ${s.how.kind}`, textContent: s.how.text, dir: "auto" }); if (s.ref?.function) { b.type = "button"; b.onclick = () => open(s.ref); } return b; };
   /** Null: this task has no such list (a job with rows has its own). */

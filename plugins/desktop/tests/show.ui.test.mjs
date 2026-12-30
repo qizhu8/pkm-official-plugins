@@ -13,7 +13,7 @@ const VIEW = { id: "r1", title: "", program: { exe: "mspaint.exe", product: "Pai
 
 for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], ["zh-hans", 300, false]]) test(`he shows it, reads it through, and it goes into the manual (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width, dark, before: `
-    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = [];
+    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = []; window.tries = [{ id: "rec:r1", kind: "with", app: "mspaint", program: "Paint", what: "Crop", state: "done", at: 1798654800000, ms: 60000, nano: 0, of: 5, proven: 0 }];
     window.record = (m, a) => { saved.push([m, a]); if (window.broken?.[m]) throw new Error(broken[m]); switch (m) {
       case "state": return { possible: true, recording: rec, asked: [{ id: "q1", program: "mspaint.exe", function: "Rotate" }] };
       case "windows": return { windows: [{ id: 7, app: "mspaint.exe", title: "Untitled - Paint" }, { id: 8, app: "regedit.exe", title: "Registry", elevated: true }] };
@@ -52,7 +52,7 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], [
   await b(en ? "Done" : "做完了").click();
   await view.locator(".dc-group").nth(1).waitFor();
   assert.equal(await view.locator(".dc-word b").count(), 0, "his words are text");
-  assert.equal(await view.locator('#side [aria-current]').evaluate(x => x.dataset.key), "rec:r1", "in the list at the side, chosen");
+  assert.equal(await view.locator('#known-list [aria-current]').evaluate(x => x.dataset.key), "rec:r1", "in the list at the side, chosen");
   await view.getByText(en ? "How PKM does this" : "PKM 怎么做这一步").first().click();
   await view.getByText("Found by its name “Select”").waitFor();
   await view.getByRole("button", { name: en ? "Try this step" : "试这一步" }).first().click();
